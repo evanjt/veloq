@@ -24,6 +24,14 @@ mod restored_route_name_tests;
 #[path = "tests/restored_recordings.rs"]
 mod restored_recording_tests;
 
+#[cfg(test)]
+#[path = "tests/restored_saved_views.rs"]
+mod restored_saved_view_tests;
+
+#[cfg(test)]
+#[path = "tests/restored_thresholds.rs"]
+mod restored_threshold_tests;
+
 /// Restored records still waiting for their activity or ground.
 pub(crate) const PENDING_KEY: &str = "__record_restore_pending";
 /// Activities a restored record names that this library has not fetched yet.
@@ -556,10 +564,9 @@ impl PersistentEngine {
         let mut sessions_touched = false;
         let mut unavailable = id_set_from_conn(&self.db, UNAVAILABLE_KEY)?;
         let unavailable_before = unavailable.len();
-        let garmin_backfill_done = self
-            .get_setting(crate::net::garmin::pull::BACKFILL_DONE)
-            .map_err(|e| e.to_string())?
-            .is_some();
+        let garmin_backfill_done =
+            crate::net::garmin::pull::checkpoint(&self.db, crate::net::garmin::pull::BACKFILL_DONE)
+                .is_some();
         let imported_names: BTreeSet<String> = entries
             .iter()
             .filter_map(|row| match row.table.as_str() {
@@ -710,6 +717,22 @@ impl PersistentEngine {
                 else {
                     return Ok(false);
                 };
+                // Earlier builds kept the Garmin connector as a flag, and a
+                // record they wrote carries it; the library's sources hold it now.
+                if key == super::settings::settings_keys::GARMIN_CONNECTOR_ENABLED {
+                    super::library_sources::place(
+                        &self.db,
+                        &super::library_sources::PlacedSource {
+                            kind: super::library_sources::FfiSourceKind::Garmin,
+                            scheme: Some(super::library_sources::FfiSourceScheme::PersonalKey),
+                            account_ref: None,
+                            enabled: value == "true",
+                            added_at: chrono::Utc::now().timestamp(),
+                        },
+                    )
+                    .map_err(|e| e.to_string())?;
+                    return Ok(true);
+                }
                 // A key a backup never carries is dropped as placed, so the
                 // import does not wait on it. The athlete id is set from the
                 // payload's own field rather than from a row.
@@ -726,7 +749,46 @@ impl PersistentEngine {
                     return Ok(true);
                 }
                 self.set_setting(key, value).map_err(|e| e.to_string())?;
+                if key == super::settings::settings_keys::THRESHOLD_OVERRIDES {
+                    super::fitness::sport_settings::adopt_legacy_overrides(&self.db)
+                        .map_err(|e| e.to_string())?;
+                }
                 Ok(true)
+            }
+            "athlete_thresholds" => {
+                let (Some(key), Some(field), Some(value)) = (
+                    string(&row.values, "sport_key"),
+                    string(&row.values, "field"),
+                    row.values.get("value").and_then(Value::as_f64),
+                ) else {
+                    return Ok(false);
+                };
+                super::fitness::sport_settings::place_hand_set(
+                    &self.db,
+                    key,
+                    field,
+                    value,
+                    integer(&row.values, "effective_from"),
+                    integer(&row.values, "set_at").unwrap_or(0),
+                )
+                .map_err(|e| e.to_string())
+            }
+            "zone_settings" => {
+                let (Some(key), Some(kind), Some(bounds)) = (
+                    string(&row.values, "sport_key"),
+                    string(&row.values, "kind"),
+                    string(&row.values, "bounds_json"),
+                ) else {
+                    return Ok(false);
+                };
+                super::fitness::zone_settings::place_zone_row(
+                    &self.db,
+                    key,
+                    kind,
+                    bounds,
+                    integer(&row.values, "set_at").unwrap_or(0),
+                )
+                .map_err(|e| e.to_string())
             }
             "section_intents" => {
                 let (Some(id), Some(kind), Some(points)) = (
@@ -764,6 +826,69 @@ impl PersistentEngine {
                 };
                 self.set_heatmap_hidden(activity_id, true)
                     .map_err(|e| e.to_string())?;
+                Ok(true)
+            }
+            "activity_edits" => {
+                let Some(activity_id) = string(&row.values, "activity_id") else {
+                    return Ok(false);
+                };
+                let edit = super::activity_edits::ActivityEdit {
+                    name: string(&row.values, "name").map(str::to_owned),
+                    sport: string(&row.values, "sport").map(str::to_owned),
+                    description: string(&row.values, "description").map(str::to_owned),
+                    rpe: integer(&row.values, "rpe").and_then(|rpe| u32::try_from(rpe).ok()),
+                };
+                // A field a later build could not read is dropped as placed,
+                // rather than holding the import.
+                let Ok(edit) = super::activity_edits::checked(&edit) else {
+                    return Ok(true);
+                };
+                super::activity_edits::place(
+                    &self.db,
+                    activity_id,
+                    &edit,
+                    integer(&row.values, "edited_at").unwrap_or(0),
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(true)
+            }
+            "saved_views" => {
+                let (Some(id), Some(name), Some(address)) = (
+                    string(&row.values, "id"),
+                    string(&row.values, "name"),
+                    string(&row.values, "address"),
+                ) else {
+                    return Ok(false);
+                };
+                super::saved_views::place(
+                    &self.db,
+                    id,
+                    name,
+                    address,
+                    (
+                        integer(&row.values, "created_at").unwrap_or(0),
+                        integer(&row.values, "updated_at").unwrap_or(0),
+                    ),
+                )
+            }
+            "library_sources" => {
+                use super::library_sources::{FfiSourceKind, FfiSourceScheme, PlacedSource};
+                // A kind this build does not know is dropped as placed.
+                let Some(kind) = string(&row.values, "kind").and_then(FfiSourceKind::parse) else {
+                    return Ok(true);
+                };
+                super::library_sources::place(
+                    &self.db,
+                    &PlacedSource {
+                        kind,
+                        scheme: string(&row.values, "scheme").and_then(FfiSourceScheme::parse),
+                        account_ref: string(&row.values, "account_ref"),
+                        enabled: integer(&row.values, "enabled").unwrap_or(0) != 0,
+                        added_at: integer(&row.values, "added_at")
+                            .unwrap_or_else(|| chrono::Utc::now().timestamp()),
+                    },
+                )
+                .map_err(|e| e.to_string())?;
                 Ok(true)
             }
             "exercise_set_corrections" => {

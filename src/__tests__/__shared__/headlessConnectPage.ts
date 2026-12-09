@@ -27,6 +27,14 @@ export type { Script } from './connectPhoneShim';
 
 const ROOT = resolve(__dirname, '../../..');
 
+/**
+ * A worker's own script request does not pass through the page's request interception, so the
+ * page's registration would fetch `sw.js` from nothing and log a 404. The runs here answer
+ * pages from memory and never reload them, so the registration is left out; the worker has its
+ * own browser test against a real server.
+ */
+const NO_WORKER = `if (navigator.serviceWorker) navigator.serviceWorker.register = () => new Promise(() => {});`;
+
 /** Where the deploy serves the page. */
 export const PAGE_URL = 'https://veloq.fit/connect/';
 const PAGE_ORIGIN = 'https://veloq.fit';
@@ -50,6 +58,10 @@ export interface ConnectPage {
   evaluate: <T = unknown>(expression: string) => Promise<T>;
   /** Waits until `expression` is truthy in the page, and returns it. */
   until: <T = unknown>(expression: string, limitMs?: number) => Promise<T>;
+  /** The files the page asked of its own origin so far, in the order they were asked, by name. */
+  served: () => string[];
+  /** Answers the files `held` matched at `open`, which have waited until now. */
+  release: () => void;
   /** The viewport as a PNG. */
   screenshot: () => Promise<Buffer>;
   /**
@@ -81,8 +93,22 @@ export interface Viewport {
   reducedMotion?: boolean;
 }
 
+export interface OpenOptions {
+  /** The address fragment the page is opened on, such as `#/settings`. */
+  hash?: string;
+  /** Files of the page whose names match are not answered until `release` is called. */
+  held?: RegExp;
+  /** JavaScript run in the page before any of its own scripts, after the scripted phone is in place. */
+  before?: string;
+}
+
 export interface ConnectBrowser {
-  open: (script: Script, languages?: string, viewport?: Viewport) => Promise<ConnectPage>;
+  open: (
+    script: Script,
+    languages?: string,
+    viewport?: Viewport,
+    options?: OpenOptions
+  ) => Promise<ConnectPage>;
   close: () => Promise<void>;
 }
 
@@ -114,6 +140,15 @@ async function untilGroupGone(group: number, limitMs = 5_000): Promise<void> {
   }
 }
 
+/**
+ * The environment the browser runs in. Chromium waits on a desktop-portal call over the session
+ * bus before it loads any page; with the bus pointing at a socket nothing listens on, the call
+ * fails at once and loads proceed.
+ */
+export function connectBrowserEnvironment(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...base, DBUS_SESSION_BUS_ADDRESS: 'unix:path=/nonexistent' };
+}
+
 export async function launchConnectBrowser(
   executable: string,
   distribution: string
@@ -126,14 +161,25 @@ export async function launchConnectBrowser(
       '--headless',
       '--no-sandbox',
       '--no-first-run',
+      '--password-store=basic',
       '--no-default-browser-check',
       '--disable-extensions',
       '--mute-audio',
+      '--disable-gpu',
+      '--disable-gpu-compositing',
+      '--disable-partial-raster',
+      '--num-raster-threads=1',
+      '--disable-lcd-text',
+      '--font-render-hinting=none',
       `--user-data-dir=${profile}`,
       '--remote-debugging-pipe',
       'about:blank',
     ],
-    { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: true }
+    {
+      stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
+      detached: true,
+      env: connectBrowserEnvironment(process.env),
+    }
   );
   const exited = new Promise<void>((done) => child.once('exit', () => done()));
   const protocol = new Protocol(child.stdio[3] as Writable, child.stdio[4] as Readable);
@@ -145,6 +191,11 @@ export async function launchConnectBrowser(
 
   const icon = greyPng();
   const pages = new Map<string, string[]>();
+  const servedFiles = new Map<string, string[]>();
+  const holds = new Map<
+    string,
+    { pattern: RegExp; released: Promise<void>; release: () => void }
+  >();
 
   const record = (sessionId: string | undefined, text: string) =>
     pages.get(sessionId ?? '')?.push(text);
@@ -176,6 +227,7 @@ export async function launchConnectBrowser(
     let contentType = 'text/plain';
     const headers: { name: string; value: string }[] = [];
     let body: Buffer | string = '';
+    let waitFor: Promise<void> = Promise.resolve();
     const name = url.pathname.startsWith('/connect/')
       ? url.pathname.slice('/connect/'.length)
       : null;
@@ -208,6 +260,9 @@ export async function launchConnectBrowser(
         if ((file.includes('/') && !chunk) || file.includes('..'))
           throw new Error('outside the page');
         body = readFileSync(join(distribution, file));
+        servedFiles.get(sessionId ?? '')?.push(file);
+        const hold = holds.get(sessionId ?? '');
+        if (hold?.pattern.test(file)) waitFor = hold.released;
         contentType = TYPES[file.slice(file.lastIndexOf('.') + 1)] ?? 'application/octet-stream';
       } catch {
         status = 404;
@@ -217,29 +272,45 @@ export async function launchConnectBrowser(
       status = 404;
       record(sessionId, `the page reached beyond its own files: ${request.url}`);
     }
-    protocol
-      .send(
-        'Fetch.fulfillRequest',
-        {
-          requestId: params.requestId,
-          responseCode: status,
-          responseHeaders: [{ name: 'Content-Type', value: contentType }, ...headers],
-          body: Buffer.from(body).toString('base64'),
-        },
-        sessionId
+    void waitFor
+      .then(() =>
+        protocol.send(
+          'Fetch.fulfillRequest',
+          {
+            requestId: params.requestId,
+            responseCode: status,
+            responseHeaders: [{ name: 'Content-Type', value: contentType }, ...headers],
+            body: Buffer.from(body).toString('base64'),
+          },
+          sessionId
+        )
       )
       .catch(() => {});
   });
 
   return {
-    async open(script, languages, viewport) {
-      const { targetId } = await protocol.send('Target.createTarget', { url: 'about:blank' });
+    async open(script, languages, viewport, options) {
+      // Its own context, so the renderer state of an earlier page does not reach this one's pixels.
+      const { browserContextId } = (await protocol.send('Target.createBrowserContext')) as {
+        browserContextId: string;
+      };
+      const { targetId } = await protocol.send('Target.createTarget', {
+        url: 'about:blank',
+        browserContextId,
+      });
       const { sessionId } = (await protocol.send('Target.attachToTarget', {
         targetId,
         flatten: true,
       })) as { sessionId: string };
       const errors: string[] = [];
       pages.set(sessionId, errors);
+      const served: string[] = [];
+      servedFiles.set(sessionId, served);
+      let release = () => {};
+      const released = new Promise<void>((done) => {
+        release = done;
+      });
+      if (options?.held) holds.set(sessionId, { pattern: options.held, released, release });
       const send = (method: string, params: Record<string, unknown> = {}) =>
         protocol.send(method, params, sessionId);
 
@@ -269,14 +340,16 @@ export async function launchConnectBrowser(
           acceptLanguage: languages,
         });
       }
-      await send('Page.addScriptToEvaluateOnNewDocument', { source: instrument(script) });
+      await send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `${NO_WORKER}\n${instrument(script)}\n${options?.before ?? ''}`,
+      });
 
       const loaded = new Promise<void>((resolveLoaded) => {
         protocol.on('Page.loadEventFired', (_params, from) => {
           if (from === sessionId) resolveLoaded();
         });
       });
-      await send('Page.navigate', { url: PAGE_URL });
+      await send('Page.navigate', { url: `${PAGE_URL}${options?.hash ?? ''}` });
       await loaded;
 
       const evaluate = async <T>(expression: string): Promise<T> => {
@@ -297,6 +370,8 @@ export async function launchConnectBrowser(
 
       return {
         errors: () => [...errors],
+        served: () => [...served],
+        release,
         evaluate,
         async until<T>(expression: string, limitMs = 10_000) {
           const started = Date.now();
@@ -352,6 +427,7 @@ export async function launchConnectBrowser(
         async close() {
           pages.delete(sessionId);
           await protocol.send('Target.closeTarget', { targetId }).catch(() => {});
+          await protocol.send('Target.disposeBrowserContext', { browserContextId }).catch(() => {});
         },
       };
     },

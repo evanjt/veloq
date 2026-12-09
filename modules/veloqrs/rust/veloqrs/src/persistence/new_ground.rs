@@ -107,7 +107,7 @@ pub(crate) fn measure_library(conn: &Connection) -> SqlResult<Vec<(String, Novel
     while let Some(row) = rows.next()? {
         let id: String = row.get(0)?;
         let blob: Vec<u8> = row.get(1)?;
-        let novelty = match TrackRead::from_blob(&blob) {
+        let novelty = match TrackRead::of_row(conn, &id, &blob) {
             TrackRead::Present(points) => covered.measure(Some(&points)),
             _ => None,
         };

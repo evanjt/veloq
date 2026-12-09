@@ -1,3 +1,4 @@
+import { recordingOwnerId } from '@/shared/app/recordingOwner';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -30,6 +31,7 @@ import { useRecordingPreferences } from '@/features/recording/stores/RecordingPr
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
 import { isOAuthConfigured } from '@/features/auth';
 import { usePermissionUpgrade } from '@/features/recording/hooks/usePermissionUpgrade';
+import { useSwitchToApiKey } from '@/features/recording/hooks/useSwitchToApiKey';
 import * as haptics from '@/shared/ui/haptics';
 import { NOTICE_LONG_MS, showNotice } from '@/shared/ui/Notice';
 import type { ActivityType, RecordingLibraryEntry } from '@/types';
@@ -87,6 +89,10 @@ interface UseReviewSave {
   setShowPermissionFix: (show: boolean) => void;
   isOAuthLoading: boolean;
   handleUpgradeToOAuth: () => Promise<void>;
+  /** True when the sign-in service could not be reached, so the API key route is offered. */
+  offersApiKey: boolean;
+  /** Signs out keeping the library and opens the API key form on the login screen. */
+  switchToApiKey: () => Promise<void>;
   /**
    * True when the last failure left the recording safely in the library but
    * not uploaded - re-running `handleSave` retries the upload without
@@ -145,8 +151,9 @@ export function useReviewSave({
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [keptRecording, setKeptRecording] = useState<RecordingLibraryEntry | null>(null);
   const [lowStorage, setLowStorage] = useState(false);
-  const { upgradePermissions, isUpgrading: isOAuthLoading } = usePermissionUpgrade();
+  const { upgradePermissions, isUpgrading: isOAuthLoading, offersApiKey } = usePermissionUpgrade();
   const queryClient = useQueryClient();
+  const { switchToApiKey, error: switchError } = useSwitchToApiKey();
   // The library entry created on the first save attempt; retries reuse it so a
   // failed upload never produces a duplicate recording.
   const savedEntryRef = useRef<RecordingLibraryEntry | null>(null);
@@ -196,7 +203,7 @@ export function useReviewSave({
         !!owner &&
         sessionStart !== null &&
         auth.isAuthenticated &&
-        auth.athleteId === owner &&
+        recordingOwnerId() === owner &&
         current.athleteId === owner &&
         current.startTime === sessionStart &&
         current.status === requiredStatus &&
@@ -585,7 +592,7 @@ export function useReviewSave({
   return {
     handleSave,
     isUploading,
-    errorMessage,
+    errorMessage: errorMessage ?? switchError,
     setErrorMessage,
     errorDetail,
     leaving,
@@ -593,6 +600,8 @@ export function useReviewSave({
     setShowPermissionFix,
     isOAuthLoading,
     handleUpgradeToOAuth,
+    offersApiKey,
+    switchToApiKey,
     canRetry,
     keptRecording,
     shareKeptRecording,

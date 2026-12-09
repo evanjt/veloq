@@ -12,6 +12,7 @@ const buildDirectories = new Set([
   'plugins',
   'widget',
   'push',
+  'share',
   'watch',
   'assets',
   'patches',
@@ -23,21 +24,22 @@ const buildDirectories = new Set([
   '.github',
 ]);
 
-// Tracked directories no build reads: hooks, end-to-end flows, prose and the
-// OAuth proxy, which deploys on its own, and the connect page's source, which
-// the website deploy builds. `check-build-inputs.mjs` refuses a
+// Tracked directories no build reads: hooks, end-to-end flows, prose, the
+// measurement scripts and the OAuth proxy, which deploys on its own, the connect page's source, which
+// the website deploy builds, and the Python link client, which is published on its own. `check-build-inputs.mjs` refuses a
 // tracked top-level directory in neither list.
 const excludedDirectories = new Set([
   '.husky',
   '.maestro',
   'docs',
-  'link-relay',
+  'measure',
   'oauth-proxy',
+  'python',
   'web',
 ]);
 
 // Directories split by platform, whose other platform's half a profile skips.
-const platformDirectories = ['widget', 'push', 'watch'];
+const platformDirectories = ['widget', 'push', 'share', 'watch'];
 
 // Workflows that build a native app, or call a workflow that does and so set
 // its inputs. Any other workflow runs tests, gates or publishing, and nothing

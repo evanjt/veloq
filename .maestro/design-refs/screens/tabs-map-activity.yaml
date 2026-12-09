@@ -1,0 +1,11 @@
+# One design reference screen, run on its own so a hang names it.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../../helpers/capture-design-ref.yaml
+    env:
+      LINK: "veloq://map?activity=demo-test-0"
+      TARGET: "activity-popup"
+      READY: "activity-popup"
+      NAME: "tabs-map-activity"
+      PAGES: "1"

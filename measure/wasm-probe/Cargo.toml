@@ -1,0 +1,35 @@
+# Measures what the link library and the import crates cost as a WebAssembly
+# module for the Connect page. Not part of the build: run ./run.sh.
+[package]
+name = "wasm-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# The protocol core: pairing derivations, frames, replies, digests.
+core = []
+# The WebRTC client, which opens UDP sockets.
+client = ["veloq-link/client", "dep:getrandom"]
+# The file readers an import scan needs: FIT, XML and zip.
+import = ["dep:fitparser", "dep:quick-xml", "dep:zip"]
+
+[dependencies]
+veloq-link = { path = "../../modules/veloqrs/rust/veloq-link" }
+serde_json = "1.0"
+getrandom = { version = "0.4", features = ["wasm_js"], optional = true }
+fitparser = { version = "0.12", optional = true }
+quick-xml = { version = "0.42", optional = true }
+zip = { version = "9", default-features = false, features = ["deflate"], optional = true }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

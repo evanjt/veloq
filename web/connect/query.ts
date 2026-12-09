@@ -25,6 +25,11 @@ export class ReadError extends Error {
   }
 }
 
+/** Whether the phone refused an ask because the device holds no right to it. */
+export function isNotPermitted(error: unknown): boolean {
+  return error instanceof Error && error.message.startsWith('not permitted');
+}
+
 export function isReadError(error: unknown): error is ReadError {
   return error instanceof ReadError;
 }
@@ -33,6 +38,8 @@ export function isReadError(error: unknown): error is ReadError {
 export interface Transport {
   /** The methods the phone lists, or null before its hello is read. */
   methods: () => readonly string[] | null;
+  /** The protocol version agreed in the hello, or null before it is read. */
+  version?: () => number | null;
   /**
    * Ask one method. `signal` aborting withdraws the ask, and `slot` withdraws
    * an earlier ask still outstanding in the same slot.
@@ -53,7 +60,24 @@ export type ReadState<T> = {
   refreshing: boolean;
   /** Why the last ask failed, with any older answer still in `data`. */
   error: ReadError | null;
+  /**
+   * When `data` is an answer held on this computer rather than one the phone gave on this
+   * visit: the time the phone gave it, in milliseconds since the epoch. A newer answer is owed.
+   */
+  kept?: number;
 };
+
+/** What the query layer needs of the copy kept on the computer. */
+export interface Kept {
+  /** The answer held for a read and when the phone gave it, or undefined. */
+  read: (method: string, args: object) => Promise<{ data: unknown; readAt: number } | undefined>;
+  /** Keep the answer the phone gave, or the one a write shows. */
+  write: (method: string, args: object, data: unknown) => Promise<unknown>;
+  /** A held answer is owed a newer one. */
+  owe: (method: string, args: object) => Promise<unknown>;
+  /** The phone refused a read of `method` for lack of a right. */
+  refuse?: (method: string) => Promise<unknown>;
+}
 
 /** Which reads an invalidation names: methods by name, or a test of the method and arguments. */
 export type Matcher = readonly string[] | ((method: string, args: object) => boolean);
@@ -145,6 +169,8 @@ type Entry = {
   error: ReadError | null;
   /** Held data that a newer answer is owed to. */
   stale: boolean;
+  /** When the held data came from the copy on the computer, the time the phone gave it. */
+  kept: number | undefined;
   inflight: { controller: AbortController; promise: Promise<unknown> } | null;
   /** Views watching this entry. */
   observers: number;
@@ -168,12 +194,26 @@ export class QueryClient {
   private unsupportedListeners = new Set<(method: string) => void>();
   /** The methods already reported lacking, so each is named once per connection. */
   private lacking = new Set<string>();
+  /** Waiting for no watched read to be in flight. */
+  private idleWaiters = new Set<() => void>();
 
-  constructor(private readonly transport: Transport) {}
+  /**
+   * `copy` is what the page keeps on the computer: an entry with nothing held
+   * looks there first, and every answer and optimistic update is written to it.
+   */
+  constructor(
+    private readonly transport: Transport,
+    private readonly copy: Kept | null = null
+  ) {}
 
   /** Whether the phone lists `method`: false until its hello is read. */
   lists(method: string): boolean {
     return this.transport.methods()?.includes(method) ?? false;
+  }
+
+  /** Whether the agreed protocol version is `version` or later: false until the hello is read. */
+  speaks(version: number): boolean {
+    return (this.transport.version?.() ?? 0) >= version;
   }
 
   /** Tell `listener` each method the phone lacks, the first time a read or write finds it so. */
@@ -317,6 +357,7 @@ export class QueryClient {
     for (const entry of [...this.entries.values()]) {
       if (!matches(entry.method, entry.args)) continue;
       this.stale(entry);
+      if (entry.hasData) this.keep(() => this.copy?.owe(entry.method, entry.args));
     }
   }
 
@@ -345,6 +386,48 @@ export class QueryClient {
       if (entry.observers > 0 || entry.waiters > 0) this.start(entry);
       else this.resolveSupport(entry);
     }
+  }
+
+  /** Whether a view is watching the read. */
+  watching(method: string, args: object): boolean {
+    return (this.entries.get(readKey(method, args))?.observers ?? 0) > 0;
+  }
+
+  /**
+   * The answer to a read came by another way than this client, as the sync
+   * asks: an entry held for it shows it and is current. An entry with an ask
+   * of its own in flight keeps it, and no entry is made for the answer.
+   */
+  settle(method: string, args: object, data: unknown) {
+    const entry = this.entries.get(readKey(method, args));
+    if (!entry || entry.inflight || entry.error?.kind === 'unsupported') return;
+    entry.data = data;
+    entry.hasData = true;
+    entry.error = null;
+    entry.stale = false;
+    entry.kept = undefined;
+    this.publish(entry);
+  }
+
+  /** Resolves once no read a view watches is waiting on the phone. */
+  whenWatchedIdle(): Promise<void> {
+    if (!this.watchedWaiting()) return Promise.resolve();
+    return new Promise((resolve) => this.idleWaiters.add(resolve));
+  }
+
+  /** Resume whatever waits for the watched reads, once none is in flight. */
+  private wakeIdle() {
+    if (this.idleWaiters.size === 0 || this.watchedWaiting()) return;
+    const waiting = [...this.idleWaiters];
+    this.idleWaiters.clear();
+    for (const resume of waiting) resume();
+  }
+
+  private watchedWaiting(): boolean {
+    for (const entry of this.entries.values()) {
+      if (entry.observers > 0 && entry.inflight) return true;
+    }
+    return false;
   }
 
   /** Ask a read again, whatever it holds. */
@@ -382,6 +465,7 @@ export class QueryClient {
       entry.hasData = false;
       entry.error = null;
       entry.stale = false;
+      entry.kept = undefined;
       if (entry.observers === 0 && entry.waiters === 0) this.entries.delete(entry.key);
       this.publish(entry);
     }
@@ -425,6 +509,7 @@ export class QueryClient {
       undone.push({ entry, data: entry.data, hasData: entry.hasData, shown });
       entry.data = shown;
       this.publish(entry);
+      this.keep(() => this.copy?.write(entry.method, entry.args, shown));
     }
     try {
       const result = await this.send(method, params);
@@ -439,6 +524,7 @@ export class QueryClient {
           entry.data = data;
           entry.hasData = hasData;
           this.publish(entry);
+          this.keep(() => this.copy?.write(entry.method, entry.args, data));
         }
       }
       this.emit({ method, notice: options.notice, error, undo: null });
@@ -489,6 +575,7 @@ export class QueryClient {
       hasData: false,
       error: null,
       stale: false,
+      kept: undefined,
       inflight: null,
       observers: 0,
       waiters: 0,
@@ -497,8 +584,34 @@ export class QueryClient {
     };
     this.entries.set(key, made);
     this.resolveSupport(made);
+    this.recall(made);
     this.evict();
     return made;
+  }
+
+  /** Show what the copy holds for an entry that holds nothing, owed a newer answer. */
+  private recall(entry: Entry) {
+    if (!this.copy) return;
+    this.copy.read(entry.method, entry.args).then(
+      (held) => {
+        if (!held || entry.hasData || entry.error?.kind === 'unsupported') return;
+        entry.data = held.data;
+        entry.hasData = true;
+        entry.stale = true;
+        entry.kept = held.readAt;
+        this.publish(entry);
+      },
+      () => undefined
+    );
+  }
+
+  /** Run a write to the copy; the copy failing never fails a read or a write. */
+  private keep(work: () => Promise<unknown> | undefined) {
+    try {
+      void work()?.catch(() => undefined);
+    } catch {
+      // The copy is a convenience: a failure leaves the page reading the phone.
+    }
   }
 
   /** Fix a method the phone does not list as an error before anything is asked. */
@@ -534,7 +647,9 @@ export class QueryClient {
           entry.hasData = true;
           entry.error = null;
           entry.stale = false;
+          entry.kept = undefined;
           this.publish(entry);
+          this.keep(() => this.copy?.write(entry.method, entry.args, data));
           return data;
         },
         (error) => {
@@ -551,6 +666,7 @@ export class QueryClient {
           }
           const failure = classify(entry.method, error);
           entry.error = failure;
+          if (isNotPermitted(error)) this.keep(() => this.copy?.refuse?.(entry.method));
           this.publish(entry);
           throw failure;
         }
@@ -574,6 +690,7 @@ export class QueryClient {
 
   /** A view or fetch let go: an ask nothing waits for is cancelled. */
   private release(entry: Entry) {
+    this.wakeIdle();
     if (entry.observers > 0 || entry.waiters > 0) return;
     if (entry.inflight) {
       entry.inflight.controller.abort();
@@ -602,13 +719,16 @@ export class QueryClient {
       loading: !entry.hasData && entry.error === null && (inflight || this.waiting(entry)),
       refreshing: entry.hasData && inflight,
       error: entry.error,
+      ...(entry.hasData && entry.kept !== undefined ? { kept: entry.kept } : {}),
     };
+    this.wakeIdle();
     const was = entry.state;
     if (
       was.data === next.data &&
       was.loading === next.loading &&
       was.refreshing === next.refreshing &&
-      was.error === next.error
+      was.error === next.error &&
+      was.kept === next.kept
     ) {
       return;
     }

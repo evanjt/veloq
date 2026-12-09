@@ -1,0 +1,134 @@
+# The activity's sheet opened full, a stat's detail, the zones card and the export sheet.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://activity/demo-test-0", TARGET: "activity-detail-screen" }
+- tapOn: { id: "tab-sections", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "activity-id-sections", ID: "tab-sections", PAGES: "2" }
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://activity/demo-test-0", TARGET: "activity-detail-screen" }
+- tapOn: { id: "tab-routes", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "activity-id-routes", ID: "tab-routes" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://activity/demo-test-0", TARGET: "activity-detail-screen" }
+- tapOn: { id: "tab-charts", optional: true }
+- swipe:
+    start: 50%, 54%
+    end: 50%, 8%
+    duration: 900
+# The sheet keeps its scroll from an earlier visit, so back to the top of the Charts tab.
+- repeat:
+    while:
+      notVisible: "Show more"
+    times: 8
+    commands:
+      - swipe:
+          start: 50%, 40%
+          end: 50%, 80%
+          duration: 300
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "activity-id-sheet", ID: "activity-detail-screen" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://activity/demo-test-0", TARGET: "activity-detail-screen" }
+- tapOn: { id: "tab-charts", optional: true }
+# The stats grid sits under the zones row; a scroll stops as soon as its top edge shows.
+# A scroll inside the sheet is unreliable, so fast swipes until a stat card shows.
+- repeat:
+    while:
+      notVisible: { id: "stat-icon-disc" }
+    times: 15
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 45%
+          duration: 300
+- swipe:
+    start: 50%, 70%
+    end: 50%, 50%
+    duration: 300
+- waitForAnimationToEnd:
+    timeout: 2000
+- tapOn: { id: "stat-icon-disc", index: 0, optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-stat-detail", ID: "stat-detail-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "stat-detail-sheet" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://activity/demo-test-0", TARGET: "activity-detail-screen" }
+- tapOn: { id: "tab-charts", optional: true }
+- repeat:
+    while:
+      notVisible: { id: "activity-zones-row" }
+    times: 15
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 45%
+          duration: 300
+- tapOn: { id: "activity-zones-row", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "activity-zones-id", TEXT: "Time in .* zones" }
+# A link to the open activity keeps its cards, so back pops the zones card.
+- runFlow:
+    when:
+      visible: "Time in .* zones"
+    commands:
+      - back
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://activity/demo-test-0", TARGET: "activity-detail-screen" }
+- tapOn: { id: "activity-overflow-menu", optional: true }
+- tapOn: { text: "Export", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-export", ID: "export-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "export-sheet" }
+
+# A strength session: the exercise picker and an exercise's history.
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://activity/demo-strength-push-0", TARGET: "activity-detail-screen" }
+- scrollUntilVisible:
+    element: { id: "exercise-change-0" }
+    direction: DOWN
+    timeout: 20000
+    optional: true
+- tapOn: { id: "exercise-change-0", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-exercise-picker", ID: "exercise-picker-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "exercise-picker-sheet" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://activity/demo-strength-push-0", TARGET: "activity-detail-screen" }
+- scrollUntilVisible:
+    element: { text: "Exercise history" }
+    direction: DOWN
+    timeout: 20000
+    optional: true
+- tapOn: { text: "Exercise history", index: 0, optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "exercise-category", ID: "exercise-records", PAGES: "2" }

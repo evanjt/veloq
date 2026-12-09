@@ -40,6 +40,23 @@ describe('SaveErrorBanner', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it('offers the API key route beside Grant Access when the permission fix is shown', async () => {
+    const onUseApiKey = jest.fn();
+    const { getByText } = await render(
+      <SaveErrorBanner
+        errorMessage="login.oauthUnreachable"
+        showPermissionFix
+        isOAuthLoading={false}
+        onUpgradePermissions={jest.fn()}
+        onUseApiKey={onUseApiKey}
+      />
+    );
+
+    await fireEvent.press(getByText('recording.signOutForApiKey'));
+
+    expect(onUseApiKey).toHaveBeenCalledTimes(1);
+  });
+
   it('offers no space action when the device has room', async () => {
     const { queryByText, getByText } = await renderBanner(undefined);
 

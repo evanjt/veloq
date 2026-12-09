@@ -1,0 +1,63 @@
+# The regional map's sheets: the chooser for overlapping sections and the activities under a
+# point on the heatmap. Both open from a tap on drawn lines, so the camera is first framed on the
+# demo ride through its popup's zoom, which puts the same junction of three sections, and a stretch
+# of heatmap beside it, under the same points on every run.
+appId: ${APP_ID}
+---
+# The map opens a linked activity once per id, so another ride first, then the demo ride.
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://map?activity=demo-test-1", TARGET: "map-screen" }
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://map?activity=demo-test-0", TARGET: "activity-popup" }
+- tapOn: { id: "activity-popup-zoom", optional: true }
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: { id: "activity-popup-close", optional: true }
+- waitForAnimationToEnd:
+    timeout: 3000
+- runFlow:
+    file: layer.yaml
+    env: { LAYER: "sections", ON: "true" }
+- runFlow:
+    file: layer.yaml
+    env: { LAYER: "heatmap", ON: "true" }
+- tapOn: { point: "26%, 38%", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-section-chooser", ID: "section-chooser" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "section-chooser" }
+- runFlow:
+    when:
+      visible: { id: "section-popup-close" }
+    commands:
+      - tapOn: { id: "section-popup-close" }
+# With the sections layer off, the same ride's line is bare heatmap, which asks what lies under it.
+- runFlow:
+    file: layer.yaml
+    env: { LAYER: "sections", ON: "false" }
+# One zoom step closer, past the zoom the map draws per-activity detail at; the point stays put.
+- doubleTapOn: { point: "26%, 38%", optional: true }
+- waitForAnimationToEnd:
+    timeout: 4000
+- runFlow:
+    when:
+      notVisible: { id: "under-point" }
+    commands:
+      - tapOn: { point: "26%, 38%", optional: true }
+- extendedWaitUntil:
+    visible: { id: "under-point" }
+    timeout: 15000
+    optional: true
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-under-point", ID: "under-point" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "under-point" }
+- runFlow:
+    file: layer.yaml
+    env: { LAYER: "sections", ON: "true" }

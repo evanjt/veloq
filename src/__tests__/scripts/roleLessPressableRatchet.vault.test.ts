@@ -78,6 +78,18 @@ describe('the role-less pressable ratchet', () => {
     expect(runGuard(root, {}).status).toBe(1);
   });
 
+  it('passes a PressTarget whose role is none and that hides from a screen reader', () => {
+    const root = treeWith({
+      [FILE]: `<PressTarget
+        accessible={false}
+        accessibilityRole="none"
+        onPress={go}
+      ><Icon /></PressTarget>`,
+    });
+
+    expect(runGuard(root, {}).status).toBe(0);
+  });
+
   it('passes a file sitting exactly on its baseline', () => {
     const root = treeWith({ [FILE]: ROLELESS });
 

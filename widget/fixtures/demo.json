@@ -919,10 +919,10 @@
         "colorKey": "default",
         "id": "weekHours",
         "label": "Week",
-        "spoken": "Week 2 h 38 min, improved",
-        "trendDir": "up",
+        "spoken": "Week 2 h 38 min, steady",
+        "trendDir": "flat",
         "value": "2 h 38 min",
-        "verdict": "improved"
+        "verdict": "flat"
       }
     ],
     "hero": {
@@ -996,19 +996,19 @@
       "colorKey": "default",
       "id": "weekHours",
       "label": "Week",
-      "spoken": "Week 2 h 38 min, improved",
-      "trendDir": "up",
+      "spoken": "Week 2 h 38 min, steady",
+      "trendDir": "flat",
       "value": "2 h 38 min",
-      "verdict": "improved"
+      "verdict": "flat"
     },
     {
       "colorKey": "default",
       "id": "weekCount",
       "label": "#",
-      "spoken": "Activities 2, improved",
-      "trendDir": "up",
+      "spoken": "Activities 2, steady",
+      "trendDir": "flat",
       "value": "2",
-      "verdict": "improved"
+      "verdict": "flat"
     },
     {
       "colorKey": "default",

@@ -56,6 +56,17 @@ const STORED_ROW: &str = r##"{"locale":"en-GB","isMetric":true,"formAsPercent":t
 
 fn store_today_form() {
     crate::with_persistent_engine(|engine| {
+        crate::persistence::library_sources::add(
+            &engine.db,
+            crate::persistence::library_sources::FfiSourceKind::Intervals,
+            Some(crate::persistence::library_sources::FfiSourceScheme::ApiKey),
+            Some("i4242"),
+            100,
+        )
+        .expect("the source");
+    })
+    .expect("the engine");
+    crate::with_persistent_engine(|engine| {
         engine
             .upsert_wellness(&[WellnessRow {
                 date: crate::persistence::wellness::today_iso(),

@@ -16,6 +16,11 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
 
+jest.mock('@tanstack/react-query', () => {
+  const actual = jest.requireActual('@tanstack/react-query');
+  const queryClient = new actual.QueryClient();
+  return { ...actual, useQueryClient: () => queryClient };
+});
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKey());
 jest.mock('@/shared/app', () => ({

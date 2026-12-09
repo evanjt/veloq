@@ -257,7 +257,7 @@ const styles = StyleSheet.create({
     height: RPE_THUMB,
     borderRadius: layout.borderRadiusFull,
     marginLeft: -RPE_THUMB / 2,
-    top: 2,
+    top: spacing.xxs,
   },
   rpeScaleRow: {
     flexDirection: 'row',

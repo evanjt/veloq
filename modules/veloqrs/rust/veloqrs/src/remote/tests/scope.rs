@@ -8,8 +8,9 @@ fn every_method_needs_the_scope_its_effect_calls_for() {
     for method in METHODS {
         let needed = required(method.name);
         let expected = match method.name {
-            "section.delete" | "strength.deleteWorkout" => Scope::Delete,
-            "import.begin" | "import.commit" | "import.cancel" => Scope::Import,
+            "section.delete" | "section.removeName" | "strength.deleteWorkout" => Scope::Delete,
+            "import.begin" | "import.commit" | "import.confirm" | "import.cancel"
+            | "import.stop" => Scope::Import,
             name if name.starts_with("export.") => Scope::Read,
             _ if method.is_write() => Scope::Edit,
             _ => Scope::Read,
@@ -53,6 +54,10 @@ fn a_refusal_names_the_scope_that_is_missing() {
     let held = Scopes::parse(["edit"]).unwrap();
     assert_eq!(refusal(Some(held), "section.rename"), None);
     assert_eq!(refusal(Some(held), "section.list"), None);
+    assert_eq!(
+        refusal(Some(held), "section.removeName").as_deref(),
+        Some("not permitted: this device has no delete scope")
+    );
     assert_eq!(
         refusal(Some(held), "import.begin").as_deref(),
         Some("not permitted: this device has no import scope")

@@ -248,6 +248,68 @@ fn a_changed_byte_of_a_ride_restages_its_month() {
 }
 
 #[test]
+fn a_month_holding_a_part_owed_a_repair_is_left_as_its_pack_holds_it() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run(&engine, dir.path(), &sealing);
+    let before = read_state(&engine.db).unwrap();
+
+    engine
+        .db
+        .execute(
+            "UPDATE time_streams SET times = x'090909' WHERE activity_id = 'c'",
+            [],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO stored_part_repairs (activity_id, part, noted_at) VALUES ('c', 'track', 1)",
+            [],
+        )
+        .unwrap();
+    let held = run(&engine, dir.path(), &sealing);
+
+    assert_eq!(names(&held), [manifest_name(&sealing.key_id)]);
+    assert_eq!((held.months, held.rides), (2, 3));
+    let after = read_state(&engine.db).unwrap();
+    let december = month("2023-12");
+    assert_eq!(after[&december].digest, before[&december].digest);
+
+    engine
+        .db
+        .execute("DELETE FROM stored_part_repairs", [])
+        .unwrap();
+    let sealed = run(&engine, dir.path(), &sealing);
+    assert_eq!(
+        names(&sealed),
+        [
+            pack_name(&sealing.key_id, december).as_str(),
+            manifest_name(&sealing.key_id).as_str()
+        ]
+    );
+}
+
+#[test]
+fn a_month_whose_ride_owes_a_repair_with_no_pack_yet_is_sealed() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    engine
+        .db
+        .execute(
+            "INSERT INTO stored_part_repairs (activity_id, part, noted_at) VALUES ('c', 'track', 1)",
+            [],
+        )
+        .unwrap();
+
+    let first = run(&engine, dir.path(), &sealing);
+
+    assert_eq!(first.staged.len(), 3);
+}
+
+#[test]
 fn a_new_data_key_restages_every_month_and_names_what_it_leaves_behind() {
     let engine = seeded();
     let dir = tempfile::tempdir().unwrap();
@@ -466,4 +528,96 @@ fn the_backup_screen_read_gives_the_status_line() {
         ),
         (true, 3, 2, 1)
     );
+}
+
+/// Scenario: a library of three rides in two months is sealed, and the
+/// destination takes November's pack and nothing else.
+///
+/// Expected behaviour: once November's pack is marked carried the backup screen
+/// counts its two rides as backed up and December as pending. A name sealed
+/// under another key, or for a month with no row, marks nothing.
+#[test]
+fn a_carried_pack_marks_its_month_backed_up_under_its_key() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run(&engine, dir.path(), &sealing);
+
+    let other_key = [9u8; KEY_ID_LEN];
+    mark_pack_carried(&engine.db, &pack_name(&other_key, month("2023-11"))).unwrap();
+    mark_pack_carried(&engine.db, &pack_name(&sealing.key_id, month("2023-10"))).unwrap();
+    let screen = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
+    assert_eq!((screen.rides_backed_up, screen.months_pending), (0, 2));
+
+    mark_pack_carried(&engine.db, &pack_name(&sealing.key_id, month("2023-11"))).unwrap();
+    let screen = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
+    assert_eq!((screen.rides_backed_up, screen.months_pending), (2, 1));
+}
+
+#[test]
+fn saving_the_state_waits_out_a_writer_that_commits_between_its_read_and_its_write() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("routes.db");
+    let path = path.to_str().unwrap();
+    let engine = PersistentEngine::new(path).expect("engine");
+    engine
+        .db
+        .execute("CREATE TABLE pack_state_probe (n INTEGER)", [])
+        .unwrap();
+    let sealing = cheap_sealing(b"1234");
+
+    // Another connection commits while the run's own statements are executing,
+    // as the engine's workers do; it never waits, so a lock held by the run
+    // only makes its write fail.
+    let mut conn = open_run_connection(path).expect("run connection");
+    let other = Connection::open(path).expect("writer connection");
+    other.busy_timeout(std::time::Duration::ZERO).unwrap();
+    let _ = conn.progress_handler(
+        1,
+        Some(move || {
+            other
+                .execute("INSERT INTO pack_state_probe VALUES (1)", [])
+                .ok();
+            false
+        }),
+    );
+
+    let failures: Vec<String> = (0..20)
+        .filter_map(|_| save_state(&conn, &sealing, &[]).err())
+        .collect();
+    assert_eq!(failures, Vec::<String>::new());
+}
+
+/// Scenario: a backup run gathers a ride whose kept original fails its digest,
+/// beside one whose original reads whole.
+///
+/// Expected behaviour: the run marks the damaged ride as having lost its
+/// original and leaves the other unmarked, and a run after the file is kept
+/// again unmarks it.
+#[test]
+fn a_run_that_gathers_a_damaged_original_marks_the_ride_lost() {
+    use crate::persistence::originals::original_lost_since;
+
+    let engine = seeded();
+    let fit = crate::fit::recorded_ride_fit();
+    keep_original(&engine.db, "a", "import", "fit", &fit, 10).unwrap();
+    keep_original(&engine.db, "b", "import", "fit", &fit, 10).unwrap();
+    let damaged = crate::persistence::originals::deflate(&[7u8; 64]).unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE ride_originals SET body = ?1 WHERE activity_id = 'a'",
+            [damaged],
+        )
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+
+    run(&engine, dir.path(), &sealing);
+    assert!(original_lost_since(&engine.db, "a").unwrap().is_some());
+    assert_eq!(original_lost_since(&engine.db, "b").unwrap(), None);
+
+    keep_original(&engine.db, "a", "import", "fit", &fit, 20).unwrap();
+    run(&engine, dir.path(), &sealing);
+    assert_eq!(original_lost_since(&engine.db, "a").unwrap(), None);
 }

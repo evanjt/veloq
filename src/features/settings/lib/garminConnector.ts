@@ -6,7 +6,13 @@
  * setting or backup. The engine is the only caller of Garmin.
  */
 
-import { GarminKeyStatus, type GarminAccount } from 'veloqrs';
+import {
+  FfiSourceKind,
+  FfiSourceScheme,
+  GarminKeyStatus,
+  settings,
+  type GarminAccount,
+} from 'veloqrs';
 
 import {
   CREDENTIAL_KEYCHAIN_OPTIONS,
@@ -42,14 +48,6 @@ export const GARMIN_SETTING_KEYS = {
   autoSwapHandled: 'veloq-garmin-auto-swap-handled',
   offerDeclinedAt: 'veloq-garmin-offer-declined-at',
 } as const;
-
-/**
- * Whether a key was connected on this library: true while one is kept, false
- * after Disconnect. It holds no key, so a record backup carries it, and a
- * restore onto a device without the key reads "Key needed" rather than "off".
- * The engine names the same key as `settings_keys::GARMIN_CONNECTOR_ENABLED`.
- */
-export const GARMIN_CONNECTOR_ENABLED_KEY = '__garmin_connector_enabled';
 
 /** Where the connector stands: a key is kept, one was connected and is now missing, or none was. */
 export type GarminConnectorState = 'connected' | 'keyNeeded' | 'off';
@@ -107,8 +105,30 @@ export async function saveGarminAutoSwap(on: boolean): Promise<void> {
   }
 }
 
-const saveEnabled = (on: boolean): Promise<void> =>
-  setSetting(GARMIN_CONNECTOR_ENABLED_KEY, String(on));
+/**
+ * Whether a key was connected on this library is the library's Garmin source:
+ * connected while a key is kept, removed after Disconnect. It holds no key, so
+ * a record backup carries it, and a restore onto a device without the key
+ * reads "Key needed" rather than "off". With the engine closed nothing is
+ * written, and the next launch that finds the key kept connects the source.
+ */
+async function saveEnabled(on: boolean): Promise<void> {
+  try {
+    if (on) settings.addLibrarySource(FfiSourceKind.Garmin, FfiSourceScheme.PersonalKey, null);
+    else settings.removeLibrarySource(FfiSourceKind.Garmin);
+  } catch (error) {
+    if (__DEV__)
+      console.warn(`[Garmin] The library's Garmin source was not written: ${String(error)}`);
+  }
+}
+
+/** Whether the library lists its Garmin source as connected, as the flag the state reads. */
+async function readEnabled(): Promise<string | null> {
+  const garmin = settings
+    .getLibrarySources()
+    ?.find((source) => source.kind === FfiSourceKind.Garmin);
+  return garmin ? String(garmin.enabled) : null;
+}
 
 const listeners = new Set<() => void>();
 
@@ -138,7 +158,7 @@ interface Deps {
 /** The connector's state from the device: the flag beside the key the keychain holds. */
 export async function readGarminConnectorState(deps: Deps = {}): Promise<GarminConnectorState> {
   const [enabled, { values }] = await Promise.all([
-    (deps.readEnabled ?? (() => getSetting(GARMIN_CONNECTOR_ENABLED_KEY)))(),
+    (deps.readEnabled ?? readEnabled)(),
     readCredentialsWithMigration(deps.io ?? secureStoreIo, [GARMIN_KEY_STORAGE_KEY]),
   ]);
   return garminConnectorState({ enabled: enabled === 'true', keyKept: Boolean(values[0]) });
@@ -190,6 +210,7 @@ export async function readGarminAccount(deps: Deps = {}): Promise<GarminAccount 
   try {
     return (await (deps.engine ?? engineKey).garminAccount()) ?? undefined;
   } catch {
+    // empty-on-error: the account is a label beside a connection that stands, so a failed read shows no name
     return undefined;
   }
 }
@@ -237,7 +258,10 @@ export async function restoreGarminKey(deps: Deps = {}): Promise<void> {
     GARMIN_KEY_STORAGE_KEY,
   ]);
   const key = values[0];
-  if (key) (deps.engine ?? engineKey).holdGarminKey(key);
+  if (!key) return;
+  (deps.engine ?? engineKey).holdGarminKey(key);
+  // A kept key is a connected source, whatever an earlier build wrote.
+  await (deps.setEnabled ?? saveEnabled)(true);
 }
 
 /**

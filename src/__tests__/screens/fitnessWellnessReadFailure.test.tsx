@@ -43,7 +43,9 @@ jest.mock('react-native-gesture-handler', () => ({
 jest.mock('@/shared/ui', () => {
   const { View } = require('react-native');
   return {
+    Button: jest.requireActual('@/shared/ui/Button').Button,
     Card: jest.requireActual('@/shared/ui/Card').Card,
+    Spinner: jest.requireActual('@/shared/ui/Spinner').Spinner,
     ScreenSafeAreaView: View,
     useBottomClearance: () => 0,
     useScrollEndInset: () => 0,
@@ -65,7 +67,10 @@ jest.mock('@/shared/app/useRevealChart', () => ({
     onScrollBeginDrag: jest.fn(),
   }),
 }));
-jest.mock('@/features/wellness', () => ({ timeRangeToDays: () => 90 }));
+jest.mock('@/features/wellness', () => ({
+  timeRangeToDays: () => 90,
+  useHasWellnessSource: () => true,
+}));
 jest.mock('@/features/stats', () => {
   const { View } = require('react-native');
   return {
@@ -96,6 +101,16 @@ jest.mock('@/features/fitness', () => {
     CalendarDayReadout: () => null,
     useFitnessRefresh: () => ({ isRefreshing: false, onRefresh: jest.fn() }),
     useFitnessScreenData: () => ({
+      blocks: [
+        'chart',
+        'wellness',
+        'definitions',
+        'week',
+        'calendar',
+        'season',
+        'performance',
+        'trends',
+      ].map((id) => ({ id, shown: true, anchor: false })),
       training: {
         retry: jest.fn(),
         windows: {

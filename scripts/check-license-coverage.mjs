@@ -38,7 +38,7 @@ const aliases = {
   'react-native-worklets': 'React Native Worklets',
   uniffi: 'UniFFI',
 };
-const firstParty = new Set(['veloqrs', 'tracematch', 'veloq-link']);
+const firstParty = new Set(['veloqrs', 'tracematch', 'veloq-link', 'veloq-import']);
 
 function licenceEntries() {
   const file = read('src/app/licenses.tsx');

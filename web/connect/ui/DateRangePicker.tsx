@@ -1,8 +1,12 @@
 // A date range field drawn by the component kit. The value is two calendar days as `YYYY-MM-DD`
 // strings in the athlete's own day, never instants, so no time zone moves a day. A range with its
 // first day chosen has a null second day until the second is chosen.
+//
+// The calendar's stylesheet loads with the field, which draws once it has.
 
 import { DatePickerInput } from '@mantine/dates';
+
+import { useSheet } from '../sheets';
 
 export type DayRange = readonly [string | null, string | null];
 
@@ -17,6 +21,8 @@ export function DateRangePicker(props: {
   placeholder?: string;
   disabled?: boolean;
 }) {
+  const styled = useSheet('datePicker');
+  if (!styled) return null;
   return (
     <DatePickerInput
       type="range"

@@ -32,11 +32,10 @@ import {
 } from "../format";
 import {
   ATTEMPT_COLUMNS,
-  attemptsAsk,
   attemptsOf,
-  performanceAsk,
   pressedAttempts,
   rankedAttempts,
+  routePageAsks,
   pickedSideOf,
   spreadBins,
   trendBandOf,
@@ -87,13 +86,13 @@ import {
   EmptyState,
   ManagePanel,
   NameField,
-  PeriodPicker,
   SegmentedControl,
   Skeleton,
   type Column,
   ExportMenu,
   type MenuItem,
 } from "../ui";
+import { PeriodPicker } from "../ui/PeriodPicker";
 import { compareAction } from "../compareAction";
 import { useEdit } from "../useEdit";
 import { useSelectionExport } from "../useSelectionExport";
@@ -113,16 +112,11 @@ const DEFAULT_ORDER = { column: "rank", descending: false } as const;
 
 /** The three reads a route's detail is drawn from, asked once for the page and the pane alike. */
 export function useRouteModel(id: string | null, timeRangeDays: number) {
+  const asks = id ? routePageAsks(id, timeRangeDays) : null;
   return {
-    detail: useRouteRead<RouteDetailResult>("route.detail", id ? { id } : null),
-    performance: useRouteRead<Performance>(
-      "route.performance",
-      id ? performanceAsk(id, timeRangeDays) : null,
-    ),
-    attempts: useRouteRead<RouteAttempts>(
-      "route.attempts",
-      id ? attemptsAsk(id) : null,
-    ),
+    detail: useRouteRead<RouteDetailResult>("route.detail", asks?.detail ?? null),
+    performance: useRouteRead<Performance>("route.performance", asks?.performance ?? null),
+    attempts: useRouteRead<RouteAttempts>("route.attempts", asks?.attempts ?? null),
   };
 }
 export type RouteModel = ReturnType<typeof useRouteModel>;
@@ -496,6 +490,7 @@ function AttemptsTable({
       },
       {
         id: "setReference",
+        ...(editor.blocked ? { disabled: true, hint: t(editor.blocked) } : {}),
         label: t("connectPage.routes.setReference"),
         onSelect: () =>
           void editor.run({
@@ -507,6 +502,7 @@ function AttemptsTable({
       },
       {
         id: "resetReference",
+        ...(editor.blocked ? { disabled: true, hint: t(editor.blocked) } : {}),
         label: t("connectPage.routes.resetReference"),
         onSelect: () => void editor.run({ kind: "resetReference", id, was: reference }),
       },
@@ -558,6 +554,7 @@ function AttemptsTable({
           }),
           {
             key: "exclude",
+            disabledReason: editor.blocked ? t(editor.blocked) : undefined,
             label: t("connectPage.routes.excludeSelected"),
             run: (chosen) => onExclude(chosen.map((row) => row.activityId)),
           },
@@ -573,9 +570,11 @@ type Excluded = RouteDetailResult["excludedAttempts"][number];
 /** The attempts left out of the route's figures, each to bring back. */
 function ExcludedTable({
   rows,
+  blockedReason,
   onInclude,
 }: {
   rows: readonly Excluded[];
+  blockedReason: string | undefined;
   onInclude: (ids: string[]) => void;
 }) {
   const { t } = useTranslation();
@@ -616,6 +615,7 @@ function ExcludedTable({
         bulkActions={[
           {
             key: "include",
+            disabledReason: blockedReason,
             label: t("connectPage.routes.includeSelected"),
             run: (chosen) => onInclude(chosen.map((row) => row.activityId)),
           },
@@ -654,6 +654,7 @@ function RouteManage({
       fields={
         <NameField
           key={name}
+          disabledReason={naming.blocked ? t(naming.blocked) : undefined}
           label={t("connectPage.routes.name")}
           saveLabel={t("connectPage.routes.actionRename")}
           value={name}
@@ -673,9 +674,11 @@ function RouteManage({
           <Button
             size="sm"
             disabledReason={
-              referenceAttempt === null
-                ? t("connectPage.routes.setReferenceNeedsAttempt")
-                : undefined
+              editor.blocked
+                ? t(editor.blocked)
+                : referenceAttempt === null
+                  ? t("connectPage.routes.setReferenceNeedsAttempt")
+                  : undefined
             }
             onClick={() =>
               referenceAttempt &&
@@ -691,6 +694,7 @@ function RouteManage({
           </Button>
           <Button
             size="sm"
+            disabledReason={editor.blocked ? t(editor.blocked) : undefined}
             onClick={() => void editor.run({ kind: "resetReference", id, was: reference })}
           >
             {t("connectPage.routes.resetReference")}
@@ -819,7 +823,7 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
             id="route-header"
             glyph={null}
             meta={[
-              t("maps.activitiesCount", { count: detail.activityCount }),
+              t("maps.activitiesCount", { count: detail.group?.activityIds.length ?? 0 }),
               km(detail.distanceMeters),
               `${t("connectPage.facts.climbing")}: ${Math.round(detail.elevationGainMeters)} m`,
             ]
@@ -960,6 +964,7 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
       {detail.excludedAttempts.length > 0 ? (
         <ExcludedTable
           rows={detail.excludedAttempts}
+          blockedReason={batch.blocked ? t(batch.blocked) : undefined}
           onInclude={(ids) => void change(ids, false)}
         />
       ) : null}

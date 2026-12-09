@@ -47,6 +47,24 @@ describe('the veloq page protocol urls', () => {
     expect(parse(url)).toEqual({ kind: 'geo', method, params });
   });
 
+  it('reads a tracks url as the ask its key spells, the map filters and the limit', () => {
+    const ask = {
+      startDate: 1_700_000_000,
+      endDate: 1_710_000_000,
+      sportTypes: ['Ride', 'Run'],
+      distanceBand: 'all',
+      isMetric: true,
+      nameNeedle: 'café & loop',
+      limit: 500,
+    };
+    const url = `veloq://geo/tracks/${encodeURIComponent(JSON.stringify(ask))}?v=9`;
+    expect(parse(url)).toEqual({ kind: 'geo', method: 'geo.tracks', params: ask });
+  });
+
+  it('refuses a tracks url whose key is not an ask', () => {
+    expect(parse('veloq://geo/tracks/probe')).toMatchObject({ kind: 'refused' });
+  });
+
   it('reads a heatmap url as a tile on a base', () => {
     expect(parse('veloq://heatmap-dark/12/2145/1432')).toEqual({
       kind: 'heatmap',

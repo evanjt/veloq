@@ -4,12 +4,13 @@ import { useTheme, useIsOnline } from '@/shared/app';
 import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { useQueryClient } from '@tanstack/react-query';
-import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, layout, spacing, typography, sizes } from '@/theme';
 import { getStoredCredentials, useAuthStore } from '@/shared/app/AuthStore';
 import { SCHEME_LABEL_KEY, sourceFor } from '@/shared/app/source';
 import { useUploadPermissionStore } from '@/features/recording';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
-import { clearAccountData, clearAuthOnly, wipeConfirmMessage } from '@/shared/storage';
+import { wipeConfirmMessage } from '@/shared/storage';
+import { endSession } from '@/features/auth';
 import { useTranslation } from 'react-i18next';
 import { settingsStyles } from './settingsStyles';
 import { Row } from '@/shared/ui/Row';
@@ -37,26 +38,19 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
 
   // Logout logic (moved from AccountSection)
   const queryClient = useQueryClient();
-  const clearCredentials = useAuthStore((s) => s.clearCredentials);
   const resetSyncDateRange = useSyncDateRange((s) => s.reset);
   const { exportRecordBackup } = useExportRecordBackup();
 
   const finishLogout = async (clearAll: boolean) => {
     try {
-      // Cancel in-flight queries first to prevent re-fetches during teardown
-      await queryClient.cancelQueries();
-      if (clearAll) {
-        await clearAccountData(queryClient);
-      } else {
-        await clearAuthOnly(queryClient);
-      }
-      // Recordings stay on device and keep their place in the queue. The hold
-      // at the next sign-in keeps one athlete's rides out of another's account.
-      resetSyncDateRange();
-      useUploadPermissionStore.getState().reset();
-      // Clear credentials last - AuthGate detects isAuthenticated=false and
-      // navigates to /login after the navigation settles to avoid an Android crash.
-      await clearCredentials();
+      await endSession(
+        {
+          queryClient,
+          resetSyncDateRange,
+          resetUploadPermission: () => useUploadPermissionStore.getState().reset(),
+        },
+        clearAll
+      );
     } catch {
       inform({ title: t('alerts.disconnectFailedTitle'), message: t('alerts.failedToDisconnect') });
     }
@@ -82,13 +76,20 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
       });
       return;
     }
+    // A files library never syncs and opens with no network, so its confirm
+    // says the library stays and how to open it again, and nothing about a
+    // connection.
+    const signOutMessage =
+      authMethod === 'files'
+        ? t('alerts.signOutFilesMessage')
+        : offlineConfirmMessage(
+            t('alerts.signOutMessage'),
+            t('alerts.disconnectOffline'),
+            isOnline
+          );
     confirmAction({
       title: t('alerts.signOutTitle'),
-      message: offlineConfirmMessage(
-        t('alerts.signOutMessage'),
-        t('alerts.disconnectOffline'),
-        isOnline
-      ),
+      message: signOutMessage,
       confirmLabel: t('alerts.signOut'),
       cancelLabel: t('common.cancel'),
       destructive: true,
@@ -253,27 +254,23 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
         </ExternalLinkRow>
       )}
 
-      {/* Logout row - keeps cached data for instant re-login. A files library has no session to end. */}
-      {!isFiles && (
-        <>
-          <RowDivider />
-          <Row
-            testID="settings-logout-button"
-            behaviour="act"
-            onPress={handleLogout}
-            accessibilityLabel={signOutLabel}
-          >
-            <Icon
-              name="logout"
-              size={iconSize.lg}
-              color={isDark ? darkColors.textSecondary : colors.textSecondary}
-            />
-            <Txt style={[settingsStyles.actionRowText, isDark && settingsStyles.textLight]}>
-              {signOutLabel}
-            </Txt>
-          </Row>
-        </>
-      )}
+      {/* Logout row - keeps the library. In a files library it leaves the files session. */}
+      <RowDivider />
+      <Row
+        testID="settings-logout-button"
+        behaviour="act"
+        onPress={handleLogout}
+        accessibilityLabel={signOutLabel}
+      >
+        <Icon
+          name="logout"
+          size={iconSize.lg}
+          color={isDark ? darkColors.textSecondary : colors.textSecondary}
+        />
+        <Txt style={[settingsStyles.actionRowText, isDark && settingsStyles.textLight]}>
+          {signOutLabel}
+        </Txt>
+      </Row>
 
       {/* Destructive sign-out - wipes activities/GPS/sections too */}
       {!isDemo && (
@@ -299,8 +296,8 @@ export const ProfileAccountSection = memo(ProfileAccountSectionComponent);
 
 const styles = StyleSheet.create({
   profilePhoto: {
-    width: 56,
-    height: 56,
+    width: sizes.avatarLg,
+    height: sizes.avatarLg,
     borderRadius: layout.borderRadiusFull,
     backgroundColor: colors.surfacePage,
     justifyContent: 'center',

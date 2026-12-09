@@ -16,7 +16,7 @@
   --topbar-height: var(--web-layout-topbar);
   --sidebar-width: var(--web-layout-sidebar);
   --sidebar-width-collapsed: var(--web-layout-sidebar-collapsed);
-  --page-gutter: var(--space-md);
+  --page-gutter: var(--web-space-md);
   color-scheme: light dark;
 }
 
@@ -48,11 +48,6 @@ body {
   display: contents;
 }
 
-a {
-  color: var(--colour-action-link);
-  text-decoration: underline;
-}
-
 /* The shell takes the window's height, so the content pane is the one that scrolls and a
    sticky column inside it stays in view. */
 #shell {
@@ -72,6 +67,10 @@ a {
   border: 0;
 }
 
+.sidebar-slot {
+  display: contents;
+}
+
 #shell > main > #content {
   height: 100%;
 }
@@ -79,7 +78,7 @@ a {
 #topbar {
   display: flex;
   align-items: center;
-  gap: var(--space-sm-plus);
+  gap: var(--web-space-sm-plus);
   min-width: 0;
   height: var(--topbar-height);
   padding: 0 var(--page-gutter);
@@ -108,7 +107,7 @@ a {
 
 #breadcrumb ol {
   display: flex;
-  gap: var(--space-xs-plus);
+  gap: var(--web-space-xs-plus);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -119,7 +118,7 @@ a {
 
 #breadcrumb li + li::before {
   content: '/';
-  margin-right: var(--space-xs-plus);
+  margin-right: var(--web-space-xs-plus);
 }
 
 #breadcrumb a {
@@ -136,11 +135,11 @@ a {
   display: flex;
   flex: 0 1 var(--web-layout-search-max);
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   min-width: var(--web-layout-search-min);
   height: var(--web-size-control);
   justify-content: flex-start;
-  padding: 0 var(--space-sm);
+  padding: 0 var(--web-space-sm);
   color: var(--colour-text-secondary);
   font: inherit;
   text-align: left;
@@ -163,7 +162,7 @@ a {
 }
 
 #topbar-search kbd {
-  padding: 0 var(--space-xs);
+  padding: 0 var(--web-space-xs);
   border: var(--stroke-1) solid var(--colour-border-strong);
   border-radius: var(--web-radius-sm);
   font: inherit;
@@ -175,10 +174,10 @@ a {
   display: flex;
   flex: 0 1 auto;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   min-width: 0;
   height: var(--web-size-control);
-  padding: 0 var(--space-sm);
+  padding: 0 var(--web-space-sm);
   color: var(--colour-action-link);
   font-size: var(--web-type-caption-size);
   line-height: var(--web-type-caption-line);
@@ -193,7 +192,8 @@ a {
 
 #topbar-live .topbar-live-title {
   flex: none;
-  font-weight: var(--web-type-title-weight);
+  font-size: var(--web-type-caption-strong-size);
+  font-weight: var(--web-type-caption-strong-weight);
   white-space: nowrap;
 }
 
@@ -205,14 +205,35 @@ a {
   color: var(--colour-text-secondary);
 }
 
-.account {
+.account,
+.connector {
   position: relative;
+}
+
+.connector #connector-help {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-sm-plus);
+  align-items: stretch;
+  max-width: 28rem;
+}
+
+.connector #connector-help pre {
+  margin: 0;
+  overflow-x: auto;
+}
+
+.connector #connector-help .note {
+  margin: 0;
+  color: var(--colour-text-tertiary);
+  font-size: var(--web-type-caption-size);
+  line-height: var(--web-type-caption-line);
 }
 
 .account #account-menu {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm-plus);
+  gap: var(--web-space-sm-plus);
   align-items: stretch;
 }
 
@@ -222,7 +243,7 @@ a {
 
 .account #account-menu hr {
   width: 100%;
-  margin: var(--space-xs) 0;
+  margin: var(--web-space-xs) 0;
   border: 0;
   border-top: var(--stroke-1) solid var(--colour-border);
 }
@@ -238,11 +259,11 @@ a {
   height: 100%;
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 0 var(--space-sm) var(--space-md);
+  padding: 0 var(--web-space-sm) var(--web-space-md);
   background: var(--colour-surface);
   border-right: var(--stroke-1) solid var(--colour-border);
 }
@@ -253,24 +274,25 @@ a {
   justify-content: space-between;
   flex: none;
   height: var(--topbar-height);
-  padding: 0 var(--space-xs) 0 var(--space-sm);
+  padding: 0 var(--web-space-xs) 0 var(--web-space-sm);
 }
 
 #rail .brand {
   margin: 0;
   color: var(--colour-action-link);
   text-decoration: none;
-  font-size: var(--web-type-bodyLarge-size);
-  font-weight: var(--web-type-title-weight);
+  font-size: var(--web-type-bodyLarge-strong-size);
+  line-height: var(--web-type-bodyLarge-strong-line);
+  font-weight: var(--web-type-bodyLarge-strong-weight);
 }
 
 #rail .group-title {
-  margin: var(--space-sm) 0 var(--space-xs);
-  padding: 0 var(--space-sm);
+  margin: var(--web-space-sm) 0 var(--web-space-xs);
+  padding: 0 var(--web-space-sm);
   color: var(--colour-text-tertiary);
-  font-size: var(--web-type-micro-size);
-  line-height: var(--web-type-micro-line);
-  font-weight: var(--web-type-title-weight);
+  font-size: var(--web-type-micro-strong-size);
+  line-height: var(--web-type-micro-strong-line);
+  font-weight: var(--web-type-micro-strong-weight);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -282,7 +304,7 @@ a {
 
 #rail ul {
   display: grid;
-  gap: var(--space-xxs);
+  gap: var(--web-space-xxs);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -291,9 +313,9 @@ a {
 #rail a {
   display: flex;
   align-items: center;
-  gap: var(--space-sm-plus);
+  gap: var(--web-space-sm-plus);
   min-height: var(--web-size-row);
-  padding: var(--space-xs) var(--space-sm);
+  padding: var(--web-space-xs) var(--web-space-sm);
   border-radius: var(--web-radius-md);
   color: var(--colour-text-secondary);
   font-size: var(--web-type-small-size);
@@ -313,7 +335,7 @@ a {
 #rail a[aria-current='page'] {
   background: var(--colour-state-hover);
   color: var(--colour-text-primary);
-  font-weight: var(--web-type-title-weight);
+  font-weight: var(--web-type-small-strong-weight);
 }
 
 #rail .icon {
@@ -363,6 +385,10 @@ a {
 }
 
 /* The pane takes focus from the skip link, so it is a stop, not a control to outline. */
+#content {
+  position: relative;
+}
+
 #content:focus {
   outline: none;
 }
@@ -370,10 +396,10 @@ a {
 /* Hidden until a keyboard user tabs to it, then the first stop on the page. */
 .skip-link {
   position: absolute;
-  top: var(--space-sm);
-  left: var(--space-sm);
+  top: var(--web-space-sm);
+  left: var(--web-space-sm);
   z-index: var(--layer-overlay);
-  padding: var(--space-xs) var(--space-sm);
+  padding: var(--web-space-xs) var(--web-space-sm);
   border: var(--stroke-2) solid var(--colour-focus-ring);
   border-radius: var(--web-radius-sm);
   background: var(--colour-surface-raised);
@@ -393,6 +419,10 @@ a {
   color: var(--text-muted);
 }
 
+.needs-phone {
+  min-height: 1lh;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -408,8 +438,8 @@ a {
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-xs) var(--space-sm-plus);
+  gap: var(--web-space-sm);
+  padding: var(--web-space-xs) var(--web-space-sm-plus);
   border: var(--stroke-1) solid var(--border);
   border-radius: var(--web-radius-full);
   background: var(--card);
@@ -424,6 +454,20 @@ a {
 .chip:focus-visible {
   outline: var(--focus-width) solid var(--colour-focus-ring);
   outline-offset: var(--focus-offset);
+}
+
+/* Every label the chip can show sits in one cell, the others unseen, so the chip is as wide as
+   the longest in the page's language and a change of state does not move the bar. */
+.chip-label {
+  display: inline-grid;
+}
+
+.chip-label > * {
+  grid-area: 1 / 1;
+}
+
+.chip-label > [aria-hidden='true'] {
+  visibility: hidden;
 }
 
 .dot {
@@ -447,7 +491,7 @@ a {
 
 .details {
   width: min(20rem, 90vw);
-  padding: var(--space-sm-plus) var(--space-md);
+  padding: var(--web-space-sm-plus) var(--web-space-md);
   border: var(--stroke-1) solid var(--border);
   border-radius: var(--web-radius-lg);
   background: var(--card);
@@ -455,14 +499,14 @@ a {
 }
 
 .details h2 {
-  margin: 0 0 var(--space-sm);
+  margin: 0 0 var(--web-space-sm);
   font-size: var(--web-type-body-size);
 }
 
 .details dl {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-xs) var(--space-sm-plus);
+  gap: var(--web-space-xs) var(--web-space-sm-plus);
   margin: 0;
 }
 
@@ -476,7 +520,7 @@ a {
 }
 
 .details figure {
-  margin: var(--space-sm-plus) 0 0;
+  margin: var(--web-space-sm-plus) 0 0;
 }
 
 .details svg {
@@ -500,7 +544,7 @@ a {
 }
 
 .details figcaption {
-  margin-top: var(--space-xs);
+  margin-top: var(--web-space-xs);
   color: var(--text-muted);
   font-size: var(--web-type-small-size);
 }
@@ -516,19 +560,19 @@ a {
 
 #pair {
   max-width: 60rem;
-  margin: var(--space-xl) auto 0;
+  margin: var(--web-space-xl) auto 0;
 }
 
 .pair-body {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-xl);
+  gap: var(--web-space-xl);
   align-items: start;
-  margin-top: var(--space-lg);
+  margin-top: var(--web-space-lg);
 }
 
 .pair-steps p {
-  margin: var(--space-md) 0 0;
+  margin: var(--web-space-md) 0 0;
 }
 
 .pair-data {
@@ -543,7 +587,7 @@ a {
 
 .pair-status {
   display: grid;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   width: 22.5rem;
   max-width: 100%;
 }
@@ -553,11 +597,17 @@ a {
 }
 
 .link-banner {
+  /* Drawn over the top of the pane, so the page under it is laid out the same whether the link
+     is being made or is up, and nothing moves when the banner leaves. */
+  position: absolute;
+  z-index: var(--layer-banner);
+  top: var(--web-space-sm);
+  left: var(--page-gutter);
+  right: var(--page-gutter);
   display: flex;
   align-items: center;
-  gap: var(--space-md);
-  margin-bottom: var(--space-lg);
-  padding: var(--space-sm) var(--space-md);
+  gap: var(--web-space-md);
+  padding: var(--web-space-sm) var(--web-space-md);
   border: var(--stroke-hairline) solid var(--colour-neutral-300);
   border-radius: var(--web-radius-lg);
   background: var(--colour-surface-raised);
@@ -587,7 +637,7 @@ a {
 #keys dl {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: var(--space-sm) var(--space-md);
+  gap: var(--web-space-sm) var(--web-space-md);
 }
 
 #keys dd {
@@ -604,7 +654,7 @@ a {
 }
 
 #keys h3 {
-  margin: var(--space-sm) 0;
+  margin: var(--web-space-sm) 0;
   font-size: var(--web-type-small-size);
 }
 
@@ -613,7 +663,7 @@ a {
 }
 
 #keys kbd {
-  padding: 0 var(--space-xs);
+  padding: 0 var(--web-space-xs);
   border: var(--stroke-1) solid var(--colour-border-strong);
   border-radius: var(--web-radius-sm);
   font: inherit;
@@ -621,14 +671,14 @@ a {
 }
 
 #keys kbd + kbd {
-  margin-left: var(--space-xs);
+  margin-left: var(--web-space-xs);
 }
 
 #palette-input {
   box-sizing: border-box;
   width: min(var(--web-layout-palette), 80vw);
   height: var(--web-size-control);
-  padding: 0 var(--space-sm);
+  padding: 0 var(--web-space-sm);
   color: inherit;
   background: var(--colour-surface-input);
   border: var(--stroke-1) solid var(--colour-border-strong);
@@ -637,7 +687,7 @@ a {
 
 .palette-list {
   max-height: 50vh;
-  margin: var(--space-sm) 0 0;
+  margin: var(--web-space-sm) 0 0;
   padding: 0;
   overflow-y: auto;
   list-style: none;
@@ -646,9 +696,9 @@ a {
 .palette-list li {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   min-height: var(--web-size-row);
-  padding: 0 var(--space-sm);
+  padding: 0 var(--web-space-sm);
   border-radius: var(--web-radius-sm);
   cursor: pointer;
 }
@@ -671,8 +721,8 @@ a {
 }
 
 .palette-heading {
-  margin: var(--space-sm) 0 var(--space-xs);
-  padding: 0 var(--space-sm);
+  margin: var(--web-space-sm) 0 var(--web-space-xs);
+  padding: 0 var(--web-space-sm);
   color: var(--colour-text-tertiary);
   font-size: var(--web-type-micro-size);
   cursor: default;

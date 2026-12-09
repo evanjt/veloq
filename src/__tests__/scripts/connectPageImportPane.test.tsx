@@ -11,7 +11,7 @@
 import { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ImportPane, isAcceptedFile } from '../../../web/connect/ImportPane';
-import type { Upload } from '../../../web/connect/session';
+import type { ImportPreview, Upload } from '../../../web/connect/session';
 import { createWithKit as create } from '../__shared__/connectKit';
 
 const JOB = {
@@ -57,11 +57,17 @@ describe('the import pane', () => {
   it('calls importArchive once with the chosen file', async () => {
     const importArchive = jest.fn(async () => undefined);
     const root = await mount(
-      <ImportPane upload={null} notice={null} importArchive={importArchive} />
+      <ImportPane
+        upload={null}
+        notice={null}
+        importArchive={importArchive}
+        stopImport={jest.fn()}
+        confirmImport={jest.fn()}
+      />
     );
     const file = { name: 'rides.zip', size: 10 } as File;
-    const input = root.root.findByType('input');
-    expect(input.props.accept).toBe('.zip,.fit,.fit.gz');
+    const input = root.root.find((n) => n.type === 'input' && n.props.id === 'import-file');
+    expect(input.props.accept).toBe('.zip,.gz,.fit,.gpx,.tcx');
     await act(async () => {
       input.props.onChange({ currentTarget: { files: [file], value: 'x' } });
     });
@@ -72,10 +78,18 @@ describe('the import pane', () => {
   it('calls nothing when the choice is empty', async () => {
     const importArchive = jest.fn(async () => undefined);
     const root = await mount(
-      <ImportPane upload={null} notice={null} importArchive={importArchive} />
+      <ImportPane
+        upload={null}
+        notice={null}
+        importArchive={importArchive}
+        stopImport={jest.fn()}
+        confirmImport={jest.fn()}
+      />
     );
     await act(async () => {
-      root.root.findByType('input').props.onChange({ currentTarget: { files: [] } });
+      root.root
+        .find((n) => n.type === 'input' && n.props.id === 'import-file')
+        .props.onChange({ currentTarget: { files: [] } });
     });
     expect(importArchive).not.toHaveBeenCalled();
     expect(progress(root)).toBeUndefined();
@@ -87,12 +101,33 @@ describe('the import pane', () => {
     ['waiting', 'connectPage.import.waiting'],
   ] as const)('draws bytes against size while %s', async (phase, key) => {
     const root = await mount(
-      <ImportPane upload={upload({ phase })} notice={null} importArchive={jest.fn()} />
+      <ImportPane
+        upload={upload({ phase })}
+        notice={null}
+        importArchive={jest.fn()}
+        stopImport={jest.fn()}
+        confirmImport={jest.fn()}
+      />
     );
     const line = progress(root);
     expect(line.props.value).toBe(1_000_000);
     expect(line.props.max).toBe(4_000_000);
     expect(textOf(root.root.findByProps({ id: 'import-status' }))).toBe(key);
+  });
+
+  it('says the phone is away in the background wording while the phone holds the upload', async () => {
+    const root = await mount(
+      <ImportPane
+        upload={upload({ phase: 'waiting', away: true })}
+        notice={null}
+        importArchive={jest.fn()}
+        stopImport={jest.fn()}
+        confirmImport={jest.fn()}
+      />
+    );
+    expect(textOf(root.root.findByProps({ id: 'import-status' }))).toBe(
+      'connectPage.waiting.background'
+    );
   });
 
   it('draws the job counts and the failed names once the phone reports', async () => {
@@ -101,6 +136,8 @@ describe('the import pane', () => {
         upload={upload({ phase: 'finished', done: 4_000_000, job: JOB })}
         notice={null}
         importArchive={jest.fn()}
+        stopImport={jest.fn()}
+        confirmImport={jest.fn()}
       />
     );
     const counts = textOf(root.root.findByProps({ id: 'import-counts' }));
@@ -110,12 +147,64 @@ describe('the import pane', () => {
     expect(textOf(root.root.findByProps({ id: 'import-failures' }))).toContain('broken.fit');
   });
 
+  it('draws every class the scan counted and confirms only on the button', async () => {
+    const confirmImport = jest.fn();
+    const totals = { new: 4, enhances: 1, held: 2, notActivity: 3, unsupported: 5, unreadable: 6 };
+    const root = await mount(
+      <ImportPane
+        upload={upload({
+          phase: 'previewed',
+          done: 4_000_000,
+          preview: {
+            runId: 1,
+            confirmed: false,
+            totals,
+            kind: 'new',
+            firstStart: null,
+            lastStart: null,
+            sports: [],
+            entries: [],
+          } as unknown as ImportPreview,
+        })}
+        notice={null}
+        importArchive={jest.fn()}
+        stopImport={jest.fn()}
+        confirmImport={confirmImport}
+      />
+    );
+    for (const [kind, count] of Object.entries(totals)) {
+      expect(textOf(root.root.findByProps({ id: `import-preview-${kind}` }))).toBe(String(count));
+    }
+    expect(confirmImport).not.toHaveBeenCalled();
+    await act(async () => {
+      root.root.findByProps({ id: 'import-confirm' }).props.onClick();
+    });
+    expect(confirmImport).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt('offers no confirm before the scan is read or once the import runs', async () => {
+    for (const phase of ['scanning', 'importing', 'finished'] as const) {
+      const root = await mount(
+        <ImportPane
+          upload={upload({ phase })}
+          notice={null}
+          importArchive={jest.fn()}
+          stopImport={jest.fn()}
+          confirmImport={jest.fn()}
+        />
+      );
+      expect(root.root.findAll((n) => n.props.id === 'import-confirm')).toHaveLength(0);
+    }
+  });
+
   it('shows the write notice and a failed upload', async () => {
     const root = await mount(
       <ImportPane
         upload={upload({ phase: 'failed', error: 'refused' })}
         notice={'connectPage.notice.phoneLocked' as never}
         importArchive={jest.fn()}
+        stopImport={jest.fn()}
+        confirmImport={jest.fn()}
       />
     );
     expect(textOf(root.root.findByProps({ id: 'import-notice' }))).toBe(
@@ -139,7 +228,13 @@ describe('the import pane', () => {
   it('starts the same upload for a dropped .fit file as for a chosen one', async () => {
     const importArchive = jest.fn(async () => undefined);
     const root = await mount(
-      <ImportPane upload={null} notice={null} importArchive={importArchive} />
+      <ImportPane
+        upload={null}
+        notice={null}
+        importArchive={importArchive}
+        stopImport={jest.fn()}
+        confirmImport={jest.fn()}
+      />
     );
     const { file } = await dropOn(root, 'ride.fit');
     expect(importArchive).toHaveBeenCalledTimes(1);
@@ -149,7 +244,13 @@ describe('the import pane', () => {
   it('refuses a dropped file of another type with the pane notice', async () => {
     const importArchive = jest.fn(async () => undefined);
     const root = await mount(
-      <ImportPane upload={null} notice={null} importArchive={importArchive} />
+      <ImportPane
+        upload={null}
+        notice={null}
+        importArchive={importArchive}
+        stopImport={jest.fn()}
+        confirmImport={jest.fn()}
+      />
     );
     const { preventDefault } = await dropOn(root, 'notes.txt');
     expect(preventDefault).toHaveBeenCalled();
@@ -157,11 +258,11 @@ describe('the import pane', () => {
     expect(root.root.findAllByProps({ id: 'import-notice' }).length).toBeGreaterThan(0);
   });
 
-  it.each(['a.zip', 'a.FIT', 'a.fit.gz'])('accepts %s', (name) => {
+  it.each(['a.zip', 'a.FIT', 'a.fit.gz', 'a.gz', 'a.gpx', 'a.tcx'])('accepts %s', (name) => {
     expect(isAcceptedFile(name)).toBe(true);
   });
 
-  it.each(['a.txt', 'a.gz', 'fit', ''])('refuses %s', (name) => {
+  it.each(['a.txt', 'fit', ''])('refuses %s', (name) => {
     expect(isAcceptedFile(name)).toBe(false);
   });
 });

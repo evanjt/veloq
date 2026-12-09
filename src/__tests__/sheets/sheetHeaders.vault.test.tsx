@@ -92,6 +92,17 @@ const SHEETS: Record<
     input: { selectedType: 'Ride', mode: 'review' },
     dismiss: 'cancel',
   },
+  'sheets/activity-edit': {
+    load: () => require('@/app/sheets/activity-edit').default,
+    input: {
+      activityId: 'a1',
+      edits: {
+        edited: { name: 'Lake loop' },
+        source: { name: 'Morning Ride', sport: 'Ride', rpe: 4 },
+      },
+    },
+    dismiss: 'cancel',
+  },
   'sheets/insight': {
     load: () => require('@/app/sheets/insight').default,
     input: {
@@ -314,6 +325,8 @@ describe.each(Object.keys(SCREEN_SHEETS))('%s', (route) => {
         (node) =>
           typeof node.type === 'string' &&
           surfaces.includes(StyleSheet.flatten(node.props.style)?.backgroundColor) &&
+          // The disc under a sport icon's corner badge keeps the badge legible; it is not the sheet's fill.
+          node.props.testID !== 'sport-icon-badge-ground' &&
           !insideField(node)
       );
       expect(painted).toHaveLength(0);

@@ -22,13 +22,30 @@ import { APPSTORE_PHONE_SHOTS, PLAY_PHONE_SHOTS } from '../../../scripts/validat
 
 const ROOT = path.resolve(__dirname, '../../..');
 const FLOW = fs.readFileSync(path.join(ROOT, '.maestro', 'store-capture.yaml'), 'utf8');
+const { loadAll } = require('js-yaml') as { loadAll: (source: string) => unknown[] };
 const TARGETS: StoreTarget[] = ['play', 'appstore', 'ipad'];
+const SHOT_HELPER = 'helpers/store-shot.yaml';
 
-/** The stems the flow writes, in the order it takes them. */
+interface Step {
+  takeScreenshot?: string;
+  runFlow?: { file?: string; env?: { SHOT?: string } };
+  [key: string]: unknown;
+}
+
+const STEPS = (loadAll(FLOW).find(Array.isArray) ?? []) as Step[];
+
+/**
+ * The stem a step takes. The flow shoots through the store-shot helper, which
+ * names the shot in SHOT; a direct screenshot names it by its path.
+ */
+function shotStem(step: Step): string | undefined {
+  if (step.runFlow?.file === SHOT_HELPER) return step.runFlow.env?.SHOT;
+  return /store-capture\/([^"]+)$/.exec(step.takeScreenshot ?? '')?.[1];
+}
+
+/** The stems the flow takes, in the order it takes them. */
 function flowStems(): string[] {
-  return [...FLOW.matchAll(/takeScreenshot:\s*"screenshots\/store-capture\/([^"]+)"/g)].map(
-    (m) => m[1]
-  );
+  return STEPS.map(shotStem).filter((stem): stem is string => stem !== undefined);
 }
 
 describe('the store shot list', () => {
@@ -105,16 +122,17 @@ describe('the capture flow', () => {
     expect(i).toBeGreaterThan(-1);
     return i;
   };
+  const shotAt = (stem: string) => at(`SHOT: "${stem}"`);
 
   it('sets the satellite style, 3D terrain and the heatmap before the map shot', () => {
-    const shot = at('store-capture/03-map');
+    const shot = shotAt('03-map');
     expect(at('map-style-satellite')).toBeLessThan(shot);
     expect(at('terrain-3d-always')).toBeLessThan(shot);
     expect(at('map-toggle-heatmap')).toBeLessThan(shot);
   });
 
   it('closes the layers menu after the heatmap toggle and asserts it gone before the map shot', () => {
-    const shot = at('store-capture/03-map');
+    const shot = shotAt('03-map');
     const heatmap = FLOW.lastIndexOf('map-toggle-heatmap', shot);
     const closed = FLOW.indexOf('helpers/close-map-layers.yaml', heatmap);
     expect(closed).toBeGreaterThan(heatmap);
@@ -122,52 +140,58 @@ describe('the capture flow', () => {
   });
 
   it('closes the ride popup and asserts it gone before the map shot', () => {
-    const shot = at('store-capture/03-map');
+    const shot = shotAt('03-map');
     const closeTap = FLOW.lastIndexOf('activity-popup-close', shot);
     expect(closeTap).toBeGreaterThan(at('regional-map-ready'));
     expect(FLOW.slice(closeTap, shot)).toMatch(/assertNotVisible:\s*\n\s+id: "activity-popup"/);
   });
 
   it('frames the map on the Valais ride rather than the library default', () => {
-    expect(FLOW.slice(0, at('store-capture/03-map'))).toContain('veloq://map?activity=demo-test-0');
+    expect(FLOW.slice(0, shotAt('03-map'))).toContain('veloq://map?activity=demo-test-0');
   });
 
   it('scrolls the feed to its top before the feed shot', () => {
-    const feed = FLOW.slice(0, at('store-capture/01-feed'));
+    const feed = FLOW.slice(0, shotAt('01-feed'));
     expect(feed).toContain('home-activity-list');
   });
 
   it('waits for the Insights routes line to clear before the insights shot', () => {
-    const before = FLOW.slice(0, at('store-capture/06-insights'));
+    const before = FLOW.slice(0, shotAt('06-insights'));
     expect(before.lastIndexOf('routes-sync-banner')).toBeGreaterThan(
       before.indexOf('insights-panel')
     );
   });
 
   it('refuses every shot while the routes sync banner is up', () => {
-    const steps = FLOW.split('\n- ').slice(1);
-    const shots = steps.flatMap((step, i) => (step.startsWith('takeScreenshot:') ? [i] : []));
+    const shots = STEPS.flatMap((step, i) => (shotStem(step) !== undefined ? [i] : []));
     expect(shots.length).toBeGreaterThan(0);
     for (const i of shots) {
-      const guard = steps.slice(Math.max(0, i - 2), i).join('\n- ');
-      expect(guard).toMatch(/assertNotVisible:\s*\n\s+id: "routes-sync-banner"/);
+      const guard = STEPS.slice(Math.max(0, i - 2), i);
+      expect(guard).toContainEqual({ assertNotVisible: { id: 'routes-sync-banner' } });
     }
   });
 
   it('switches debug mode off again after the section shot, before the map and activity shots', () => {
-    const section = at('store-capture/02-section');
+    const section = shotAt('02-section');
     const debugOn = FLOW.indexOf(
       'checked: false\n    commands:\n      - tapOn:\n          id: "settings-debug-switch"'
     );
     expect(debugOn).toBeGreaterThan(-1);
     expect(debugOn).toBeLessThan(section);
-    const offAgain = FLOW.indexOf('checked: false\n', section);
+    const map = shotAt('03-map');
+    const offAgain = FLOW.indexOf(
+      'checked: true\n    commands:\n      - tapOn:\n          id: "settings-debug-switch"',
+      section
+    );
     expect(offAgain).toBeGreaterThan(section);
-    expect(offAgain).toBeLessThan(at('store-capture/03-map'));
+    expect(offAgain).toBeLessThan(map);
+    expect(FLOW.slice(offAgain, map)).toMatch(
+      /assertNotVisible:\s*\n\s+id: "settings-debug-switch"/
+    );
   });
 
   it('switches debug mode off, and asserts it reads off, before the first shot', () => {
-    const first = at('store-capture/01-feed');
+    const first = shotAt('01-feed');
     const off = FLOW.indexOf('checked: true');
     expect(off).toBeGreaterThan(-1);
     expect(off).toBeLessThan(first);

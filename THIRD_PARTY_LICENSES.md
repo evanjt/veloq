@@ -390,6 +390,7 @@ This register lists every direct app and engine dependency. The in-app Third-par
 | react-native-body-highlighter | MIT | https://github.com/nicoss54/react-native-body-highlighter |
 | react-native-cloud-storage | MIT | https://github.com/kuatsu/react-native-cloud-storage |
 | react-native-gesture-handler | MIT | https://github.com/software-mansion/react-native-gesture-handler |
+| react-native-health-connect | MIT | https://github.com/matinzd/react-native-health-connect |
 | react-native-iap | MIT | https://github.com/hyodotdev/openiap |
 | react-native-nitro-modules | MIT | https://github.com/mrousavy/nitro |
 | react-native-paper | MIT | https://github.com/callstack/react-native-paper |

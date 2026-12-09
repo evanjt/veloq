@@ -17,6 +17,11 @@ import { KM_TO_MI, M_TO_FT } from '@/shared/format/format';
 
 let mockIsMetric = true;
 
+jest.mock('@tanstack/react-query', () => {
+  const actual = jest.requireActual('@tanstack/react-query');
+  const queryClient = new actual.QueryClient();
+  return { ...actual, useQueryClient: () => queryClient };
+});
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKey());
 jest.mock('@/shared/app', () => ({

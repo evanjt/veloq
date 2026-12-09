@@ -27,7 +27,8 @@ import {
   zoomOut,
 } from './scale';
 import { Readout, Tooltip } from './Tooltip';
-import { ChartToolbar, useBrushHint } from './ChartToolbar';
+import { ChartTableView, ChartToolbar } from './ChartToolbar';
+import { chartTable } from './chartTable';
 import { useBrush } from './useBrush';
 import { useChartKeys } from './useChartKeys';
 import { useMeasure, useWidth } from './useSize';
@@ -55,6 +56,8 @@ export type CurveProps = {
   height?: number;
   /** Written on the button that undoes a zoom. */
   resetLabel?: string;
+  /** The page and the period, which name the files the menu saves. Unset, the label does. */
+  exportAs?: readonly string[];
 };
 
 export function Curve(props: CurveProps) {
@@ -63,6 +66,7 @@ export function Curve(props: CurveProps) {
   const measure = useMeasure(ref);
   const [at, setAt] = useState<number | null>(null);
   const [zoom, setZoom] = useState<[number, number] | null>(null);
+  const [tabled, setTabled] = useState(false);
   const all = props.xs.flatMap((x, i) => {
     const y = props.ys[i];
     return x > 0 && y !== undefined && Number.isFinite(y) ? [{ x, y }] : [];
@@ -91,10 +95,8 @@ export function Curve(props: CurveProps) {
   const height = drawingHeight(width, margins, props.height);
   const box = plotBox(width, height, margins);
   const xScale = logX([low, high], box.left, box.right);
-  const [hint, dismissHint] = useBrushHint();
   const brush = useBrush(xScale, all.length > 1, (next) => {
     if (withIn(next).length <= 1) return;
-    dismissHint();
     setZoom(next);
   });
   const full: [number, number] = [first, last];
@@ -109,12 +111,38 @@ export function Curve(props: CurveProps) {
     setAt,
     count: samples.length,
     onReset: () => setZoom(null),
+    onZoomIn: () => zoomTo(logged(zoomIn(logOf(domain)))),
+    onZoomOut: () => {
+      const next = zoomOut(logOf(domain), logOf(full));
+      zoomTo(next === null ? null : logged(next));
+    },
     onZoom: (r) => {
       const low = samples[r.from]?.x;
       const high = samples[r.to]?.x;
       if (low !== undefined && high !== undefined) zoomTo([low, high]);
     },
   });
+  const table = chartTable(
+    [props.xTitle, props.yTitle],
+    samples.map((_, i) => i),
+    (i) => {
+      const s = samples[i];
+      return s ? [props.xFormat(s.x), props.yFormat(s.y)] : [];
+    }
+  );
+  const menu = {
+    table,
+    names: props.exportAs ?? [props.label],
+    zoomedTo: zoom === null ? null : `${props.xFormat(low)} ${props.xFormat(high)}`,
+    frame: ref,
+    tabled,
+    onTabled: setTabled,
+    onZoomIn: () => zoomTo(logged(zoomIn(logOf(domain)))),
+    onZoomOut: () => {
+      const next = zoomOut(logOf(domain), logOf(full));
+      zoomTo(next === null ? null : logged(next));
+    },
+  };
   if (all.length < 2)
     return (
       <ChartEmpty title={props.empty} {...(props.emptyNote ? { note: props.emptyNote } : {})} />
@@ -144,100 +172,107 @@ export function Curve(props: CurveProps) {
     <figure className="chart curve" ref={ref}>
       <ChartToolbar
         zoomed={zoom !== null}
-        hint={hint}
         resetLabel={props.resetLabel}
-        onZoomIn={() => zoomTo(logged(zoomIn(logOf(domain))))}
-        onZoomOut={() => {
-          const next = zoomOut(logOf(domain), logOf(full));
-          zoomTo(next === null ? null : logged(next));
-        }}
         onReset={() => setZoom(null)}
+        data={menu}
       />
-      <svg
-        width={width}
-        height={height}
-        viewBox={`0 0 ${width} ${height}`}
-        fontSize={TEXT_PX}
-        role="group"
-        aria-label={props.label}
-        tabIndex={0}
-        onPointerDown={(event) => {
-          if (event.button !== 0) return;
-          event.currentTarget.setPointerCapture?.(event.pointerId);
-          brush.start(pixelOf(event));
-        }}
-        onPointerMove={(event) => {
-          const px = pixelOf(event);
-          if (brush.drag) brush.move(px);
-          else
-            setAt(
-              nearestIndex(
-                points.map((p) => p.x),
-                px
-              )
-            );
-        }}
-        onPointerUp={() => {
-          brush.end();
-        }}
-        onPointerCancel={brush.cancel}
-        onPointerLeave={() => {
-          if (!brush.drag) setAt(null);
-        }}
-        onDoubleClick={() => setZoom(null)}
-        onKeyDown={keys.onKeyDown}
-        onBlur={() => setAt(null)}
-      >
-        <ValueGrid
-          axis={axis}
-          box={box}
-          format={yTick}
-          title={props.yTitle}
-          width={width}
-          measure={measure}
-        />
-        <XAxisRow ticks={ticks} box={box} title={props.xTitle} measure={measure} />
-        <path className="mark-line" d={d} fill="none" stroke={props.colour} />
-        {sample && marker ? (
-          <>
-            <line className="crosshair" x1={marker.x} x2={marker.x} y1={box.top} y2={box.bottom} />
-            <circle
-              className="crosshair-dot"
-              cx={marker.x}
-              cy={marker.y}
-              r={4}
-              fill={props.colour}
+      {tabled ? (
+        <ChartTableView table={table} label={props.label} />
+      ) : (
+        <>
+          <svg
+            width={width}
+            height={height}
+            viewBox={`0 0 ${width} ${height}`}
+            fontSize={TEXT_PX}
+            role="group"
+            aria-label={props.label}
+            tabIndex={0}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+              brush.start(pixelOf(event));
+            }}
+            onPointerMove={(event) => {
+              const px = pixelOf(event);
+              if (brush.drag) brush.move(px);
+              else
+                setAt(
+                  nearestIndex(
+                    points.map((p) => p.x),
+                    px
+                  )
+                );
+            }}
+            onPointerUp={() => {
+              brush.end();
+            }}
+            onPointerCancel={brush.cancel}
+            onPointerLeave={() => {
+              if (!brush.drag) setAt(null);
+            }}
+            onDoubleClick={() => setZoom(null)}
+            onKeyDown={keys.onKeyDown}
+            onBlur={() => setAt(null)}
+          >
+            <ValueGrid
+              axis={axis}
+              box={box}
+              format={yTick}
+              title={props.yTitle}
+              width={width}
+              measure={measure}
             />
-          </>
-        ) : null}
-        {keys.range ? (
-          <rect
-            className="brush"
-            x={points[keys.range.from]?.x ?? 0}
-            y={box.top}
-            width={(points[keys.range.to]?.x ?? 0) - (points[keys.range.from]?.x ?? 0)}
-            height={box.bottom - box.top}
+            <XAxisRow ticks={ticks} box={box} title={props.xTitle} measure={measure} />
+            <path className="mark-line" d={d} fill="none" stroke={props.colour} />
+            {sample && marker ? (
+              <>
+                <line
+                  className="crosshair"
+                  x1={marker.x}
+                  x2={marker.x}
+                  y1={box.top}
+                  y2={box.bottom}
+                />
+                <circle
+                  className="crosshair-dot"
+                  cx={marker.x}
+                  cy={marker.y}
+                  r={4}
+                  fill={props.colour}
+                />
+              </>
+            ) : null}
+            {keys.range ? (
+              <rect
+                className="brush"
+                x={points[keys.range.from]?.x ?? 0}
+                y={box.top}
+                width={(points[keys.range.to]?.x ?? 0) - (points[keys.range.from]?.x ?? 0)}
+                height={box.bottom - box.top}
+              />
+            ) : null}
+            {brush.drag ? (
+              <rect
+                className="brush"
+                x={dragLeft}
+                y={box.top}
+                width={dragRight - dragLeft}
+                height={box.bottom - box.top}
+              />
+            ) : null}
+          </svg>
+          <Tooltip
+            lines={sample ? [text] : []}
+            x={marker?.x ?? 0}
+            left={box.left}
+            right={box.right}
+            top={box.top}
+            measure={measure}
           />
-        ) : null}
-        {brush.drag ? (
-          <rect
-            className="brush"
-            x={dragLeft}
-            y={box.top}
-            width={dragRight - dragLeft}
-            height={box.bottom - box.top}
-          />
-        ) : null}
-      </svg>
-      <Tooltip
-        lines={sample ? [text] : []}
-        x={marker?.x ?? 0}
-        left={box.left}
-        right={box.right}
-        top={box.top}
-        measure={measure}
-      />
-      <Readout text={text} />
+          <Readout text={text} />
+        </>
+      )}
     </figure>
   );
 }

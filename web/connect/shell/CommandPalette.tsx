@@ -27,6 +27,7 @@ import { usePageActions } from '../paletteActions';
 import { NAV } from '../pages';
 import { feedPageAsk } from '../link';
 import { parse, type Route } from '../router';
+import { carryScope } from '../scope';
 import { opening, queryFor } from '../routesList';
 import { SETTINGS_GROUPS } from '../settings';
 import { stepIndex } from '../ui/behaviour';
@@ -95,6 +96,8 @@ type PaletteProps = {
   open: boolean;
   onClose: () => void;
   navigate: (route: Route) => void;
+  /** The address held, whose analysis scope the analysis pages keep. */
+  route?: Route;
   actions: readonly PaletteAction[];
 };
 
@@ -193,7 +196,7 @@ function OpenPalette(props: PaletteProps) {
       id: `page:${page.key}`,
       kind: 'page',
       label: t(page.title),
-      route: parse(page.href),
+      route: props.route ? carryScope(props.route, parse(page.href)) : parse(page.href),
     }));
     const settings: Found[] = SETTINGS_GROUPS.flatMap((group) => group.rows).map((row) => ({
       id: `setting:${row.screen}`,

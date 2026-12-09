@@ -142,7 +142,7 @@ const ROWS: [State, Expected][] = [
     state('files', false, null),
     {
       header: null,
-      canRecord: [false, 'not_signed_in'],
+      canRecord: [true, 'ok'],
       writeMissing: false,
       uploadReachesEngine: false,
       registersOnLaunch: false,

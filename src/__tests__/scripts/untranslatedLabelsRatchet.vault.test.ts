@@ -18,6 +18,7 @@ const GUARD = path.join(REPO, 'scripts/lint-untranslated-labels.mjs');
 
 const DEBUG_SCREENS = [
   'src/app/debug.tsx',
+  'src/app/dev-gallery.tsx',
   'src/features/insights/components/InsightDebugPanel.tsx',
   'src/features/routes/components/DebugInfoPanel.tsx',
   'src/features/routes/components/SyncDebugSection.tsx',

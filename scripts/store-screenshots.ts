@@ -12,6 +12,7 @@
  *   --site-copy           only rewrite the docs/index.html hero and feature grid from the listings
  *   --out <dir>           output root override; such runs never touch fastlane
  *   --raw-dir <dir>       raw capture root override (stand-in testing)
+ *   --variant <name>      render one listing variant (scripts/store-variants.ts) under --out
  *
  * A locale is a captured Play locale (scripts/store-locales.ts,
  * captureLocales), and no locale means every one. `npm run store:screenshots`
@@ -42,7 +43,7 @@ import {
   type SiteSets,
 } from './site-copy';
 import { captureLocales, WEB_LOCALE, type CaptureLocale } from './store-locales';
-import { CAPTURED_STEMS, SHOT_LAYOUTS, shotsFor, type StoreTarget } from './store-shots';
+import { CAPTURED_STEMS, shotsFor, type StoreTarget } from './store-shots';
 import {
   PANEL_LOCALES,
   PRIVACY_CAPTION,
@@ -68,7 +69,15 @@ import {
   type Caption,
 } from './store-templates';
 
-import { storePalette, type StorePalette } from './store-theme';
+import { type StorePalette } from './store-theme';
+import {
+  SHIPPED_VARIANT,
+  variantLayout,
+  variantNamed,
+  variantPalette,
+  variantStems,
+  type StoreVariant,
+} from './store-variants';
 import { readImageInfo } from './validate-store-metadata';
 
 const ROOT = path.resolve(__dirname, '..');
@@ -357,12 +366,18 @@ function rawPlatform(target: Target): string {
   return 'android'; // play, feature, web
 }
 
-/** The raw captures a target is built from, in shot order. */
-function captureStems(target: Exclude<Target, 'web'>): readonly string[] {
+/** The raw captures a target is built from, in the order the variant gives them. */
+function captureStems(
+  target: Exclude<Target, 'web'>,
+  variant: StoreVariant = SHIPPED_VARIANT
+): readonly string[] {
   if (target === 'feature') return CAPTURED_STEMS;
-  return shotsFor(target)
-    .filter((shot) => shot.source === 'captured')
-    .map((shot) => shot.stem);
+  return variantStems(
+    variant,
+    shotsFor(target)
+      .filter((shot) => shot.source === 'captured')
+      .map((shot) => shot.stem)
+  );
 }
 
 /**
@@ -376,11 +391,12 @@ export function rawCaptures(
   rawRoot: string,
   locale: string,
   count: number,
-  theme: 'light' | 'dark' = 'light'
+  theme: 'light' | 'dark' = 'light',
+  variant: StoreVariant = SHIPPED_VARIANT
 ) {
   const base = path.join(rawRoot, rawPlatform(target), locale);
   const dir = theme === 'dark' ? path.join(base, 'dark') : base;
-  const files = captureStems(target)
+  const files = captureStems(target, variant)
     .slice(0, count)
     .map((stem) => path.join(dir, `${stem}.png`));
   const missing = files.filter((f) => !fs.existsSync(f));
@@ -421,7 +437,8 @@ function composeShots(
   target: 'play' | 'appstore' | 'ipad',
   palette: StorePalette,
   size: { width: number; height: number },
-  d: ReturnType<typeof dims>
+  d: ReturnType<typeof dims>,
+  variant: StoreVariant
 ): void {
   const shots = shotsFor(target);
   const composed = shots.filter((shot) => shot.source === 'composed');
@@ -440,7 +457,7 @@ function composeShots(
         d,
         WIDGETS_CAPTION,
         widgetScreenHtml(files),
-        shot.layout,
+        variantLayout(variant, shot.stem),
         WIDGET_CSS(palette.washBlue, palette.stageBottom)
       );
     } else if (shot.stem.endsWith('-privacy')) {
@@ -462,7 +479,8 @@ function composeShots(
   }
 }
 
-function buildLocale(locale: string, palette: StorePalette, targets: Target[]): void {
+function buildLocale(locale: string, variant: StoreVariant, targets: Target[]): void {
+  const palette = variantPalette(variant);
   const strings = CAPTIONS[locale];
   if (!strings) throw new Error(`No captions for locale ${locale}`);
   // Captions are positional, so a set written for another shot list would
@@ -475,15 +493,15 @@ function buildLocale(locale: string, palette: StorePalette, targets: Target[]): 
 
   for (const target of targets.filter((t) => t === 'play' || t === 'appstore' || t === 'ipad')) {
     const size = SIZES[target];
-    const stems = captureStems(target);
-    const raws = rawCaptures(target, rawRoot(), locale, stems.length);
+    const stems = captureStems(target, variant);
+    const raws = rawCaptures(target, rawRoot(), locale, stems.length, 'light', variant);
     const d = dims(size.width, size.height, DEVICE_KIND[target]);
     console.log(`${locale} ${target}`);
     raws.forEach((raw, i) => {
       const stem = stems[i] ?? '';
       const caption = strings.shots[CAPTURED_STEMS.indexOf(stem)];
       if (caption === undefined) throw new Error(`${locale} has no caption for shot ${stem}`);
-      const layout = SHOT_LAYOUTS[stem] ?? 'whole';
+      const layout = variantLayout(variant, stem);
       const widget = shotWidgetFile(rawRoot(), target === 'play' ? 'android' : 'ios', stem);
       const html = widget
         ? deviceHtml(
@@ -500,7 +518,7 @@ function buildLocale(locale: string, palette: StorePalette, targets: Target[]): 
       toJpeg(tmpPng, tmpPng.replace(/\.png$/, '.jpg'), palette.stageTop);
       fs.rmSync(tmpPng);
     });
-    composeShots(locale, target, palette, size, d);
+    composeShots(locale, target, palette, size, d, variant);
   }
 
   if (targets.includes('feature')) {
@@ -696,6 +714,7 @@ function main(args: string[]): void {
   const targetArg = flagValue('--target') ?? 'all';
   const outDir = flagValue('--out');
   const rawDir = flagValue('--raw-dir');
+  const variantArg = flagValue('--variant');
   const installOnly = args.includes('--install');
   const siteCopyOnly = args.includes('--site-copy');
   const locales = args.filter(
@@ -703,8 +722,17 @@ function main(args: string[]): void {
       !a.startsWith('--') &&
       args[i - 1] !== '--target' &&
       args[i - 1] !== '--out' &&
-      args[i - 1] !== '--raw-dir'
+      args[i - 1] !== '--raw-dir' &&
+      args[i - 1] !== '--variant'
   );
+  // A variant is a render for a listing experiment. It goes under --out, so the
+  // shipped set in artifacts/store and config/fastlane are never written.
+  const variant = variantArg === undefined ? SHIPPED_VARIANT : variantNamed(variantArg);
+  if (variantArg !== undefined) {
+    if (!outDir) throw new Error('--variant renders under --out, never the shipped set');
+    if (installOnly || siteCopyOnly) throw new Error('--variant renders sets, it does not install');
+    if (targetArg === 'web') throw new Error('--variant renders the store sets, not the website');
+  }
 
   if (process.env.VELOQ_STORE_DIR) STORE = process.env.VELOQ_STORE_DIR;
   if (outDir) STORE = path.resolve(outDir);
@@ -730,8 +758,12 @@ function main(args: string[]): void {
   } else {
     if (targets.includes('web')) buildWeb();
     const composited = targets.filter((t) => t !== 'web');
-    if (composited.length > 0) {
-      for (const capture of captures) buildLocale(capture.play, storePalette, composited);
+    if (variantArg !== undefined && composited.includes('feature')) {
+      console.log('the feature graphic is not part of a variant, skipped');
+    }
+    const sets = composited.filter((t) => variantArg === undefined || t !== 'feature');
+    if (sets.length > 0) {
+      for (const capture of captures) buildLocale(capture.play, variant, sets);
     }
   }
 }

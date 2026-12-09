@@ -16,6 +16,9 @@ pub struct ListedActivity {
     /// The name the athlete or the device gave it.
     #[serde(default)]
     pub activity_name: Option<String>,
+    /// The note the athlete wrote on it, which only an export carries.
+    #[serde(default)]
+    pub description: Option<String>,
     #[serde(default)]
     pub activity_type: Option<ActivityType>,
     /// Moving time, seconds.
@@ -35,4 +38,128 @@ pub struct ListedActivity {
 #[serde(rename_all = "camelCase")]
 pub struct ActivityType {
     pub type_key: String,
+}
+
+/// One day of the daily summaries. The answer wraps its days in `data`, and a
+/// bare array is read the same.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum DailySummaries {
+    Wrapped { data: Vec<DailySummary> },
+    Bare(Vec<DailySummary>),
+}
+
+impl DailySummaries {
+    pub fn into_days(self) -> Vec<DailySummary> {
+        match self {
+            DailySummaries::Wrapped { data } | DailySummaries::Bare(data) => data,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DailySummary {
+    #[serde(default)]
+    pub calendar_date: Option<String>,
+    #[serde(default)]
+    pub heart_rate: Option<HeartRateBlock>,
+    #[serde(default)]
+    pub movement: Option<MovementBlock>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeartRateBlock {
+    /// Beats per minute.
+    #[serde(default)]
+    pub resting_value: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct MovementBlock {
+    #[serde(default)]
+    pub steps: Option<ValueBlock>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ValueBlock {
+    #[serde(default)]
+    pub value: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HrvAnswer {
+    #[serde(default)]
+    pub hrv_summaries: Vec<HrvSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HrvSummary {
+    #[serde(default)]
+    pub calendar_date: Option<String>,
+    /// Milliseconds.
+    #[serde(default)]
+    pub last_night_avg: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SleepSummary {
+    #[serde(default)]
+    pub calendar_date: Option<String>,
+    #[serde(default)]
+    pub sleep_time_seconds: Option<f64>,
+    #[serde(default)]
+    pub sleep_scores: Option<SleepScores>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct SleepScores {
+    #[serde(default)]
+    pub overall: Option<ValueBlock>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeightAnswer {
+    #[serde(default)]
+    pub daily_weight_summaries: Vec<WeightSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeightSummary {
+    #[serde(default)]
+    pub summary_date: Option<String>,
+    #[serde(default)]
+    pub latest_weight: Option<LatestWeight>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LatestWeight {
+    /// Grams.
+    #[serde(default)]
+    pub weight: Option<f64>,
+    /// Percent.
+    #[serde(default)]
+    pub body_fat: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct MaxMetDay {
+    #[serde(default)]
+    pub generic: Option<MaxMetGeneric>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaxMetGeneric {
+    #[serde(default)]
+    pub calendar_date: Option<String>,
+    #[serde(default)]
+    pub vo2_max_precise_value: Option<f64>,
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 )
 
@@ -19,14 +20,22 @@ type vectorsFile struct {
 		ShortReply         string `json:"shortReply"`
 	} `json:"inputs"`
 	Outputs struct {
-		BrowserProof string   `json:"browserProof"`
-		Fingerprint  string   `json:"fingerprint"`
-		LongFrames   []string `json:"longFrames"`
-		PhoneProof   string   `json:"phoneProof"`
-		Room         string   `json:"room"`
-		ShortFrames  []string `json:"shortFrames"`
+		BrowserProof string `json:"browserProof"`
+		Direct       struct {
+			Description string `json:"description"`
+			Pwd         string `json:"pwd"`
+			Ufrag       string `json:"ufrag"`
+		} `json:"direct"`
+		Fingerprint string   `json:"fingerprint"`
+		LongFrames  []string `json:"longFrames"`
+		PhoneProof  string   `json:"phoneProof"`
+		Room        string   `json:"room"`
+		ShortFrames []string `json:"shortFrames"`
 	} `json:"outputs"`
 }
+
+// vectorsPhoneAddress is the address the vectors file's direct description names, in the documentation range.
+const vectorsPhoneAddress = "192.0.2.10:29170"
 
 // SelfCheck recomputes the derivations and frame reads in the vectors file at path, and fails on the first that differs.
 func SelfCheck(path string) error {
@@ -60,6 +69,18 @@ func SelfCheck(path string) error {
 	}
 	if err := sameProof(out.PhoneProof, Proof(secret, RolePhone, in.BrowserFingerprint, in.PhoneFingerprint)); err != nil {
 		return fmt.Errorf("phone proof: %w", err)
+	}
+
+	credentials := DirectCredentialsFor(secret, in.BrowserFingerprint, in.PhoneFingerprint)
+	if credentials.Ufrag != out.Direct.Ufrag {
+		return mismatch("direct ufrag", out.Direct.Ufrag, credentials.Ufrag)
+	}
+	if credentials.Pwd != out.Direct.Pwd {
+		return mismatch("direct pwd", out.Direct.Pwd, credentials.Pwd)
+	}
+	description := DirectDescription(credentials, in.PhoneFingerprint, netip.MustParseAddrPort(vectorsPhoneAddress), "0")
+	if description != out.Direct.Description {
+		return mismatch("direct description", out.Direct.Description, description)
 	}
 
 	if err := readsBack(out.ShortFrames, in.ShortReply); err != nil {

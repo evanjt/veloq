@@ -5,6 +5,9 @@ set -e
 # rather than checking it. See scripts/check-commit-index.sh.
 ./scripts/check-commit-index.sh "$0"
 ./scripts/check-no-private-data.sh
+# A machine's own check, when it keeps one: `core.hooksPath` points git here,
+# so a check installed under the repository's hooks directory never runs.
+./scripts/run-local-hook.sh pre-commit
 ./scripts/format-staged.sh
 
 # The tree as it stands now, after the formatter has had its turn. A gate that

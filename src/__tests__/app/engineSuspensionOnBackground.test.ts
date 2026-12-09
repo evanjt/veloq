@@ -10,9 +10,10 @@
  * daily backup a background starts is given its time first. Android does
  * nothing of the kind, since its database is not in a shared container.
  */
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { handleAppBackground } from '@/shared/app/appBackground';
+import { withEngineForWake } from '@/shared/native/engineSuspension';
 
 const mockCalls: string[] = [];
 const mockPrepare = jest.fn(async (_deadlineMs: number): Promise<boolean> => {
@@ -29,6 +30,11 @@ const mockNative = {
     mockCalls.push('end');
   }),
   prepareEngineForSuspension: (deadlineMs: number) => mockPrepare(deadlineMs),
+  resumeEngineForWake: jest.fn((): boolean => {
+    mockCalls.push('resume');
+    return true;
+  }),
+  addListener: jest.fn(() => ({ remove: jest.fn() })),
 };
 jest.mock('expo-modules-core', () => ({
   ...jest.requireActual('expo-modules-core'),
@@ -133,5 +139,44 @@ describe('going to the background on Android', () => {
 
     expect(mockPrepare).not.toHaveBeenCalled();
     expect(mockNative.beginBackgroundTask).not.toHaveBeenCalled();
+  });
+});
+
+describe('a wake out of front on iOS', () => {
+  const originalState: string = AppState.currentState ?? 'active';
+
+  beforeEach(() => {
+    (AppState as { currentState: string }).currentState = 'background';
+  });
+
+  afterEach(() => {
+    (AppState as { currentState: string }).currentState = originalState;
+  });
+
+  it('does not stop the engine when it ends after the app has come to the front', async () => {
+    await withEngineForWake(async () => {
+      (AppState as { currentState: string }).currentState = 'active';
+    }, jest.fn());
+
+    expect(mockCalls).toEqual(['begin', 'resume', 'end']);
+    expect(mockPrepare).not.toHaveBeenCalled();
+  });
+
+  it('leaves the stop to a wake still being served when the background stop comes due', async () => {
+    let finishWake: () => void = () => undefined;
+    const wake = withEngineForWake(
+      () => new Promise<void>((resolve) => (finishWake = resolve)),
+      jest.fn()
+    );
+    await settle();
+
+    handleAppBackground();
+    await settle();
+    expect(mockPrepare).not.toHaveBeenCalled();
+
+    finishWake();
+    await wake;
+    expect(mockPrepare).toHaveBeenCalledTimes(1);
+    expect(mockCalls.filter((call) => call === 'end')).toHaveLength(2);
   });
 });

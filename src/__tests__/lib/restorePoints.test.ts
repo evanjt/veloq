@@ -1,20 +1,19 @@
 /**
  * Scenario: the athlete opens the backup history on a phone with WebDAV set up,
- * a folder, iCloud Drive turned off and only the older backups kept on this
+ * a folder, earlier iCloud Drive backups and only the older backups kept on this
  * device.
  *
  * Expected behaviour: each carrier's restore points come back newest first,
  * with an entry that records no time last. A set-up destination is listed even
  * when it holds nothing. A destination that cannot be reached gives no group
  * and is reported once. The device's own older copies appear only when there
- * are any, and an iCloud Drive listing that fails while it is off is not
- * reported.
+ * are any, and an iCloud Drive listing that fails is not reported.
  */
 
 import type { TFunction } from 'i18next';
 
 import { listRestorePoints } from '@/features/settings/lib/restorePoints';
-import type { BackupBackend, BackupEntry } from '@/features/settings/lib/autobackup/backends';
+import type { BackupEntry, RestoreSource } from '@/features/settings/lib/autobackup/backends';
 
 const t = ((key: string) => key) as unknown as TFunction;
 
@@ -29,14 +28,14 @@ function carrier(
     available?: boolean;
     listing?: () => Promise<BackupEntry[]>;
   } = {}
-): BackupBackend {
+): RestoreSource {
   return {
     id,
     name: id,
     isAvailable: async () => options.available ?? true,
     listBackups: options.listing ?? (async () => options.entries ?? []),
     download: async () => {},
-  } as unknown as BackupBackend;
+  } as unknown as RestoreSource;
 }
 
 describe('listRestorePoints', () => {
@@ -49,10 +48,7 @@ describe('listRestorePoints', () => {
       ],
     });
 
-    const { groups } = await listRestorePoints([{ backend: webdav, listedWhenOff: false }], {
-      icloudOn: false,
-      t,
-    });
+    const { groups } = await listRestorePoints([{ backend: webdav, quiet: false }], { t });
 
     expect(groups).toHaveLength(1);
     expect(groups[0].backend).toBe(webdav);
@@ -69,10 +65,10 @@ describe('listRestorePoints', () => {
 
     const listing = await listRestorePoints(
       [
-        { backend: empty, listedWhenOff: false },
-        { backend: unreachable, listedWhenOff: false },
+        { backend: empty, quiet: false },
+        { backend: unreachable, quiet: false },
       ],
-      { icloudOn: false, t }
+      { t }
     );
 
     expect(listing.groups.map((group) => group.backend.id)).toEqual(['folder']);
@@ -88,14 +84,8 @@ describe('listRestorePoints', () => {
       entries: [entry('older.zip', '2026-03-01T10:00:00.000Z')],
     });
 
-    const none = await listRestorePoints([{ backend: device, listedWhenOff: false }], {
-      icloudOn: false,
-      t,
-    });
-    const some = await listRestorePoints([{ backend: deviceWithBackups, listedWhenOff: false }], {
-      icloudOn: false,
-      t,
-    });
+    const none = await listRestorePoints([{ backend: device, quiet: false }], { t });
+    const some = await listRestorePoints([{ backend: deviceWithBackups, quiet: false }], { t });
 
     expect(none.groups).toEqual([]);
     expect(none.firstError).toBeNull();
@@ -105,22 +95,19 @@ describe('listRestorePoints', () => {
     ]);
   });
 
-  it('lists iCloud Drive while it is off, and reports its failure only once it is on', async () => {
+  it('lists the read-only iCloud Drive folder and never reports its failure', async () => {
     const failing = async (): Promise<BackupEntry[]> => {
       throw new Error('iCloud is not available');
     };
     const icloud = carrier('icloud', { available: false, listing: failing });
-
-    const whileOff = await listRestorePoints([{ backend: icloud, listedWhenOff: true }], {
-      icloudOn: false,
-      t,
-    });
-    const whileOn = await listRestorePoints([{ backend: icloud, listedWhenOff: true }], {
-      icloudOn: true,
-      t,
+    const earlier = carrier('icloud', {
+      entries: [entry('older.zip', '2026-03-01T10:00:00.000Z')],
     });
 
-    expect(whileOff.firstError).toBeNull();
-    expect((whileOn.firstError as Error).message).toBe('iCloud is not available');
+    const failed = await listRestorePoints([{ backend: icloud, quiet: true }], { t });
+    const listed = await listRestorePoints([{ backend: earlier, quiet: true }], { t });
+
+    expect(failed.firstError).toBeNull();
+    expect(listed.groups.map((group) => group.entries.map((e) => e.id))).toEqual([['older.zip']]);
   });
 });

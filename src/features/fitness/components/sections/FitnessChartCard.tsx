@@ -22,7 +22,9 @@ interface FitnessChartCardProps {
   wellnessCoverage: RangeCoverage;
   /** Every activity of the longest span, oldest first. */
   loadDots: DayActivity[];
-  /** The imported rides the server's figures leave out of fitness and the curves. */
+  /** The imported rides the server does not serve whose load, worked out on this phone, fitness holds. */
+  countedImports?: number;
+  /** The imported rides no figures cover, left out of fitness and the curves. */
   uncountedImports?: number;
   dailyLoads: DayLoad[];
   /** The activities that moved the accepted eFTP, marked on the fitness plot. */
@@ -42,6 +44,7 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
   wellness,
   wellnessCoverage,
   loadDots,
+  countedImports = 0,
   uncountedImports = 0,
   dailyLoads,
   eftpChanges,
@@ -57,6 +60,12 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
   const { isDark } = useTheme();
   const fromGarmin = useSource()?.id === 'garmin';
   const provenanceStyle = themedStyles(makeProvenanceStyle, isDark).provenance;
+  const importsLine = [
+    countedImports > 0 ? t('fitnessScreen.importsCounted', { count: countedImports }) : null,
+    uncountedImports > 0 ? t('fitnessScreen.importsNotCounted', { count: uncountedImports }) : null,
+  ]
+    .filter((clause) => clause != null)
+    .join(' ');
   // The plots stack on one date axis, so each leaves the widest value-axis gutter's width on its left.
   const [gutterWidth, setGutterWidth] = useState(0);
   const onAxisWidth = useCallback(
@@ -87,9 +96,9 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
             {t('fitnessScreen.provenanceGarmin')}
           </Text>
         ) : null}
-        {uncountedImports > 0 ? (
-          <Text testID="fitness-imports-uncounted" style={provenanceStyle}>
-            {t('fitnessScreen.importsNotCounted', { count: uncountedImports })}
+        {importsLine ? (
+          <Text testID="fitness-imports" style={provenanceStyle}>
+            {importsLine}
           </Text>
         ) : null}
         <FitnessChart

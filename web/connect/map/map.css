@@ -47,8 +47,8 @@
 
 /* The selection panel opens over the map, beside the list pane. */
 #map-selection {
-  gap: var(--space-sm);
-  padding: var(--space-sm-plus);
+  gap: var(--web-space-sm);
+  padding: var(--web-space-sm-plus);
   overflow-y: auto;
 }
 
@@ -56,8 +56,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-sm);
-  padding: var(--space-xs) var(--space-xs) 0 var(--space-sm-plus);
+  gap: var(--web-space-sm);
+  padding: var(--web-space-xs) var(--web-space-xs) 0 var(--web-space-sm-plus);
 }
 
 .map-panel-head h2 {
@@ -89,21 +89,21 @@
 }
 
 .map-chip button {
-  gap: var(--space-xs);
-  padding-inline: var(--space-sm);
+  gap: var(--web-space-xs);
+  padding-inline: var(--web-space-sm);
 }
 
 .map-filters {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
-  padding: var(--space-sm-plus);
+  gap: var(--web-space-sm);
+  padding: var(--web-space-sm-plus);
   border-bottom: var(--stroke-1) solid var(--colour-border);
 }
 
 /* The list is the first pane of the split, not a panel floating over the map. */
 #map-list {
-  --ui-segment-padding: var(--space-xs);
+  --ui-segment-padding: var(--web-space-xs);
   position: static;
   width: auto;
   max-width: none;
@@ -117,8 +117,8 @@
 .map-list-head {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xs-plus);
-  padding: var(--space-sm) var(--space-sm-plus) 0;
+  gap: var(--web-space-xs-plus);
+  padding: var(--web-space-sm) var(--web-space-sm-plus) 0;
 }
 
 #map-summary {
@@ -142,7 +142,7 @@
 }
 
 .map-list-table :is(th, td) {
-  padding-inline: var(--space-xs-plus);
+  padding-inline: var(--web-space-xs-plus);
 }
 
 .map-list-table td {
@@ -174,8 +174,8 @@
   z-index: var(--layer-raised);
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
-  padding: var(--space-sm);
+  gap: var(--web-space-sm);
+  padding: var(--web-space-sm);
   background: var(--map-surface);
   color: var(--text);
   border: var(--stroke-1) solid var(--colour-border);
@@ -185,7 +185,7 @@
 #map-layers {
   top: var(--map-inset);
   right: var(--map-inset);
-  gap: var(--space-xs);
+  gap: var(--web-space-xs);
   align-items: stretch;
   width: max-content;
   max-width: calc(100% - 2 * var(--map-inset));
@@ -198,7 +198,7 @@
 .map-layers-body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
 }
 
 .map-layers-body[hidden] {
@@ -208,7 +208,7 @@
 .map-layers-group {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xxs);
+  gap: var(--web-space-xxs);
 }
 
 .map-layers-heading {
@@ -222,18 +222,18 @@
 .map-layers-toggles {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-xs);
+  gap: var(--web-space-xs);
 }
 
 .map-layers-toggles .map-swatch {
-  margin-inline-end: var(--space-xs);
+  margin-inline-end: var(--web-space-xs);
 }
 
 #map-colour-key {
   left: var(--map-inset);
   bottom: calc(var(--map-credit-bottom, var(--map-inset)) + 3rem);
   max-width: calc(100% - 2 * var(--map-inset));
-  gap: var(--space-xxs);
+  gap: var(--web-space-xxs);
   font-size: var(--web-type-small-size);
   line-height: var(--web-type-small-line);
 }
@@ -246,7 +246,7 @@
 .map-key-items {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-xxs) var(--space-sm);
+  gap: var(--web-space-xxs) var(--web-space-sm);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -255,25 +255,25 @@
 .map-key-items li {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--web-space-xs);
   white-space: nowrap;
 }
 
 #map-layers {
-  --ui-segment-padding: var(--space-sm);
+  --ui-segment-padding: var(--web-space-sm);
 }
 
 #map-screen .map-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-xs);
+  gap: var(--web-space-xs);
 }
 
 #map-bottom {
   position: absolute;
   left: var(--map-inset);
   right: var(--map-inset);
-  bottom: calc(var(--map-inset) + var(--map-timeline-height) + var(--space-sm));
+  bottom: calc(var(--map-inset) + var(--map-timeline-height) + var(--web-space-sm));
   z-index: var(--layer-raised);
   display: flex;
   align-items: flex-end;
@@ -290,19 +290,19 @@
   flex-wrap: wrap;
   align-items: center;
   max-width: 100%;
-  gap: var(--space-xxs);
+  gap: var(--web-space-xxs);
   font-size: var(--web-type-small-size);
   line-height: var(--web-type-small-line);
 }
 
 .map-swatch {
-  margin-inline-end: var(--space-xs);
+  margin-inline-end: var(--web-space-xs);
 }
 
 #map-legend button {
   justify-content: flex-start;
   min-height: var(--map-button);
-  padding-inline: var(--space-xs);
+  padding-inline: var(--web-space-xs);
   font-weight: inherit;
   color: var(--colour-text-primary);
 }
@@ -322,9 +322,9 @@
   flex-basis: 100%;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-xxs) var(--space-md);
+  gap: var(--web-space-xxs) var(--web-space-md);
   margin: 0;
-  padding: var(--space-xs) var(--space-xs) 0;
+  padding: var(--web-space-xs) var(--web-space-xs) 0;
   list-style: none;
   border-top: var(--stroke-1) solid var(--colour-border);
   color: var(--colour-text-secondary);
@@ -333,7 +333,7 @@
 #map-key li {
   display: flex;
   align-items: center;
-  gap: var(--space-xs-plus);
+  gap: var(--web-space-xs-plus);
 }
 
 .map-dot {
@@ -345,7 +345,7 @@
 #map-key .map-ramp {
   flex-direction: column;
   align-items: stretch;
-  gap: var(--space-xxs);
+  gap: var(--web-space-xxs);
 }
 
 .map-ramp-bar {
@@ -358,7 +358,7 @@
   display: flex;
   white-space: nowrap;
   justify-content: space-between;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
 }
 
 #map-timeline {
@@ -370,8 +370,8 @@
   height: var(--map-timeline-height);
   flex-direction: row;
   align-items: center;
-  gap: var(--space-md);
-  padding-inline: var(--space-md);
+  gap: var(--web-space-md);
+  padding-inline: var(--web-space-md);
 }
 
 /* The credit sits one inset above the bottom edge, and above the timeline on the global map. */
@@ -439,7 +439,7 @@
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--layer-raised);
-  padding: var(--space-xs) var(--space-sm);
+  padding: var(--web-space-xs) var(--web-space-sm);
   background: var(--map-surface);
   color: var(--text);
   border: var(--stroke-1) solid var(--colour-border);
@@ -467,7 +467,7 @@
   z-index: var(--layer-raised);
   display: grid;
   place-items: center;
-  padding: var(--space-lg);
+  padding: var(--web-space-lg);
   background: color-mix(in srgb, var(--colour-surface-raised) 60%, transparent);
   color: var(--text);
   text-align: center;
@@ -492,7 +492,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
 }
 
 .map-selection-head h2 {
@@ -500,7 +500,7 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--web-space-xs);
   margin: 0;
   font-size: var(--web-type-title-size);
   line-height: var(--web-type-title-line);
@@ -515,7 +515,7 @@
   top: auto;
   bottom: var(--map-inset);
   max-width: 20rem;
-  padding: var(--space-sm-plus);
+  padding: var(--web-space-sm-plus);
   pointer-events: none;
 }
 
@@ -547,7 +547,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: var(--space-xs);
+  gap: var(--web-space-xs);
   max-width: 100%;
   pointer-events: none;
 }
@@ -555,15 +555,15 @@
 .map-corner-row {
   display: flex;
   align-items: flex-end;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   margin-right: var(--map-inset);
 }
 
 .map-cluster {
   --ui-button-min-height: var(--map-button);
   display: flex;
-  gap: var(--space-xxs);
-  padding: var(--space-xxs);
+  gap: var(--web-space-xxs);
+  padding: var(--web-space-xxs);
   background: var(--map-surface);
   border: var(--stroke-1) solid var(--colour-border);
   border-radius: var(--web-radius-lg);
@@ -572,7 +572,7 @@
 
 .map-scale-host .map-scale {
   margin: 0;
-  padding: 0 var(--space-xxs);
+  padding: 0 var(--web-space-xxs);
   font-size: var(--web-type-caption-size);
   color: var(--text);
   background: var(--map-surface);
@@ -584,7 +584,7 @@
 .map-attribution {
   margin: 0;
   pointer-events: auto;
-  padding: var(--space-xxs) var(--space-xs-plus);
+  padding: var(--web-space-xxs) var(--web-space-xs-plus);
   font-size: var(--web-type-caption-size);
   color: var(--text);
   background: var(--map-surface);
@@ -594,8 +594,8 @@
 /* A grip dragged along a line to move one end of a section. It is a button so the arrow keys
    step it, and it is drawn over the line as a ring in the action colour. */
 .map-handle {
-  width: var(--space-md);
-  height: var(--space-md);
+  width: var(--web-space-md);
+  height: var(--web-space-md);
   padding: 0;
   border: var(--stroke-2) solid var(--colour-surface-raised);
   border-radius: var(--web-radius-full);
@@ -614,7 +614,7 @@
 }
 
 /* In a narrow pane the split stacks: the list sits above the map, so neither hides the other. */
-@container content (max-width: 1100px) {
+@container content (max-width: 68.75rem) {
   #map-screen {
     height: auto;
     overflow: visible;
@@ -636,14 +636,14 @@
    and the way to open the page stays in view below it. */
 .selection-card {
   position: absolute;
-  top: var(--space-md);
-  left: var(--space-md);
+  top: var(--web-space-md);
+  left: var(--web-space-md);
   z-index: var(--layer-map-overlay);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: min(var(--web-layout-selection-panel), calc(100% - 2 * var(--space-md)));
-  max-height: calc(100% - 2 * var(--space-md));
+  width: min(var(--web-layout-selection-panel), calc(100% - 2 * var(--web-space-md)));
+  max-height: calc(100% - 2 * var(--web-space-md));
   background: var(--map-surface, var(--colour-surface-raised));
   color: var(--text);
   border: var(--stroke-1) solid var(--colour-border);
@@ -653,21 +653,21 @@
 .selection-card-head {
   display: flex;
   justify-content: flex-end;
-  padding: var(--space-xs) var(--space-xs) 0;
+  padding: var(--web-space-xs) var(--web-space-xs) 0;
 }
 
 .selection-card-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 var(--space-sm-plus) var(--space-sm);
+  padding: 0 var(--web-space-sm-plus) var(--web-space-sm);
 }
 
 .selection-card-body h2 {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
-  margin: 0 0 var(--space-sm);
+  gap: var(--web-space-xs);
+  margin: 0 0 var(--web-space-sm);
   font-size: var(--web-type-title-size);
   line-height: var(--web-type-title-line);
   font-weight: var(--web-type-title-weight);
@@ -676,9 +676,9 @@
 .selection-card-foot {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   margin: 0;
-  padding: var(--space-sm) var(--space-sm-plus);
+  padding: var(--web-space-sm) var(--web-space-sm-plus);
   border-top: var(--stroke-1) solid var(--colour-border);
 }
 

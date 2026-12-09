@@ -13,8 +13,18 @@ import { parseSystemLink, RECORDING_ENTRY_SCREEN } from '@/shared/app/systemLink
 
 export type PushPayloadShape = 'dataString' | 'body' | 'flat' | 'nested' | 'none';
 
+/** What a link wake names: the wake id, and whether the page asked for a notification. */
+export interface LinkWake {
+  id: string;
+  kind: 'quiet' | 'visible';
+}
+
+export const LINK_WAKE_EVENT = 'LINK_WAKE';
+
 export interface PushEventPayload {
   eventType?: string | undefined;
+  /** Set only for a `LINK_WAKE` that names its wake id. A wake names no athlete. */
+  wake?: LinkWake | undefined;
   activityId?: string | undefined;
   athleteId?: string | undefined;
   /** Which shape matched, for diagnostics. */
@@ -27,12 +37,22 @@ interface WorkerPayload {
   event_type?: unknown;
   activity_id?: unknown;
   athlete_id?: unknown;
+  wake?: unknown;
+  kind?: unknown;
+}
+
+/** The wake a payload names, or null. A wake with no kind, or one not known, is quiet. */
+function readWake(obj: WorkerPayload): LinkWake | null {
+  if (obj.event_type !== LINK_WAKE_EVENT) return null;
+  if (typeof obj.wake !== 'string' || !obj.wake) return null;
+  return { id: obj.wake, kind: obj.kind === 'visible' ? 'visible' : 'quiet' };
 }
 
 function readFields(obj: WorkerPayload): {
   eventType?: string | undefined;
   activityId?: string | undefined;
   athleteId?: string | undefined;
+  wake?: LinkWake | undefined;
 } | null {
   const eventType = typeof obj.event_type === 'string' ? obj.event_type : undefined;
   if (!eventType) return null;
@@ -44,7 +64,8 @@ function readFields(obj: WorkerPayload): {
     typeof obj.athlete_id === 'string' || typeof obj.athlete_id === 'number'
       ? String(obj.athlete_id)
       : undefined;
-  return { eventType, activityId, athleteId };
+  const wake = readWake(obj) ?? undefined;
+  return { eventType, activityId, athleteId, wake };
 }
 
 function parseJsonObject(raw: unknown): Record<string, unknown> | null {
@@ -94,6 +115,20 @@ export function extractPushPayload(taskData: unknown): PushEventPayload {
   }
 
   return { sourceShape: 'none', rawKeys };
+}
+
+/**
+ * The link wake a push or a notification response carries, or null. Reads the
+ * same four wrappings as `extractPushPayload`, so the tap and the task agree.
+ */
+export function linkWakeOf(data: unknown): LinkWake | null {
+  const outer = data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
+  for (const { obj } of unwrappings(outer)) {
+    if (!obj) continue;
+    const wake = readWake(obj as WorkerPayload);
+    if (wake) return wake;
+  }
+  return null;
 }
 
 /**

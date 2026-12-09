@@ -9,6 +9,7 @@
  * whole-library GPX or GeoJSON row remains.
  */
 
+import { exportRecordBackupResult as mockExportRecordBackupResult } from '../../__shared__/exportRecordBackupResult';
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
@@ -35,7 +36,8 @@ jest.mock('@/shared/native/useEngineSubscription', () => ({
 }));
 const mockExportRecordBackup = jest.fn();
 jest.mock('@/features/settings/hooks/exportIndex', () => ({
-  useExportRecordBackup: () => ({ exportRecordBackup: mockExportRecordBackup, exporting: false }),
+  useExportRecordBackup: () =>
+    mockExportRecordBackupResult({ exportRecordBackup: mockExportRecordBackup }),
   useImportDatabaseBackup: () => ({ importDatabaseBackup: jest.fn(), importing: false }),
 }));
 jest.mock('@/features/settings/lib/autobackup', () => ({
@@ -43,6 +45,7 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
   setAutoBackupEnabled: jest.fn(),
   getLastBackupTimestamp: () => null,
   pruneStaleDestinationStamps: jest.fn(),
+  hasEarlierIcloudBackups: () => false,
   getUnplacedBackupRecords: async () => [],
   getBackupFailures: () => ({}),
   getBackupFolderName: () => null,
@@ -60,9 +63,6 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
   testWebdavConnection: jest.fn(),
   webdavUrlProblem: () => null,
   isIcloudSupported: () => false,
-  isIcloudBackupOn: () => false,
-  setIcloudBackupOn: jest.fn(),
-  icloudBackupState: async () => 'unsupported',
   icloudBackend: { id: 'icloud', name: 'iCloud Drive' },
 }));
 jest.mock('@/features/settings/components/ExportPrivacyRow', () => ({

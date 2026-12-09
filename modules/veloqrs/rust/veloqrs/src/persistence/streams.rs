@@ -48,7 +48,7 @@ pub(crate) mod pooled {
         let mut out = Vec::new();
         for row in rows {
             let (kind, blob) = row?;
-            match codec::decode_series(&blob) {
+            match codec::decode_stored_series(conn, activity_id, &kind, &blob) {
                 Some(data) => out.push(StreamDto {
                     kind,
                     data,
@@ -62,6 +62,29 @@ pub(crate) mod pooled {
             }
         }
         Ok(out)
+    }
+
+    /// One stored series of an activity, in its track's index, or `None` when
+    /// the activity holds none or the row does not decode.
+    pub(crate) fn activity_series(
+        conn: &Connection,
+        activity_id: &str,
+        kind: &str,
+    ) -> Option<Vec<Option<f64>>> {
+        let blob: Vec<u8> = conn
+            .query_row(
+                "SELECT data FROM activity_streams WHERE activity_id = ?1 AND kind = ?2",
+                params![activity_id, kind],
+                |row| row.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten()?;
+        let decoded = codec::decode_stored_series(conn, activity_id, kind, &blob);
+        if decoded.is_none() {
+            log::warn!("veloqrs: [Streams] {kind} series for {activity_id} did not decode");
+        }
+        decoded
     }
 
     pub(crate) fn retention_days(conn: &Connection) -> Option<i64> {
@@ -206,9 +229,34 @@ macro_rules! server_refillable {
     };
 }
 
-/// [`server_refillable!`] as a string, for the readers that cannot concatenate
-/// it into a larger literal. Every reference to the activity is through `a`.
-pub(crate) const SERVER_REFILLABLE_SQL: &str = server_refillable!();
+/// Whether intervals.icu sends `activity_id`'s track and series again, by the
+/// same rule as the stream backfill queue: a repair lets a damaged part go
+/// only where that queue, or the track fetch, will ask for it again.
+pub(crate) fn source_refills(conn: &Connection, activity_id: &str) -> SqlResult<bool> {
+    conn.prepare_cached(concat!(
+        "SELECT EXISTS (SELECT 1 FROM activities a WHERE a.id = ?1
+            AND a.id NOT LIKE 'demo-%' AND ",
+        server_refillable!(),
+        ")"
+    ))?
+    .query_row(params![activity_id], |row| row.get(0))
+}
+
+/// The rows a derived clear may delete whole, with their track, body and
+/// original: the rows whose every part intervals.icu or a connector sends
+/// again. A row linked to an intervals.icu page is refillable for its series,
+/// but the link does not mean that page serves the track, so a phone
+/// recording, an imported file's row and any row holding a file original are
+/// the only copy of what they hold and are kept. Every reference to the
+/// activity is through `a`.
+pub(crate) const CLEAR_DROPPABLE_SQL: &str = concat!(
+    "(",
+    server_refillable!(),
+    " AND a.id NOT LIKE 'local-%'
+        AND a.id NOT LIKE 'src-file-%'
+        AND NOT EXISTS (SELECT 1 FROM ride_originals o
+                         WHERE o.activity_id = a.id AND o.source = 'file'))"
+);
 
 /// The rows the stream backfill still has to ask about, shared by the queue
 /// and its count so the two cannot disagree. `?1` is the attempt limit,
@@ -752,6 +800,52 @@ impl PersistentEngine {
             self.invalidate_perf_cache();
         }
         Ok(clock_fits)
+    }
+
+    /// Let every stored series of one ride go, with what the backfill recorded
+    /// of asking for them, so the ride is back in the backfill queue. The
+    /// queue asks only for a ride that holds no series, so one damaged series
+    /// takes the rest with it.
+    pub(crate) fn withdraw_series(&mut self, activity_id: &str) -> SqlResult<()> {
+        let tx = self.db.unchecked_transaction()?;
+        for table in ["activity_streams", "activity_stream_backfill"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE activity_id = ?1"),
+                params![activity_id],
+            )?;
+        }
+        tx.commit()?;
+        self.invalidate_perf_cache();
+        Ok(())
+    }
+
+    /// Write one series of a ride back over a stored row that failed its
+    /// check, in the index the ride's series are stored in. False when the
+    /// series packs to nothing.
+    pub(crate) fn restore_stored_series(
+        &mut self,
+        activity_id: &str,
+        series: &StreamDto,
+    ) -> SqlResult<bool> {
+        let tracked: bool = self.db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM gps_tracks WHERE activity_id = ?1)",
+            params![activity_id],
+            |row| row.get(0),
+        )?;
+        let index = if tracked {
+            SeriesIndex::Track
+        } else {
+            SeriesIndex::Samples
+        };
+        let one = std::slice::from_ref(series);
+        if pack_activity_streams(one, index).is_empty() {
+            return Ok(false);
+        }
+        let tx = self.db.unchecked_transaction()?;
+        self.write_activity_streams(activity_id, one, index)?;
+        tx.commit()?;
+        self.invalidate_perf_cache();
+        Ok(true)
     }
 
     /// Bytes the stream store holds, for the settings readout.

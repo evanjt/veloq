@@ -13,6 +13,17 @@
 //! neither, so it is a browser asking what a linked browser had before scopes.
 //! A second-version one is refused by a phone that predates scopes, which
 //! reads only the first version, so no older phone grants a scope unasked.
+//! An invitation of any version may also name the relay and STUN server the
+//! client uses, so a client that runs its own relay is met there. A phone that
+//! predates the fields ignores them and waits at the default relay.
+//!
+//! An invitation of any version may carry the key and signature of the
+//! certificate the phone presents while that client pairs at the direct
+//! listener (`veloq_link::pairing_certificate`), so a client that cannot learn
+//! the phone's certificate before its handshake can name one. The phone's own
+//! certificate is what the proofs bind, and the answer to the client's proof
+//! names it. A phone that predates the field ignores it and is reached through
+//! the relay as before.
 
 #[cfg(test)]
 use std::collections::HashSet;
@@ -21,11 +32,17 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
 
+use crate::remote::direct::DirectLink;
 use crate::remote::scope::{Scope, Scopes};
-use veloq_link::pairing::proofs_match;
+use str0m::config::DtlsCert;
+use veloq_link::endpoints::Endpoints;
 pub use veloq_link::pairing::{
-    PAIRING_TTL_SECS, Role, SECRET_BYTES, encode_secret, fingerprint_of, proof, room_for, spelled,
+    CODE_CHARS, DIRECT_PORT, DirectCredentials, LINK_TTL_SECS, PAIRING_TTL_SECS, Role,
+    SECRET_BYTES, WAKE_SKEW_SECS, WakeKind, direct_credentials, direct_description, encode_secret,
+    fingerprint_of, lapsed, proof, room_for, spelled, wake_id, wake_key, wake_proof,
 };
+use veloq_link::pairing::{pairing_credentials, proofs_match};
+use veloq_link::pairing_certificate::PairingKey;
 
 /// Why a pairing was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,12 +61,22 @@ pub struct Invitation {
     pub room: String,
     pub secret: [u8; SECRET_BYTES],
     /// The browser's certificate fingerprint, in the spelling pins use.
+    /// Empty for an invitation made from a typed code, which cannot know the
+    /// script's certificate until it connects; the first connection to prove
+    /// the code is bound here.
     pub browser: String,
     pub expires_at: i64,
     /// What the client says it is: `browser` or `computer`.
     pub kind: String,
     /// The rights it asks for, which always include `read`.
     pub scope: Scopes,
+    /// The relay the client waits at, none for the default.
+    pub relay: Option<String>,
+    /// The STUN server the client asks, none for the default.
+    pub stun: Option<String>,
+    /// The certificate the phone presents at its direct listener while this
+    /// client pairs, when the client named one.
+    pub presented: Option<PairingKey>,
 }
 
 #[derive(Deserialize)]
@@ -61,6 +88,9 @@ struct Scanned {
     exp: i64,
     kind: Option<String>,
     scope: Option<Vec<String>>,
+    relay: Option<String>,
+    stun: Option<String>,
+    dtls: Option<String>,
 }
 
 /// The kinds of client an invitation may name.
@@ -75,7 +105,7 @@ fn asked(scanned: &Scanned) -> Result<(String, Scopes), PairingRefusal> {
         1 if scanned.kind.is_none() && scanned.scope.is_none() => {
             Ok(("browser".into(), Scopes::LEGACY))
         }
-        2 => {
+        2 | 3 => {
             let kind = scanned.kind.as_deref().unwrap_or("browser");
             let scope = Scopes::parse(scanned.scope.iter().flatten().map(String::as_str))
                 .filter(|scope| !scope.allows(Scope::Delete))
@@ -92,17 +122,32 @@ fn asked(scanned: &Scanned) -> Result<(String, Scopes), PairingRefusal> {
 impl Invitation {
     /// Read a QR code scanned at `now`. Its expiry is cut to the cap.
     pub fn parse(qr: &str, now: i64) -> Result<Self, PairingRefusal> {
+        if !qr.trim_start().starts_with('{') {
+            return Self::from_code(qr, now);
+        }
         let scanned: Scanned = serde_json::from_str(qr).map_err(|_| PairingRefusal::Malformed)?;
         if !crate::remote::is_room_id(&scanned.room) {
             return Err(PairingRefusal::Malformed);
         }
         let (kind, scope) = asked(&scanned)?;
+        let endpoints = Endpoints::checked(scanned.relay.as_deref(), scanned.stun.as_deref())
+            .map_err(|_| PairingRefusal::Malformed)?;
         let secret: [u8; SECRET_BYTES] = URL_SAFE_NO_PAD
             .decode(scanned.secret.as_bytes())
             .ok()
             .and_then(|bytes| bytes.try_into().ok())
             .ok_or(PairingRefusal::Malformed)?;
         let browser = spelled(&scanned.fp).ok_or(PairingRefusal::Malformed)?;
+        let presented = match &scanned.dtls {
+            None => None,
+            Some(text) => Some(
+                URL_SAFE_NO_PAD
+                    .decode(text.as_bytes())
+                    .ok()
+                    .and_then(|bytes| PairingKey::from_bytes(&bytes))
+                    .ok_or(PairingRefusal::Malformed)?,
+            ),
+        };
         if scanned.exp <= now {
             return Err(PairingRefusal::Expired);
         }
@@ -113,6 +158,29 @@ impl Invitation {
             expires_at: scanned.exp.min(now + PAIRING_TTL_SECS),
             kind,
             scope,
+            relay: endpoints.relay,
+            stun: endpoints.stun,
+            presented,
+        })
+    }
+}
+
+impl Invitation {
+    /// Read a code the athlete typed from what a script printed. The code
+    /// names the room and the secret, and the script asks for `read` alone:
+    /// anything more is a separate grant.
+    fn from_code(typed: &str, now: i64) -> Result<Self, PairingRefusal> {
+        let code = veloq_link::pairing::normalised_code(typed).ok_or(PairingRefusal::Malformed)?;
+        Ok(Self {
+            room: veloq_link::pairing::code_room(&code),
+            secret: veloq_link::pairing::code_secret(&code),
+            browser: String::new(),
+            expires_at: now + PAIRING_TTL_SECS,
+            kind: "computer".into(),
+            scope: Scopes::parse(["read"]).ok_or(PairingRefusal::Malformed)?,
+            relay: None,
+            stun: None,
+            presented: None,
         })
     }
 }
@@ -135,8 +203,11 @@ impl SpentSecrets for HashSet<[u8; SECRET_BYTES]> {
 }
 
 /// Decide a browser's proof. `presented` is the certificate the browser's
-/// connection presented and `phone` the phone's own. The secret is spent
-/// whatever the outcome, so a wrong guess cannot be followed by another.
+/// connection presented and `phone` the phone's own. The proof is over the
+/// phone's certificate the browser's handshake showed: the phone's own, or the
+/// one the invitation named for the phone to present at its listener. The
+/// secret is spent whatever the outcome, so a wrong guess cannot be followed
+/// by another.
 pub fn verify(
     invitation: &Invitation,
     presented: &str,
@@ -154,13 +225,19 @@ pub fn verify(
     if spelled(presented).as_deref() != Some(invitation.browser.as_str()) {
         return Err(PairingRefusal::WrongBrowser);
     }
-    let expected = proof(
-        &invitation.secret,
-        Role::Browser,
-        &invitation.browser,
-        phone,
-    );
-    if proofs_match(&expected, browser_proof) {
+    let shown = std::iter::once(phone.to_owned())
+        .chain(invitation.presented.as_ref().map(PairingKey::fingerprint));
+    let mut matched = false;
+    for phone in shown {
+        let expected = proof(
+            &invitation.secret,
+            Role::Browser,
+            &invitation.browser,
+            &phone,
+        );
+        matched |= proofs_match(&expected, browser_proof);
+    }
+    if matched {
         Ok(())
     } else {
         Err(PairingRefusal::BadProof)
@@ -178,6 +255,9 @@ pub enum Stage {
     /// Proved; the athlete has not answered the prompt yet.
     AwaitingConfirm {
         name: String,
+        /// The certificate the browser says it was linked by before, in the
+        /// spelling pins use, when it kept one.
+        previous: Option<String>,
     },
     Confirmed,
     Declined,
@@ -196,6 +276,10 @@ struct Prove {
     proof: String,
     #[serde(default)]
     name: String,
+    /// The certificate the browser held before this one, when its link was
+    /// lost and it kept the old fingerprint.
+    #[serde(default)]
+    previous: Option<String>,
 }
 
 fn browser_name(name: &str) -> String {
@@ -229,7 +313,8 @@ impl Pairing {
             Stage::AwaitingConfirm { .. } | Stage::Confirmed => true,
             Stage::Declined | Stage::Refused(_) => false,
         };
-        open && spelled(presented).as_deref() == Some(self.invitation.browser.as_str())
+        let named = self.invitation.browser.is_empty() && self.stage == Stage::Invited;
+        open && (named || spelled(presented).as_deref() == Some(self.invitation.browser.as_str()))
     }
 
     /// Answer one pairing method: `pair.prove` with the browser's proof and
@@ -249,6 +334,13 @@ impl Pairing {
                     return Err("already proved".into());
                 }
                 let ask: Prove = serde_json::from_value(params).map_err(|_| "bad params")?;
+                if self.invitation.browser.is_empty() {
+                    let Some(bound) = spelled(presented) else {
+                        self.stage = Stage::Refused(PairingRefusal::Malformed);
+                        return Err("refused: Malformed".into());
+                    };
+                    self.invitation.browser = bound;
+                }
                 let given = URL_SAFE_NO_PAD
                     .decode(ask.proof.as_bytes())
                     .map_err(|_| "bad params")?;
@@ -256,6 +348,7 @@ impl Pairing {
                     Ok(()) => {
                         self.stage = Stage::AwaitingConfirm {
                             name: browser_name(&ask.name),
+                            previous: ask.previous.as_deref().and_then(spelled),
                         };
                         let mine = proof(
                             &self.invitation.secret,
@@ -263,7 +356,12 @@ impl Pairing {
                             &self.invitation.browser,
                             phone,
                         );
-                        Ok(serde_json::json!({ "phoneProof": URL_SAFE_NO_PAD.encode(mine) }))
+                        // The phone's own certificate, which a client that paired
+                        // through a presented one cannot read from its handshake.
+                        Ok(serde_json::json!({
+                            "phoneProof": URL_SAFE_NO_PAD.encode(mine),
+                            "phone": phone,
+                        }))
                     }
                     Err(refusal) => {
                         self.stage = Stage::Refused(refusal);
@@ -281,10 +379,29 @@ impl Pairing {
         }
     }
 
+    /// The link a check at the direct listener may name for this pairing while
+    /// it is open: the invited client, under the credentials the invitation's
+    /// secret and its fingerprint give. None once it has closed, and for a
+    /// typed code, whose client is unknown until it proves.
+    pub fn direct_link(&self, now: i64) -> Option<DirectLink> {
+        let client = &self.invitation.browser;
+        (!client.is_empty() && self.admits(client, now)).then(|| DirectLink {
+            client: client.clone(),
+            credentials: pairing_credentials(&self.invitation.secret, client),
+            presented: self.invitation.presented.as_ref().map(|key| {
+                let made = key.certificate();
+                DtlsCert {
+                    certificate: made.certificate,
+                    private_key: made.private_key,
+                }
+            }),
+        })
+    }
+
     /// The name the browser gave, while the athlete is being asked.
     pub fn asking(&self) -> Option<&str> {
         match &self.stage {
-            Stage::AwaitingConfirm { name } => Some(name),
+            Stage::AwaitingConfirm { name, .. } => Some(name),
             _ => None,
         }
     }
@@ -296,7 +413,16 @@ impl Pairing {
             name: name.to_owned(),
             kind: self.invitation.kind.clone(),
             scope: self.invitation.scope,
+            previous: self.previous().map(str::to_owned),
         })
+    }
+
+    /// The certificate the browser says it was linked by before, once proved.
+    pub fn previous(&self) -> Option<&str> {
+        match &self.stage {
+            Stage::AwaitingConfirm { previous, .. } => previous.as_deref(),
+            _ => None,
+        }
     }
 
     /// The athlete's answer to the prompt, granting everything asked. Returns
@@ -308,10 +434,10 @@ impl Pairing {
     /// The athlete's answer to the prompt, granting `granted` as far as it
     /// was asked. Returns what to link when they accepted a proved client.
     pub fn confirm_granting(&mut self, accept: bool, granted: Scopes) -> Option<Linked> {
-        let Stage::AwaitingConfirm { name } = &self.stage else {
+        let Stage::AwaitingConfirm { name, previous } = &self.stage else {
             return None;
         };
-        let name = name.clone();
+        let (name, previous) = (name.clone(), previous.clone());
         if accept {
             self.stage = Stage::Confirmed;
             Some(Linked {
@@ -319,6 +445,7 @@ impl Pairing {
                 fingerprint: self.invitation.browser.clone(),
                 kind: self.invitation.kind.clone(),
                 scope: self.invitation.scope.narrowed_to(granted),
+                previous,
             })
         } else {
             self.stage = Stage::Declined;
@@ -333,6 +460,8 @@ pub struct Ask {
     pub name: String,
     pub kind: String,
     pub scope: Scopes,
+    /// The certificate the client says it was linked by before.
+    pub previous: Option<String>,
 }
 
 /// A client the athlete accepted, with what it is linked as.
@@ -342,6 +471,8 @@ pub struct Linked {
     pub fingerprint: String,
     pub kind: String,
     pub scope: Scopes,
+    /// The certificate the client says it was linked by before.
+    pub previous: Option<String>,
 }
 
 #[cfg(test)]

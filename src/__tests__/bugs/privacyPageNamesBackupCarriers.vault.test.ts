@@ -49,6 +49,34 @@ describe('privacy page backup section', () => {
   });
 });
 
+describe('privacy page iCloud Drive item', () => {
+  const wording = [/writes none/, /no escribe ninguna/, /n'en écrit aucune/];
+
+  it.each([0, 1, 2])('says earlier backups stay readable and none is written, language %i', (i) => {
+    expect(translatedValue(tables[i], 'backup.icloud')).toMatch(wording[i]);
+  });
+});
+
+describe('privacy page backup contents', () => {
+  const [en, es, fr] = tables;
+
+  it('says a backup is encrypted, in every language', () => {
+    expect(translatedValue(en, 'backup.contents')).toMatch(/is encrypted/);
+    expect(translatedValue(es, 'backup.contents')).toMatch(/está cifrada/);
+    expect(translatedValue(fr, 'backup.contents')).toMatch(/est chiffrée/);
+  });
+
+  it('no longer says a backup is unencrypted or leaves out rides and streams', () => {
+    expect(translatedValue(en, 'backup.contents')).not.toMatch(
+      /not encrypted|GPS tracks or sensor/
+    );
+    expect(translatedValue(es, 'backup.contents')).not.toMatch(
+      /no está cifrada|ni flujos de sensores/
+    );
+    expect(translatedValue(fr, 'backup.contents')).not.toMatch(/pas chiffrée|ni traces GPS/);
+  });
+});
+
 describe('privacy page retention item', () => {
   const windows = STREAM_RETENTION_CHOICES_DAYS.filter((d) => d !== STREAM_RETENTION_ALL);
 

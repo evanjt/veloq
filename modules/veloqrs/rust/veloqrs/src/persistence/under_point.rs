@@ -196,7 +196,7 @@ pub(super) fn query(
             let Ok((activity_id, blob)) = row else {
                 continue;
             };
-            let track = match TrackRead::from_blob(&blob) {
+            let track = match TrackRead::of_row(conn, &activity_id, &blob) {
                 TrackRead::Present(track) => track,
                 TrackRead::Missing => continue,
                 TrackRead::Corrupt(reason) => {

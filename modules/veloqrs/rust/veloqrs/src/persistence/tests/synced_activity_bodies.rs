@@ -105,6 +105,7 @@ fn test_feed_page_answers_the_row_key_for_a_synced_upload() {
     let page = super::pooled::feed_card_page(
         &engine.db,
         &crate::FfiActivityBodiesQuery {
+            filters: Default::default(),
             oldest_ts: None,
             newest_ts: None,
             needle: String::new(),
@@ -124,4 +125,145 @@ fn test_feed_page_answers_the_row_key_for_a_synced_upload() {
     assert_eq!(ids, vec!["local-ride-1"]);
     assert_eq!(page.cards[0].sport_type.as_deref(), Some("Ride"));
     assert_eq!(page.cards[0].intervals_web_id.as_deref(), Some("i900"));
+}
+
+fn feed_ids(engine: &PersistentEngine, query: &crate::FfiActivityBodiesQuery) -> Vec<String> {
+    super::pooled::feed_card_page(&engine.db, query)
+        .expect("page")
+        .cards
+        .into_iter()
+        .map(|card| card.id)
+        .collect()
+}
+
+/// Scenario: a library holds rides that differ in load, device and whether
+/// they were indoors, one of them with no load at all.
+///
+/// Expected behaviour: asking for a load at or above a bound, on one device,
+/// indoors, answers exactly the rides that pass all three, newest first, with
+/// a match count and family counts that agree with the page; the ride with no
+/// load fails the bound.
+#[test]
+fn test_feed_page_narrows_by_figure_device_and_flag() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let rows = [
+        (
+            "low",
+            1_000,
+            r#"{"id":"low","type":"Ride","icu_training_load":80,"device_name":"Edge 530","trainer":true}"#,
+        ),
+        (
+            "mid",
+            2_000,
+            r#"{"id":"mid","type":"Ride","icu_training_load":120,"device_name":"Edge 530","trainer":true}"#,
+        ),
+        (
+            "other-device",
+            3_000,
+            r#"{"id":"other-device","type":"Ride","icu_training_load":150,"device_name":"Watch 9","trainer":true}"#,
+        ),
+        (
+            "outdoors",
+            4_000,
+            r#"{"id":"outdoors","type":"Ride","icu_training_load":160,"device_name":"Edge 530"}"#,
+        ),
+        (
+            "no-load",
+            5_000,
+            r#"{"id":"no-load","type":"Ride","device_name":"Edge 530","trainer":true}"#,
+        ),
+        (
+            "high",
+            6_000,
+            r#"{"id":"high","type":"Ride","icu_training_load":200,"device_name":"Edge 530","trainer":true}"#,
+        ),
+    ];
+    for (id, date, raw) in rows {
+        engine
+            .upsert_activity_bodies(&[(id.into(), date, raw.into())])
+            .expect("body");
+    }
+    let mut query = crate::FfiActivityBodiesQuery {
+        oldest_ts: None,
+        newest_ts: None,
+        needle: String::new(),
+        sport_families: Vec::new(),
+        offset: 0,
+        limit: None,
+        min_distance: None,
+        max_distance: None,
+        min_moving_time: None,
+        max_moving_time: None,
+        sort: None,
+        filters: crate::FfiFeedFilters {
+            figures: vec![crate::FfiFeedFigureRange {
+                figure: crate::FfiFeedFigure::Load,
+                min: Some(100.0),
+                max: None,
+            }],
+            devices: vec!["Edge 530".into()],
+            flags: vec![crate::FfiFeedFlagFilter {
+                flag: crate::FfiFeedFlag::Indoor,
+                wanted: true,
+            }],
+            sports: Vec::new(),
+        },
+    };
+
+    assert_eq!(feed_ids(&engine, &query), ["high", "mid"]);
+    let page = super::pooled::feed_card_page(&engine.db, &query).expect("page");
+    assert_eq!(page.matched_count, 2);
+    assert_eq!(
+        super::pooled::family_counts(&engine.db, &query).expect("counts"),
+        vec![(crate::FfiSportFamily::Ride, 2)]
+    );
+
+    query.filters.flags[0].wanted = false;
+    assert_eq!(feed_ids(&engine, &query), ["outdoors"]);
+}
+
+/// Scenario: a search word names a device, a tag or the description.
+///
+/// Expected behaviour: the text matches each of them as well as the name and
+/// the sport.
+#[test]
+fn test_feed_text_matches_device_tags_and_description() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    for (id, raw) in [
+        (
+            "by-device",
+            r#"{"id":"by-device","type":"Ride","name":"A","device_name":"Zephyr 9"}"#,
+        ),
+        (
+            "by-tag",
+            r#"{"id":"by-tag","type":"Ride","name":"B","tags":["Zephyr"]}"#,
+        ),
+        (
+            "by-note",
+            r#"{"id":"by-note","type":"Ride","name":"C","description":"windy zephyr day"}"#,
+        ),
+        ("none", r#"{"id":"none","type":"Ride","name":"D"}"#),
+    ] {
+        engine
+            .upsert_activity_bodies(&[(id.into(), 1_000, raw.into())])
+            .expect("body");
+    }
+    let query = crate::FfiActivityBodiesQuery {
+        oldest_ts: None,
+        newest_ts: None,
+        needle: "zephyr".into(),
+        sport_families: Vec::new(),
+        offset: 0,
+        limit: None,
+        min_distance: None,
+        max_distance: None,
+        min_moving_time: None,
+        max_moving_time: None,
+        sort: None,
+        filters: Default::default(),
+    };
+
+    let mut ids = feed_ids(&engine, &query);
+    ids.sort();
+    assert_eq!(ids, ["by-device", "by-note", "by-tag"]);
 }

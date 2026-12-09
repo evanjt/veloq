@@ -1,0 +1,361 @@
+//! A collection read entry by entry and classed before anything is stored.
+//!
+//! The scan walks the collection as the import does and writes no ride. Each
+//! entry is hashed, and a file the library has read before is classed by its
+//! digest alone: from what `import_seen` recorded of it, or because a row is
+//! held under its key or its source. Every other file is peeked, its start,
+//! sport and device figures read from the messages that carry them without
+//! decoding its records, and the library is asked on a reader whether it holds
+//! that ride under another row. The entries land in `import_entries` with
+//! their class, so the preview is a read and confirming stores only the
+//! entries classed new or enhances, without asking again what the scan
+//! settled.
+//!
+//! A scan is not an import: one stopped before its end is removed, and no
+//! history keeps it.
+
+use super::{Halt, now, write};
+use crate::net::garmin::ingest::FileRide;
+use crate::persistence::import_runs::{self, Class, ClassCounts, FileFacts, Origin, ScannedEntry};
+use crate::persistence::origin::{file_digest, file_source_key_of_digest};
+use crate::persistence::ride_identity::{self, Existing};
+use rusqlite::{Connection, OptionalExtension};
+use std::collections::HashSet;
+use std::ops::ControlFlow;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use veloq_import::walk::{self, Entry};
+
+/// What a scan found, entry by entry, under its run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scan {
+    pub run_id: i64,
+    pub counts: ClassCounts,
+}
+
+/// Scan the collection at `path`, handed over through `origin`, into the
+/// library open at `install`. Stops before the next entry when `cancel` is
+/// set, and a scan stopped or failed before its end leaves no run.
+pub(crate) fn scan(
+    install: u64,
+    path: &Path,
+    origin: Origin,
+    cancel: &AtomicBool,
+) -> Result<Scan, Halt> {
+    let collection = walk::identity(path).map_err(|e| Halt::Unreadable(e.0))?;
+    let label = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
+    let location = path.to_string_lossy().into_owned();
+    let run_id = write(install, |e| {
+        import_runs::open_scan(
+            &e.db,
+            origin,
+            label.as_deref(),
+            &location,
+            &collection,
+            now(),
+        )
+    })
+    .ok_or(Halt::Unstorable)?
+    .map_err(|e| {
+        log::warn!("veloqrs: [import] the scan's run did not open: {e}");
+        Halt::Unstorable
+    })?;
+
+    let mut counts = ClassCounts::default();
+    let mut digests = HashSet::new();
+    let mut entries = 0_u64;
+    let mut halt = None;
+    let walked = walk::walk(path, 0, &mut |idx, entry| {
+        if cancel.load(Ordering::SeqCst) {
+            halt = Some(Halt::Cancelled);
+            return ControlFlow::Break(());
+        }
+        let scanned = classify(idx, entry, &mut digests);
+        let written = write(install, |e| {
+            import_runs::record_scanned(&e.db, run_id, &scanned, now())
+        });
+        match written {
+            Some(Ok(())) => {}
+            Some(Err(e)) => {
+                log::warn!("veloqrs: [import] {} was not recorded: {e}", scanned.path);
+                halt = Some(Halt::Unstorable);
+                return ControlFlow::Break(());
+            }
+            None => {
+                halt = Some(Halt::Unstorable);
+                return ControlFlow::Break(());
+            }
+        }
+        counts.add(scanned.class);
+        entries = idx + 1;
+        ControlFlow::Continue(())
+    });
+    let halt = match walked {
+        Err(e) => Some(Halt::Unreadable(e.0)),
+        Ok(_) => halt,
+    };
+    if let Some(halt) = halt {
+        forget(install, run_id);
+        return Err(halt);
+    }
+    write(install, |e| {
+        import_runs::end_scan(&e.db, run_id, entries, now())
+    })
+    .ok_or(Halt::Unstorable)?
+    .map_err(|_| Halt::Unstorable)?;
+    Ok(Scan { run_id, counts })
+}
+
+/// Remove a scan that did not reach its end, with its entries.
+fn forget(install: u64, run_id: i64) {
+    let removed = write(install, |e| {
+        e.db.execute("DELETE FROM import_entries WHERE run_id = ?1", [run_id])?;
+        e.db.execute("DELETE FROM import_runs WHERE id = ?1", [run_id])
+    });
+    if let Some(Err(e)) = removed {
+        log::warn!("veloqrs: [import] a stopped scan was not removed: {e}");
+    }
+}
+
+/// An entry with no bytes the scan read.
+fn unread(idx: u64, path: String, class: Class, reason: Option<String>) -> ScannedEntry {
+    ScannedEntry {
+        idx,
+        path,
+        size: None,
+        sha256: None,
+        class,
+        activity_id: None,
+        adds: Vec::new(),
+        reason,
+        facts: FileFacts::default(),
+    }
+}
+
+/// Class one entry. `digests` holds every file this scan has read, so the
+/// same bytes twice in one collection are one ride.
+fn classify(idx: u64, entry: Entry, digests: &mut HashSet<String>) -> ScannedEntry {
+    let (path, bytes) = match entry {
+        Entry::Skipped { name } => return unread(idx, name, Class::Unsupported, None),
+        Entry::Fit { name, bytes } | Entry::OtherFormat { name, bytes } => (name, bytes),
+    };
+    let bytes = match bytes {
+        Ok(bytes) => bytes,
+        Err(reason) => return unread(idx, path, Class::Unreadable, Some(reason)),
+    };
+    let digest = file_digest(&bytes);
+    let mut scanned = ScannedEntry {
+        idx,
+        path,
+        size: u64::try_from(bytes.len()).ok(),
+        sha256: Some(digest.clone()),
+        class: Class::Held,
+        activity_id: Some(file_source_key_of_digest(&digest)),
+        adds: Vec::new(),
+        reason: None,
+        facts: FileFacts::default(),
+    };
+    if !digests.insert(digest.clone()) {
+        return scanned;
+    }
+    let known = crate::objects::error::with_reader(|conn| known(conn, &digest));
+    match known {
+        Ok(Ok(Some(known))) => {
+            scanned.class = known.class;
+            scanned.activity_id = known.activity_id;
+            scanned.reason = known.reason;
+            return scanned;
+        }
+        Ok(Ok(None)) => {}
+        Ok(Err(e)) => log::warn!("veloqrs: [import] {digest} was not looked up: {e}"),
+        Err(e) => log::warn!("veloqrs: [import] {digest} was not looked up: {e:?}"),
+    }
+    scanned.activity_id = None;
+    if crate::fit::file_type(&bytes).is_some_and(|kind| kind != crate::fit::FILE_TYPE_ACTIVITY) {
+        scanned.class = Class::NotActivity;
+        scanned.reason = Some("the file is not an activity".to_string());
+        return scanned;
+    }
+    let read = match read_ride(&bytes) {
+        Ok(read) => read,
+        Err(reason) => {
+            scanned.class = Class::Unreadable;
+            scanned.reason = Some(reason);
+            return scanned;
+        }
+    };
+    let identity = read.ride.identity();
+    scanned.facts = FileFacts {
+        file_type: Some(read.format.to_string()),
+        start_utc: Some(read.ride.start_unix),
+        start_local: Some(identity.start_local),
+        sport: Some(identity.sport.clone()),
+        elapsed_s: None,
+        device_serial: read.ride.device_serial,
+        created_unix: read.ride.created_unix,
+    };
+    let matched = crate::objects::error::with_reader(|conn| -> rusqlite::Result<_> {
+        Ok(match ride_identity::existing_ride_for(conn, &identity)? {
+            Existing::One(row) => Some((adds(conn, &row, &read)?, row)),
+            Existing::Ambiguous(_) | Existing::Nothing => None,
+        })
+    });
+    match matched {
+        Ok(Ok(Some((adds, row)))) => {
+            scanned.class = Class::Enhances;
+            scanned.activity_id = Some(row);
+            scanned.adds = adds;
+        }
+        Ok(Ok(None)) => scanned.class = Class::New,
+        Ok(Err(e)) => {
+            log::warn!("veloqrs: [import] {} was not matched: {e}", scanned.path);
+            scanned.class = Class::New;
+        }
+        Err(e) => {
+            log::warn!("veloqrs: [import] {} was not matched: {e:?}", scanned.path);
+            scanned.class = Class::New;
+        }
+    }
+    scanned
+}
+
+/// What the library knows of a file it has read before.
+struct Known {
+    class: Class,
+    /// The row the file is held as.
+    activity_id: Option<String>,
+    /// Why it was refused, when it was.
+    reason: Option<String>,
+}
+
+/// What the library already knows of the file of `digest`: from what an
+/// earlier read recorded, else from a row held under its key or its source. A
+/// digest whose row has since been removed is not known, so the file is read
+/// again.
+fn known(conn: &Connection, digest: &str) -> rusqlite::Result<Option<Known>> {
+    let held = |row: &str| -> rusqlite::Result<bool> {
+        conn.prepare_cached("SELECT 1 FROM activity_bodies WHERE activity_id = ?1")?
+            .exists([row])
+    };
+    if let Some(seen) = import_runs::seen(conn, digest)? {
+        let class = match seen.outcome.as_str() {
+            "not_activity" => Some(Class::NotActivity),
+            "unsupported" => Some(Class::Unsupported),
+            "unreadable" => Some(Class::Unreadable),
+            _ => match &seen.activity_id {
+                Some(row) if held(row)? => Some(Class::Held),
+                _ => None,
+            },
+        };
+        if let Some(class) = class {
+            return Ok(Some(Known {
+                class,
+                activity_id: seen.activity_id,
+                reason: seen.reason,
+            }));
+        }
+    }
+    let key = file_source_key_of_digest(digest);
+    if held(&key)? {
+        return Ok(Some(Known {
+            class: Class::Held,
+            activity_id: Some(key),
+            reason: None,
+        }));
+    }
+    if crate::persistence::ride_sources::file_is_settled(conn, digest)? {
+        let row: Option<String> = conn
+            .query_row(
+                "SELECT activity_id FROM ride_sources WHERE kind = ?1 AND upstream_ref = ?2",
+                [crate::persistence::ride_sources::FILE, digest],
+                |row| row.get(0),
+            )
+            .optional()?;
+        return Ok(Some(Known {
+            class: Class::Held,
+            activity_id: row,
+            reason: None,
+        }));
+    }
+    Ok(None)
+}
+
+/// What a file says about its ride, without its records decoded.
+struct ReadRide {
+    ride: FileRide,
+    format: &'static str,
+    records: u32,
+    positioned: bool,
+}
+
+/// Read a file's ride: a GPX or TCX by the root element at its head, decoded
+/// whole since it is text, else a FIT by a peek.
+fn read_ride(bytes: &[u8]) -> Result<ReadRide, String> {
+    if let Some(decoded) = veloq_import::read_text_ride(bytes) {
+        let (activity, format) = decoded?;
+        return Ok(ReadRide {
+            ride: FileRide {
+                start_unix: activity.start_unix,
+                offset_secs: activity.utc_offset_secs.unwrap_or(0),
+                sport: activity.sport,
+                sub_sport: activity.sub_sport,
+                device_serial: activity.serial_number,
+                created_unix: activity.time_created,
+            },
+            format,
+            records: u32::try_from(activity.samples.len()).unwrap_or(u32::MAX),
+            positioned: activity.samples.iter().any(|s| s.position.is_some()),
+        });
+    }
+    let peeked = crate::fit::peek(bytes).map_err(|e| e.to_string())?;
+    let start_unix = peeked
+        .start_unix
+        .ok_or_else(|| "the file holds no start time".to_string())?;
+    Ok(ReadRide {
+        ride: FileRide {
+            start_unix,
+            offset_secs: peeked.utc_offset_secs.unwrap_or(0),
+            sport: peeked.sport,
+            sub_sport: peeked.sub_sport,
+            device_serial: peeked.serial_number,
+            created_unix: peeked.time_created,
+        },
+        format: "fit",
+        records: peeked.records,
+        positioned: peeked.positioned,
+    })
+}
+
+/// What linking the file to `row` would give the row: the file as its
+/// original when it keeps none, and the track and the series when it holds
+/// neither and the file's record count does not contradict the server's.
+fn adds(conn: &Connection, row: &str, read: &ReadRide) -> rusqlite::Result<Vec<String>> {
+    let mut adds = Vec::new();
+    let has_original = conn
+        .prepare_cached("SELECT 1 FROM ride_originals WHERE activity_id = ?1")?
+        .exists([row])?;
+    if !has_original {
+        adds.push("original".to_string());
+    }
+    let holds_series: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM gps_tracks WHERE activity_id = ?1)
+             OR EXISTS (SELECT 1 FROM activity_streams WHERE activity_id = ?1)",
+        [row],
+        |r| r.get(0),
+    )?;
+    if holds_series || read.records == 0 {
+        return Ok(adds);
+    }
+    let server_records = crate::persistence::bodies::pooled::interval_body(conn, row)?
+        .as_deref()
+        .and_then(crate::persistence::file_track_checks::server_records_of);
+    if crate::persistence::file_track_checks::counts_match(read.records, server_records) {
+        if read.positioned {
+            adds.push("track".to_string());
+        }
+        adds.push("series".to_string());
+    }
+    Ok(adds)
+}

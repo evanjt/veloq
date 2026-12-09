@@ -3,6 +3,7 @@ import {
   accountChangeAction,
   confirmAccountChange,
   getCachedAthleteId,
+  getLibraryId,
   settleBeforeNamingLibrary,
 } from './accountChange';
 import { resolveStoredActivityCount } from './storedActivityCount';
@@ -52,14 +53,17 @@ function askAboutUnnamedLibrary(activityCount: number): Promise<UnnamedLibraryCh
 }
 
 /**
- * The one answer both login paths act on: keep what is on the device and
+ * The one answer every login path acts on: keep what is on the device and
  * clear only the auth, wipe it, or stop because the athlete backed out.
- * An unnamed library with activities is adopted only on the athlete's say-so.
+ * A library with its own id and no athlete id is adopted with nothing asked.
+ * One the device cannot identify, with activities in it, is adopted only on
+ * the athlete's say-so.
  */
 export async function resolveLoginLibrary(incomingId: string): Promise<LoginLibraryOutcome> {
   const cachedId = await getCachedAthleteId();
   const activityCount = await resolveStoredActivityCount();
-  const action = accountChangeAction(cachedId, incomingId, activityCount);
+  const libraryId = await getLibraryId();
+  const action = accountChangeAction(cachedId, incomingId, activityCount, libraryId);
   if (action === 'wipe') return 'wipe';
   if (action === 'confirm-then-wipe') {
     if (cachedId) {

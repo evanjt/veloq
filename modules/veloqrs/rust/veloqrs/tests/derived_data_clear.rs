@@ -571,6 +571,32 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
                  (activity_id, set_order, from_category, exercise_category, corrected_at)
              VALUES (?1, 0, 0, 1, 0)",
         ),
+        (
+            "activity_lines",
+            "INSERT OR REPLACE INTO activity_lines (activity_id, polyline, vertex_count)
+             VALUES (?1, x'00', 1)",
+        ),
+        (
+            "ride_sources",
+            "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+             VALUES (?1, 'file', 'ref-' || ?1, 0)",
+        ),
+        (
+            "ride_original_extras",
+            "INSERT INTO ride_original_extras
+                 (activity_id, sha256, source, format, raw_len, body, kept_at)
+             VALUES (?1, x'01', 'file', 'fit', 0, x'00', 0)",
+        ),
+        (
+            "import_entries",
+            "INSERT INTO import_entries (run_id, idx, path, activity_id)
+             VALUES (1, length(?1), 'rides/' || ?1 || '.fit', ?1)",
+        ),
+        (
+            "import_seen",
+            "INSERT INTO import_seen (sha256, outcome, activity_id, seen_at)
+             VALUES ('sha-' || ?1, 'stored', ?1, 0)",
+        ),
     ]
 }
 
@@ -593,13 +619,18 @@ const REACHED_OTHERWISE: &[&str] = &[
 /// The seeded tables whose row for a removed activity is the athlete's own
 /// decision: a ride attached to a section by hand, an attempt taken out of a
 /// route, a ride hidden from the heatmap and an exercise chosen over the
-/// watch's. The activity returns when the range widens, and the decision must
-/// still be there.
+/// watch's, or what the athlete brought in: the scan's entry for a file. The
+/// activity returns when the range widens, and the decision must still be
+/// there. `ride_sources` and `import_seen` are not
+/// among them: a row naming a removed ride would make a pull or an import
+/// skip the source as held, so the ride never came back, and the file itself
+/// stays in `ride_originals`.
 const ATHLETE_DECISIONS: &[&str] = &[
     "activity_matches",
     "section_forced_matches",
     "heatmap_hidden_activities",
     "exercise_set_corrections",
+    "import_entries",
 ];
 
 fn keyed_rows(db: &Connection, table: &str, id: &str) -> i64 {
@@ -656,6 +687,11 @@ fn a_clear_takes_every_row_keyed_on_a_removed_activity() {
     // take the seeded rows before the clear could.
     let mut engine = open(&path);
     let db = Connection::open(&path).expect("raw open");
+    db.execute(
+        "INSERT INTO import_runs (id, origin, state, started_at) VALUES (1, 'picker', 'done', 0)",
+        [],
+    )
+    .expect("seed the import run the entries hang off");
     for id in ["plain", "rep"] {
         for (table, sql) in activity_keyed_seeds() {
             db.execute(sql, [id])
@@ -716,6 +752,13 @@ fn a_clear_keeps_an_original_only_an_imported_file_supplied() {
             rusqlite::params![id, source],
         )
         .expect("seed original");
+        db.execute(
+            "INSERT INTO ride_original_extras
+                 (activity_id, sha256, source, format, raw_len, body, kept_at)
+             VALUES (?1, x'01', ?2, 'fit', 0, x'00', 0)",
+            rusqlite::params![id, source],
+        )
+        .expect("seed extra original");
     }
 
     engine.clear_derived().expect("clear");
@@ -730,6 +773,16 @@ fn a_clear_keeps_an_original_only_an_imported_file_supplied() {
         keyed_rows(&db, "ride_originals", "served"),
         0,
         "the original a connector can serve again was kept"
+    );
+    assert_eq!(
+        keyed_rows(&db, "ride_original_extras", "plain"),
+        1,
+        "the extra file of an imported ride was deleted"
+    );
+    assert_eq!(
+        keyed_rows(&db, "ride_original_extras", "served"),
+        0,
+        "the extra file of a ride a connector serves again was kept"
     );
 }
 
@@ -1290,5 +1343,81 @@ fn a_relabelled_watch_set_is_still_relabelled_after_a_clear_and_the_next_parse()
     assert_eq!(
         shown,
         vec![(5, Some(1), None), (9, Some(2), Some((5, Some(1))))]
+    );
+}
+
+/// Scenario: an imported file and a phone recording, each linked to the
+/// intervals.icu page of the same ride, and an intervals.icu ride, all older
+/// than any section references, then cleared.
+///
+/// Expected behaviour: the file's row, track and original and the recording's
+/// row and track stay, since intervals.icu need not serve a track for a page
+/// the link names; the intervals.icu ride, which it sends again, is removed.
+#[test]
+fn a_clear_keeps_a_linked_file_and_recording_with_their_tracks() {
+    let dir = TempDir::new().unwrap();
+    let path = seed(&dir);
+    let mut engine = open(&path);
+    for id in ["src-file-0a1b2c3d4e5f6071", "local-ride", "i900"] {
+        engine
+            .add_activity(id.into(), track(), "Ride".into())
+            .expect("add activity");
+        engine
+            .update_activity_metadata(id, Some(1_600_000_000), None, None, None)
+            .expect("metadata");
+    }
+    let db = Connection::open(&path).expect("raw open");
+    db.execute(
+        "UPDATE activities SET created_at = strftime('%s', 'now') - 400 * 86400",
+        [],
+    )
+    .expect("age the activities");
+    db.execute(
+        "UPDATE activities SET intervals_id = 'i777' WHERE id = 'src-file-0a1b2c3d4e5f6071'",
+        [],
+    )
+    .expect("link the file");
+    db.execute(
+        "UPDATE activities SET intervals_id = 'i778' WHERE id = 'local-ride'",
+        [],
+    )
+    .expect("link the recording");
+    db.execute(
+        "INSERT INTO ride_originals (activity_id, source, format, raw_len, sha256, body, kept_at)
+         VALUES ('src-file-0a1b2c3d4e5f6071', 'file', 'fit', 0, x'00', x'00', 0)",
+        [],
+    )
+    .expect("seed original");
+
+    engine.clear_derived().expect("clear");
+    drop(engine);
+
+    for id in ["src-file-0a1b2c3d4e5f6071", "local-ride"] {
+        assert_eq!(
+            count(
+                &db,
+                &format!("SELECT COUNT(*) FROM activities WHERE id = '{id}'")
+            ),
+            1,
+            "{id} lost its row"
+        );
+        assert_eq!(
+            count(
+                &db,
+                &format!("SELECT COUNT(*) FROM gps_tracks WHERE activity_id = '{id}'")
+            ),
+            1,
+            "{id} lost its track"
+        );
+    }
+    assert_eq!(
+        keyed_rows(&db, "ride_originals", "src-file-0a1b2c3d4e5f6071"),
+        1,
+        "the file's original was deleted"
+    );
+    assert_eq!(
+        count(&db, "SELECT COUNT(*) FROM activities WHERE id = 'i900'"),
+        0,
+        "an intervals.icu ride is the engine's to remove"
     );
 }

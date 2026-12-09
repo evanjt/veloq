@@ -39,6 +39,11 @@ pub(crate) struct SportSettingsEntry {
     /// Bounds that are not numbers are dropped.
     #[serde(deserialize_with = "numbers")]
     pub power_zones: Vec<f64>,
+    /// The upper edge of each pace zone as a percent of threshold pace, the
+    /// last one [`POWER_ZONE_OPEN_TOP_PERCENT`] for a top zone with no upper
+    /// edge. Bounds that are not numbers are dropped.
+    #[serde(deserialize_with = "numbers")]
+    pub pace_zones: Vec<f64>,
     /// The athlete's names for the heart rate zones, empty unless every one is a string.
     #[serde(deserialize_with = "names")]
     pub hr_zone_names: Vec<String>,
@@ -160,6 +165,19 @@ pub(crate) enum ThresholdSource {
 pub(crate) struct Sourced {
     pub value: f64,
     pub source: ThresholdSource,
+    /// The first second of the day a figure the athlete set holds from, unset
+    /// for one that holds from the start of history and for every other source.
+    pub from: Option<i64>,
+}
+
+impl Sourced {
+    fn of(value: f64, source: ThresholdSource) -> Self {
+        Self {
+            value,
+            source,
+            from: None,
+        }
+    }
 }
 
 /// The thresholds and profile figures a sport is judged against on a date.
@@ -203,6 +221,21 @@ impl From<crate::FfiThresholdField> for ThresholdField {
             crate::FfiThresholdField::MaxHr => Self::MaxHr,
             crate::FfiThresholdField::RestingHr => Self::RestingHr,
             crate::FfiThresholdField::WeightKg => Self::WeightKg,
+            crate::FfiThresholdField::ThresholdPace => Self::ThresholdPace,
+        }
+    }
+}
+
+impl ThresholdField {
+    /// The name a stored row files the figure under.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Ftp => "ftp",
+            Self::ThresholdHr => "threshold_hr",
+            Self::MaxHr => "max_hr",
+            Self::RestingHr => "resting_hr",
+            Self::WeightKg => "weight_kg",
+            Self::ThresholdPace => "threshold_pace",
         }
     }
 }
@@ -278,6 +311,8 @@ const PROFILE_FIELDS: [ThresholdField; 2] = [ThresholdField::RestingHr, Threshol
 const ATHLETE_KEY: &str = "__athlete";
 
 const FILE_KEY: &str = crate::persistence::settings::settings_keys::FILE_THRESHOLDS;
+/// The undated map of hand-set figures an earlier version kept in the
+/// settings, which [`adopt_legacy_overrides`] moves into the dated table.
 const OVERRIDE_KEY: &str = crate::persistence::settings::settings_keys::THRESHOLD_OVERRIDES;
 
 /// One dated set of figures read from an activity file.
@@ -292,7 +327,7 @@ struct FileRecord {
 
 /// The key a sport's figures are filed under: its family's first sport, so a
 /// gravel ride and a road ride share one set of thresholds.
-fn sport_key(sport: &str) -> String {
+pub(crate) fn sport_key(sport: &str) -> String {
     crate::sport::family_of(sport)
         .first()
         .copied()
@@ -377,12 +412,13 @@ pub(crate) fn record_file_thresholds(
     store(conn, FILE_KEY, &records)
 }
 
-/// The hand-set figures by key. A profile figure filed under a sport by an
+/// The legacy hand-set map by key. A profile figure filed under a sport by an
 /// earlier version, or by a backup made then, moves to the athlete's key: the
 /// Ride key first, then the others in key order, and only where the athlete
-/// has none. The next write stores the moved form.
-fn load_overrides(conn: &rusqlite::Connection) -> std::collections::BTreeMap<String, Figures> {
-    let mut overrides: std::collections::BTreeMap<String, Figures> = load(conn, OVERRIDE_KEY);
+/// has none.
+fn legacy_overrides(raw: &str) -> std::collections::BTreeMap<String, Figures> {
+    let mut overrides: std::collections::BTreeMap<String, Figures> =
+        serde_json::from_str(raw).unwrap_or_default();
     let mut sports: Vec<String> = overrides
         .keys()
         .filter(|k| k.as_str() != ATHLETE_KEY)
@@ -402,6 +438,101 @@ fn load_overrides(conn: &rusqlite::Connection) -> std::collections::BTreeMap<Str
     overrides
 }
 
+/// Move the undated map an earlier version kept in the settings into the
+/// dated table, every figure holding from the start of history, and remove
+/// the map. A figure already held undated is replaced by the map's. Runs on
+/// every open and after a restore of a backup made before the table, and does
+/// nothing when no map is stored.
+pub(crate) fn adopt_legacy_overrides(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+    let Some(raw) = crate::persistence::settings::setting_from(conn, OVERRIDE_KEY)? else {
+        return Ok(());
+    };
+    conn.execute_batch("SAVEPOINT adopt_legacy_overrides")?;
+    let moved = (|| {
+        for (key, figures) in legacy_overrides(&raw) {
+            for field in FIELDS {
+                if let Some(value) = positive(figures.get(field)) {
+                    write_hand_set(conn, &key, field, Some(value), None, 0)?;
+                }
+            }
+        }
+        conn.execute("DELETE FROM settings WHERE key = ?1", [OVERRIDE_KEY])?;
+        Ok(())
+    })();
+    match moved {
+        Ok(()) => conn.execute_batch("RELEASE adopt_legacy_overrides"),
+        Err(e) => {
+            conn.execute_batch(
+                "ROLLBACK TO adopt_legacy_overrides; RELEASE adopt_legacy_overrides",
+            )?;
+            Err(e)
+        }
+    }
+}
+
+/// Replace the hand-set row of `field` under `key` that holds from `from`, or
+/// remove it with a `value` of `None`.
+fn write_hand_set(
+    conn: &rusqlite::Connection,
+    key: &str,
+    field: ThresholdField,
+    value: Option<f64>,
+    from: Option<i64>,
+    set_at: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM athlete_thresholds
+         WHERE sport_key = ?1 AND field = ?2 AND effective_from IS ?3",
+        rusqlite::params![key, field.name(), from],
+    )?;
+    if let Some(value) = value {
+        conn.execute(
+            "INSERT INTO athlete_thresholds (sport_key, field, value, effective_from, set_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![key, field.name(), value, from, set_at],
+        )?;
+    }
+    Ok(())
+}
+
+/// The hand-set figure of `field` under `key` for a ride on `at`: the newest
+/// row that holds by then, a row from the start of history after any dated
+/// one. With `after`, the earliest row that starts later instead, which is
+/// what a ride from before every set figure falls back to.
+fn hand_set(
+    conn: &rusqlite::Connection,
+    key: &str,
+    field: ThresholdField,
+    at: i64,
+    after: bool,
+) -> Option<Sourced> {
+    let sql = if after {
+        "SELECT value, effective_from FROM athlete_thresholds
+         WHERE sport_key = ?1 AND field = ?2 AND value > 0 AND effective_from > ?3
+         ORDER BY effective_from ASC LIMIT 1"
+    } else {
+        "SELECT value, effective_from FROM athlete_thresholds
+         WHERE sport_key = ?1 AND field = ?2 AND value > 0
+           AND (effective_from IS NULL OR effective_from <= ?3)
+         ORDER BY effective_from IS NULL, effective_from DESC LIMIT 1"
+    };
+    let found = conn.query_row(sql, rusqlite::params![key, field.name(), at], |row| {
+        Ok((row.get::<_, f64>(0)?, row.get::<_, Option<i64>>(1)?))
+    });
+    match found {
+        Ok((value, from)) => positive(Some(value)).map(|value| Sourced {
+            value,
+            source: ThresholdSource::Athlete,
+            from,
+        }),
+        Err(rusqlite::Error::QueryReturnedNoRows) => None,
+        Err(e) => {
+            log::warn!("veloqrs: [thresholds] hand-set read failed: {e}");
+            None
+        }
+    }
+}
+
 /// The key a hand-set `field` is filed under for `sport`.
 fn override_key(sport: &str, field: ThresholdField) -> String {
     if PROFILE_FIELDS.contains(&field) {
@@ -412,10 +543,11 @@ fn override_key(sport: &str, field: ThresholdField) -> String {
 }
 
 /// The thresholds and profile `sport` is judged against on `at`, each with its
-/// source. The athlete's own figure wins, then the sport settings body
-/// intervals.icu holds, then the files: resting heart rate and weight, which
-/// are the athlete's rather than a sport's, fall back to any sport's file.
-/// Zone bounds are not answered here.
+/// source. The athlete's own figure in force on that day wins, then the sport
+/// settings body intervals.icu holds, then the files: resting heart rate and
+/// weight, which are the athlete's rather than a sport's, fall back to any
+/// sport's file. A day before every figure the athlete set, with nothing else
+/// to answer, takes the earliest of them. Zone bounds are not answered here.
 pub(crate) fn thresholds_for(
     conn: &rusqlite::Connection,
     sport: &str,
@@ -423,14 +555,11 @@ pub(crate) fn thresholds_for(
 ) -> AthleteThresholds {
     let key = sport_key(sport);
     let records: Vec<FileRecord> = load(conn, FILE_KEY);
-    let overrides = load_overrides(conn);
     let body = SportSettings::read(conn);
     let entry = body.entry_for(sport);
     let mut out = AthleteThresholds::default();
     let put = |field: ThresholdField, slot: &mut Option<Sourced>| {
-        let athlete = overrides
-            .get(&override_key(sport, field))
-            .and_then(|f| positive(f.get(field)));
+        let hand_key = override_key(sport, field);
         let icu = entry.and_then(|e| match field {
             ThresholdField::Ftp => positive(e.ftp),
             ThresholdField::ThresholdHr => positive(e.lthr),
@@ -438,25 +567,18 @@ pub(crate) fn thresholds_for(
             ThresholdField::ThresholdPace => positive(e.threshold_pace),
             _ => None,
         });
-        let file = file_figure(&records, Some(&key), field, at).or_else(|| {
-            PROFILE_FIELDS
-                .contains(&field)
-                .then(|| file_figure(&records, None, field, at))
-                .flatten()
-        });
-        *slot = athlete
-            .map(|value| Sourced {
-                value,
-                source: ThresholdSource::Athlete,
+        let file = || {
+            file_figure(&records, Some(&key), field, at).or_else(|| {
+                PROFILE_FIELDS
+                    .contains(&field)
+                    .then(|| file_figure(&records, None, field, at))
+                    .flatten()
             })
-            .or(icu.map(|value| Sourced {
-                value,
-                source: ThresholdSource::SportSettings,
-            }))
-            .or(file.map(|value| Sourced {
-                value,
-                source: ThresholdSource::File,
-            }));
+        };
+        *slot = hand_set(conn, &hand_key, field, at, false)
+            .or_else(|| icu.map(|value| Sourced::of(value, ThresholdSource::SportSettings)))
+            .or_else(|| file().map(|value| Sourced::of(value, ThresholdSource::File)))
+            .or_else(|| hand_set(conn, &hand_key, field, at, true));
     };
     put(ThresholdField::Ftp, &mut out.ftp);
     put(ThresholdField::ThresholdHr, &mut out.threshold_hr);
@@ -467,24 +589,63 @@ pub(crate) fn thresholds_for(
     out
 }
 
-/// Set one figure by hand, or clear it with `None` so the files answer again.
-/// A profile figure is the athlete's, whichever sport asks. A value that is not a positive number is refused.
+/// Set one figure by hand from the start of `from`, or from the start of
+/// history with `None`, or clear the figure set from that day with a `value`
+/// of `None` so whatever held before it answers again. Rides before `from`
+/// keep the figure in force on their own date. A profile figure is the
+/// athlete's, whichever sport asks. A value that is not a positive number is
+/// refused.
 pub(crate) fn set_threshold_override(
     conn: &rusqlite::Connection,
     sport: &str,
     field: ThresholdField,
     value: Option<f64>,
+    from: Option<chrono::NaiveDate>,
 ) -> Result<(), String> {
     if let Some(v) = value.filter(|v| !(v.is_finite() && *v > 0.0)) {
         return Err(format!("{v} is not a positive number"));
     }
-    let mut overrides = load_overrides(conn);
-    let key = override_key(sport, field);
-    *overrides.entry(key.clone()).or_default().slot(field) = value;
-    if overrides.get(&key).is_some_and(Figures::is_empty) {
-        overrides.remove(&key);
+    let from = from.map(|day| day.and_time(chrono::NaiveTime::MIN).and_utc().timestamp());
+    write_hand_set(
+        conn,
+        &override_key(sport, field),
+        field,
+        value,
+        from,
+        chrono::Utc::now().timestamp(),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// The day a figure holds from, read from `YYYY-MM-DD`; `None` is the start of
+/// history. Text that is not a date is refused.
+pub(crate) fn parse_effective_from(day: Option<&str>) -> Result<Option<chrono::NaiveDate>, String> {
+    day.map(|day| {
+        chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
+            .map_err(|_| format!("{day} is not a date as YYYY-MM-DD"))
+    })
+    .transpose()
+}
+
+/// Place one hand-set row a backup carried, as it was written. A row with no
+/// field this build knows, or a value that is not a positive number, is
+/// refused with `false`.
+pub(crate) fn place_hand_set(
+    conn: &rusqlite::Connection,
+    key: &str,
+    field: &str,
+    value: f64,
+    from: Option<i64>,
+    set_at: i64,
+) -> rusqlite::Result<bool> {
+    let Some(field) = FIELDS.into_iter().find(|f| f.name() == field) else {
+        return Ok(false);
+    };
+    if positive(Some(value)).is_none() {
+        return Ok(false);
     }
-    store(conn, OVERRIDE_KEY, &overrides).map_err(|e| e.to_string())
+    write_hand_set(conn, key, field, Some(value), from, set_at)?;
+    Ok(true)
 }
 
 fn strings<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
@@ -690,6 +851,12 @@ mod tests {
              CREATE TABLE sport_settings (id TEXT PRIMARY KEY, data TEXT);",
         )
         .unwrap();
+        conn.execute_batch(crate::persistence::link_feed::TABLES_SQL)
+            .unwrap();
+        conn.execute_batch(include_str!(
+            "../../migrations/m20261209_010100_athlete_thresholds.sql"
+        ))
+        .unwrap();
         conn
     }
 
@@ -717,7 +884,8 @@ mod tests {
             now.ftp,
             Some(Sourced {
                 value: 251.0,
-                source: ThresholdSource::File
+                source: ThresholdSource::File,
+                from: None
             })
         );
         assert_eq!(now.threshold_hr.map(|t| t.value), Some(177.0));
@@ -810,13 +978,15 @@ mod tests {
         let conn = settings_db();
         record_file_thresholds(&conn, "Ride", 10 * DAY, &read(240.0, 170.0)).unwrap();
 
-        set_threshold_override(&conn, "GravelRide", ThresholdField::Ftp, Some(265.0)).unwrap();
+        set_threshold_override(&conn, "GravelRide", ThresholdField::Ftp, Some(265.0), None)
+            .unwrap();
         let set = thresholds_for(&conn, "Ride", 20 * DAY);
         assert_eq!(
             set.ftp,
             Some(Sourced {
                 value: 265.0,
-                source: ThresholdSource::Athlete
+                source: ThresholdSource::Athlete,
+                from: None
             })
         );
         assert_eq!(
@@ -824,13 +994,14 @@ mod tests {
             Some(ThresholdSource::File)
         );
 
-        set_threshold_override(&conn, "Ride", ThresholdField::Ftp, None).unwrap();
+        set_threshold_override(&conn, "Ride", ThresholdField::Ftp, None, None).unwrap();
         let cleared = thresholds_for(&conn, "Ride", 20 * DAY);
         assert_eq!(
             cleared.ftp,
             Some(Sourced {
                 value: 240.0,
-                source: ThresholdSource::File
+                source: ThresholdSource::File,
+                from: None
             })
         );
     }
@@ -838,23 +1009,24 @@ mod tests {
     #[test]
     fn a_profile_figure_set_under_one_sport_answers_for_every_sport() {
         let conn = settings_db();
-        set_threshold_override(&conn, "Ride", ThresholdField::WeightKg, Some(70.0)).unwrap();
-        set_threshold_override(&conn, "Run", ThresholdField::RestingHr, Some(48.0)).unwrap();
-        set_threshold_override(&conn, "Ride", ThresholdField::Ftp, Some(250.0)).unwrap();
+        set_threshold_override(&conn, "Ride", ThresholdField::WeightKg, Some(70.0), None).unwrap();
+        set_threshold_override(&conn, "Run", ThresholdField::RestingHr, Some(48.0), None).unwrap();
+        set_threshold_override(&conn, "Ride", ThresholdField::Ftp, Some(250.0), None).unwrap();
 
         let run = thresholds_for(&conn, "Run", DAY);
         assert_eq!(
             run.weight_kg,
             Some(Sourced {
                 value: 70.0,
-                source: ThresholdSource::Athlete
+                source: ThresholdSource::Athlete,
+                from: None
             })
         );
         let ride = thresholds_for(&conn, "Ride", DAY);
         assert_eq!(ride.resting_hr.map(|t| t.value), Some(48.0));
         assert_eq!(run.ftp, None, "a sport figure stays with its sport");
 
-        set_threshold_override(&conn, "Run", ThresholdField::WeightKg, None).unwrap();
+        set_threshold_override(&conn, "Run", ThresholdField::WeightKg, None, None).unwrap();
         assert_eq!(thresholds_for(&conn, "Ride", DAY).weight_kg, None);
     }
 
@@ -870,6 +1042,12 @@ mod tests {
             }),
         )
         .unwrap();
+        adopt_legacy_overrides(&conn).unwrap();
+        assert_eq!(
+            crate::persistence::settings::setting_from(&conn, OVERRIDE_KEY).unwrap(),
+            None,
+            "the map is gone once its figures are in the table"
+        );
 
         let run = thresholds_for(&conn, "Run", DAY);
         assert_eq!(run.weight_kg.map(|t| t.value), Some(70.0), "Ride wins");
@@ -880,21 +1058,165 @@ mod tests {
             Some(250.0)
         );
 
-        set_threshold_override(&conn, "Ride", ThresholdField::WeightKg, None).unwrap();
+        set_threshold_override(&conn, "Ride", ThresholdField::WeightKg, None, None).unwrap();
         assert_eq!(
             thresholds_for(&conn, "Run", DAY).weight_kg,
             None,
             "a cleared figure does not return from an old per-sport copy"
         );
-        let stored: std::collections::BTreeMap<String, Figures> = load(&conn, OVERRIDE_KEY);
-        assert!(stored.values().all(|f| f.weight_kg.is_none()));
+        let weights: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM athlete_thresholds WHERE field = 'weight_kg'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(weights, 0);
+        adopt_legacy_overrides(&conn).unwrap();
+        assert_eq!(
+            thresholds_for(&conn, "Run", DAY).weight_kg,
+            None,
+            "a second open moves nothing back"
+        );
+    }
+
+    fn day(text: &str) -> chrono::NaiveDate {
+        chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap()
+    }
+
+    fn at(text: &str) -> i64 {
+        day(text)
+            .and_time(chrono::NaiveTime::MIN)
+            .and_utc()
+            .timestamp()
+    }
+
+    #[test]
+    fn a_figure_set_from_a_day_holds_from_that_day_and_leaves_earlier_days_alone() {
+        let conn = settings_db();
+        set_threshold_override(&conn, "Ride", ThresholdField::Ftp, Some(220.0), None).unwrap();
+        set_threshold_override(
+            &conn,
+            "GravelRide",
+            ThresholdField::Ftp,
+            Some(250.0),
+            Some(day("2026-01-01")),
+        )
+        .unwrap();
+        set_threshold_override(
+            &conn,
+            "Ride",
+            ThresholdField::Ftp,
+            Some(265.0),
+            Some(day("2026-06-01")),
+        )
+        .unwrap();
+
+        let ftp = |when: &str| thresholds_for(&conn, "Ride", at(when)).ftp;
+        assert_eq!(ftp("2025-12-31").map(|t| t.value), Some(220.0));
+        assert_eq!(
+            ftp("2026-01-01"),
+            Some(Sourced {
+                value: 250.0,
+                source: ThresholdSource::Athlete,
+                from: Some(at("2026-01-01"))
+            }),
+            "the first second of the day is in force"
+        );
+        assert_eq!(ftp("2026-05-31").map(|t| t.value), Some(250.0));
+        assert_eq!(ftp("2026-07-01").map(|t| t.value), Some(265.0));
+
+        set_threshold_override(
+            &conn,
+            "Ride",
+            ThresholdField::Ftp,
+            None,
+            Some(day("2026-01-01")),
+        )
+        .unwrap();
+        assert_eq!(
+            ftp("2026-03-01").map(|t| t.value),
+            Some(220.0),
+            "clearing a dated figure hands its days back to the one before"
+        );
+        assert_eq!(ftp("2026-07-01").map(|t| t.value), Some(265.0));
+    }
+
+    #[test]
+    fn a_day_before_every_figure_set_takes_the_files_and_else_the_earliest_set() {
+        let conn = settings_db();
+        set_threshold_override(
+            &conn,
+            "Ride",
+            ThresholdField::Ftp,
+            Some(250.0),
+            Some(day("2026-01-01")),
+        )
+        .unwrap();
+        set_threshold_override(
+            &conn,
+            "Ride",
+            ThresholdField::Ftp,
+            Some(270.0),
+            Some(day("2026-06-01")),
+        )
+        .unwrap();
+        assert_eq!(
+            thresholds_for(&conn, "Ride", at("2025-03-01")).ftp,
+            Some(Sourced {
+                value: 250.0,
+                source: ThresholdSource::Athlete,
+                from: Some(at("2026-01-01"))
+            }),
+            "with nothing else known, a ride before the first figure still scores"
+        );
+
+        record_file_thresholds(&conn, "Ride", at("2025-02-01"), &read(230.0, 170.0)).unwrap();
+        assert_eq!(
+            thresholds_for(&conn, "Ride", at("2025-03-01")).ftp,
+            Some(Sourced {
+                value: 230.0,
+                source: ThresholdSource::File,
+                from: None
+            })
+        );
+    }
+
+    #[test]
+    fn setting_the_same_day_again_replaces_its_figure() {
+        let conn = settings_db();
+        for value in [250.0, 255.0] {
+            set_threshold_override(
+                &conn,
+                "Ride",
+                ThresholdField::Ftp,
+                Some(value),
+                Some(day("2026-01-01")),
+            )
+            .unwrap();
+        }
+        let rows: i64 = conn
+            .query_row("SELECT count(*) FROM athlete_thresholds", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(rows, 1);
+        assert_eq!(
+            thresholds_for(&conn, "Ride", at("2026-02-01"))
+                .ftp
+                .map(|t| t.value),
+            Some(255.0)
+        );
     }
 
     #[test]
     fn an_override_that_is_not_a_positive_number_is_refused_and_changes_nothing() {
         let conn = settings_db();
         for bad in [0.0, -5.0, f64::NAN, f64::INFINITY] {
-            assert!(set_threshold_override(&conn, "Ride", ThresholdField::Ftp, Some(bad)).is_err());
+            assert!(
+                set_threshold_override(&conn, "Ride", ThresholdField::Ftp, Some(bad), None)
+                    .is_err()
+            );
         }
         assert_eq!(thresholds_for(&conn, "Ride", DAY).ftp, None);
     }
@@ -915,7 +1237,8 @@ mod tests {
             found.ftp,
             Some(Sourced {
                 value: 300.0,
-                source: ThresholdSource::SportSettings
+                source: ThresholdSource::SportSettings,
+                from: None
             })
         );
         assert_eq!(
@@ -956,14 +1279,14 @@ mod tests {
             vec![60.0, 70.0, 80.0, 90.0, 100.0]
         );
 
-        set_threshold_override(&conn, "Ride", ThresholdField::Ftp, Some(265.0)).unwrap();
+        set_threshold_override(&conn, "Ride", ThresholdField::Ftp, Some(265.0), None).unwrap();
         let screen = crate::persistence::screens::thresholds_screen_at(&conn, 20 * DAY);
         assert_eq!(
             figure(&screen, "Ride", Field::Ftp),
             (Some(265.0), Some(Source::Athlete))
         );
 
-        set_threshold_override(&conn, "Ride", ThresholdField::Ftp, None).unwrap();
+        set_threshold_override(&conn, "Ride", ThresholdField::Ftp, None, None).unwrap();
         let screen = crate::persistence::screens::thresholds_screen_at(&conn, 20 * DAY);
         assert_eq!(
             figure(&screen, "Ride", Field::Ftp),
@@ -992,10 +1315,153 @@ mod tests {
             ride.power_zones,
             vec![55.0, 75.0, 90.0, 105.0, 120.0, 150.0, 999.0]
         );
+        assert_eq!(ride.power_zone_source, Source::SportSettings);
 
         let run = of("Run");
         assert_eq!(run.hr_zones.source, Source::Default);
         assert_eq!(run.hr_zones.upper, vec![60.0, 70.0, 80.0, 90.0, 100.0]);
-        assert!(run.power_zones.is_empty());
+        assert_eq!(run.power_zone_source, Source::Default);
+        assert_eq!(
+            run.power_zones,
+            crate::persistence::fitness::zone_settings::DEFAULT_POWER_ZONE_PERCENTS.to_vec(),
+            "a sport with no listed power zones shows the bands its rides are scored by"
+        );
+    }
+
+    /// Scenario: a files library sets its own power zones as percents of FTP
+    /// and its own heart rate zones in bpm, over sport settings that list both.
+    ///
+    /// Expected behaviour: the screen names the athlete's bounds with the
+    /// athlete as their source, and each edge in watts and bpm from them.
+    #[test]
+    fn the_thresholds_screen_names_the_athletes_zone_bounds_as_theirs() {
+        use crate::FfiZoneSource as Source;
+        use crate::persistence::fitness::zone_settings::{ZoneKind, set_zones};
+        let conn = settings_db();
+        conn.execute_batch(include_str!(
+            "../../migrations/m20261209_104500_zone_settings.sql"
+        ))
+        .unwrap();
+        record_file_thresholds(&conn, "Ride", 10 * DAY, &read(200.0, 170.0)).unwrap();
+        conn.execute(
+            "INSERT INTO sport_settings (id, data) VALUES ('current', ?)",
+            [r#"[{"types":["Ride"],"hr_zones":[120,140,155,170,185],"power_zones":[55,75,999]}]"#],
+        )
+        .unwrap();
+        set_zones(
+            &conn,
+            "Ride",
+            ZoneKind::Power,
+            Some(&[50.0, 70.0, 85.0, 100.0, 115.0, 140.0]),
+        )
+        .unwrap();
+        set_zones(
+            &conn,
+            "Ride",
+            ZoneKind::HeartRate,
+            Some(&[110.0, 130.0, 150.0, 165.0, 180.0]),
+        )
+        .unwrap();
+
+        let screen = crate::persistence::screens::thresholds_screen_at(&conn, 20 * DAY);
+        let ride = screen.sports.iter().find(|s| s.sport == "Ride").unwrap();
+        assert_eq!(ride.power_zone_source, Source::Athlete);
+        assert_eq!(
+            ride.power_zones,
+            vec![50.0, 70.0, 85.0, 100.0, 115.0, 140.0]
+        );
+        assert_eq!(
+            ride.power_zone_watts,
+            vec![
+                Some(100.0),
+                Some(140.0),
+                Some(170.0),
+                Some(200.0),
+                Some(230.0),
+                Some(280.0)
+            ]
+        );
+        assert_eq!(ride.hr_zones.source, Source::Athlete);
+        assert_eq!(ride.hr_zones.upper, vec![110.0, 130.0, 150.0, 165.0, 180.0]);
+        assert_eq!(ride.hr_zone_bpm, ride.hr_zones.upper);
+    }
+
+    /// Scenario: Run's pace zones are set by hand over sport settings that list
+    /// their own, and Ride has none to show.
+    ///
+    /// Expected behaviour: the screen names the athlete's pace edges with the
+    /// athlete as their source, the sport settings' before any are set, and the
+    /// defaults when neither exists; a sport that is not judged by pace carries none.
+    #[test]
+    fn the_thresholds_screen_carries_the_pace_zones_of_a_pace_sport() {
+        use crate::FfiZoneSource as Source;
+        use crate::persistence::fitness::zone_settings::{ZoneKind, set_zones};
+        let conn = settings_db();
+        conn.execute_batch(include_str!(
+            "../../migrations/m20261209_104500_zone_settings.sql"
+        ))
+        .unwrap();
+        let of = |conn: &rusqlite::Connection, sport: &str| {
+            crate::persistence::screens::thresholds_screen_at(conn, 20 * DAY)
+                .sports
+                .into_iter()
+                .find(|s| s.sport == sport)
+                .unwrap()
+        };
+        let defaults = of(&conn, "Run").pace_zones.expect("run has pace zones");
+        assert_eq!(defaults.source, Source::Default);
+        assert_eq!(defaults.upper.last(), Some(&999.0));
+
+        conn.execute(
+            "INSERT INTO sport_settings (id, data) VALUES ('current', ?)",
+            [r#"[{"types":["Run"],"threshold_pace":3.5,"pace_zones":[78,88,95,100,104,112,999]}]"#],
+        )
+        .unwrap();
+        let listed = of(&conn, "Run").pace_zones.unwrap();
+        assert_eq!(listed.source, Source::SportSettings);
+        assert_eq!(
+            listed.upper,
+            vec![78.0, 88.0, 95.0, 100.0, 104.0, 112.0, 999.0]
+        );
+
+        set_zones(
+            &conn,
+            "Run",
+            ZoneKind::Pace,
+            Some(&[80.0, 90.0, 100.0, 110.0, 999.0]),
+        )
+        .unwrap();
+        let mine = of(&conn, "Run").pace_zones.unwrap();
+        assert_eq!(mine.source, Source::Athlete);
+        assert_eq!(mine.upper, vec![80.0, 90.0, 100.0, 110.0, 999.0]);
+        assert!(of(&conn, "Ride").pace_zones.is_none());
+    }
+
+    /// Scenario: the power edges are percents of FTP and the heart rate edges
+    /// are bpm or percents of maximum heart rate, so a page multiplied them.
+    ///
+    /// Expected behaviour: the screen read carries each edge in watts and in
+    /// bpm, the open top as absent, and an edge with nothing to scale by as
+    /// absent too.
+    #[test]
+    fn the_thresholds_screen_carries_each_zone_edge_in_absolute_units() {
+        let conn = settings_db();
+        record_file_thresholds(&conn, "Ride", 10 * DAY, &read(200.0, 170.0)).unwrap();
+        conn.execute(
+            "INSERT INTO sport_settings (id, data) VALUES ('current', ?)",
+            [r#"[{"types":["Ride"],"max_hr":190,"hr_zones":[120,140,155,170,185],"power_zones":[55,75,999]},
+                 {"types":["Run"],"max_hr":200}]"#],
+        )
+        .unwrap();
+        let screen = crate::persistence::screens::thresholds_screen_at(&conn, 20 * DAY);
+        let of = |sport: &str| screen.sports.iter().find(|s| s.sport == sport).unwrap();
+
+        let ride = of("Ride");
+        assert_eq!(ride.power_zone_watts, vec![Some(110.0), Some(150.0), None]);
+        assert_eq!(ride.hr_zone_bpm, vec![120.0, 140.0, 155.0, 170.0, 185.0]);
+
+        let run = of("Run");
+        assert!(run.power_zone_watts.is_empty());
+        assert_eq!(run.hr_zone_bpm, vec![120.0, 140.0, 160.0, 180.0, 200.0]);
     }
 }

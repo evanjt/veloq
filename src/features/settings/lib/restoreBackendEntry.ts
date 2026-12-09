@@ -9,7 +9,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 
 import { getEngine } from '@/shared/native/engine';
 import { restoreCopyUri } from '@/shared/storage/cacheFiles';
-import type { BackupBackend, BackupEntry } from './autobackup';
+import type { BackupEntry, RestoreSource } from './autobackup';
 import { isBackupTransferError } from './autobackup/backends/errors';
 import { confirmRestore, restoreCheckedFile } from './checkedRestore';
 import { backupExtension } from './backupFileKind';
@@ -24,7 +24,7 @@ import {
 
 /** The ride packs the carrier holds beside a record that has just been restored. */
 export interface RestoredPackOffer {
-  carrier: BackupBackend;
+  carrier: RestoreSource;
   entryId: string;
   pending: PendingPackOffer;
 }
@@ -35,7 +35,7 @@ export interface RestoredPackOffer {
  * failure, or with a `RestoreRefusedError` naming why it did not go in.
  */
 export async function restoreBackendEntry(
-  backend: BackupBackend,
+  backend: RestoreSource,
   entry: BackupEntry,
   t: TFunction,
   onPackOffer?: (offer: RestoredPackOffer) => void

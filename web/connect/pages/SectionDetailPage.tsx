@@ -50,12 +50,12 @@ import {
 import { deltaLinesOf, directionOf, overTimeOf } from "../detailChart";
 import { historyRowsOf, trendBandOf } from "../routesDetail";
 import {
-  askOf,
   binsOf,
   candidatesByOverlap,
   deltasOf,
   recordStepsOf,
   pointsOf,
+  sectionPageAsks,
   SECTION_PERIOD,
   statsOf,
   trendTimeOf,
@@ -106,7 +106,6 @@ import {
   EmptyState,
   ManagePanel,
   NameField,
-  PeriodPicker,
   SegmentedControl,
   Skeleton,
   Tabs,
@@ -118,6 +117,7 @@ import {
   ExportMenu,
   type MenuItem,
 } from "../ui";
+import { PeriodPicker } from "../ui/PeriodPicker";
 import { useBatch, type Batch, type Write } from "../useBatch";
 import { useQueries, useRead } from "../useRead";
 import type { QueryClient } from "../query";
@@ -151,7 +151,10 @@ export function SectionDetailPage({ route }: { route: Route }) {
 function SectionDetail({ route, id }: { route: Route; id: string }) {
   const { t } = useTranslation();
   const phone = useQueries();
-  const detail = useRead("section.detail", { id });
+  const sportParam = queryValue(route, "sport");
+  const period = readPeriod((key) => queryValue(route, key)) ?? SECTION_PERIOD;
+  const asks = sectionPageAsks(id, period, sportParam, new Date());
+  const detail = useRead("section.detail", asks.detail);
   const section = detail.data?.section ?? null;
   usePageName(section?.name);
   const batch = useBatch(phone, t("connectPage.routes.editFailed"));
@@ -163,12 +166,7 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
     batch,
   });
 
-  const sportParam = queryValue(route, "sport");
-  const period = readPeriod((key) => queryValue(route, key)) ?? SECTION_PERIOD;
-  const performance = useRead(
-    "section.performance",
-    askOf(id, period, sportParam, new Date()),
-  );
+  const performance = useRead("section.performance", asks.performance);
   const [hoveredActivity, setHoveredActivity] = useState<string | null>(null);
   const [litCandidate, setLitCandidate] = useState<string | null>(null);
   // Versions belong to the section they were chosen on, so another section starts with none.
@@ -482,6 +480,7 @@ function Header({
           <Button
             size="sm"
             variant="primary"
+            disabledReason={batch.blocked ? t(batch.blocked) : undefined}
             onClick={() =>
               void batch.run(
                 [{ method: "section.accept", params: { id } }],
@@ -574,6 +573,7 @@ function SectionManage({
     if (done) go({ screen: 'sections', id: null, query: [] });
   };
   const deletable = section.isUserDefined && !section.disabled;
+  const writeReason = batch.blocked ? t(batch.blocked) : undefined;
   const dialogs: Record<
     Confirming,
     {
@@ -597,6 +597,7 @@ function SectionManage({
       id: "lift",
       label: t("connectPage.sections.liftGround"),
       on: section.isLift,
+      disabled: batch.blocked !== null,
       onChange: (on) => (on ? void lift(true) : setConfirming("unflag")),
     },
   ];
@@ -605,6 +606,7 @@ function SectionManage({
       id: "counted",
       label: t("connectPage.sections.counted"),
       on: !section.disabled,
+      disabled: batch.blocked !== null,
       onChange: (on) => void setCounted(on),
     });
   }
@@ -620,6 +622,7 @@ function SectionManage({
             label={t("connectPage.routes.name")}
             saveLabel={t("connectPage.routes.actionRename")}
             value={name}
+            disabledReason={writeReason}
             placeholder={t(NO_NAME)}
             onSave={(next) =>
               void run(
@@ -638,6 +641,7 @@ function SectionManage({
             <Button
               size="sm"
               disabled={referenceActivity === null}
+              disabledReason={writeReason}
               onClick={() =>
                 referenceActivity &&
                 void edit(
@@ -650,6 +654,7 @@ function SectionManage({
             </Button>
             <Button
               size="sm"
+              disabledReason={writeReason}
               onClick={() =>
                 void edit(resetReferenceWrite(id), t('connectPage.sections.referenceReset'))
               }
@@ -657,7 +662,7 @@ function SectionManage({
               {t('connectPage.sections.resetReference')}
             </Button>
             {deletable ? (
-              <Button size="sm" onClick={() => void retire()}>
+              <Button size="sm" disabledReason={writeReason} onClick={() => void retire()}>
                 {t('connectPage.sections.retire')}
               </Button>
             ) : null}
@@ -1053,6 +1058,7 @@ function Laps({
     id: row.activityId,
     label: row.activityName,
   }));
+  const writeReason = batch.blocked ? t(batch.blocked) : undefined;
   const bulk: BulkAction<LapRow>[] = [
     compareAction<LapRow>(t, {
       max: MAX_COMPARED,
@@ -1065,6 +1071,7 @@ function Laps({
     }),
     {
       key: "setReference",
+      disabledReason: writeReason,
       label: t("connectPage.sections.useAsReference"),
       when: (chosen) => chosen.length === 1,
       run: ([lap]) => {
@@ -1081,6 +1088,7 @@ function Laps({
     },
     {
       key: "resetReference",
+      disabledReason: writeReason,
       label: t("connectPage.sections.resetReference"),
       when: (chosen) => chosen.length === 1,
       run: () =>
@@ -1095,6 +1103,7 @@ function Laps({
     },
     {
       key: "exclude",
+      disabledReason: writeReason,
       label: t("connectPage.sections.excludeLaps"),
       when: (chosen) => lapActions(chosen).exclude,
       run: (chosen) => {
@@ -1107,6 +1116,7 @@ function Laps({
     },
     {
       key: "include",
+      disabledReason: writeReason,
       label: t("connectPage.sections.includeLaps"),
       when: (chosen) => lapActions(chosen).include,
       run: (chosen) => {
@@ -1119,6 +1129,7 @@ function Laps({
     },
     {
       key: "excludeActivities",
+      disabledReason: writeReason,
       label: t("connectPage.sections.excludeActivities"),
       secondary: true,
       run: (chosen) => {
@@ -1133,6 +1144,7 @@ function Laps({
     },
     {
       key: "includeActivities",
+      disabledReason: writeReason,
       label: t("connectPage.sections.includeActivities"),
       secondary: true,
       run: (chosen) => {
@@ -1289,7 +1301,7 @@ function History({
   onToggle: (version: number) => void;
 }) {
   const { t } = useTranslation();
-  const read = useRead("section.history", { id });
+  const read = useRead("section.history", sectionPageAsks(id, SECTION_PERIOD, null, new Date()).history);
   return (
     <Reading read={read} subject="connectPage.read.subject.section">
       {(data) => {
@@ -1536,6 +1548,7 @@ function Retired({
         ) : null}
       </p>
       <Button
+        disabledReason={batch.blocked ? t(batch.blocked) : undefined}
         onClick={() =>
           void batch.run(
             [{ method: "section.restore", params: { id } }],

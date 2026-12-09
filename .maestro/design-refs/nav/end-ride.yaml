@@ -1,0 +1,17 @@
+# Ends and discards a ride left recording on the live screen, so nothing is saved to the library.
+appId: ${APP_ID}
+---
+- runFlow:
+    when:
+      visible: { id: "unlock-track-handle" }
+    file: ../../helpers/unlock-recording.yaml
+- runFlow:
+    when:
+      visible: { id: "control-stop" }
+    file: ../../helpers/end-recording.yaml
+- runFlow:
+    when:
+      visible: { id: "review-screen" }
+    file: ../../helpers/confirm-review-discard.yaml
+- runFlow:
+    file: ../../helpers/discard-recording.yaml

@@ -64,10 +64,10 @@ import {
   StatStrip,
   StatTile,
   type StatDelta,
-  PeriodPicker,
   Tabs,
   type Column,
 } from '../ui';
+import { PeriodPicker } from '../ui/PeriodPicker';
 import { dayText, dayTextOf, plainNumber } from '../format';
 import { widerPeriod } from '../fitness';
 import { trailingDays } from '../period';

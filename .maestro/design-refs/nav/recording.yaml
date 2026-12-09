@@ -1,0 +1,69 @@
+# The recording sheets: the sport chooser on the start screen and, in a live GPS ride, the route
+# to follow. The ride is discarded after.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: end-ride.yaml
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://", TARGET: "home-screen" }
+- tapOn: { id: "record-fab", optional: true }
+- runFlow:
+    when:
+      visible: "(?i)discard"
+    commands:
+      - tapOn: "(?i)discard"
+- extendedWaitUntil:
+    visible: { id: "record-start" }
+    timeout: 15000
+    optional: true
+# The last sport chip opens the full list; the chips scroll sideways.
+- repeat:
+    while:
+      notVisible: { id: "record-sport-more" }
+    times: 6
+    commands:
+      - swipe:
+          start: 85%, 86%
+          end: 15%, 86%
+          duration: 300
+- tapOn: { id: "record-sport-more", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-activity-type", ID: "activity-type-sheet" }
+- runFlow:
+    when:
+      visible: { id: "activity-type-sheet" }
+    commands:
+      - back
+- runFlow:
+    when:
+      visible: { id: "record-start" }
+    commands:
+      - repeat:
+          while:
+            notVisible: { id: "record-type-Ride" }
+          times: 6
+          commands:
+            - swipe:
+                start: 15%, 86%
+                end: 85%, 86%
+                duration: 300
+      - runFlow:
+          file: ../../helpers/start-from-entry.yaml
+          env:
+            SPORT: Ride
+            ARMED: "true"
+      - runFlow:
+          file: ../../helpers/unlock-recording.yaml
+      - tapOn: { id: "recording-map-route-overlay", optional: true }
+      - runFlow:
+          file: shot.yaml
+          env: { NAME: "sheets-route-overlay", ID: "route-overlay-.*" }
+      - runFlow:
+          when:
+            visible: { id: "route-overlay-.*" }
+          commands:
+            - back
+      - runFlow:
+          file: end-ride.yaml

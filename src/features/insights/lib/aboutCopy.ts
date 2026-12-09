@@ -17,14 +17,23 @@ import type { ParseKeys, TFunction } from 'i18next';
 
 import type { Explanation, ExplanationRow } from '@/shared/ui/ExplanationCard';
 import type { InsightCategory } from '../types';
+import type { WellnessSourceKind } from '@/features/wellness';
 
 /** The sub-tabs the header sits above. */
 export type InsightsTab = 'insights' | 'strength' | 'routes' | 'sections';
 
-export function aboutInsightsBody(t: TFunction, tab: InsightsTab): string {
+/**
+ * `wellness` is the source that serves the library's wellness, which the
+ * sources line names as the source of HRV.
+ */
+export function aboutInsightsBody(
+  t: TFunction,
+  tab: InsightsTab,
+  wellness: WellnessSourceKind = null
+): string {
   const body = t('insights.aboutBody') as string;
   if (tab !== 'insights') return body;
-  const explained = insightsExplanation(t).rows.map((row) =>
+  const explained = insightsExplanation(t, wellness).rows.map((row) =>
     row.label ? `${row.label}: ${row.text}` : row.text
   );
   return [body, t('insights.aboutRanking') as string, ...explained].join('\n\n');
@@ -86,7 +95,10 @@ const KIND_COPY: readonly { kind: InsightKind; label: ParseKeys; text: ParseKeys
  * The Insights explanation, which the header's information button reads out. It
  * leaves out how the cards are ordered, because the button says that already.
  */
-export function insightsExplanation(t: TFunction): Explanation {
+export function insightsExplanation(
+  t: TFunction,
+  wellness: WellnessSourceKind = null
+): Explanation {
   const kinds: ExplanationRow[] = KIND_COPY.map(({ kind, label, text }) => ({
     key: `kind:${kind}`,
     label: t(label) as string,
@@ -104,9 +116,12 @@ export function insightsExplanation(t: TFunction): Explanation {
       {
         key: 'sources',
         label: t('insights.explanation.sourcesLabel') as string,
-        text: t('insights.explanation.sources', {
-          howCalculated: t('insights.howCalculated') as string,
-        }) as string,
+        text: t(
+          wellness === 'garmin'
+            ? 'insights.explanation.sourcesGarmin'
+            : 'insights.explanation.sources',
+          { howCalculated: t('insights.howCalculated') as string }
+        ) as string,
       },
     ],
   };

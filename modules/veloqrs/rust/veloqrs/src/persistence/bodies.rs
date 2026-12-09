@@ -413,7 +413,24 @@ impl PersistentEngine {
 
     /// Store several activities' interval bodies in one transaction, each without the
     /// null fields of its intervals and groups.
+    ///
+    /// A ride whose interval body is the file's laps keeps them: what
+    /// intervals.icu sends addresses other samples.
     pub fn set_interval_bodies(&mut self, rows: &[(String, String)]) -> SqlResult<()> {
+        self.write_interval_bodies(rows, true)
+    }
+
+    /// Store a body the engine itself worked out from the stored one, so it
+    /// replaces the file's laps too.
+    pub(crate) fn rewrite_interval_body(&mut self, activity_id: &str, raw: &str) -> SqlResult<()> {
+        self.write_interval_bodies(&[(activity_id.to_owned(), raw.to_owned())], false)
+    }
+
+    fn write_interval_bodies(
+        &mut self,
+        rows: &[(String, String)],
+        keep_file_laps: bool,
+    ) -> SqlResult<()> {
         if rows.is_empty() {
             return Ok(());
         }
@@ -426,7 +443,17 @@ impl PersistentEngine {
                     raw = excluded.raw,
                     updated_at = excluded.updated_at",
             )?;
+            let held = format!(
+                "SELECT {}",
+                super::file_track_checks::laps_from_file_of("?1")
+            );
             for (activity_id, raw) in rows {
+                // The file's laps address the series the row holds.
+                let file_laps: bool =
+                    transaction.query_row(&held, params![activity_id], |r| r.get(0))?;
+                if keep_file_laps && file_laps {
+                    continue;
+                }
                 let raw = interval_body_to_store(raw);
                 upsert.execute(params![activity_id, raw.as_ref()])?;
             }
@@ -820,7 +847,7 @@ impl PersistentEngine {
 /// `icu_intervals` and `icu_groups`. Nearly half of those keys arrive null, and every reader
 /// treats an absent key and a null one alike. A body that is not a JSON object, or has no
 /// such null, is stored as given.
-fn interval_body_to_store(raw: &str) -> Cow<'_, str> {
+pub(super) fn interval_body_to_store(raw: &str) -> Cow<'_, str> {
     let Ok(serde_json::Value::Object(mut body)) = serde_json::from_str(raw) else {
         return Cow::Borrowed(raw);
     };

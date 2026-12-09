@@ -10,6 +10,7 @@ export {
   SectionCreationResult,
   type SectionOverlay,
 } from './components/ActivityMapView';
+export { resolveFocusActivityId } from './lib/linkedFocus';
 export { groupTypesByCategory } from './lib/activityCategories';
 export {
   ATTRIBUTION_CLEARANCE,

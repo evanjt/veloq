@@ -93,6 +93,7 @@ import {
   captureQuarantineReport,
   LibraryRebuiltNotice,
   runLaunchRestores,
+  resumeImportAtLaunch,
   onAppForeground,
   initWebdavConfig,
   MapPreferencesProvider,
@@ -101,6 +102,7 @@ import {
   WhatsNewModal,
   TourReturnPill,
   initialiseNotifications,
+  dismissLinkWakeNotifications,
   setupNotificationReceivedHandler,
   setupNotificationResponseHandler,
   handleInitialNotificationResponse,
@@ -115,6 +117,7 @@ import { getEngine, getRouteDbPath } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { reconsiderFallback } from '@/shared/native/eventFallback';
 import { pullGarminNow } from '@/shared/native/garminPull';
+import { pullHealthConnect } from '@/features/health';
 import { readLibraryCount } from '@/shared/native/libraryCount';
 import {
   runEngineInit,
@@ -132,6 +135,7 @@ import {
   launchIdentityAction,
   completeLaunchIdentity,
   getCachedAthleteId,
+  getLibraryId,
   nameLibrary,
 } from '@/features/auth';
 
@@ -291,6 +295,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           // No count is not a count of 0: the login screen reads 0 in this mirror
           // as no library on the device, so a failed read leaves the last one.
           if (stats) rememberStoredActivityCount(stats.libraryCount).catch(() => {});
+          // A library filled from files is named by its own id alone, and the
+          // login screen it is left for on a cold start reads that id from the
+          // mirror this read writes.
+          getLibraryId().catch(() => {});
           if (__DEV__) {
             log.log(
               `[Engine] Initialised with persistent storage: ${stats?.activityCount ?? 0} cached activities`
@@ -312,6 +320,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           // AuthStore.initialise() usually runs before the engine exists, so
           // its credential push was a no-op. Repeat it now the engine is up.
           pushCredentialsToEngine();
+          // An import a kill ended goes on from its next entry, before the Garmin pull below
+          // can take the one importer's place.
+          resumeImportAtLaunch();
           // The Garmin key lives in the keychain; the engine holds it in memory.
           // With no intervals.icu sync to end in a Garmin pull, a Garmin-only
           // session starts its pull here, once the key is held.
@@ -322,6 +333,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
               }
             })
             .catch(() => {});
+          // A connected Health Connect source is read on every open.
+          void pullHealthConnect();
           // A launch that finds nobody signed in writes the sample the engine
           // could not compose while it was closed.
           refreshSampleWidgets();
@@ -476,6 +489,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       if (state === 'active') {
         onAppForeground();
         remoteLink.foreground();
+        // Coming to front joins every linked room, so the fallback entry is done.
+        void dismissLinkWakeNotifications();
         const today = formatLocalDate(new Date());
         if (today !== lastForegroundDateRef.current) {
           lastForegroundDateRef.current = today;

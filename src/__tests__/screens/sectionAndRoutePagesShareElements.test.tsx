@@ -62,6 +62,12 @@ jest.mock('veloqrs', () =>
   })
 );
 let mockLineless = false;
+jest.mock('@/features/wellness/hooks/useHasWellnessSource', () => ({
+  useHasWellnessSource: () => true,
+  hasWellnessSourceNow: () => true,
+  useWellnessSource: () => undefined,
+  wellnessSourceNow: () => undefined,
+}));
 jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
 // Keys by default; the suite that counts stated numbers turns on the real English text.
 let mockRealText = false;
@@ -840,13 +846,17 @@ describe("a section sheet's rows above the chart", () => {
   });
 
   vaultIt(
-    'lists Edit bounds second in the overflow menu, and choosing it enters the tool',
+    'lists Edit bounds after Open in map in the overflow menu, and choosing it enters the tool',
     async () => {
       jest.useFakeTimers();
       await openSectionWithHeader();
 
       const rows = await menuRows();
-      expect(rows.slice(0, 2)).toEqual(['sections.showOnMap', 'sections.editBounds']);
+      expect(rows.slice(0, 3)).toEqual([
+        'sections.showOnMap',
+        'sections.openInMap',
+        'sections.editBounds',
+      ]);
 
       await fireEvent.press(screen.getByRole('menuitem', { name: 'sections.editBounds' }));
       const sheets = Object.values(useMapSheetStops.getState().sheets);

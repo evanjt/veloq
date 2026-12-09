@@ -284,3 +284,279 @@ fn the_wellness_days_read_carries_the_veloq_mark_on_a_computed_day_only() {
     assert_eq!(days[1].source.as_deref(), Some("veloq"));
     assert!(days[1].ctl.is_some());
 }
+
+// ============================================================================
+// The share of rides intervals.icu does not serve, in a library it serves
+// ============================================================================
+
+/// A row scored on the phone or served, under `id`, with the server's id
+/// when it serves the ride.
+fn scored(
+    engine: &PersistentEngine,
+    id: &str,
+    intervals_id: Option<&str>,
+    mark: &str,
+    at: i64,
+    load: f64,
+) {
+    engine
+        .db
+        .execute(
+            "INSERT INTO activities (id, intervals_id, sport_type, min_lat, max_lat, min_lng,
+                                     max_lng, start_date, name, distance_meters, duration_secs)
+             VALUES (?1, ?2, 'Ride', 0, 0, 0, 0, ?3, ?1, 0, 0)",
+            params![id, intervals_id, at],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                                           elapsed_time, elevation_gain, sport_type,
+                                           training_load, metrics_source)
+             VALUES (?1, ?1, ?2, 0, 0, 0, 0, 'Ride', ?3, ?4)",
+            params![id, at, load, mark],
+        )
+        .unwrap();
+}
+
+/// Days 0 to `days - 1` as intervals.icu serves them: fitness 50, fatigue 40,
+/// no ramp.
+fn served_days(engine: &PersistentEngine, days: i64) {
+    for n in 0..days {
+        engine
+            .db
+            .execute(
+                "INSERT INTO wellness (date, ctl, atl, ramp_rate, updated_at)
+                 VALUES (?1, 50.0, 40.0, 0.0, 1)",
+                params![day(n)],
+            )
+            .unwrap();
+    }
+}
+
+fn kept(days: f64, after: i32) -> f64 {
+    (-1.0 / days).exp().powi(after)
+}
+
+fn near(actual: Option<f64>, expected: f64) {
+    let actual = actual.expect("a figure");
+    assert!(
+        (actual - expected).abs() < 1e-9,
+        "{actual} is not {expected}"
+    );
+}
+
+/// Scenario: intervals.icu serves a fortnight at fitness 50 and fatigue 40.
+/// On day 7 the athlete rode once on a watch it never saw, scored on the
+/// phone at a load of 100, and once on a ride it serves, at the same load,
+/// once as its own row and once as an import linked to it.
+///
+/// Expected behaviour: the days before the watch ride read the server's
+/// figures; from day 7 each reads the server's figure plus the watch ride's
+/// load folded from nothing, decaying after; the ramp rate gains the week's
+/// change of that share; form is the difference; the stored rows still hold
+/// what the server sent; the served rides add nothing.
+#[test]
+fn an_unserved_ride_adds_its_load_to_the_served_figures_from_its_day() {
+    use crate::persistence::wellness::pooled::{days_with_coverage, wellness_days};
+
+    let (_dir, engine) = engine();
+    served_days(&engine, 14);
+    scored(
+        &engine,
+        "src-watch",
+        None,
+        "veloq",
+        FIRST_DAY_AT + 7 * DAY,
+        100.0,
+    );
+    scored(
+        &engine,
+        "i7",
+        Some("i7"),
+        "intervals",
+        FIRST_DAY_AT + 7 * DAY,
+        100.0,
+    );
+    scored(
+        &engine,
+        "src-linked",
+        Some("i8"),
+        "veloq",
+        FIRST_DAY_AT + 7 * DAY,
+        100.0,
+    );
+
+    let days = wellness_days(&engine.db, &day(0), &day(13)).unwrap();
+
+    assert_eq!(days.len(), 14);
+    for early in &days[..7] {
+        near(early.ctl, 50.0);
+        near(early.atl, 40.0);
+        near(early.ramp_rate, 0.0);
+    }
+    near(days[7].ctl, 50.0 + 100.0 * weight(42.0));
+    near(days[7].atl, 40.0 + 100.0 * weight(7.0));
+    near(days[7].ramp_rate, 100.0 * weight(42.0));
+    near(days[10].ctl, 50.0 + 100.0 * weight(42.0) * kept(42.0, 3));
+    near(days[10].atl, 40.0 + 100.0 * weight(7.0) * kept(7.0, 3));
+    near(days[13].ramp_rate, 100.0 * weight(42.0) * kept(42.0, 6));
+
+    let read = days_with_coverage(&engine.db, &day(0), &day(13)).unwrap();
+    let rounded = |v: Option<f64>| v.unwrap().round();
+    assert_eq!(
+        read.form[7],
+        Some(rounded(days[7].ctl) - rounded(days[7].atl)),
+        "form is the difference of the composed figures"
+    );
+    assert_eq!(read.form[0], Some(10.0));
+
+    for n in 0..14 {
+        let Held { ctl, atl, .. } = row(&engine, &day(n)).unwrap();
+        assert_eq!(
+            (ctl, atl),
+            (Some(50.0), Some(40.0)),
+            "day {n} is stored as served"
+        );
+    }
+}
+
+/// Scenario: intervals.icu has served up to day 9, and the watch ride it does
+/// not hold was on day 11, read on day 12.
+///
+/// Expected behaviour: the days the server has not served carry its last
+/// figure forward and add the share, in the sparklines, the ramp rate and the
+/// newest form.
+#[test]
+fn a_day_the_server_has_not_served_adds_the_share_to_the_carried_figure() {
+    use crate::persistence::wellness::pooled::{latest_ramp_rate_to, sparklines_to};
+
+    let (_dir, engine) = engine();
+    served_days(&engine, 10);
+    scored(
+        &engine,
+        "src-watch",
+        None,
+        "veloq",
+        FIRST_DAY_AT + 11 * DAY,
+        100.0,
+    );
+
+    let lines = sparklines_to(&engine.db, 14, &day(12)).unwrap().unwrap();
+
+    let fitness_12 = 50.0 + 100.0 * weight(42.0) * kept(42.0, 1);
+    let fatigue_12 = 40.0 + 100.0 * weight(7.0) * kept(7.0, 1);
+    assert_eq!(lines.fitness.len(), 13);
+    assert_eq!(lines.fitness[9], 50);
+    assert_eq!(*lines.fitness.last().unwrap(), fitness_12.round() as i32);
+    assert_eq!(*lines.fatigue.last().unwrap(), fatigue_12.round() as i32);
+    near(
+        latest_ramp_rate_to(&engine.db, 14, &day(12)),
+        100.0 * weight(42.0) * kept(42.0, 1),
+    );
+}
+
+/// Scenario: the newest day intervals.icu served holds the watch ride.
+///
+/// Expected behaviour: the summary card, the widget and the form verdict read
+/// the composed figures.
+#[test]
+fn the_summary_and_the_form_verdict_read_the_composed_figures() {
+    use crate::persistence::wellness::pooled::{latest_form, widget_summary};
+
+    let (_dir, engine) = engine();
+    served_days(&engine, 14);
+    scored(
+        &engine,
+        "src-watch",
+        None,
+        "veloq",
+        FIRST_DAY_AT + 13 * DAY,
+        100.0,
+    );
+
+    let fitness = (50.0 + 100.0 * weight(42.0)).round();
+    let fatigue = (40.0 + 100.0 * weight(7.0)).round();
+    let summary = widget_summary(&engine.db);
+    assert_eq!(summary.fitness, Some(fitness));
+    assert_eq!(summary.fatigue, Some(fatigue));
+    assert_eq!(summary.form, Some(fitness - fatigue));
+    assert_eq!(summary.fitness_previous, Some(50.0));
+
+    let form = latest_form(&engine.db, &day(0), &day(13)).unwrap();
+    near(Some(form.ctl), 50.0 + 100.0 * weight(42.0));
+    near(Some(form.atl), 40.0 + 100.0 * weight(7.0));
+}
+
+/// Scenario: a library with no intervals.icu account folds every ride into
+/// its own rows.
+///
+/// Expected behaviour: the share is not added on top, so a ride counts once.
+#[test]
+fn a_files_only_library_reads_its_own_fold_once() {
+    use crate::persistence::wellness::pooled::wellness_days;
+
+    let (_dir, engine) = engine();
+    scored(&engine, "src-watch", None, "veloq", FIRST_DAY_AT, 100.0);
+    refresh(&engine.db, &day(1)).unwrap();
+
+    let days = wellness_days(&engine.db, &day(0), &day(1)).unwrap();
+
+    near(days[0].ctl, 100.0 * weight(42.0));
+    near(days[0].atl, 100.0 * weight(7.0));
+}
+
+/// Scenario: a library intervals.icu serves holds one watch ride scored on
+/// the phone and one with no load, beside a ride it serves.
+///
+/// Expected behaviour: the card's count names the one whose load fitness now
+/// holds, and the other stays left out.
+#[test]
+fn the_count_names_the_rides_the_share_holds() {
+    use crate::persistence::fitness::curves_local::imports_outside_server_figures;
+
+    let (_dir, engine) = engine();
+    served_days(&engine, 3);
+    scored(
+        &engine,
+        "src-watch",
+        None,
+        "veloq",
+        FIRST_DAY_AT + DAY,
+        100.0,
+    );
+    scored(
+        &engine,
+        "i7",
+        Some("i7"),
+        "intervals",
+        FIRST_DAY_AT + DAY,
+        80.0,
+    );
+    engine
+        .db
+        .execute(
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng,
+                                     start_date, name, distance_meters, duration_secs)
+             VALUES ('src-bare', 'Ride', 0, 0, 0, 0, ?1, 'bare', 0, 0)",
+            params![FIRST_DAY_AT],
+        )
+        .unwrap();
+
+    assert_eq!(rides_in_share(&engine.db).unwrap(), 1);
+    assert_eq!(imports_outside_server_figures(&engine.db).unwrap(), 1);
+}
+
+/// Scenario: a library with no intervals.icu account.
+///
+/// Expected behaviour: nothing is counted as added, since the fold already
+/// holds every ride.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_files_only_library_counts_no_ride_in_the_share() {
+    let (_dir, engine) = engine();
+    scored(&engine, "src-watch", None, "veloq", FIRST_DAY_AT, 100.0);
+
+    assert_eq!(rides_in_share(&engine.db).unwrap(), 0);
+}

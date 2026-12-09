@@ -18,6 +18,13 @@ const DIR = path.join(__dirname, '../../../web/connect');
 const NOT_TEXT = new Set([
   'Veloq',
   'Ride',
+  // The sport family names the phone keeps and the archive filter sends, as the wire writes them.
+  'Run',
+  'Winter',
+  'Water',
+  'Foot',
+  'Strength',
+  'Other',
   'Cycling',
   'Running',
   'Swimming',
@@ -31,8 +38,16 @@ const NOT_TEXT = new Set([
   'SupersededError',
   'CancelledError',
   'VersionRefused',
+  'PageStale',
   'ReplyTimeout',
   'veloq link room',
+  'veloq link direct ufrag',
+  'veloq link direct pwd',
+  // Key derivation labels both ends of the pairing must hold byte for byte; nobody reads them.
+  'veloq link pairing ufrag',
+  'veloq link pairing pwd',
+  'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+  'typ host',
   'phone locked',
   'bad id',
 ]);

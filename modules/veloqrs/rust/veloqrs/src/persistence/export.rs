@@ -19,7 +19,7 @@ use crate::persistence::line_simplify::METRES_PER_DEGREE;
 /// Sync stores `start_date_local`, a naive local time, as if it were UTC, so
 /// the value is no instant. A trailing `Z` would claim one and move every ride
 /// by the athlete's offset in whatever reads the file.
-fn wall_clock(ts: i64) -> Option<String> {
+pub(crate) fn wall_clock(ts: i64) -> Option<String> {
     chrono::DateTime::from_timestamp(ts, 0).map(|dt| dt.format("%Y-%m-%dT%H:%M:%S").to_string())
 }
 
@@ -993,26 +993,64 @@ pub fn library_export_background(
     dest_path: &str,
     progress: Arc<BulkExportProgress>,
 ) -> super::LibraryExportHandle {
+    library_export_background_narrowed(
+        db_path,
+        options,
+        super::library_export::RideNarrowing::default(),
+        sealing,
+        dest_path,
+        progress,
+    )
+}
+
+/// [`library_export_background`] keeping only the rides `narrowing` names.
+pub fn library_export_background_narrowed(
+    db_path: String,
+    options: super::library_export::LibraryExportOptions,
+    narrowing: super::library_export::RideNarrowing,
+    sealing: Option<super::seal::Sealing>,
+    dest_path: &str,
+    progress: Arc<BulkExportProgress>,
+) -> super::LibraryExportHandle {
     let dest_path = dest_path.to_string();
     let (tx, rx) = std::sync::mpsc::channel();
 
     crate::threads::spawn_named("veloq-export", move || {
         let result = open_export_connection(&db_path).and_then(|db| {
-            super::library_export::write_library_export(
+            super::library_export::write_library_export_narrowed(
                 &db,
                 &dest_path,
                 options,
+                &narrowing,
                 sealing.as_ref(),
                 &progress,
             )
         });
-        if let Err(e) = &result {
-            log::error!("[LibraryExport] Export to {} failed: {}", dest_path, e);
+        match &result {
+            Ok(written) => settle_found_originals(&db_path, written),
+            Err(e) => log::error!("[LibraryExport] Export to {} failed: {}", dest_path, e),
         }
         tx.send(result).ok();
     });
 
     super::LibraryExportHandle { receiver: rx }
+}
+
+/// Mark the rides a finished export found with an unreadable original as
+/// having lost it. The export reads through a read-only connection, so the
+/// marks go through one of their own once the archive is written. The archive
+/// is the athlete's either way, so a mark that cannot be written is logged and
+/// the export still answers.
+fn settle_found_originals(db_path: &str, written: &super::library_export::LibraryExportResult) {
+    let found: Vec<String> = written
+        .unreadable_originals
+        .iter()
+        .map(|ride| ride.key.clone())
+        .collect();
+    match super::seal::pack_run::open_run_connection(db_path) {
+        Ok(conn) => super::originals::settle_after_run(&conn, &found, "LibraryExport"),
+        Err(e) => log::warn!("veloqrs: [LibraryExport] Lost originals not marked: {e}"),
+    }
 }
 
 /// A read-only connection for the export thread. The engine's own connection

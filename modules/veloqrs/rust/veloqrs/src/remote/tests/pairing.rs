@@ -211,6 +211,7 @@ fn a_proved_browser_is_linked_only_once_the_athlete_accepts() {
             fingerprint: BROWSER.to_owned(),
             kind: "browser".to_owned(),
             scope: Scopes::LEGACY,
+            previous: None,
         })
     );
     assert_eq!(pairing.confirm(true), None);
@@ -225,6 +226,36 @@ fn a_proved_browser_is_linked_only_once_the_athlete_accepts() {
         ),
         Ok(serde_json::json!("confirmed"))
     );
+}
+
+#[test]
+fn the_certificate_a_browser_held_before_reaches_the_ask_and_the_link() {
+    let mut pairing = Pairing::new(invitation());
+    let mut spent = HashSet::new();
+    let mut params = prove_params(&pairing.invitation, PHONE, "Kite");
+    params["previous"] = serde_json::json!("SHA-256 dd:01");
+    pairing
+        .answer(BROWSER, PHONE, "pair.prove", params, NOW, &mut spent)
+        .expect("proved");
+    assert_eq!(
+        pairing.ask().and_then(|ask| ask.previous).as_deref(),
+        Some("sha-256 DD:01")
+    );
+    let linked = pairing.confirm(true).expect("linked");
+    assert_eq!(linked.previous.as_deref(), Some("sha-256 DD:01"));
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_previous_certificate_that_is_not_a_fingerprint_is_ignored() {
+    let mut pairing = Pairing::new(invitation());
+    let mut spent = HashSet::new();
+    let mut params = prove_params(&pairing.invitation, PHONE, "Kite");
+    params["previous"] = serde_json::json!("unspelled");
+    pairing
+        .answer(BROWSER, PHONE, "pair.prove", params, NOW, &mut spent)
+        .expect("proved");
+    assert_eq!(pairing.confirm(true).expect("linked").previous, None);
 }
 
 #[test]
@@ -415,7 +446,7 @@ fn an_invitation_asking_what_no_client_may_hold_is_refused() {
         r#","v":2,"scope":["delete"]"#,
         r#","v":2,"scope":["edit","admin"]"#,
         r#","v":2,"kind":"phone""#,
-        r#","v":3"#,
+        r#","v":4"#,
         r#","v":1,"kind":"computer""#,
     ] {
         assert_eq!(
@@ -475,4 +506,236 @@ fn accepting_without_narrowing_grants_everything_asked() {
     let mut pairing = proved_pairing(r#","v":2,"scope":["edit"]"#);
     let linked = pairing.confirm(true).expect("linked");
     assert_eq!(linked.scope.words(), ["read", "edit"]);
+}
+
+const CODE: &str = "K7QX-M2PD-W4HN";
+
+fn code_pairing() -> Pairing {
+    Pairing::new(Invitation::parse(CODE, NOW).expect("a typed code opens an invitation"))
+}
+
+fn script_prove(
+    pairing: &mut Pairing,
+    presented: &str,
+    now: i64,
+) -> Result<serde_json::Value, String> {
+    let secret = veloq_link::pairing::code_secret("K7QXM2PDW4HN");
+    let params = serde_json::json!({
+        "proof": encode_secret(&proof(&secret, Role::Browser, presented, PHONE)),
+        "name": "analysis.py",
+    });
+    pairing.answer(
+        presented,
+        PHONE,
+        "pair.prove",
+        params,
+        now,
+        &mut HashSet::new(),
+    )
+}
+
+#[test]
+fn a_typed_code_asks_a_computer_for_read_only_in_the_room_the_code_names() {
+    let invitation = Invitation::parse(" k7qx m2pd-w4hn ", NOW).expect("spelling is forgiven");
+    assert_eq!(invitation.kind, "computer");
+    assert_eq!(invitation.scope, Scopes::parse(["read"]).unwrap());
+    assert_eq!(
+        invitation.room,
+        veloq_link::pairing::code_room("K7QXM2PDW4HN")
+    );
+    assert!(crate::remote::is_room_id(&invitation.room));
+    assert_eq!(invitation.expires_at, NOW + PAIRING_TTL_SECS);
+}
+
+#[test]
+fn a_text_that_is_neither_an_invitation_nor_a_code_is_refused() {
+    for text in [
+        "",
+        "K7QX-M2PD",
+        "K7QX-M2PD-W4HN-X",
+        "K7QX-M2PD-W4H0",
+        "K7QX-M2PD-W4H!",
+    ] {
+        assert_eq!(
+            Invitation::parse(text, NOW).err(),
+            Some(PairingRefusal::Malformed),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn an_allowed_code_pins_the_script_once_with_read_only() {
+    let mut pairing = code_pairing();
+    assert!(pairing.admits(BROWSER, NOW));
+    script_prove(&mut pairing, BROWSER, NOW).expect("the code's holder proves");
+    assert_eq!(pairing.asking(), Some("analysis.py"));
+    assert!(
+        !pairing.admits("sha-256 CC:CC", NOW),
+        "only the connection that proved"
+    );
+    let linked = pairing.confirm(true).expect("linked");
+    assert_eq!(linked.fingerprint, BROWSER);
+    assert_eq!(linked.kind, "computer");
+    assert_eq!(linked.scope, Scopes::parse(["read"]).unwrap());
+    assert_eq!(
+        pairing.confirm(true),
+        None,
+        "the second answer pins nothing"
+    );
+}
+
+#[test]
+fn a_denied_code_pins_nothing_and_shuts_the_script_out() {
+    let mut pairing = code_pairing();
+    script_prove(&mut pairing, BROWSER, NOW).expect("proved");
+    assert_eq!(pairing.confirm(false), None);
+    assert_eq!(pairing.stage, Stage::Declined);
+    assert!(!pairing.admits(BROWSER, NOW));
+}
+
+#[test]
+fn an_expired_code_is_refused_and_pins_nothing() {
+    let mut pairing = code_pairing();
+    let late = NOW + PAIRING_TTL_SECS + 1;
+    assert!(!pairing.admits(BROWSER, late));
+    assert!(script_prove(&mut pairing, BROWSER, late).is_err());
+    assert_eq!(pairing.stage, Stage::Refused(PairingRefusal::Expired));
+    assert_eq!(pairing.confirm(true), None);
+}
+
+#[test]
+fn a_connection_that_does_not_know_the_code_is_refused_and_closes_the_pairing() {
+    let mut pairing = code_pairing();
+    let params = serde_json::json!({ "proof": encode_secret(&[0u8; 32]), "name": "x" });
+    assert!(
+        pairing
+            .answer(
+                BROWSER,
+                PHONE,
+                "pair.prove",
+                params,
+                NOW,
+                &mut HashSet::new()
+            )
+            .is_err()
+    );
+    assert_eq!(pairing.stage, Stage::Refused(PairingRefusal::BadProof));
+    assert_eq!(pairing.confirm(true), None);
+    assert!(!pairing.admits(BROWSER, NOW));
+}
+
+fn endpoint_qr(version: u32, extra: &str) -> String {
+    format!(
+        r#"{{"v":{version},"room":"room-0123456789abcdefghij","secret":"{}","fp":"SHA-256 aa:aa","exp":{},"kind":"computer","scope":["read"]{extra}}}"#,
+        encode_secret(&[7u8; 32]),
+        NOW + 60
+    )
+}
+
+#[test]
+fn a_third_version_invitation_carries_its_relay_and_stun_server() {
+    let qr = endpoint_qr(
+        3,
+        r#","relay":"wss://relay.example.org/link/","stun":"203.0.113.9:3478""#,
+    );
+    let read = Invitation::parse(&qr, NOW).expect("a good invitation");
+    assert_eq!(read.relay.as_deref(), Some("wss://relay.example.org/link/"));
+    assert_eq!(read.stun.as_deref(), Some("203.0.113.9:3478"));
+}
+
+#[test]
+fn an_invitation_naming_an_address_that_is_not_one_is_refused() {
+    for extra in [
+        r#","relay":"https://relay.example.org/link/""#,
+        r#","relay":"wss://relay.example.org/link""#,
+        r#","stun":"stun.example.org""#,
+    ] {
+        assert_eq!(
+            Invitation::parse(&endpoint_qr(3, extra), NOW),
+            Err(PairingRefusal::Malformed),
+            "{extra}"
+        );
+    }
+}
+
+#[test]
+fn an_invitation_of_an_earlier_version_may_name_a_relay_too() {
+    let qr = endpoint_qr(2, r#","relay":"wss://relay.example.org/link/""#);
+    let read = Invitation::parse(&qr, NOW).expect("a good invitation");
+    assert_eq!(read.relay.as_deref(), Some("wss://relay.example.org/link/"));
+}
+
+/// The vectors' pairing key as an invitation's `dtls` field carries it.
+fn dtls_field() -> String {
+    format!(
+        r#","v":1,"dtls":"{}""#,
+        encode_secret(&crate::remote::vectors::pairing_key().to_bytes())
+    )
+}
+
+/// Scenario: an invitation names a certificate for the phone to present while
+/// its client pairs at the listener, and the client proves over that
+/// certificate, the only one its handshake showed.
+/// Expected behaviour: the proof is accepted, the phone's own proof is over its
+/// own certificate, and the answer names that certificate so the client can
+/// verify it and keep it.
+#[test]
+fn a_proof_over_the_presented_certificate_is_answered_with_the_phones_own() {
+    let invitation = invitation_with(&dtls_field()).expect("a good invitation");
+    let presented = crate::remote::vectors::pairing_key().fingerprint();
+    let mut pairing = Pairing::new(invitation.clone());
+    let mut spent = HashSet::new();
+    let mine = proof(
+        &invitation.secret,
+        Role::Browser,
+        &invitation.browser,
+        &presented,
+    );
+    let params = serde_json::json!({ "proof": encode_secret(&mine), "name": "Laptop" });
+
+    let reply = pairing
+        .answer(BROWSER, PHONE, "pair.prove", params, NOW, &mut spent)
+        .expect("the proof over the presented certificate verifies");
+
+    let own = proof(&invitation.secret, Role::Phone, &invitation.browser, PHONE);
+    assert_eq!(reply["phoneProof"], encode_secret(&own));
+    assert_eq!(reply["phone"], PHONE);
+}
+
+/// Scenario: an invitation that names no certificate, and a proof made over
+/// one anyway.
+/// Expected behaviour: refused, since the phone presented only its own.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_proof_over_a_certificate_the_invitation_did_not_name_is_refused() {
+    let invitation = invitation();
+    let presented = crate::remote::vectors::pairing_key().fingerprint();
+    let mine = proof(
+        &invitation.secret,
+        Role::Browser,
+        &invitation.browser,
+        &presented,
+    );
+    assert_eq!(
+        verify(&invitation, BROWSER, PHONE, &mine, NOW, &mut HashSet::new()),
+        Err(PairingRefusal::BadProof)
+    );
+}
+
+/// Scenario: a `dtls` field that is not 160 bytes of base64url.
+/// Expected behaviour: the invitation is refused as malformed rather than
+/// opening a pairing the listener cannot present for.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_dtls_field_of_the_wrong_length_or_alphabet_is_malformed() {
+    let short = encode_secret(&[1u8; 159]);
+    for dtls in [short.as_str(), "not base64!"] {
+        assert_eq!(
+            invitation_with(&format!(r#","v":1,"dtls":"{dtls}""#)).err(),
+            Some(PairingRefusal::Malformed)
+        );
+    }
+    let read = invitation_with(&dtls_field()).unwrap();
+    assert_eq!(read.presented, Some(crate::remote::vectors::pairing_key()));
 }

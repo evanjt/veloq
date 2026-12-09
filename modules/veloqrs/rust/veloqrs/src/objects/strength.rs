@@ -15,7 +15,7 @@ use crate::http::ActivityFetcher;
 use crate::net::Source;
 use crate::net::transport::NetError;
 use crate::persistence::attempts::JobKey;
-use crate::persistence::strength::pooled;
+use crate::persistence::strength::{ParsedFit, pooled};
 use crate::persistence::with_persistent_engine_blocking_for;
 use crate::persistence::{FitIntake, FitOutcome};
 use crate::{
@@ -26,28 +26,6 @@ use crate::{
 use log::info;
 use std::collections::HashMap;
 use std::sync::Arc;
-
-/// What a decoded FIT file gave an activity, by what its sport reads.
-enum ParsedFit {
-    Sets(Vec<fit::FitExerciseSet>),
-    PoolSwim(fit::FitPoolSwim),
-}
-
-impl ParsedFit {
-    fn read(intake: FitIntake, data: &[u8]) -> Result<ParsedFit, fit::FitParseError> {
-        match intake {
-            FitIntake::Strength => fit::parse_fit_strength_sets(data).map(ParsedFit::Sets),
-            FitIntake::PoolSwim => fit::parse_fit_pool_swim(data).map(ParsedFit::PoolSwim),
-        }
-    }
-
-    fn describe(&self) -> String {
-        match self {
-            ParsedFit::Sets(sets) => format!("{} sets", sets.len()),
-            ParsedFit::PoolSwim(swim) => format!("{} lengths", swim.lengths.len()),
-        }
-    }
-}
 
 /// Settle an activity's FIT file from the outcome of its download: a file is
 /// parsed and stored, and a failure is settled or left owed as
@@ -112,12 +90,8 @@ async fn store_parsed_fit(install: u64, activity_id: &str, data: &[u8]) {
     // whole transaction. The closure is `'static`, so it takes owned data.
     let id = activity_id.to_string();
     let stored = with_persistent_engine_blocking_for(install, move |e| -> Result<(), VeloqError> {
-        match &parsed {
-            Some(ParsedFit::Sets(sets)) => e.settle_exercise_sets(&id, sets),
-            Some(ParsedFit::PoolSwim(swim)) => e.settle_pool_swim(&id, swim),
-            None => e.mark_fit_outcome(&id, FitOutcome::Undecodable),
-        }
-        .map_err(|err| VeloqError::database(format!("{}", err)))
+        e.settle_parsed_fit(&id, parsed.as_ref())
+            .map_err(|err| VeloqError::database(format!("{}", err)))
     })
     .await;
     match stored {

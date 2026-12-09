@@ -45,6 +45,8 @@ describe('the engine query', () => {
       'distance',
       'name',
       'nearby',
+      'best',
+      'last',
     ]);
     expect(new Set(asked.map((query) => query.groupSort))).toEqual(new Set(['activities']));
   });

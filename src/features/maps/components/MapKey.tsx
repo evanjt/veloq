@@ -18,7 +18,7 @@ import { Icon, type IconName } from '@/shared/ui/Icon';
 import { Stack } from '@/shared/ui/Stack';
 import { Txt } from '@/shared/ui/Txt';
 import { OVERLAY_EDGE_MARGIN } from '@/features/maps/lib/mapLineWidths';
-import { iconSize, spacing, typography, layout } from '@/theme';
+import { iconSize, spacing, typography, layout, sizes } from '@/theme';
 import { Card } from '@/shared/ui/Card';
 
 /** A row's swatch, the 16 by 4 bar the guide draws for a line. */
@@ -312,8 +312,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   dot: {
-    width: 10,
-    height: 10,
+    width: sizes.dotLg,
+    height: sizes.dotLg,
     borderRadius: layout.borderRadiusFull,
   },
   ramp: {

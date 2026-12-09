@@ -264,6 +264,7 @@ export async function launchChromium(executable: string): Promise<Chromium> {
       '--use-angle=swiftshader',
       '--enable-unsafe-swiftshader',
       '--no-first-run',
+      '--password-store=basic',
       '--no-default-browser-check',
       '--disable-extensions',
       '--mute-audio',

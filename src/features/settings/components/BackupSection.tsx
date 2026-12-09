@@ -32,6 +32,7 @@ import {
   setAutoBackupEnabled,
   turnOnAutoBackup,
   pruneStaleDestinationStamps,
+  hasEarlierIcloudBackups,
   getUnplacedBackupRecords,
   getBackupFailures,
   failureMessageKey,
@@ -42,13 +43,8 @@ import {
   isSharedBackupFolder,
   stopBackupFolder,
   getWebdavConfig,
-  icloudBackupState,
-  isIcloudBackupOn,
-  isIcloudSupported,
-  setIcloudBackupOn,
   type BackupFailure,
   type BackupRunResult,
-  type IcloudBackupState,
 } from '@/features/settings/lib/autobackup';
 import {
   cancelRecordBackup,
@@ -73,6 +69,7 @@ import { InfoButton } from './InfoButton';
 import { RecoveryKeyRow } from './RecoveryKeyRow';
 import { openRecoverySetupStep } from '@/features/settings/lib/recoverySetup';
 import { ExportPrivacyRow } from './ExportPrivacyRow';
+import { ExportUnreadableOriginals } from './ExportUnreadableOriginals';
 import {
   WebdavConfigForm,
   type WebdavCommit,
@@ -136,7 +133,6 @@ function describeBackupRun(
     ...(carriers?.googleDrive?.status === 'written'
       ? [t('backup.recordSavedGoogleDrive', { destination: destinations.googleDrive })]
       : []),
-    ...(carriers?.icloud?.status === 'written' ? [t('backup.recordSavedIcloud')] : []),
   ];
   const missed: BackupRunStatus['carriers'] = [];
   for (const [id, outcome] of Object.entries(carriers ?? {})) {
@@ -215,9 +211,6 @@ export function BackupSection({ part = 'summary' }: { part?: BackupPart } = {}) 
     driveSupported ? getGoogleDriveAccount() : null
   );
   const [signingInToDrive, setSigningInToDrive] = useState(false);
-  const icloudSupported = isIcloudSupported();
-  const [icloudOn, setIcloudOn] = useState(() => icloudSupported && isIcloudBackupOn());
-  const [icloudState, setIcloudState] = useState<IcloudBackupState | null>(null);
   // Moves when a sign-in clears a carrier's failure or pays a copy it was owed,
   // which no backup on this screen did.
   const [carrierGeneration, setCarrierGeneration] = useState(0);
@@ -229,7 +222,7 @@ export function BackupSection({ part = 'summary' }: { part?: BackupPart } = {}) 
   // are taken on.
   const readBackupState = useEngineRead(
     [],
-    [backingUp, carrierGeneration, webdavSet, folderName, driveAccount, icloudOn]
+    [backingUp, carrierGeneration, webdavSet, folderName, driveAccount]
   );
   const unplacedGeneration = useEngineSubscription(['sections', 'detectionApplied']);
   const [restoreGeneration, setRestoreGeneration] = useState(0);
@@ -279,19 +272,6 @@ export function BackupSection({ part = 'summary' }: { part?: BackupPart } = {}) 
       active = false;
     };
   }, [driveSupported]);
-  // Whether iCloud can be written to is the phone's to say, and is read again
-  // whenever the athlete turns the destination back on.
-  useEffect(() => {
-    let active = true;
-    if (icloudSupported) {
-      icloudBackupState().then((state) => {
-        if (active) setIcloudState(state);
-      });
-    }
-    return () => {
-      active = false;
-    };
-  }, [icloudSupported, icloudOn]);
   useEffect(() => {
     let active = true;
     getUnplacedBackupRecords()
@@ -518,12 +498,6 @@ export function BackupSection({ part = 'summary' }: { part?: BackupPart } = {}) 
     setDriveAccount(null);
   }, []);
 
-  // Turning iCloud off leaves its backups where they are.
-  const handleToggleIcloud = useCallback((value: boolean) => {
-    setIcloudBackupOn(value);
-    setIcloudOn(value);
-  }, []);
-
   // On Android the folder row stops the device copy outright, since forgetting
   // a picked folder would only hand the runs back to Documents/Veloq.
   const handleRemoveFolder = useCallback(() => {
@@ -540,6 +514,7 @@ export function BackupSection({ part = 'summary' }: { part?: BackupPart } = {}) 
     cancelled: recordExportCancelled,
     exporting: dbExporting,
     stillRunning: exportStillRunning,
+    unreadableOriginals: unreadableOriginals,
   } = useExportRecordBackup(exportAnchor);
   const openSheet = useSheetOpener();
   const chooseExportForm = useCallback(async () => {
@@ -571,9 +546,8 @@ export function BackupSection({ part = 'summary' }: { part?: BackupPart } = {}) 
       webdav: webdavSet ? at('webdav') : null,
       folder: folderName ? at('folder') : null,
       googleDrive: driveAccount ? at('googleDrive') : null,
-      icloud: icloudOn ? at('icloud') : null,
     };
-  }, [backupStatus, webdavSet, folderName, driveAccount, icloudOn]);
+  }, [backupStatus, webdavSet, folderName, driveAccount]);
 
   const iconColor = isDark ? darkColors.textSecondary : colors.textSecondary;
   const labelStyle = [settingsStyles.actionRowText, isDark && settingsStyles.textLight];
@@ -582,7 +556,6 @@ export function BackupSection({ part = 'summary' }: { part?: BackupPart } = {}) 
 
   const destinationNames = [
     t('backup.statusDevice'),
-    ...(icloudOn ? [carrierName(t, 'icloud')] : []),
     ...(folderName ? [carrierName(t, 'folder')] : []),
     ...(driveAccount ? [carrierName(t, 'googleDrive')] : []),
     ...(webdavSet ? [carrierName(t, 'webdav')] : []),
@@ -701,42 +674,14 @@ export function BackupSection({ part = 'summary' }: { part?: BackupPart } = {}) 
 
       {part === 'destinations' || part === 'all' ? (
         <>
-          {/* Neither platform's own backup gets a row: Android's is off for the app, and on
-          iPhone the cloud backup named is iCloud Drive, which Veloq writes and can list. */}
+          {/* Neither platform's own backup gets a row: Android's is off for the app, and
+          iPhone's iCloud Drive folder is only read for a restore. */}
+          {Platform.OS === 'ios' && hasEarlierIcloudBackups() ? (
+            <Txt role="caption" tone="secondary" testID="backup-icloud-earlier">
+              {t('backup.icloudEarlierCopies')}
+            </Txt>
+          ) : null}
           <Card variant="flat" padding="none">
-            {icloudSupported ? (
-              <>
-                <View testID="backup-carrier-icloud">
-                  <SwitchRow
-                    icon="apple-icloud"
-                    title={t('backup.carrierIcloud')}
-                    description={t('backup.carrierIcloudDescription')}
-                    value={icloudOn}
-                    onValueChange={handleToggleIcloud}
-                    testID="backup-icloud-switch"
-                  />
-                  {icloudOn ? (
-                    <View style={styles.failure}>
-                      {icloudState === 'unavailable' ? (
-                        <Txt testID="backup-icloud-unavailable" role="caption" tone="danger">
-                          {t(failureMessageKey('icloud_unavailable'))}
-                        </Txt>
-                      ) : (
-                        <DestinationLastBackup
-                          at={destinationStamps.icloud}
-                          testID="backup-carrier-last-icloud"
-                        />
-                      )}
-                      <CarrierFailure
-                        failure={carrierFailures.icloud}
-                        testID="backup-carrier-failure-icloud"
-                      />
-                    </View>
-                  ) : null}
-                </View>
-              </>
-            ) : null}
-            {icloudSupported ? divider : null}
             <View testID="backup-carrier-folder">
               <Row>
                 <Icon name="folder-outline" size={iconSize.lg} color={iconColor} />
@@ -921,6 +866,11 @@ export function BackupSection({ part = 'summary' }: { part?: BackupPart } = {}) 
                     {t('common.cancelled')}
                   </Txt>
                 </StatusLine>
+              </Row>
+            ) : null}
+            {unreadableOriginals.length > 0 && !dbExporting ? (
+              <Row>
+                <ExportUnreadableOriginals unreadable={unreadableOriginals} />
               </Row>
             ) : null}
             {divider}

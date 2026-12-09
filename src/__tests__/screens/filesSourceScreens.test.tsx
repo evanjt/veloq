@@ -4,18 +4,21 @@
  * offers the ways to add an account later.
  *
  * Expected behaviour: each sign-in entry starts the files source and names the
- * screen to open over the tabs, a files library has no sign-out of its own,
- * and the connect rows leave the files source for the sign-in screen.
+ * screen to open over the tabs, a files library signs out to the sign-in screen
+ * with its library kept beside Delete all data, and the connect rows leave the
+ * files source for the sign-in screen.
  */
 
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import LoginScreen from '@/app/login';
 import AccountScreen from '@/app/account';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { takePostEntryRoute } from '@/shared/app/postEntryRoute';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
+import { clearAccountData } from '@/shared/storage';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKey());
@@ -35,7 +38,11 @@ jest.mock('@/shared/app/TopSafeAreaContext', () => ({
 }));
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),
-  useQueryClient: () => ({ clear: jest.fn() }),
+  useQueryClient: () => ({ cancelQueries: jest.fn(async () => {}), clear: jest.fn() }),
+}));
+jest.mock('@/shared/storage', () => ({
+  ...jest.requireActual('@/shared/storage'),
+  clearAccountData: jest.fn(),
 }));
 jest.mock('@/features/settings/hooks/exportIndex', () => ({
   useImportDatabaseBackup: () => ({ importDatabaseBackup: jest.fn(), importing: false }),
@@ -59,14 +66,11 @@ beforeEach(() => {
 });
 
 describe('the sign-in screen', () => {
-  it('starts the files source and asks for the import screen', async () => {
+  it('starts the files source from first paint, without opening the other ways', async () => {
     await render(<LoginScreen />);
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('login-other-ways-button'));
-    });
 
     await act(async () => {
-      fireEvent.press(screen.getByTestId('login-files-button'));
+      fireEvent.press(screen.getByTestId('login-start-without-account-button'));
     });
 
     expect(useAuthStore.getState()).toMatchObject({
@@ -104,12 +108,32 @@ describe('Settings > Account in a files library', () => {
     useAuthStore.getState().enterFilesMode();
   });
 
-  it('offers no sign-out of a session that does not exist', async () => {
+  it('offers a sign-out that keeps the library beside Delete all data', async () => {
     await render(<AccountScreen />);
 
-    expect(screen.queryByTestId('settings-logout-button')).toBeNull();
+    expect(screen.getByTestId('settings-logout-button')).toBeTruthy();
     expect(screen.getByTestId('settings-logout-clear-button')).toBeTruthy();
     expect(screen.getByText('settings.deleteAllData')).toBeTruthy();
+  });
+
+  it('signs out to the sign-in screen without the wipe, and the library stays on the phone', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      await render(<AccountScreen />);
+
+      fireEvent.press(screen.getByTestId('settings-logout-button'));
+      const buttons = alert.mock.calls[0][2];
+      await act(async () => {
+        buttons?.find((b) => b.style === 'destructive')?.onPress?.();
+      });
+
+      await waitFor(() =>
+        expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: false, authMethod: null })
+      );
+      expect(clearAccountData).not.toHaveBeenCalled();
+    } finally {
+      alert.mockRestore();
+    }
   });
 
   it('starts the intervals.icu sign-in from the row and stays in the files library until it resolves', async () => {

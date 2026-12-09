@@ -17,6 +17,7 @@ import {
   ink,
   opacity,
   stroke,
+  sizes,
 } from '@/theme';
 
 const COLS = 7;
@@ -279,8 +280,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   dot: {
-    width: 6,
-    height: 6,
+    width: sizes.dotSm,
+    height: sizes.dotSm,
     borderRadius: layout.borderRadiusFull,
   },
   labelText: {

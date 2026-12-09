@@ -58,9 +58,9 @@ describe('split pane width', () => {
         <SplitPane
           label="Resize"
           storageKey="split"
-          defaultWidth={300}
-          minWidth={200}
-          maxWidth={400}
+          defaultRem={18.75}
+          minRem={12.5}
+          maxRem={25}
           first="a"
           second="b"
           storage={storage}

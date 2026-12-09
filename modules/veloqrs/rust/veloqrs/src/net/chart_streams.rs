@@ -11,6 +11,13 @@ use crate::net::types::{ParsedStreams, StreamDto, parse_streams};
 /// body is not a stream array, which reads as nothing stored so the caller
 /// refetches it.
 pub fn chart_streams_from_body(body: &str, sport: &str) -> Option<FfiActivityStreams> {
+    chart_streams_in_shape(body, sport, false)
+}
+
+/// [`chart_streams_from_body`] in either shape: float runs, or with `packed`
+/// each series in the store's own quantised encoding. This is the one reader
+/// of a body into the answer, so the two shapes cannot drift apart.
+pub fn chart_streams_in_shape(body: &str, sport: &str, packed: bool) -> Option<FfiActivityStreams> {
     let raw: Vec<StreamDto> = match serde_json::from_str(body) {
         Ok(raw) => raw,
         Err(error) => {
@@ -18,13 +25,51 @@ pub fn chart_streams_from_body(body: &str, sport: &str) -> Option<FfiActivityStr
             return None;
         }
     };
-    Some(encode_chart_streams(&parse_streams(raw), sport))
+    Some(encode_chart_streams_in_shape(
+        &parse_streams(raw),
+        sport,
+        packed,
+    ))
 }
 
 /// The wire form of parsed streams: little-endian floats per series, and the
 /// engine's track encoding for the coordinates. Cadence is in the sport's
 /// cadence unit, the one the activity summary gives.
 pub fn encode_chart_streams(parsed: &ParsedStreams, sport: &str) -> FfiActivityStreams {
+    encode_chart_streams_in_shape(parsed, sport, false)
+}
+
+/// The counts per unit a packed series is quantised at, by the answer's field
+/// name. The stored series keep the codec's own scale for their kind; altitude
+/// is the track's decimetre, and pace, a quotient of two stored values, takes
+/// a thousandth of a minute a kilometre so the quantisation stays below what a
+/// chart can show.
+pub fn packed_scale(field: &str) -> f64 {
+    match field {
+        "altitude" => 10.0,
+        "gap" => 1000.0,
+        other => crate::persistence::codec::series_scale(other),
+    }
+}
+
+/// [`encode_chart_streams`], with `packed` answering every series but the
+/// track in the store's quantised encoding, which records its own sample count
+/// and scale. A gap stays a gap and an absent series an empty buffer.
+pub fn encode_chart_streams_in_shape(
+    parsed: &ParsedStreams,
+    sport: &str,
+    packed: bool,
+) -> FfiActivityStreams {
+    let series = |field: &str, values: &mut dyn Iterator<Item = f64>| {
+        if !packed {
+            return floats(values);
+        }
+        let samples: Vec<Option<f64>> = values.map(|v| v.is_finite().then_some(v)).collect();
+        if samples.is_empty() {
+            return Vec::new();
+        }
+        crate::persistence::codec::encode_series(&samples, packed_scale(field))
+    };
     let latlng = if parsed.latlng.is_empty() {
         Vec::new()
     } else {
@@ -37,27 +82,31 @@ pub fn encode_chart_streams(parsed: &ParsedStreams, sport: &str) -> FfiActivityS
     };
     FfiActivityStreams {
         latlng,
-        time: floats(parsed.time.iter().map(|t| *t as f64)),
-        altitude: floats(parsed.altitude.iter().copied()),
-        heartrate: floats(parsed.heartrate.iter().copied()),
-        watts: floats(parsed.watts.iter().copied()),
-        cadence: floats(
-            parsed
+        time: series("time", &mut parsed.time.iter().map(|t| *t as f64)),
+        altitude: series("altitude", &mut parsed.altitude.iter().copied()),
+        heartrate: series("heartrate", &mut parsed.heartrate.iter().copied()),
+        watts: series("watts", &mut parsed.watts.iter().copied()),
+        cadence: series(
+            "cadence",
+            &mut parsed
                 .cadence
                 .iter()
                 .map(|c| crate::sport::cadence_per_minute(sport, *c)),
         ),
-        velocity_smooth: floats(parsed.velocity_smooth.iter().copied()),
-        distance: floats(parsed.distance.iter().copied()),
-        grade_smooth: floats(parsed.grade_smooth.iter().copied()),
-        temp: floats(parsed.temp.iter().copied()),
-        wbal: floats(parsed.wbal.iter().copied()),
-        gap: floats(parsed.gap.iter().copied()),
+        velocity_smooth: series(
+            "velocity_smooth",
+            &mut parsed.velocity_smooth.iter().copied(),
+        ),
+        distance: series("distance", &mut parsed.distance.iter().copied()),
+        grade_smooth: series("grade_smooth", &mut parsed.grade_smooth.iter().copied()),
+        temp: series("temp", &mut parsed.temp.iter().copied()),
+        wbal: series("wbal", &mut parsed.wbal.iter().copied()),
+        gap: series("gap", &mut parsed.gap.iter().copied()),
     }
 }
 
-fn floats(values: impl ExactSizeIterator<Item = f64>) -> Vec<u8> {
-    let mut out = Vec::with_capacity(values.len() * 8);
+fn floats(values: &mut dyn Iterator<Item = f64>) -> Vec<u8> {
+    let mut out = Vec::new();
     for value in values {
         out.extend_from_slice(&value.to_le_bytes());
     }

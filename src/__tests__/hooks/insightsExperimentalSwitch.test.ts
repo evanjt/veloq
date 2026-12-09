@@ -24,6 +24,7 @@ jest.mock('@/shared/native/engine', () => ({
 }));
 
 jest.mock('@/features/wellness', () => ({
+  useHasWellnessSource: () => true,
   useWellness: () => ({ data: [] }),
 }));
 

@@ -1,0 +1,78 @@
+# Health Connect declaration
+
+Text for the Play Console Health Connect declaration. The owner pastes each
+section into its field. Each permission heading names one permission declared in
+`src/plugins/with-android-health-connect.js`, and a test keeps the two in step.
+
+## Data use
+
+Veloq reads these values on the phone, stores them in the athlete's library on
+the phone and shows them there. The data is never sent to a server, transferred
+or sold. Veloq reads in the foreground, when the app opens and when the athlete
+pulls to refresh, and does not read in the background.
+
+## Policy
+
+Veloq is a fitness and training app. Health Connect data is used only to show the
+athlete's own workouts and daily wellness figures in the app.
+
+## android.permission.health.READ_EXERCISE
+
+Reads the workouts recorded in Health Connect, with their start time, length and
+activity type, so each session appears in the library on this phone.
+
+## android.permission.health.READ_EXERCISE_ROUTES
+
+Reads the GPS route of a workout the athlete allows in Health Connect, so the
+ride's map shows in the library on this phone.
+
+## android.permission.health.READ_HEART_RATE
+
+Reads the heart rate recorded during a workout, so the ride's heart rate shows on
+this phone.
+
+## android.permission.health.READ_POWER
+
+Reads the power recorded during a workout, so the ride's power figures show on
+this phone.
+
+## android.permission.health.READ_SPEED
+
+Reads the speed recorded during a workout, so the ride's speed figures show on
+this phone.
+
+## android.permission.health.READ_DISTANCE
+
+Reads the distance recorded during a workout, so the ride's distance shows on this
+phone.
+
+## android.permission.health.READ_ELEVATION_GAINED
+
+Reads the elevation gained during a workout, so the ride's climb shows on this
+phone.
+
+## android.permission.health.READ_HEALTH_DATA_HISTORY
+
+Reads the workouts recorded before the athlete first allowed Veloq, so earlier
+rides appear in the library on this phone.
+
+## android.permission.health.READ_RESTING_HEART_RATE
+
+Reads the resting heart rate for each day, shown on the daily wellness figures on
+this phone when the athlete turns wellness on for Health Connect.
+
+## android.permission.health.READ_HEART_RATE_VARIABILITY
+
+Reads the heart rate variability for each day, shown with its method on the daily
+wellness figures on this phone when the athlete turns wellness on for Health
+Connect.
+
+## android.permission.health.READ_SLEEP
+
+Reads the sleep duration for each night, shown on the daily wellness figures on
+this phone when the athlete turns wellness on for Health Connect.
+
+## android.permission.health.READ_WEIGHT
+
+Reads the body weight recorded for each day, shown on the daily wellness figures
+on this phone when the athlete turns wellness on for Health Connect.

@@ -38,7 +38,12 @@ impl Stun {
     /// The default server, resolved within [`RESOLVE_WAIT`] to an address of
     /// the family the socket is bound in. None when it does not resolve.
     pub fn resolve_default(ipv6: bool) -> Option<Self> {
-        let server = resolve(SERVER, ipv6, RESOLVE_WAIT)?;
+        Self::resolve_named(SERVER, ipv6)
+    }
+
+    /// The server `name` (`host:port`), resolved the same way.
+    pub fn resolve_named(name: &str, ipv6: bool) -> Option<Self> {
+        let server = resolve(name, ipv6, RESOLVE_WAIT)?;
         Some(Self {
             server,
             wait: REPLY_WAIT,

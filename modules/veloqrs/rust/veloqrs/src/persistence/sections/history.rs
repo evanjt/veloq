@@ -270,6 +270,11 @@ pub struct SalvageCounts {
     pub intents: usize,
     pub recordings: usize,
     pub route_names: usize,
+    /// Rides no source serves again, carried whole with their rows, or with
+    /// the original the rebuild stores them from.
+    pub rides_carried: usize,
+    /// Rides read from a file that kept neither their rows nor their original.
+    pub rides_lost: usize,
 }
 
 /// One section lifecycle event.
@@ -646,6 +651,235 @@ fn salvage_declared_records(
         }
     }
     records
+}
+
+/// The ride-keyed table a derived clear empties whole rather than per ride, so
+/// the next detect sees every kept ride again.
+const RIDE_TABLES_CLEARED_WHOLE: &[&str] = &["processed_activities"];
+
+/// A row of a ride-keyed identity table names a ride the fresh database holds
+/// nothing of: no catalogue row, no body and no original.
+const UNHELD_RIDE: &str = "activity_id NOT IN (SELECT id FROM activities)
+     AND activity_id NOT IN (SELECT activity_id FROM activity_bodies)
+     AND activity_id NOT IN (SELECT activity_id FROM ride_originals)";
+
+/// What a quarantine did with the rides no source serves again.
+#[derive(Debug, Default, Clone, Copy)]
+struct RideSalvage {
+    carried: usize,
+    lost: usize,
+}
+
+/// Carry across every ride a derived clear keeps, the complement of
+/// `CLEAR_DROPPABLE_SQL`, and let go of every source a fresh database no
+/// longer holds a ride for.
+///
+/// A ride read from a file or recorded on the phone has no upstream to refill
+/// it, so its catalogue row comes across with every row the declaration keys
+/// on it, as a derived clear leaves them. A ride whose catalogue row could not
+/// be read keeps only its original, which the Identity salvage already
+/// carried, for the rebuild from originals. Runs after the Identity tables
+/// and the athlete's sections are in the fresh database: the rule reads
+/// `ride_originals` there, and the members of a carried ride on a salvaged
+/// section have both their parents.
+fn salvage_kept_rides(src: &rusqlite::Connection, dst: &rusqlite::Connection) -> RideSalvage {
+    let carried = carry_kept_rides(src, dst) + originals_owed_a_rebuild(dst);
+    let _ = src.execute_batch("DROP TABLE IF EXISTS temp.salvage_kept");
+    let _ = dst.execute_batch("DROP TABLE IF EXISTS temp.salvage_catalogue");
+    RideSalvage {
+        carried,
+        lost: release_unheld_rides(dst),
+    }
+}
+
+/// The rides the rebuild from originals will store: held by an original or a
+/// recording's file, with no catalogue row or body carried for them.
+pub(crate) fn originals_owed_a_rebuild(dst: &rusqlite::Connection) -> usize {
+    let held = |key: &str| {
+        dst.query_row(
+            "SELECT EXISTS (SELECT 1 FROM activities WHERE id = ?1)
+                 OR EXISTS (SELECT 1 FROM activity_bodies WHERE activity_id = ?1)",
+            params![key],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap_or(false)
+    };
+    crate::net::import::rebuild::owed_keys(dst)
+        .map_or(0, |keys| keys.iter().filter(|key| !held(key)).count())
+}
+
+/// Read each ride `table` lists, keyed by `key`, with its intervals.icu link
+/// when the file's shape has one, into `temp.salvage_catalogue` on `dst`.
+/// Answers whether every row read: a table that broke off part way may have
+/// lost any row, so its silence about a ride says nothing.
+fn read_catalogue(
+    src: &rusqlite::Connection,
+    dst: &rusqlite::Connection,
+    table: &str,
+    key: &str,
+) -> bool {
+    let link = if shared_columns(src, dst, table)
+        .iter()
+        .any(|c| c == "intervals_id")
+    {
+        "intervals_id"
+    } else {
+        "NULL"
+    };
+    let Ok(mut stmt) = src.prepare(&format!("SELECT {key}, {link} FROM {table}")) else {
+        return false;
+    };
+    let Ok(rows) = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+    }) else {
+        return false;
+    };
+    let mut whole = true;
+    for row in rows {
+        match row {
+            Ok((id, intervals_id)) => {
+                let _ = dst.execute(
+                    "INSERT OR IGNORE INTO temp.salvage_catalogue (id, intervals_id) VALUES (?1, ?2)",
+                    params![id, intervals_id],
+                );
+            }
+            Err(_) => whole = false,
+        }
+    }
+    whole
+}
+
+/// Copy the kept rides and every row keyed on them. Returns the rides that
+/// arrived with a catalogue row or a body.
+fn carry_kept_rides(src: &rusqlite::Connection, dst: &rusqlite::Connection) -> usize {
+    use crate::persistence::tables::{TableClass, declared_tables};
+    if dst
+        .execute_batch(
+            "CREATE TEMP TABLE IF NOT EXISTS salvage_catalogue
+                 (id TEXT PRIMARY KEY, intervals_id TEXT);
+             DELETE FROM temp.salvage_catalogue;",
+        )
+        .is_err()
+    {
+        return 0;
+    }
+    // A ride without a track has a body and no catalogue row, which is also
+    // what a ride whose catalogue row was lost looks like. Only a catalogue
+    // that read whole tells the two apart.
+    if read_catalogue(src, dst, "activities", "id") {
+        read_catalogue(src, dst, "activity_bodies", "activity_id");
+    }
+    let kept: Vec<String> = {
+        let Ok(mut stmt) = dst.prepare(&format!(
+            "SELECT a.id FROM temp.salvage_catalogue a WHERE NOT {}",
+            crate::persistence::streams::CLEAR_DROPPABLE_SQL
+        )) else {
+            return 0;
+        };
+        let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) else {
+            return 0;
+        };
+        rows.flatten().collect()
+    };
+    if kept.is_empty()
+        || src
+            .execute_batch(
+                "CREATE TEMP TABLE IF NOT EXISTS salvage_kept (id TEXT PRIMARY KEY);
+                 DELETE FROM temp.salvage_kept;",
+            )
+            .is_err()
+    {
+        return 0;
+    }
+    for id in &kept {
+        let _ = src.execute(
+            "INSERT OR IGNORE INTO temp.salvage_kept (id) VALUES (?1)",
+            params![id],
+        );
+    }
+    // The catalogue first: the track and the rows that cascade from it
+    // name it as their parent.
+    let keyed = |table: &str| {
+        shared_columns(src, dst, table)
+            .iter()
+            .any(|c| c == "activity_id")
+    };
+    let children = declared_tables()
+        .iter()
+        .filter(|t| matches!(t.class, TableClass::Mirror | TableClass::Derived))
+        .filter(|t| t.name != "activities" && !RIDE_TABLES_CLEARED_WHOLE.contains(&t.name))
+        .map(|t| t.name)
+        .filter(|name| keyed(name));
+    salvage_table(
+        src,
+        dst,
+        "activities",
+        "WHERE id IN (SELECT id FROM temp.salvage_kept)",
+    );
+    for table in children {
+        salvage_table(
+            src,
+            dst,
+            table,
+            "WHERE activity_id IN (SELECT id FROM temp.salvage_kept)",
+        );
+    }
+    // What the catalogue wipe of a derived clear leaves of a kept ride: the
+    // laps and records on the sections that stand, and the attempts the
+    // athlete took out of a route, which the next regroup puts back.
+    if let Err(error) = dst.execute_batch(
+        "DELETE FROM section_activities WHERE section_id NOT IN (SELECT id FROM sections);
+         DELETE FROM activity_indicators WHERE target_id NOT IN (SELECT id FROM sections);
+         DELETE FROM activity_matches WHERE excluded = 0;",
+    ) {
+        log::warn!(
+            "veloqrs: [salvage] could not settle the carried rides' catalogue rows: {error}"
+        );
+    }
+    if let Err(error) = crate::persistence::schema::recompute_all_heatmap(dst) {
+        log::warn!(
+            "veloqrs: [salvage] could not count the carried rides into the heatmap: {error}"
+        );
+    }
+    kept.iter()
+        .filter(|id| {
+            dst.query_row(
+                "SELECT EXISTS (SELECT 1 FROM activities WHERE id = ?1)
+                     OR EXISTS (SELECT 1 FROM activity_bodies WHERE activity_id = ?1)",
+                params![id],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap_or(false)
+        })
+        .count()
+}
+
+/// Drop every source, identity and import row naming a ride the fresh database
+/// holds nothing of, so a sync fetches a synced ride again and an import
+/// takes the file of a lost one. Returns the rides read from a file that were
+/// lost this way.
+fn release_unheld_rides(dst: &rusqlite::Connection) -> usize {
+    let lost = dst
+        .query_row(
+            &format!(
+                "SELECT COUNT(DISTINCT activity_id) FROM ride_sources
+                  WHERE kind = ?1 AND {UNHELD_RIDE}"
+            ),
+            params![crate::persistence::ride_sources::FILE],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap_or(0);
+    for table in ["ride_sources", "ride_identity", "import_seen"] {
+        if let Err(error) = dst.execute(
+            &format!("DELETE FROM {table} WHERE activity_id IS NOT NULL AND {UNHELD_RIDE}"),
+            [],
+        ) {
+            log::warn!(
+                "veloqrs: [salvage] could not release the {table} rows of lost rides: {error}"
+            );
+        }
+    }
+    usize::try_from(lost).unwrap_or(0)
 }
 
 /// A section's records keyed by (sport, direction), each the holding
@@ -1602,12 +1836,12 @@ impl PersistentEngine {
     /// A file that predates the drop of the cutover archive tables has its
     /// archived states converted into the ledger, as opening it would have.
     ///
-    /// Junction rows are deliberately NOT salvaged. `section_activities` has an
-    /// `ON DELETE CASCADE` foreign key to `activities`, which the fresh
-    /// database has none of until the next sync, so every insert would be
-    /// rejected. The ingest attach tier (`attach_stored_activity`) matches each
-    /// re-synced activity against the whole catalogue, custom sections
-    /// included, so the members come back as the library does.
+    /// The rides no source serves again come across whole, as a derived clear
+    /// keeps them, with their members on the salvaged sections. Every other
+    /// junction row is left behind: its ride comes back with the next sync, and
+    /// the ingest attach tier (`attach_stored_activity`) matches each re-synced
+    /// activity against the whole catalogue, custom sections included, so the
+    /// members come back as the library does.
     pub fn salvage_ledger_from(&self, corrupt_path: &str) -> SalvageCounts {
         // Taken before the quarantined file opens so it drops after the
         // connection closes: every read below runs under it, and the
@@ -1672,6 +1906,7 @@ impl PersistentEngine {
                 &format!("WHERE {}", predicate.join(" OR ")),
             )
         };
+        let rides = salvage_kept_rides(&src, &self.db);
         let schema_from: i32 = schema_info::get_integer(&src, "schema_version")
             .ok()
             .flatten()
@@ -1700,6 +1935,8 @@ impl PersistentEngine {
             intents: records["section_intents"] + promoted_names,
             recordings: records["recordings"],
             route_names: records["route_names"],
+            rides_carried: rides.carried,
+            rides_lost: rides.lost,
         }
     }
 

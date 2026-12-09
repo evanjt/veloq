@@ -1,13 +1,11 @@
 /**
  * Expected behaviour: a room request from an address over its limit is
  * refused before the room is reached, and an admitted one is passed to the
- * room. The worker imports `cloudflare:workers`, which only the Workers
- * runtime resolves, so the test stubs it and loads the worker by `require`.
+ * room. The worker imports `cloudflare:workers`, which the Jest config maps to
+ * a stand-in.
  */
 
-jest.mock('cloudflare:workers', () => ({ DurableObject: class {} }), { virtual: true });
-
-const relayModule = require('../../../link-relay/src/worker');
+const relayModule = require('../../../oauth-proxy/src/worker');
 const worker: { fetch(request: Request, env: unknown): Promise<Response> } = relayModule.default;
 const LinkRoom = relayModule.LinkRoom;
 
@@ -88,6 +86,7 @@ const OFFER = JSON.stringify({ type: 'offer', sdp: 'v=0' });
 class FakeSocket {
   attachment: unknown = undefined;
   readonly sent: string[] = [];
+  readyState = 1;
   readonly closed: { code: number; reason: string }[] = [];
   /** A socket the alarm already closed: the runtime throws on a second close. */
   refusesClose = false;
@@ -115,15 +114,14 @@ function seated(joined: number): FakeSocket {
 function roomWith(present: FakeSocket[]) {
   // Like the runtime, a closed socket stays listed until its close completes.
   const sockets = [...present];
-  const room = new LinkRoom();
-  Object.assign(room, {
-    ctx: {
-      getWebSockets: () => [...sockets],
-      acceptWebSocket: (socket: FakeSocket) => {
-        sockets.push(socket);
-      },
-      storage: { getAlarm: async () => 1, setAlarm: async () => {} },
+  const room = new LinkRoom({
+    setWebSocketAutoResponse: () => {},
+    getWebSocketAutoResponseTimestamp: () => null,
+    getWebSockets: () => [...sockets],
+    acceptWebSocket: (socket: FakeSocket) => {
+      sockets.push(socket);
     },
+    storage: { getAlarm: async () => 1, setAlarm: async () => {} },
   });
   return { room, sockets };
 }
@@ -134,8 +132,12 @@ function upgrade(): Request {
 
 const RealResponse = globalThis.Response;
 
-function workers(): { WebSocketPair?: unknown } {
-  return globalThis as unknown as { WebSocketPair?: unknown };
+function workers(): {
+  WebSocketPair?: unknown;
+  WebSocket?: unknown;
+  WebSocketRequestResponsePair?: unknown;
+} {
+  return globalThis as unknown as ReturnType<typeof workers>;
 }
 
 describe('link relay room object', () => {
@@ -147,6 +149,8 @@ describe('link relay room object', () => {
       }
     } as typeof Response;
     // The Workers runtime's pair of sockets; the root typings do not declare it.
+    workers().WebSocket = { READY_STATE_OPEN: 1 };
+    workers().WebSocketRequestResponsePair = function Pair() {};
     workers().WebSocketPair = function WebSocketPair() {
       return [new FakeSocket(), new FakeSocket()];
     };
@@ -155,6 +159,8 @@ describe('link relay room object', () => {
   afterEach(() => {
     globalThis.Response = RealResponse;
     delete workers().WebSocketPair;
+    delete workers().WebSocket;
+    delete workers().WebSocketRequestResponsePair;
   });
 
   it('admits a third peer by closing the oldest, telling the rest, then announcing the newcomer', async () => {

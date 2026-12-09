@@ -12,7 +12,10 @@
  * athlete who lost everything is the one who most needs telling.
  */
 
-import { quarantineNoticeParts } from '@/features/settings/lib/quarantineNotice';
+import {
+  quarantineNoticeParts,
+  quarantineRidesLost,
+} from '@/features/settings/lib/quarantineNotice';
 
 const none = {
   history: 0,
@@ -22,6 +25,8 @@ const none = {
   intents: 0,
   recordings: 0,
   routeNames: 0,
+  ridesCarried: 0,
+  ridesLost: 0,
 };
 
 describe('quarantineNoticeParts', () => {
@@ -64,6 +69,22 @@ describe('quarantineNoticeParts', () => {
       key: 'sections',
       count: 1,
     });
+  });
+
+  it('leads with the rides no sync brings back, ahead of the sections', () => {
+    expect(quarantineNoticeParts({ ...none, sections: 2, ridesCarried: 3 })).toEqual([
+      { key: 'ridesCarried', count: 3 },
+      { key: 'sections', count: 2 },
+    ]);
+  });
+
+  it('counts the rides lost apart from what was kept', () => {
+    const report = { ...none, ridesLost: 4 };
+    expect(quarantineNoticeParts(report)).toEqual([]);
+    expect(quarantineRidesLost(report)).toBe(4);
+    expect(quarantineRidesLost(none)).toBe(0);
+    expect(quarantineRidesLost(null)).toBe(0);
+    expect(quarantineRidesLost({ ...none, ridesLost: Number.NaN })).toBe(0);
   });
 
   it('treats a missing or negative count as nothing kept', () => {

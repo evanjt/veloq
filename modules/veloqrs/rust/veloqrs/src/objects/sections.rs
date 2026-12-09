@@ -270,6 +270,27 @@ pub struct SectionManager {
     pub(crate) _private: (),
 }
 
+#[cfg(test)]
+impl SectionManager {
+    /// The async create, waited on, so tests drive the path the phone takes.
+    pub(crate) fn create(
+        &self,
+        sport_type: String,
+        name: Option<String>,
+        source_activity_id: String,
+        start_index: u32,
+        end_index: u32,
+    ) -> Result<String, VeloqError> {
+        crate::runtime::block_on(self.run_section_create(
+            sport_type,
+            name,
+            source_activity_id,
+            start_index,
+            end_index,
+        ))
+    }
+}
+
 /// The points `start..=end` of a stored track. A reversed or out-of-range
 /// cut, or one under two points, is refused rather than clamped, so the
 /// stored reference triple always names a line the track holds.
@@ -554,7 +575,12 @@ impl SectionManager {
     /// Cut a section from an inclusive index range of a stored activity's
     /// track. The engine holds the track, so the slice is taken here and the
     /// elevation travels with it.
-    fn create(
+    ///
+    /// Matching the library against the new line grows with its length: a
+    /// 200 km cut holds the engine for seconds, so the wait moves off the
+    /// calling thread. It shares the one section-edit slot, so a second edit
+    /// is refused until this one ends.
+    pub async fn run_section_create(
         &self,
         sport_type: String,
         name: Option<String>,
@@ -562,16 +588,24 @@ impl SectionManager {
         start_index: u32,
         end_index: u32,
     ) -> Result<String, VeloqError> {
-        with_engine(|e| {
-            create_section_from_range(
-                e,
-                sport_type,
-                name,
-                source_activity_id,
-                start_index,
-                end_index,
-            )
-        })?
+        let slot = InFlight::claim(&SECTION_EDIT_IN_FLIGHT, "A section edit is already running")?;
+        crate::persistence::with_persistent_engine_blocking_for(
+            crate::persistence::engine_install(),
+            move |e| {
+                let created = create_section_from_range(
+                    e,
+                    sport_type,
+                    name,
+                    source_activity_id,
+                    start_index,
+                    end_index,
+                );
+                drop(slot);
+                created
+            },
+        )
+        .await
+        .ok_or(VeloqError::NotInitialized)?
     }
 
     fn exclude_activity(&self, section_id: String, activity_id: String) -> Result<(), VeloqError> {

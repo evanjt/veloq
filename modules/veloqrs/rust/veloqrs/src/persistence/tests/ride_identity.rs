@@ -28,8 +28,32 @@ fn ride(start: i64, sport: &str) -> RideIdentity {
         device_serial: None,
         created_unix: None,
         start_local: start,
+        start_utc: None,
         sport: sport.to_string(),
     }
+}
+
+fn at_utc(mut identity: RideIdentity, utc: i64) -> RideIdentity {
+    identity.start_utc = Some(utc);
+    identity
+}
+
+/// A synced body: the wall clock in `date`, the UTC instant in `start_date`.
+fn synced(engine: &PersistentEngine, key: &str, utc: i64, offset: i64, sport: &str) {
+    let stamp = chrono::DateTime::from_timestamp(utc, 0)
+        .unwrap()
+        .format("%Y-%m-%dT%H:%M:%SZ");
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, ?2, ?3)",
+            rusqlite::params![
+                key,
+                utc + offset,
+                format!(r#"{{"type":"{sport}","start_date":"{stamp}"}}"#)
+            ],
+        )
+        .unwrap();
 }
 
 fn on_device(mut identity: RideIdentity, serial: u64, created: i64) -> RideIdentity {
@@ -164,4 +188,116 @@ fn a_body_that_is_not_json_has_a_start_and_no_sport() {
         existing_ride_for(&engine.db, &ride(START, "Ride")).unwrap(),
         Existing::Nothing
     );
+}
+
+#[test]
+fn a_file_in_utc_is_the_synced_ride_that_started_on_another_wall_clock() {
+    let engine = engine();
+    synced(&engine, "i1", START, 3_600, "Ride");
+
+    // A file whose times end in `Z` has the UTC clock as its wall clock.
+    let file = at_utc(ride(START, "Ride"), START);
+    assert_eq!(
+        existing_ride_for(&engine.db, &file).unwrap(),
+        Existing::One("i1".into())
+    );
+    let later = at_utc(ride(START + 120, "Ride"), START + 120);
+    assert_eq!(
+        existing_ride_for(&engine.db, &later).unwrap(),
+        Existing::Nothing,
+        "two minutes apart in UTC are two rides"
+    );
+}
+
+#[test]
+fn equal_wall_clocks_on_different_utc_starts_are_two_rides() {
+    let engine = engine();
+    synced(&engine, "i1", START, 3_600, "Ride");
+
+    let other_zone = at_utc(ride(START + 3_600, "Ride"), START + 7_200);
+    assert_eq!(
+        existing_ride_for(&engine.db, &other_zone).unwrap(),
+        Existing::Nothing
+    );
+}
+
+#[test]
+fn a_synced_ride_finds_the_file_row_made_in_utc() {
+    let engine = engine();
+    synced(&engine, "src-file-a", START, 0, "Ride");
+
+    let incoming = at_utc(ride(START + 3_600, "Ride"), START);
+    assert_eq!(
+        existing_ride_for(&engine.db, &incoming).unwrap(),
+        Existing::One("src-file-a".into())
+    );
+}
+
+#[test]
+fn a_sport_of_other_matches_the_one_ride_that_started_then() {
+    let engine = engine();
+    body(&engine, "i1", START, "Ride");
+
+    assert_eq!(
+        existing_ride_for(&engine.db, &ride(START + 20, "Other")).unwrap(),
+        Existing::One("i1".into())
+    );
+    assert_eq!(
+        existing_ride_for(&engine.db, &ride(START + 61, "Other")).unwrap(),
+        Existing::Nothing
+    );
+    body(&engine, "i2", START + 30, "Run");
+    assert_eq!(
+        existing_ride_for(&engine.db, &ride(START + 10, "Other")).unwrap(),
+        Existing::Ambiguous(vec!["i1".into(), "i2".into()]),
+        "two candidates link nothing"
+    );
+}
+
+#[test]
+fn a_stored_row_of_sport_other_is_found_by_a_named_sport() {
+    let engine = engine();
+    body(&engine, "src-file-a", START, "Other");
+
+    assert_eq!(
+        existing_ride_for(&engine.db, &ride(START, "Ride")).unwrap(),
+        Existing::One("src-file-a".into())
+    );
+}
+
+#[test]
+fn an_exact_sport_wins_over_a_row_of_sport_other() {
+    let engine = engine();
+    body(&engine, "i1", START, "Ride");
+    body(&engine, "i2", START + 5, "Other");
+
+    assert_eq!(
+        existing_ride_for(&engine.db, &ride(START, "Ride")).unwrap(),
+        Existing::One("i1".into())
+    );
+}
+
+#[test]
+fn a_body_with_no_start_date_has_no_utc_start() {
+    let engine = engine();
+    body(&engine, "i1", START, "Ride");
+    let utc: Option<i64> = engine
+        .db
+        .query_row(
+            "SELECT start_utc FROM ride_identity WHERE activity_id = 'i1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(utc, None);
+    synced(&engine, "i2", START, 3_600, "Ride");
+    let utc: Option<i64> = engine
+        .db
+        .query_row(
+            "SELECT start_utc FROM ride_identity WHERE activity_id = 'i2'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(utc, Some(START));
 }

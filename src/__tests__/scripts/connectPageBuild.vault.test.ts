@@ -54,9 +54,11 @@ function scratch(): string {
   cpSync(join(ROOT, 'web/connect'), join(root, 'web/connect'), { recursive: true });
   // The page's token stylesheet embeds the app's fonts by a path two levels up.
   cpSync(join(ROOT, 'assets/fonts'), join(root, 'assets/fonts'), { recursive: true });
-  // The page reads the engine's track encoding with the app's own decoder.
+  // The page reads the engine's track and series encodings with the app's own decoders.
   mkdirSync(join(root, 'modules/veloqrs/src'), { recursive: true });
-  cpSync(join(ROOT, 'modules/veloqrs/src/coords.ts'), join(root, 'modules/veloqrs/src/coords.ts'));
+  for (const decoder of ['coords.ts', 'series.ts']) {
+    cpSync(join(ROOT, 'modules/veloqrs/src', decoder), join(root, 'modules/veloqrs/src', decoder));
+  }
   // The renderer the app ships is copied, so a test can alter it. The source the
   // page imports is linked, all but the locale bundles, which a test edits.
   mkdirSync(join(root, RENDERER), { recursive: true });
@@ -105,9 +107,10 @@ describe('connect page build', () => {
     expect(build(root)).toMatchObject({ status: 0 });
 
     const built = files(root);
-    const hashed = built.filter((name) => /\.(js|css)$/.test(name));
+    // The service worker keeps one name, so the page can register it before it knows any hash.
+    const hashed = built.filter((name) => /\.(js|css)$/.test(name) && name !== 'sw.js');
     expect(hashed.length).toBeGreaterThanOrEqual(2);
-    for (const name of hashed) expect(name).toMatch(/^[a-z]+-[A-Z0-9]{8}\.(js|css)$/);
+    for (const name of hashed) expect(name).toMatch(/^[A-Za-z]+-[A-Z0-9]{8}\.(js|css)$/);
 
     const { script, style } = references(page(root));
     expect(built).toContain(script);
@@ -130,15 +133,16 @@ describe('connect page build', () => {
     expect(css.slice(close + 1)).toContain('data-kit=button');
   });
 
-  it("ships the app's renderer, stylesheet and licence under hashed names and loads the renderer first", () => {
+  it("ships the app's renderer, stylesheet and licence under hashed names, named in the page for its first map to add", () => {
     const root = scratch();
     expect(build(root)).toMatchObject({ status: 0 });
     const html = page(root);
-    const script = html.match(/<script src="(maplibre-[A-Z0-9]{8}\.js)"><\/script>/)?.[1];
-    const style = html.match(/<link rel="stylesheet" href="(maplibre-[A-Z0-9]{8}\.css)"/)?.[1];
-    expect(script).toBeDefined();
-    expect(style).toBeDefined();
-    expect(html.indexOf(script as string)).toBeLessThan(html.indexOf('<script type="module"'));
+    const named = JSON.parse(/id="renderer-files">([^<]*)</.exec(html)?.[1] ?? '{}');
+    const script = named.script as string;
+    const style = named.stylesheet as string;
+    expect(script).toMatch(/^maplibre-[A-Z0-9]{8}\.js$/);
+    expect(style).toMatch(/^maplibre-[A-Z0-9]{8}\.css$/);
+    expect(html).not.toMatch(/<script src=|rel="stylesheet" href="maplibre/);
 
     const app = (name: string) => readFileSync(join(ROOT, RENDERER, name));
     expect(readFileSync(join(outputOf(root), script as string))).toEqual(
@@ -164,7 +168,7 @@ describe('connect page build', () => {
   it("bundles the app's insight generators and formatting without the native modules they reach for", () => {
     const root = scratch();
     expect(build(root)).toMatchObject({ status: 0 });
-    const own = files(root).filter((name) => /^(main|boot|chunk)-.*\.js$/.test(name));
+    const own = files(root).filter((name) => name.endsWith('.js') && name !== 'sw.js');
     const bundled = own.map((name) => readFileSync(join(outputOf(root), name), 'utf8')).join('\n');
     // A key only the generators and the formatting module carry.
     expect(bundled).toContain('insights.efficiencyTrend.quantity');

@@ -25,6 +25,19 @@ tags:
       id: "backup-now-button"
     timeout: 15000
 
+# Back up now opens the recovery key screen until the key is saved, so save it
+# first and the button runs the backup.
+- tapOn:
+    id: "backup-recovery-key"
+
+- runFlow:
+    file: helpers/save-recovery-key.yaml
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-settings-screen"
+    timeout: 10000
+
 - takeScreenshot: "screenshots/backup-screen-initial"
 
 - assertVisible:

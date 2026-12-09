@@ -20,7 +20,7 @@ import { collectNodes } from './collectNodes';
 import { GALLERY_ENTRIES, findVariant } from './registry';
 
 /** One manifest record: a cell and what became of it. */
-export interface ManifestRecord {
+interface ManifestRecord {
   file: string;
   /** The annotated twin, present when the run annotated this cell. */
   annotatedFile?: string;
@@ -35,7 +35,7 @@ export interface ManifestRecord {
   error?: string;
 }
 
-export interface Manifest {
+interface Manifest {
   run: string;
   done: boolean;
   records: ManifestRecord[];
@@ -91,8 +91,8 @@ export function CaptureRun({ annotate = false }: { annotate?: boolean }) {
       await writeManifest();
 
       const cells = captureMatrix(GALLERY_ENTRIES);
-      for (let n = 0; n < cells.length && !cancelled; n += 1) {
-        const c = cells[n];
+      for (const [n, c] of cells.entries()) {
+        if (cancelled) break;
         const record: ManifestRecord = {
           file: c.file,
           id: c.id,

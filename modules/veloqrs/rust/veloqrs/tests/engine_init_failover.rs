@@ -16,7 +16,9 @@ use std::path::Path;
 use std::sync::Mutex;
 use tempfile::TempDir;
 use veloqrs::objects::quarantine::take_quarantine_report;
-use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
+use veloqrs::persistence::persistent_engine_ffi::{
+    persistent_engine_init, persistent_engine_init_without_owed_work,
+};
 use veloqrs::persistence::with_persistent_engine;
 use veloqrs::sections::CreateSectionParams;
 use veloqrs::{GpsPoint, PersistentEngine};
@@ -37,16 +39,20 @@ fn quarantine_files(dir: &Path) -> Vec<String> {
 /// reports a malformed image while the schema and the section pages stay
 /// readable.
 fn corrupt_activities_pages(db_path: &Path, db_str: &str) {
+    corrupt_table_pages(db_path, db_str, "activities");
+}
+
+/// Overwrite the root page of `table` and of every index on it, so a read of
+/// that table reports a malformed image and every other table still reads.
+fn corrupt_table_pages(db_path: &Path, db_str: &str, table: &str) {
     let conn = rusqlite::Connection::open(db_path).unwrap();
     let page_size: i64 = conn
         .query_row("PRAGMA page_size", [], |r| r.get(0))
         .unwrap();
     let roots: Vec<i64> = conn
-        .prepare(
-            "SELECT rootpage FROM sqlite_master WHERE tbl_name = 'activities' AND rootpage > 0",
-        )
+        .prepare("SELECT rootpage FROM sqlite_master WHERE tbl_name = ?1 AND rootpage > 0")
         .unwrap()
-        .query_map([], |r| r.get(0))
+        .query_map([table], |r| r.get(0))
         .unwrap()
         .flatten()
         .collect();
@@ -64,11 +70,12 @@ fn corrupt_activities_pages(db_path: &Path, db_str: &str) {
     let _ = fs::remove_file(format!("{}-shm", db_str));
 
     let conn = rusqlite::Connection::open(db_path).unwrap();
-    let read: Result<i64, _> =
-        conn.query_row("SELECT COUNT(sport_type) FROM activities", [], |r| r.get(0));
+    let read: Result<Vec<()>, _> = conn
+        .prepare(&format!("SELECT * FROM {table}"))
+        .and_then(|mut stmt| stmt.query_map([], |_| Ok(()))?.collect());
     assert!(
         read.is_err(),
-        "test premise: the catalogue page must read as corrupt"
+        "test premise: the {table} pages must read as corrupt"
     );
 }
 
@@ -956,4 +963,403 @@ fn a_clean_open_reports_no_quarantine() {
     assert!(persistent_engine_init(db_str));
 
     assert!(veloqrs::take_quarantine_report().is_none());
+}
+
+/// Three rides read from files and one synced ride, each with a track, a body
+/// and one series; the file rides with their originals, sources and the import
+/// record of the file each came from.
+const FILE_RIDES: [&str; 3] = [
+    "src-file-1111111111111111",
+    "src-file-2222222222222222",
+    "src-file-3333333333333333",
+];
+const SYNCED_RIDE: &str = "i4242";
+
+fn digest_of(id: &str) -> String {
+    format!("{:0>64}", id.trim_start_matches("src-file-"))
+}
+
+fn seed_file_and_synced_rides(db_str: &str) {
+    let line: Vec<GpsPoint> = (0..20)
+        .map(|i| GpsPoint::new(46.0 + i as f64 * 0.0005, 7.0))
+        .collect();
+    let mut engine = PersistentEngine::new(db_str).unwrap();
+    for id in FILE_RIDES.iter().chain([&SYNCED_RIDE]) {
+        engine
+            .add_activity(id.to_string(), line.clone(), "Ride".to_string())
+            .unwrap();
+    }
+    drop(engine);
+    let conn = rusqlite::Connection::open(db_str).unwrap();
+    for id in FILE_RIDES.iter().chain([&SYNCED_RIDE]) {
+        conn.execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, 1700000000, '{}')",
+            [id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO activity_streams (activity_id, kind, data, sample_count)
+             VALUES (?1, 'watts', X'0102', 2)",
+            [id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT OR IGNORE INTO ride_identity (activity_id, start_local, sport)
+             VALUES (?1, 1700000000, 'Ride')",
+            [id],
+        )
+        .unwrap();
+    }
+    for id in FILE_RIDES {
+        conn.execute(
+            "INSERT INTO ride_originals (activity_id, source, format, raw_len, sha256, body, kept_at)
+             VALUES (?1, 'file', 'fit', 2, x'00', x'0102', 0)",
+            [id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+             VALUES (?1, 'file', ?2, 0)",
+            [id, &digest_of(id)],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO import_seen (sha256, outcome, activity_id, seen_at)
+             VALUES (?2, 'stored', ?1, 0)",
+            [id, &digest_of(id)],
+        )
+        .unwrap();
+    }
+    conn.execute(
+        "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+         VALUES (?1, 'intervals', ?1, 0)",
+        [SYNCED_RIDE],
+    )
+    .unwrap();
+}
+
+fn rows_for(conn: &rusqlite::Connection, table: &str, id: &str) -> i64 {
+    let key = if table == "activities" {
+        "id"
+    } else {
+        "activity_id"
+    };
+    conn.query_row(
+        &format!("SELECT COUNT(*) FROM {table} WHERE {key} = ?1"),
+        [id],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+fn init_after_damage(db_str: &str) {
+    // Owed work is not started: the rebuild from originals runs on its own
+    // thread at open and lets go of the sources of an original that does not
+    // decode, which these fixtures' bytes do not, so it would race the
+    // assertions on what the quarantine itself carried.
+    let recovered = (0..20).any(|attempt| {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        persistent_engine_init_without_owed_work(db_str.to_string())
+    });
+    assert!(recovered, "init must quarantine and start fresh");
+}
+
+/// Scenario: a damaged page makes the load fail while the ride tables still
+/// read. A ride read from a file has no upstream to refill it.
+///
+/// Expected behaviour: each file ride comes across whole, its catalogue row,
+/// body, track, series and original; the synced ride is left for the sync,
+/// and no source row still claims it; the report counts the three.
+#[test]
+fn a_quarantine_carries_the_rides_no_source_serves_again() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("files.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    seed_file_and_synced_rides(&db_str);
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    for (section, kind, member) in [
+        ("sec-own", "custom", FILE_RIDES[0]),
+        ("sec-auto", "auto", FILE_RIDES[1]),
+    ] {
+        conn.execute(
+            "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                 distance_meters, is_user_defined, version, created_at)
+             VALUES (?1, ?2, 'Climb', 'Ride', '[]', 1000.0, 0, 1, '2026-01-01T00:00:00Z')",
+            [section, kind],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO section_activities (section_id, activity_id, direction, start_index,
+                 end_index, distance_meters)
+             VALUES (?1, ?2, 'same', 0, 19, 1000.0)",
+            [section, member],
+        )
+        .unwrap();
+    }
+    drop(conn);
+
+    take_quarantine_report();
+    corrupt_table_pages(&db_path, &db_str, "heatmap_hidden_activities");
+    init_after_damage(&db_str);
+    assert!(!quarantine_files(tmp.path()).is_empty());
+    let report = take_quarantine_report().expect("the quarantine is reported");
+
+    let fresh = rusqlite::Connection::open(&db_path).unwrap();
+    for id in FILE_RIDES {
+        for table in [
+            "activities",
+            "activity_bodies",
+            "gps_tracks",
+            "activity_streams",
+            "ride_originals",
+            "ride_sources",
+            "ride_identity",
+            "import_seen",
+        ] {
+            assert_eq!(rows_for(&fresh, table, id), 1, "{id} lost its {table} row");
+        }
+    }
+    with_persistent_engine(|engine| {
+        for id in FILE_RIDES {
+            assert_eq!(
+                engine.get_gps_track(id).map(|track| track.len()),
+                Some(20),
+                "{id} is listed with its track"
+            );
+        }
+        assert!(engine.get_gps_track(SYNCED_RIDE).is_none());
+    })
+    .expect("the engine is open");
+    for table in [
+        "activities",
+        "activity_bodies",
+        "gps_tracks",
+        "activity_streams",
+        "ride_sources",
+        "ride_identity",
+    ] {
+        assert_eq!(
+            rows_for(&fresh, table, SYNCED_RIDE),
+            0,
+            "the synced ride's {table} row is the sync's to refill"
+        );
+    }
+    let members: Vec<(String, String)> = fresh
+        .prepare("SELECT section_id, activity_id FROM section_activities")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        members,
+        [("sec-own".to_string(), FILE_RIDES[0].to_string())],
+        "a carried ride keeps its lap on the athlete's own section, and the detected one is cut again"
+    );
+    assert_eq!(report.rides_carried, 3);
+    assert_eq!(report.rides_lost, 0);
+}
+
+/// Scenario: the catalogue root itself is ruined, so no ride row reads. Two
+/// file rides keep their originals; a third lost its original too.
+///
+/// Expected behaviour: the originals are kept for the rebuild from them, no
+/// body is carried for a ride whose catalogue row is gone, and no source,
+/// identity or import row claims a ride that has neither rows nor an
+/// original, so the file is taken again by the next import.
+#[test]
+fn a_quarantine_that_reads_no_ride_keeps_the_originals_and_frees_the_rest() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("root.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    seed_file_and_synced_rides(&db_str);
+    let unkept = FILE_RIDES[2];
+    rusqlite::Connection::open(&db_path)
+        .unwrap()
+        .execute(
+            "DELETE FROM ride_originals WHERE activity_id = ?1",
+            [unkept],
+        )
+        .unwrap();
+
+    take_quarantine_report();
+    corrupt_activities_pages(&db_path, &db_str);
+    init_after_damage(&db_str);
+    let report = take_quarantine_report().expect("the quarantine is reported");
+
+    let fresh = rusqlite::Connection::open(&db_path).unwrap();
+    for id in &FILE_RIDES[..2] {
+        assert_eq!(rows_for(&fresh, "ride_originals", id), 1);
+        assert_eq!(rows_for(&fresh, "ride_sources", id), 1);
+        assert_eq!(
+            rows_for(&fresh, "activity_bodies", id),
+            0,
+            "a ride whose catalogue row is gone waits for the rebuild from its original"
+        );
+    }
+    for id in [unkept, SYNCED_RIDE] {
+        for table in [
+            "activities",
+            "activity_bodies",
+            "ride_originals",
+            "ride_sources",
+            "ride_identity",
+            "import_seen",
+        ] {
+            assert_eq!(rows_for(&fresh, table, id), 0, "{id} kept a {table} row");
+        }
+    }
+    assert!(
+        !veloqrs::persistence::ride_sources::file_is_settled(&fresh, &digest_of(unkept)).unwrap(),
+        "the file of a ride with nothing left is imported again"
+    );
+    assert_eq!(
+        report.rides_carried, 2,
+        "the rides the rebuild from originals will store are carried"
+    );
+    assert_eq!(report.rides_lost, 1);
+}
+
+/// Scenario: a library 0.4.0 wrote, at its schema, holding a ride recorded on
+/// the phone beside its synced rides, is damaged before its first open by this
+/// build.
+///
+/// Expected behaviour: the recorded ride comes across with its track and
+/// series, the synced rides are left for the sync.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_released_library_quarantined_keeps_its_recorded_ride() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let release = crate::migration_support::RELEASES
+        .iter()
+        .find(|release| release.user_version == 79)
+        .expect("the 0.4.0 release");
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("released.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    conn.execute_batch(release.library.expect("a library fixture"))
+        .unwrap();
+    for table in [
+        "activities",
+        "gps_tracks",
+        "activity_bodies",
+        "activity_streams",
+    ] {
+        let key = if table == "activities" {
+            "id"
+        } else {
+            "activity_id"
+        };
+        // A recording that never reached intervals.icu carries no link to it.
+        let unlink = if matches!(table, "activities" | "activity_bodies") {
+            "UPDATE copy SET intervals_id = NULL;"
+        } else {
+            ""
+        };
+        conn.execute_batch(&format!(
+            "CREATE TEMP TABLE copy AS SELECT * FROM {table} WHERE {key} = 'lib-ride-1';
+             UPDATE copy SET {key} = 'local-recorded';
+             {unlink}
+             INSERT INTO {table} SELECT * FROM copy;
+             DROP TABLE copy;"
+        ))
+        .unwrap();
+    }
+    drop(conn);
+
+    take_quarantine_report();
+    corrupt_table_pages(&db_path, &db_str, "route_groups");
+    init_after_damage(&db_str);
+    let report = take_quarantine_report().expect("the quarantine is reported");
+
+    let fresh = rusqlite::Connection::open(&db_path).unwrap();
+    for table in ["activities", "gps_tracks", "activity_bodies"] {
+        assert_eq!(rows_for(&fresh, table, "local-recorded"), 1, "{table}");
+    }
+    assert!(rows_for(&fresh, "activity_streams", "local-recorded") > 0);
+    assert_eq!(rows_for(&fresh, "activities", "lib-ride-1"), 0);
+    assert_eq!(report.rides_carried, 1);
+}
+
+/// Scenario: a series page is damaged. The file still opens and loads, and
+/// the scheduled check records the damage.
+///
+/// Expected behaviour: the next foreground init quarantines the file on
+/// purpose, the athlete's own section and the file ride come across, the
+/// report is taken once, the damaged state is clear, and a second init
+/// quarantines nothing.
+#[test]
+fn a_library_the_check_found_damaged_is_rebuilt_on_the_next_launch() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("damaged.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    seed_file_and_synced_rides(&db_str);
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    conn.execute(
+        "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+             distance_meters, is_user_defined, version, created_at)
+         VALUES ('sec-own', 'custom', 'Climb', 'Ride', '[]', 1000.0, 1, 1, '2026-01-01T00:00:00Z')",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    take_quarantine_report();
+    corrupt_table_pages(&db_path, &db_str, "activity_streams");
+    let own = rusqlite::Connection::open(&db_path).unwrap();
+    let check =
+        veloqrs::persistence::library_check::run_check(&own, &db_str).expect("the check runs");
+    assert!(check.damaged, "test premise: the check finds the damage");
+    drop(own);
+
+    init_after_damage(&db_str);
+    assert!(
+        !quarantine_files(tmp.path()).is_empty(),
+        "the damaged file is moved aside"
+    );
+    assert!(
+        take_quarantine_report().is_some(),
+        "the rebuild is reported"
+    );
+    assert!(
+        take_quarantine_report().is_none(),
+        "the report is taken once"
+    );
+
+    let fresh = rusqlite::Connection::open(&db_path).unwrap();
+    let own_sections: i64 = fresh
+        .query_row(
+            "SELECT COUNT(*) FROM sections WHERE id = 'sec-own'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(own_sections, 1, "the athlete's own section survives");
+    for id in FILE_RIDES {
+        assert_eq!(rows_for(&fresh, "activities", id), 1, "{id} survives");
+    }
+    let state = veloqrs::persistence::library_check::last_check(&fresh).unwrap();
+    assert!(
+        state.is_none_or(|c| !c.damaged),
+        "the damaged state is clear"
+    );
+    drop(fresh);
+
+    let before = quarantine_files(tmp.path()).len();
+    assert!(persistent_engine_init(db_str.clone()));
+    assert_eq!(
+        quarantine_files(tmp.path()).len(),
+        before,
+        "a second init quarantines nothing"
+    );
 }

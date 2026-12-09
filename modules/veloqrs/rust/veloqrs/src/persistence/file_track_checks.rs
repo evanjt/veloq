@@ -42,7 +42,45 @@ pub fn server_records_of(interval_body: &str) -> Option<u32> {
         .max()
 }
 
+/// The ride's interval body is the file's laps. Such a body addresses the
+/// samples of the series the row holds, so intervals.icu neither deletes nor
+/// replaces it.
+pub(crate) const LAPS_FROM_FILE: &str = "EXISTS (SELECT 1 FROM file_track_checks f
+     WHERE f.activity_id = {id} AND f.laps_from_file = 1)";
+
+/// [`LAPS_FROM_FILE`] for the activity id expression `id`.
+pub(crate) fn laps_from_file_of(id: &str) -> String {
+    LAPS_FROM_FILE.replace("{id}", id)
+}
+
 impl PersistentEngine {
+    /// Store the file's laps as a ride's interval body and mark them the
+    /// file's. The body is not held against the file's own record count: the
+    /// laps are the file's.
+    pub(crate) fn store_file_laps(
+        &mut self,
+        id: &str,
+        laps: &str,
+        file_records: u32,
+    ) -> SqlResult<()> {
+        let raw = super::bodies::interval_body_to_store(laps);
+        let transaction = self.db.unchecked_transaction()?;
+        transaction.execute(
+            "INSERT INTO interval_bodies (activity_id, raw, updated_at)
+             VALUES (?1, ?2, strftime('%s', 'now'))
+             ON CONFLICT(activity_id) DO UPDATE SET
+                raw = excluded.raw, updated_at = excluded.updated_at",
+            params![id, raw.as_ref()],
+        )?;
+        transaction.execute(
+            "INSERT INTO file_track_checks (activity_id, file_records, laps_from_file)
+             VALUES (?1, ?2, 1)
+             ON CONFLICT(activity_id) DO UPDATE SET laps_from_file = 1",
+            params![id, file_records],
+        )?;
+        transaction.commit()
+    }
+
     /// The check recorded for a ride, if a file of it was read.
     pub fn file_track_check(&self, id: &str) -> Option<FileTrackCheck> {
         self.db

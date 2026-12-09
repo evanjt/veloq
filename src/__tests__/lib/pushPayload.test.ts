@@ -1,4 +1,8 @@
-import { extractPushPayload } from '@/features/insights/lib/pushPayload';
+import {
+  extractPushPayload,
+  linkWakeOf,
+  tapTargetFromPushData,
+} from '@/features/insights/lib/pushPayload';
 
 const WORKER_PAYLOAD = {
   event_type: 'ACTIVITY_UPLOADED',
@@ -86,5 +90,55 @@ describe('extractPushPayload', () => {
       expect(result.sourceShape).toBe('none');
       expect(result.eventType).toBeUndefined();
     }
+  });
+});
+
+describe('a link wake push', () => {
+  const WAKE = { event_type: 'LINK_WAKE', wake: 'wake-id-1', kind: 'visible' };
+
+  it('reads the wake id and its kind in every wrapping, with no athlete', () => {
+    for (const data of [
+      { dataString: JSON.stringify(WAKE) },
+      { body: JSON.stringify(WAKE) },
+      WAKE,
+      { data: WAKE },
+    ]) {
+      const result = extractPushPayload({ data });
+      expect(result.eventType).toBe('LINK_WAKE');
+      expect(result.athleteId).toBeUndefined();
+      expect(result.wake).toEqual({ id: 'wake-id-1', kind: 'visible' });
+    }
+  });
+
+  it('is quiet when it names no kind or one it does not know', () => {
+    for (const kind of [undefined, 'loud', 3]) {
+      const { wake } = extractPushPayload({ data: { ...WAKE, kind } });
+      expect(wake).toEqual({ id: 'wake-id-1', kind: 'quiet' });
+    }
+  });
+
+  it('carries no wake when the id is missing or the event is another', () => {
+    expect(
+      extractPushPayload({ data: { event_type: 'LINK_WAKE', kind: 'visible' } }).wake
+    ).toBeUndefined();
+    expect(
+      extractPushPayload({ data: { event_type: 'LINK_WAKE', wake: '' } }).wake
+    ).toBeUndefined();
+    expect(
+      extractPushPayload({ data: { event_type: 'WELLNESS_UPDATED', wake: 'x' } }).wake
+    ).toBeUndefined();
+  });
+
+  it('is read from a notification response the same way, for the tap', () => {
+    expect(linkWakeOf({ body: JSON.stringify(WAKE) })).toEqual({
+      id: 'wake-id-1',
+      kind: 'visible',
+    });
+    expect(linkWakeOf({ activityId: 'a1' })).toBeNull();
+    expect(linkWakeOf(undefined)).toBeNull();
+  });
+
+  it('names no tap target of its own, so a tap is routed by the wake handler', () => {
+    expect(tapTargetFromPushData(WAKE)).toBeNull();
   });
 });

@@ -1,0 +1,33 @@
+[package]
+name = "veloq-import"
+version = "0.5.0"
+edition = "2024"
+authors = ["Evan Thomas <evan@evanjt.com>"]
+license = "Apache-2.0"
+publish = false
+description = "Reads a collection of ride files with no database: the walk of folders and archives, the FIT, GPX and TCX readers, the FIT peek, the export index reader and the file digest"
+
+[features]
+default = []
+# Counts the files decoded or peeked on each thread, for the engine's tests that
+# hold a path to reading no file at all. The engine turns it on for its tests only.
+decode-count = []
+# Runs the vault tests: edge cases kept for a release run, ignored otherwise.
+vault = []
+
+[dependencies]
+# The SHA-256 a file and a collection are known by, the same one the link and the
+# engine use, from the operating system on Apple targets.
+veloq-link = { path = "../veloq-link" }
+# The great-circle distance a track's walked distance is summed with, the one the
+# engine measures every track by.
+tracematch = { path = "../tracematch" }
+chrono = "0.4"
+fitparser = "0.12"
+flate2 = "1"
+quick-xml = "0.42"
+# The JSON summaries an export's index lists its rides in.
+serde_json = "1.0"
+tempfile = "3.27"
+thiserror = "2"
+zip = { version = "9", default-features = false, features = ["deflate"] }

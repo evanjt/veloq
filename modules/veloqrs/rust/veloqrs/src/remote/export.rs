@@ -27,7 +27,7 @@ use std::time::SystemTime;
 
 use crate::persistence::export::BulkExportProgress;
 use crate::persistence::library_export::{
-    LibraryExportForm, LibraryExportOptions, LibraryExportResult,
+    LibraryExportForm, LibraryExportOptions, LibraryExportResult, RideNarrowing, UnreadableOriginal,
 };
 use crate::persistence::seal::Sealing;
 
@@ -41,7 +41,7 @@ pub type FreeProbe = Arc<dyn Fn() -> Option<u64> + Send + Sync>;
 pub const EXPORTS: &str = "exports";
 
 /// The most bytes one `export.read` answers.
-pub const MAX_READ: u64 = 1024 * 1024;
+pub const MAX_READ: u64 = veloq_link::request::EXPORT_READ_BYTES;
 
 /// A finished archive: the writer's result and the SHA-256 the build thread
 /// read from the file once it was whole.
@@ -71,6 +71,7 @@ struct Export {
     progress: Arc<BulkExportProgress>,
     poll: Option<Poll>,
     rides: u32,
+    unreadable: Vec<UnreadableOriginal>,
     state: State,
 }
 
@@ -89,7 +90,7 @@ impl Export {
 }
 
 /// What `export.status` answers.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Status {
     /// `building`, `ready` or `failed`.
     pub state: &'static str,
@@ -98,6 +99,8 @@ pub struct Status {
     pub rides_done: u32,
     pub sha256: Option<String>,
     pub error: Option<String>,
+    /// Rides whose kept original the archive left out, known once it is ready.
+    pub unreadable_originals: Vec<UnreadableOriginal>,
 }
 
 /// The exports in progress or waiting to be read.
@@ -173,6 +176,7 @@ impl Spools {
             progress,
             poll: Some(poll),
             rides: 0,
+            unreadable: Vec::new(),
             state: State::Building,
         });
         Ok(id)
@@ -192,6 +196,7 @@ impl Spools {
             Err(error) => State::Failed(error),
             Ok(built) => {
                 export.rides = built.result.rides;
+                export.unreadable = built.result.unreadable_originals;
                 match seal(&export.part, &export.ready, built.digest) {
                     Ok((sha256, bytes)) => State::Ready { sha256, bytes },
                     Err(error) => State::Failed(error),
@@ -217,6 +222,7 @@ impl Spools {
                 rides_done,
                 sha256: None,
                 error: None,
+                unreadable_originals: Vec::new(),
             },
             State::Ready { sha256, bytes } => Status {
                 state: "ready",
@@ -225,6 +231,7 @@ impl Spools {
                 rides_done: rides,
                 sha256: Some(sha256.clone()),
                 error: None,
+                unreadable_originals: export.unreadable.clone(),
             },
             State::Failed(error) => Status {
                 state: "failed",
@@ -233,6 +240,7 @@ impl Spools {
                 rides_done,
                 sha256: None,
                 error: Some(error.clone()),
+                unreadable_originals: Vec::new(),
             },
         })
     }
@@ -374,7 +382,7 @@ pub fn forget_all_beside(db_path: &str) {
 /// writer has finished, so no ask worker ever hashes it.
 fn hashed_on_own_thread(handle: crate::persistence::LibraryExportHandle, part: PathBuf) -> Poll {
     let (send, receive) = std::sync::mpsc::channel::<Built>();
-    crate::threads::spawn_named("veloq-export-digest", move || {
+    crate::threads::spawn_named("veloq-exp-hash", move || {
         let built = handle
             .recv_blocking()
             .unwrap_or_else(|| Err("Export thread died without a result".to_owned()));
@@ -410,7 +418,10 @@ fn held_key_id() -> Option<Vec<u8>> {
 /// for a decrypted one.
 fn sealing_for(form: LibraryExportForm, held: Option<Sealing>) -> Result<Option<Sealing>, String> {
     match form {
-        LibraryExportForm::Decrypted => Ok(None),
+        LibraryExportForm::Decrypted
+        | LibraryExportForm::Gpx
+        | LibraryExportForm::Fit
+        | LibraryExportForm::Table => Ok(None),
         LibraryExportForm::Encrypted => held.map(Some).ok_or_else(|| {
             "The recovery key is not saved, so a sealed export cannot be made".to_owned()
         }),
@@ -419,7 +430,13 @@ fn sealing_for(form: LibraryExportForm, held: Option<Sealing>) -> Result<Option<
 
 /// `export.begin` for `device`: the library writer starts on its own thread
 /// and its own connection, and takes no engine lock.
-pub fn begin(device: &str, options: LibraryExportOptions) -> Result<String, String> {
+pub fn begin(
+    device: &str,
+    options: LibraryExportOptions,
+    narrowing: RideNarrowing,
+) -> Result<String, String> {
+    super::service::touch_transfer();
+    narrowing.check()?;
     let sealing = sealing_for(options.form, held_seal())?;
     let (_, db_path) = crate::persistence::read_pool::binding().ok_or("engine not initialised")?;
     let root = files_root()?;
@@ -427,9 +444,10 @@ pub fn begin(device: &str, options: LibraryExportOptions) -> Result<String, Stri
     let free: FreeProbe = Arc::new(move || super::import::free_space(&probe_root));
     with_spools(|spools| {
         spools.begin(&root, device, free, |dest, progress| {
-            let handle = crate::persistence::export::library_export_background(
+            let handle = crate::persistence::export::library_export_background_narrowed(
                 db_path,
                 options,
+                narrowing,
                 sealing,
                 &dest.to_string_lossy(),
                 progress,
@@ -441,11 +459,13 @@ pub fn begin(device: &str, options: LibraryExportOptions) -> Result<String, Stri
 
 /// `export.status` for `device`.
 pub fn status(device: &str, id: &str) -> Result<Status, String> {
+    super::service::touch_transfer();
     status_shared(&SPOOLS, device, id)
 }
 
 /// `export.read` for `device`.
 pub fn read(device: &str, id: &str, offset: u64, length: u64) -> Result<Vec<u8>, String> {
+    super::service::touch_transfer();
     read_shared(&SPOOLS, device, id, offset, length)
 }
 

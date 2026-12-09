@@ -92,7 +92,7 @@ pass() {
   xcrun simctl terminate "$udid" "$bundle_id" >/dev/null 2>&1 || true
   data=$(xcrun simctl get_app_container "$udid" "$bundle_id" data)
   find "$data" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-  "$maestro_run" --device "$udid" test -e "STORE_LANGUAGE=$app" -e "STORE_THEME=$1" .maestro/store-capture.yaml
+  "$maestro_run" --device "$udid" test -e "STORE_LANGUAGE=$app" -e "STORE_THEME=$1" -e "STORE_SHOT_PORT=0" .maestro/store-capture.yaml
 }
 
 for pair in "$@"; do

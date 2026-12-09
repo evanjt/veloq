@@ -1,916 +1,2350 @@
 {
+  "itemOmits": {
+    "anyDepth": [
+      "rankScore",
+      "sportRankScore"
+    ],
+    "topLevel": [
+      "activityCount",
+      "sectionCount"
+    ]
+  },
   "methods": [
     {
+      "clock": [],
       "doc": "Negotiates the protocol version: the page names the newest and oldest it speaks and the phone answers with the highest both hold, its app version, its device name and the methods it answers. A page sends it first.",
+      "hold": "live",
+      "item": null,
       "name": "link.hello",
       "params": "FfiLinkHello",
+      "reads": [],
       "result": "FfiLinkHelloAnswer",
       "write": false
     },
     {
-      "doc": "One page of the activity feed, narrowed by a search, sport families and a span of start times.",
+      "clock": [],
+      "doc": "What moved in the library since a revision: the domains, and the items of each that changed or are gone. A client with no copy asks with an empty epoch and is told to reset with the current epoch and revision, as is one whose epoch is not this library's.",
+      "hold": "live",
+      "item": null,
+      "name": "sync.changes",
+      "params": "FfiLinkChangesAsk",
+      "reads": [],
+      "result": "FfiLinkChanges",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "One page of the activity feed, narrowed by a search, sport families, a span of start times, size bounds and the stored-figure, sport, device and flag filters.",
+      "hold": "held",
+      "item": null,
       "name": "feed.page",
       "params": "FfiLinkFeedPageAsk",
+      "reads": [
+        "activities",
+        "series",
+        "settings"
+      ],
       "result": "FfiLinkFeedPage",
       "write": false
     },
     {
+      "clock": [],
+      "doc": "The count of a set of activities and the sum of their distance, moving time, elapsed time, climb, load and calories, each with how many rows carried it. The set is what a feed filter matches or a list of row keys.",
+      "hold": "held",
+      "item": null,
+      "name": "feed.totals",
+      "params": "FfiLinkFeedTotalsAsk",
+      "reads": [
+        "activities",
+        "settings"
+      ],
+      "result": "FfiFeedTotals",
+      "write": false
+    },
+    {
+      "clock": [
+        "nowWallSeconds"
+      ],
       "doc": "The feed's summary card for a span of dates.",
+      "hold": "held",
+      "item": null,
       "name": "feed.summary",
       "params": "FfiLinkSummaryAsk",
+      "reads": [
+        "activities",
+        "settings",
+        "wellness"
+      ],
       "result": "FfiSummaryCardData",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The wellness sparklines the feed shows above its list.",
+      "hold": "held",
+      "item": null,
       "name": "feed.sparklines",
       "params": "FfiLinkSparklinesAsk",
+      "reads": [
+        "activities",
+        "settings",
+        "wellness"
+      ],
       "result": "FfiWellnessSparklines",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The highlights bundle the feed shows for a span of dates.",
+      "hold": "held",
+      "item": null,
       "name": "feed.highlights",
       "params": "FfiLinkHighlightsAsk",
+      "reads": [
+        "activities",
+        "sections",
+        "routes",
+        "settings"
+      ],
       "result": "FfiActivityHighlightsBundle",
       "write": false
     },
     {
-      "doc": "The span of dates, distances and durations the library holds, which the feed filter bars draw.",
+      "clock": [],
+      "doc": "The span of dates, distances, durations and every other stored figure the library holds, and the sports and devices with their counts, which the feed filter bars and pickers draw.",
+      "hold": "held",
+      "item": null,
       "name": "feed.filterBounds",
       "params": "FfiLinkNoAsk",
+      "reads": [
+        "activities",
+        "settings"
+      ],
       "result": "FfiFeedFilterBounds",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One activity's summary fields.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "activities"
+      },
       "name": "activity.summary",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "settings"
+      ],
       "result": "FfiActivitySummary",
       "write": false
     },
     {
+      "clock": [],
       "doc": "A hover card's worth of one activity in one read: its figures, a thinned track, an elevation profile of at most 200 points, its sections with lap times and record flags, and its route with its rank.",
+      "hold": "live",
+      "item": null,
       "name": "activity.preview",
       "params": "FfiLinkActivityAsk",
+      "reads": [],
       "result": "FfiLinkActivityPreview",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The activity detail screen's data for one activity.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "activities"
+      },
       "name": "activity.detail",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "sections",
+        "routes",
+        "settings"
+      ],
       "result": "FfiActivityDetailData",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One activity's stored body typed as the detail screen reads it, or none when nothing is stored.",
+      "hold": "stored",
+      "item": {
+        "argument": "id",
+        "domain": "activities"
+      },
       "name": "activity.record",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities"
+      ],
       "result": "FfiLinkActivityRecord",
       "write": false
     },
     {
-      "doc": "The chart series of one activity as little-endian 64-bit float runs, a gap being NaN, with the track in the engine's own encoding.",
+      "clock": [],
+      "doc": "The chart series of one activity as little-endian 64-bit float runs, a gap being NaN, with the track in the engine's own encoding. Asked packed (protocol 4), each series but the track is instead in the store's quantised encoding, which carries its sample count and scale.",
+      "hold": "stored",
+      "item": {
+        "argument": "id",
+        "domain": "series"
+      },
       "name": "activity.streams",
       "params": "FfiLinkStreamsAsk",
+      "reads": [
+        "series"
+      ],
       "result": "FfiActivityStreams",
       "write": false
     },
     {
+      "clock": [],
+      "doc": "The figures of an inclusive range of sample indices of one activity, worked out from its stored streams: elapsed and moving time, distance, climb, descent, average grade, heart rate, power, normalised power, speed with the sport's pace text and cadence, each absent where the stream is. A range past the end is clamped; one with no samples answers none.",
+      "hold": "stored",
+      "item": {
+        "argument": "id",
+        "domain": "series"
+      },
+      "name": "activity.range",
+      "params": "FfiLinkRangeAsk",
+      "reads": [
+        "series"
+      ],
+      "result": "FfiLinkActivityRange",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "The activities either side of one in the feed's order, newest first with a tie on the date broken by the key: the next newer and the next older, each none at an end of the feed.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "activities"
+      },
       "name": "activity.neighbours",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "settings"
+      ],
       "result": "FfiLinkActivityNeighbours",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The laps of one activity, or none when its body was never fetched or will not parse.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "activities"
+      },
       "name": "activity.intervals",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "series"
+      ],
       "result": "FfiLinkActivityIntervals",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The visible custom sections that name one activity.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "activities"
+      },
       "name": "activity.sections",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "sections",
+        "settings"
+      ],
       "result": "FfiLinkActivitySections",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The exercise sets of one strength activity, grouped by exercise.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "activities"
+      },
       "name": "activity.exerciseSets",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "strength",
+        "settings"
+      ],
       "result": "FfiExerciseSession",
       "write": false
     },
     {
+      "clock": [
+        "currentStart",
+        "currentEnd",
+        "prevStart",
+        "prevEnd",
+        "chronicStart",
+        "todayStart",
+        "strengthMonth.startTs",
+        "strengthMonth.endTs",
+        "wellnessOldest",
+        "wellnessNewest"
+      ],
       "doc": "The insights screen's data for the period and sports asked.",
+      "hold": "held",
+      "item": null,
       "name": "insights.data",
       "params": "FfiInsightsParams",
+      "reads": [
+        "activities",
+        "series",
+        "sections",
+        "routes",
+        "wellness",
+        "strength",
+        "calendar",
+        "settings"
+      ],
       "result": "FfiInsightsData",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The calendar events in an inclusive window of wall-clock seconds, oldest first.",
+      "hold": "held",
+      "item": null,
       "name": "insights.plannedEvents",
       "params": "FfiLinkPlannedEventsAsk",
+      "reads": [
+        "calendar",
+        "settings"
+      ],
       "result": "FfiLinkPlannedEvents",
       "write": false
     },
     {
+      "clock": [
+        "nowWallSeconds"
+      ],
+      "doc": "A window of at most 400 local days with each day's activities, load and planned events, and each week the window touches with its totals done and planned against the week before. The weeks grain leaves each day's activities and events out. The planned window is the span of days that have a stored event; a day outside it has never had a plan fetched.",
+      "hold": "held",
+      "item": null,
+      "name": "calendar.screen",
+      "params": "FfiCalendarScreenAsk",
+      "reads": [
+        "activities",
+        "wellness",
+        "strength",
+        "calendar",
+        "settings"
+      ],
+      "result": "FfiCalendarScreen",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "The ranked sections for a sport, at most the count asked.",
+      "hold": "held",
+      "item": null,
       "name": "insights.workoutSections",
       "params": "FfiLinkWorkoutSectionsAsk",
+      "reads": [
+        "sections",
+        "settings"
+      ],
       "result": "FfiLinkWorkoutSections",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The routes screen's data: the route groups and sections the phone has found, narrowed by the query.",
+      "hold": "held",
+      "item": null,
       "name": "routes.screen",
       "params": "FfiRoutesScreenQuery",
+      "reads": [
+        "activities",
+        "sections",
+        "routes",
+        "settings"
+      ],
       "result": "FfiRoutesScreenData",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One route group's detail screen data.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "routes"
+      },
       "name": "route.detail",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "sections",
+        "routes",
+        "settings"
+      ],
       "result": "FfiRouteDetailData",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The lap reads of one route over a range of days for one sport, as the section detail reads them.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "routes"
+      },
       "name": "route.performance",
       "params": "FfiLinkPerformanceAsk",
+      "reads": [
+        "activities",
+        "sections",
+        "routes",
+        "settings"
+      ],
       "result": "FfiSectionPerformanceData",
       "write": false
     },
     {
+      "clock": [],
+      "doc": "The speed, heart rate, power and cadence of up to ten chosen attempts at one route on the distance grid of its representative's track, with that track's elevation profile.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "routes"
+      },
+      "name": "route.series",
+      "params": "FfiLinkSeriesAsk",
+      "reads": [
+        "activities",
+        "series",
+        "routes",
+        "settings"
+      ],
+      "result": "FfiLapSeriesRead",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "The attempts at one route, narrowed by the activity being viewed and a sport, with the route's performance.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "routes"
+      },
       "name": "route.attempts",
       "params": "FfiLinkRouteAttemptsAsk",
+      "reads": [
+        "activities",
+        "sections",
+        "routes",
+        "settings"
+      ],
       "result": "FfiRoutePerformanceResult",
       "write": false
     },
     {
+      "clock": [],
       "doc": "Where one route stands: its best time, its outings, its trend and its newest attempt over a range of days, in a few kilobytes.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "routes"
+      },
       "name": "route.standing",
       "params": "FfiLinkSectionStandingAsk",
+      "reads": [
+        "activities",
+        "sections",
+        "routes",
+        "settings"
+      ],
       "result": "FfiLinkRouteStanding",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One section's detail screen data.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "sections"
+      },
       "name": "section.detail",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "sections",
+        "settings"
+      ],
       "result": "FfiSectionDetailData",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The lap reads of one section over a range of days for one sport.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "sections"
+      },
       "name": "section.performance",
       "params": "FfiLinkPerformanceAsk",
+      "reads": [
+        "activities",
+        "sections",
+        "settings"
+      ],
       "result": "FfiSectionPerformanceData",
       "write": false
     },
     {
+      "clock": [],
+      "doc": "The speed, heart rate, power and cadence of up to ten chosen laps of one section on the lap curves' distance grid, with the line's elevation profile.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "sections"
+      },
+      "name": "section.series",
+      "params": "FfiLinkSeriesAsk",
+      "reads": [
+        "activities",
+        "series",
+        "sections",
+        "settings"
+      ],
+      "result": "FfiLapSeriesRead",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "Where one section stands: its trend and a page of recent attempts over a range of days, in a few kilobytes.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "sections"
+      },
       "name": "section.standing",
       "params": "FfiLinkSectionStandingAsk",
+      "reads": [
+        "activities",
+        "sections",
+        "settings"
+      ],
       "result": "FfiLinkSectionStanding",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One section's change ledger oldest first, its stored geometry versions with the pinned one flagged, and the names of the activities the ledger names.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "sections"
+      },
       "name": "section.history",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "sections",
+        "settings"
+      ],
       "result": "FfiLinkSectionHistory",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The activity a section is cut from, its whole stored track and the inclusive indices where the section's line runs on it.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "sections"
+      },
       "name": "section.extensionTrack",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "series",
+        "sections",
+        "settings"
+      ],
       "result": "FfiLinkSectionExtension",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The activities whose every traversal of one section is excluded.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "sections"
+      },
       "name": "section.excluded",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "sections",
+        "settings"
+      ],
       "result": "FfiLinkSectionExcluded",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The sections the athlete retired, which the phone lists and can restore.",
+      "hold": "held",
+      "item": null,
       "name": "sections.retired",
       "params": "FfiLinkNoAsk",
+      "reads": [
+        "sections",
+        "settings"
+      ],
       "result": "FfiRetiredMapData",
       "write": false
     },
     {
+      "clock": [],
+      "doc": "Every name the athlete gave to ground, with the section showing each now, or none while the name is dormant.",
+      "hold": "held",
+      "item": null,
+      "name": "sections.names",
+      "params": "FfiLinkNoAsk",
+      "reads": [
+        "sections",
+        "settings"
+      ],
+      "result": "FfiLinkNamedCorridors",
+      "write": false
+    },
+    {
+      "clock": [
+        "windows.heatmapFirstDay",
+        "windows.heatmapLastDay",
+        "windows.months.startTs",
+        "windows.months.endTs",
+        "windows.nowWallSeconds"
+      ],
       "doc": "The fitness screen's data: fitness, fatigue and form over the span asked.",
+      "hold": "held",
+      "item": null,
       "name": "fitness.screen",
       "params": "FfiLinkFitnessScreenAsk",
+      "reads": [
+        "activities",
+        "wellness",
+        "settings"
+      ],
       "result": "FfiFitnessScreenData",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The daily wellness rows over a span of dates.",
+      "hold": "held",
+      "item": null,
       "name": "fitness.wellness",
       "params": "FfiLinkWellnessAsk",
+      "reads": [
+        "wellness",
+        "settings"
+      ],
       "result": "FfiWellnessDays",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The training load of each day over a span of dates.",
+      "hold": "held",
+      "item": null,
       "name": "fitness.loads",
       "params": "FfiLinkLoadsAsk",
+      "reads": [
+        "activities",
+        "wellness",
+        "settings"
+      ],
       "result": "FfiLinkDayLoads",
       "write": false
     },
     {
+      "clock": [],
+      "doc": "Any two windows compared, the totals and each sport family, each move judged by the trend table.",
+      "hold": "held",
+      "item": null,
+      "name": "fitness.periods",
+      "params": "FfiLinkPeriodsAsk",
+      "reads": [
+        "activities",
+        "settings"
+      ],
+      "result": "FfiLinkPeriods",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "Count, time, distance, climb and load per week, month or year and sport family over a span of dates.",
+      "hold": "held",
+      "item": null,
+      "name": "fitness.totals",
+      "params": "FfiLinkTotalsAsk",
+      "reads": [
+        "activities",
+        "settings"
+      ],
+      "result": "FfiLinkTotals",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "Every activity of a span of dates as columns of figures, with the line through a chosen pair.",
+      "hold": "held",
+      "item": null,
+      "name": "fitness.activities",
+      "params": "FfiLinkActivitiesAsk",
+      "reads": [
+        "activities",
+        "settings"
+      ],
+      "result": "FfiLinkActivityColumns",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "The time spent in each zone over a span of dates.",
+      "hold": "held",
+      "item": null,
       "name": "fitness.zones",
       "params": "FfiLinkZonesAsk",
+      "reads": [
+        "activities",
+        "settings"
+      ],
       "result": "FfiZoneDistribution",
       "write": false
     },
     {
+      "clock": [],
+      "doc": "The time spent in each zone for each week or month over a span of dates.",
+      "hold": "held",
+      "item": null,
+      "name": "fitness.zoneSeries",
+      "params": "FfiLinkZoneSeriesAsk",
+      "reads": [
+        "activities",
+        "settings"
+      ],
+      "result": "FfiZoneSeries",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "The best power at each duration over a span of dates.",
+      "hold": "held",
+      "item": null,
       "name": "fitness.powerCurve",
       "params": "FfiLinkPowerCurveAsk",
+      "reads": [
+        "activities",
+        "series",
+        "settings",
+        "wellness"
+      ],
       "result": "FfiLinkPowerCurve",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The best pace at each distance over a span of dates.",
+      "hold": "held",
+      "item": null,
       "name": "fitness.paceCurve",
       "params": "FfiLinkPaceCurveAsk",
+      "reads": [
+        "activities",
+        "series",
+        "settings",
+        "wellness"
+      ],
       "result": "FfiLinkPaceCurve",
       "write": false
     },
     {
+      "clock": [],
+      "doc": "The highest heart rate held for each duration over a span of dates, with the activity behind each figure and how many activities of the span are still owed theirs.",
+      "hold": "held",
+      "item": null,
+      "name": "fitness.hrCurve",
+      "params": "FfiLinkHeartRateCurveAsk",
+      "reads": [
+        "activities",
+        "series",
+        "settings",
+        "wellness"
+      ],
+      "result": "FfiLinkHeartRateCurve",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "Up to six windows of a power or pace curve, with each checkpoint's best per window and its change against the first.",
+      "hold": "held",
+      "item": null,
+      "name": "fitness.curveSet",
+      "params": "FfiLinkCurveSetAsk",
+      "reads": [
+        "activities",
+        "series",
+        "settings",
+        "wellness"
+      ],
+      "result": "FfiLinkCurveSet",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "Two to ten activities' speed, heart rate, power, cadence or altitude on one grid of distance or time, resampled here: a line is NaN outside its own range and across a gap.",
+      "hold": "held",
+      "item": null,
+      "name": "compare.series",
+      "params": "FfiLinkCompareSeriesAsk",
+      "reads": [
+        "activities",
+        "series",
+        "settings"
+      ],
+      "result": "FfiLinkCompareSeries",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "Two to ten activities' stored power or pace curves, each at the standard durations or distances; an activity with none is absent.",
+      "hold": "held",
+      "item": null,
+      "name": "compare.curves",
+      "params": "FfiLinkCompareCurvesAsk",
+      "reads": [
+        "activities",
+        "series",
+        "settings",
+        "wellness"
+      ],
+      "result": "FfiLinkCompareCurves",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "The best efforts screen's data over a window of days, where 0 is all time.",
+      "hold": "held",
+      "item": null,
       "name": "fitness.bestEfforts",
       "params": "FfiLinkBestEffortsAsk",
+      "reads": [
+        "activities",
+        "series",
+        "settings",
+        "wellness"
+      ],
       "result": "FfiBestEffortsData",
       "write": false
     },
     {
+      "clock": [
+        "nowWallSeconds"
+      ],
       "doc": "The strength screen's data over the weeks asked.",
+      "hold": "held",
+      "item": null,
       "name": "strength.screen",
       "params": "FfiLinkStrengthAsk",
+      "reads": [
+        "activities",
+        "strength",
+        "settings"
+      ],
       "result": "FfiLinkStrengthScreen",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The detail of one exercise: its history and records.",
+      "hold": "held",
+      "item": null,
       "name": "strength.exercise",
       "params": "FfiLinkExerciseAsk",
+      "reads": [
+        "strength",
+        "settings"
+      ],
       "result": "FfiLinkExerciseDetail",
       "write": false
     },
     {
+      "clock": [],
+      "doc": "Every exercise the athlete has done, all time, latest first, with its sessions, dates, records and recent one-rep estimates.",
+      "hold": "held",
+      "item": null,
+      "name": "strength.exercises",
+      "params": "FfiLinkNoAsk",
+      "reads": [
+        "strength",
+        "settings"
+      ],
+      "result": "FfiLinkExerciseIndex",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "The sets of one muscle group in one activity, grouped by exercise, primary and secondary work classed apart.",
+      "hold": "held",
+      "item": {
+        "argument": "activityId",
+        "domain": "activities"
+      },
       "name": "strength.muscle",
       "params": "FfiLinkMuscleAsk",
+      "reads": [
+        "activities",
+        "strength",
+        "settings"
+      ],
       "result": "FfiMuscleGroupDetail",
       "write": false
     },
     {
+      "clock": [
+        "nowWallSeconds"
+      ],
       "doc": "The exercise picker's narrowed list and the vocabulary its filters use, for the filters and query asked.",
+      "hold": "held",
+      "item": null,
       "name": "strength.picker",
       "params": "FfiLinkPickerAsk",
+      "reads": [
+        "strength",
+        "settings"
+      ],
       "result": "FfiLinkExercisePicker",
       "write": false
     },
     {
+      "clock": [
+        "nowWallSeconds"
+      ],
       "doc": "What the athlete did last time for one exercise, or none for an exercise never done.",
+      "hold": "held",
+      "item": null,
       "name": "strength.lastTime",
       "params": "FfiLinkLastTimeAsk",
+      "reads": [
+        "strength",
+        "settings"
+      ],
       "result": "FfiLinkLastTimeAnswer",
       "write": false
     },
     {
+      "clock": [
+        "nowWallSeconds"
+      ],
       "doc": "The recent strength groups, newest first.",
+      "hold": "held",
+      "item": null,
       "name": "strength.groups",
       "params": "FfiLinkGroupsAsk",
+      "reads": [
+        "activities",
+        "strength",
+        "settings"
+      ],
       "result": "FfiLinkStrengthGroups",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The saved strength workouts.",
+      "hold": "held",
+      "item": null,
       "name": "strength.workouts",
       "params": "FfiLinkNoAsk",
+      "reads": [
+        "strength",
+        "settings"
+      ],
       "result": "FfiLinkWorkouts",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One saved strength workout.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "strength"
+      },
       "name": "strength.workout",
       "params": "FfiLinkWorkoutAsk",
+      "reads": [
+        "strength",
+        "settings"
+      ],
       "result": "FfiLinkWorkoutAnswer",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The strength session being recorded and what the focus view shows of it, both none when no session is live.",
+      "hold": "live",
+      "item": null,
       "name": "strength.live",
       "params": "FfiLinkNoAsk",
+      "reads": [],
       "result": "FfiLinkLiveAnswer",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The recordings the signed-in athlete may see, newest first.",
+      "hold": "live",
+      "item": null,
       "name": "recordings.list",
       "params": "FfiLinkRecordingsAsk",
+      "reads": [],
       "result": "FfiLinkRecordingsAnswer",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One recording by id, or none when it is absent or held by another athlete.",
+      "hold": "live",
+      "item": null,
       "name": "recordings.get",
       "params": "FfiLinkRecordingAsk",
+      "reads": [],
       "result": "FfiLinkRecordingAnswer",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The map screen's data without its line layers, for the date window in epoch seconds, sports and filters asked, with the revisions of the layers the page fetches by URL.",
+      "hold": "held",
+      "item": null,
       "name": "map.screen",
       "params": "FfiLinkMapAsk",
+      "reads": [
+        "activities",
+        "settings",
+        "sections"
+      ],
       "result": "FfiLinkMapScreen",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The route lines of every route group, as GeoJSON text.",
+      "hold": "held",
+      "item": null,
       "name": "geo.routeLines",
       "params": "FfiLinkNoAsk",
+      "reads": [
+        "activities",
+        "routes"
+      ],
       "result": "FfiLinkGeoText",
       "write": false
     },
     {
+      "clock": [],
+      "doc": "The lines of the activities the map filters keep, newest first, as GeoJSON text, with the number kept and the number drawn; a filter that keeps more than the engine draws answers no lines.",
+      "hold": "held",
+      "item": null,
+      "name": "geo.tracks",
+      "params": "FfiLinkGeoTracksAsk",
+      "reads": [
+        "activities",
+        "series",
+        "settings"
+      ],
+      "result": "FfiLinkGeoTracks",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "One activity's track, as GeoJSON text.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "series"
+      },
       "name": "geo.track",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "series"
+      ],
       "result": "FfiLinkGeoText",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One activity's GPX file with its elevation, shortened by the export privacy trim; the outcome tells no track from a track the trim removed.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "activities"
+      },
       "name": "export.activityGpx",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "series"
+      ],
       "result": "FfiLinkActivityGpx",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One activity's FIT file written from its stored samples, shortened by the export privacy trim; the outcome tells an activity with no samples from a track the trim removed.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "activities"
+      },
       "name": "export.activityFit",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "series"
+      ],
       "result": "FfiLinkActivityFit",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One route's representative track as the GPX file the phone shares, with its elevation, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a track.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "routes"
+      },
       "name": "export.routeGpx",
       "params": "FfiLinkCourseAsk",
+      "reads": [
+        "activities",
+        "series",
+        "routes"
+      ],
       "result": "FfiLinkGpxFile",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One route's representative line as the FIT course file the phone shares, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a course.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "routes"
+      },
       "name": "export.routeFit",
       "params": "FfiLinkCourseAsk",
+      "reads": [
+        "activities",
+        "series",
+        "routes"
+      ],
       "result": "FfiLinkFitFile",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One section's stored line as the GPX file the phone shares, with its elevation, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a track.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "sections"
+      },
       "name": "export.sectionGpx",
       "params": "FfiLinkCourseAsk",
+      "reads": [
+        "sections"
+      ],
       "result": "FfiLinkGpxFile",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One section's stored line as the FIT course file the phone shares, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a course.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "sections"
+      },
       "name": "export.sectionFit",
       "params": "FfiLinkCourseAsk",
+      "reads": [
+        "sections"
+      ],
       "result": "FfiLinkFitFile",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The overlay drawn over one activity, as GeoJSON text.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "activities"
+      },
       "name": "geo.activityOverlay",
       "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "series",
+        "sections",
+        "routes"
+      ],
       "result": "FfiLinkGeoText",
       "write": false
     },
     {
+      "clock": [],
       "doc": "Every section's line, as GeoJSON text.",
+      "hold": "held",
+      "item": null,
       "name": "geo.sections",
       "params": "FfiLinkNoAsk",
+      "reads": [
+        "sections"
+      ],
       "result": "FfiLinkGeoText",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One route group's reference line, as GeoJSON text.",
+      "hold": "held",
+      "item": {
+        "argument": "groupId",
+        "domain": "routes"
+      },
       "name": "geo.route",
       "params": "FfiLinkGeoGroupAsk",
+      "reads": [
+        "activities",
+        "series",
+        "routes"
+      ],
       "result": "FfiLinkGeoText",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The latest attempt at one route group, as GeoJSON text.",
+      "hold": "held",
+      "item": {
+        "argument": "groupId",
+        "domain": "routes"
+      },
       "name": "geo.routeLatest",
       "params": "FfiLinkGeoGroupAsk",
+      "reads": [
+        "activities",
+        "series",
+        "routes"
+      ],
       "result": "FfiLinkGeoText",
       "write": false
     },
     {
+      "clock": [],
       "doc": "Every attempt at one route group, as GeoJSON text.",
+      "hold": "held",
+      "item": {
+        "argument": "groupId",
+        "domain": "routes"
+      },
       "name": "geo.routeAttempts",
       "params": "FfiLinkGeoGroupAsk",
+      "reads": [
+        "activities",
+        "series",
+        "routes"
+      ],
       "result": "FfiLinkGeoText",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One section's line, as GeoJSON text, or packed and capped when asked.",
+      "hold": "held",
+      "item": {
+        "argument": "sectionId",
+        "domain": "sections"
+      },
       "name": "geo.section",
       "params": "FfiLinkGeoSectionLineAsk",
+      "reads": [
+        "activities",
+        "sections"
+      ],
       "result": "FfiLinkGeoText",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One earlier version of a section's line, as GeoJSON text.",
+      "hold": "held",
+      "item": {
+        "argument": "sectionId",
+        "domain": "sections"
+      },
       "name": "geo.sectionVersion",
       "params": "FfiLinkGeoSectionVersionAsk",
+      "reads": [
+        "activities",
+        "sections"
+      ],
       "result": "FfiLinkGeoText",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The passes made of one section, as GeoJSON text.",
+      "hold": "held",
+      "item": {
+        "argument": "sectionId",
+        "domain": "sections"
+      },
       "name": "geo.sectionPasses",
       "params": "FfiLinkGeoSectionAsk",
+      "reads": [
+        "activities",
+        "sections"
+      ],
       "result": "FfiLinkGeoText",
       "write": false
     },
     {
+      "clock": [],
       "doc": "Routes and sections near a point, nearest first, each line packed and capped when asked.",
+      "hold": "live",
+      "item": null,
       "name": "nearby.places",
       "params": "FfiLinkNearbyAsk",
+      "reads": [],
       "result": "FfiLinkNearbyPlaces",
       "write": false
     },
     {
+      "clock": [],
       "doc": "One heatmap tile as a PNG for the base map asked, or none for a tile with no heat or one not yet drawn.",
+      "hold": "live",
+      "item": null,
       "name": "heatmap.tile",
       "params": "FfiLinkHeatmapTileAsk",
+      "reads": [],
       "result": "FfiLinkHeatmapTile",
       "write": false
     },
     {
+      "clock": [],
       "doc": "How far the heatmap has been built.",
+      "hold": "live",
+      "item": null,
       "name": "heatmap.progress",
       "params": "FfiLinkNoAsk",
+      "reads": [],
       "result": "FfiLinkHeatmapProgress",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The activities whose tracks pass under a point on the heatmap at a whole zoom, grouped by route and by section, newest first, with the figures the phone's sheet shows. A heatmap that is off answers none.",
+      "hold": "live",
+      "item": null,
       "name": "heatmap.underPoint",
       "params": "FfiLinkHeatmapUnderPointAsk",
+      "reads": [],
       "result": "FfiActivitiesUnderPoint",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The values of the listed settings. A key outside the allowed list is refused by name.",
+      "hold": "held",
+      "item": null,
       "name": "settings.get",
       "params": "FfiLinkSettingsAsk",
+      "reads": [
+        "settings"
+      ],
       "result": "FfiLinkSettingsAnswer",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The signed-in athlete's profile.",
+      "hold": "held",
+      "item": null,
       "name": "settings.profile",
       "params": "FfiLinkNoAsk",
+      "reads": [
+        "settings"
+      ],
       "result": "AthleteProfile",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The map, summary card and notification choices the phone holds, each as named fields. Consent flags and the pending unregister stay on the phone.",
+      "hold": "held",
+      "item": null,
       "name": "settings.preferences",
       "params": "FfiLinkNoAsk",
+      "reads": [
+        "settings"
+      ],
       "result": "FfiLinkPreferences",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The thresholds settings screen's data.",
+      "hold": "held",
+      "item": null,
       "name": "settings.thresholds",
       "params": "FfiLinkNoAsk",
+      "reads": [
+        "settings"
+      ],
       "result": "FfiThresholdsScreenData",
       "write": false
     },
     {
+      "clock": [],
+      "doc": "Each sport's thresholds over a window: the figures its stored activities carried, the cycling eFTP and the stored threshold paces.",
+      "hold": "held",
+      "item": null,
+      "name": "settings.thresholdHistory",
+      "params": "FfiLinkThresholdHistoryAsk",
+      "reads": [
+        "settings"
+      ],
+      "result": "FfiThresholdHistory",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "The background jobs the phone is running and their progress.",
+      "hold": "live",
+      "item": null,
       "name": "status.backgroundJobs",
       "params": "FfiLinkNoAsk",
+      "reads": [],
       "result": "FfiBackgroundJobsData",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The cache screen's data.",
+      "hold": "live",
+      "item": null,
       "name": "status.cache",
       "params": "FfiLinkNoAsk",
+      "reads": [],
       "result": "FfiCacheScreenData",
       "write": false
     },
     {
+      "clock": [],
+      "doc": "The library by year and source: activities, tracks, streams and kept originals.",
+      "hold": "live",
+      "item": null,
+      "name": "status.library",
+      "params": "FfiLinkNoAsk",
+      "reads": [],
+      "result": "FfiLibraryStatus",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "The backup screen's data.",
+      "hold": "live",
+      "item": null,
       "name": "status.backup",
       "params": "FfiLinkNoAsk",
+      "reads": [],
       "result": "FfiBackupScreenData",
       "write": false
     },
     {
+      "clock": [],
       "doc": "Every linked device and the id of the one that asked.",
+      "hold": "live",
+      "item": null,
       "name": "status.linkedDevices",
       "params": "FfiLinkNoAsk",
+      "reads": [],
       "result": "FfiLinkDevicesAnswer",
       "write": false
     },
     {
+      "clock": [],
+      "doc": "The asking browser's own connections, newest first: when each came up and ended, why it ended, and the address it came from. Another browser's connections are never answered.",
+      "hold": "live",
+      "item": null,
+      "name": "status.connections",
+      "params": "FfiLinkConnectionsAsk",
+      "reads": [],
+      "result": "FfiLinkConnectionsAnswer",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "The counts of activities and tracks the library holds against those the sync has seen.",
+      "hold": "live",
+      "item": null,
       "name": "status.coverage",
       "params": "FfiLinkNoAsk",
+      "reads": [],
       "result": "LibraryCoverage",
       "write": false
     },
     {
+      "clock": [],
       "doc": "The state of the phone's sync with intervals.icu.",
+      "hold": "live",
+      "item": null,
       "name": "status.sync",
       "params": "FfiLinkNoAsk",
+      "reads": [],
       "result": "FfiSyncStatus",
       "write": false
     },
     {
+      "clock": [],
       "doc": "Renames a section.",
+      "hold": null,
+      "item": null,
       "name": "section.rename",
       "params": "FfiLinkSectionRenameAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
+      "doc": "Takes a name given to ground back, by its intent id. No other write restores it.",
+      "hold": null,
+      "item": null,
+      "name": "section.removeName",
+      "params": "FfiLinkNameRemoveAsk",
+      "reads": [],
+      "result": "FfiLinkWriteDone",
+      "write": true
+    },
+    {
+      "clock": [],
       "doc": "Sets whether a section is a lift.",
+      "hold": null,
+      "item": null,
       "name": "section.setLift",
       "params": "FfiLinkSectionLiftAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Accepts a suggested section.",
+      "hold": null,
+      "item": null,
       "name": "section.accept",
       "params": "FfiLinkSectionAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Accepts several suggested sections.",
+      "hold": null,
+      "item": null,
       "name": "section.acceptMany",
       "params": "FfiLinkSectionIdsAsk",
+      "reads": [],
       "result": "FfiLinkSectionsAccepted",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Accepts every suggested section.",
+      "hold": null,
+      "item": null,
       "name": "section.acceptAll",
       "params": "FfiLinkNoAsk",
+      "reads": [],
       "result": "FfiLinkSectionsAccepted",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Returns accepted sections to suggested.",
+      "hold": null,
+      "item": null,
       "name": "section.unaccept",
       "params": "FfiLinkSectionIdsAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Turns a section on.",
+      "hold": null,
+      "item": null,
       "name": "section.enable",
       "params": "FfiLinkSectionAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Turns a section off.",
+      "hold": null,
+      "item": null,
       "name": "section.disable",
       "params": "FfiLinkSectionAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Turns several sections on or off.",
+      "hold": null,
+      "item": null,
       "name": "section.setEnabledMany",
       "params": "FfiLinkSectionIdsEnabledAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Retires a section. The phone lists it and can restore it.",
+      "hold": null,
+      "item": null,
       "name": "section.delete",
       "params": "FfiLinkSectionAsk",
+      "reads": [],
       "result": "FfiLinkSectionEdited",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Leaves one activity out of a section.",
+      "hold": null,
+      "item": null,
       "name": "section.excludeActivity",
       "params": "FfiLinkExcludeAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Counts one activity in a section again.",
+      "hold": null,
+      "item": null,
       "name": "section.includeActivity",
       "params": "FfiLinkExcludeAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Leaves one traversal of a section out, addressed by the activity and its start index.",
+      "hold": null,
+      "item": null,
       "name": "section.excludeLap",
       "params": "FfiLinkLapAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Counts one traversal of a section again, addressed by the activity and its start index.",
+      "hold": null,
+      "item": null,
       "name": "section.includeLap",
       "params": "FfiLinkLapAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Edits a section's bounds: trim, expand, set the reference activity or revert to a version. It answers the rides the edit left out, which stay in the library.",
+      "hold": null,
+      "item": null,
       "name": "section.editBounds",
       "params": "FfiLinkSectionBoundsAsk",
+      "reads": [],
       "result": "FfiLinkSectionEdited",
       "write": true
     },
     {
+      "clock": [],
       "doc": "What a section would hold if its bounds were moved, without writing it.",
+      "hold": "live",
+      "item": null,
       "name": "section.boundsPreview",
       "params": "FfiLinkSectionBoundsAsk",
+      "reads": [],
       "result": "FfiLinkBoundsPreview",
       "write": false
     },
     {
+      "clock": [],
       "doc": "Creates a section from an inclusive index range of one stored activity's track, for a sport, with an optional name.",
+      "hold": null,
+      "item": null,
       "name": "section.create",
       "params": "FfiLinkSectionCreateAsk",
+      "reads": [],
       "result": "FfiLinkSectionCreated",
       "write": true
     },
     {
+      "clock": [],
       "doc": "What merging sections would produce, without writing it.",
+      "hold": "live",
+      "item": null,
       "name": "section.mergePreview",
       "params": "FfiLinkMergeAsk",
+      "reads": [],
       "result": "FfiLinkMergePreview",
       "write": false
     },
     {
+      "clock": [],
       "doc": "Merges sections into one.",
+      "hold": null,
+      "item": null,
       "name": "section.merge",
       "params": "FfiLinkMergeAsk",
+      "reads": [],
       "result": "FfiMergeOutcome",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Restores a retired section.",
+      "hold": null,
+      "item": null,
       "name": "section.restore",
       "params": "FfiLinkSectionAsk",
+      "reads": [],
       "result": "FfiLinkSectionEdited",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Renames a route group.",
+      "hold": null,
+      "item": null,
       "name": "route.rename",
       "params": "FfiLinkRouteRenameAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Leaves one activity out of a route group.",
+      "hold": null,
+      "item": null,
       "name": "route.excludeActivity",
       "params": "FfiLinkExcludeAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Counts one activity in a route group again.",
+      "hold": null,
+      "item": null,
       "name": "route.includeActivity",
       "params": "FfiLinkExcludeAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Makes one activity the route group's reference.",
+      "hold": null,
+      "item": null,
       "name": "route.setReference",
       "params": "FfiLinkExcludeAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Returns a route group's reference to the one the phone chose.",
+      "hold": null,
+      "item": null,
       "name": "route.resetReference",
       "params": "FfiLinkRouteAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Hides or shows one activity on the heatmap.",
+      "hold": null,
+      "item": null,
       "name": "heatmap.setHidden",
       "params": "FfiLinkHeatmapHiddenAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Hides or shows several activities on the heatmap.",
+      "hold": null,
+      "item": null,
       "name": "heatmap.setHiddenMany",
       "params": "FfiLinkHeatmapHiddenManyAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
+      "doc": "Starts one background job on the phone that fetches each named activity again, in turn. It answers at once; `status.backgroundJobs` reports how many are done, failed and left. A second start while one runs is refused.",
+      "hold": null,
+      "item": null,
+      "name": "activity.readyMany",
+      "params": "FfiLinkReadyManyAsk",
+      "reads": [],
+      "result": "FfiLinkWriteDone",
+      "write": true
+    },
+    {
+      "clock": [],
+      "doc": "Stops the running fetch of activities before its next activity.",
+      "hold": null,
+      "item": null,
+      "name": "activity.stopReadyMany",
+      "params": "FfiLinkNoAsk",
+      "reads": [],
+      "result": "FfiLinkWriteDone",
+      "write": true
+    },
+    {
+      "clock": [],
       "doc": "The section and route detection settings.",
+      "hold": "held",
+      "item": null,
       "name": "detection.settings",
       "params": "FfiLinkNoAsk",
+      "reads": [
+        "settings"
+      ],
       "result": "FfiLinkDetectionSettings",
       "write": false
     },
     {
+      "clock": [],
       "doc": "Turns detection on or off.",
+      "hold": null,
+      "item": null,
       "name": "detection.setEnabled",
       "params": "FfiLinkDetectionEnabledAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Sets how much of a route has to match, in percent, and how far apart the two ends may be, in metres.",
+      "hold": null,
+      "item": null,
       "name": "detection.setStrictness",
       "params": "FfiLinkStrictness",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Sets the section detection configuration.",
+      "hold": null,
+      "item": null,
       "name": "detection.setSectionConfig",
       "params": "FfiSectionConfig",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
+      "doc": "The riding areas a section setting can be previewed on, most visited first, at most `limit` of them. Reads only.",
+      "hold": "live",
+      "item": null,
+      "name": "detection.previewAreas",
+      "params": "FfiLinkDetectionPreviewAreasAsk",
+      "reads": [],
+      "result": "FfiLinkDetectionPreviewAreas",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "The live section catalogue of the riding area holding a point, each line packed and capped, or none when no activity covers the point.",
+      "hold": "live",
+      "item": null,
+      "name": "detection.previewCurrent",
+      "params": "FfiLinkDetectionPreviewPointAsk",
+      "reads": [],
+      "result": "FfiLinkDetectionPreviewCurrent",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "Where the section preview run stands: idle, running, complete, cancelled, failed or refused, with its phase and percent.",
+      "hold": "live",
+      "item": null,
+      "name": "detection.previewProgress",
+      "params": "FfiLinkNoAsk",
+      "reads": [],
+      "result": "FfiLinkDetectionPreviewProgress",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "The finished section preview, once: the counts against the live catalogue and each section with its line packed and capped. Answers none while the run goes on and after it was taken.",
+      "hold": "live",
+      "item": null,
+      "name": "detection.previewTake",
+      "params": "FfiLinkNoAsk",
+      "reads": [],
+      "result": "FfiLinkDetectionPreviewTaken",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "Groups the library at a strictness without keeping it, and answers the groups and how today's routes spread over them. The phone's own preview and this one share one slot: a run already going is superseded. Stores nothing.",
+      "hold": "live",
+      "item": null,
+      "name": "detection.groupingPreview",
+      "params": "FfiLinkGroupingPreviewAsk",
+      "reads": [],
+      "result": "FfiLinkGroupingPreview",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "Starts a section preview over the riding area holding a point, with the five section numbers given, and answers how the start went: started, busy, held, notReady, notConfigured, notOwed, failed or offline. Stores nothing; the phone's screen and a linked page share one slot, so each sees the other's run as busy.",
+      "hold": null,
+      "item": null,
+      "name": "detection.previewStart",
+      "params": "FfiLinkDetectionPreviewStartAsk",
+      "reads": [],
+      "result": "FfiLinkDetectionPreviewStarted",
+      "write": true
+    },
+    {
+      "clock": [],
+      "doc": "Asks the section preview run to stop, and answers whether there was one.",
+      "hold": null,
+      "item": null,
+      "name": "detection.previewCancel",
+      "params": "FfiLinkNoAsk",
+      "reads": [],
+      "result": "FfiLinkDetectionPreviewCancelled",
+      "write": true
+    },
+    {
+      "clock": [],
       "doc": "Writes one setting. Only a setting the phone's own control offers is accepted, with a value that control offers.",
+      "hold": null,
+      "item": null,
       "name": "settings.set",
       "params": "FfiLinkSettingSetAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
+      "doc": "Fetches the calendar events of a window of local days from the source and replaces what the phone held for those days, then answers the window stored. A window of more than 400 days is refused; an ask for a window already being fetched answers with that fetch. A failing source answers the failure and leaves the stored days as they were.",
+      "hold": null,
+      "item": null,
+      "name": "calendar.fetchWindow",
+      "params": "FfiLinkCalendarFetchAsk",
+      "reads": [],
+      "result": "FfiLinkCalendarFetched",
+      "write": true
+    },
+    {
+      "clock": [],
       "doc": "Sets one sport's threshold.",
+      "hold": null,
+      "item": null,
       "name": "settings.setThreshold",
       "params": "FfiLinkThresholdAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
+      "doc": "Sets one sport's zone bounds of a kind.",
+      "hold": null,
+      "item": null,
+      "name": "settings.setZones",
+      "params": "FfiLinkZoneBoundsAsk",
+      "reads": [],
+      "result": "FfiLinkWriteDone",
+      "write": true
+    },
+    {
+      "clock": [],
       "doc": "Saves a strength workout.",
+      "hold": null,
+      "item": null,
       "name": "strength.saveWorkout",
       "params": "FfiLinkSaveWorkoutAsk",
+      "reads": [],
       "result": "FfiLinkWorkoutSaved",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Renames a saved strength workout.",
+      "hold": null,
+      "item": null,
       "name": "strength.renameWorkout",
       "params": "FfiLinkWorkoutRenameAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Marks a saved strength workout removed. The phone lists it and can restore it.",
+      "hold": null,
+      "item": null,
       "name": "strength.deleteWorkout",
       "params": "FfiLinkWorkoutAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Restores a removed strength workout.",
+      "hold": null,
+      "item": null,
       "name": "strength.restoreWorkout",
       "params": "FfiLinkRestoreWorkoutAsk",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Edits the strength session in progress on the phone.",
+      "hold": null,
+      "item": null,
       "name": "strength.liveEdit",
       "params": "FfiLinkLiveEditAsk",
+      "reads": [],
       "result": "FfiLiveStrengthOutcome",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Takes the given sets of a watch-recorded session to one exercise, and answers the session as the activity's exercise sets read it.",
+      "hold": null,
+      "item": null,
       "name": "strength.correctSets",
       "params": "FfiLinkCorrectSetsAsk",
+      "reads": [],
       "result": "FfiExerciseSession",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Puts the given sets of a watch-recorded session back to the exercise the watch wrote, and answers the session as the activity's exercise sets read it.",
+      "hold": null,
+      "item": null,
       "name": "strength.revertSets",
       "params": "FfiLinkRevertSetsAsk",
+      "reads": [],
       "result": "FfiExerciseSession",
       "write": true
     },
     {
+      "clock": [],
+      "doc": "Every saved view, a name and a page address each, in the order the athlete arranged them.",
+      "hold": "held",
+      "item": null,
+      "name": "views.list",
+      "params": "FfiLinkNoAsk",
+      "reads": [
+        "settings"
+      ],
+      "result": "FfiLinkViewList",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "Keeps a page address under a name. The name is trimmed, one to 80 characters, and one view whatever its case: saving under a name already kept replaces that view's address and answers `replaced`. The address starts `#/` and is at most 2,000 bytes. A library keeps at most 100 views.",
+      "hold": null,
+      "item": null,
+      "name": "views.save",
+      "params": "FfiLinkViewSaveAsk",
+      "reads": [],
+      "result": "FfiSavedViewSaved",
+      "write": true
+    },
+    {
+      "clock": [],
+      "doc": "Gives a saved view another name. A name another view holds is refused.",
+      "hold": null,
+      "item": null,
+      "name": "views.rename",
+      "params": "FfiLinkViewRenameAsk",
+      "reads": [],
+      "result": "FfiSavedView",
+      "write": true
+    },
+    {
+      "clock": [],
+      "doc": "Puts the saved views in the order the ids name. The ids have to be every view once, so an order made against a list another browser changed is refused.",
+      "hold": null,
+      "item": null,
+      "name": "views.reorder",
+      "params": "FfiLinkViewReorderAsk",
+      "reads": [],
+      "result": "FfiLinkWriteDone",
+      "write": true
+    },
+    {
+      "clock": [],
+      "doc": "Takes a saved view out of the list.",
+      "hold": null,
+      "item": null,
+      "name": "views.remove",
+      "params": "FfiLinkViewRemoveAsk",
+      "reads": [],
+      "result": "FfiLinkWriteDone",
+      "write": true
+    },
+    {
+      "clock": [],
       "doc": "Starts an import of an archive the page will send, named by name, size and the SHA-256 of its bytes. It answers the id the binary frames carry and how many bytes the phone already holds, so a dropped link sends only the rest.",
+      "hold": null,
+      "item": null,
       "name": "import.begin",
       "params": "FfiLinkImportBeginAsk",
+      "reads": [],
       "result": "FfiLinkImportBegun",
       "write": true
     },
     {
-      "doc": "Commits a begun import into the library.",
+      "clock": [],
+      "doc": "Which of the files the page holds the phone already holds, asked by the SHA-256 of each before any byte is sent. A file is held when a ride was read from it or the library has read it and found it holds no activity; the answer names the ride. The page sends only the files that are not held.",
+      "hold": "live",
+      "item": null,
+      "name": "import.check",
+      "params": "FfiLinkImportCheckAsk",
+      "reads": [],
+      "result": "FfiLinkImportChecked",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "Checks a sent archive against its digest and scans it, storing nothing. Its status reads scanning, then scanned once import.preview can read what it found.",
+      "hold": null,
+      "item": null,
       "name": "import.commit",
       "params": "FfiLinkImportRef",
+      "reads": [],
       "result": "FfiLinkImportCommitted",
       "write": true
     },
     {
-      "doc": "Discards a begun import.",
-      "name": "import.cancel",
+      "clock": [],
+      "doc": "What the scan of a committed import found: its entries counted by class (new, enhances, held, not an activity, unsupported, unreadable) and one page of one class with the span of its starts and its sports. Null until the import has been scanned.",
+      "hold": "live",
+      "item": null,
+      "name": "import.preview",
+      "params": "FfiLinkImportPreviewAsk",
+      "reads": [],
+      "result": "FfiLinkImportPreview",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "Stores what the scan of an import classed new or enhances, once the athlete has confirmed its preview. Refused while another import or a Garmin pull runs.",
+      "hold": null,
+      "item": null,
+      "name": "import.confirm",
       "params": "FfiLinkImportRef",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
+      "clock": [],
+      "doc": "Discards an import that was not confirmed: the bytes sent so far, a scan under way, or a scanned archive. Nothing is stored.",
+      "hold": null,
+      "item": null,
+      "name": "import.cancel",
+      "params": "FfiLinkImportRef",
+      "reads": [],
+      "result": "FfiLinkWriteDone",
+      "write": true
+    },
+    {
+      "clock": [],
+      "doc": "Stops the import job the phone is running at its next entry. What the job stored stays, and so does its checkpoint.",
+      "hold": null,
+      "item": null,
+      "name": "import.stop",
+      "params": "FfiLinkNoAsk",
+      "reads": [],
+      "result": "FfiLinkWriteDone",
+      "write": true
+    },
+    {
+      "clock": [],
       "doc": "Starts writing the library export to a spool on the phone and answers its export id at once. One export builds per device at a time, and a second begin while one builds is refused as busy.",
+      "hold": null,
+      "item": null,
       "name": "export.begin",
       "params": "FfiLinkExportBeginAsk",
+      "reads": [],
       "result": "FfiLinkExportBegun",
       "write": true
     },
     {
+      "clock": [],
+      "doc": "The rides an export of the same options as export.begin would keep and an upper estimate of the bytes their entries take, answered before anything is written. It refuses a form, a sport family or a key list the phone does not take, by name.",
+      "hold": "live",
+      "item": null,
+      "name": "export.estimate",
+      "params": "FfiLinkExportBeginAsk",
+      "reads": [],
+      "result": "FfiLinkExportEstimate",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "How far an export has got: building, ready or failed, its length and rides, and the SHA-256 of the archive once it is ready.",
+      "hold": null,
+      "item": null,
       "name": "export.status",
       "params": "FfiLinkExportRef",
+      "reads": [],
       "result": "FfiLinkExportStatus",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Reads up to 1 MiB of a ready export from a byte offset. The answer is binary frames carrying the bytes under the raw flag, not JSON; a failure is a text reply with an error. A read past the end, or on an export still building, is an error.",
+      "hold": null,
+      "item": null,
       "name": "export.read",
       "params": "FfiLinkExportReadAsk",
+      "reads": [],
       "result": "FfiLinkExportBytes",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Deletes an export's spool.",
+      "hold": null,
+      "item": null,
       "name": "export.done",
       "params": "FfiLinkExportRef",
+      "reads": [],
       "result": "FfiLinkWriteDone",
       "write": true
     },
     {
-      "doc": "Where the import job stands and what it has walked: idle, running, done or stopped, with the reason a stopped job gives.",
+      "clock": [],
+      "doc": "Where one import stands, by the id import.begin answered: idle for an id the phone does not hold, receiving, scanning, scanned, then running, done or stopped once confirmed, with what its job has walked and the reason a stopped import gives.",
+      "hold": "live",
+      "item": null,
       "name": "import.status",
-      "params": "FfiLinkNoAsk",
+      "params": "FfiLinkImportRef",
+      "reads": [],
       "result": "FfiLinkImportStatus",
       "write": false
     },
     {
+      "clock": [],
       "doc": "Keeps a Garmin Personal key the athlete pasted, after the athlete allows it on the phone. The answer names the status and the account, never the key.",
+      "hold": null,
+      "item": null,
       "name": "garmin.connectKey",
       "params": "FfiLinkGarminKeyAsk",
+      "reads": [],
       "result": "FfiLinkGarminAnswer",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Forgets the Garmin key on the phone. Rides already fetched stay.",
+      "hold": null,
+      "item": null,
       "name": "garmin.disconnect",
       "params": "FfiLinkNoAsk",
+      "reads": [],
       "result": "FfiLinkGarminAnswer",
       "write": true
     },
     {
+      "clock": [],
       "doc": "Where the Garmin connector stands: connected, key needed or off, with the account when there is one, and the Garmin pull's phase and counts while a key is held.",
+      "hold": "live",
+      "item": null,
       "name": "garmin.state",
       "params": "FfiLinkNoAsk",
+      "reads": [],
       "result": "FfiLinkGarminAnswer",
       "write": false
     }
   ],
   "minProtocol": 2,
-  "protocol": 3
+  "protocol": 4
 }

@@ -8,7 +8,7 @@ import { useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useQueries } from '../useRead';
-import { ToastProvider, useToast } from '../ui';
+import { ToastProvider, useToast } from '../ui/Toast';
 
 export function WriteToasts({ children }: { children: ReactNode }) {
   const { t } = useTranslation();

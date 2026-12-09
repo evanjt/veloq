@@ -104,3 +104,12 @@ export interface BackupBackend {
   /** Copy the object `name` to a local path, replacing what is there. */
   fetchObject(name: string, destPath: string): Promise<void>;
 }
+
+/**
+ * What a restore reads from a place: list, fetch and name. A place a run no
+ * longer writes to is only this, so nothing can send it a copy or delete one.
+ */
+export type RestoreSource = Pick<
+  BackupBackend,
+  'id' | 'name' | 'isAvailable' | 'listBackups' | 'download' | 'listObjects' | 'fetchObject'
+>;

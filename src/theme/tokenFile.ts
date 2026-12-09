@@ -83,7 +83,9 @@ export interface FlatTokenFile {
     type: FlatTypeStyle[];
     size: NamedValue[];
     radius: NamedValue[];
+    space: NamedValue[];
     layout: NamedValue[];
+    breakpoint: NamedValue[];
   };
 }
 
@@ -231,7 +233,9 @@ export function legacyTokenFile(file: DesignTokens): FlatTokenFile {
       type: entries(webGroup('type')).map(([name, leaf]) => style(name, leaf)),
       size: named(webGroup('size')),
       radius: named(webGroup('radius')),
+      space: named(webGroup('space')),
       layout: named(webGroup('layout')),
+      breakpoint: named(webGroup('breakpoint')),
     },
   };
 }

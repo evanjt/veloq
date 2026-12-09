@@ -6,13 +6,15 @@ const { withInfoPlist, withAndroidManifest, AndroidConfig } = require("expo/conf
  *
  * iOS exports a type for each of the app's own extensions and lists them as
  * documents it owns. A record backup is a plain zip, so the app is an
- * alternate for every zip archive rather than its owner. An opened file is
- * copied into the app, never edited where it lies.
+ * alternate for every zip archive and every gzip file rather than their owner.
+ * An opened file is copied into the app, never edited where it lies.
  *
- * Activity files (FIT, GPX, TCX) are declared as alternate documents the same
- * way, so the app is offered beside the apps that own them.
+ * Activity files (FIT, GPX, TCX) belong to no app, so their types are imported
+ * rather than exported: an exported declaration claims the extension for every
+ * app on the device, while an imported one gives way to any app that exports
+ * its own. The app opens them as an alternate, beside the apps that own them.
  *
- * Android gets a VIEW filter for a zip and one for each own extension. A
+ * Android gets a VIEW filter for the activity and archive types and one for each extension, in any case and after any number of dots. A
  * content provider rarely names the file in its path, so the extension filter
  * catches a file manager's and the zip filter carries the rest; the restore
  * reads the file's first bytes when the name says nothing. A shared file comes
@@ -44,12 +46,29 @@ const SEALED_BACKUP_TYPE = {
   UTTypeTagSpecification: { "public.filename-extension": ["sealed"] },
 };
 
-/** A FIT activity file, which no system type covers. */
+/**
+ * A FIT activity file. No system type and no shared identifier covers it, so
+ * the identifier is the app's own. `public.content` lets AirDrop carry it.
+ */
 const FIT_TYPE = {
   UTTypeIdentifier: "com.veloq.app.fit-activity",
   UTTypeDescription: "FIT Activity",
-  UTTypeConformsTo: ["public.data"],
-  UTTypeTagSpecification: { "public.filename-extension": ["fit"] },
+  UTTypeConformsTo: ["public.data", "public.content"],
+  UTTypeTagSpecification: {
+    "public.filename-extension": ["fit"],
+    "public.mime-type": ["application/vnd.ant.fit"],
+  },
+};
+
+/** A GPX track, an XML document under the identifier its format's authors use. */
+const GPX_TYPE = {
+  UTTypeIdentifier: "com.topografix.gpx",
+  UTTypeDescription: "GPX Activity",
+  UTTypeConformsTo: ["public.xml"],
+  UTTypeTagSpecification: {
+    "public.filename-extension": ["gpx"],
+    "public.mime-type": ["application/gpx+xml"],
+  },
 };
 
 /** A TCX activity file, an XML document. */
@@ -57,11 +76,17 @@ const TCX_TYPE = {
   UTTypeIdentifier: "com.veloq.app.tcx-activity",
   UTTypeDescription: "TCX Activity",
   UTTypeConformsTo: ["public.xml"],
-  UTTypeTagSpecification: { "public.filename-extension": ["tcx"] },
+  UTTypeTagSpecification: {
+    "public.filename-extension": ["tcx"],
+    "public.mime-type": ["application/vnd.garmin.tcx+xml"],
+  },
 };
 
-/** The system's own GPX type, which the app opens without declaring. */
-const GPX_TYPE_IDENTIFIER = "com.topografix.gpx";
+/** The types the app declares as its own, which it alone defines. */
+const EXPORTED_TYPES = [BACKUP_TYPE, DATABASE_BACKUP_TYPE, SEALED_BACKUP_TYPE];
+
+/** The activity types the app reads but does not own. */
+const IMPORTED_TYPES = [FIT_TYPE, GPX_TYPE, TCX_TYPE];
 
 const DOCUMENT_TYPES = [
   {
@@ -89,6 +114,12 @@ const DOCUMENT_TYPES = [
     LSItemContentTypes: ["public.zip-archive"],
   },
   {
+    CFBundleTypeName: "Gzip Archive",
+    CFBundleTypeRole: "Viewer",
+    LSHandlerRank: "Alternate",
+    LSItemContentTypes: ["org.gnu.gnu-zip-archive"],
+  },
+  {
     CFBundleTypeName: FIT_TYPE.UTTypeDescription,
     CFBundleTypeRole: "Viewer",
     LSHandlerRank: "Alternate",
@@ -101,10 +132,10 @@ const DOCUMENT_TYPES = [
     LSItemContentTypes: [TCX_TYPE.UTTypeIdentifier],
   },
   {
-    CFBundleTypeName: "GPX Activity",
+    CFBundleTypeName: GPX_TYPE.UTTypeDescription,
     CFBundleTypeRole: "Viewer",
     LSHandlerRank: "Alternate",
-    LSItemContentTypes: [GPX_TYPE_IDENTIFIER],
+    LSItemContentTypes: [GPX_TYPE.UTTypeIdentifier],
   },
 ];
 
@@ -114,12 +145,23 @@ function mergeBy(existing, own, key) {
   return [...(existing ?? []).filter((entry) => !ours.has(entry[key])), ...own];
 }
 
+/** Drop the entries another declaration of this plugin owns, so a type sits in one list only. */
+function without(existing, own, key) {
+  const ours = new Set(own.map((entry) => entry[key]));
+  return (existing ?? []).filter((entry) => !ours.has(entry[key]));
+}
+
 function setBackupDocumentTypes(plist) {
   return {
     ...plist,
     UTExportedTypeDeclarations: mergeBy(
-      plist.UTExportedTypeDeclarations,
-      [BACKUP_TYPE, DATABASE_BACKUP_TYPE, SEALED_BACKUP_TYPE, FIT_TYPE, TCX_TYPE],
+      without(plist.UTExportedTypeDeclarations, IMPORTED_TYPES, "UTTypeIdentifier"),
+      EXPORTED_TYPES,
+      "UTTypeIdentifier"
+    ),
+    UTImportedTypeDeclarations: mergeBy(
+      without(plist.UTImportedTypeDeclarations, EXPORTED_TYPES, "UTTypeIdentifier"),
+      IMPORTED_TYPES,
       "UTTypeIdentifier"
     ),
     CFBundleDocumentTypes: mergeBy(plist.CFBundleDocumentTypes, DOCUMENT_TYPES, "CFBundleTypeName"),
@@ -137,6 +179,46 @@ const DEFAULT = action("android.intent.category.DEFAULT");
 /** A backslash before the dot, escaped once for the XML resource reader. */
 const endingIn = (extension) => `.*\\\\.${extension}`;
 
+/** Each letter in both cases, since a path pattern is case sensitive. */
+const anyCase = (extension) =>
+  extension
+    .split("")
+    .map((c) => `[${c}${c.toUpperCase()}]`)
+    .join("");
+
+/**
+ * A path pattern has no backtracking, so its `.*` stops at the first dot it can.
+ * One pattern per count of dots before the extension covers `ride.2026.fit`.
+ */
+const MAX_EXTRA_DOTS = 3;
+function endingInAnyDepth(extension) {
+  const patterns = [];
+  for (let extra = 0; extra <= MAX_EXTRA_DOTS; extra += 1) {
+    patterns.push(`.*${"\\\\..*".repeat(extra)}\\\\.${extension}`);
+  }
+  return patterns;
+}
+
+/** The types a mail or cloud-drive link carries when its path names no file. */
+const ACTIVITY_MIME_TYPES = [
+  "application/vnd.ant.fit",
+  "application/fit",
+  "application/gpx+xml",
+  "application/vnd.garmin.tcx+xml",
+  "application/gzip",
+  "application/x-gzip",
+  "application/zip",
+  "application/octet-stream",
+];
+
+const OWN_EXTENSIONS = ["veloq", "veloqdb", "sealed"];
+const ACTIVITY_EXTENSIONS = ["fit", "gpx", "tcx", "gz", "zip"];
+
+const pathPatterns = [
+  ...OWN_EXTENSIONS.map(endingIn),
+  ...ACTIVITY_EXTENSIONS.flatMap((extension) => endingInAnyDepth(anyCase(extension))),
+];
+
 const VIEW_FILTERS = [
   {
     $: { [GENERATED_TAG]: "true" },
@@ -145,7 +227,7 @@ const VIEW_FILTERS = [
     data: [
       { $: { "android:scheme": "content" } },
       { $: { "android:scheme": "file" } },
-      { $: { "android:mimeType": "application/zip" } },
+      ...ACTIVITY_MIME_TYPES.map((type) => ({ $: { "android:mimeType": type } })),
     ],
   },
   {
@@ -157,12 +239,7 @@ const VIEW_FILTERS = [
       { $: { "android:scheme": "file" } },
       { $: { "android:host": "*" } },
       { $: { "android:mimeType": "*/*" } },
-      { $: { "android:pathPattern": endingIn("veloq") } },
-      { $: { "android:pathPattern": endingIn("veloqdb") } },
-      { $: { "android:pathPattern": endingIn("sealed") } },
-      { $: { "android:pathPattern": endingIn("fit") } },
-      { $: { "android:pathPattern": endingIn("gpx") } },
-      { $: { "android:pathPattern": endingIn("tcx") } },
+      ...pathPatterns.map((pattern) => ({ $: { "android:pathPattern": pattern } })),
     ],
   },
 ];

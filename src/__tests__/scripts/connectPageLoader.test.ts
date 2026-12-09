@@ -7,7 +7,12 @@
  * not reload for ever.
  */
 
-import { clearHealMark, healFailedLoad, type LoaderEnv } from '../../../web/connect/loader';
+import {
+  clearHealMark,
+  healFailedLoad,
+  reloadForNewerPhone,
+  type LoaderEnv,
+} from '../../../web/connect/loader';
 
 function environment(initial: Record<string, string> = {}) {
   const marks = new Map(Object.entries(initial));
@@ -75,5 +80,16 @@ describe('connect page loader', () => {
     calls.length = 0;
     expect(await healFailedLoad(env)).toBe(true);
     expect(calls).toHaveLength(2);
+  });
+
+  it('reloads for a newer phone once per tab, under a mark a good load does not clear', async () => {
+    const { env, calls } = environment();
+    expect(await reloadForNewerPhone(env)).toBe(true);
+    expect(calls).toEqual(['refetch https://link.example.org/connect/ reload', 'reload']);
+    clearHealMark(env);
+    calls.length = 0;
+    expect(await reloadForNewerPhone(env)).toBe(false);
+    expect(calls).toEqual([]);
+    expect(await healFailedLoad(env)).toBe(true);
   });
 });

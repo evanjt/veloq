@@ -7,6 +7,7 @@
  * ground is the map's bare land, under the same Peek blocks.
  */
 
+import { activityDetailRead as mockActivityDetailRead } from '../__shared__/activityDetailBundle';
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
@@ -78,7 +79,7 @@ jest.mock('@/features/activity/hooks', () => ({
 jest.mock('@/features/activity/hooks/useActivityDetailData', () => ({
   useActivityDetailData: (...args: unknown[]) => {
     mockDetailEnabled.push(args[1]);
-    return { data: undefined };
+    return mockActivityDetailRead();
   },
 }));
 jest.mock('@/features/wellness', () => ({ useWellnessForDate: () => ({ data: undefined }) }));
@@ -124,6 +125,7 @@ jest.mock('@/features/maps', () => ({
   getCameraOverride: () => null,
   setCameraOverride: jest.fn(),
   submitSectionCreation: jest.fn(),
+  useDrawnMapStyle: jest.requireActual('@/features/maps/hooks/useDrawnMapStyle').useDrawnMapStyle,
   hasTerrainPreview: (id: string, style: string, is3D: boolean) =>
     mockCached.has(`${id}-${style}-${is3D}`),
   getTerrainPreviewUri: (id: string, style: string, is3D: boolean) =>

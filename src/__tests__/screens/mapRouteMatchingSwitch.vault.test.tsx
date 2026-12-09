@@ -26,6 +26,8 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock('@/features/maps', () => ({
+  resolveFocusActivityId: jest.requireActual('@/features/maps/lib/linkedFocus')
+    .resolveFocusActivityId,
   ...jest.requireActual('@/features/maps/lib/mapDistanceBand'),
   ...jest.requireActual('@/features/maps/lib/filterSheet'),
   ATTRIBUTION_CLEARANCE: 26,

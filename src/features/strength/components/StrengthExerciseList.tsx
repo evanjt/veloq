@@ -4,7 +4,16 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme, useMetricSystem } from '@/shared/app';
-import { colors, darkColors, spacing, layout, bodyDiagram, typography, stroke } from '@/theme';
+import {
+  colors,
+  darkColors,
+  spacing,
+  layout,
+  bodyDiagram,
+  typography,
+  stroke,
+  sizes,
+} from '@/theme';
 import type { MuscleVolume, ExerciseSummary } from '@/types';
 import { formatWeightRounded as formatWeight } from '@/shared/format/weight';
 import { Row, textStyle } from '@/shared/ui';
@@ -77,8 +86,8 @@ const styles = StyleSheet.create({
   itemBorder: { borderTopWidth: stroke.hairline, borderTopColor: colors.border },
   itemBorderDark: { borderTopColor: darkColors.border },
   dot: {
-    width: 6,
-    height: 6,
+    width: sizes.dotSm,
+    height: sizes.dotSm,
     borderRadius: layout.borderRadiusFull,
   },
   content: { flex: 1 },

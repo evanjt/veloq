@@ -19,6 +19,7 @@ import {
   PREFERENCE_SCREENS,
   IMPORT_EXPORT_HREF,
   IMPORT_EXPORT_SCREEN,
+  LINK_SCREEN,
   PANE_NOTE,
   PROFILE_SCREEN,
   SCREEN_SETTINGS,
@@ -40,7 +41,8 @@ import { useSportName } from '../names';
 import { usePageName } from '../shell/pageName';
 import { ReadNotice } from '../shell/StatePanes';
 import { useSettingsReads, type SettingsReads } from '../settingsReads';
-import { Card as Panel, Select, Skeleton } from '../ui';
+import { Card as Panel, Select, Skeleton, WriteReason } from '../ui';
+import { LinkPane } from '../LinkPane';
 import { useSavedWrite } from '../useSavedWrite';
 import type { PageProps } from './types';
 
@@ -64,11 +66,13 @@ function Facts({ id, facts }: { id: string; facts: [label: string, value: string
 function SettingControls({ screen, reads }: { screen: string; reads: Readonly<SettingsReads> }) {
   const { t } = useTranslation();
   const controls = paneControls(screen, reads['settings.get']);
-  const { save, refusal, clearRefusal } = useSavedWrite(['settings.get']);
+  const { save, refusal, clearRefusal, blocked } = useSavedWrite(['settings.get']);
+  const why = blocked ? t(blocked) : undefined;
   // The row the last write came from, so a refusal is shown under the control it belongs to.
   const [writtenAt, setWrittenAt] = useState<string | null>(null);
   return (
     <Panel label={t('connectPage.screens.settings')}>
+      <WriteReason reason={why} />
       <ul id="settings-rows" className="settings-list">
         {controls.map((control) => {
           const label = t('connectPage.settings.scope.phone', { setting: t(control.label) });
@@ -88,6 +92,7 @@ function SettingControls({ screen, reads }: { screen: string; reads: Readonly<Se
                   beside
                   value={control.value ?? ''}
                   error={writtenAt === control.key ? refusal : null}
+                  disabled={blocked !== null}
                   onChange={(value) => {
                     clearRefusal();
                     setWrittenAt(control.key);
@@ -445,6 +450,8 @@ function SettingsBody({
           upload={transfer.snapshot.upload}
           notice={transfer.snapshot.writeNotice}
           importArchive={transfer.session.importArchive}
+          stopImport={transfer.session.stopImport}
+          confirmImport={transfer.session.confirmImport}
         />
         <ExportPane
           libraryExport={transfer.snapshot.libraryExport}
@@ -465,6 +472,16 @@ function SettingsBody({
           {t(shown.title)}
         </h2>
         <DetectionPane />
+      </>
+    );
+  }
+  if (shown.kind === 'readable' && screen === LINK_SCREEN) {
+    return (
+      <>
+        <h2 id="settings-title" className="panel-title">
+          {t(shown.title)}
+        </h2>
+        <LinkPane session={transfer.session} />
       </>
     );
   }

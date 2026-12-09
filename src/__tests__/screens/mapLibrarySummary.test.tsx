@@ -65,6 +65,8 @@ jest.mock('@/shared/app/navigation', () => ({
   navigateTo: (path: string) => mockNavigateTo(path),
 }));
 jest.mock('@/features/maps', () => ({
+  resolveFocusActivityId: jest.requireActual('@/features/maps/lib/linkedFocus')
+    .resolveFocusActivityId,
   ...jest.requireActual('@/features/maps/lib/filterSheet'),
   ...jest.requireActual('@/features/maps/lib/mapPeriod'),
   ...jest.requireActual('@/features/maps/lib/sportChipOrder'),

@@ -26,6 +26,7 @@ import {
   opacity,
   typography,
   themePalette,
+  sizes,
 } from '@/theme';
 import { formatDuration } from '@/shared/format/format';
 import { stepTrimBound, trimMinGap, type TrimBound } from '@/shared/math/trimRange';
@@ -424,8 +425,8 @@ const styles = StyleSheet.create({
     zIndex: HANDLE_ON_TOP,
   },
   handleInner: {
-    width: 22,
-    height: 22,
+    width: sizes.handle,
+    height: sizes.handle,
     borderRadius: layout.borderRadiusFull,
     backgroundColor: colors.textOnFill,
     borderWidth: stroke.two,
@@ -434,8 +435,8 @@ const styles = StyleSheet.create({
     ...smallElementShadow(),
   },
   handleBar: {
-    width: 8,
-    height: 2,
+    width: sizes.handleGripWidth,
+    height: sizes.handleGripHeight,
     borderRadius: layout.borderRadiusFull,
   },
   stepRow: {

@@ -28,7 +28,7 @@ Benachrichtigungen
 Eine Benachrichtigung mit Routenname und etwaigen Bestleistungen, wenn eine neue Aktivität eintrifft. Aus, bis du sie einschaltest.
 
 Sicherungen
-Automatische Sicherungen deiner Einstellungen und Abschnittsänderungen auf iCloud Drive, in einem Ordner oder auf einem WebDAV-Server.
+Automatische Sicherungen deiner Einstellungen und Abschnittsänderungen in einem Ordner deiner Wahl oder auf einem WebDAV-Server.
 
 Datenschutz
 Deine Trainingsdaten bleiben auf deinem Gerät. Keine Analytics, kein Tracking. Optionale Push-Benachrichtigungen speichern deine intervals.icu-Athleten-ID und ein Geräte-Token auf unserem Server, die nach 30 Tagen automatisch gelöscht werden. Open Source unter Apache 2.0.

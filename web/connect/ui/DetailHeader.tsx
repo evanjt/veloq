@@ -107,7 +107,7 @@ function MetaHeader(props: Meta) {
           role="group"
           aria-label={props.actionsLabel}
           data-kit="detail-actions"
-          gap="var(--space-sm)"
+          gap="var(--web-space-sm)"
           wrap="nowrap"
         >
           {primary}

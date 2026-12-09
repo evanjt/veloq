@@ -147,7 +147,7 @@ pub const CATALOGUE_CONFIG_DIGEST_KEY: &str = "catalogue_config_digest";
 /// evidence cache and records an algorithm change for the stored catalogue.
 /// Revision 0 hashes the config alone, which keeps every digest written before
 /// this constant existed valid.
-pub const DETECTOR_REVISION: u32 = 7;
+pub const DETECTOR_REVISION: u32 = 8;
 
 /// Stable fingerprint of a detection config under the live detector revision,
 /// as 16 lowercase hex digits.
@@ -1655,7 +1655,7 @@ impl PersistentEngine {
             .ok()?
             .query_row(rusqlite::params![activity_id], |row| row.get(0))
             .ok()?;
-        codec::decode_series(&blob)
+        codec::decode_stored_series(&self.db, activity_id, "heartrate", &blob)
     }
 
     pub(super) fn load_power_series(&self, activity_id: &str) -> Option<Vec<Option<f64>>> {
@@ -1667,7 +1667,7 @@ impl PersistentEngine {
             .ok()?
             .query_row(rusqlite::params![activity_id], |row| row.get(0))
             .ok()?;
-        codec::decode_series(&blob)
+        codec::decode_stored_series(&self.db, activity_id, "watts", &blob)
     }
 
     /// Save the catalogue plus the lifecycle events the identity apply fired
@@ -2023,7 +2023,7 @@ impl PersistentEngine {
                     })
                 {
                     for (id, kind, bytes) in rows.flatten() {
-                        if let Some(series) = codec::decode_series(&bytes) {
+                        if let Some(series) = codec::decode_stored_series(&tx, &id, &kind, &bytes) {
                             if kind == "heartrate" {
                                 heart.insert(id, series);
                             } else {

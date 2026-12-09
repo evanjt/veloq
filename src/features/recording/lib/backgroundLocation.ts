@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 import { debug } from '@/shared/debug/debug';
 import { recording } from '@/theme';
 import { ensureCredentialsHydrated, useAuthStore } from '@/shared/app/AuthStore';
+import { recordingOwnerId } from '@/shared/app/recordingOwner';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useRecordingLiveStore } from '@/features/recording/stores/RecordingLiveStore';
 import type { AutoPauseDetector } from './autoPause';
@@ -91,7 +92,7 @@ async function restoreSessionFromBackup(): Promise<number | null> {
   const backup = await loadRecordingBackup();
   if (!backup) return null;
   const auth = useAuthStore.getState();
-  if (!auth.isAuthenticated || !backup.athleteId || backup.athleteId !== auth.athleteId)
+  if (!auth.isAuthenticated || !backup.athleteId || backup.athleteId !== recordingOwnerId())
     return null;
   if (backup.status !== 'recording' && backup.status !== 'paused') return null;
 

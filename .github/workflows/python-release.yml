@@ -1,0 +1,121 @@
+name: Python Release
+
+# Builds the veloq-link Python package, the link library compiled as a module,
+# as one stable-ABI wheel per platform for every Python from 3.11, and publishes
+# the wheels and the source archive to the package index for a release tag.
+
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Test and E2E Gate run on a push to main, never on a tag, so wheels for a tag
+  # on a sha that failed there would be published unless this read comes first.
+  main-gates:
+    name: Check Main Gates
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout (for the gate check)
+        uses: actions/checkout@v7
+
+      - name: Test and E2E Gate on main for the tagged sha
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-main-gates.mjs "${{ github.sha }}"
+
+  wheels:
+    name: Wheel ${{ matrix.target }}
+    needs: main-gates
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64
+          - os: ubuntu-24.04-arm
+            target: aarch64
+          - os: macos-15
+            target: universal2-apple-darwin
+          - os: windows-2025
+            target: x64
+    steps:
+      # Recursive: the import scan reads tracks with tracematch, a submodule.
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Build the wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          working-directory: python/veloq-link
+          target: ${{ matrix.target }}
+          args: --release --locked --out dist
+          manylinux: auto
+
+      # The wheel must load where it was built, under the interpreter it targets.
+      - name: Import the built wheel
+        shell: bash
+        working-directory: python/veloq-link
+        run: |
+          python -m pip install --no-index --find-links dist veloq-link
+          python -c "import veloq_link, veloq_link._native; print(veloq_link.protocol_range())"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: wheel-${{ matrix.target }}
+          path: python/veloq-link/dist/*.whl
+
+  sdist:
+    name: Source archive
+    needs: main-gates
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Build the source archive
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          working-directory: python/veloq-link
+          command: sdist
+          args: --out dist
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: sdist
+          path: python/veloq-link/dist/*.tar.gz
+
+  # Trusted publishing: the index trusts this workflow in this repository under
+  # the `pypi` environment, so no token is stored.
+  publish:
+    name: Publish to the package index
+    needs: [wheels, sdist]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      # Every artifact of this run is a wheel or the source archive.
+      - uses: actions/download-artifact@v7
+        with:
+          merge-multiple: true
+          path: dist
+
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

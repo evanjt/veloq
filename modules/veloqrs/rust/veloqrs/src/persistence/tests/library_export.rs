@@ -18,9 +18,10 @@ use rusqlite::{Connection, params};
 use crate::persistence::PersistentEngine;
 use crate::persistence::export::BulkExportProgress;
 use crate::persistence::library_export::{
-    LibraryExportForm, LibraryExportOptions, write_library_export,
+    LibraryExportForm, LibraryExportOptions, RideNarrowing, estimate_library_export,
+    write_library_export, write_library_export_narrowed,
 };
-use crate::persistence::originals::keep_original;
+use crate::persistence::originals::{keep_fuller, keep_original};
 use crate::persistence::seal::Sealing;
 use crate::persistence::tables::{TableClass, declared_tables};
 
@@ -719,6 +720,50 @@ fn the_device_serial_is_not_in_the_plain_export() {
 const NOVEMBER: i64 = 1_699_950_000;
 const DECEMBER: i64 = 1_701_777_600;
 
+/// Two files for one ride, each holding a field the other lacks.
+fn two_complementary_files() -> (Vec<u8>, Vec<u8>) {
+    let mut indoor = crate::fit_synthetic::indoor_ride();
+    indoor.thresholds = Some(crate::fit_synthetic::Thresholds {
+        ftp: Some(250),
+        ..Default::default()
+    });
+    (
+        indoor.to_fit(),
+        crate::fit_synthetic::outdoor_ride().to_fit(),
+    )
+}
+
+/// Scenario: a ride keeps two files that each hold a field the other lacks.
+///
+/// Expected behaviour: the archive carries the ride's original and the file
+/// held beside it, each byte for byte, lists both, and its size estimate counts
+/// the held file.
+#[test]
+fn a_file_held_beside_the_original_is_exported_and_estimated() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sampled();
+    let (first, second) = two_complementary_files();
+    keep_fuller(&engine.db, "ride-a", "import", "fit", &first, 1).unwrap();
+    let before = estimate_library_export(&engine.db, all(), &RideNarrowing::default())
+        .unwrap()
+        .bytes;
+    keep_fuller(&engine.db, "ride-a", "garmin", "fit", &second, 2).unwrap();
+    let after = estimate_library_export(&engine.db, all(), &RideNarrowing::default())
+        .unwrap()
+        .bytes;
+    let path = export(&engine, dir.path(), "all.zip", all());
+
+    assert_eq!(read(&path, "rides/ride-a/original.fit"), second);
+    assert_eq!(read(&path, "rides/ride-a/original-1.fit"), first);
+    let kinds = rides_in(&index(&path))
+        .into_iter()
+        .find(|(key, _)| key == "ride-a")
+        .unwrap()
+        .1;
+    assert!(kinds.contains(&"original-1.fit".to_string()), "{kinds:?}");
+    assert!(after > before, "{after} vs {before}");
+}
+
 /// A ride with `count` samples of position and heart rate, and no original.
 fn seed_sampled_ride(db: &Connection, key: &str, start: i64, count: u32) {
     seed_ride(db, key, None, start);
@@ -851,6 +896,126 @@ fn a_kept_original_and_the_built_fit_sit_side_by_side_and_a_rowless_ride_has_no_
         .unwrap()
         .1;
     assert_eq!(kinds, vec!["streams.bin"]);
+}
+
+/// Scenario: a ride's kept original no longer matches its digest when the
+/// athlete exports the library.
+/// Expected behaviour: the outcome names that ride as unreadable, the archive
+/// leaves its original out and still carries the FIT built from its rows, and
+/// a ride whose original is intact is not named.
+#[test]
+fn a_damaged_original_is_named_in_the_outcome_and_left_out_of_the_archive() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sampled();
+    keep_original(&engine.db, "ride-a", "import", "fit", &fit_file(), 1).unwrap();
+    keep_original(&engine.db, "ride-b", "import", "fit", &fit_file(), 1).unwrap();
+    let damaged = crate::persistence::originals::deflate(&[7u8; 64]).unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE ride_originals SET body = ?1 WHERE activity_id = 'ride-a'",
+            [damaged],
+        )
+        .unwrap();
+
+    let path = dir.path().join("all.zip");
+    let outcome = write_library_export(
+        &engine.db,
+        path.to_str().unwrap(),
+        all(),
+        None,
+        &BulkExportProgress::default(),
+    )
+    .unwrap();
+
+    assert_eq!(outcome.unreadable_originals.len(), 1);
+    assert_eq!(outcome.unreadable_originals[0].key, "ride-a");
+    assert_eq!(outcome.unreadable_originals[0].source, "import");
+    assert_eq!(outcome.originals, 1);
+    let entries = names(&path);
+    assert!(!entries.contains(&"rides/ride-a/original.fit".to_string()));
+    assert!(entries.contains(&"rides/ride-b/original.fit".to_string()));
+    assert!(entries.contains(&"rides/ride-a/activity.fit".to_string()));
+}
+
+/// Scenario: the athlete opens a ride whose kept original no longer matches its digest.
+/// Expected behaviour: the ride's screen read says the original is unreadable, and says
+/// nothing for a ride whose original is intact or a ride that keeps none.
+#[test]
+fn the_ride_screen_read_names_a_damaged_original() {
+    use crate::persistence::screens::pooled::activity_detail_data;
+
+    let engine = sampled();
+    keep_original(&engine.db, "ride-a", "import", "fit", &fit_file(), 1).unwrap();
+    keep_original(&engine.db, "ride-b", "import", "fit", &fit_file(), 1).unwrap();
+    let damaged = crate::persistence::originals::deflate(&[7u8; 64]).unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE ride_originals SET body = ?1 WHERE activity_id = 'ride-a'",
+            [damaged],
+        )
+        .unwrap();
+
+    assert!(activity_detail_data(&engine.db, "ride-a", 1).original_unreadable);
+    assert!(!activity_detail_data(&engine.db, "ride-b", 1).original_unreadable);
+    assert!(!activity_detail_data(&engine.db, "no-original", 1).original_unreadable);
+}
+
+/// Scenario: the same damaged original is exported in the sealed form.
+/// Expected behaviour: the outcome names the ride, and its pack carries the
+/// FIT built from the rows in place of the original.
+#[test]
+fn a_damaged_original_is_named_in_the_sealed_outcome() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sampled();
+    keep_original(&engine.db, "ride-a", "import", "fit", &fit_file(), 1).unwrap();
+    let damaged = crate::persistence::originals::deflate(&[7u8; 64]).unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE ride_originals SET body = ?1 WHERE activity_id = 'ride-a'",
+            [damaged],
+        )
+        .unwrap();
+
+    let path = dir.path().join("sealed.zip");
+    let outcome = write_library_export(
+        &engine.db,
+        path.to_str().unwrap(),
+        with_form(LibraryExportForm::Encrypted),
+        Some(&sealing()),
+        &BulkExportProgress::default(),
+    )
+    .unwrap();
+
+    assert_eq!(outcome.unreadable_originals.len(), 1);
+    assert_eq!(outcome.unreadable_originals[0].key, "ride-a");
+    assert_eq!(outcome.originals, 0);
+}
+
+/// Scenario: a ride whose kept original is a GPX file.
+///
+/// Expected behaviour: the archive names the original by its format, lists it
+/// under that name, and carries the file's bytes.
+#[test]
+fn an_original_is_named_by_its_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sampled();
+    let gpx = b"<gpx version=\"1.1\"></gpx>".to_vec();
+    keep_original(&engine.db, "ride-a", "import", "gpx", &gpx, 1).unwrap();
+    let path = export(&engine, dir.path(), "all.zip", all());
+
+    let entries = names(&path);
+    assert!(entries.contains(&"rides/ride-a/original.gpx".to_string()));
+    assert!(!entries.contains(&"rides/ride-a/original.fit".to_string()));
+    assert_eq!(read(&path, "rides/ride-a/original.gpx"), gpx);
+    let kinds = rides_in(&index(&path))
+        .into_iter()
+        .find(|(key, _)| key == "ride-a")
+        .unwrap()
+        .1;
+    assert!(kinds.contains(&"original.gpx".to_string()), "{kinds:?}");
 }
 
 fn opened(bytes: &[u8]) -> crate::persistence::seal::Opened {
@@ -1067,4 +1232,504 @@ fn the_file_names_carry_the_form_and_the_listing_tells_it() {
     let sealed = export_sealed(&sampled(), dir.path(), "renamed.zip", None, &sealing());
     assert!(!names(&sealed).contains(&"library.json".to_string()));
     assert!(names(&sealed).iter().all(|n| n.ends_with(".sealed")));
+}
+
+const SWUM: &str = "file-2";
+const SWUM_START: i64 = 1_700_100_000;
+
+/// The seeded library and a third ride, a swim, so two families are held.
+fn two_families() -> PersistentEngine {
+    let engine = seeded();
+    seed_ride(&engine.db, SWUM, None, SWUM_START);
+    engine
+        .db
+        .execute(
+            "UPDATE activity_bodies SET raw = '{\"type\":\"Swim\"}' WHERE activity_id = ?1",
+            [SWUM],
+        )
+        .unwrap();
+    engine
+}
+
+fn narrowing_of(sports: &[&str], keys: &[&str]) -> RideNarrowing {
+    RideNarrowing {
+        sports: sports.iter().map(ToString::to_string).collect(),
+        keys: keys.iter().map(ToString::to_string).collect(),
+    }
+}
+
+fn narrowed(
+    engine: &PersistentEngine,
+    dir: &std::path::Path,
+    name: &str,
+    sports: &[&str],
+    keys: &[&str],
+) -> std::path::PathBuf {
+    let path = dir.join(name);
+    write_library_export_narrowed(
+        &engine.db,
+        path.to_str().unwrap(),
+        all(),
+        &narrowing_of(sports, keys),
+        None,
+        &BulkExportProgress::default(),
+    )
+    .unwrap();
+    path
+}
+
+fn keys_of(path: &std::path::Path) -> BTreeSet<String> {
+    rides_in(&index(path)).into_iter().map(|r| r.0).collect()
+}
+
+#[test]
+fn a_sport_family_narrows_the_rides_and_leaves_the_record_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = two_families();
+
+    let water = narrowed(&engine, dir.path(), "water.zip", &["Water"], &[]);
+    assert_eq!(keys_of(&water), BTreeSet::from([SWUM.to_string()]));
+    assert!(names(&water).contains(&"record.json".to_string()));
+    assert!(names(&water).contains(&"tables/wellness.jsonl".to_string()));
+
+    let ride = narrowed(&engine, dir.path(), "ride.zip", &["Ride"], &[]);
+    assert_eq!(
+        keys_of(&ride),
+        BTreeSet::from([SYNCED.to_string(), IMPORTED.to_string()])
+    );
+}
+
+#[test]
+fn a_key_list_narrows_the_rides_and_both_together_keep_the_intersection() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = two_families();
+
+    let one = narrowed(&engine, dir.path(), "one.zip", &[], &[IMPORTED]);
+    assert_eq!(keys_of(&one), BTreeSet::from([IMPORTED.to_string()]));
+
+    let both = narrowed(
+        &engine,
+        dir.path(),
+        "both.zip",
+        &["Ride"],
+        &[IMPORTED, SWUM],
+    );
+    assert_eq!(keys_of(&both), BTreeSet::from([IMPORTED.to_string()]));
+
+    let unknown = narrowed(&engine, dir.path(), "none.zip", &[], &["missing"]);
+    assert!(keys_of(&unknown).is_empty());
+}
+
+#[test]
+fn empty_lists_narrow_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = two_families();
+    let whole = narrowed(&engine, dir.path(), "whole.zip", &[], &[]);
+    assert_eq!(keys_of(&whole).len(), 3);
+}
+
+#[test]
+fn the_sealed_form_narrows_by_the_same_lists() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = two_families();
+    let dest = dir.path().join("sealed.zip");
+    let result = write_library_export_narrowed(
+        &engine.db,
+        dest.to_str().unwrap(),
+        LibraryExportOptions {
+            form: LibraryExportForm::Encrypted,
+            ..all()
+        },
+        &narrowing_of(&["Water"], &[]),
+        Some(&sealing()),
+        &BulkExportProgress::default(),
+    )
+    .unwrap();
+    assert_eq!(result.rides, 1);
+}
+
+#[test]
+fn the_estimate_counts_the_rides_an_export_keeps_and_is_not_below_their_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = two_families();
+    let cases: [(&[&str], &[&str]); 6] = [
+        (&[], &[]),
+        (&["Water"], &[]),
+        (&["Ride"], &[]),
+        (&[], &[SYNCED]),
+        (&["Ride"], &[IMPORTED, SWUM]),
+        (&[], &["missing"]),
+    ];
+    for (sports, keys) in cases {
+        let estimate =
+            estimate_library_export(&engine.db, all(), &narrowing_of(sports, keys)).unwrap();
+        let path = narrowed(&engine, dir.path(), "built.zip", sports, keys);
+        assert_eq!(
+            estimate.rides as usize,
+            keys_of(&path).len(),
+            "{sports:?} {keys:?}"
+        );
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut ride_bytes = 0u64;
+        for i in 0..archive.len() {
+            let entry = archive.by_index_raw(i).unwrap();
+            if entry.name().unwrap().starts_with("rides/") {
+                ride_bytes += entry.compressed_size();
+            }
+        }
+        assert!(
+            estimate.bytes >= ride_bytes as f64,
+            "{sports:?} {keys:?}: {} < {ride_bytes}",
+            estimate.bytes
+        );
+    }
+}
+
+#[test]
+fn an_estimate_of_no_rides_is_zero() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let estimate = estimate_library_export(&engine.db, all(), &RideNarrowing::default()).unwrap();
+    assert_eq!((estimate.rides, estimate.bytes), (0, 0.0));
+}
+
+/// Scenario: a linked browser asks for every ride as GPX, as FIT, or the
+/// activity list as a table, each written by the same spool writer.
+/// Expected behaviour: the GPX and FIT forms are a zip of one file a ride that
+/// has the matching rows, the table is one CSV of a row an activity in start
+/// order whose cells are the stored figures, and the privacy trim shortens a
+/// GPX track as a single share does.
+const LUNCH_TITLE: &str = "Out, \"fast\" loop";
+
+fn with_form(form: LibraryExportForm) -> LibraryExportOptions {
+    LibraryExportOptions {
+        since: None,
+        until: None,
+        form,
+    }
+}
+
+/// Two ridden activities with tracks and samples, and a strength session with
+/// neither, each with a stored summary.
+fn two_rides_and_a_strength_session() -> PersistentEngine {
+    let engine = sampled();
+    seed_ride(&engine.db, "lift", None, NOVEMBER + 500);
+    engine
+        .db
+        .execute(
+            "UPDATE activity_bodies SET raw = ?2 WHERE activity_id = ?1",
+            params![
+                "lift",
+                r#"{"type":"WeightTraining","max_heartrate":151,"icu_weighted_avg_watts":null}"#
+            ],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE activity_bodies SET raw = ?2 WHERE activity_id = ?1",
+            params![
+                "ride-a",
+                r#"{"type":"Ride","max_heartrate":181,"icu_weighted_avg_watts":231}"#
+            ],
+        )
+        .unwrap();
+    for (key, name, date, distance, moving, elapsed, gain, hr, power, load, ftp) in [
+        (
+            "ride-a",
+            LUNCH_TITLE,
+            NOVEMBER,
+            42100.5,
+            5400,
+            5600,
+            610.0,
+            Some(142),
+            Some(205),
+            Some(88.0),
+            Some(250),
+        ),
+        (
+            "ride-b",
+            "Evening spin",
+            DECEMBER,
+            20000.0,
+            3000,
+            3100,
+            80.0,
+            None,
+            None,
+            None,
+            None,
+        ),
+        (
+            "lift",
+            "Strength",
+            NOVEMBER + 500,
+            0.0,
+            2400,
+            2400,
+            0.0,
+            Some(110),
+            None,
+            Some(20.0),
+            None,
+        ),
+    ] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_metrics
+                    (activity_id, name, date, distance, moving_time, elapsed_time,
+                     elevation_gain, avg_hr, avg_power, sport_type, training_load, ftp)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'Ride', ?10, ?11)",
+                params![
+                    key, name, date, distance, moving, elapsed, gain, hr, power, load, ftp
+                ],
+            )
+            .unwrap();
+    }
+    engine
+}
+
+fn gpx_points(xml: &[u8]) -> usize {
+    let mut reader = quick_xml::reader::Reader::from_reader(xml);
+    let mut points = 0;
+    loop {
+        match reader.read_event().unwrap() {
+            quick_xml::events::Event::Start(e) if e.name().as_ref() == "trkpt" => points += 1,
+            quick_xml::events::Event::Eof => return points,
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn a_gpx_export_is_a_zip_of_one_parsing_file_a_ride_with_a_track() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = two_rides_and_a_strength_session();
+    let path = export(
+        &engine,
+        dir.path(),
+        "gpx.zip",
+        with_form(LibraryExportForm::Gpx),
+    );
+
+    assert_eq!(names(&path), vec!["ride-a.gpx", "ride-b.gpx"]);
+    assert_eq!(gpx_points(&read(&path, "ride-a.gpx")), 40);
+    assert_eq!(gpx_points(&read(&path, "ride-b.gpx")), 25);
+}
+
+#[test]
+fn a_gpx_export_is_trimmed_by_the_privacy_radius_as_a_single_share_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = two_rides_and_a_strength_session();
+    let pairs: Vec<(String, String)> = [
+        (crate::persistence::settings_keys::EXPORT_HOME_LAT, "46.2"),
+        (crate::persistence::settings_keys::EXPORT_HOME_LNG, "7.35"),
+        (
+            crate::persistence::settings_keys::EXPORT_PRIVACY_RADIUS_M,
+            "250",
+        ),
+    ]
+    .iter()
+    .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+    .collect();
+    crate::persistence::settings::set_settings_on(&engine.db, &pairs).unwrap();
+    let path = export(
+        &engine,
+        dir.path(),
+        "gpx.zip",
+        with_form(LibraryExportForm::Gpx),
+    );
+
+    let single =
+        match crate::persistence::export::activity_gpx_file_from(&engine.db, "ride-a").unwrap() {
+            crate::persistence::export::ActivityGpx::Ready(file) => file,
+            other => panic!("{other:?}"),
+        };
+    let trimmed = gpx_points(&read(&path, "ride-a.gpx"));
+    assert!(trimmed < 40, "{trimmed}");
+    assert_eq!(trimmed, gpx_points(single.content.as_bytes()));
+}
+
+#[test]
+fn a_fit_export_is_a_zip_of_one_fit_file_a_ride_with_samples() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = two_rides_and_a_strength_session();
+    let path = export(
+        &engine,
+        dir.path(),
+        "fit.zip",
+        with_form(LibraryExportForm::Fit),
+    );
+
+    assert_eq!(names(&path), vec!["ride-a.fit", "ride-b.fit"]);
+    for (key, count) in [("ride-a", 40), ("ride-b", 25)] {
+        let fit = read(&path, &format!("{key}.fit"));
+        assert_eq!(&fit[8..12], b".FIT", "{key}");
+        let activity = crate::fit::parse_fit_activity(&fit).unwrap();
+        assert_eq!(activity.samples.len(), count, "{key}");
+    }
+}
+
+#[test]
+fn a_table_export_is_one_csv_of_a_row_an_activity_in_start_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = two_rides_and_a_strength_session();
+    let path = export(
+        &engine,
+        dir.path(),
+        "table.csv",
+        with_form(LibraryExportForm::Table),
+    );
+
+    let text = String::from_utf8(std::fs::read(&path).unwrap()).unwrap();
+    let mut lines = text.split("\r\n");
+    assert_eq!(
+        lines.next().unwrap(),
+        "key,start,sport,name,distance_m,moving_time_s,elapsed_time_s,elevation_gain_m,\
+         avg_heart_rate_bpm,max_heart_rate_bpm,avg_power_w,normalised_power_w,\
+         training_load,ftp_w,source"
+    );
+    let rows: Vec<&str> = lines.filter(|line| !line.is_empty()).collect();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(
+        rows[0],
+        "ride-a,2023-11-14T08:20:00,Ride,\"Out, \"\"fast\"\" loop\",42100.5,5400,5600,610,142,181,205,231,88,250,unknown"
+    );
+    assert!(
+        rows[1].starts_with("lift,2023-11-14T08:28:20,WeightTraining,"),
+        "{}",
+        rows[1]
+    );
+    assert!(rows[2].starts_with("ride-b,"), "{}", rows[2]);
+    assert!(rows[2].ends_with(",,,,,,,unknown"), "{}", rows[2]);
+}
+
+#[test]
+fn a_table_export_honours_the_window_and_the_narrowing_and_counts_its_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = two_rides_and_a_strength_session();
+    let path = dir.path().join("table.csv");
+    let result = write_library_export_narrowed(
+        &engine.db,
+        path.to_str().unwrap(),
+        LibraryExportOptions {
+            since: Some(DECEMBER as f64),
+            ..with_form(LibraryExportForm::Table)
+        },
+        &RideNarrowing::default(),
+        None,
+        &BulkExportProgress::default(),
+    )
+    .unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text.lines().count(), 2);
+    assert_eq!(result.rides, 1);
+
+    let none = write_library_export_narrowed(
+        &engine.db,
+        path.to_str().unwrap(),
+        with_form(LibraryExportForm::Table),
+        &narrowing_of(&[], &["lift"]),
+        None,
+        &BulkExportProgress::default(),
+    )
+    .unwrap();
+    assert_eq!(none.rides, 1);
+    assert!(std::fs::read_to_string(&path).unwrap().contains("lift,"));
+}
+
+#[test]
+fn the_new_forms_are_named_by_what_they_hold() {
+    use crate::persistence::library_export::library_export_file_name;
+    assert_eq!(
+        library_export_file_name(LibraryExportForm::Gpx, "s"),
+        "veloq-export-s.gpx.zip"
+    );
+    assert_eq!(
+        library_export_file_name(LibraryExportForm::Fit, "s"),
+        "veloq-export-s.fit.zip"
+    );
+    assert_eq!(
+        library_export_file_name(LibraryExportForm::Table, "s"),
+        "veloq-activities-s.csv"
+    );
+}
+
+/// Scenario: a ride keeps its rows, its kept original fails its digest, and no
+/// pack or source holds the file. The athlete exports, exports again, and the
+/// file is later kept again.
+///
+/// Expected behaviour: the first export names the ride, carries the FIT built
+/// from its rows, says in its index that the original is lost, and marks the
+/// ride in the library; the second names it again and keeps the time it was
+/// first found; once the file is back the export names nothing and the mark is
+/// gone.
+#[test]
+fn an_export_that_finds_a_lost_original_marks_the_ride_until_the_file_is_back() {
+    use crate::persistence::export::library_export_background;
+    use crate::persistence::originals::original_lost_since;
+
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("library.db");
+    let engine = PersistentEngine::new(db_path.to_str().unwrap()).unwrap();
+    seed_sampled_ride(&engine.db, "ride-a", NOVEMBER, 40);
+    seed_sampled_ride(&engine.db, "ride-b", DECEMBER, 25);
+    keep_original(&engine.db, "ride-a", "import", "fit", &fit_file(), 1).unwrap();
+    keep_original(&engine.db, "ride-b", "import", "fit", &fit_file(), 1).unwrap();
+    let damaged = crate::persistence::originals::deflate(&[7u8; 64]).unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE ride_originals SET body = ?1 WHERE activity_id = 'ride-a'",
+            [damaged],
+        )
+        .unwrap();
+    let run = |name: &str| {
+        let path = dir.path().join(name);
+        let outcome = library_export_background(
+            db_path.to_string_lossy().into_owned(),
+            all(),
+            None,
+            path.to_str().unwrap(),
+            std::sync::Arc::new(BulkExportProgress::default()),
+        )
+        .recv_blocking()
+        .expect("the export answers")
+        .expect("the export completes");
+        (path, outcome)
+    };
+    let lost_keys = |outcome: &crate::persistence::library_export::LibraryExportResult| {
+        outcome
+            .unreadable_originals
+            .iter()
+            .map(|ride| ride.key.clone())
+            .collect::<Vec<_>>()
+    };
+
+    let (first, outcome) = run("first.zip");
+    assert_eq!(lost_keys(&outcome), vec!["ride-a"]);
+    assert!(names(&first).contains(&"rides/ride-a/activity.fit".to_string()));
+    let listed = index(&first);
+    let listed = listed["rides"].as_array().unwrap();
+    assert_eq!(listed[0]["key"], "ride-a");
+    assert_eq!(listed[0]["originalLost"], true);
+    assert!(listed[1].get("originalLost").is_none());
+    let since = original_lost_since(&engine.db, "ride-a")
+        .unwrap()
+        .expect("the export marks the ride");
+    assert_eq!(original_lost_since(&engine.db, "ride-b").unwrap(), None);
+
+    let (_, outcome) = run("second.zip");
+    assert_eq!(lost_keys(&outcome), vec!["ride-a"]);
+    assert_eq!(
+        original_lost_since(&engine.db, "ride-a").unwrap(),
+        Some(since)
+    );
+
+    keep_original(&engine.db, "ride-a", "import", "fit", &fit_file(), 2).unwrap();
+    let (third, outcome) = run("third.zip");
+    assert!(outcome.unreadable_originals.is_empty());
+    assert!(names(&third).contains(&"rides/ride-a/original.fit".to_string()));
+    assert_eq!(original_lost_since(&engine.db, "ride-a").unwrap(), None);
 }

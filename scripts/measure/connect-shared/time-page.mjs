@@ -82,6 +82,7 @@ const child = spawn(
     '--headless',
     '--no-sandbox',
     '--no-first-run',
+    '--password-store=basic',
     '--disable-extensions',
     '--mute-audio',
     `--user-data-dir=${profile}`,

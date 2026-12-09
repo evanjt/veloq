@@ -5,10 +5,12 @@
 import {
   CancelledError,
   PAGE_PROTOCOL,
+  PageStale,
   Replies,
   UnreadableReply,
   cancelMessage,
   farewellOf,
+  changedRevision,
   isChanged,
   type Farewell,
 } from './link';
@@ -30,13 +32,16 @@ export interface Client {
    * withdrawn: the phone is told to cancel it and its promise rejects as
    * superseded, so a fast scroll leaves one read in flight per pane. With a
    * `signal`, aborting it withdraws the ask in the same way: the phone is told
-   * to cancel it and its promise rejects as cancelled.
+   * to cancel it and its promise rejects as cancelled. With a `have`, the
+   * digest of the result the page holds for the same read, a phone whose answer
+   * has that digest resolves the ask to `SAME` rather than sending the result.
    */
   ask: <M extends keyof Methods>(
     method: M,
     params: Methods[M]['params'],
     slot?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    have?: string
   ) => Promise<Methods[M]['result']>;
   /** Ask a pairing method, which the phone answers before a browser is linked. */
   askPairing: (method: string, params?: object) => Promise<unknown>;
@@ -52,21 +57,29 @@ export interface Client {
  * `onUnreadable` is called when a reply is not in this page's format, which
  * means the phone speaks another protocol. It is not called after a hang-up.
  * `onChanged` is called when the phone says its library changed, an event
- * under request id 0, which no ask uses. `onFarewell` is called with the
+ * under request id 0, which no ask uses, with the feed revision it names. `onFarewell` is called with the
  * reason the phone gives for leaving, an event under the same id, just
- * before it hangs up.
+ * before it hangs up. `onStale` is called when the phone answers an ask as
+ * one from a page older than itself.
  */
 export function createClient(
   channel: Channel,
   onUnreadable: () => void = () => {},
-  onChanged: () => void = () => {},
-  onFarewell: (reason: Farewell) => void = () => {}
+  onChanged: (revision?: number) => void = () => {},
+  onFarewell: (reason: Farewell) => void = () => {},
+  onStale: () => void = () => {}
 ): Client {
   const replies = new Replies();
   let nextId = 1;
   let closed = false;
 
-  function send(method: string, params: object, slot?: string, signal?: AbortSignal) {
+  function send(
+    method: string,
+    params: object,
+    slot?: string,
+    signal?: AbortSignal,
+    have?: string
+  ) {
     if (closed || channel.readyState !== 'open') {
       return Promise.reject(new Error(NOT_CONNECTED));
     }
@@ -78,11 +91,18 @@ export function createClient(
     // Whichever ask the unreadable reply came back for, the page shows the update notice.
     void reply.catch((error: unknown) => {
       if (error instanceof UnreadableReply && !closed) onUnreadable();
+      // Whichever ask the phone read as from an older page, the page reloads.
+      if (error instanceof PageStale && !closed) onStale();
     });
     // The newest version stands in until one is agreed: a phone on it frames its
     // reply, and an older phone ignores the field and sends text.
+    const protocol = replies.version ?? PAGE_PROTOCOL;
     channel.send(
-      JSON.stringify({ id, method, params, protocol: replies.version ?? PAGE_PROTOCOL })
+      JSON.stringify(
+        have === undefined
+          ? { id, method, params, protocol }
+          : { id, method, params, protocol, have }
+      )
     );
     if (signal) {
       const withdraw = () => {
@@ -104,7 +124,7 @@ export function createClient(
     if (farewell) {
       if (!closed) onFarewell(farewell);
     } else if (isChanged(reply)) {
-      if (!closed) onChanged();
+      if (!closed) onChanged(changedRevision(reply));
     } else replies.settle(reply);
   }
 
@@ -113,7 +133,8 @@ export function createClient(
   channel.onmessage = ({ data }) => void settle(data);
 
   return {
-    ask: (method, params, slot, signal) => send(method, params, slot, signal) as Promise<never>,
+    ask: (method, params, slot, signal, have) =>
+      send(method, params, slot, signal, have) as Promise<never>,
     askPairing: (method, params = {}) => send(method, params),
     speak: (version) => replies.speak(version),
     settle,

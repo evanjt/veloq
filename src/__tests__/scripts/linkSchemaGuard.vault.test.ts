@@ -24,8 +24,11 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
+const NO_OMITS = { topLevel: [], anyDepth: [] };
+
 const TABLE = {
   protocol: 7,
+  itemOmits: NO_OMITS,
   methods: [{ name: 'lap.read', params: 'AskLap', result: 'Lap' }],
 };
 
@@ -142,7 +145,9 @@ it('writes the shapes serde writes', () => {
   expect(schema).toContain('  at: number | null;');
   expect(schema).toContain('  tags: Record<string, Tag>;');
   expect(schema).toContain('  history: Tag[];');
-  expect(schema).toContain("'lap.read': { params: AskLap; result: Lap };");
+  expect(schema).toContain(
+    "'lap.read': { params: AskLap; result: Lap; reads: never; item: null; clock: never; hold: null };"
+  );
   expect(schema).not.toContain('bigint');
   expect(schema).not.toContain('Count');
 });
@@ -156,7 +161,11 @@ it('copies a record the table names and nothing it does not reach', () => {
 it('says a record with no fields as an object with no keys', () => {
   const bindings = `${BINDINGS}\n/**\n * Nothing to ask.\n */\nexport type Empty = {};\n`;
   const schema = generated(
-    { protocol: 7, methods: [{ name: 'empty.read', params: 'Empty', result: 'Lap' }] },
+    {
+      protocol: 7,
+      itemOmits: NO_OMITS,
+      methods: [{ name: 'empty.read', params: 'Empty', result: 'Lap' }],
+    },
     bindings
   );
   expect(schema).toContain('export type Empty = Record<string, never>;');
@@ -190,7 +199,11 @@ export type Word = {
 };
 `;
   const root = tree(
-    { protocol: 7, methods: [{ name: 'word.read', params: 'Word', result: 'Word' }] },
+    {
+      protocol: 7,
+      itemOmits: NO_OMITS,
+      methods: [{ name: 'word.read', params: 'Word', result: 'Word' }],
+    },
     bindings
   );
   expect(run(root).status).toBe(0);

@@ -137,7 +137,7 @@ describe('day activities sheet', () => {
       .UNSAFE_getAllByType(MaterialCommunityIcons)
       .map((icon) => icon.props.name)
       .filter((name) => name !== 'chevron-right');
-    expect(icons).toEqual(['bike', 'bike', 'bike-fast']);
+    expect(icons).toEqual(['bike', 'road-variant', 'bike', 'road-variant', 'bike-fast']);
   });
 
   it('tells two same-named activities apart by start time', async () => {

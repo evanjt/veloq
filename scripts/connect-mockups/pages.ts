@@ -761,41 +761,41 @@ export const ARRANGEMENTS: Record<string, Arrangement> = {
 
 /** Page-level layouts the arrangements name, kept beside them. */
 export const LAYOUTS = `
-.mock-column { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; }
-.mock-row { display: flex; gap: var(--space-sm); padding-top: var(--space-sm); }
+.mock-column { display: flex; flex-direction: column; gap: var(--web-space-md); min-width: 0; }
+.mock-row { display: flex; gap: var(--web-space-sm); padding-top: var(--web-space-sm); }
 .mock-activity-grid { grid-template-columns: minmax(0, 35fr) minmax(0, 65fr); align-items: start; }
 .mock-activity-grid .mock-rail { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; }
-.mock-key-figures { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); }
+.mock-key-figures { display: grid; grid-template-columns: 1fr 1fr; gap: var(--web-space-sm); }
 .mock-key-figures .mock-tile { flex-direction: column; align-items: flex-start; gap: 0; }
 .mock-activity-below { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
-.mock-activities #filters { display: flex; align-items: flex-end; gap: var(--space-sm-plus); }
+.mock-activities #filters { display: flex; align-items: flex-end; gap: var(--web-space-sm-plus); }
 .mock-activities [data-kit=table] td, .mock-activities [data-kit=table] th { height: var(--web-size-row); padding-top: 0; padding-bottom: 0; }
-.mock-activities .feed-table .thumb { width: var(--space-lg); height: var(--space-lg); }
+.mock-activities .feed-table .thumb { width: var(--web-space-lg); height: var(--web-space-lg); }
 .mock-activities [data-kit=table] td > a, .mock-activities [data-kit=table] td[data-primary] { max-width: 360px; }
 .mock-hero { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); height: clamp(360px, 42vh, 520px); align-items: start; }
 .mock-hero > * { position: relative !important; top: auto !important; overflow: hidden; }
 .mock-hero > [data-kit=card] { height: 100%; }
 .mock-hero .map-pane, .mock-hero .map-canvas { height: 100% !important; }
 .mock-table-rail { grid-template-columns: minmax(0, 1fr) var(--web-layout-selection-panel); align-items: start; }
-.mock-browse-grid { grid-template-columns: minmax(0, 45fr) minmax(0, 55fr); height: calc(100vh - var(--web-layout-topbar) - 3 * var(--space-md) - 72px); }
+.mock-browse-grid { grid-template-columns: minmax(0, 45fr) minmax(0, 55fr); height: calc(100vh - var(--web-layout-topbar) - 3 * var(--web-space-md) - 72px); }
 .mock-browse-grid > * { height: 100% !important; min-height: 0 !important; position: relative !important; top: auto !important; overflow: auto; }
 .mock-browse-grid .map-pane, .mock-browse-grid .map-canvas { height: 100% !important; }
 .mock-browse .pane { width: auto !important; }
-.mock-review { grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-bottom: var(--space-md); }
-.mock-browse-page .filter-bar { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: flex-end; }
+.mock-review { grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-bottom: var(--web-space-md); }
+.mock-browse-page .filter-bar { display: flex; flex-wrap: wrap; gap: var(--web-space-sm); align-items: flex-end; }
 .mock-fitness-top { grid-template-columns: auto 1fr; align-items: center; }
-.mock-fitness-top .toolbar { display: flex; gap: var(--space-sm-plus); }
+.mock-fitness-top .toolbar { display: flex; gap: var(--web-space-sm-plus); }
 .mock-timeline { grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); align-items: start; }
 .mock-cards { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); align-items: stretch; }
 .mock-strength-top { grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 4fr); align-items: start; }
 .mock-exercise-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; }
 .mock-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
 .mock-editor { grid-template-columns: minmax(0, 1fr) var(--web-layout-list-pane); align-items: start; }
-.mock-editor #workout-exercises { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); gap: var(--space-md); }
+.mock-editor #workout-exercises { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); gap: var(--web-space-md); }
 .mock-name { max-width: 480px; }
 .mock-settings-grid { grid-template-columns: var(--web-layout-sidebar) minmax(0, var(--web-layout-form-max)); align-items: start; }
 .mock-map-empty { display: grid; place-items: center; aspect-ratio: 4 / 3; background: var(--colour-map-land); color: var(--colour-text-secondary); border-radius: var(--web-radius-md); }
-.mock-selection { position: absolute; top: var(--space-sm-plus); left: calc(var(--space-sm-plus) * 2 + 380px); width: var(--web-layout-selection-panel); display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-md); }
+.mock-selection { position: absolute; top: var(--web-space-sm-plus); left: calc(var(--web-space-sm-plus) * 2 + 380px); width: var(--web-layout-selection-panel); display: flex; flex-direction: column; gap: var(--web-space-sm); padding: var(--web-space-md); }
 .mock-recordings #recordings-list { max-width: 1400px; }
 @media (min-width: 2200px) {
   .mock-hero { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); }

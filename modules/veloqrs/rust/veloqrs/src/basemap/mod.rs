@@ -35,8 +35,8 @@ mod preseed;
 mod store;
 mod throttle;
 
-pub(crate) use composite::{regional_imagery_covers, regional_imagery_covers_point};
 pub use composite::{BlankTile, CompositeMember, GeoBox};
+pub(crate) use composite::{regional_imagery_covers, regional_imagery_covers_point};
 pub use fetch::{FILL_PACE, TileFetchError, TileFetcher};
 pub(crate) use geo::for_collection;
 pub use geo::geo_answer;
@@ -51,7 +51,7 @@ pub(crate) use geo::sections_features;
 pub(crate) use geo::{
     OverlayEncounter, OverlaySection, activity_overlay_features, route_attempts_collection,
     route_feature, route_latest_feature, section_feature, section_passes_collection,
-    section_version_feature, track_collection,
+    section_version_feature, track_collection, tracks_collection,
 };
 pub use preseed::{
     GROUND_BUDGET_BYTES, GROUND_ZOOMS, PlannedTile, PreseedSource, SeedOutcome, TERRAIN_ZOOMS,

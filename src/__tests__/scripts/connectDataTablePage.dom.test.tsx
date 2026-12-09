@@ -283,16 +283,16 @@ describe('resizable columns', () => {
     const first = renderConnect(table({ storage }));
     fireEvent.pointerDown(handle(), { clientX: 100, pointerId: 1 });
     fireEvent.pointerMove(handle(), { clientX: 160, pointerId: 1 });
-    expect(nameHeader().style.width).toBe('210px');
+    expect(nameHeader().style.width).toBe('13.125rem');
     fireEvent.pointerUp(handle(), { clientX: 160, pointerId: 1 });
     expect(JSON.parse(storage.data.get('veloq-connect-column-widths:items') ?? '{}')).toEqual({
       name: 210,
     });
     first.unmount();
     renderConnect(table({ storage }));
-    expect(nameHeader().style.width).toBe('210px');
+    expect(nameHeader().style.width).toBe('13.125rem');
     const cell = document.querySelector<HTMLElement>('tbody td');
-    expect(cell?.style.width).toBe('210px');
+    expect(cell?.style.width).toBe('13.125rem');
   });
 
   it('gives each handle the width its column is measured at before any resize', () => {
@@ -311,9 +311,9 @@ describe('resizable columns', () => {
     renderConnect(table({ storage }));
     fireEvent.pointerDown(handle(), { clientX: 500, pointerId: 1 });
     fireEvent.pointerUp(handle(), { clientX: 0, pointerId: 1 });
-    expect(nameHeader().style.width).toBe('48px');
+    expect(nameHeader().style.width).toBe('3rem');
     fireEvent.keyDown(handle(), { key: 'ArrowRight' });
-    expect(Number.parseInt(nameHeader().style.width, 10)).toBeGreaterThan(48);
+    expect(Number.parseFloat(nameHeader().style.width) * 16).toBeGreaterThan(48);
   });
 
   it('puts a column back to its natural width on a double-click', () => {
@@ -437,5 +437,44 @@ describe('a bulk action that navigates', () => {
       name: 'Compare',
     });
     expect(item.getAttribute('href')).toBe('#/compare?ids=r1,r2');
+  });
+});
+
+describe('a bulk action that cannot run now', () => {
+  it('is drawn disabled with its reason, and a click runs nothing', () => {
+    const run = jest.fn();
+    renderConnect(
+      table({
+        selectable: true,
+        bulkActions: [{ key: 'hide', label: 'Hide', run, disabledReason: 'Phone needed' }],
+      })
+    );
+    fireEvent.click(screen.getByText('Row 1'));
+    const button = within(screen.getByRole('toolbar')).getByText('Hide').closest('button');
+    expect(button?.getAttribute('aria-disabled')).toBe('true');
+    expect(within(screen.getByRole('toolbar')).getByText('Phone needed')).toBeTruthy();
+    fireEvent.click(button as HTMLElement);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('is a disabled item in the row menu with the reason as its hint', () => {
+    const run = jest.fn();
+    renderConnect(
+      table({
+        selectable: true,
+        rowActions: () => [],
+        bulkActions: [{ key: 'hide', label: 'Hide', run, disabledReason: 'Phone needed' }],
+      })
+    );
+    fireEvent.contextMenu(screen.getByText('Row 2'), { clientX: 1, clientY: 1 });
+    const item = within(screen.getByRole('menu', { name: 'Row actions' })).getByRole('menuitem', {
+      name: 'Hide',
+    });
+    expect(item.hasAttribute('disabled') || item.getAttribute('data-disabled') === 'true').toBe(
+      true
+    );
+    expect(item.getAttribute('title')).toBe('Phone needed');
+    fireEvent.click(item);
+    expect(run).not.toHaveBeenCalled();
   });
 });

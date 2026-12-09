@@ -12,13 +12,13 @@
 //
 // Usage: node scripts/check-connect-export-labels.mjs [--root <repo>]
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
+
+import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
 
 const rootFlag = process.argv.indexOf('--root');
 const root = resolve(rootFlag === -1 ? '.' : process.argv[rootFlag + 1]);
-const SOURCE = join(root, 'web/connect');
-const LOCALES = join(root, 'src/i18n/locales');
+const LOCALES = 'src/i18n/locales/';
 
 const RETIRED = /connectPage\.(activity|routes)\.export(Gpx|Fit)\b/;
 const RETIRED_PATHS = [
@@ -39,16 +39,13 @@ const REQUIRED = [
 
 const failures = [];
 
-function sourcesUnder(dir) {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return sourcesUnder(path);
-    return /\.(ts|tsx)$/.test(name) ? [path] : [];
-  });
-}
+const sources = treeSources(root, ['web/connect']);
+refuseEmptyListing(sources, 'check-connect-export-labels: web/connect');
 
-for (const file of sourcesUnder(SOURCE)) {
-  readFileSync(file, 'utf8')
+for (const [file, bytes] of sources) {
+  if (!/\.(ts|tsx)$/.test(file)) continue;
+  bytes
+    .toString('utf8')
     .split('\n')
     .forEach((line, index) => {
       if (RETIRED.test(line)) {
@@ -57,10 +54,20 @@ for (const file of sourcesUnder(SOURCE)) {
     });
 }
 
-const REGIONAL_BASE = { 'en-AU': 'en-GB', 'en-US': 'en-GB', 'es-419': 'es', 'es-ES': 'es' };
-const readLocale = (name) => JSON.parse(readFileSync(join(LOCALES, name), 'utf8'));
+const locales = treeSources(root, ['src/i18n/locales']);
+refuseEmptyListing(locales, 'check-connect-export-labels: src/i18n/locales');
 
-for (const name of readdirSync(LOCALES).filter((file) => file.endsWith('.json'))) {
+const REGIONAL_BASE = { 'en-AU': 'en-GB', 'en-US': 'en-GB', 'es-419': 'es', 'es-ES': 'es' };
+const readLocale = (name) => {
+  const bytes = locales.get(`${LOCALES}${name}`);
+  if (!bytes) throw new Error(`${name} is not in the tree`);
+  return JSON.parse(bytes.toString('utf8'));
+};
+const localeNames = [...locales.keys()]
+  .filter((file) => file.startsWith(LOCALES) && file.endsWith('.json'))
+  .map((file) => file.slice(LOCALES.length));
+
+for (const name of localeNames) {
   const locale = readLocale(name);
   const page = locale.connectPage;
   const base = REGIONAL_BASE[name.replace(/\.json$/, '')];
@@ -71,8 +78,11 @@ for (const name of readdirSync(LOCALES).filter((file) => file.endsWith('.json'))
       failures.push(`${name}: connectPage.${section}.${key} is retired`);
     }
   }
+  // A count label may be held as plural forms, which every plural locale ends in `_other`.
+  const held = (key) => page.export?.[key] ?? page.export?.[`${key}_other`];
+  const heldInBase = (key) => baseExport?.[key] ?? baseExport?.[`${key}_other`];
   for (const key of REQUIRED) {
-    if (typeof (page.export?.[key] ?? baseExport?.[key]) !== 'string') {
+    if (typeof (held(key) ?? heldInBase(key)) !== 'string') {
       failures.push(`${name}: connectPage.export.${key} is missing`);
     }
   }

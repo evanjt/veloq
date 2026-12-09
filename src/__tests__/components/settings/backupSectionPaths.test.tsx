@@ -1,4 +1,5 @@
 import React from 'react';
+import { exportRecordBackupResult as mockExportRecordBackupResult } from '../../__shared__/exportRecordBackupResult';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Alert, Platform, StyleSheet } from 'react-native';
 import * as Notice from '@/shared/ui/Notice';
@@ -74,11 +75,6 @@ const mockDriveForget = jest.fn(async () => {});
 const mockCarrierSignedIn = jest.fn(async (_id: string) => ({ wroteZip: false, carriers: {} }));
 
 let mockIcloudSupported = false;
-let mockIcloudOn = true;
-let mockIcloudState = 'ready';
-const mockSetIcloudOn = jest.fn((on: boolean) => {
-  mockIcloudOn = on;
-});
 const mockIcloudList = jest.fn(async (): Promise<unknown[]> => ICLOUD_BACKUPS);
 const ICLOUD_BACKUPS = [
   {
@@ -220,7 +216,7 @@ jest.mock('@/features/settings/components/NextcloudQrScanner', () => ({
   NextcloudQrScanner: () => null,
 }));
 jest.mock('@/features/settings/hooks/exportIndex', () => ({
-  useExportRecordBackup: () => ({ exportRecordBackup: jest.fn(), exporting: false }),
+  useExportRecordBackup: () => mockExportRecordBackupResult(),
   useImportDatabaseBackup: () => ({
     importDatabaseBackup: () => mockImportBackup(),
     importing: mockImporting,
@@ -235,6 +231,7 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
   }),
   getLastBackupTimestamp: () => null,
   pruneStaleDestinationStamps: () => mockPruneStamps(),
+  hasEarlierIcloudBackups: () => false,
   getUnplacedBackupRecords: async () => mockUnplaced(),
   getLastBackupFailure: () => null,
   getBackupFailures: () => mockFailures,
@@ -266,13 +263,10 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
           ? 'backup.backupFailedDevice'
           : 'backup.backupFailedFolder',
   isIcloudSupported: () => mockIcloudSupported,
-  isIcloudBackupOn: () => mockIcloudOn,
-  setIcloudBackupOn: (on: boolean) => mockSetIcloudOn(on),
-  icloudBackupState: async () => (mockIcloudOn ? mockIcloudState : 'off'),
   icloudBackend: {
     id: 'icloud',
     name: 'iCloud Drive',
-    isAvailable: async () => mockIcloudOn && mockIcloudState === 'ready',
+    isAvailable: async () => true,
     listBackups: () => mockIcloudList(),
     download: (id: string, path: string) => mockDownload(id, path),
   },
@@ -302,9 +296,6 @@ beforeEach(() => {
   jest.spyOn(Notice, 'showNotice');
   mockPush.mockClear();
   mockIcloudSupported = false;
-  mockIcloudOn = true;
-  mockIcloudState = 'ready';
-  mockSetIcloudOn.mockClear();
   mockIcloudList.mockReset();
   mockIcloudList.mockResolvedValue(ICLOUD_BACKUPS);
   mockDriveSupported = false;
@@ -1582,49 +1573,14 @@ it('leaves the legacy import row neither busy nor disabled at rest', async () =>
   expect(state?.disabled).toBeFalsy();
 });
 
-describe('the iCloud Drive destination', () => {
-  it('is not offered off iPhone', async () => {
+describe('the earlier iCloud Drive backups', () => {
+  it('has no destination row or switch on iPhone', async () => {
+    mockIcloudSupported = true;
     await render(<BackupSection part="all" />);
+
     expect(screen.queryByTestId('backup-carrier-icloud')).toBeNull();
-  });
-
-  it('is on with nothing set up, and shows when it last took a backup', async () => {
-    mockIcloudSupported = true;
-    mockDestinationStamps = { icloud: Date.parse('2026-10-03T06:00:00.000Z') };
-    await render(<BackupSection part="all" />);
-    await act(async () => {});
-
-    expect(screen.getByTestId('backup-icloud-switch').props.accessibilityState.checked).toBe(true);
-    expect(screen.getByTestId('backup-carrier-last-icloud')).toHaveTextContent(
-      /backup\.lastBackup:/
-    );
-    expect(screen.queryByTestId('backup-icloud-unavailable')).toBeNull();
-  });
-
-  it('says why when the iPhone cannot write to iCloud, rather than skipping in silence', async () => {
-    mockIcloudSupported = true;
-    mockIcloudState = 'unavailable';
-    await render(<BackupSection part="all" />);
-
-    expect(await screen.findByTestId('backup-icloud-unavailable')).toHaveTextContent(
-      'backup.backupFailedIcloud'
-    );
-  });
-
-  it('turns off from its switch and leaves the backups to be listed', async () => {
-    mockIcloudSupported = true;
-    acceptReplacement(jest.spyOn(Alert, 'alert').mockImplementation(() => {}));
-    await render(<BackupSection part="all" />);
-
-    await act(async () => {
-      await fireEvent.press(screen.getByTestId('backup-icloud-switch'));
-    });
-    expect(mockSetIcloudOn).toHaveBeenCalledWith(false);
-    expect(screen.getByTestId('backup-icloud-switch').props.accessibilityState.checked).toBe(false);
-    expect(screen.queryByTestId('backup-carrier-last-icloud')).toBeNull();
-
-    await openHistory();
-    expect(screen.getByTestId('backup-group-icloud')).toBeTruthy();
+    expect(screen.queryByTestId('backup-icloud-switch')).toBeNull();
+    expect(screen.queryByTestId('backup-carrier-device')).toBeNull();
   });
 
   it('lists its backups among the restore choices, and restores one', async () => {
@@ -1644,51 +1600,12 @@ describe('the iCloud Drive destination', () => {
     );
   });
 
-  it.each([
-    [true, 1],
-    [false, 0],
-  ])('with the destination on %s, reports a listing that failed %i times', async (on, times) => {
+  it('does not report a listing that failed, since the athlete did not ask for it', async () => {
     mockIcloudSupported = true;
-    mockIcloudOn = on;
     mockIcloudList.mockRejectedValue(new Error('iCloud is not available'));
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     await openHistory();
-    expect(alert).toHaveBeenCalledTimes(times);
-  });
-
-  it("names iCloud Drive as the one cloud backup, with no row for the phone's own backup", async () => {
-    mockIcloudSupported = true;
-    await render(<BackupSection part="all" />);
-
-    expect(screen.queryByTestId('backup-carrier-device')).toBeNull();
-    expect(screen.queryByText(/^backup\.carrierDevice/)).toBeNull();
-    expect(screen.getByTestId('backup-carrier-icloud')).toBeTruthy();
-  });
-
-  vaultIt('puts no explanation on the iCloud Drive row', async () => {
-    mockIcloudSupported = true;
-    await render(<BackupSection part="all" />);
-
-    expect(
-      within(screen.getByTestId('backup-carrier-icloud')).queryByTestId('backup-info-destinations')
-    ).toBeNull();
-  });
-
-  it('names iCloud Drive among the destinations a Back Up Now run wrote', async () => {
-    mockIcloudSupported = true;
-    (performBackup as jest.Mock).mockResolvedValueOnce({
-      wroteZip: true,
-      carriers: { icloud: { status: 'written' } },
-    });
-    await render(<BackupSection part="all" />);
-
-    await act(async () => {
-      await fireEvent.press(screen.getByTestId('backup-now-button'));
-    });
-
-    expect(screen.getByTestId('backup-success-message')).toHaveTextContent(
-      /backup\.recordSavedIcloud/
-    );
+    expect(alert).not.toHaveBeenCalled();
   });
 });
 

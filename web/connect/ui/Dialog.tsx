@@ -27,7 +27,8 @@ export function Dialog(props: {
       onClose={props.onClose}
       title={props.title}
       centered={props.anchor !== 'top'}
-      yOffset="var(--space-xl)"
+      size="var(--web-layout-dialog)"
+      yOffset="var(--web-space-xl)"
       trapFocus
       returnFocus
       closeOnEscape
@@ -38,7 +39,7 @@ export function Dialog(props: {
     >
       {props.description ? <p>{props.description}</p> : null}
       {props.children}
-      <Group justify="flex-end" gap="var(--space-sm)" mt="var(--space-md)">
+      <Group justify="flex-end" gap="var(--web-space-sm)" mt="var(--web-space-md)">
         {props.actions}
       </Group>
     </Modal>

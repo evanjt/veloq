@@ -18,6 +18,7 @@ import {
   spacing,
   stroke,
   typography,
+  sizes,
 } from '@/theme';
 import type { MuscleVolume } from '@/types';
 
@@ -275,8 +276,8 @@ const styles = StyleSheet.create({
     minHeight: layout.minTapTarget,
   },
   subtitleDot: {
-    width: 7,
-    height: 7,
+    width: sizes.dot,
+    height: sizes.dot,
     borderRadius: layout.borderRadiusFull,
   },
   scaleSurface: {

@@ -38,6 +38,8 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('@/shared/app/navigation', () => ({ tapTo: jest.fn() }));
 jest.mock('@/features/maps', () => ({
+  resolveFocusActivityId: jest.requireActual('@/features/maps/lib/linkedFocus')
+    .resolveFocusActivityId,
   ...jest.requireActual('@/features/maps/lib/mapDistanceBand'),
   ATTRIBUTION_CLEARANCE: jest.requireActual('@/features/maps/components/AttributionOverlay')
     .ATTRIBUTION_CLEARANCE,

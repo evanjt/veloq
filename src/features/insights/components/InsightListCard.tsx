@@ -11,6 +11,7 @@ import {
   spacing,
   typography,
   themePalette,
+  sizes,
 } from '@/theme';
 import { Card } from '@/shared/ui/Card';
 import { Row } from '@/shared/ui/Row';
@@ -138,8 +139,8 @@ const styles = StyleSheet.create({
     color: darkColors.textPrimary,
   },
   newDot: {
-    width: 6,
-    height: 6,
+    width: sizes.dotSm,
+    height: sizes.dotSm,
     borderRadius: layout.borderRadiusFull,
   },
 });

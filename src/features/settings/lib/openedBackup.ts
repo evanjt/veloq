@@ -1,35 +1,42 @@
 /**
  * A file opened into the app from outside it: tapped in mail, Files or a file
  * manager, or shared from another app. A backup is restored; an activity file
- * (FIT, GPX or TCX), told by its first bytes, goes through the collection import.
+ * (FIT, GPX or TCX), a gzipped one, or a zip of rides, told by its first bytes,
+ * is scanned before anything is stored: one new file is stored at once, and any
+ * other result waits at the import screen's preview for the athlete to confirm.
  *
  * The system hands it over as a link. A file opened on iOS arrives as a
  * `file:` URL to the copy iOS made in the app's `Inbox`, one opened on Android
- * as a `content:` or `file:` URI, and a share on Android as the scheme's
- * `expo-sharing` link, which names nothing and leaves the file with
- * expo-sharing. Each is read through the import picker's own path.
+ * as a `content:` or `file:` URI, and a share as the scheme's `expo-sharing`
+ * link, which names nothing and leaves the file with expo-sharing: on iOS the
+ * share extension's copy in the App Group, on Android the sharing app's URI.
+ * Each is read through the import picker's own path, and a copy made for the
+ * app is deleted once it is read.
  *
  * A launch hands the link over before the engine is open, so a signed-in
  * athlete's file waits here until the launch opens the engine and asks for it.
- * Signed out, the import path holds it for the first sign-in, as it does a
- * picked file.
+ * Signed out, a backup is held by the import path for the first sign-in, as a
+ * picked one is, and an activity file waits in a folder of the documents
+ * directory until a library opens, whatever the session.
  */
 
 import type { TFunction } from 'i18next';
+import { router } from 'expo-router';
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { getStoredCredentials } from '@/shared/app/AuthStore';
+import { appGroupPath } from '@/shared/native/appGroup';
 import { debug } from '@/shared/debug/debug';
-import { FfiImportPhase } from 'veloqrs';
-import { readImportProgress, startCollectionImport } from '@/shared/native/collectionImport';
-import { IMPORT_STAGING_DIR, restoreCopyUri } from '@/shared/storage/cacheFiles';
+import { FfiImportHalt_Tags, FfiImportPhase } from 'veloqrs';
+import { readImportProgress, scanCollection } from '@/shared/native/collectionImport';
+import { restoreCopyUri } from '@/shared/storage/cacheFiles';
 import { inform } from '@/shared/ui/dialog';
 import { markPlatformRecordAnswered } from './autobackup/autoBackup';
 import { importWaitsForSignIn } from './backup';
 import { importBackupFile } from './importBackupFile';
 import { ACTIVITY_HEAD_BYTES, activityExtensionOfBytes } from './activityFileKind';
 import { backupExtension, extensionOfBytes } from './backupFileKind';
-import { takeSharedFile } from './shareFile';
+import { takeSharedFiles } from './shareFile';
 
 const log = debug.create('OpenedBackup');
 
@@ -66,46 +73,172 @@ function nameToImport(head: string, name: string): string {
 /** How often a running collection import is read again, in milliseconds. */
 const FOLLOW_MS = 1000;
 
+/** Where an opened activity file waits for the engine, in the documents directory so no cache purge reaches it. */
+const ACTIVITY_QUEUE_DIR = 'opened-activities/';
+
+/** Where a scanned file stays until its run is confirmed or cancelled: the run reads it again to store it. */
+const ACTIVITY_PREVIEW_DIR = 'opened-previews/';
+
+function documentsRoot(dir: string): string {
+  const docs = FileSystem.documentDirectory;
+  if (!docs) throw new Error('Device storage not available');
+  return `${docs}${dir}`;
+}
+
+const activityQueueRoot = () => documentsRoot(ACTIVITY_QUEUE_DIR);
+const activityPreviewRoot = () => documentsRoot(ACTIVITY_PREVIEW_DIR);
+
+/** The folder each run left for the preview holds, by run id, for as long as this process runs. */
+const previewFolders = new Map<number, string>();
+
+/** Delete the folder a run left for the preview, once the engine no longer needs it. */
+export async function deleteOpenedPreview(runId: number): Promise<void> {
+  const folder = previewFolders.get(runId);
+  if (folder === undefined) return;
+  previewFolders.delete(runId);
+  await FileSystem.deleteAsync(folder, { idempotent: true }).catch(() => {});
+}
+
 /**
- * Import an opened activity file through the collection import, alone in a staging directory the
- * way a pick is, and wait for the job to settle so the next opened file starts after it.
+ * Delete the preview folders no run holds: a scanned run lives in the engine's memory only, so
+ * after a launch none is left to confirm. A running import may still read its folder, so
+ * those stay.
  */
-async function importActivityFile(
+export async function sweepOpenedPreviews(): Promise<void> {
+  if (readImportProgress().phase === FfiImportPhase.Running) return;
+  const root = activityPreviewRoot();
+  const entries = await FileSystem.readDirectoryAsync(root).catch(() => [] as string[]);
+  await Promise.all(
+    entries
+      .filter((entry) => !new Set(previewFolders.values()).has(`${root}${entry}`))
+      .map((entry) =>
+        FileSystem.deleteAsync(`${root}${entry}`, { idempotent: true }).catch(() => {})
+      )
+  );
+}
+
+let swept = false;
+
+/** Delete every opened activity file the app holds, waiting or scanned: the library wipe's share of them. */
+export async function deleteOpenedActivityFiles(): Promise<void> {
+  await Promise.all(
+    [activityQueueRoot(), activityPreviewRoot()].map((root) =>
+      FileSystem.deleteAsync(root, { idempotent: true })
+    )
+  );
+}
+
+let queueCounter = 0;
+
+/** How an entry's folder name says the file came in, so a relaunch scans it under the same origin. */
+type Origin = 'opened' | 'share';
+const originOf = (entry: string): Origin => (entry.startsWith('share-') ? 'share' : 'opened');
+
+/** Keep an opened activity file, alone in its own folder, until the engine can scan it. */
+async function queueActivityFile(
   copyUri: string,
   name: string,
   extension: string,
-  t: TFunction
+  origin: Origin
 ): Promise<void> {
-  const cacheDir = FileSystem.cacheDirectory;
-  if (!cacheDir) throw new Error('Device storage not available');
-  const dir = `${cacheDir}${IMPORT_STAGING_DIR}opened-${Date.now().toString(36)}`;
-  try {
-    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
-    const staged = name.toLowerCase().endsWith(extension)
-      ? name
-      : `${name || 'activity'}${extension}`;
-    await FileSystem.copyAsync({ from: copyUri, to: `${dir}/${staged}` });
-    if (!startCollectionImport(dir)) {
-      inform({ title: t('backup.notRestoredTitle'), message: t('backup.importError') });
-      return;
-    }
-    while (readImportProgress().phase === FfiImportPhase.Running) {
-      await new Promise((resolve) => setTimeout(resolve, FOLLOW_MS));
-    }
-  } finally {
-    await FileSystem.deleteAsync(dir, { idempotent: true }).catch(() => {});
+  const dir = `${activityQueueRoot()}${origin}-${Date.now().toString(36)}-${queueCounter++}`;
+  await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+  const staged = name.toLowerCase().endsWith(extension)
+    ? name
+    : `${name || 'activity'}${extension}`;
+  await FileSystem.copyAsync({ from: copyUri, to: `${dir}/${staged}` });
+}
+
+/** Wait for a running collection import to settle. */
+async function settleImport(): Promise<void> {
+  while (readImportProgress().phase === FfiImportPhase.Running) {
+    await new Promise((resolve) => setTimeout(resolve, FOLLOW_MS));
   }
 }
 
-/** iOS copies an opened file into the documents `Inbox`, where only the app deletes it. */
-function isInboxCopy(uri: string): boolean {
-  const docs = FileSystem.documentDirectory;
-  return docs !== null && uri.startsWith(`${docs}Inbox/`);
+/**
+ * Scan the queued activity files one at a time, each behind any import already running. A new
+ * file the engine stores at once is deleted; a run left for the preview keeps its folder and
+ * opens the import screen on it. A file the engine will not scan now goes back to the queue for
+ * the next ask, and stops the drain.
+ */
+async function drainActivityQueue(t: TFunction): Promise<boolean> {
+  const root = activityQueueRoot();
+  const entries = (await FileSystem.readDirectoryAsync(root).catch(() => [] as string[])).sort();
+  let took = false;
+  for (const entry of entries) {
+    await settleImport();
+    const waiting = `${root}${entry}`;
+    const scanned = `${activityPreviewRoot()}${entry}`;
+    // The run reads its files again at confirm, so they sit at one path from the scan on.
+    await FileSystem.makeDirectoryAsync(activityPreviewRoot(), { intermediates: true });
+    await FileSystem.moveAsync({ from: waiting, to: scanned });
+    let result;
+    try {
+      result = await scanCollection(scanned, originOf(entry));
+    } catch (error) {
+      log.warn('Queued activity file kept: the scan failed:', error);
+      await FileSystem.moveAsync({ from: scanned, to: waiting });
+      break;
+    }
+    if (result.halt?.tag === FfiImportHalt_Tags.Unstorable) {
+      log.warn('Queued activity file kept: the engine would not scan it');
+      await FileSystem.moveAsync({ from: scanned, to: waiting });
+      break;
+    }
+    took = true;
+    if (result.runId !== undefined && !result.imported) {
+      previewFolders.set(result.runId, scanned);
+      router.push({ pathname: '/import-collection', params: { runId: String(result.runId) } });
+      continue;
+    }
+    await FileSystem.deleteAsync(scanned, { idempotent: true }).catch(() => {});
+    if (result.halt?.tag === FfiImportHalt_Tags.Unreadable) {
+      inform({ title: t('backup.notRestoredTitle'), message: t('backup.importError') });
+    }
+  }
+  return took;
 }
 
+/**
+ * The folder of the App Group the iOS share extension copies each shared file
+ * into, one folder per file, so no shared name meets a file the app keeps at
+ * the group's root.
+ */
+export const SHARED_INTO_FOLDER = 'shared-into';
+
+/**
+ * What to delete once a handed-over file is read: iOS's `Inbox` copy of an
+ * opened file, or the share extension's folder holding its copy. Null for a
+ * file the app was only lent, a content URI or a file of the athlete's.
+ */
+function handedOverCopy(uri: string): string | null {
+  const docs = FileSystem.documentDirectory;
+  if (docs !== null && uri.startsWith(`${docs}Inbox/`)) return uri;
+  const group = appGroupPath();
+  if (!group) return null;
+  const shared = `file://${encodeURI(group)}${SHARED_INTO_FOLDER}/`;
+  const folder = /^([^/]+)\/[^/]+$/.exec(uri.startsWith(shared) ? uri.slice(shared.length) : '');
+  return folder ? `${shared}${folder[1]}/` : null;
+}
+
+type Source = { uri: string; name: string | null };
+
 async function importOpened(opened: Opened, t: TFunction): Promise<void> {
-  const source = opened.kind === 'file' ? { uri: opened.uri, name: null } : await takeSharedFile();
-  if (!source) return;
+  const sources: Source[] =
+    opened.kind === 'file' ? [{ uri: opened.uri, name: null }] : await takeSharedFiles();
+  for (const source of sources) {
+    try {
+      await importSource(source, opened.kind === 'share' ? 'share' : 'opened', t);
+    } catch (error) {
+      // One unreadable file of several does not stop the rest.
+      log.warn('Opened file not read:', error instanceof Error ? error.message : error);
+      inform({ title: t('backup.notRestoredTitle'), message: t('backup.importError') });
+    }
+  }
+}
+
+async function importSource(source: Source, origin: Origin, t: TFunction): Promise<void> {
   const name = source.name || fileNameOf(source.uri);
   const copyUri = await restoreCopyUri(`opened-${Date.now()}`);
   try {
@@ -117,7 +250,7 @@ async function importOpened(opened: Opened, t: TFunction): Promise<void> {
     });
     const activity = activityExtensionOfBytes(head);
     if (activity) {
-      await importActivityFile(copyUri, name, activity, t);
+      await queueActivityFile(copyUri, name, activity, origin);
       return;
     }
     const result = await importBackupFile(copyUri, nameToImport(head, name), t);
@@ -126,8 +259,9 @@ async function importOpened(opened: Opened, t: TFunction): Promise<void> {
     if (result?.success) markPlatformRecordAnswered();
   } finally {
     await FileSystem.deleteAsync(copyUri, { idempotent: true }).catch(() => {});
-    if (isInboxCopy(source.uri)) {
-      await FileSystem.deleteAsync(source.uri, { idempotent: true }).catch(() => {});
+    const handedOver = handedOverCopy(source.uri);
+    if (handedOver) {
+      await FileSystem.deleteAsync(handedOver, { idempotent: true }).catch(() => {});
     }
   }
 }
@@ -145,23 +279,31 @@ export function receiveOpenedFile(url: string): boolean {
   return opened !== null;
 }
 
-/** Signed in, the engine opens later in the launch, which asks again. */
+/** Signed in, the engine opens later in the launch, which asks again. A backup picked with no session is held by the import path. */
 const waitsForEngine = () => importWaitsForSignIn() && Boolean(getStoredCredentials().athleteId);
 
 async function applyPending(t: TFunction): Promise<boolean> {
   let took = false;
-  // A file opened while another restores is taken after it.
-  while (pending && !waitsForEngine()) {
-    const opened = pending;
-    pending = null;
-    took = true;
-    try {
-      await importOpened(opened, t);
-    } catch (error) {
-      log.warn('Opened file not read:', error instanceof Error ? error.message : error);
-      inform({ title: t('backup.notRestoredTitle'), message: t('backup.importError') });
-    }
+  if (!swept && !waitsForEngine()) {
+    swept = true;
+    await sweepOpenedPreviews();
   }
+  do {
+    // A file opened while another restores is taken after it.
+    while (pending && !waitsForEngine()) {
+      const opened = pending;
+      pending = null;
+      took = true;
+      try {
+        await importOpened(opened, t);
+      } catch (error) {
+        log.warn('Opened file not read:', error instanceof Error ? error.message : error);
+        inform({ title: t('backup.notRestoredTitle'), message: t('backup.importError') });
+      }
+    }
+    // Activity files wait in the queue for whatever session opens the engine.
+    if (!importWaitsForSignIn() && (await drainActivityQueue(t))) took = true;
+  } while (pending && !waitsForEngine());
   return took;
 }
 

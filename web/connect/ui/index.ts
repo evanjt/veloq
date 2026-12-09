@@ -1,3 +1,7 @@
+// The kit, for the pages. The shell and anything else the first open loads
+// import the kit's files directly: the bundler places a file by whether the
+// entry reaches it, not by what the entry uses, so one import of this index
+// from the shell puts every component here into the first open.
 export {
   Button,
   ExternalLink,
@@ -31,6 +35,7 @@ export { EmptyState, ErrorState, Skeleton } from './States';
 export type { SkeletonShape } from './States';
 export { FilePicker } from './FilePicker';
 export { Checkbox, ChipButton, Switch, TextField, TitleButton } from './Controls';
+export { WriteReason } from './WriteReason';
 export { ManagePanel, NameField, type ManageGroup, type ManageRow } from './ManagePanel';
 export { ConfirmDialog, Dialog } from './Dialog';
 export { ExportMenu } from './ExportMenu';
@@ -43,6 +48,4 @@ export { Kbd } from './Kbd';
 export { NavLink } from './NavLink';
 export { ShellFrame } from './ShellFrame';
 export { Popover, PopoverFrame } from './Popover';
-export { DateRangePicker, type DayRange } from './DateRangePicker';
 export { RangeSlider, type Range } from './RangeSlider';
-export { PeriodPicker } from './PeriodPicker';

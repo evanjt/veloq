@@ -169,13 +169,14 @@ function overviewHtml(protocol, minProtocol) {
   return `
 <section id="overview">
   <h2>How the link works</h2>
+  <p>New to it? <a href="start/">Getting started with Python</a> installs the client and reads the library in a few minutes.</p>
   <p>The ${SITE_NAME} app on the phone holds the athlete's library. A browser page reads and edits it over a direct, encrypted connection between the browser and the phone. No server holds the library: a relay only introduces the two, and sees neither the requests nor the replies.</p>
 
   <h3 id="pairing">Pairing</h3>
   <ol>
     <li>The browser shows a QR code holding a room id, a one-time secret, its own certificate fingerprint and an expiry.</li>
     <li>The phone scans it and the browser connects.</li>
-    <li>Each side proves it holds the secret with an HMAC over both certificates, the browser with <code>pair.prove</code> and the phone in its answer. A relay that swapped either certificate cannot make a proof that verifies.</li>
+    <li>Each side proves it holds the secret with an HMAC over both certificates, the browser with <code>pair.prove</code> and the phone in its answer. A relay that swapped either certificate cannot make a proof that verifies. A client that was linked before and lost its certificate may name the old one as <code>previous</code> in <code>pair.prove</code>, so the phone renews that link in place of listing a new device.</li>
     <li>The browser polls <code>pair.status</code>, which answers <code>waiting</code>, <code>confirmed</code> or <code>declined</code>. The athlete confirms on the phone, and only then is the browser pinned by its certificate fingerprint.</li>
   </ol>
   <p>The secret is spent on its first use, whether the proof was good or bad, and an invitation lasts at most two minutes. Until a browser is pinned, the only methods the phone answers are the pairing methods; any other is answered with the error <code>not linked</code>. The pairing methods are not rows of the method table below.</p>
@@ -201,6 +202,10 @@ function overviewHtml(protocol, minProtocol) {
   <h3 id="versions">Versions</h3>
   <p>This reference describes protocol ${protocol}, and the phone still answers protocol ${minProtocol}. A page and a phone each name a range in <code>link.hello</code> and speak the highest version both hold, so an app one release behind the page keeps working. A method added within a version is additive. A method removed or reshaped, or any change to the frame layout or its encoding, raises the version. A request that names a version the phone does not speak is answered with the error <code>version</code>.</p>
 
+  <h3 id="have">Asking with what you hold</h3>
+  <p>A read request may carry <code>have</code>, the lower-case hex SHA-256 of the UTF-8 text of the <code>result</code> the client holds for the same method and arguments. Take the digest over the result text as the reply carried it, before it is parsed. The phone runs the read and, when the digest of the result it made equals <code>have</code>, replies <code>{"id": n, "same": true}</code> and sends no result. Otherwise the reply is the usual one. <code>have</code> on a write, a spool or a phone ask is ignored, and a phone below protocol 4 ignores it and answers whole.</p>
+  <p><code>sync.changes</code> answers what moved since a revision, so a client that held answers between connections asks once which are still right. The <code>changed</code> event carries the feed's <code>revision</code> beside <code>generation</code>.</p>
+
   <h3 id="errors">Errors</h3>
   <table>
     <thead><tr><th>Error</th><th>When</th></tr></thead>
@@ -215,6 +220,7 @@ function overviewHtml(protocol, minProtocol) {
       <tr><td><code>busy</code></td><td>A request while 16 are already outstanding. It is not run.</td></tr>
       <tr><td><code>bad id</code></td><td>An id that is zero or does not fit 32 bits.</td></tr>
       <tr><td><code>version</code></td><td>A request that names a protocol version the phone does not speak.</td></tr>
+      <tr><td><code>This Connect page is older than Veloq &hellip;</code></td><td>Params carrying a field the phone retired, which only a page older than the phone sends. The reply also carries <code>reload: true</code> and the phone's build as <code>app</code>; a page reloads itself to fetch the build that matches.</td></tr>
       <tr><td><code>engine not initialised</code></td><td>A request before the phone has opened its library.</td></tr>
     </tbody>
   </table>
@@ -225,7 +231,7 @@ function overviewHtml(protocol, minProtocol) {
 </section>`;
 }
 
-const STYLE = `
+export const STYLE = `
 :root{--primary:#2f6699;--bg:#fafafa;--text:#1a1a1a;--muted:#666;--card:#fff;--border:#e0e0e0;--code:#f0f0f0;--write:#8a4b00}
 @media (prefers-color-scheme:dark){:root{--primary:#6aa3d8;--bg:#121212;--text:#fff;--muted:#aaa;--card:#1e1e1e;--border:#333;--code:#2a2a2a;--write:#e8a85c}}
 *{box-sizing:border-box}
@@ -252,9 +258,28 @@ nav.index h3{break-after:avoid;margin:12px 0 4px}
 `;
 
 /**
+ * What a read's answer depends on, in a line: the domains it reads, the item it is about, the
+ * arguments that name the present and whether a client keeps it. A write says none.
+ * @param {{ reads?: string[], item?: { domain: string, argument: string } | null,
+ *   clock?: string[], hold?: string | null }} method
+ * @returns {string}
+ */
+function dependsHtml(method) {
+  if (!method.hold) return '';
+  const parts = [`kept: ${method.hold}`];
+  if (method.reads?.length) parts.push(`reads: ${method.reads.join(', ')}`);
+  if (method.item)
+    parts.push(`about the ${method.item.domain} item named by ${method.item.argument}`);
+  if (method.clock?.length) parts.push(`present named by: ${method.clock.join(', ')}`);
+  return `\n  <p class="muted">${escapeHtml(parts.join('. '))}.</p>`;
+}
+
+/**
  * The whole page.
  * @param {{ protocol: number, minProtocol: number,
- *   methods: { name: string, write: boolean, description?: string, params: Node, result: Node }[],
+ *   methods: { name: string, write: boolean, description?: string, params: Node, result: Node,
+ *     reads?: string[], item?: { domain: string, argument: string } | null, clock?: string[],
+ *     hold?: string | null }[],
  *   farewells?: Node, $defs: Record<string, Node> }} schema
  * @returns {string}
  */
@@ -291,7 +316,7 @@ export function renderApiReference(schema) {
       return `
 <article class="method" id="${escapeHtml(method.name)}">
   <h3><code>${escapeHtml(method.name)}</code>${flag}</h3>
-  <p>${escapeHtml(/** @type {string} */ (method.description).trim())}</p>
+  <p>${escapeHtml(/** @type {string} */ (method.description).trim())}</p>${dependsHtml(method)}
   <h4>Params: ${typeHtml(method.params)}</h4>
   <div class="table-wrap">${shapeHtml(params, 'Takes no fields: send an empty object.')}</div>
   <h4>Reply: ${typeHtml(method.result)}</h4>

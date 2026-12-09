@@ -51,6 +51,17 @@ const SWITCH_OFF = `- runFlow:
     checked: false
 `;
 
+const HELPER_SHOT = `- runFlow:
+    file: helpers/store-shot.yaml
+    env:
+      SHOT: "01-feed"
+`;
+
+const SWITCH_OFF_GONE = SWITCH_OFF.replace(
+  /- assertVisible:\n    id: "settings-debug-switch"\n    checked: false\n/,
+  '- assertNotVisible:\n    id: "settings-debug-switch"\n'
+);
+
 function fixture(flow: string, helper: string): string {
   const root = mkdtempSync(join(tmpdir(), 'maestro-capture-debug-'));
   roots.push(root);
@@ -111,4 +122,29 @@ it('fails when debug mode is switched off without asserting the switch reads off
   const run = runGuard(root);
   expect(run.status).toBe(1);
   expect(run.output).toContain('switches debug mode off without asserting the switch reads off');
+});
+
+it('fails on a store-shot helper call with no debug-absent check before it', () => {
+  const root = fixture(HEADER + SWITCH_OFF + HELPER_SHOT, HELPER);
+  const run = runGuard(root);
+  expect(run.status).toBe(1);
+  expect(run.output).toContain(
+    'the shot at step 3 is not preceded by helpers/assert-debug-ui-absent.yaml'
+  );
+});
+
+it('passes a store-shot helper call that follows the debug-absent check', () => {
+  const root = fixture(
+    HEADER +
+      '- runFlow:\n    file: helpers/assert-debug-ui-absent.yaml\n' +
+      HELPER_SHOT +
+      SWITCH_OFF,
+    HELPER
+  );
+  expect(runGuard(root).status).toBe(0);
+});
+
+it('accepts the switch gone after the switch-off as the assertion', () => {
+  const root = fixture(HEADER + SHOT + SWITCH_OFF_GONE, HELPER);
+  expect(runGuard(root).status).toBe(0);
 });

@@ -1,0 +1,11 @@
+# One design reference screen, run on its own so a hang names it.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../../helpers/capture-design-ref.yaml
+    env:
+      LINK: "veloq://summary-card-settings"
+      TARGET: "summary-card-settings-screen"
+      READY: "summary-card-settings-screen"
+      NAME: "summary-card-settings"
+      PAGES: "2"

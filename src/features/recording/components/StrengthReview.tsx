@@ -1,3 +1,4 @@
+import { recordingOwnerId } from '@/shared/app/recordingOwner';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
@@ -5,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 import { strength, type FfiLiveStrengthSession } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
-import { useAuthStore } from '@/shared/app/AuthStore';
 import { returnTo } from '@/shared/app/navigation';
 import { useDiscardGuard } from '@/shared/app/useDiscardGuard';
 import { engineErrorKey } from '@/shared/native/engineError';
@@ -63,7 +63,7 @@ export function StrengthReview({
   );
 
   const handleSave = useCallback(async () => {
-    const athleteId = useAuthStore.getState().athleteId;
+    const athleteId = recordingOwnerId();
     if (!athleteId || saving) return;
     setSaving(true);
     setError(null);

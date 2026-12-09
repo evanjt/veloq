@@ -13,14 +13,17 @@ import {
   FAREWELL,
   PAIR_MS,
   RECONNECT_MS,
-  STUN,
+  invitation as invitationText,
   TIMED_OUT,
   TOOL,
+  DIRECT_MS,
   connect,
+  connectDirect,
   identity,
   stateDir,
+  stunUrl,
 } from './link.mjs';
-import { Failure, proof, roomFor, selfCheck } from './protocol.mjs';
+import { Failure, helloAddress, parseAddress, proof, roomFor, selfCheck } from './protocol.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DAY = 86_400;
@@ -63,7 +66,7 @@ async function readLibrary(s, now) {
   const timed = async (method, params) => {
     const before = s.wire();
     const started = performance.now();
-    const result = await s.ask(method, params, ASK_MS);
+    const result = await s.read(method, params, ASK_MS);
     const bytes = s.wire() - before;
     console.error(`${method.padEnd(16)} ${bytes} B  ${Math.round(performance.now() - started)} ms`);
     return result;
@@ -90,37 +93,68 @@ async function readLibrary(s, now) {
   return { activities: page.cards, newestActivity: activity, fitness };
 }
 
-async function run(argv) {
+/**
+ * Reaches a paired phone: at an address first with no relay (`VELOQ_LINK_PHONE`, else the one a
+ * hello kept), then through the relay unless `VELOQ_LINK_DIRECT_ONLY=1`.
+ */
+async function reconnect(id, stun, secret, saved) {
+  const given = process.env.VELOQ_LINK_PHONE;
+  const address = given ? parseAddress(given) : helloAddress({ direct: saved.phoneAddress });
+  const directOnly = process.env.VELOQ_LINK_DIRECT_ONLY === '1';
+  if (address) {
+    try {
+      const s = await connectDirect(id, secret, saved.phone, address, DIRECT_MS);
+      return { s, hello: await s.hello(DIRECT_MS) };
+    } catch (error) {
+      if (directOnly) {
+        throw new Failure(
+          `the phone did not answer at ${address.address}:${address.port}: open Veloq on it, ` +
+            'on the same network, with direct connections switched on'
+        );
+      }
+    }
+  } else if (directOnly) {
+    throw new Failure(
+      'direct connection only, and no phone address is known: set VELOQ_LINK_PHONE ' +
+        'or connect once through the relay'
+    );
+  }
+  const room = roomFor(secret, id.fingerprint, saved.phone);
+  const { s } = await connect(id, stun, room, saved.phone, RECONNECT_MS);
+  return { s, hello: await s.hello(ASK_MS) };
+}
+
+async function pair(id, stun, secret) {
   const { default: qrcode } = await import('qrcode-terminal');
+  const room = randomBytes(16).toString('base64url');
+  const invitation = invitationText({
+    room,
+    secret,
+    fp: id.fingerprint,
+    now: utcNow(),
+  });
+  console.error('Scan this in Veloq, Linked devices, within two minutes:\n');
+  qrcode.generate(invitation, { small: true }, (drawn) => console.error(drawn));
+  const { s, phone } = await connect(id, stun, room, null, PAIR_MS);
+  await prove(s, secret, id, phone);
+  return { s, phone, hello: await s.hello(ASK_MS) };
+}
+
+async function run(argv) {
   const dir = stateDir();
-  const stun = argv.includes('--no-stun') ? null : STUN;
+  const stun = argv.includes('--no-stun') ? null : stunUrl();
   const id = identity(dir);
   const pairingPath = join(dir, 'pairing.json');
   const saved = existsSync(pairingPath) ? JSON.parse(readFileSync(pairingPath, 'utf8')) : null;
   const secret = saved ? Buffer.from(saved.secret, 'base64url') : randomBytes(32);
-  const room = saved
-    ? roomFor(secret, id.fingerprint, saved.phone)
-    : randomBytes(16).toString('base64url');
-  if (!saved) {
-    const invitation = JSON.stringify({
-      v: 2,
-      room,
-      secret: secret.toString('base64url'),
-      fp: id.fingerprint,
-      exp: utcNow() + 120,
-      kind: 'computer',
-      scope: ['read'],
-    });
-    console.error('Scan this in Veloq, Linked devices, within two minutes:\n');
-    qrcode.generate(invitation, { small: true }, (drawn) => console.error(drawn));
-  }
-  const wait = saved ? RECONNECT_MS : PAIR_MS;
-  const { s, phone } = await connect(id, stun, room, saved?.phone ?? null, wait);
-  if (!saved) await prove(s, secret, id, phone);
-  const hello = await s.hello(ASK_MS);
+  const { s, hello, phone } = saved
+    ? { ...(await reconnect(id, stun, secret, saved)), phone: saved.phone }
+    : await pair(id, stun, secret);
   console.error(`Connected to ${hello.device ?? 'the phone'} (Veloq ${hello.app}).`);
-  if (!saved) {
-    const keep = { secret: secret.toString('base64url'), phone };
+  const named = helloAddress(hello);
+  const kept = helloAddress({ direct: saved?.phoneAddress });
+  if (!saved || (named && JSON.stringify(named) !== JSON.stringify(kept))) {
+    const keep = { secret: secret.toString('base64url'), phone, phoneAddress: named ?? undefined };
     writeFileSync(pairingPath, `${JSON.stringify(keep)}\n`, { mode: 0o600 });
   }
   console.log(JSON.stringify(await readLibrary(s, wallNow()), null, 2));

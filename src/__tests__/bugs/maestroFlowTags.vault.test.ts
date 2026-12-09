@@ -36,8 +36,12 @@ const KNOWN_PACKS = new Set([
   'pack-recording-long',
 ]);
 
-// Flows that sign in to a real library: no suite may pick them up, so they carry no tier tag.
-const REAL_LIBRARY_FLOWS = new Set(['first-sync-section-growth.yaml']);
+// Flows no suite may pick up, so they carry no tier tag: one signs in to a real
+// library, one needs a runner to hand it a sealed export and its recovery key.
+const UNTIERED_FLOWS = new Set([
+  'first-sync-section-growth.yaml',
+  'backup-import-recovery-key.yaml',
+]);
 
 const flowFiles = fs
   .readdirSync(MAESTRO_DIR)
@@ -88,7 +92,7 @@ describe('maestro flow tags', () => {
 
   it.each(flowFiles)('%s has exactly one tier tag', (file) => {
     const content = readFlow(file);
-    if (REAL_LIBRARY_FLOWS.has(file)) {
+    if (UNTIERED_FLOWS.has(file)) {
       expect(tierTags(content)).toHaveLength(0);
       return;
     }
@@ -97,7 +101,7 @@ describe('maestro flow tags', () => {
 
   it.each(flowFiles)('%s pack tagging matches its tier', (file) => {
     const content = readFlow(file);
-    if (REAL_LIBRARY_FLOWS.has(file)) {
+    if (UNTIERED_FLOWS.has(file)) {
       expect(packTags(content)).toHaveLength(0);
       return;
     }

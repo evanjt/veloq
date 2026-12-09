@@ -27,6 +27,7 @@ import * as haptics from '@/shared/ui/haptics';
 import { useTranslation } from 'react-i18next';
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { recordingOwnerId } from '@/shared/app/recordingOwner';
 import { canTurnOnLocationServices } from '@/shared/app/permissions/locationServices';
 import {
   colors,
@@ -59,6 +60,7 @@ import {
   useRecordingPreferences,
   useLibrarySports,
   usePermissionUpgrade,
+  useSwitchToApiKey,
   useUploadPermissionStore,
   promptInterruptedRecording,
   sessionReturnRoute,
@@ -108,7 +110,13 @@ function RecordScreenContent() {
   const { canRecord, reason } = useCanRecord();
   const ridingWithoutScope = useUploadPermissionStore((s) => s.recordingWithoutScope);
   const continueWithoutScope = useUploadPermissionStore((s) => s.continueWithoutScope);
-  const { upgradePermissions, isUpgrading, error: upgradeError } = usePermissionUpgrade();
+  const {
+    upgradePermissions,
+    isUpgrading,
+    error: upgradeError,
+    offersApiKey,
+  } = usePermissionUpgrade();
+  const apiKey = useSwitchToApiKey();
   const recentTypes = useRecordingPreferences((s) => s.recentActivityTypes);
   const isLoaded = useRecordingPreferences((s) => s.isLoaded);
   const sessionStatus = useRecordingStore((s) => s.status);
@@ -146,7 +154,8 @@ function RecordScreenContent() {
   useEffect(() => {
     const auth = useAuthStore.getState();
     const session = useRecordingStore.getState();
-    if (!auth.isAuthenticated || !auth.athleteId || session.athleteId !== auth.athleteId) return;
+    const owner = recordingOwnerId();
+    if (!auth.isAuthenticated || !owner || session.athleteId !== owner) return;
     const route = sessionReturnRoute(session);
     if (route) replaceTo(route);
   }, []);
@@ -235,9 +244,10 @@ function RecordScreenContent() {
         <RecordingGate
           reason={reason === 'checking' ? 'no_permission' : reason}
           onGrantAccess={upgradePermissions}
+          onUseApiKey={offersApiKey ? apiKey.switchToApiKey : undefined}
           onContinue={reason === 'no_permission' ? continueWithoutScope : undefined}
           isUpgrading={isUpgrading}
-          error={upgradeError}
+          error={upgradeError ?? apiKey.error}
         />
       </ScreenSafeAreaView>
     );

@@ -5,9 +5,9 @@
  * once Apple or Google has answered. Either can refuse the push, and only an
  * unregistered device is something the worker acts on: a missing or revoked
  * platform credential refuses every push to that platform, and the only place
- * that shows is the log. So every refusal is logged, as an object Workers Logs
- * indexes by field, and Expo's message is logged with the token taken out,
- * since Expo writes the token into it.
+ * that shows is the log. So every refusal is reported by its stage, Expo's
+ * error code, platform and legacy flag. Expo's message is never kept, since it
+ * can name the token and other values.
  */
 
 /** A ticket or a receipt, as Expo returns either. */
@@ -30,10 +30,8 @@ export interface SentPush {
 export type RefusalStage = "ticket" | "receipt";
 
 export interface PushRefusal {
-  event: "expo_push_refused";
   stage: RefusalStage;
   error: string;
-  message: string;
   platform: string;
   legacy: boolean;
 }
@@ -55,26 +53,16 @@ export const RECEIPT_TTL_SECONDS = 3 * 60 * 60;
 /** Expo takes at most this many ids in one receipt request. */
 export const RECEIPT_BATCH = 1000;
 
-const EXPO_TOKEN = /Expo(nent)?PushToken\[[^\]]*\]/g;
-
-/** Expo's text with the token, and anything shaped like one, taken out. */
-export function withoutToken(text: string, token: string): string {
-  const named = token ? text.split(token).join("<token>") : text;
-  return named.replace(EXPO_TOKEN, "<token>");
-}
-
-/** The line a refused ticket or receipt is logged as, or null for one that is ok. */
+/** What a refused ticket or receipt is reported as, or null for one that is ok. */
 export function pushRefusal(
   stage: RefusalStage,
   outcome: ExpoOutcome,
-  sent: Pick<SentPush, "token" | "platform" | "legacy">
+  sent: Pick<SentPush, "platform" | "legacy">
 ): PushRefusal | null {
   if (outcome.status !== "error") return null;
   return {
-    event: "expo_push_refused",
     stage,
     error: outcome.details?.error ?? "unknown",
-    message: withoutToken(outcome.message ?? "", sent.token),
     platform: sent.platform,
     legacy: sent.legacy,
   };

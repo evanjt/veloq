@@ -43,7 +43,7 @@ const CHANGE_POLL: Duration = Duration::from_secs(1);
 /// How long an accepted offer may take to become an admitted connection. A
 /// client that sends no connectivity check never connects, and without this
 /// its thread and socket would be held until the app is backgrounded.
-const SETUP_LIMIT: Duration = Duration::from_secs(15);
+pub(super) const SETUP_LIMIT: Duration = Duration::from_secs(15);
 
 /// The most bytes of messages the phone sends unasked (busy, refusals and
 /// change events) that may wait in the outbox. A browser that sends asks and
@@ -197,6 +197,63 @@ impl Outbox {
     }
 }
 
+/// What one datagram read gave.
+pub(super) enum Received {
+    /// A datagram of this many bytes, now in the buffer, from this address.
+    Packet(usize, SocketAddr),
+    /// Nothing arrived within the wait.
+    Idle,
+    /// Nothing more will arrive.
+    Ended,
+}
+
+/// Where a connection's datagrams come from and go. A relayed connection owns
+/// a socket of its own; a direct one reads what the listener routes to it and
+/// sends through the listener's socket.
+pub(super) trait Transport: Send + 'static {
+    /// The address datagrams to this connection arrive at.
+    fn local(&self) -> Option<SocketAddr>;
+    /// Send one datagram.
+    fn send(&self, contents: &[u8], to: SocketAddr);
+    /// Wait up to `wait` for a datagram, leaving it in `buf`.
+    fn receive(&self, buf: &mut Vec<u8>, wait: Duration) -> Received;
+}
+
+impl Transport for UdpSocket {
+    fn local(&self) -> Option<SocketAddr> {
+        self.local_addr().ok()
+    }
+
+    fn send(&self, contents: &[u8], to: SocketAddr) {
+        let _ = self.send_to(contents, to);
+    }
+
+    fn receive(&self, buf: &mut Vec<u8>, wait: Duration) -> Received {
+        if self.set_read_timeout(Some(wait)).is_err() {
+            return Received::Ended;
+        }
+        buf.resize(2000, 0);
+        match self.recv_from(buf) {
+            Ok((n, source)) => {
+                buf.truncate(n);
+                Received::Packet(n, source)
+            }
+            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                Received::Idle
+            }
+            Err(_) => Received::Ended,
+        }
+    }
+}
+
+/// How an empty datagram reaches a connection's read, to end it at once.
+pub(super) enum Wake {
+    /// An empty datagram to the connection's own socket.
+    Socket(SocketAddr),
+    /// An empty packet into the queue the connection reads.
+    Queue(std::sync::mpsc::SyncSender<(Vec<u8>, SocketAddr)>),
+}
+
 /// What the connection asks of the engine. `answer` runs on a worker thread,
 /// and several asks of one connection may be in it at once.
 pub trait Gate: Send + Sync + 'static {
@@ -221,6 +278,11 @@ pub trait Gate: Send + Sync + 'static {
     /// A stamp that differs from the last one when the library has changed,
     /// or nothing when it cannot be read.
     fn changed(&self) -> Option<u64>;
+    /// The feed's revision the next `sync.changes` settles at, when the
+    /// library keeps one.
+    fn revision(&self) -> Option<u64> {
+        None
+    }
     /// One binary message from a pinned peer, which carries part of a
     /// collection on its way in. The default takes none.
     fn frame(&self, _presented: &str, _bytes: &[u8]) {}
@@ -244,8 +306,8 @@ pub struct Peer {
     /// Set once the connection is admitted. Before that it is a pending setup.
     up: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
-    /// Where an empty datagram reaches the connection's socket.
-    wake: SocketAddr,
+    /// How the connection's read is woken.
+    wake: Wake,
 }
 
 /// The address a datagram sent to a socket bound to `bound` reaches: an
@@ -266,15 +328,22 @@ impl Peer {
         *self.reason.lock_recover() = Some(reason);
         self.stop.store(true, Ordering::Relaxed);
         // An empty datagram ends the thread's read now; the loop drops it.
-        if let Ok(waker) = UdpSocket::bind(SocketAddr::new(
-            if self.wake.is_ipv4() {
-                IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)
-            } else {
-                IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)
-            },
-            0,
-        )) {
-            let _ = waker.send_to(&[], self.wake);
+        match &self.wake {
+            Wake::Socket(address) => {
+                if let Ok(waker) = UdpSocket::bind(SocketAddr::new(
+                    if address.is_ipv4() {
+                        IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)
+                    } else {
+                        IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)
+                    },
+                    0,
+                )) {
+                    let _ = waker.send_to(&[], address);
+                }
+            }
+            Wake::Queue(queue) => {
+                let _ = queue.try_send((Vec::new(), SocketAddr::from(([0, 0, 0, 0], 0))));
+            }
         }
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -285,6 +354,12 @@ impl Peer {
     /// service does with the connections it holds.
     #[cfg(test)]
     pub(crate) fn idle() -> Peer {
+        Self::idle_observed().0
+    }
+
+    /// [`Peer::idle`] with the reason it is stopped with, once it is.
+    #[cfg(test)]
+    pub(crate) fn idle_observed() -> (Peer, Arc<Mutex<Option<DisconnectReason>>>) {
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
             let stop = Arc::clone(&stop);
@@ -294,13 +369,15 @@ impl Peer {
                 }
             })
         };
-        Peer {
+        let reason = Arc::new(Mutex::new(None));
+        let peer = Peer {
             stop,
-            reason: Arc::new(Mutex::new(None)),
+            reason: Arc::clone(&reason),
             up: Arc::new(AtomicBool::new(true)),
             thread: Some(thread),
-            wake: SocketAddr::from(([127, 0, 0, 1], 9)),
-        }
+            wake: Wake::Socket(SocketAddr::from(([127, 0, 0, 1], 9))),
+        };
+        (peer, reason)
     }
 
     /// Whether the connection is still being set up.
@@ -385,10 +462,60 @@ fn accept_polling(
     let answer =
         serde_json::to_string(&answer).map_err(|error| Refusal::Malformed(error.to_string()))?;
 
+    let wake = Wake::Socket(wake_address(local));
+    let terms = Terms {
+        gate,
+        stun_server: stun.map(|s| s.server),
+        poll,
+        setup,
+        first: None,
+        own: None,
+    };
+    let served = spawn(rtc, socket, wake, terms)?;
+    Ok((answer, served))
+}
+
+/// The phone's own certificate fingerprint, in the spelling pins are kept in.
+fn local_fingerprint(rtc: &mut Rtc) -> String {
     let shown = rtc.direct_api().local_dtls_fingerprint().to_string();
     let (hash, hex) = shown.split_once(' ').unwrap_or((&shown, ""));
-    let local_fingerprint = normalise(hash, hex);
+    normalise(hash, hex)
+}
 
+/// What a served connection is held to.
+pub(super) struct Terms {
+    pub gate: Arc<dyn Gate>,
+    /// A server whose datagrams are not the peer's.
+    pub stun_server: Option<SocketAddr>,
+    /// The longest idle sleep of the loop.
+    pub poll: Duration,
+    /// How long the connection may take to be admitted.
+    pub setup: Duration,
+    /// The address the datagram that began the connection came from, when the
+    /// caller has already handed that datagram to the connection.
+    pub first: Option<SocketAddr>,
+    /// The phone's own certificate fingerprint, when the connection presents
+    /// another: the pairing proofs bind the phone's own, whatever the
+    /// handshake showed. None reads it from the connection.
+    pub own: Option<String>,
+}
+
+/// Serve `rtc` over `transport` on a thread of its own.
+pub(super) fn spawn<T: Transport>(
+    mut rtc: Rtc,
+    transport: T,
+    wake: Wake,
+    terms: Terms,
+) -> Result<Peer, Refusal> {
+    let Terms {
+        gate,
+        stun_server,
+        poll,
+        setup,
+        first,
+        own,
+    } = terms;
+    let local_fingerprint = own.unwrap_or_else(|| local_fingerprint(&mut rtc));
     let pool = Pool::shared().map_err(|error| Refusal::Network(error.to_string()))?;
     let stop = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stop);
@@ -401,29 +528,27 @@ fn accept_polling(
         .spawn(move || {
             serve(
                 rtc,
-                socket,
+                transport,
                 gate,
                 &pool,
                 &local_fingerprint,
                 &flag,
                 &said,
-                stun.map(|s| s.server),
+                stun_server,
                 poll,
                 setup,
                 &came_up,
+                first,
             )
         })
         .map_err(|error| Refusal::Network(error.to_string()))?;
-    Ok((
-        answer,
-        Peer {
-            stop,
-            reason,
-            up,
-            thread: Some(thread),
-            wake: wake_address(local),
-        },
-    ))
+    Ok(Peer {
+        stop,
+        reason,
+        up,
+        thread: Some(thread),
+        wake,
+    })
 }
 
 /// A peer whose certificate was pinned when the connection came up.
@@ -449,9 +574,9 @@ impl Admitted {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn serve(
+fn serve<T: Transport>(
     mut rtc: Rtc,
-    socket: UdpSocket,
+    transport: T,
     gate: Arc<dyn Gate>,
     pool: &Pool,
     fingerprint: &str,
@@ -461,6 +586,7 @@ fn serve(
     poll: Duration,
     setup: Duration,
     up: &AtomicBool,
+    first: Option<SocketAddr>,
 ) {
     let begun = Instant::now();
     let mut admitted: Option<Admitted> = None;
@@ -469,8 +595,8 @@ fn serve(
     let mut channel: Option<ChannelId> = None;
     let mut looked = Instant::now();
     let mut buf = vec![0u8; 2000];
-    let mut last_source: Option<SocketAddr> = None;
-    let Ok(local) = socket.local_addr() else {
+    let mut last_source = first;
+    let Some(local) = transport.local() else {
         return;
     };
     while rtc.is_alive() && !stop.load(Ordering::Relaxed) {
@@ -495,7 +621,7 @@ fn serve(
                 }
             }
             Ok(Output::Transmit(out)) => {
-                let _ = socket.send_to(&out.contents, out.destination);
+                transport.send(&out.contents, out.destination);
                 continue;
             }
             Ok(Output::Event(event)) => {
@@ -528,7 +654,7 @@ fn serve(
                 if stamp.is_some_and(|seen| seen != now)
                     && let Some(channel) = channel
                 {
-                    outbox.push(channel, &announcement(now));
+                    outbox.push(channel, &announcement(now, gate.revision()));
                 }
                 stamp = Some(now);
             }
@@ -551,13 +677,8 @@ fn serve(
             }
             continue;
         }
-        if socket.set_read_timeout(Some(wait)).is_err() {
-            break;
-        }
-        buf.resize(2000, 0);
-        let input = match socket.recv_from(&mut buf) {
-            Ok((n, source)) => {
-                buf.truncate(n);
+        let input = match transport.receive(&mut buf, wait) {
+            Received::Packet(n, source) => {
                 if n == 0 || Some(source) == stun_server {
                     continue;
                 }
@@ -575,10 +696,8 @@ fn serve(
                     },
                 )
             }
-            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                Input::Timeout(Instant::now())
-            }
-            Err(_) => break,
+            Received::Idle => Input::Timeout(Instant::now()),
+            Received::Ended => break,
         };
         if rtc.handle_input(input).is_err() {
             break;
@@ -589,7 +708,7 @@ fn serve(
         && let Some(channel) = channel
         && rtc.is_alive()
     {
-        say_farewell(&mut rtc, &socket, &mut outbox, channel, reason);
+        say_farewell(&mut rtc, &transport, &mut outbox, channel, reason);
     }
     rtc.disconnect();
     if let Some(admitted) = admitted {
@@ -610,7 +729,7 @@ fn farewell(reason: DisconnectReason) -> String {
 /// behind it and be cut off as it would be without a reason.
 fn say_farewell(
     rtc: &mut Rtc,
-    socket: &UdpSocket,
+    transport: &impl Transport,
     outbox: &mut Outbox,
     channel: ChannelId,
     reason: DisconnectReason,
@@ -624,7 +743,7 @@ fn say_farewell(
         }
         match rtc.poll_output() {
             Ok(Output::Transmit(out)) => {
-                let _ = socket.send_to(&out.contents, out.destination);
+                transport.send(&out.contents, out.destination);
             }
             Ok(Output::Event(_)) => {}
             Ok(Output::Timeout(_)) if !outbox.is_empty() => {
@@ -639,8 +758,12 @@ fn say_farewell(
 
 /// The unsolicited frame that tells a browser the library changed. It goes
 /// under request id 0, which no request uses.
-fn announcement(generation: u64) -> String {
-    serde_json::json!({ "event": "changed", "generation": generation }).to_string()
+fn announcement(generation: u64, revision: Option<u64>) -> String {
+    let mut event = serde_json::json!({ "event": "changed", "generation": generation });
+    if let Some(revision) = revision {
+        event["revision"] = revision.into();
+    }
+    event.to_string()
 }
 
 /// Act on one event. False ends the connection.

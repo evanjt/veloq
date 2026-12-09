@@ -63,6 +63,7 @@ jest.mock('@/features/home/hooks/useWorkoutSections', () => ({
 }));
 
 jest.mock('@/features/wellness', () => ({
+  useHasWellnessSource: () => true,
   useWellness: () => ({ data: [{ id: '2026-09-01', ctl: 50, atl: 40 }] }),
 }));
 

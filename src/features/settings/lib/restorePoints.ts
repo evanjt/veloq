@@ -9,19 +9,23 @@
 
 import type { TFunction } from 'i18next';
 
-import type { BackupBackend, BackupEntry } from './autobackup/backends';
+import type { BackupEntry, RestoreSource } from './autobackup/backends';
 
 /** One carrier's restore points, newest first. */
 export interface RestorePointGroup {
-  backend: BackupBackend;
+  backend: RestoreSource;
   entries: BackupEntry[];
 }
 
 /** A carrier asked for its restore points, and whether it is listed while turned off. */
 export interface RestorePointCandidate {
-  backend: BackupBackend;
-  /** iCloud Drive is listed while it is turned off, since an earlier install's backups stay there. */
-  listedWhenOff: boolean;
+  backend: RestoreSource;
+  /**
+   * A read-only source the athlete did not ask for, such as the iCloud Drive
+   * folder an earlier build wrote. It is listed whatever it answers, and its
+   * failure is never reported.
+   */
+  quiet: boolean;
 }
 
 interface RestorePointListing {
@@ -67,13 +71,13 @@ function newestFirst(entries: BackupEntry[]): BackupEntry[] {
  */
 export async function listRestorePoints(
   candidates: RestorePointCandidate[],
-  { icloudOn, t }: { icloudOn: boolean; t: TFunction }
+  { t }: { t: TFunction }
 ): Promise<RestorePointListing> {
   const groups: RestorePointGroup[] = [];
   let firstError: unknown = null;
-  for (const { backend, listedWhenOff } of candidates) {
+  for (const { backend, quiet } of candidates) {
     try {
-      if (!listedWhenOff && !(await backend.isAvailable())) {
+      if (!quiet && !(await backend.isAvailable())) {
         if (backend.id !== 'local') throw new Error(t('backup.destinationUnavailable'));
         continue;
       }
@@ -82,7 +86,7 @@ export async function listRestorePoints(
         groups.push({ backend, entries: newestFirst(entries) });
       }
     } catch (error) {
-      if (!listedWhenOff || icloudOn) firstError ??= error;
+      if (!quiet) firstError ??= error;
     }
   }
   return {

@@ -10,12 +10,17 @@ import {
   type FfiRemoteWrite,
 } from 'veloqrs';
 import { useTheme } from '@/shared/app';
-import { countryName, formatDateTime, formatRelativeDateTime } from '@/shared/format';
+import {
+  countryName,
+  formatDateTime,
+  formatFullDate,
+  formatRelativeDateTime,
+} from '@/shared/format';
 import { useBackDismiss } from '@/shared/app/useBackDismiss';
-import { Button, SectionTitle, TextField } from '@/shared/ui';
+import { Button, SectionTitle, SwitchRow, TextField } from '@/shared/ui';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { linkedDeviceState } from '../lib/linkedDeviceState';
-import { scopeSentences } from '../lib/linkedDeviceScope';
+import { ADJUSTABLE_RIGHTS, scopeSentences, scopeWith } from '../lib/linkedDeviceScope';
 import { SettingsCard } from './SettingsCard';
 
 /** What a client said it is, in the athlete's words. */
@@ -63,6 +68,8 @@ function endReasonLabel(reason: string | undefined, t: TFunction): string {
       return t('remoteLink.endReason.disconnected');
     case 'refused':
       return t('remoteLink.endReason.refused');
+    case 'window_closed':
+      return t('remoteLink.endReason.window_closed');
     default:
       return t('remoteLink.endReason.closed');
   }
@@ -74,6 +81,7 @@ export function LinkedDeviceDetail({
   writes,
   connections,
   onRename,
+  onSetScope,
   onDisconnect,
   onRemove,
 }: {
@@ -81,6 +89,7 @@ export function LinkedDeviceDetail({
   writes: FfiRemoteWrite[];
   connections: FfiLinkedConnection[];
   onRename: (name: string) => void;
+  onSetScope: (scope: string[]) => void;
   onDisconnect: () => void;
   onRemove: () => void;
 }) {
@@ -89,6 +98,7 @@ export function LinkedDeviceDetail({
   const palette = isDark ? darkColors : colors;
   const isWatch = device.kind === 'watch';
   const self = describeClient(connections[0]?.client, t);
+  const keepsCopy = connections[0]?.client?.keepsCopy;
   const muted = [styles.detail, { color: palette.textSecondary }];
   const [draft, setDraft] = useState<string | null>(null);
   useBackDismiss(draft !== null, () => setDraft(null));
@@ -98,10 +108,22 @@ export function LinkedDeviceDetail({
       <View style={styles.block}>
         <Text style={[styles.name, { color: palette.textPrimary }]}>{device.name}</Text>
         {self ? <Text style={muted}>{self}</Text> : null}
+        {keepsCopy != null ? (
+          <Text style={muted} testID={`linked-device-copy-${device.id}`}>
+            {t(keepsCopy ? 'remoteLink.copyKept' : 'remoteLink.copyNotKept')}
+          </Text>
+        ) : null}
         <Text style={muted}>
           {t('remoteLink.linkedOn', { date: formatDateTime(device.createdAt * 1000) })}
         </Text>
         <Text style={muted}>{linkedDeviceState(device, t)}</Text>
+        {device.expiresAt != null ? (
+          <Text style={muted} testID={`linked-device-expires-${device.id}`}>
+            {t('remoteLink.linkedUntil', {
+              date: formatFullDate(new Date(device.expiresAt * 1000)), // true-instant: the renewal stamp plus the link's lifetime, in Unix seconds
+            })}
+          </Text>
+        ) : null}
         {isWatch ? (
           <Text style={[styles.body, { color: palette.textPrimary }]}>
             {t('remoteLink.watchScope')}
@@ -152,6 +174,21 @@ export function LinkedDeviceDetail({
           ))
         )}
       </Section>
+
+      {isWatch ? null : (
+        <View style={styles.block} testID={`linked-device-scope-${device.id}`}>
+          {ADJUSTABLE_RIGHTS.map((right) => (
+            <SwitchRow
+              key={right}
+              title={t(right === 'edit' ? 'remoteLink.allowEdit' : 'remoteLink.allowImport')}
+              value={device.scope.includes(right)}
+              onValueChange={(on) => onSetScope(scopeWith(device.scope, right, on))}
+              inset="none"
+              testID={`linked-device-allow-${right}-${device.id}`}
+            />
+          ))}
+        </View>
+      )}
 
       {isWatch ? (
         <View style={styles.block}>

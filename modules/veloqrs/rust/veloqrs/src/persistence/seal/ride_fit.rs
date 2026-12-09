@@ -105,6 +105,20 @@ fn laps(ride: &PackedRide, streams: &FfiRecordingStreams) -> Vec<FfiRecordingLap
     out
 }
 
+/// The athlete's offset from UTC at the start, in seconds: the body's wall-clock
+/// start less its UTC start. `None` when the body names either start in a form
+/// that does not parse, so the stored start is then written as it is.
+fn utc_offset_secs(body: Option<&super::ride_bytes::BodyRow>) -> Option<i64> {
+    let raw: serde_json::Value = serde_json::from_str(&body?.raw).ok()?;
+    let utc = chrono::DateTime::parse_from_rfc3339(raw.get("start_date")?.as_str()?).ok()?;
+    let local = chrono::NaiveDateTime::parse_from_str(
+        raw.get("start_date_local")?.as_str()?,
+        "%Y-%m-%dT%H:%M:%S",
+    )
+    .ok()?;
+    Some(local.and_utc().timestamp() - utc.timestamp())
+}
+
 /// The FIT file for a ride's rows, or `None` when the rows hold no start or no
 /// samples to write.
 #[must_use]
@@ -119,6 +133,8 @@ pub fn activity_fit(ride: &PackedRide) -> Option<Vec<u8>> {
 pub fn activity_recording(ride: &PackedRide) -> Option<FfiRecordingFit> {
     let start = ride.activity.as_ref().and_then(|a| a.start_date)?;
     let sport = ride.activity.as_ref().map(|a| a.sport_type.clone())?;
+    // The stored start is the wall clock read as UTC; FIT timestamps are UTC.
+    let start = start - utc_offset_secs(ride.body.as_ref()).unwrap_or(0);
     let (time, points) = clock(ride, &ride.streams)?;
     let count = time.len();
     let column = |kind: &str, zero_for_none: bool| -> Vec<f64> {

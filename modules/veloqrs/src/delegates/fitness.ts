@@ -14,6 +14,7 @@ import type {
   FfiFitnessScreenData,
   FfiFitnessScreenWindows,
   FfiFtpTrend,
+  FfiHealthPlatformDay,
   FfiInsightsData,
   FfiInsightsParams,
   FfiPaceText,
@@ -141,6 +142,7 @@ export function getFitnessScreenData(
       heatmap: [],
       calendarFirstDay: windows.heatmapFirstDay,
       calendarOlderOwed: 0,
+      countedImports: 0,
       uncountedImports: 0,
       months: [],
       seasonYear: empty,
@@ -299,6 +301,20 @@ export function upsertWellness(host: DelegateHost, rows: WellnessRowInput[]): vo
   if (rows.length === 0) return;
   host.write('upsertWellness', () =>
     host.engine.fitness().upsertWellness(rows.map(wellnessRowToFfi))
+  );
+}
+
+/**
+ * Store the days a health platform measured. A field fills a day only where
+ * the day holds none, so what intervals.icu served stays.
+ */
+export function upsertHealthPlatformWellness(
+  host: DelegateHost,
+  days: FfiHealthPlatformDay[]
+): void {
+  if (days.length === 0) return;
+  host.write('upsertHealthPlatformWellness', () =>
+    host.engine.fitness().upsertHealthPlatformWellness(days)
   );
 }
 

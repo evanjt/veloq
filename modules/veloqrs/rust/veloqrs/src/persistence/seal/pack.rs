@@ -125,15 +125,20 @@ pub enum EntryKind {
     /// `streams.bin`.
     #[serde(rename = "activity.fit")]
     ActivityFit,
+    /// A file held beside the ride's original because each holds something the
+    /// other lacks, numbered from 1 in the order the library lists them.
+    #[serde(rename = "extra-original.fit")]
+    ExtraOriginalFit(u16),
 }
 
 impl EntryKind {
     #[must_use]
-    pub fn file_name(self) -> &'static str {
+    pub fn file_name(self) -> String {
         match self {
-            EntryKind::OriginalFit => "original.fit",
-            EntryKind::StreamsBin => "streams.bin",
-            EntryKind::ActivityFit => "activity.fit",
+            EntryKind::OriginalFit => "original.fit".to_string(),
+            EntryKind::StreamsBin => "streams.bin".to_string(),
+            EntryKind::ActivityFit => "activity.fit".to_string(),
+            EntryKind::ExtraOriginalFit(n) => format!("original-{n}.fit"),
         }
     }
 

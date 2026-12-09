@@ -358,12 +358,20 @@ fn upgrade_from_previous_version_lands_on_the_current_schema() {
 
     // Tables and columns migration 12 introduces have to be present, otherwise
     // "the migration ran" means nothing.
-    for table in [
-        "settings",
-        "wellness",
-        "exercise_sets",
-        "activity_indicators",
-    ] {
+    // The open mints the library's own id, which is the one settings row.
+    let settings: Vec<String> = conn
+        .prepare("SELECT key FROM settings")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        settings,
+        ["__library_id"],
+        "settings must exist and hold only the library id"
+    );
+    for table in ["wellness", "exercise_sets", "activity_indicators"] {
         assert_eq!(
             count(&conn, table),
             0,

@@ -13,6 +13,7 @@ const FULL: &str = r#"{"id":"i501","name":"Ridge traverse","type":"GravelRide",
 
 fn query(needle: &str, offset: u32, limit: Option<u32>) -> crate::FfiActivityBodiesQuery {
     crate::FfiActivityBodiesQuery {
+        filters: Default::default(),
         oldest_ts: None,
         newest_ts: None,
         needle: needle.into(),
@@ -91,6 +92,18 @@ fn test_feed_cards_carry_every_card_field_from_the_stored_body() {
             stub: crate::net::garmin_swap::FfiStubVerdict::NotStub,
             heatmap_hidden: false,
             imagery_sharp: None,
+            average_speed: None,
+            max_speed: None,
+            max_hr: None,
+            max_power: None,
+            normalised_power: None,
+            intensity: Some(0.81),
+            cadence: None,
+            cadence_unit: None,
+            elapsed_time: None,
+            effort: None,
+            feel: None,
+            device_name: None,
         }
     );
 
@@ -435,6 +448,12 @@ fn test_feed_filter_bounds_span_the_library_over_positive_distance_and_time() {
 
     let bounds =
         crate::persistence::screens::pooled::feed_filter_bounds(&engine.db).expect("bounds");
+    let bounds = crate::FfiFeedFilterBounds {
+        figures: Vec::new(),
+        sports: Vec::new(),
+        devices: Vec::new(),
+        ..bounds
+    };
     assert_eq!(
         bounds,
         crate::FfiFeedFilterBounds {
@@ -444,7 +463,65 @@ fn test_feed_filter_bounds_span_the_library_over_positive_distance_and_time() {
             max_distance: Some(50_000.0),
             min_moving_time: Some(900.0),
             max_moving_time: Some(7_200.0),
+            ..Default::default()
         }
+    );
+}
+
+/// Scenario: a library holds rides and a run on two devices, only some of
+/// which carry a load or a temperature.
+///
+/// Expected behaviour: the bounds answer the lowest and highest of each
+/// figure some activity holds, leave out a figure none holds, and list each
+/// sport and device with its count, most first.
+#[test]
+fn test_feed_filter_bounds_answer_figure_extremes_and_facets() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(
+        &mut engine,
+        &[
+            (
+                "a",
+                NOW - 3 * DAY,
+                r#"{"id":"a","type":"Ride","device_name":"Edge 530","icu_training_load":40,"average_temp":4.5}"#,
+            ),
+            (
+                "b",
+                NOW - 2 * DAY,
+                r#"{"id":"b","type":"Ride","device_name":"Edge 530","icu_training_load":120,"average_weather_temp":18}"#,
+            ),
+            (
+                "c",
+                NOW - DAY,
+                r#"{"id":"c","type":"Run","device_name":"Watch 9"}"#,
+            ),
+            ("d", NOW, r#"{"id":"d","type":"Ride"}"#),
+        ],
+    );
+
+    let bounds =
+        crate::persistence::screens::pooled::feed_filter_bounds(&engine.db).expect("bounds");
+
+    let range = |figure| {
+        bounds
+            .figures
+            .iter()
+            .find(|f| f.figure == figure)
+            .map(|f| (f.min, f.max))
+    };
+    assert_eq!(range(crate::FfiFeedFigure::Load), Some((40.0, 120.0)));
+    assert_eq!(range(crate::FfiFeedFigure::Temperature), Some((4.5, 18.0)));
+    assert_eq!(range(crate::FfiFeedFigure::Cadence), None);
+    let facet = |list: &[crate::FfiFeedFacet]| -> Vec<(String, u32)> {
+        list.iter().map(|f| (f.value.clone(), f.count)).collect()
+    };
+    assert_eq!(
+        facet(&bounds.sports),
+        [("Ride".to_owned(), 3), ("Run".to_owned(), 1)]
+    );
+    assert_eq!(
+        facet(&bounds.devices),
+        [("Edge 530".to_owned(), 2), ("Watch 9".to_owned(), 1)]
     );
 }
 
@@ -553,4 +630,194 @@ fn test_feed_card_says_whether_a_regional_orthophoto_covers_its_ground() {
             ("no-track".to_string(), None),
         ]
     );
+}
+
+/// Scenario: a table orders the feed by a figure the card shows, and one
+/// activity carries no such figure.
+///
+/// Expected behaviour: the rows with the figure come in order in either
+/// direction and the row without it is last each time.
+#[test]
+fn test_feed_orders_by_average_heart_rate_with_missing_last() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(
+        &mut engine,
+        &[
+            ("a", NOW, r#"{"id":"a","average_heartrate":150.5}"#),
+            ("b", NOW - DAY, r#"{"id":"b"}"#),
+            (
+                "c",
+                NOW - 2 * DAY,
+                r#"{"id":"c","average_heartrate":120.0}"#,
+            ),
+            (
+                "d",
+                NOW - 3 * DAY,
+                r#"{"id":"d","average_heartrate":135.0}"#,
+            ),
+        ],
+    );
+    for (descending, expected) in [(false, ["c", "d", "a", "b"]), (true, ["a", "d", "c", "b"])] {
+        let mut q = query("", 0, None);
+        q.sort = Some(crate::FfiFeedSort {
+            key: crate::FfiFeedSortKey::AverageHeartRate,
+            descending,
+        });
+        let ids: Vec<String> = pooled::feed_card_page(&engine.db, &q)
+            .expect("page")
+            .cards
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(ids, expected, "descending {descending}");
+    }
+}
+
+/// Scenario: a body carries the further figures a table column shows.
+///
+/// Expected behaviour: the card carries each as the body holds it, and a
+/// body without them carries none.
+#[test]
+fn test_feed_card_carries_the_further_figures() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(
+        &mut engine,
+        &[
+            (
+                "r",
+                NOW,
+                r#"{"id":"r","type":"Run","average_speed":3.4,"max_speed":5.1,
+                    "max_heartrate":181.0,"icu_pm_p_max":900.0,"icu_weighted_avg_watts":250.0,
+                    "icu_intensity":0.81,"average_cadence":88.0,"elapsed_time":3700,
+                    "icu_rpe":6,"feel":2,"device_name":"Watch X"}"#,
+            ),
+            (
+                "p",
+                NOW - DAY,
+                r#"{"id":"p","type":"Ride","average_cadence":90.0}"#,
+            ),
+            ("n", NOW - 2 * DAY, r#"{"id":"n"}"#),
+        ],
+    );
+    let cards = pooled::feed_card_page(&engine.db, &query("", 0, None))
+        .expect("page")
+        .cards;
+    let run = &cards[0];
+    assert_eq!(run.average_speed, Some(3.4));
+    assert_eq!(run.max_speed, Some(5.1));
+    assert_eq!(run.max_hr, Some(181.0));
+    assert_eq!(run.max_power, Some(900.0));
+    assert_eq!(run.normalised_power, Some(250.0));
+    assert_eq!(run.intensity, Some(0.81));
+    assert_eq!(run.cadence, Some(88.0));
+    assert_eq!(run.cadence_unit.as_deref(), Some("spm"));
+    assert_eq!(run.elapsed_time, Some(3700.0));
+    assert_eq!(run.effort, Some(6.0));
+    assert_eq!(run.feel, Some(2.0));
+    assert_eq!(run.device_name.as_deref(), Some("Watch X"));
+    assert_eq!(cards[1].cadence_unit.as_deref(), Some("rpm"));
+    let bare = &cards[2];
+    assert_eq!(bare.cadence, None);
+    assert_eq!(bare.cadence_unit, None);
+    assert_eq!(bare.device_name, None);
+}
+
+fn totals_query(families: Vec<crate::FfiSportFamily>) -> crate::FfiActivityBodiesQuery {
+    crate::FfiActivityBodiesQuery {
+        sport_families: families,
+        ..query("", 0, None)
+    }
+}
+
+fn figure_sum(
+    cards: &[crate::FfiFeedCard],
+    pick: impl Fn(&crate::FfiFeedCard) -> Option<f64>,
+) -> crate::FfiFeedSum {
+    let values: Vec<f64> = cards.iter().filter_map(pick).collect();
+    crate::FfiFeedSum {
+        sum: values.iter().sum(),
+        rows: values.len() as u32,
+    }
+}
+
+/// Scenario: five stored runs and rides, one run with no distance.
+///
+/// Expected behaviour: the totals under a sport filter and by ids equal the
+/// sums of the rows the feed read returns for the same ask, the distance
+/// total counts the four rows that carry it, and an empty match answers zero
+/// rows and no sums.
+#[test]
+fn test_feed_totals_equal_the_sums_of_the_rows_the_feed_reads() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(
+        &mut engine,
+        &[
+            (
+                "r1",
+                NOW,
+                r#"{"id":"r1","type":"Run","distance":10000.0,"moving_time":3000,
+                    "elapsed_time":3200,"total_elevation_gain":100.5,
+                    "icu_training_load":60.0,"calories":700.0}"#,
+            ),
+            (
+                "r2",
+                NOW - DAY,
+                r#"{"id":"r2","type":"Run","distance":5000.0,"moving_time":1500,
+                    "elapsed_time":1600,"total_elevation_gain":20.0,
+                    "icu_training_load":30.0}"#,
+            ),
+            (
+                "r3",
+                NOW - 2 * DAY,
+                r#"{"id":"r3","type":"Run","moving_time":1800,"elapsed_time":1900,
+                    "icu_training_load":35.0,"calories":300.0}"#,
+            ),
+            (
+                "r4",
+                NOW - 3 * DAY,
+                r#"{"id":"r4","type":"Run","distance":8000.0,"moving_time":2400,
+                    "total_elevation_gain":0.0}"#,
+            ),
+            (
+                "b1",
+                NOW - 4 * DAY,
+                r#"{"id":"b1","type":"Ride","distance":40000.0,"moving_time":4000,
+                    "elapsed_time":4400,"total_elevation_gain":500.0,
+                    "icu_training_load":80.0,"calories":1500.0}"#,
+            ),
+        ],
+    );
+
+    let runs = totals_query(vec![crate::FfiSportFamily::of("Run")]);
+    let page = pooled::feed_card_page(&engine.db, &runs).expect("page");
+    assert_eq!(page.cards.len(), 4);
+    let totals = pooled::feed_totals(&engine.db, pooled::TotalsOf::Match(&runs)).expect("totals");
+    assert_eq!(totals.count, page.matched_count);
+    assert_eq!(totals.distance, figure_sum(&page.cards, |c| c.distance));
+    assert_eq!(
+        totals.moving_time,
+        figure_sum(&page.cards, |c| c.moving_time)
+    );
+    assert_eq!(totals.climb, figure_sum(&page.cards, |c| c.elevation_gain));
+    assert_eq!(totals.load, figure_sum(&page.cards, |c| c.training_load));
+    assert_eq!(totals.calories, figure_sum(&page.cards, |c| c.calories));
+    assert_eq!(totals.distance.rows, 3);
+    assert_eq!(totals.distance.sum, 23000.0);
+    assert_eq!(totals.elapsed_time.rows, 3);
+    assert_eq!(totals.elapsed_time.sum, 6700.0);
+    assert_eq!(totals.climb.rows, 3);
+
+    let ids: Vec<String> = ["r1", "r3", "b1"].map(String::from).to_vec();
+    let by_ids = pooled::feed_totals(&engine.db, pooled::TotalsOf::Ids(&ids)).expect("by ids");
+    assert_eq!(by_ids.count, 3);
+    assert_eq!(by_ids.distance.sum, 50000.0);
+    assert_eq!(by_ids.distance.rows, 2);
+    assert_eq!(by_ids.moving_time.sum, 8800.0);
+    assert_eq!(by_ids.calories.sum, 2500.0);
+
+    let none = totals_query(vec![crate::FfiSportFamily::of("Swim")]);
+    let empty = pooled::feed_totals(&engine.db, pooled::TotalsOf::Match(&none)).expect("empty");
+    assert_eq!(empty, crate::FfiFeedTotals::default());
+    let no_ids = pooled::feed_totals(&engine.db, pooled::TotalsOf::Ids(&[])).expect("no ids");
+    assert_eq!(no_ids, crate::FfiFeedTotals::default());
 }

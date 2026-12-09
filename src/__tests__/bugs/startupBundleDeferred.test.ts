@@ -138,7 +138,7 @@ describe('useStartupData', () => {
   });
 
   vaultIt(
-    'carries the summary card, preview tracks, sparklines and the search offer, and nothing else',
+    'carries the summary card, feed card blocks, preview tracks, sparklines and the search offer, and nothing else',
     async () => {
       const { result } = await renderHook(() => useStartupData([]));
       await flushInteractions();
@@ -146,6 +146,7 @@ describe('useStartupData', () => {
       expect(engine.getStartupData).toHaveBeenCalledTimes(1);
       expect(result.current.data?.previewTracks.size).toBe(0);
       expect(Object.keys(result.current.data ?? {}).sort()).toEqual([
+        'feedCardBlocks',
         'previewTracks',
         'remoteSearch',
         'sparklines',

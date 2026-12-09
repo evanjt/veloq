@@ -1,10 +1,11 @@
 //! What a paired client keeps on disk: its certificate and the secret and
 //! fingerprint it reconnects with. The file is private to the user.
 
+use std::net::SocketAddr;
 use std::path::Path;
 
 use serde_json::{Value, json};
-use veloq_link::client::Identity;
+use veloq_link::client::{Hello, Identity};
 use veloq_link::pairing::{SECRET_BYTES, decode_unpadded, encode_secret};
 
 /// A paired client.
@@ -13,6 +14,9 @@ pub struct Saved {
     pub secret: [u8; SECRET_BYTES],
     /// The phone's certificate fingerprint, which a reconnect checks.
     pub phone: String,
+    /// Where the phone's direct listener last said it was open, which a
+    /// reconnect tries before the relay.
+    pub phone_address: Option<SocketAddr>,
 }
 
 impl Saved {
@@ -37,18 +41,40 @@ impl Saved {
                 .try_into()
                 .map_err(|_| "the secret is not 32 bytes".to_string())?,
             phone: field("phone")?.to_owned(),
+            phone_address: value["phoneAddress"]
+                .as_str()
+                .map(|text| {
+                    text.parse()
+                        .map_err(|_| format!("{} holds an unreadable phoneAddress", path.display()))
+                })
+                .transpose()?,
         }))
+    }
+
+    /// Keep the address a hello names, when it names one that differs from the
+    /// kept one. True when the pairing changed and is worth writing again.
+    pub fn keep(&mut self, hello: &Hello) -> bool {
+        match hello.direct {
+            Some(address) if self.phone_address != Some(address) => {
+                self.phone_address = Some(address);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Write the file, readable by its owner alone.
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let (certificate, private_key) = self.identity.to_der();
-        let text = json!({
+        let mut text = json!({
             "certificate": encode_secret(certificate),
             "privateKey": encode_secret(private_key),
             "secret": encode_secret(&self.secret),
             "phone": self.phone,
         });
+        if let Some(address) = self.phone_address {
+            text["phoneAddress"] = json!(address.to_string());
+        }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }

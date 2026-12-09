@@ -177,8 +177,13 @@ fn test_best_efforts_match_curve_reads_for_each_sport_and_period() {
         }
 
         let data = read(&engine, days);
-        let (fetched, power) =
-            crate::persistence::curves::pooled::power_curve(&engine.db, "Ride", days).unwrap();
+        let (fetched, power) = crate::persistence::curves::pooled::power_curve_with_unserved(
+            &engine.db,
+            "Ride",
+            days,
+            crate::widget_snapshot::Clock::now(),
+        )
+        .unwrap();
         assert_eq!(sport(&data, "Ride").fetched, fetched);
         assert_eq!(
             format!("{:?}", sport(&data, "Ride").efforts),

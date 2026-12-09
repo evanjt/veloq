@@ -19,6 +19,7 @@ const PATHS = {
   ellipsis: 'M12 5v.01M12 12v.01M12 19v.01',
   'chevron-left': 'M15 6l-6 6 6 6',
   'chevron-right': 'M9 6l6 6-6 6',
+  connector: 'M9 4v5M15 4v5M6 9h12v3a6 6 0 0 1-12 0zM12 18v3',
   person: 'M12 5.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM5 20a7 7 0 0 1 14 0',
 } as const;
 
@@ -51,7 +52,7 @@ export function Icon(props: { name: IconName; size?: number; 'data-kit'?: string
         d={PATHS[props.name]}
         fill="none"
         stroke="currentColor"
-        strokeWidth={1.75}
+        style={{ strokeWidth: 'var(--stroke-icon)' }}
         strokeLinecap="round"
         strokeLinejoin="round"
       />

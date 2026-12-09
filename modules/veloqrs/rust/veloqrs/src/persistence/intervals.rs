@@ -267,6 +267,7 @@ pub(crate) fn activity_intervals(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fit::ActivityStreams;
     use crate::persistence::PersistentEngine;
     use tempfile::TempDir;
 

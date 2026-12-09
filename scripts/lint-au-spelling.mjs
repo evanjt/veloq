@@ -111,6 +111,8 @@ const TS_EXEMPT = [
   'default: { initialize:',
   'initialize: jest.fn()',
   'initialize: () => {',
+  // react-native-health-connect's own call that opens its client.
+  'healthconnect.initialize()',
   // The name uniffi-bindgen generates for the contract check, quoted in a comment.
   'uniffiensureinitialized',
   // expo-notifications' handler result type.

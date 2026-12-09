@@ -51,6 +51,7 @@ const SOURCES: Record<string, string> = {
   fieldsForMode: 'lib/dataFields',
   latestSportInMode: 'lib/dataFields',
   movingSecondsAtIndex: 'lib/pausedTime',
+  reviewMapHeight: 'lib/reviewMapHeight',
   MAX_DATA_FIELDS: 'lib/dataFields',
   recordingActions: 'lib/recordingActions',
   recordingStats: 'lib/recordingStats',

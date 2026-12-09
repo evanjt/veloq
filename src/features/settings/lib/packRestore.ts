@@ -32,12 +32,14 @@ export interface StagedFiles {
   remove(uri: string): Promise<void>;
 }
 
-const deviceStagedFiles: StagedFiles = {
+/** Fetched objects kept in the cache directory, removed once read. */
+export const deviceStagedFiles: StagedFiles = {
   uri: (name) => restoreCopyUri(`pack-${Date.now()}-${name}`),
   remove: (uri) => FileSystem.deleteAsync(uri, { idempotent: true }),
 };
 
-function pathOf(uri: string): string {
+/** The plain path of a staged file's uri, as the engine reads it. */
+export function pathOf(uri: string): string {
   return uri.startsWith('file://') ? uri.slice(7) : uri;
 }
 

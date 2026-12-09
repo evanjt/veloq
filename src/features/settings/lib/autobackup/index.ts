@@ -10,6 +10,10 @@ export {
   getLastBackupTimestamp,
   getDestinationLastBackup,
   pruneStaleDestinationStamps,
+  hasEarlierIcloudBackups,
+  backupMovedNoticeDue,
+  answerBackupMovedNotice,
+  subscribeBackupMovedNotice,
   getUnplacedBackupRecords,
   isPlatformRecordAnswered,
   getLastBackupFailure,
@@ -17,9 +21,6 @@ export {
   cleanUpRetiredBackupSettings,
   forgetBackupCarrier,
   onBackupCarrierSignedIn,
-  isIcloudBackupOn,
-  setIcloudBackupOn,
-  icloudBackupState,
   getWebdavConfig,
   initWebdavConfig,
   setWebdavConfig,
@@ -41,5 +42,5 @@ export {
   isIcloudSupported,
 } from './backends';
 export { failureMessageKey } from './backends/errors';
-export type { BackupBackend, BackupEntry } from './backends';
-export type { BackupFailure, BackupRunResult, IcloudBackupState } from './autoBackup';
+export type { BackupBackend, BackupEntry, RestoreSource } from './backends';
+export type { BackupFailure, BackupRunResult } from './autoBackup';

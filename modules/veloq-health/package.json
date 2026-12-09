@@ -1,0 +1,17 @@
+{
+  "name": "veloq-health",
+  "version": "0.1.0",
+  "description": "Apple Health read access: the authorisation sheet and pages of workouts with their route and series joined by time",
+  "main": "index.ts",
+  "author": "Evan Thomas <evan@evanjt.com>",
+  "homepage": "https://github.com/evanjt/veloq",
+  "license": "MIT",
+  "peerDependencies": {
+    "expo": "*",
+    "react": "*",
+    "react-native": "*"
+  },
+  "devDependencies": {
+    "expo-modules-core": "*"
+  }
+}

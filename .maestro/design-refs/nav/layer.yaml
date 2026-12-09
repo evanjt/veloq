@@ -1,0 +1,21 @@
+# Sets a map layer on or off, read from its key, which the layers menu draws only while the layer
+# shows. LAYER is sections or heatmap, ON is "true" or "false".
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../../helpers/open-map-layers.yaml
+- evalScript: "${output.layerKey = LAYER === 'heatmap' ? 'map-key-heat' : 'map-key-sections'}"
+- runFlow:
+    when:
+      true: ${ON === 'true'}
+      notVisible: { id: "${output.layerKey}" }
+    commands:
+      - tapOn: { id: "map-toggle-${LAYER}" }
+- runFlow:
+    when:
+      true: ${ON !== 'true'}
+      visible: { id: "${output.layerKey}" }
+    commands:
+      - tapOn: { id: "map-toggle-${LAYER}" }
+- runFlow:
+    file: ../../helpers/close-map-layers.yaml

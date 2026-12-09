@@ -1,0 +1,20 @@
+# Measures a native window holding the system webview, the smallest shell a
+# desktop app around the Connect page would need. Not part of the build.
+[package]
+name = "shell-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+tao = "0.34"
+wry = "0.53"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

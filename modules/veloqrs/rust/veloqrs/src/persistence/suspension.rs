@@ -267,7 +267,10 @@ pub fn prepare_for_suspension(deadline: Duration) -> bool {
         if newly {
             state.suspended = true;
             SUSPENDED.store(true, Ordering::Release);
-            state.detection = Some(crate::persistence::suspend_detection());
+            // A wake's resume keeps the guard an earlier stop took.
+            if state.detection.is_none() {
+                state.detection = Some(crate::persistence::suspend_detection());
+            }
         }
         (state.resumes, newly)
     };
@@ -276,7 +279,9 @@ pub fn prepare_for_suspension(deadline: Duration) -> bool {
         let interrupted = crate::objects::sync::interrupt_sync();
         let mut state = state();
         if state.resumes == resumes {
-            state.sync = interrupted;
+            // A wake's resume leaves the sync an earlier stop cut short kept,
+            // and starts none, so there is usually nothing new to keep.
+            state.sync = interrupted.or_else(|| state.sync.take());
         } else {
             drop(state);
             crate::objects::sync::resume_sync_after_clear(interrupted);
@@ -310,13 +315,13 @@ pub fn prepare_for_suspension(deadline: Duration) -> bool {
 
 /// The app is back in the foreground, or a background task needs the engine.
 /// Writes start again, the writers waiting on the suspension go on, and the
-/// sync it cut short starts again on a thread of its own.
+/// sync it cut short starts again on a thread of its own. That holds as well
+/// when a wake had already opened the engine, since the wake starts no work.
 pub fn resume_after_suspension() {
-    let (detection, sync, deferred, was_suspended) = {
+    let (detection, sync, deferred) = {
         let mut state = state();
         state.background = false;
         state.resumes += 1;
-        let was_suspended = state.suspended;
         state.suspended = false;
         SUSPENDED.store(false, Ordering::Release);
         CHANGED.notify_all();
@@ -324,9 +329,11 @@ pub fn resume_after_suspension() {
             state.detection.take(),
             state.sync.take(),
             std::mem::take(&mut state.deferred),
-            was_suspended,
         )
     };
+    // Held from the first stop since the last resume to the front, so it says
+    // whether a stop came at all.
+    let was_suspended = detection.is_some();
     drop(detection);
     if was_suspended {
         // Off the calling thread, which is the main thread on iOS: restarting
@@ -341,6 +348,36 @@ pub fn resume_after_suspension() {
             crate::persistence::sections::conditioning::condition_pending();
         });
     }
+}
+
+/// A wake out of front needs the engine for its window: writers and readers
+/// waiting on the suspension go on, the writes it kept land, and calls are
+/// answered again, but the app stays in the background. So the next
+/// [`prepare_for_suspension`] stops the engine again, and one that arrives
+/// after the app came back is refused like any other. None of the work the
+/// suspension cut short starts: sync and detection stay held until the app
+/// comes to the front. Answers whether the engine is open, which it already
+/// is in front or before any suspension.
+pub fn resume_for_wake() -> bool {
+    let deferred = {
+        let mut state = state();
+        if !state.suspended {
+            return true;
+        }
+        state.resumes += 1;
+        state.suspended = false;
+        SUSPENDED.store(false, Ordering::Release);
+        CHANGED.notify_all();
+        std::mem::take(&mut state.deferred)
+    };
+    if !deferred.is_empty() {
+        crate::threads::spawn_background("veloq-wake-resume", move || {
+            for write in deferred {
+                write_or_defer(write);
+            }
+        });
+    }
+    true
 }
 
 /// The C entries the iOS app delegate and the widget refresh task call. Not
@@ -368,6 +405,12 @@ mod c {
         crate::ffi_refuse_on_panic("resume after suspension", (), || {
             super::resume_after_suspension();
         })
+    }
+
+    /// [`super::resume_for_wake`].
+    #[unsafe(no_mangle)]
+    pub extern "C" fn veloq_engine_resume_for_wake() -> bool {
+        crate::ffi_refuse_on_panic("resume for a wake", false, super::resume_for_wake)
     }
 }
 

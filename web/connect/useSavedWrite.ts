@@ -2,6 +2,7 @@
 // it names asked again, a "Saved" toast with undo on success and the phone's
 // own refusal kept for the pane to show.
 
+import type { ParseKeys } from 'i18next';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -25,11 +26,13 @@ export type SavedWrite = {
   /** The phone's words for the write it refused last, or null. */
   refusal: string | null;
   clearRefusal: () => void;
+  /** The reason a control that saves is disabled, or null while a save can go. */
+  blocked: ParseKeys | null;
 };
 
 export function useSavedWrite(invalidates: string[]): SavedWrite {
   const { t } = useTranslation();
-  const { run } = useWrite();
+  const { run, blocked } = useWrite();
   const toast = useToast();
   const [refusal, setRefusal] = useState<string | null>(null);
   const clearRefusal = useCallback(() => setRefusal(null), []);
@@ -67,5 +70,5 @@ export function useSavedWrite(invalidates: string[]): SavedWrite {
     },
     [run, toast, t, key, textOf]
   );
-  return { save, refusal, clearRefusal };
+  return { save, refusal, clearRefusal, blocked };
 }

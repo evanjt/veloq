@@ -26,6 +26,7 @@ use std::collections::HashMap;
 
 use crate::{
     FfiDirectionDeltas, FfiFloat32Array, FfiLapDelta, FfiLapDeltaMissing, FfiLapDeltaMissingReason,
+    FfiLapSeries, FfiLapSeriesKind, FfiLapSeriesMissing, FfiLapSeriesRead, FfiLineProfile,
     FfiReferenceSource, FfiSectionLapCurves, FfiSplitSummary, GpsPoint, SectionLap,
     SectionPerformanceResult,
 };
@@ -276,6 +277,107 @@ impl Axis {
     }
 }
 
+/// Where a lap's samples fall along the section's line, and the stretch of the
+/// grid they reach. What every series of the lap is resampled with.
+struct Projection {
+    /// The lap's progress at each sample, in its own direction of travel and
+    /// never going back.
+    progress: Vec<f64>,
+    /// The first and last grid index the lap's progress reaches.
+    from: usize,
+    to: usize,
+    /// Where the lap's projected progress starts and ends on its axis.
+    start_m: f64,
+    end_m: f64,
+    /// The lap's median distance between two samples, the floor any boundary
+    /// it crosses is known to.
+    floor_m: f64,
+}
+
+/// The lap's samples projected onto the line, or `None` when it does not
+/// advance along it by a grid step. `track` is the lap's own points.
+fn project(axis: &Axis, track: &[GpsPoint], reverse: bool) -> Option<Projection> {
+    if track.len() < 2 {
+        return None;
+    }
+    let mut progress = Vec::with_capacity(track.len());
+    let mut furthest = f64::NEG_INFINITY;
+    let mut feet = Vec::new();
+    for point in track {
+        let along = axis.along(point, furthest.max(0.0), reverse, &mut feet);
+        let oriented = if reverse { axis.length - along } else { along };
+        furthest = furthest.max(oriented);
+        progress.push(furthest);
+    }
+    let start_m = progress[0];
+    let end_m = furthest;
+
+    let mut steps: Vec<f64> = progress
+        .windows(2)
+        .map(|w| w[1] - w[0])
+        .filter(|step| *step > 0.0)
+        .collect();
+    steps.sort_by(f64::total_cmp);
+    let floor_m = steps.get(steps.len() / 2).copied().unwrap_or(0.0);
+
+    // A lap within the slack of an end reaches it: the grid points short of
+    // its first sample take that sample's value, those past its last sample
+    // take the last one's.
+    let slack = end_slack(floor_m);
+    let from = if start_m <= slack {
+        0
+    } else {
+        axis.grid.iter().position(|&g| g >= start_m - EPSILON_M)?
+    };
+    let to = if end_m >= axis.length - slack {
+        axis.grid.len() - 1
+    } else {
+        axis.grid.iter().rposition(|&g| g <= end_m + EPSILON_M)?
+    };
+    if to <= from {
+        return None;
+    }
+    Some(Projection {
+        progress,
+        from,
+        to,
+        start_m,
+        end_m,
+        floor_m,
+    })
+}
+
+/// A sampled series on the grid, NaN outside the stretch the lap reaches and
+/// wherever a sample either side of a grid point is missing. A grid point on a
+/// sample takes that sample whatever its neighbour.
+fn resample(axis: &Axis, lap: &Projection, value: impl Fn(usize) -> Option<f64>) -> Vec<f64> {
+    let progress = &lap.progress;
+    let mut on_grid = vec![f64::NAN; axis.grid.len()];
+    let mut i = 0;
+    for (k, &g) in axis.grid.iter().enumerate().take(lap.to + 1).skip(lap.from) {
+        while i < progress.len() && progress[i] < g - EPSILON_M {
+            i += 1;
+        }
+        on_grid[k] = if i == 0 || i == progress.len() {
+            value(i.min(progress.len() - 1)).unwrap_or(f64::NAN)
+        } else {
+            let (p0, p1) = (progress[i - 1], progress[i]);
+            let (v0, v1) = (value(i - 1), value(i));
+            if p1 - p0 > 0.0 {
+                match (v0, v1) {
+                    (Some(v0), Some(v1)) => v0 + (g - p0) / (p1 - p0) * (v1 - v0),
+                    (None, Some(v1)) if p1 - g <= EPSILON_M => v1,
+                    (Some(v0), None) if g - p0 <= EPSILON_M => v0,
+                    _ => f64::NAN,
+                }
+            } else {
+                v1.unwrap_or(f64::NAN)
+            }
+        };
+    }
+    on_grid
+}
+
 /// One lap's clock on the grid, in seconds from its own first sample.
 struct LapClock {
     /// The first and last grid index the lap's progress reaches.
@@ -307,80 +409,50 @@ fn end_slack(floor_m: f64) -> f64 {
     GRID_STEP_M + floor_m
 }
 
-/// The lap's clock on the grid, or `None` when it does not advance along the
-/// line by a grid step. `track` and `times` are the lap's own points, one time
-/// per point.
-fn lap_clock(axis: &Axis, track: &[GpsPoint], times: &[u32], reverse: bool) -> Option<LapClock> {
-    if track.len() < 2 || track.len() != times.len() {
-        return None;
-    }
-    let mut progress = Vec::with_capacity(track.len());
-    let mut furthest = f64::NEG_INFINITY;
-    let mut feet = Vec::new();
-    for point in track {
-        let along = axis.along(point, furthest.max(0.0), reverse, &mut feet);
-        let oriented = if reverse { axis.length - along } else { along };
-        furthest = furthest.max(oriented);
-        progress.push(furthest);
-    }
-    let start_m = progress[0];
-    let end_m = furthest;
-
-    let mut steps: Vec<f64> = progress
-        .windows(2)
-        .map(|w| w[1] - w[0])
-        .filter(|step| *step > 0.0)
-        .collect();
-    steps.sort_by(f64::total_cmp);
-    let floor_m = steps.get(steps.len() / 2).copied().unwrap_or(0.0);
-
-    // A lap within the slack of an end reaches it: the grid points short of
-    // its first sample take that sample's time, those past its last sample
-    // take the last one's.
-    let slack = end_slack(floor_m);
-    let from = if start_m <= slack {
-        0
-    } else {
-        axis.grid.iter().position(|&g| g >= start_m - EPSILON_M)?
-    };
-    let to = if end_m >= axis.length - slack {
-        axis.grid.len() - 1
-    } else {
-        axis.grid.iter().rposition(|&g| g <= end_m + EPSILON_M)?
-    };
-    if to <= from {
-        return None;
-    }
-
-    let mut clock = vec![f64::NAN; axis.grid.len()];
+/// The lap's clock on the grid, from its projection and one time per point.
+fn lap_clock(axis: &Axis, lap: &Projection, times: &[u32]) -> LapClock {
     let first = times[0] as f64;
-    let mut i = 0;
-    for (k, &g) in axis.grid.iter().enumerate().take(to + 1).skip(from) {
-        while i < progress.len() && progress[i] < g - EPSILON_M {
-            i += 1;
-        }
-        let at = if i == 0 || i == progress.len() {
-            times[i.min(progress.len() - 1)] as f64
-        } else {
-            let (p0, p1) = (progress[i - 1], progress[i]);
-            let (t0, t1) = (times[i - 1] as f64, times[i] as f64);
-            if p1 - p0 > 0.0 {
-                t0 + (g - p0) / (p1 - p0) * (t1 - t0)
-            } else {
-                t1
-            }
-        };
-        clock[k] = at - first;
-    }
-
-    Some(LapClock {
-        from,
-        to,
+    let clock = resample(axis, lap, |i| Some(times[i] as f64))
+        .into_iter()
+        .map(|at| at - first)
+        .collect();
+    LapClock {
+        from: lap.from,
+        to: lap.to,
         times: clock,
-        start_m,
-        end_m,
-        floor_m,
-    })
+        start_m: lap.start_m,
+        end_m: lap.end_m,
+        floor_m: lap.floor_m,
+    }
+}
+
+/// Why a lap has no projection, or its projection, the stretch of the
+/// activity's samples it was cut from and the clock over that stretch.
+///
+/// The rule every lap reader applies: a stream that is not the track's length
+/// is not in the track's index space.
+fn project_lap<'a>(
+    axis: &Axis,
+    lap: &SectionLap,
+    reverse: bool,
+    times: Option<&'a Vec<u32>>,
+    track: Option<&Vec<GpsPoint>>,
+) -> Result<(Projection, std::ops::Range<usize>, &'a [u32]), FfiLapDeltaMissingReason> {
+    let (times, track) = match (times, track) {
+        (None, _) => return Err(FfiLapDeltaMissingReason::NoTimeStream),
+        (Some(_), None) => return Err(FfiLapDeltaMissingReason::NotProjectable),
+        (Some(times), Some(track)) if times.len() != track.len() => {
+            return Err(FfiLapDeltaMissingReason::MisalignedTimeStream);
+        }
+        (Some(times), Some(track)) => (times, track),
+    };
+    let start = lap.start_index as usize;
+    let end = (lap.end_index as usize).min(track.len());
+    (start < end)
+        .then(|| project(axis, &track[start..end], reverse))
+        .flatten()
+        .map(|projection| (projection, start..end, &times[start..end]))
+        .ok_or(FfiLapDeltaMissingReason::NotProjectable)
 }
 
 /// A lap's deltas against the reference.
@@ -732,23 +804,8 @@ where
         let times = stream_of(&record.activity_id);
         let track = times.as_ref().and_then(|_| track_of(&record.activity_id));
         for (lap, reverse) in laps {
-            let clock = match (&times, &track) {
-                (None, _) => Err(FfiLapDeltaMissingReason::NoTimeStream),
-                (Some(_), None) => Err(FfiLapDeltaMissingReason::NotProjectable),
-                // The rule every lap-time reader applies: a stream that is not
-                // the track's length is not in the track's index space.
-                (Some(times), Some(track)) if times.len() != track.len() => {
-                    Err(FfiLapDeltaMissingReason::MisalignedTimeStream)
-                }
-                (Some(times), Some(track)) => {
-                    let start = lap.start_index as usize;
-                    let end = (lap.end_index as usize).min(track.len());
-                    (start < end)
-                        .then(|| lap_clock(&axis, &track[start..end], &times[start..end], reverse))
-                        .flatten()
-                        .ok_or(FfiLapDeltaMissingReason::NotProjectable)
-                }
-            };
+            let clock = project_lap(&axis, lap, reverse, times.as_ref(), track.as_ref())
+                .map(|(projection, _, times)| lap_clock(&axis, &projection, times));
             clocks.insert(key_of(lap), clock);
         }
     }
@@ -819,6 +876,206 @@ where
     })
 }
 
+/// The most laps one series read answers, the cap the page's compare holds.
+pub(crate) const MAX_SERIES_LAPS: usize = 10;
+
+/// The refusal for an ask of more laps than a series read answers.
+pub(crate) fn refuse_overlong(asked: usize) -> Result<(), String> {
+    if asked > MAX_SERIES_LAPS {
+        Err(format!(
+            "{asked} laps asked, and at most {MAX_SERIES_LAPS} are answered"
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+impl FfiLapSeriesKind {
+    /// The stored stream the series is read from.
+    pub(crate) fn stream(self) -> &'static str {
+        match self {
+            FfiLapSeriesKind::Speed => "velocity_smooth",
+            FfiLapSeriesKind::HeartRate => "heartrate",
+            FfiLapSeriesKind::Power => "watts",
+            FfiLapSeriesKind::Cadence => "cadence",
+        }
+    }
+}
+
+fn to_floats(values: &[f64]) -> FfiFloat32Array {
+    values
+        .iter()
+        .map(|&value| value as f32)
+        .collect::<Vec<f32>>()
+        .into()
+}
+
+/// The line's elevation on the grid, from the vertices that hold one, and its
+/// grade over [`SPLIT_STEP_M`] centred on each point. `None` when no vertex
+/// holds an elevation.
+fn line_profile(axis: &Axis, line: &[GpsPoint]) -> Option<FfiLineProfile> {
+    let knots: Vec<(f64, f64)> = line
+        .iter()
+        .zip(&axis.along)
+        .filter_map(|(point, &along)| Some((along, point.elevation.filter(|e| e.is_finite())?)))
+        .collect();
+    let (first, last) = (knots.first()?, knots.last()?);
+    let mut at = 0;
+    let elevation: Vec<f64> = axis
+        .grid
+        .iter()
+        .map(|&g| {
+            if g <= first.0 {
+                return first.1;
+            }
+            if g >= last.0 {
+                return last.1;
+            }
+            while knots[at + 1].0 < g {
+                at += 1;
+            }
+            let ((a, ea), (b, eb)) = (knots[at], knots[at + 1]);
+            if b > a {
+                ea + (g - a) / (b - a) * (eb - ea)
+            } else {
+                eb
+            }
+        })
+        .collect();
+    let half = (SPLIT_STEP_M / GRID_STEP_M / 2.0).round() as usize;
+    let top = axis.grid.len() - 1;
+    let grade: Vec<f64> = (0..=top)
+        .map(|k| {
+            let (lo, hi) = (k.saturating_sub(half), (k + half).min(top));
+            (elevation[hi] - elevation[lo]) / (axis.grid[hi] - axis.grid[lo]) * 100.0
+        })
+        .collect();
+    Some(FfiLineProfile {
+        elevation_m: to_floats(&elevation),
+        grade_percent: to_floats(&grade),
+    })
+}
+
+/// The chosen laps' streams on the grid, and the line's own profile.
+///
+/// A lap's series are resampled over the projection its clock is, so a reverse
+/// lap runs from the far end and a point the lap did not reach is NaN. A stream
+/// that is not the track's length is not in the track's index space and reads
+/// as absent. `asked` is each lap by activity and start index; a lap the
+/// section does not hold is refused by name, more than [`MAX_SERIES_LAPS`] are
+/// refused, and a lap that cannot be projected is listed missing with its
+/// reason while the others answer.
+///
+/// `series_of` is asked once per activity and series, and only for a lap that
+/// has a projection.
+pub(crate) fn lap_series<T, S, V>(
+    line: &[GpsPoint],
+    perf: &SectionPerformanceResult,
+    asked: &[(String, u32)],
+    kinds: &[FfiLapSeriesKind],
+    mut track_of: T,
+    mut stream_of: S,
+    mut series_of: V,
+) -> Result<FfiLapSeriesRead, String>
+where
+    T: FnMut(&str) -> Option<Vec<GpsPoint>>,
+    S: FnMut(&str) -> Option<Vec<u32>>,
+    V: FnMut(&str, FfiLapSeriesKind) -> Option<Vec<Option<f64>>>,
+{
+    refuse_overlong(asked.len())?;
+    let axis = Axis::new(line).ok_or_else(|| {
+        format!("the line is shorter than {GRID_STEP_M} m, so it has no series to draw")
+    })?;
+
+    let mut laps_asked: Vec<(&SectionLap, &LapKey)> = Vec::with_capacity(asked.len());
+    for key in asked {
+        let lap = perf
+            .records
+            .iter()
+            .flat_map(|record| &record.laps)
+            .find(|lap| lap.activity_id == key.0 && lap.start_index == key.1)
+            .ok_or_else(|| format!("unknown lap: {} at {}", key.0, key.1))?;
+        if !laps_asked.iter().any(|(_, seen)| *seen == key) {
+            laps_asked.push((lap, key));
+        }
+    }
+
+    struct Held {
+        times: Option<Vec<u32>>,
+        track: Option<Vec<GpsPoint>>,
+        series: HashMap<FfiLapSeriesKind, Option<Vec<Option<f64>>>>,
+    }
+    let mut held: HashMap<&str, Held> = HashMap::new();
+    let mut laps = Vec::new();
+    let mut missing = Vec::new();
+    for (lap, _) in laps_asked {
+        let id = lap.activity_id.as_str();
+        let held = held.entry(id).or_insert_with(|| {
+            let times = stream_of(id);
+            let track = times.as_ref().and_then(|_| track_of(id));
+            Held {
+                times,
+                track,
+                series: HashMap::new(),
+            }
+        });
+        let lost = |reason| FfiLapSeriesMissing {
+            activity_id: lap.activity_id.clone(),
+            start_index: lap.start_index,
+            reason,
+        };
+        let Some(reverse) = runs_reverse(lap) else {
+            missing.push(lost(FfiLapDeltaMissingReason::NotProjectable));
+            continue;
+        };
+        let (projection, range) = match project_lap(
+            &axis,
+            lap,
+            reverse,
+            held.times.as_ref(),
+            held.track.as_ref(),
+        ) {
+            Ok((projection, range, _)) => (projection, range),
+            Err(reason) => {
+                missing.push(lost(reason));
+                continue;
+            }
+        };
+        let track_len = held.track.as_ref().map_or(0, Vec::len);
+        let mut read = |kind: FfiLapSeriesKind| {
+            if !kinds.contains(&kind) {
+                return None;
+            }
+            let stored = held
+                .series
+                .entry(kind)
+                .or_insert_with(|| series_of(id, kind).filter(|series| series.len() == track_len));
+            let stored = stored.as_ref()?;
+            let slice = &stored[range.clone()];
+            Some(to_floats(&resample(&axis, &projection, |i| {
+                slice[i].filter(|value| value.is_finite())
+            })))
+        };
+        laps.push(FfiLapSeries {
+            activity_id: lap.activity_id.clone(),
+            start_index: lap.start_index,
+            direction: if reverse { "reverse" } else { "same" }.to_owned(),
+            speed: read(FfiLapSeriesKind::Speed),
+            heart_rate: read(FfiLapSeriesKind::HeartRate),
+            power: read(FfiLapSeriesKind::Power),
+            cadence: read(FfiLapSeriesKind::Cadence),
+        });
+    }
+
+    Ok(FfiLapSeriesRead {
+        grid_step_m: GRID_STEP_M,
+        length_m: axis.length,
+        profile: line_profile(&axis, line),
+        laps,
+        missing,
+    })
+}
+
 /// The curves of the laps from `cutoff` to `until`, measured against the reference
 /// the whole history chose, with the reference a chart opens on for the
 /// highlighted attempt. The time chips filter this way, so a chip change
@@ -869,7 +1126,9 @@ pub(crate) mod pooled {
 
     use rusqlite::Connection;
 
-    use crate::{FfiSectionLapCurves, SectionPerformanceResult};
+    use crate::{
+        FfiLapSeriesKind, FfiLapSeriesRead, FfiSectionLapCurves, SectionPerformanceResult,
+    };
 
     thread_local! {
         static COMPUTATIONS: Cell<usize> = const { Cell::new(0) };
@@ -957,6 +1216,13 @@ pub(crate) mod pooled {
         }
     }
 
+    /// An attempt's lap runs to the end of whatever track it has.
+    fn whole_activities(attempts: &mut SectionPerformanceResult) {
+        for lap in attempts.records.iter_mut().flat_map(|r| r.laps.iter_mut()) {
+            lap.end_index = u32::MAX;
+        }
+    }
+
     /// A route's curves along its representative's track, each attempt one
     /// lap over its whole activity. The reference the athlete set is the
     /// representative they chose; one the grouping picked is no choice.
@@ -972,10 +1238,7 @@ pub(crate) mod pooled {
             return None;
         }
         let line = routes::representative_route(conn, route_id)?;
-        // An attempt's lap runs to the end of whatever track it has.
-        for lap in attempts.records.iter_mut().flat_map(|r| r.laps.iter_mut()) {
-            lap.end_index = u32::MAX;
-        }
+        whole_activities(&mut attempts);
         let athlete_set = routes::chosen_representative(conn, route_id);
         super::lap_curves(
             &line,
@@ -1019,6 +1282,133 @@ pub(crate) mod pooled {
                 laps::time_stream(conn, id).map(|(times, _)| times)
             },
         )
+    }
+    /// The key an ask of chosen laps is cached under: the laps in the order
+    /// asked, the series as a set.
+    fn series_key(
+        subject: &str,
+        sport_type_filter: Option<&str>,
+        asked: &[(String, u32)],
+        kinds: &[FfiLapSeriesKind],
+    ) -> String {
+        let mut streams: Vec<&str> = kinds.iter().map(|kind| kind.stream()).collect();
+        streams.sort_unstable();
+        streams.dedup();
+        let laps: Vec<String> = asked
+            .iter()
+            .map(|(id, start)| format!("{id}@{start}"))
+            .collect();
+        format!(
+            "series:{subject}:{}:{}:{}",
+            sport_type_filter.unwrap_or_default(),
+            laps.join(","),
+            streams.join(",")
+        )
+    }
+
+    fn decode_track(conn: &Connection, id: &str) -> Option<Vec<tracematch::GpsPoint>> {
+        count(&DECODES);
+        crate::persistence::activities::pooled::gps_track(conn, id)
+    }
+
+    fn decode_times(conn: &Connection, id: &str) -> Option<Vec<u32>> {
+        count(&DECODES);
+        crate::persistence::fitness::performances::laps::time_stream(conn, id)
+            .map(|(times, _)| times)
+    }
+
+    fn decode_series(
+        conn: &Connection,
+        id: &str,
+        kind: FfiLapSeriesKind,
+    ) -> Option<Vec<Option<f64>>> {
+        count(&DECODES);
+        crate::persistence::streams::pooled::activity_series(conn, id, kind.stream())
+    }
+
+    /// The streams of chosen laps of one section along its stored line, under
+    /// one sport filter, cached until the database moves. More laps than a
+    /// read answers are refused before anything is computed or held.
+    pub(crate) fn cached_section_lap_series(
+        conn: &Connection,
+        section_id: &str,
+        sport_type_filter: Option<&str>,
+        asked: &[(String, u32)],
+        kinds: &[FfiLapSeriesKind],
+    ) -> Arc<Result<FfiLapSeriesRead, String>> {
+        if let Err(refusal) = super::refuse_overlong(asked.len()) {
+            return Arc::new(Err(refusal));
+        }
+        let key = series_key(section_id, sport_type_filter, asked, kinds);
+        crate::persistence::read_cache::lap_series(conn, &key, || {
+            use crate::persistence::fitness::performances::pooled as performances;
+            count(&COMPUTATIONS);
+            let perf =
+                performances::cached_section_performances(conn, section_id, sport_type_filter);
+            let line = crate::persistence::sections::geometry::stored_line(conn, section_id)?;
+            super::lap_series(
+                &line,
+                &perf,
+                asked,
+                kinds,
+                |id| decode_track(conn, id),
+                |id| decode_times(conn, id),
+                |id, kind| decode_series(conn, id, kind),
+            )
+        })
+    }
+
+    /// The streams of chosen attempts of one route along its representative's
+    /// track, each attempt one lap over its whole activity.
+    pub(crate) fn cached_route_lap_series(
+        conn: &Connection,
+        route_id: &str,
+        sport_type_filter: Option<&str>,
+        asked: &[(String, u32)],
+        kinds: &[FfiLapSeriesKind],
+    ) -> Arc<Result<FfiLapSeriesRead, String>> {
+        if let Err(refusal) = super::refuse_overlong(asked.len()) {
+            return Arc::new(Err(refusal));
+        }
+        // Keyed apart from the sections, whose ids a route's may share.
+        let key = series_key(
+            &format!("route:{route_id}"),
+            sport_type_filter,
+            asked,
+            kinds,
+        );
+        crate::persistence::read_cache::lap_series(conn, &key, || {
+            use crate::persistence::fitness::performances::{
+                laps, route_attempts, route_performances_of,
+            };
+            use crate::persistence::routes::pooled as routes;
+            count(&COMPUTATIONS);
+            let line = routes::representative_route(conn, route_id)
+                .ok_or_else(|| format!("route {route_id} has no track to draw along"))?;
+            let distance = routes::group_by_id(conn, route_id)
+                .and_then(|group| {
+                    crate::persistence::activities::pooled::metrics_of(
+                        conn,
+                        &group.representative_id,
+                    )
+                })
+                .map_or(0.0, |metrics| metrics.distance);
+            let mut attempts = route_attempts(
+                &route_performances_of(conn, route_id, None, sport_type_filter),
+                distance,
+                laps::Rows::Included,
+            );
+            whole_activities(&mut attempts);
+            super::lap_series(
+                &line,
+                &attempts,
+                asked,
+                kinds,
+                |id| decode_track(conn, id),
+                |id| decode_times(conn, id),
+                |id, kind| decode_series(conn, id, kind),
+            )
+        })
     }
 }
 

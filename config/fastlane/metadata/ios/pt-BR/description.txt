@@ -28,7 +28,7 @@ Notificações
 Uma notificação com o nome da rota e os recordes pessoais quando chega uma nova atividade. Desativada até você ativar.
 
 Backups
-Backups automáticos das suas configurações e edições de trechos no iCloud Drive, em uma pasta ou em um servidor WebDAV.
+Backups automáticos das suas configurações e edições de trechos em uma pasta escolhida por você ou em um servidor WebDAV.
 
 Privacidade
 Seus dados de treino ficam no seu dispositivo. Sem análises, sem rastreamento. As notificações push opcionais guardam seu ID de atleta do intervals.icu e um token do dispositivo no nosso servidor, apagados automaticamente após 30 dias. Código aberto sob Apache 2.0.

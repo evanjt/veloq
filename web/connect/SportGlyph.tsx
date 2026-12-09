@@ -60,7 +60,7 @@ export function SportGlyph({
       aria-label={name}
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.75}
+      style={{ strokeWidth: 'var(--stroke-icon)' }}
       strokeLinecap="round"
       strokeLinejoin="round"
     >

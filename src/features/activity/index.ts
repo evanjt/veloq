@@ -52,6 +52,13 @@ export { useActivityDetailData } from './hooks/useActivityDetailData';
 
 export type { ChartConfig, ChartTypeId } from './lib/chartConfig';
 export { FEED_GROUPS } from './lib/feedActivityGroups';
+export {
+  activityEditForm,
+  activityEditOf,
+  isActivityEdited,
+  openActivityEditSheet,
+} from './lib/activityEdit';
+export type { ActivityEditForm, ActivityEditSheetInput } from './lib/activityEdit';
 export { feedRangeForPreset, sameFeedRange } from './lib/feedRange';
 export type { FeedRange, FeedRangePreset } from './lib/feedRange';
 export { useRangeActivities } from './hooks/useActivities';

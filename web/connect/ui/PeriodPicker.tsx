@@ -1,11 +1,12 @@
 // A menu button that names the page's current time window. Its menu lists the presets, then
 // Custom, which opens a dialog with the date range field. A custom range applies once both days
-// are chosen.
+// are chosen. The field's stylesheet starts loading with the menu, so the dialog opens styled.
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { periodLabel, PRESET_LABELS, PRESETS, type Period, type PresetId } from '../period';
+import { useSheet } from '../sheets';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
 import { DateRangePicker, type DayRange } from './DateRangePicker';
@@ -21,6 +22,7 @@ export function PeriodPicker(props: {
   const { t, i18n } = useTranslation();
   const [choosing, setChoosing] = useState(false);
   const [draft, setDraft] = useState<DayRange>([null, null]);
+  useSheet('datePicker');
   const ids: readonly PresetId[] = [
     ...PRESETS.filter((id) => id !== 'allTime'),
     ...(props.extras ?? []),
@@ -57,7 +59,10 @@ export function PeriodPicker(props: {
               disabled={from === null || to === null}
               onClick={() => {
                 if (from === null || to === null) return;
-                props.onChange({ kind: 'custom', ...(from <= to ? { from, to } : { from: to, to: from }) });
+                props.onChange({
+                  kind: 'custom',
+                  ...(from <= to ? { from, to } : { from: to, to: from }),
+                });
                 setChoosing(false);
               }}
             >

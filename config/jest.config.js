@@ -127,6 +127,8 @@ const project = {
     '^expo-modules-core$': '<rootDir>/node_modules/expo-modules-core/build/index.js',
     '^@/theme$': '<rootDir>/src/__tests__/__mocks__/theme.js',
     '^@/(.*)$': '<rootDir>/src/$1',
+    // The auth worker's Durable Object base, which only the Workers runtime provides.
+    '^cloudflare:workers$': '<rootDir>/src/__tests__/__mocks__/cloudflareWorkers.js',
   },
   transformIgnorePatterns: [
     // `uuid` resolves its `.` export through the `node` condition to an ESM
@@ -201,6 +203,8 @@ module.exports = {
       modulePathIgnorePatterns: worktreeIgnores,
       moduleNameMapper: { '^@/(.*)$': '<rootDir>/src/$1' },
       transform: { '\\.[jt]sx?$': babelTransform },
+      // The chart kit draws through d3-shape, which ships ES modules only.
+      transformIgnorePatterns: ['node_modules/(?!(d3-shape|d3-path)/)'],
       setupFiles: ['<rootDir>/config/jest.dom.setup.js'],
       setupFilesAfterEnv: ['<rootDir>/config/jest.vaultGlobals.js'],
       testMatch: ['**/__tests__/**/*.dom.test.tsx'],

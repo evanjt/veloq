@@ -1,6 +1,7 @@
 // Two panes with a draggable divider. Dragging resizes the first pane, a
 // double-click resets it, the arrow keys nudge it, and the width is kept per
-// browser under `storageKey`. `fill` gives it the height of its parent, and `stackBelow` puts the
+// browser under `storageKey`. Widths are pixels at the default root size and are drawn as rem, so
+// they follow the text size; a drag is read from screen pixels at the root size now in force. `fill` gives it the height of its parent, and `stackBelow` puts the
 // second pane under the first, without the divider, when the content pane is narrower than that
 // many pixels. `collapsed` hides the first pane and the divider and gives the second the whole width.
 
@@ -15,15 +16,17 @@ import {
   saveWidth,
   type PaneStorage,
 } from './behaviour';
+import { DEFAULT_ROOT_PX, fromScreenPx, remLength, rootFontPx } from './rootSize';
 
 const KEY_STEP = 16;
 
 export function SplitPane(props: {
   label: string;
   storageKey: string;
-  defaultWidth: number;
-  minWidth: number;
-  maxWidth: number;
+  /** The width of the first pane, and the least and most a drag or key reaches, in rem. */
+  defaultRem: number;
+  minRem: number;
+  maxRem: number;
   first: ReactNode;
   second: ReactNode;
   storage?: PaneStorage | null;
@@ -31,7 +34,10 @@ export function SplitPane(props: {
   stackBelow?: 900 | 1100;
   collapsed?: boolean;
 }) {
-  const { storageKey, defaultWidth, minWidth, maxWidth } = props;
+  const { storageKey } = props;
+  const defaultWidth = props.defaultRem * DEFAULT_ROOT_PX;
+  const minWidth = props.minRem * DEFAULT_ROOT_PX;
+  const maxWidth = props.maxRem * DEFAULT_ROOT_PX;
   const storage = props.storage === undefined ? browserStorage() : props.storage;
   const [width, setWidth] = useState(() =>
     loadWidth(storage, storageKey, defaultWidth, minWidth, maxWidth)
@@ -53,7 +59,7 @@ export function SplitPane(props: {
       data-fill={props.fill || undefined}
       data-stack={props.stackBelow}
       data-collapsed={props.collapsed || undefined}
-      style={{ gridTemplateColumns: props.collapsed ? 'minmax(0, 1fr)' : `${width}px auto 1fr` }}
+      style={{ gridTemplateColumns: props.collapsed ? 'minmax(0, 1fr)' : `${remLength(width)} auto 1fr` }}
     >
       <div data-kit="split-pane">{props.first}</div>
       <div
@@ -71,11 +77,23 @@ export function SplitPane(props: {
           setDrag({ x: event.clientX, width });
         }}
         onPointerMove={(event: PointerEvent) => {
-          if (drag) setWidth(draggedWidth(drag.width, drag.x, event.clientX, minWidth, maxWidth));
+          if (drag) setWidth(draggedWidth(
+              drag.width,
+              0,
+              fromScreenPx(event.clientX - drag.x, rootFontPx()),
+              minWidth,
+              maxWidth
+            ));
         }}
         onPointerUp={(event: PointerEvent) => {
           if (!drag) return;
-          keep(draggedWidth(drag.width, drag.x, event.clientX, minWidth, maxWidth));
+          keep(draggedWidth(
+              drag.width,
+              0,
+              fromScreenPx(event.clientX - drag.x, rootFontPx()),
+              minWidth,
+              maxWidth
+            ));
           setDrag(null);
         }}
         onDoubleClick={() => {

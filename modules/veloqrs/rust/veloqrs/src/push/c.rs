@@ -184,6 +184,36 @@ pub extern "C" fn veloq_push_widget_snapshot() -> *mut c_char {
     })
 }
 
+/// The name of the linked browser whose wake id is `wake_id`, for the title of
+/// a visible link wake.
+///
+/// The twin of `RemoteManager.wake_name`, which the app reads. Null for an id
+/// no live link derives, a null or non-UTF-8 id, an engine that is not open
+/// or a name that will not fit in a C string, and the extension then keeps its
+/// general title. The caller hands the string back to
+/// [`veloq_push_string_free`].
+///
+/// # Safety
+///
+/// `wake_id` is a NUL-terminated string or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn veloq_push_wake_name(wake_id: *const c_char) -> *mut c_char {
+    crate::ffi_refuse_on_panic("push wake name", std::ptr::null_mut(), || {
+        // SAFETY: the caller's contract above.
+        let Some(wake_id) = (unsafe { read(wake_id) }) else {
+            return std::ptr::null_mut();
+        };
+        match crate::remote::service::wake_name(wake_id) {
+            Ok(Some(name)) if !name.trim().is_empty() => hand_over(name),
+            Ok(_) => std::ptr::null_mut(),
+            Err(e) => {
+                log::warn!("[push] no link name for a wake: {e}");
+                std::ptr::null_mut()
+            }
+        }
+    })
+}
+
 /// Record a push that ended before the engine answered, as a `failed` run
 /// with `reason`, in the database at `db_path`.
 ///
@@ -302,4 +332,55 @@ pub unsafe extern "C" fn veloq_push_string_free(text: *mut c_char) {
     }
     // SAFETY: the caller's contract above says this is the leaked string.
     drop(unsafe { CString::from_raw(text) });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::persistence::linked_devices;
+    use crate::remote::pairing;
+    use crate::remote::service::{certificate, now};
+
+    fn named(wake_id: &str) -> Option<String> {
+        let id = CString::new(wake_id).unwrap();
+        let answer = unsafe { veloq_push_wake_name(id.as_ptr()) };
+        if answer.is_null() {
+            return None;
+        }
+        let owned = unsafe { CStr::from_ptr(answer) }
+            .to_str()
+            .unwrap()
+            .to_string();
+        unsafe { veloq_push_string_free(answer) };
+        Some(owned)
+    }
+
+    #[test]
+    fn a_wake_id_across_the_c_surface_names_its_own_link_among_several() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("push-wake-name.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        let phone = pairing::fingerprint_of(&certificate().unwrap().certificate);
+        crate::objects::error::with_engine(|engine| {
+            linked_devices::add(&engine.db, "Studio", "sha-256 AA:BB", Some(&[5; 32]), now())
+                .unwrap();
+            linked_devices::add(&engine.db, "Laptop", "sha-256 CC:DD", Some(&[6; 32]), now())
+                .unwrap();
+        })
+        .unwrap();
+
+        let second = pairing::wake_id(&[6; 32], "sha-256 CC:DD", &phone);
+        assert_eq!(named(&second), Some("Laptop".to_string()));
+        let stranger = pairing::wake_id(&[9; 32], "sha-256 AA:BB", &phone);
+        assert_eq!(named(&stranger), None);
+        assert_eq!(
+            unsafe { veloq_push_wake_name(std::ptr::null()) },
+            std::ptr::null_mut()
+        );
+    }
 }

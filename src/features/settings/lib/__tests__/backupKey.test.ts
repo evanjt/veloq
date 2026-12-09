@@ -91,6 +91,7 @@ function owner(
     available?: boolean;
     authenticated?: boolean;
     ask?: (attempt: (typed: string) => Promise<boolean>) => Promise<boolean>;
+    now?: Date;
   } = {}
 ) {
   const engine = fakeEngine();
@@ -102,7 +103,7 @@ function owner(
     platform: keys,
     authenticate: async () => opts.authenticated ?? true,
     askRecoveryKey: opts.ask,
-    now: () => NOW,
+    now: () => opts.now ?? NOW,
   });
   return { instance, engine, vault, held, keys };
 }
@@ -193,6 +194,26 @@ describe('the recovery key row', () => {
       ])
     ).toBe(true);
     expect(await instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-03' });
+  });
+
+  it('stores the saved day as the local calendar day, not the UTC day, after local midnight', async () => {
+    const { instance } = owner({ now: new Date(2026, 11, 3, 0, 30) });
+    await instance.ensureBackupKey();
+    await instance.confirmRecoverySaved([
+      { index: 1, text: 'efgh' },
+      { index: 3, text: 'MNOP' },
+    ]);
+    expect(await instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-03' });
+  });
+
+  it('stores the saved day as the local calendar day, not the UTC day, late in the evening', async () => {
+    const { instance } = owner({ now: new Date(2026, 11, 2, 23, 30) });
+    await instance.ensureBackupKey();
+    await instance.confirmRecoverySaved([
+      { index: 1, text: 'efgh' },
+      { index: 3, text: 'MNOP' },
+    ]);
+    expect(await instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-02' });
   });
 
   it('does not mark it saved on a wrong group', async () => {

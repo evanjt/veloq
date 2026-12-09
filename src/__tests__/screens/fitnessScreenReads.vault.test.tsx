@@ -71,6 +71,7 @@ jest.mock('@/shared/app/useRevealChart', () => ({
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'MaterialCommunityIcons');
 jest.mock('@/features/wellness', () => ({
   ...jest.requireActual('@/features/wellness'),
+  useHasWellnessSource: () => true,
   useWellness: () => ({
     data: [],
     isLoading: false,

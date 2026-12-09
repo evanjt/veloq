@@ -18,6 +18,11 @@ import { noticePalette } from '@/shared/ui/NoticeBanner';
 
 import { textCount, themed, underBar } from '../__shared__/drawnContrast';
 
+jest.mock('@tanstack/react-query', () => {
+  const actual = jest.requireActual('@tanstack/react-query');
+  const queryClient = new actual.QueryClient();
+  return { ...actual, useQueryClient: () => queryClient };
+});
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKey());
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: true }) }));
 jest.mock('@/shared/ui/Button', () => {

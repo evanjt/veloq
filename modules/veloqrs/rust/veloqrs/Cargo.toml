@@ -42,6 +42,10 @@ tracematch = { path = "../tracematch" }
 # the room, the reply frames, STUN, and the SHA-256 and HMAC they rest on.
 veloq-link = { path = "../veloq-link" }
 
+# The collection walk, the FIT, GPX and TCX readers, the FIT peek and the file
+# digest, which a computer runs too and which open no database.
+veloq-import = { path = "../veloq-import" }
+
 # FFI bindings
 uniffi = { version = "0.31", features = ["cli"] }
 
@@ -88,7 +92,7 @@ png = "0.18"
 crc32fast = "1.5"
 rstar = "0.12"
 zip = { version = "9", default-features = false, features = ["deflate"] }
-quick-xml = "0.41"
+quick-xml = "0.42"
 
 # The sealed backup container, `persistence::seal`, is the only user of these
 # four: Argon2id derives the key that wraps the data key, `getrandom` draws the
@@ -130,6 +134,9 @@ oslog = "0.2"
 uniffi = { version = "0.31", features = ["build"] }
 
 [dev-dependencies]
+# The per-thread decode count, which the import tests read to show a held file
+# is skipped without being read.
+veloq-import = { path = "../veloq-import", features = ["decode-count"] }
 # The commit hook counts transactions, which is how a page write proves it
 # is one commit and not one per row, and the trace hook counts statements,
 # which is how a loop proves it reads a blob once rather than once per row.
@@ -147,7 +154,11 @@ http = "1"
 bytes = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "test-util"] }
 # The Rust example client of the link, run against the phone's side in process.
-veloq-link-example = { path = "examples/link/rust", default-features = false }
+veloq-link-example = { path = "examples/link/rust", features = ["relay"] }
+veloq-link = { path = "../veloq-link", features = ["relay"] }
+# The veloq command, its import and export run against the phone's side in process.
+veloq-cli = { path = "../veloq-cli" }
+tungstenite = "0.30"
 # Edits a named msgpack blob without its Rust type, to write one in an older shape.
 rmpv = "1"
 

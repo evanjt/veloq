@@ -769,3 +769,231 @@ fn a_garmin_only_librarys_ride_is_left_for_refresh_to_summarise() {
     refresh(&engine.db, NOW).unwrap();
     assert!(body_of(&engine, "power", "Ride", 0).is_some());
 }
+
+const SERVER_POWER: &str = r#"{
+    "list": [{
+        "start_date_local": "2023-11-01T00:00:00",
+        "end_date_local": "2023-12-13T00:00:00",
+        "days": 42,
+        "weight": 70.0,
+        "secs": [60, 300, 1200],
+        "values": [400.0, 300.0, 250.0],
+        "activity_id": ["i-ride", "i-ride", "i-ride"],
+        "watts_per_kg": [5.0, 4.0, 3.0],
+        "wkg_activity_id": ["i-ride", "i-ride", "i-ride"],
+        "powerModels": [{"type": "ECP", "criticalPower": 240.0, "wPrime": 20000.0, "ftp": 245.0}]
+    }],
+    "activities": {
+        "i-ride": {"id": "i-ride", "name": "Served", "start_date_local": "2023-12-01T08:00:00"}
+    }
+}"#;
+
+const SERVER_PACE: &str = r#"{
+    "list": [{
+        "start_date_local": "2023-11-01T00:00:00",
+        "end_date_local": "2023-12-13T00:00:00",
+        "days": 42,
+        "distance": [1000, 5000],
+        "values": [200.0, 1100.0],
+        "activity_id": ["i-run", "i-run"]
+    }],
+    "activities": {
+        "i-run": {"id": "i-run", "name": "Served run", "start_date_local": "2023-12-01T08:00:00"}
+    }
+}"#;
+
+const READ_AT: Clock = Clock {
+    now_seconds: NOW,
+    now_wall_seconds: NOW,
+};
+
+/// A library that holds one intervals.icu ride and one file ride 3 days
+/// before `NOW`, the file ride holding `watts` for 1300 s.
+fn mixed_library(file_ride_at: i64, watts: f64) -> (TempDir, PersistentEngine) {
+    let (dir, engine) = engine();
+    add_activity(
+        &engine,
+        "i-ride",
+        "Ride",
+        NOW - 5 * DAY_S,
+        &power_streams(vec![250.0; 1300]),
+    );
+    engine
+        .db
+        .execute(
+            "UPDATE activities SET intervals_id = id WHERE id = 'i-ride'",
+            [],
+        )
+        .unwrap();
+    add_activity(
+        &engine,
+        "src-file",
+        "Ride",
+        file_ride_at,
+        &power_streams(vec![watts; 1300]),
+    );
+    engine
+        .set_curve_body(CurveKind::Power, "Ride", 42, false, SERVER_POWER)
+        .unwrap();
+    (dir, engine)
+}
+
+#[test]
+fn an_unserved_rides_better_best_joins_the_server_curve_and_is_marked() {
+    let (_dir, engine) = mixed_library(NOW - 3 * DAY_S, 320.0);
+
+    let (_, curve) = pooled_power(&engine, 42);
+    let curve = curve.expect("a stored body");
+
+    assert_eq!(watts_at(&curve, 300.0), 320.0);
+    assert_eq!(
+        watts_at(&curve, 60.0),
+        400.0,
+        "the server's higher figure stays"
+    );
+    assert_eq!(owner_at(&curve, 300.0), "src-file");
+    assert_eq!(owner_at(&curve, 60.0), "i-ride");
+    assert_eq!(curve.activities["src-file"].source, SOURCE_LOCAL);
+    assert_eq!(curve.activities["i-ride"].source, "intervals");
+    assert_eq!(
+        curve.local_points as usize,
+        curve.secs.len() - 1,
+        "every point but the 60 s one is the file ride's"
+    );
+    assert_eq!(watts_at(&curve, 1200.0), 320.0);
+    let per_kg = curve.watts_per_kg.as_ref().unwrap();
+    let slot = curve.secs.iter().position(|s| *s == 300.0).unwrap();
+    assert!((per_kg[slot] - 320.0 / 70.0).abs() < 1e-9);
+    assert_eq!(curve.models.len(), 1);
+    assert_eq!(
+        curve.models[0].critical_power, 240.0,
+        "the server's fit is not recomputed"
+    );
+}
+
+#[test]
+fn an_unserved_ride_outside_the_window_leaves_the_server_curve_as_it_is() {
+    let (_dir, engine) = mixed_library(NOW - 60 * DAY_S, 320.0);
+
+    let (_, curve) = pooled_power(&engine, 42);
+    let curve = curve.expect("a stored body");
+    let server = parse_power_curve(SERVER_POWER, "Ride", curve.fetched_at as i64).unwrap();
+
+    assert_eq!(format!("{curve:?}").len(), format!("{server:?}").len());
+    assert_eq!(curve.watts, server.watts);
+    assert_eq!(curve.local_points, 0);
+    assert_eq!(curve.source, "intervals");
+}
+
+#[test]
+fn an_unserved_rides_lower_figures_and_a_served_ride_leave_the_server_points() {
+    let (_dir, engine) = mixed_library(NOW - 3 * DAY_S, 200.0);
+
+    let (_, curve) = pooled_power(&engine, 42);
+    let curve = curve.expect("a stored body");
+
+    assert_eq!(
+        [60.0, 300.0, 1200.0].map(|secs| watts_at(&curve, secs)),
+        [400.0, 300.0, 250.0]
+    );
+    assert_eq!(owner_at(&curve, 300.0), "i-ride");
+}
+
+#[test]
+fn a_duration_the_server_curve_lacks_is_added_from_the_unserved_ride() {
+    let (_dir, engine) = engine();
+    add_activity(
+        &engine,
+        "i-ride",
+        "Ride",
+        NOW - 5 * DAY_S,
+        &power_streams(vec![250.0; 1300]),
+    );
+    engine
+        .db
+        .execute(
+            "UPDATE activities SET intervals_id = id WHERE id = 'i-ride'",
+            [],
+        )
+        .unwrap();
+    add_activity(
+        &engine,
+        "src-file",
+        "Ride",
+        NOW - DAY_S,
+        &power_streams(vec![180.0; 1300]),
+    );
+    engine
+        .set_curve_body(CurveKind::Power, "Ride", 42, false, SERVER_POWER)
+        .unwrap();
+
+    let (_, curve) = pooled_power(&engine, 42);
+    let curve = curve.unwrap();
+
+    assert_eq!(curve.secs.len(), curve.watts.len());
+    assert_eq!(curve.activity_ids.as_ref().unwrap().len(), curve.secs.len());
+    assert!(
+        curve.secs.windows(2).all(|pair| pair[0] < pair[1]),
+        "sorted"
+    );
+    assert_eq!(watts_at(&curve, 600.0), 180.0);
+    assert_eq!(owner_at(&curve, 600.0), "src-file");
+}
+
+#[test]
+fn an_unserved_run_beats_the_server_pace_time_and_is_marked() {
+    let (_dir, engine) = engine();
+    for (id, at) in [("i-run", NOW - 5 * DAY_S), ("src-run", NOW - DAY_S)] {
+        add_activity(&engine, id, "Run", at, &[]);
+    }
+    engine
+        .db
+        .execute(
+            "UPDATE activities SET intervals_id = id WHERE id = 'i-run'",
+            [],
+        )
+        .unwrap();
+    // 5 m/s for 1300 s: 1000 m in 200 s ties the server, 5000 m in 1000 s beats it.
+    let time: Vec<f64> = (0..1300).map(f64::from).collect();
+    let distance: Vec<f64> = time.iter().map(|t| t * 5.0).collect();
+    engine
+        .store_trackless_streams(
+            "src-run",
+            &[stream("time", time), stream("distance", distance)],
+        )
+        .unwrap();
+    engine
+        .set_curve_body(CurveKind::Pace, "Run", 42, false, SERVER_PACE)
+        .unwrap();
+
+    let (_, curve) = crate::persistence::curves::pooled::pace_curve_with_unserved(
+        &engine.db, "Run", 42, false, READ_AT,
+    )
+    .unwrap();
+    let curve = curve.unwrap();
+
+    let at = |metres: f64| curve.distances.iter().position(|d| *d == metres).unwrap();
+    assert_eq!(curve.times[at(5000.0)], 1000.0);
+    assert_eq!(curve.activity_ids.as_ref().unwrap()[at(5000.0)], "src-run");
+    assert_eq!(
+        curve.times[at(1000.0)],
+        200.0,
+        "a tie keeps the server's point"
+    );
+    assert_eq!(curve.activity_ids.as_ref().unwrap()[at(1000.0)], "i-run");
+    assert!(curve.local_points >= 1);
+    assert_eq!(curve.activities["src-run"].source, SOURCE_LOCAL);
+}
+
+fn pooled_power(
+    engine: &PersistentEngine,
+    days: i64,
+) -> (bool, Option<crate::persistence::curves::FfiPowerCurve>) {
+    crate::persistence::curves::pooled::power_curve_with_unserved(&engine.db, "Ride", days, READ_AT)
+        .unwrap()
+}
+
+fn owner_at(curve: &crate::persistence::curves::FfiPowerCurve, secs: f64) -> &str {
+    let slot = curve.secs.iter().position(|s| *s == secs).unwrap();
+    &curve.activity_ids.as_ref().unwrap()[slot]
+}

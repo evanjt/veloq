@@ -149,6 +149,52 @@ fn a_collection_stores_each_distinct_ride_once_and_refreshes_once() {
     assert_eq!(keys(install).len(), 5);
 }
 
+/// Scenario: a collection larger than one batch is imported with the feed
+/// listening.
+///
+/// Expected behaviour: the feed is told the library changed while the job is
+/// still walking, once per settled batch, and not only when it ends.
+#[test]
+fn each_settled_batch_tells_the_feed_before_the_job_ends() {
+    use crate::objects::observer::{flush, recorder::Recorder, set_observer};
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_announces.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    for i in 0..(FILES_PER_BATCH + 5) {
+        let offset = i64::try_from(i).unwrap() * 7_200;
+        write(files.path(), &format!("ride-{i:03}.fit"), &ride_at(offset));
+    }
+    let recorder = Recorder::new();
+    set_observer(Some(recorder.clone()));
+    flush();
+    let mut heard_at_end_of_walk = 0;
+    let total = FILES_PER_BATCH + 5;
+    let progress = import_with(install, files.path(), &AtomicBool::new(false), |progress| {
+        if usize::try_from(progress.seen).unwrap() == total {
+            heard_at_end_of_walk = recorder
+                .events()
+                .iter()
+                .filter(|e| *e == "activities_stored")
+                .count();
+        }
+    })
+    .expect("the walk finished");
+    let heard = recorder
+        .events()
+        .iter()
+        .filter(|e| *e == "activities_stored")
+        .count();
+    set_observer(None);
+
+    assert_eq!(progress.stored as usize, total);
+    assert!(
+        heard_at_end_of_walk >= 1,
+        "the first full batch announced nothing before the walk ended"
+    );
+    assert!(heard >= 2, "the closing batch announces too: {heard}");
+}
+
 /// Scenario: the same collection is imported again.
 ///
 /// Expected behaviour: nothing new is stored, every ride that was stored is
@@ -193,7 +239,7 @@ fn a_cancelled_import_resumes_at_the_next_entry_of_the_same_collection() {
         }
     });
 
-    assert!(matches!(first, Err((Halt::Cancelled, _))));
+    assert!(matches!(first, Err(stopped) if stopped.0 == Halt::Cancelled));
     assert_eq!(keys(install).len(), 2, "what was stored stays");
 
     let second = run(install, files.path());
@@ -413,10 +459,11 @@ fn an_entry_that_inflates_past_the_limit_is_failed_not_read() {
 /// Scenario: zips nested three deep, each under the per-level size and
 /// together over the budget a walk may hold.
 ///
-/// Expected behaviour: the innermost archive is failed with a reason, and the
-/// nested archives never hold more than the budget at once.
+/// Expected behaviour: the archive that no longer fits in memory is walked from
+/// disk, its ride is read, and the nested archives never hold more than the
+/// budget at once.
 #[test]
-fn nested_archives_share_one_memory_budget() {
+fn nested_archives_past_the_memory_budget_are_walked_from_disk() {
     let files = TempDir::new().unwrap();
     let c_inner = zip_of(&[("ride.fit", ride_at(0))]);
     let b_mid = zip_of(&[("c.zip", c_inner.clone())]);
@@ -425,17 +472,153 @@ fn nested_archives_share_one_memory_budget() {
     write(files.path(), "top.zip", &top);
     let budget = (a_outer.len() + b_mid.len()) as u64;
 
-    let mut entries = Vec::new();
-    let (walked, peak) = walk::walk_within(files.path(), 0, budget, &mut |_, entry| {
-        entries.push(entry);
-        std::ops::ControlFlow::Continue(())
-    });
+    let (entries, peak) = walk_entries(files.path(), budget);
 
-    assert!(walked.is_ok());
     assert!(peak <= budget, "peak {peak} over budget {budget}");
     assert_eq!(entries.len(), 1, "{entries:?}");
     assert!(
-        matches!(&entries[0], walk::Entry::Fit { bytes: Err(_), .. }),
+        matches!(&entries[0], walk::Entry::Fit { name, bytes: Ok(_) } if name == "top.zip/a.zip/b.zip/c.zip/ride.fit"),
+        "{entries:?}"
+    );
+}
+
+/// Scenario: an inner zip is larger than the whole budget, and holds two rides.
+///
+/// Expected behaviour: both rides are read, and the archive is never held in
+/// memory.
+#[test]
+fn an_inner_archive_larger_than_the_budget_still_yields_its_rides() {
+    let files = TempDir::new().unwrap();
+    let inner = zip_of(&[("one.fit", ride_at(0)), ("two.fit", ride_at(3_600))]);
+    write(
+        files.path(),
+        "top.zip",
+        &zip_of(&[("inner.zip", inner.clone())]),
+    );
+
+    let (entries, peak) = walk_entries(files.path(), inner.len() as u64 / 2);
+
+    assert_eq!(peak, 0);
+    let names: Vec<&str> = entries.iter().map(entry_name).collect();
+    assert_eq!(
+        names,
+        ["top.zip/inner.zip/one.fit", "top.zip/inner.zip/two.fit"]
+    );
+    assert!(
+        entries
+            .iter()
+            .all(|e| matches!(e, walk::Entry::Fit { bytes: Ok(_), .. }))
+    );
+}
+
+fn walk_entries(root: &Path, budget: u64) -> (Vec<walk::Entry>, u64) {
+    let mut entries = Vec::new();
+    let (walked, peak) = walk::walk_within(root, 0, budget, &mut |_, entry| {
+        entries.push(entry);
+        std::ops::ControlFlow::Continue(())
+    });
+    assert!(walked.is_ok(), "{walked:?}");
+    (entries, peak)
+}
+
+fn entry_name(entry: &walk::Entry) -> &str {
+    match entry {
+        walk::Entry::Fit { name, .. }
+        | walk::Entry::OtherFormat { name, .. }
+        | walk::Entry::Skipped { name } => name,
+    }
+}
+
+fn tar_of(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (name, bytes) in entries {
+        let mut header = [0u8; 512];
+        header[..name.len()].copy_from_slice(name.as_bytes());
+        header[100..108].copy_from_slice(b"0000644\0");
+        header[124..136].copy_from_slice(format!("{:011o}\0", bytes.len()).as_bytes());
+        header[148..156].copy_from_slice(b"        ");
+        header[156] = b'0';
+        header[257..263].copy_from_slice(b"ustar\0");
+        let sum: u32 = header.iter().map(|b| u32::from(*b)).sum();
+        header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        out.extend_from_slice(&header);
+        out.extend_from_slice(bytes);
+        out.resize(out.len().div_ceil(512) * 512, 0);
+    }
+    out.extend_from_slice(&[0u8; 1024]);
+    out
+}
+
+/// Scenario: a gzipped tar holds two rides, a plain tar holds one, and a zip
+/// holds a gzipped tar.
+///
+/// Expected behaviour: every ride is read, named under the archive that holds
+/// it, and an entry the import skips does not shift the ones after it.
+#[test]
+fn tar_archives_are_walked_plain_gzipped_and_nested() {
+    let files = TempDir::new().unwrap();
+    let pair = tar_of(&[
+        ("rides/one.fit", ride_at(0)),
+        ("notes.txt", b"not a ride".to_vec()),
+        ("rides/two.fit", ride_at(3_600)),
+    ]);
+    write(files.path(), "a-pair.tar.gz", &gzip(&pair));
+    write(
+        files.path(),
+        "b-single.tar",
+        &tar_of(&[("solo.fit", ride_at(7_200))]),
+    );
+    write(
+        files.path(),
+        "c-short.tgz",
+        &gzip(&tar_of(&[("short.fit", ride_at(9_000))])),
+    );
+    let boxed = zip_of(&[(
+        "box.tar.gz",
+        gzip(&tar_of(&[("deep.fit", ride_at(10_800))])),
+    )]);
+    write(files.path(), "d-box.zip", &boxed);
+
+    let (entries, _) = walk_entries(files.path(), 256 * 1024 * 1024);
+
+    let rides: Vec<&str> = entries
+        .iter()
+        .filter(|e| matches!(e, walk::Entry::Fit { bytes: Ok(_), .. }))
+        .map(entry_name)
+        .collect();
+    assert_eq!(
+        rides,
+        [
+            "a-pair.tar/rides/one.fit",
+            "a-pair.tar/rides/two.fit",
+            "b-single.tar/solo.fit",
+            "c-short.tar/short.fit",
+            "d-box.zip/box.tar/deep.fit",
+        ],
+        "{entries:?}"
+    );
+    assert_eq!(entries.len(), 6, "the notes file is one skipped entry");
+}
+
+/// Scenario: a tar is cut off inside an entry.
+///
+/// Expected behaviour: the entries before the cut are read and the cut is
+/// failed by name, rather than the walk erroring out.
+#[test]
+fn a_truncated_tar_fails_its_last_entry_and_keeps_the_rest() {
+    let files = TempDir::new().unwrap();
+    let mut bytes = tar_of(&[("a.fit", ride_at(0)), ("b.fit", ride_at(3_600))]);
+    let first = 512 + ride_at(0).len().div_ceil(512) * 512;
+    bytes.truncate(first + 512 + 100);
+    write(files.path(), "cut.tar", &bytes);
+
+    let (entries, _) = walk_entries(files.path(), 256 * 1024 * 1024);
+
+    assert!(!entries.is_empty(), "{entries:?}");
+    assert!(
+        entries
+            .iter()
+            .any(|e| matches!(e, walk::Entry::Fit { bytes: Err(_), .. })),
         "{entries:?}"
     );
 }
@@ -479,9 +662,9 @@ fn the_screen_reads_a_running_cancelled_and_finished_import() {
             &ride_at(i * 3_600),
         );
     }
-    assert!(start(install, files.path().to_path_buf()));
+    assert!(start(install, files.path().to_path_buf(), Origin::Picker));
     assert!(
-        !start(install, files.path().to_path_buf()),
+        !start(install, files.path().to_path_buf(), Origin::Picker),
         "a second job is refused while one runs"
     );
     let running = FfiImportProgress::from(progress_now());
@@ -496,7 +679,7 @@ fn the_screen_reads_a_running_cancelled_and_finished_import() {
     let rest = TempDir::new().unwrap();
     write(rest.path(), "ride.fit", &ride_at(500_000));
     write(rest.path(), "broken.fit", &noise(50_000));
-    assert!(start(install, rest.path().to_path_buf()));
+    assert!(start(install, rest.path().to_path_buf(), Origin::Picker));
     let done = wait_until_ended();
     assert_eq!(done.phase, FfiImportPhase::Done);
     assert_eq!(done.halt, None);
@@ -631,6 +814,43 @@ fn a_file_two_rows_could_be_stores_a_row_and_counts_the_ambiguity() {
     assert_eq!(progress.stored, 1, "{progress:#?}");
     assert_eq!(progress.ambiguous, 1);
     assert_eq!(keys(install).len(), 3);
+}
+
+/// Scenario: a collection holds two new rides and a file two held rows could
+/// be, and is imported twice.
+///
+/// Expected behaviour: the job names the keys of the three rows it stored and
+/// the one it stored beside a candidate, and a second run names none.
+#[test]
+fn the_job_names_the_rows_it_stored_and_those_stored_beside_a_candidate() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_stored_keys.db");
+    let install = crate::persistence::engine_install();
+    let held = TempDir::new().unwrap();
+    write(held.path(), "a.fit", &ride_at(-50));
+    write(held.path(), "b.fit", &ride_at(50));
+    run(install, held.path());
+
+    let more = TempDir::new().unwrap();
+    write(more.path(), "c.fit", &ride_at(0));
+    write(more.path(), "d.fit", &ride_at(30_000));
+    write(more.path(), "e.fit", &ride_at(60_000));
+    let progress = run(install, more.path());
+
+    assert_eq!(progress.stored, 3, "{progress:#?}");
+    assert_eq!(progress.ambiguous, 1);
+    let mut stored = progress.stored_keys.clone();
+    stored.sort();
+    let mut present = keys(install);
+    present.retain(|key| stored.contains(key));
+    assert_eq!(stored.len(), 3);
+    assert_eq!(present, stored);
+    assert_eq!(progress.ambiguous_keys.len(), 1);
+    assert!(stored.contains(&progress.ambiguous_keys[0]));
+
+    let again = run(install, more.path());
+    assert!(again.stored_keys.is_empty(), "{again:#?}");
+    assert!(again.ambiguous_keys.is_empty());
 }
 
 /// Scenario: a ride that intervals.icu already synced is imported as a file,
@@ -1207,7 +1427,11 @@ fn a_library_export_handed_to_the_job_is_restored_not_walked() {
     let files = TempDir::new().unwrap();
     write(files.path(), "export.zip", &export);
 
-    assert!(start(install, files.path().join("export.zip")));
+    assert!(start(
+        install,
+        files.path().join("export.zip"),
+        Origin::Opened
+    ));
     let done = wait_until_ended();
 
     assert_eq!(done.phase, FfiImportPhase::Done, "{done:#?}");
@@ -1230,7 +1454,11 @@ fn a_library_export_handed_to_the_job_is_restored_not_walked() {
         "export.sealed.zip",
         &zip_of(&[("veloq-record.sealed", sealed)]),
     );
-    assert!(start(install, files.path().join("export.sealed.zip")));
+    assert!(start(
+        install,
+        files.path().join("export.sealed.zip"),
+        Origin::Opened
+    ));
     let refused = wait_until_ended();
     crate::objects::sync::clear_test_credentials();
 
@@ -1246,10 +1474,1068 @@ fn a_library_export_handed_to_the_job_is_restored_not_walked() {
 
 #[test]
 fn reads_name_follows_the_walk_naming_rule() {
-    for name in ["a.fit", "A.FIT", "ride.gpx", "x.TCX", "x.zip", "ride.fit.gz"] {
+    for name in [
+        "a.fit",
+        "A.FIT",
+        "ride.gpx",
+        "x.TCX",
+        "x.zip",
+        "ride.fit.gz",
+    ] {
         assert!(reads_name(name), "{name} is read");
     }
-    for name in ["GarminDevice.xml", ".DS_Store", "song.mp3", "._a.fit", "noext"] {
+    for name in [
+        "GarminDevice.xml",
+        ".DS_Store",
+        "song.mp3",
+        "._a.fit",
+        "noext",
+    ] {
         assert!(!reads_name(name), "{name} is left out");
     }
 }
+
+/// The run row's state, next entry and stored count, its entry rows and its
+/// seen digests, read with plain SQL so the test reads what is on disk.
+fn run_on_disk(install: u64) -> (String, i64, i64, i64, i64) {
+    test_engine(install, |e| {
+        let (state, next, stored) =
+            e.db.query_row(
+                "SELECT state, next_entry, stored FROM import_runs ORDER BY id DESC LIMIT 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        let entries =
+            e.db.query_row("SELECT count(*) FROM import_entries", [], |row| row.get(0))
+                .unwrap();
+        let seen =
+            e.db.query_row(
+                "SELECT count(*) FROM import_seen WHERE outcome = 'stored'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        (state, next, stored, entries, seen)
+    })
+    .unwrap()
+}
+
+/// Scenario: an import of thirty files is killed after the tenth, the engine
+/// closing under it as a process death leaves it, and the library is opened
+/// again by the next launch.
+///
+/// Expected behaviour: the run row still says running at entry ten with ten
+/// stored, its ten entries and their digests survive, and the next import of
+/// the same collection goes on from there and ends the same run done at thirty.
+#[test]
+fn a_killed_import_leaves_its_run_at_the_entry_it_reached() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = crate::test_globals::init_global_engine("import_killed.db");
+    let db_path = dir.path().join("import_killed.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    for i in 0..30 {
+        write(
+            files.path(),
+            &format!("ride-{i:02}.fit"),
+            &ride_at(i * 3_600),
+        );
+    }
+
+    let killed = import_with(install, files.path(), &AtomicBool::new(false), |progress| {
+        if progress.seen == 10 {
+            crate::persistence::clear_persistent_engine();
+        }
+    });
+    assert!(matches!(killed, Err(stopped) if stopped.0 == Halt::Unstorable));
+
+    assert!(
+        crate::persistence::persistent_engine_ffi::persistent_engine_init(
+            db_path.to_string_lossy().into_owned()
+        )
+    );
+    let install = crate::persistence::engine_install();
+    assert_eq!(
+        run_on_disk(install),
+        ("running".to_string(), 10, 10, 10, 10),
+        "the run survives the kill where it stood"
+    );
+    let read = |install: u64| {
+        test_engine(install, |e| {
+            let run_id = crate::persistence::import_runs::latest(&e.db)
+                .unwrap()
+                .unwrap()
+                .id;
+            progress_of_run(&e.db, run_id).unwrap().unwrap()
+        })
+        .unwrap()
+    };
+    let killed = read(install);
+    assert_eq!((killed.seen, killed.stored, killed.total), (10, 10, None));
+    assert_eq!(killed.current.as_deref(), Some("ride-09.fit"));
+
+    let resumed = run(install, files.path());
+    assert_eq!(resumed.seen, 20, "the eleventh entry is the first one read");
+    assert_eq!(keys(install).len(), 30);
+    assert_eq!(
+        run_on_disk(install),
+        ("done".to_string(), 30, 30, 30, 30),
+        "the resumed job finishes the same run"
+    );
+    let finished = read(install);
+    assert_eq!(
+        (finished.seen, finished.stored, finished.total),
+        (30, 30, Some(30)),
+        "the screen reads the whole run, not the job that finished it"
+    );
+    assert_eq!(finished.stored_keys.len(), 30);
+}
+
+/// Kill an import of `files` after its tenth entry, the engine closing under it
+/// as a process death leaves it, and open the library again as the next launch
+/// does. Returns the install the reopened library has.
+fn kill_after_ten(files: &Path, db_path: &Path) -> u64 {
+    let install = crate::persistence::engine_install();
+    let killed = import_with(install, files, &AtomicBool::new(false), |progress| {
+        if progress.seen == 10 {
+            crate::persistence::clear_persistent_engine();
+        }
+    });
+    let halt = killed.map(|_| ()).map_err(|stopped| stopped.0);
+    assert_eq!(halt, Err(Halt::Unstorable));
+    assert!(
+        crate::persistence::persistent_engine_ffi::persistent_engine_init(
+            db_path.to_string_lossy().into_owned()
+        )
+    );
+    crate::persistence::engine_install()
+}
+
+/// Every run's state and halt reason, oldest first.
+fn runs_on_disk(install: u64) -> Vec<(String, Option<String>)> {
+    test_engine(install, |e| {
+        e.db.prepare("SELECT state, halt_reason FROM import_runs ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    })
+    .unwrap()
+}
+
+/// Scenario: an import of thirty files is killed after the tenth, and the next
+/// launch opens the library and asks for an import left running to go on.
+///
+/// Expected behaviour: the job starts on its own from the run's next entry,
+/// with no pick: the same run reads the last twenty files, finishes done with
+/// thirty stored and none held, and a second ask finds nothing left running.
+#[test]
+fn an_import_left_running_resumes_at_launch_from_its_next_entry() {
+    use crate::ffi_types::FfiImportPhase;
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = crate::test_globals::init_global_engine("import_launch_resume.db");
+    let db_path = dir.path().join("import_launch_resume.db");
+    let files = TempDir::new().unwrap();
+    for i in 0..30 {
+        write(
+            files.path(),
+            &format!("ride-{i:02}.fit"),
+            &ride_at(i * 3_600),
+        );
+    }
+    let install = kill_after_ten(files.path(), &db_path);
+    assert_eq!(run_on_disk(install).0, "running");
+
+    let resumed = resume_left_running(install);
+
+    assert_eq!(resumed.as_deref(), Some(files.path()));
+    let ended = wait_until_ended();
+    assert_eq!(ended.phase, FfiImportPhase::Done);
+    assert_eq!(keys(install).len(), 30);
+    assert_eq!(
+        run_on_disk(install),
+        ("done".to_string(), 30, 30, 30, 30),
+        "the run the kill left is the one that finishes"
+    );
+    let held = test_engine(install, |e| {
+        e.db.query_row("SELECT held, count(*) FROM import_runs", [], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+        })
+        .unwrap()
+    })
+    .unwrap();
+    assert_eq!(held, (0, 1), "no entry before the eleventh was read again");
+    assert_eq!(
+        resume_left_running(install),
+        None,
+        "a finished run is not resumed"
+    );
+}
+
+/// Scenario: a scanned collection of thirty new rides is confirmed, the
+/// process dies after the tenth is stored, and the next launch opens the
+/// library and asks for an import left running to go on.
+///
+/// Expected behaviour: the confirm goes on by itself on the same run, stores
+/// the last twenty without reading the first ten again, and ends done with
+/// thirty stored; a second ask finds nothing left running.
+#[test]
+fn a_confirm_left_running_resumes_at_launch_on_its_scanned_run() {
+    use crate::ffi_types::FfiImportPhase;
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = crate::test_globals::init_global_engine("import_launch_confirm.db");
+    let db_path = dir.path().join("import_launch_confirm.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    for i in 0..30 {
+        write(
+            files.path(),
+            &format!("ride-{i:02}.fit"),
+            &ride_at(i * 3_600),
+        );
+    }
+    let scanned = scan_of(install, files.path(), Origin::Picker);
+    assert_eq!(scanned.scan.counts.new, 30);
+    let killed = confirm_as(
+        install,
+        scanned.scan.run_id,
+        &AtomicBool::new(false),
+        |progress| {
+            if progress.seen == 10 {
+                crate::persistence::clear_persistent_engine();
+            }
+        },
+    );
+    assert!(matches!(killed, Err(stopped) if stopped.0 == Halt::Unstorable));
+    assert!(
+        crate::persistence::persistent_engine_ffi::persistent_engine_init(
+            db_path.to_string_lossy().into_owned()
+        )
+    );
+    let install = crate::persistence::engine_install();
+    assert_eq!(run_on_disk(install).0, "running");
+    assert_eq!(keys(install).len(), 10);
+
+    let resumed = resume_left_running(install);
+
+    assert_eq!(resumed.as_deref(), Some(files.path()));
+    let ended = wait_until_ended();
+    assert_eq!(ended.phase, FfiImportPhase::Done);
+    assert_eq!(keys(install).len(), 30);
+    let runs = test_engine(install, |e| {
+        e.db.query_row(
+            "SELECT count(*), max(id), max(state), max(stored) FROM import_runs",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
+                ))
+            },
+        )
+        .unwrap()
+    })
+    .unwrap();
+    assert_eq!(
+        runs,
+        (1, scanned.scan.run_id, "done".to_string(), 30),
+        "the scanned run is the one that finishes, with no ride counted twice"
+    );
+    assert_eq!(resume_left_running(install), None);
+}
+
+/// Scenario: an import is killed part way, and before the next launch the
+/// files it read are gone, or a file was added to its folder.
+///
+/// Expected behaviour: nothing is walked and the run is stopped with the
+/// reason, so the launch after that does not try again.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_import_left_running_whose_files_moved_is_stopped_not_walked() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = crate::test_globals::init_global_engine("import_launch_gone.db");
+    let db_path = dir.path().join("import_launch_gone.db");
+    let make = |name: &str, from: i64| {
+        let files = TempDir::new().unwrap();
+        for i in 0..20 {
+            write(
+                files.path(),
+                &format!("{name}-{i:02}.fit"),
+                &ride_at(from + i * 3_600),
+            );
+        }
+        files
+    };
+
+    let gone = make("ride", 0);
+    let install = kill_after_ten(gone.path(), &db_path);
+    drop(gone);
+    assert_eq!(resume_left_running(install), None);
+    assert_eq!(
+        runs_on_disk(install),
+        vec![("stopped".to_string(), Some("files gone".to_string()))]
+    );
+    assert_eq!(keys(install).len(), 10);
+
+    let changed = make("other", 500_000);
+    let install = kill_after_ten(changed.path(), &db_path);
+    write(changed.path(), "ride-added.fit", &ride_at(900_000));
+    assert_eq!(
+        resume_left_running(install),
+        Some(changed.path().to_path_buf())
+    );
+    let ended = wait_until_ended();
+    assert_eq!(ended.phase, crate::ffi_types::FfiImportPhase::Stopped);
+    assert_eq!(
+        runs_on_disk(install)[1],
+        ("stopped".to_string(), Some("files changed".to_string()))
+    );
+    assert_eq!(runs_on_disk(install).len(), 2, "no new run was opened");
+    assert_eq!(keys(install).len(), 20, "nothing past the kill was stored");
+    assert_eq!(resume_left_running(install), None);
+}
+
+/// Scenario: a full-account export holds a monitoring file and a course file
+/// beside a ride.
+///
+/// Expected behaviour: only the ride is stored; the others are counted as not
+/// an activity, and neither leaves a sync failure row. Each is kept in
+/// `import_seen` by its digest with its FIT file type, once, and a second
+/// import of the same folder refuses both again and keeps one row each.
+#[test]
+fn files_that_are_not_activities_are_counted_and_never_stored_or_failed() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_not_activity.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    write(files.path(), "ride.fit", &ride_at(0));
+    write(
+        files.path(),
+        "monitor.fit",
+        &crate::fit::tests::file_of_type(32, false),
+    );
+    write(
+        files.path(),
+        "course.fit",
+        &crate::fit::tests::file_of_type(6, true),
+    );
+
+    let progress = run(install, files.path());
+
+    assert_eq!(progress.stored, 1, "{progress:#?}");
+    assert_eq!(progress.not_activity, 2, "{progress:#?}");
+    assert_eq!(keys(install).len(), 1);
+    let failure_rows = test_engine(install, |e| {
+        e.db.query_row("SELECT COUNT(*) FROM activity_sync_failures", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap()
+    })
+    .unwrap();
+    assert_eq!(failure_rows, 0);
+
+    let refused = [
+        ("not_activity".to_string(), "course".to_string()),
+        ("not_activity".to_string(), "monitoring_b".to_string()),
+    ];
+    assert_eq!(refused_rows(install), refused, "one row per refused file");
+
+    let again = run(install, files.path());
+    assert_eq!(again.not_activity, 2, "{again:#?}");
+    assert_eq!(again.stored, 0, "{again:#?}");
+    assert_eq!(
+        refused_rows(install),
+        refused,
+        "a repeat keeps one row per refused file"
+    );
+}
+
+/// The refused files in `import_seen`, as (outcome, file_type) in file type
+/// order.
+fn refused_rows(install: u64) -> [(String, String); 2] {
+    let rows = test_engine(install, |e| {
+        let mut stmt =
+            e.db.prepare(
+                "SELECT outcome, file_type FROM import_seen
+                 WHERE outcome = 'not_activity' ORDER BY file_type",
+            )
+            .unwrap();
+        stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+            ))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect::<Vec<_>>()
+    })
+    .unwrap();
+    rows.try_into().expect("two refused files")
+}
+
+fn originals_count(install: u64) -> i64 {
+    test_engine(install, |e| {
+        e.db.query_row("SELECT count(*) FROM ride_originals", [], |row| row.get(0))
+            .unwrap()
+    })
+    .unwrap()
+}
+
+fn lifting_session() -> Vec<u8> {
+    use crate::fit_strength::{SetKind, StrengthSession, WrittenSet};
+    let set = |kind, category, name, repetitions, weight_kg, start, duration_secs| WrittenSet {
+        kind,
+        category,
+        name,
+        repetitions,
+        weight_kg,
+        start_offset_secs: start,
+        duration_secs,
+    };
+    StrengthSession {
+        start_unix: 1_773_471_600,
+        sets: vec![
+            set(
+                SetKind::Active,
+                Some(7),
+                Some(1),
+                Some(8),
+                Some(12.5),
+                0,
+                40.0,
+            ),
+            set(SetKind::Rest, None, None, None, None, 40, 45.0),
+            set(
+                SetKind::Active,
+                Some(19),
+                Some(0),
+                Some(5),
+                Some(30.0),
+                85,
+                50.0,
+            ),
+        ],
+        heart_rate: Vec::new(),
+        weight_unit: crate::strength::weight::WeightUnit::Kilogram,
+    }
+    .to_fit()
+}
+
+fn fit_verdict(install: u64, key: &str) -> Option<String> {
+    test_engine(install, |e| {
+        e.db.query_row(
+            "SELECT outcome FROM fit_file_status WHERE activity_id = ?1",
+            [key],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+    })
+    .unwrap()
+}
+
+fn scan_of(install: u64, path: &Path, origin: Origin) -> Scanned {
+    scan_collection(install, path, origin).expect("the scan reached the end")
+}
+
+fn preview_of(install: u64, run_id: i64, class: Class) -> Preview {
+    test_engine(install, |e| preview(&e.db, run_id, class, 0, 100))
+        .unwrap()
+        .unwrap()
+        .expect("the run")
+}
+
+fn confirmed(install: u64, run_id: i64) -> Progress {
+    confirm_as(install, run_id, &AtomicBool::new(false), |_| {}).expect("the confirm finished")
+}
+
+/// Scenario: the athlete hands over an archive of five files: two rides the
+/// library does not hold, a ride it already stored from the same file, a
+/// monitoring file and a damaged ride.
+///
+/// Expected behaviour: the scan stores nothing and classes them two new, one
+/// held, one not an activity and one unreadable, with the new rides' dates and
+/// sport; confirming stores exactly the two new rides, and a scan of the same
+/// archive again reads every file by its digest and decodes none.
+#[test]
+fn a_scan_stores_nothing_and_confirming_stores_only_what_is_new() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_scan_confirm.db");
+    let install = crate::persistence::engine_install();
+    let held = TempDir::new().unwrap();
+    write(held.path(), "held.fit", &ride_at(0));
+    run(install, held.path());
+    let held_keys = keys(install);
+    assert_eq!(held_keys.len(), 1);
+    let files = TempDir::new().unwrap();
+    let archive = files.path().join("export.zip");
+    std::fs::write(
+        &archive,
+        zip_of(&[
+            ("activities/a.fit", ride_at(3_600)),
+            ("activities/b.fit", ride_at(7_200)),
+            ("activities/held.fit", ride_at(0)),
+            ("monitor.fit", crate::fit::tests::file_of_type(32, false)),
+            ("activities/broken.fit", ride_at(10_800)[..600].to_vec()),
+        ]),
+    )
+    .unwrap();
+    let originals_before = originals_count(install);
+
+    let scanned = scan_of(install, &archive, Origin::Picker);
+
+    assert!(!scanned.imported);
+    let counts = scanned.scan.counts;
+    assert_eq!(
+        (
+            counts.new,
+            counts.enhances,
+            counts.held,
+            counts.not_activity,
+            counts.unreadable
+        ),
+        (2, 0, 1, 1, 1),
+        "{counts:?}"
+    );
+    assert_eq!(keys(install), held_keys, "the scan stores no ride");
+    assert_eq!(originals_count(install), originals_before);
+    let run_id = scanned.scan.run_id;
+    let new = preview_of(install, run_id, Class::New);
+    assert_eq!(new.counts, counts, "the preview reads the scan's totals");
+    assert_eq!(new.run.state, RunState::Previewed);
+    assert_eq!(new.run.total_entries, Some(5));
+    let names: Vec<&str> = new.entries.iter().map(|e| e.path.as_str()).collect();
+    assert_eq!(names, ["activities/a.fit", "activities/b.fit"]);
+    let start = outdoor_ride().start_unix;
+    assert_eq!(
+        (new.span.first_start, new.span.last_start),
+        (Some(start + 3_600), Some(start + 7_200))
+    );
+    assert_eq!(new.span.sports, vec![("Ride".to_string(), 2)]);
+    let unreadable = preview_of(install, run_id, Class::Unreadable);
+    assert_eq!(unreadable.entries.len(), 1);
+    assert!(unreadable.entries[0].reason.is_some());
+    let held_entry = &preview_of(install, run_id, Class::Held).entries[0];
+    assert_eq!(held_entry.activity_id.as_ref(), held_keys.first());
+
+    let progress = confirmed(install, run_id);
+
+    assert_eq!(
+        keys(install).len(),
+        3,
+        "exactly the two new rides are stored"
+    );
+    assert_eq!(
+        (
+            progress.stored,
+            progress.already_stored,
+            progress.not_activity,
+            progress.failed
+        ),
+        (2, 1, 1, 2),
+        "{progress:#?}"
+    );
+    assert_eq!((progress.seen, progress.total), (5, Some(5)));
+    let run = test_engine(install, |e| import_runs::run(&e.db, run_id))
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(run.state, RunState::Done);
+
+    let decodes_before = crate::fit::decodes();
+    let again = scan_of(install, &archive, Origin::Picker);
+    assert_eq!(
+        crate::fit::decodes(),
+        decodes_before,
+        "every file of a scan of known files is read by its digest"
+    );
+    let counts = again.scan.counts;
+    assert_eq!(
+        (
+            counts.new,
+            counts.held,
+            counts.not_activity,
+            counts.unreadable
+        ),
+        (0, 3, 1, 1),
+        "{counts:?}"
+    );
+}
+
+/// Scenario: the library holds a ride synced from intervals.icu with no track,
+/// and the athlete scans the ride's own file.
+///
+/// Expected behaviour: the scan classes the file as enhancing that row and
+/// says it adds the original, the track and the series; confirming stores no
+/// second row and gives the synced row the track.
+#[test]
+fn a_file_of_a_ride_held_from_another_source_enhances_it() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_scan_enhances.db");
+    let install = crate::persistence::engine_install();
+    synced_ride_without_track(install, "i91", None);
+    let files = TempDir::new().unwrap();
+    write(files.path(), "ride.fit", &outdoor_ride().to_fit());
+
+    let scanned = scan_of(install, files.path(), Origin::Picker);
+
+    assert_eq!(scanned.scan.counts.enhances, 1, "{:?}", scanned.scan.counts);
+    assert_eq!(scanned.scan.counts.new, 0);
+    let preview = preview_of(install, scanned.scan.run_id, Class::Enhances);
+    let entry = &preview.entries[0];
+    assert_eq!(entry.activity_id.as_deref(), Some("i91"));
+    assert_eq!(entry.adds, ["original", "track", "series"]);
+    assert_eq!(
+        track_points(install, "i91"),
+        None,
+        "the scan stores nothing"
+    );
+
+    let progress = confirmed(install, scanned.scan.run_id);
+
+    assert_eq!((progress.stored, progress.linked), (0, 1), "{progress:#?}");
+    assert_eq!(keys(install).len(), 0, "no second row");
+    assert_eq!(track_points(install, "i91"), Some(30));
+}
+
+/// Scenario: another app opens one ride file with this one, first a ride the
+/// library does not hold, then the same file again.
+///
+/// Expected behaviour: the new ride is stored by the scan itself, with no
+/// preview to confirm; the file opened again is held and stores nothing.
+#[test]
+fn a_single_opened_new_file_is_stored_by_its_scan() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_scan_opened.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    let ride = files.path().join("ride.fit");
+    std::fs::write(&ride, ride_at(0)).unwrap();
+
+    let first = scan_of(install, &ride, Origin::Opened);
+    let again = scan_of(install, &ride, Origin::Opened);
+
+    assert!(first.imported);
+    assert_eq!(keys(install).len(), 1);
+    assert!(!again.imported);
+    assert_eq!(again.scan.counts.held, 1);
+    assert_eq!(keys(install).len(), 1);
+}
+
+/// Scenario: a folder of one ride picked in the app.
+///
+/// Expected behaviour: a pick always waits for the athlete to confirm, even
+/// for one new ride.
+#[test]
+fn a_picked_single_file_waits_for_its_confirm() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_scan_picked.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    write(files.path(), "ride.fit", &ride_at(0));
+
+    let scanned = scan_of(install, files.path(), Origin::Picker);
+
+    assert!(!scanned.imported);
+    assert_eq!(scanned.scan.counts.new, 1);
+    assert!(keys(install).is_empty());
+}
+
+/// Scenario: a ride is scanned and confirmed, then removed from the library,
+/// and the athlete imports the same file again.
+///
+/// Expected behaviour: the digest of a removed ride does not hold the file
+/// back: the scan reads it again and classes it new.
+#[test]
+fn the_file_of_a_removed_ride_is_scanned_as_new() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_scan_removed.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    write(files.path(), "ride.fit", &ride_at(0));
+    let first = scan_of(install, files.path(), Origin::Picker);
+    confirmed(install, first.scan.run_id);
+    let stored = keys(install);
+    assert_eq!(stored.len(), 1);
+    test_engine(install, |e| e.remove_activity(&stored[0]).unwrap()).unwrap();
+    assert!(keys(install).is_empty());
+
+    let again = scan_of(install, files.path(), Origin::Picker);
+
+    assert_eq!(again.scan.counts.new, 1, "{:?}", again.scan.counts);
+}
+
+/// Scenario: a scanned archive is confirmed, and its job is cancelled after
+/// the first ride, then confirmed again.
+///
+/// Expected behaviour: the second confirm goes on from the ride after the one
+/// stored and stores each new ride once.
+#[test]
+fn a_cancelled_confirm_goes_on_where_it_stopped() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_scan_resume.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    for i in 0..4 {
+        write(files.path(), &format!("ride-{i}.fit"), &ride_at(i * 3_600));
+    }
+    let scanned = scan_of(install, files.path(), Origin::Picker);
+    let cancel = AtomicBool::new(false);
+    let stopped = confirm_as(install, scanned.scan.run_id, &cancel, |progress| {
+        if progress.stored == 1 {
+            cancel.store(true, Ordering::SeqCst);
+        }
+    });
+    assert!(matches!(stopped, Err(halted) if halted.0 == Halt::Cancelled));
+    assert_eq!(keys(install).len(), 1);
+
+    let mut seen = 0;
+    let finished = confirm_as(
+        install,
+        scanned.scan.run_id,
+        &AtomicBool::new(false),
+        |_| {
+            seen += 1;
+        },
+    )
+    .expect("the confirm finished");
+
+    assert_eq!(seen, 3, "the stored ride is not read again");
+    assert_eq!(keys(install).len(), 4);
+    assert_eq!(finished.stored, 4, "{finished:#?}");
+}
+
+/// Scenario: an archive of 3,000 files the library has read before.
+///
+/// Expected behaviour: the scan classes every one as held by its digest and
+/// decodes none of them.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn scanning_thousands_of_known_files_decodes_none() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_scan_known.db");
+    let install = crate::persistence::engine_install();
+    let held = TempDir::new().unwrap();
+    write(held.path(), "held.fit", &ride_at(0));
+    run(install, held.path());
+    let row = keys(install).remove(0);
+    let files = TempDir::new().unwrap();
+    let mut entries = Vec::new();
+    for i in 0..3_000_u32 {
+        let mut bytes = ride_at(0);
+        bytes.extend_from_slice(&i.to_le_bytes());
+        entries.push((format!("rides/{i:04}.fit"), bytes));
+    }
+    test_engine(install, |e| {
+        for (_, bytes) in &entries {
+            e.db.execute(
+                "INSERT INTO import_seen (sha256, outcome, activity_id, seen_at)
+                 VALUES (?1, 'stored', ?2, 0)",
+                rusqlite::params![file_digest(bytes), row],
+            )
+            .unwrap();
+        }
+    })
+    .unwrap();
+    let named: Vec<(&str, Vec<u8>)> = entries
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.clone()))
+        .collect();
+    let archive = files.path().join("known.zip");
+    std::fs::write(&archive, zip_of(&named)).unwrap();
+
+    let decodes_before = crate::fit::decodes();
+    let scanned = scan_of(install, &archive, Origin::Picker);
+
+    assert_eq!(scanned.scan.counts.held, 3_000);
+    assert_eq!(crate::fit::decodes(), decodes_before, "no file was decoded");
+}
+
+/// Scenario: a strength session recorded elsewhere is imported as a file.
+///
+/// Expected behaviour: its sets are stored from the bytes in hand and the
+/// activity's file is settled as read, so nothing is owed a download.
+#[test]
+fn an_imported_strength_file_stores_its_sets() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_strength_sets.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    write(files.path(), "lift.fit", &lifting_session());
+
+    let progress = run(install, files.path());
+
+    assert_eq!(progress.stored, 1, "{progress:#?}");
+    let key = keys(install).pop().expect("a stored row");
+    let sets = test_engine(install, |e| e.get_exercise_sets(&key).unwrap()).unwrap();
+    assert_eq!(sets.iter().filter(|s| s.repetitions.is_some()).count(), 2);
+    assert_eq!(fit_verdict(install, &key).as_deref(), Some("parsed"));
+}
+
+/// Scenario: a pool swim recorded elsewhere is imported as a file.
+///
+/// Expected behaviour: its lengths and pool length are stored and the verdict
+/// is written, so the screen reads the swim rather than owing it.
+#[test]
+fn an_imported_pool_swim_stores_its_lengths() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_pool_swim.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    write(files.path(), "swim.fit", &crate::fit::pool_swim_fit());
+
+    let progress = run(install, files.path());
+
+    assert_eq!(progress.stored, 1, "{progress:#?}");
+    let key = keys(install).pop().expect("a stored row");
+    let lengths = test_engine(install, |e| {
+        e.db.query_row(
+            "SELECT count(*) FROM swim_lengths WHERE activity_id = ?1",
+            [&key],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    })
+    .unwrap();
+    assert!(lengths > 0, "the lengths were stored");
+    assert_eq!(fit_verdict(install, &key).as_deref(), Some("parsed"));
+}
+
+/// Scenario: a GPX file of a ride the library holds from a FIT file is linked
+/// to that row after the row's original was dropped.
+///
+/// Expected behaviour: the kept original is labelled with the file's own format.
+#[test]
+fn a_linked_gpx_is_kept_as_gpx() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_link_gpx_format.db");
+    let install = crate::persistence::engine_install();
+    let gpx = gpx_of(10, true);
+
+    let format = test_engine(install, |e| {
+        let row = "src-file-linked-row";
+        let prepared = prepare_any(row, "ride.gpx", gpx.as_bytes(), &sidecar::Index::default());
+        assert!(prepared.is_ok());
+        let known_as = (crate::persistence::ride_sources::FILE, "digest");
+        link_to_row(e, row, ORIGIN, gpx.as_bytes(), &prepared, known_as).unwrap();
+        e.db.query_row(
+            "SELECT format FROM ride_originals WHERE activity_id = ?1",
+            [row],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
+    })
+    .unwrap();
+
+    assert_eq!(format, "gpx");
+}
+
+fn four_lap_ride() -> Vec<u8> {
+    let mut ride = outdoor_ride();
+    ride.laps = [0u32, 8, 16, 24]
+        .into_iter()
+        .map(|start| crate::fit_synthetic::Lap {
+            start,
+            elapsed_secs: 6.0,
+            ..Default::default()
+        })
+        .collect();
+    ride.to_fit()
+}
+
+fn interval_count(install: u64, id: &str) -> Option<usize> {
+    test_engine(install, |e| {
+        let body = e.get_interval_body(id).unwrap()?;
+        Some(
+            crate::persistence::intervals::parse_activity_intervals(&body)
+                .unwrap()
+                .intervals
+                .len(),
+        )
+    })
+    .unwrap()
+}
+
+fn census_of(install: u64, id: &str, version: &str) {
+    test_engine(install, |e| {
+        e.record_activity_census(
+            "i1",
+            &[crate::net::types::ActivityCensusEntry {
+                id: id.to_string(),
+                start_date_local: Some("2026-03-14T09:00:00".to_string()),
+                created: Some("2026-03-14T08:00:00Z".to_string()),
+                icu_sync_date: Some(version.to_string()),
+                has_latlng: true,
+                has_series: true,
+            }],
+        )
+        .unwrap();
+    })
+    .unwrap();
+}
+
+/// Scenario: a file with four laps is imported, the sync links the ride, and
+/// the ride is then renamed on the server so its census version moves.
+///
+/// Expected behaviour: the row keeps the file's four laps, the interval sweep
+/// is not owed the server's, and the name is the server's.
+#[test]
+fn a_later_server_edit_leaves_the_laps_of_the_file() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_laps_survive_edit.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    write(files.path(), "a.fit", &four_lap_ride());
+    assert_eq!(run(install, files.path()).stored, 1);
+    let file_key = keys(install).remove(0);
+    assert_eq!(interval_count(install, &file_key), Some(4));
+
+    census_of(install, "i501", "2026-03-14T08:10:00Z");
+    store_page(install, &[("i501", 0, "Ride")]);
+    census_of(install, "i501", "2026-03-15T08:10:00Z");
+    store_page(install, &[("i501", 0, "Ride")]);
+
+    assert_eq!(interval_count(install, &file_key), Some(4));
+    let owed = test_engine(install, |e| e.activities_missing_interval_bodies().unwrap()).unwrap();
+    assert!(!owed.contains(&file_key), "{owed:?}");
+    let name: String = test_engine(install, |e| {
+        e.db.query_row(
+            "SELECT json_extract(raw, '$.name') FROM activity_bodies WHERE activity_id = ?1",
+            [&file_key],
+            |row| row.get(0),
+        )
+        .unwrap()
+    })
+    .unwrap();
+    assert_eq!(name, "Server i501");
+}
+
+/// Scenario: a synced ride holds a server body of six intervals and no series,
+/// then a four-lap file of the same record count is imported.
+///
+/// Expected behaviour: the row's series and its four laps are the file's.
+#[test]
+fn a_file_that_supplies_the_series_supplies_its_laps() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_laps_follow_series.db");
+    let install = crate::persistence::engine_install();
+    let six: Vec<String> = (0..6)
+        .map(|n| {
+            let end = if n == 5 { 30 } else { n * 5 + 4 };
+            format!(
+                "{{\"id\":{n},\"type\":\"WORK\",\"start_index\":{},\"end_index\":{end}}}",
+                n * 5
+            )
+        })
+        .collect();
+    let body = format!("{{\"icu_intervals\":[{}]}}", six.join(","));
+    synced_ride_without_track(install, "i77", Some(&body));
+    assert_eq!(interval_count(install, "i77"), Some(6));
+    let files = TempDir::new().unwrap();
+    write(files.path(), "ride.fit", &four_lap_ride());
+
+    run(install, files.path());
+
+    assert_eq!(track_points(install, "i77"), Some(30));
+    assert_eq!(interval_count(install, "i77"), Some(4));
+}
+
+/// Scenario: the Android service reads the job to draw its notification, while
+/// it runs with no total yet, once it is done, and once it was cancelled.
+///
+/// Expected behaviour: one JSON object names the phase and the counts, with a
+/// null total until the walk has reached the end.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_service_reads_the_job_as_one_json_object() {
+    let read = |snapshot: &Snapshot| -> serde_json::Value {
+        serde_json::from_str(&notice_json(snapshot)).unwrap()
+    };
+    let progress = Progress {
+        seen: 12,
+        stored: 7,
+        already_stored: 4,
+        failed: 1,
+        ..Progress::default()
+    };
+    let running = read(&Snapshot {
+        state: State::Running,
+        progress: progress.clone(),
+    });
+    assert_eq!(
+        running,
+        serde_json::json!({
+            "phase": "running", "seen": 12, "total": null,
+            "stored": 7, "held": 4, "failed": 1,
+        })
+    );
+    let done = read(&Snapshot {
+        state: State::Done,
+        progress: Progress {
+            total: Some(12),
+            ..progress.clone()
+        },
+    });
+    assert_eq!(
+        (done["phase"].as_str(), done["total"].as_u64()),
+        (Some("done"), Some(12))
+    );
+    let cancelled = read(&Snapshot {
+        state: State::Stopped(Halt::Cancelled),
+        progress: progress.clone(),
+    });
+    assert_eq!(cancelled["phase"], "cancelled");
+    let failed = read(&Snapshot {
+        state: State::Stopped(Halt::Unreadable("gone".into())),
+        progress,
+    });
+    assert_eq!(failed["phase"], "stopped");
+    assert_eq!(read(&Snapshot::default())["phase"], "idle");
+}
+
+/// Scenario: the iOS background task reads the job through the C entry, with
+/// no JavaScript, while the job runs and once it is done.
+///
+/// Expected behaviour: the entry answers the same JSON as `notice_json`, and
+/// the string it hands out is the caller's to give back.
+#[test]
+fn the_background_task_reads_the_job_through_the_c_entry() {
+    let _serial = crate::test_globals::serial_global_state();
+    let read = || {
+        let raw = c::veloq_import_progress();
+        assert!(!raw.is_null());
+        // SAFETY: `raw` came from the entry above, which allocated it as a
+        // `CString`, and it is taken back once.
+        unsafe { std::ffi::CString::from_raw(raw) }
+            .into_string()
+            .unwrap()
+    };
+    let progress = Progress {
+        seen: 5,
+        stored: 3,
+        already_stored: 1,
+        failed: 1,
+        ..Progress::default()
+    };
+    publish(Snapshot {
+        state: State::Running,
+        progress: progress.clone(),
+    });
+    assert_eq!(read(), notice_json(&progress_now()));
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&read()).unwrap()["phase"],
+        "running"
+    );
+    publish(Snapshot {
+        state: State::Done,
+        progress,
+    });
+    assert_eq!(read(), notice_json(&progress_now()));
+    publish(Snapshot::default());
+}
+
+mod export_index;

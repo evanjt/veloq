@@ -110,7 +110,7 @@ pub(crate) fn load_tracks_chunked(
                             return Err(TrackLoadError::ReadFailed);
                         }
                     };
-                    match TrackRead::from_blob(&blob) {
+                    match TrackRead::of_row(conn, &id, &blob) {
                         TrackRead::Present(track) => {
                             readable += 1;
                             loaded.insert(id, track);

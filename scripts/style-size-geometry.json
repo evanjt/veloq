@@ -1,0 +1,122 @@
+{
+  "src/app/(tabs)/fitness/index.tsx": {
+    "sites": 1,
+    "reason": "the fitness chart's placeholder, as tall as the chart it stands in for"
+  },
+  "src/app/debug.tsx": {
+    "sites": 1,
+    "reason": "a developer screen's number column"
+  },
+  "src/features/activity/components/ActivityChartsSection.tsx": {
+    "sites": 1,
+    "reason": "the chart area's least height while its streams load"
+  },
+  "src/features/activity/components/ActivityZonesCard.tsx": {
+    "sites": 1,
+    "reason": "the zone chart's least height while its streams load"
+  },
+  "src/features/activity/components/HRZonesChart.tsx": {
+    "sites": 1,
+    "reason": "the zone chart's placeholder height"
+  },
+  "src/features/activity/components/IntervalsTable.tsx": {
+    "sites": 2,
+    "reason": "the interval table's index and type column widths"
+  },
+  "src/features/fitness/components/sections/FitnessTrendSections.tsx": {
+    "sites": 1,
+    "reason": "the length of the rule between two threshold figures"
+  },
+  "src/features/home/components/SummaryCard.tsx": {
+    "sites": 2,
+    "reason": "the value columns' least widths, so figures of two widths line up"
+  },
+  "src/features/insights/components/SupportingDataSection.tsx": {
+    "sites": 1,
+    "reason": "the length of the rule between two compared figures"
+  },
+  "src/features/insights/components/content/FitnessMilestoneContent.tsx": {
+    "sites": 3,
+    "reason": "the milestone timeline's rail: its column, its line and a step's least height"
+  },
+  "src/features/maps/components/MapKey.tsx": {
+    "sites": 2,
+    "reason": "the map key's line swatch, its length and thickness"
+  },
+  "src/features/maps/components/timeline/SyncProgressBanner.tsx": {
+    "sites": 1,
+    "reason": "the sync progress bar's thickness"
+  },
+  "src/features/maps/components/timeline/TimelineSlider.tsx": {
+    "sites": 20,
+    "reason": "the timeline slider's track, thumbs and their grip lines, drawn only here"
+  },
+  "src/features/recording/components/RpeSlider.tsx": {
+    "sites": 1,
+    "reason": "the effort slider's track height"
+  },
+  "src/features/routes/components/SectionSwipeAction.tsx": {
+    "sites": 1,
+    "reason": "the width a swiped row reveals for its action"
+  },
+  "src/features/routes/components/section/SectionHistoryPanel.tsx": {
+    "sites": 1,
+    "reason": "the most width an activity chip takes in the history panel"
+  },
+  "src/features/routes/components/section/SectionStatsCards.tsx": {
+    "sites": 1,
+    "reason": "the calendar's month name column"
+  },
+  "src/features/settings/components/StorageStatsPanel.tsx": {
+    "sites": 1,
+    "reason": "the storage bar's thickness"
+  },
+  "src/features/settings/components/whatsNew/FitnessHeroSlide.tsx": {
+    "sites": 3,
+    "reason": "the slide's illustration of the fitness chart"
+  },
+  "src/features/settings/components/whatsNew/MapPreferencesSlide.tsx": {
+    "sites": 1,
+    "reason": "the slide's text measure"
+  },
+  "src/features/settings/components/whatsNew/WhatsNewModal.tsx": {
+    "sites": 2,
+    "reason": "the carousel's back and next buttons' least widths, so the dots stay centred"
+  },
+  "src/features/stats/components/SeasonComparison.tsx": {
+    "sites": 2,
+    "reason": "the comparison's summary least height, so the chart holds still as it changes, and the tooltip's month column"
+  },
+  "src/features/strength/components/MuscleGroupView.tsx": {
+    "sites": 2,
+    "reason": "the muscle detail's exercise list height and the fade over its foot"
+  },
+  "src/features/strength/components/StrengthActivityCard.tsx": {
+    "sites": 1,
+    "reason": "the body figure's height on the card"
+  },
+  "src/features/strength/components/StrengthBalanceScale.tsx": {
+    "sites": 2,
+    "reason": "the balance scale's bar and its centre mark"
+  },
+  "src/features/strength/components/StrengthBodyDiagram.tsx": {
+    "sites": 2,
+    "reason": "the diagram's load bars"
+  },
+  "src/shared/gallery/registry.tsx": {
+    "sites": 3,
+    "reason": "fixture frames the component gallery draws a sample in"
+  },
+  "src/shared/ui/EmptyState.tsx": {
+    "sites": 6,
+    "reason": "the empty state's art frames and text measures, drawn by this one component for every screen"
+  },
+  "src/shared/ui/ScreenErrorBoundary.tsx": {
+    "sites": 1,
+    "reason": "the error screen's text measure"
+  },
+  "src/shared/ui/Stepper.tsx": {
+    "sites": 1,
+    "reason": "the stepper's value column, so the buttons hold still as the number changes"
+  }
+}

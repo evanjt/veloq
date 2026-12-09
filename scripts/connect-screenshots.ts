@@ -117,15 +117,19 @@ export const ROUTES: Record<string, Capture> = {
       until: 'true',
     },
   },
+  // The track shaded by grade: the Layers panel opens, which renders its Colour by control, and the
+  // pointer rests halfway along the charts once the last colour is chosen.
   'activity-coloured': {
     hash: `#/activity/${SHOWN_ACTIVITY}`,
-    ready: `document.querySelectorAll('#activity-tiles li').length > 3 && document.querySelector('#activity-colour') !== null`,
-    // The track shaded by grade, with the pointer resting halfway along the charts.
+    ready: `document.querySelectorAll('#activity-tiles li').length > 3 && ${has('#activity-map #map-layers button')}`,
     then: {
-      do: `[...document.querySelectorAll('#activity-colour button')].at(-1)?.click();
-        const svg = document.querySelector('#activity-lanes svg');
-        const box = svg.getBoundingClientRect();
-        svg.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: box.left + box.width / 2, clientY: box.top + 40 }))`,
+      do: `document.querySelector('#activity-map #map-layers button').click();
+        setTimeout(() => {
+          [...document.querySelectorAll('#activity-colour button')].at(-1)?.click();
+          const svg = document.querySelector('#activity-lanes svg');
+          const box = svg.getBoundingClientRect();
+          svg.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: box.left + box.width / 2, clientY: box.top + 40 }));
+        }, 400)`,
       until: has('#crosshair-reading:not(:empty)'),
     },
   },
@@ -220,14 +224,14 @@ export const ROUTES: Record<string, Capture> = {
     ready: has('#sections-selection .panel-title'),
   },
   'sections-retired': { hash: '#/sections?view=retired', ready: has('#sections-list tbody tr') },
-  // The review queue: the primary button names the sections awaiting acceptance and is enabled,
-  // and pressing it asks the athlete to confirm accepting them, naming how many.
+  // The review queue: the notice names the sections awaiting acceptance, and Show them lists only
+  // those in the table. Accept all is not pressed, since it accepts them at once.
   'sections-review': {
     hash: '#/sections',
-    ready: `[...document.querySelectorAll('.filter-bar button')].some((b) => /to review/.test(b.textContent) && !b.disabled) && ${has('#sections-list tbody tr[data-row="section-5"]')}`,
+    ready: `[...document.querySelectorAll('.review-notice button')].some((b) => /Show them/.test(b.textContent)) && ${has('#sections-list tbody tr[data-row="section-5"]')}`,
     then: {
-      do: `[...document.querySelectorAll('.filter-bar button')].find((b) => /to review/.test(b.textContent))?.click()`,
-      until: `document.querySelector('[role="dialog"]') !== null`,
+      do: `[...document.querySelectorAll('.review-notice button')].find((b) => /Show them/.test(b.textContent))?.click()`,
+      until: `![...document.querySelectorAll('.review-notice button')].some((b) => /Show them/.test(b.textContent))`,
     },
   },
   // Three activities on the shared chart with its axes, and their tracks on the shared map.
@@ -308,12 +312,13 @@ export const ROUTES: Record<string, Capture> = {
       until: 'true',
     },
   },
+  // The strength period is a preset, and last90Days is the nearest one to three months.
   strength: {
-    hash: '#/strength?period=3m',
+    hash: '#/strength?range=last90Days',
     ready: has('#strength-exercises tbody tr') + ' && ' + has('#strength-balance li'),
   },
   'strength-tables': {
-    hash: '#/strength?period=3m',
+    hash: '#/strength?range=last90Days',
     ready: has('#strength-weeks tbody tr'),
     then: {
       do: `document.querySelector('.strength-tables')?.scrollIntoView({ block: 'start' })`,
@@ -321,7 +326,7 @@ export const ROUTES: Record<string, Capture> = {
     },
   },
   'strength-muscle': {
-    hash: '#/strength?period=3m&muscle=chest',
+    hash: '#/strength?range=last90Days&muscle=chest',
     ready: has('#strength-exercises tbody tr') + ' && ' + has('[data-muscle][data-chosen]'),
   },
   exercise: { hash: '#/exercise/0', ready: has('#exercise-sessions tbody tr') },

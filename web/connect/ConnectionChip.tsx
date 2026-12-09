@@ -2,13 +2,15 @@
 // The popover asks the session for the browser's stats once a second while it
 // is open, and never asks the phone.
 
-import { ChipButton, PopoverFrame } from './ui';
+import { ChipButton } from './ui/Controls';
+import { PopoverFrame } from './ui/Popover';
 import type { ParseKeys } from 'i18next';
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
   chipOf,
+  STATUS,
   endpointText,
   trafficRates,
   trafficWindow,
@@ -16,13 +18,27 @@ import {
   type Rate,
   type Traffic,
 } from './connection';
-import { Sparkline } from './charts/Sparkline';
-import { elapsed, rate } from './format';
+import { HeldCopyDetails, SyncLabel } from './syncLabelChunk';
+import { Sparkline, SPARK_HEIGHT } from './charts/Sparkline';
+import { elapsed, localDateTime, rate } from './format';
 import type { State } from './link';
 import type { Session } from './session';
+import type { SyncView } from './sync';
+import type { Woken } from './wake';
 
 /** How often the popover reads the browser's stats while it is open. */
 const SAMPLE_MS = 1000;
+
+/** Every label the chip can show, drawn unseen beside the shown one so the chip keeps one width. */
+const CHIP_LABELS: ParseKeys[] = [
+  ...new Set<ParseKeys>([
+    ...Object.values(STATUS),
+    'connectPage.status.unsupported',
+    'connectPage.status.phoneNeedsUpdate',
+    'connectPage.sync.current',
+    'connectPage.sync.syncing',
+  ]),
+];
 
 const PATH: Record<Facts['path'], ParseKeys> = {
   direct: 'connectPage.connection.pathDirect',
@@ -36,20 +52,37 @@ export function ConnectionChip({
   failed,
   phoneLacks,
   since,
+  copy,
+  woken,
 }: {
   session: Session;
   state: State;
   failed: boolean;
   phoneLacks: boolean;
   since: number | null;
+  /** What the sync reports of the copy. */
+  copy: SyncView;
+  woken: Pick<Woken, 'answer'> | null;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const { tone, label } = chipOf(state, failed, phoneLacks);
+  const synced = !failed && !phoneLacks && (copy.asOf !== null || copy.running);
+  // A copy's age is written relative to now, so the clock is read again each minute while one shows.
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (!synced) return undefined;
+    const timer = setInterval(() => setTick(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, [synced]);
+  const now = Math.max(tick, copy.asOf ?? 0);
+  const text = t(label);
   const live = state.name === 'connected' && !failed && since !== null;
   const phone =
     state.name === 'connected' && state.device ? state.device : t('connectPage.yourPhone');
-  const showing = open && live;
+  // A held copy with no phone opens a short form of its own: its size and when it was current.
+  const held = !live && synced && copy.asOf !== null;
+  const showing = open && (live || held);
 
   return (
     <div id="connection" className="connection">
@@ -60,16 +93,52 @@ export function ConnectionChip({
         align="end"
         className="details"
         trigger={
-          <ChipButton disabled={!live} onClick={() => setOpen(!showing)}>
+          <ChipButton disabled={!live && !held} onClick={() => setOpen(!showing)}>
             <span className={`dot ${tone}`} aria-hidden="true" />
-            <span id="status" role="status" aria-live="polite" data-state={state.name}>
-              {t(label)}
+            <span className="chip-label">
+              <span id="status" role="status" aria-live="polite" data-state={state.name}>
+                {synced ? (
+                  <Suspense fallback={text}>
+                    <SyncLabel
+                      now={now}
+                      state={state}
+                      woken={woken}
+                      copy={copy}
+                      dateTime={localDateTime}
+                      t={t}
+                      language={i18n.language}
+                    />
+                  </Suspense>
+                ) : (
+                  text
+                )}
+              </span>
+              {CHIP_LABELS.map((each) => (
+                <span key={each} aria-hidden="true">
+                  {t(each)}
+                </span>
+              ))}
             </span>
           </ChipButton>
         }
       >
-        {since !== null ? (
-          <ConnectionDetails session={session} since={since} phone={phone} />
+        {held ? (
+          <Suspense fallback={null}>
+            <HeldCopyDetails
+              copy={copy}
+              dateTime={localDateTime}
+              t={t}
+              language={i18n.language}
+              now={now}
+            />
+          </Suspense>
+        ) : since !== null && live ? (
+          <ConnectionDetails
+            session={session}
+            since={since}
+            phone={phone}
+            setUp={state.name === 'connected' ? state.setUp : undefined}
+          />
         ) : null}
       </PopoverFrame>
     </div>
@@ -80,10 +149,12 @@ function ConnectionDetails({
   session,
   since,
   phone,
+  setUp,
 }: {
   session: Session;
   since: number;
   phone: string;
+  setUp: 'direct' | undefined;
 }) {
   const { t } = useTranslation();
   const [facts, setFacts] = useState<Facts | null>(null);
@@ -127,6 +198,14 @@ function ConnectionDetails({
         <dd>{elapsed(now - since)}</dd>
         <dt>{t('connectPage.connection.path')}</dt>
         <dd>{facts ? t(PATH[facts.path]) : t('connectPage.connection.checking')}</dd>
+        <dt>{t('connectPage.connection.setUp')}</dt>
+        <dd id="connection-set-up">
+          {t(
+            setUp === 'direct'
+              ? 'connectPage.connection.setUpDirect'
+              : 'connectPage.connection.setUpRelay'
+          )}
+        </dd>
         <dt>{t('connectPage.connection.thisBrowser')}</dt>
         <dd>{endpointText(facts?.local ?? null) ?? t('connectPage.connection.notKnown')}</dd>
         <dt>{t('connectPage.connection.phone')}</dt>
@@ -140,7 +219,7 @@ function ConnectionDetails({
         <Sparkline
           className="traffic"
           range="zero"
-          height={48}
+          height={SPARK_HEIGHT.panel}
           label={t('connectPage.connection.trafficLabel')}
           lines={[
             { values: rates.map((r) => r.received), className: 'received' },

@@ -1,9 +1,16 @@
 /* The kit's small controls: fields, the title button, menus, tabs, segments and chips. */
 
+/* A link in running text. A kit button drawn as a link takes its colour from the kit's own
+   layer, so this rule stays off it. */
+a:not([data-kit='button']) {
+  color: var(--colour-action-link);
+  text-decoration: underline;
+}
+
 [data-kit='field'] {
   display: inline-flex;
   flex-direction: column;
-  gap: var(--space-xs);
+  gap: var(--web-space-xs);
 }
 
 [data-kit='field'][data-beside] {
@@ -12,7 +19,7 @@
       0,
       var(--web-layout-control-max)
     );
-  column-gap: var(--space-md);
+  column-gap: var(--web-space-md);
   align-items: center;
 }
 
@@ -41,10 +48,33 @@
   font-size: var(--web-type-small-size);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  [data-kit='skeleton'] > * {
-    animation: none;
-  }
+/* A field is the input surface with the control boundary for its edge. */
+.mantine-Input-input {
+  --input-bg: var(--colour-surface-input);
+  --input-bd: var(--stroke-1) solid var(--colour-control-boundary);
+}
+
+/* A menu item pads from the web space scale. */
+.mantine-Menu-item {
+  padding: var(--web-space-xs-plus) var(--web-space-sm-plus);
+}
+
+/* A tooltip is the inverse surface under the inverse text. */
+.mantine-Tooltip-tooltip {
+  --tooltip-bg: var(--colour-inverse-surface);
+  --tooltip-color: var(--colour-inverse-text);
+}
+
+/* A tab pads from the web scale, its list sits on the border line, and the current tab's
+   indicator is the control-on colour. */
+[data-kit='tabs'] {
+  --tabs-color: var(--colour-control-on);
+  --tab-border-color: var(--colour-border);
+  --tabs-list-border-width: var(--stroke-2);
+}
+
+[data-kit='tabs'] [role='tab'] {
+  padding: var(--web-space-sm) var(--web-space-md);
 }
 
 /* A heading's button reads as the heading's text; its focus ring is the kit's. */
@@ -86,7 +116,7 @@
 }
 
 [data-kit='popover'] {
-  padding: var(--space-md);
+  padding: var(--web-space-md);
   background: var(--colour-surface-raised);
   border: var(--stroke-1) solid var(--colour-border-strong);
   border-radius: var(--web-radius-md);
@@ -102,7 +132,7 @@
   white-space: nowrap;
 }
 
-@container content (max-width: 900px) {
+@container content (max-width: 56.25rem) {
   [data-kit='split'][data-stack] {
     grid-template-columns: minmax(0, 1fr) !important;
     height: auto;
@@ -113,7 +143,7 @@
   }
 }
 
-@container content (max-width: 1100px) {
+@container content (max-width: 68.75rem) {
   [data-kit='split'][data-stack='1100'] {
     grid-template-columns: minmax(0, 1fr) !important;
     height: auto;
@@ -124,13 +154,13 @@
   }
 }
 
-@container (min-width: 976px) and (max-width: 1471px) {
+@container (61rem <= width < 92rem) {
   [data-kit='grid-cell'][data-span='2'] {
     grid-column: span 2;
   }
 }
 
-@container (min-width: 1968px) {
+@container (min-width: 123rem) {
   [data-kit='grid-cell'][data-span='2'] {
     grid-column: span 2;
   }
@@ -146,9 +176,9 @@
 [data-kit='chip'] {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--web-space-xs);
   min-height: var(--web-size-control-small);
-  padding-inline: var(--space-sm-plus);
+  padding-inline: var(--web-space-sm-plus);
   color: var(--colour-text-primary);
   font: inherit;
   font-size: var(--web-type-small-size);
@@ -181,7 +211,7 @@
 
 /* The count sits apart from the label and reads as secondary. */
 [data-kit='chip-count'] {
-  margin-inline-start: var(--space-xs);
+  margin-inline-start: var(--web-space-xs);
   color: var(--colour-text-secondary);
   font-variant-numeric: var(--web-numerals);
 }
@@ -196,8 +226,8 @@
    raised surface, not the primary action's fill. */
 [data-kit='segmented'] {
   display: inline-flex;
-  gap: var(--space-xxs);
-  padding: var(--space-xxs);
+  gap: var(--web-space-xxs);
+  padding: var(--web-space-xxs);
   background: var(--colour-surface-input);
   border-radius: var(--web-radius-md);
 }
@@ -205,7 +235,7 @@
 [data-kit='segmented'] > button {
   border: var(--stroke-1) solid transparent;
   min-height: var(--web-size-control-small);
-  padding-inline: var(--space-sm-plus);
+  padding-inline: var(--web-space-sm-plus);
   color: var(--colour-text-secondary);
   font: inherit;
   font-size: var(--web-type-small-size);
@@ -235,7 +265,7 @@
 [data-kit='segmented'][data-fill] > button {
   flex: 1;
   min-height: var(--ui-segment-min-height, 0);
-  padding-inline: var(--ui-segment-padding, var(--space-xs));
+  padding-inline: var(--ui-segment-padding, var(--web-space-xs));
 }
 
 /* The visible name of a control group, set apart from the options it names. */
@@ -274,10 +304,15 @@
   flex: none;
   width: max-content;
   max-width: none;
+  height: auto;
+  padding: var(--web-space-xxs) var(--web-space-sm);
+  font-size: var(--web-type-micro-size);
+  line-height: var(--web-type-micro-line);
+  font-weight: var(--web-type-micro-weight);
 }
 
 /* In a narrow pane the map sits over the chart, each at the hero's height. */
-@container content (max-width: 900px) {
+@container content (max-width: 56.25rem) {
   [data-kit='detail-hero'] {
     grid-template-columns: minmax(0, 1fr);
     height: auto;
@@ -295,7 +330,7 @@ a[data-kit='button'] {
 
 /* The mark that says a link opens a new tab. */
 [data-kit='external-link'] svg {
-  margin-inline-start: var(--space-xs);
+  margin-inline-start: var(--web-space-xs);
 }
 
 /* A swatch is the colour of a category the tones do not name, beside the badge's own text. */

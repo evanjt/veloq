@@ -58,8 +58,7 @@ const SECTION_DETAIL = {
 };
 
 const ROUTE_DETAIL = {
-  activityCount: 1,
-  group: { customName: 'Loop' },
+  group: { customName: 'Loop', activityIds: ['r1'] },
   distanceMeters: 1000,
   elevationGainMeters: 10,
   excludedAttempts: [

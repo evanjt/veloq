@@ -24,6 +24,9 @@ const empty = {
   seen: 0,
   stored: 0,
   alreadyStored: 0,
+  linked: 0,
+  ambiguous: 0,
+  notActivity: 0,
   failed: 0,
   otherFormat: 0,
   skipped: 0,
@@ -36,6 +39,7 @@ function showProgress(progress: object, running = false) {
   (useImportCollection as jest.Mock).mockReturnValue({
     progress,
     running,
+    history: [],
     refused: false,
     pickFiles: jest.fn(),
     pickArchive: jest.fn(),

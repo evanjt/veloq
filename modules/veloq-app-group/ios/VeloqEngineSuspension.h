@@ -18,4 +18,8 @@ bool veloq_engine_prepare_for_suspension(uint32_t deadline_ms);
 /// Start the engine writing again.
 void veloq_engine_resume_after_suspension(void);
 
+/// Open a stopped engine for a wake out of front, leaving the app in the
+/// background so the next prepare stops it again. True when it is open.
+bool veloq_engine_resume_for_wake(void);
+
 #endif

@@ -8,7 +8,7 @@
  * a week without a family reading zero for it.
  */
 
-import { ConnectProvider } from '../../../web/connect/ui/Provider';
+import { withKit } from '../__shared__/connectKit';
 import { act, create } from 'react-test-renderer';
 
 import { Chart } from '../../../web/connect/charts/Chart';
@@ -34,11 +34,7 @@ const WEEKS = [
 function chartOf(weeks: Parameters<typeof WeeklyHours>[0]['weeks']) {
   let root!: ReturnType<typeof create>;
   act(() => {
-    root = create(
-      <ConnectProvider env="test">
-        <WeeklyHours weeks={weeks} />
-      </ConnectProvider>
-    );
+    root = create(withKit(<WeeklyHours weeks={weeks} />));
   });
   return root.root.findByType(Chart).props;
 }

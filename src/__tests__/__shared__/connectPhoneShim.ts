@@ -305,6 +305,7 @@ export function helloOf(
     app: 'test',
     methods: [...script.methods],
     device: script.device ?? null,
+    direct: null,
   };
 }
 
@@ -331,7 +332,13 @@ export function answerAsk(
       break;
     }
   }
-  const rows = script.byActivity ? script.byActivity[method] : undefined;
+  // A method answered in another shape for an ask that wants it keeps those rows beside its own, under `method#packed`.
+  const byActivity = script.byActivity;
+  const rows = !byActivity
+    ? undefined
+    : params && params.packed && byActivity[method + '#packed']
+      ? byActivity[method + '#packed']
+      : byActivity[method];
   if (rows && key !== '') {
     if (Object.prototype.hasOwnProperty.call(rows, key)) return { result: rows[key] };
     return { error: 'no ' + method + ' for ' + key };
@@ -417,7 +424,7 @@ export function instrument(script: Script): string {
     var channel = this;
     setTimeout(function() {
       var answer;
-      if (ask.method === 'pair.prove') answer = { result: { phoneProof: script.phoneProof } };
+      if (ask.method === 'pair.prove') answer = { result: { phoneProof: script.phoneProof, phone: script.invite && script.invite.fingerprint } };
       else if (ask.method === 'pair.status') answer = { result: ++fake.statusPolls < 2 ? 'waiting' : 'confirmed' };
       else if (ask.method === 'heatmap.tile') {
         var key = ask.params.z + '/' + ask.params.x + '/' + ask.params.y;

@@ -135,7 +135,7 @@ fn utc_day(epoch: f64) -> String {
 /// methods above are the same functions on the write connection.
 /// One local day's recorded load from the loads of its activities, `None`
 /// where an activity carries none. An explicit zero is a known load.
-fn day_load(date: &str, loads: &[Option<f64>]) -> crate::FfiDayLoad {
+pub(crate) fn day_load(date: &str, loads: &[Option<f64>]) -> crate::FfiDayLoad {
     use crate::FfiDayLoadStatus::{Complete, Partial, Rest, Unavailable};
     let known: Vec<f64> = loads.iter().flatten().copied().collect();
     let (status, total) = match (loads.len(), known.len()) {
@@ -677,7 +677,208 @@ pub(crate) mod pooled {
     }
 
     use super::{day_offset, epoch_seconds, trend_days, utc_day};
+    use chrono::{DateTime, Datelike};
     use rusqlite::{Connection, Result as SqlResult, params};
+
+    /// The most buckets a totals read answers.
+    pub(crate) const TOTALS_MAX_BUCKETS: i64 = 1_000;
+
+    /// The first day of the bucket holding `day`: Monday for a week, the 1st
+    /// for a month, 1 January for a year.
+    fn bucket_start(
+        day: chrono::NaiveDate,
+        bucket: crate::remote::protocol::FfiTotalsBucket,
+    ) -> chrono::NaiveDate {
+        use crate::remote::protocol::FfiTotalsBucket::{Month, Week, Year};
+        match bucket {
+            Week => day - chrono::Duration::days(i64::from(day.weekday().num_days_from_monday())),
+            Month => day.with_day(1).unwrap_or(day),
+            Year => day.with_day(1).and_then(|d| d.with_month(1)).unwrap_or(day),
+        }
+    }
+
+    /// The first day of the bucket after the one starting at `start`.
+    fn next_bucket(
+        start: chrono::NaiveDate,
+        bucket: crate::remote::protocol::FfiTotalsBucket,
+    ) -> chrono::NaiveDate {
+        use crate::remote::protocol::FfiTotalsBucket::{Month, Week, Year};
+        match bucket {
+            Week => start + chrono::Duration::days(7),
+            Month => start
+                .checked_add_months(chrono::Months::new(1))
+                .unwrap_or(chrono::NaiveDate::MAX),
+            Year => start
+                .checked_add_months(chrono::Months::new(12))
+                .unwrap_or(chrono::NaiveDate::MAX),
+        }
+    }
+
+    fn add_figures(
+        figures: &mut crate::remote::protocol::FfiTotalsFigures,
+        row: &(f64, f64, f64, Option<f64>),
+    ) {
+        figures.count += 1;
+        figures.moving_seconds += row.0;
+        figures.metres += row.1;
+        figures.climb_metres += row.2;
+        match row.3 {
+            Some(load) => figures.load += load,
+            None => figures.loadless_count += 1,
+        }
+    }
+
+    /// Count, moving time, distance, climb and load per bucket and sport
+    /// family over `start_ts..=end_ts`, stamps in the wall-clock-as-UTC
+    /// timebase `activity_metrics.date` holds, with each calendar year's
+    /// running total over the part of it the window holds. `families` empty
+    /// counts every family. Every bucket from the one holding the first day to
+    /// the one holding the last is answered, a bucket with nothing included,
+    /// and a bucket that ends after `today` is `partial`. A window that would
+    /// answer more than `TOTALS_MAX_BUCKETS` buckets is an error.
+    pub(crate) fn totals_series(
+        conn: &Connection,
+        start_ts: i64,
+        end_ts: i64,
+        bucket: crate::remote::protocol::FfiTotalsBucket,
+        families: &[crate::FfiSportFamily],
+        today: chrono::NaiveDate,
+    ) -> Result<crate::remote::protocol::FfiLinkTotals, String> {
+        use crate::remote::protocol::{
+            FfiLinkTotals, FfiTotalsBucketRow, FfiTotalsCell, FfiTotalsFigures,
+            FfiTotalsRunningDay, FfiTotalsYear,
+        };
+        use std::collections::BTreeMap;
+
+        let day_of = |ts: i64| {
+            DateTime::from_timestamp(ts, 0)
+                .map(|t| t.date_naive())
+                .ok_or_else(|| "the window holds a time that is not a date".to_string())
+        };
+        let first = bucket_start(day_of(start_ts)?, bucket);
+        let last = bucket_start(day_of(end_ts)?, bucket);
+        let mut starts = Vec::new();
+        let mut at = first;
+        while at <= last {
+            if starts.len() as i64 >= TOTALS_MAX_BUCKETS {
+                return Err(format!(
+                    "the window holds more than {TOTALS_MAX_BUCKETS} buckets"
+                ));
+            }
+            starts.push(at);
+            at = next_bucket(at, bucket);
+        }
+
+        let mut stmt = conn
+            .prepare_cached(
+                "SELECT date, sport_type, moving_time, distance, elevation_gain, training_load
+                 FROM activity_metrics WHERE date BETWEEN ?1 AND ?2 ORDER BY date",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![start_ts, end_ts], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    (
+                        row.get::<_, Option<f64>>(2)?.unwrap_or(0.0),
+                        row.get::<_, Option<f64>>(3)?.unwrap_or(0.0),
+                        row.get::<_, Option<f64>>(4)?.unwrap_or(0.0),
+                        row.get::<_, Option<f64>>(5)?,
+                    ),
+                ))
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|e| e.to_string())?;
+
+        let mut cells: BTreeMap<(chrono::NaiveDate, usize), FfiTotalsFigures> = BTreeMap::new();
+        let mut running: BTreeMap<i32, BTreeMap<u32, FfiTotalsFigures>> = BTreeMap::new();
+        for (date, sport, figures) in &rows {
+            let family = crate::FfiSportFamily::of(sport);
+            if !families.is_empty() && !families.contains(&family) {
+                continue;
+            }
+            let day = day_of(*date)?;
+            let slot = crate::FfiSportFamily::ALL
+                .iter()
+                .position(|f| *f == family)
+                .unwrap_or(0);
+            add_figures(
+                cells.entry((bucket_start(day, bucket), slot)).or_default(),
+                figures,
+            );
+            add_figures(
+                running
+                    .entry(day.year())
+                    .or_default()
+                    .entry(day.ordinal())
+                    .or_default(),
+                figures,
+            );
+        }
+
+        let buckets = starts
+            .iter()
+            .map(|start| {
+                let mut total = FfiTotalsFigures::default();
+                let cells = crate::FfiSportFamily::ALL
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(slot, family)| {
+                        let figures = *cells.get(&(*start, slot))?;
+                        total.count += figures.count;
+                        total.moving_seconds += figures.moving_seconds;
+                        total.metres += figures.metres;
+                        total.climb_metres += figures.climb_metres;
+                        total.load += figures.load;
+                        total.loadless_count += figures.loadless_count;
+                        Some(FfiTotalsCell {
+                            family: *family,
+                            figures,
+                        })
+                    })
+                    .collect();
+                FfiTotalsBucketRow {
+                    start_day: start.format("%Y-%m-%d").to_string(),
+                    partial: next_bucket(*start, bucket) > today,
+                    cells,
+                    total,
+                }
+            })
+            .collect();
+
+        let cumulative = running
+            .into_iter()
+            .map(|(year, days)| {
+                let mut sum = FfiTotalsFigures::default();
+                let days = days
+                    .into_iter()
+                    .map(|(day_of_year, figures)| {
+                        sum.count += figures.count;
+                        sum.moving_seconds += figures.moving_seconds;
+                        sum.metres += figures.metres;
+                        sum.climb_metres += figures.climb_metres;
+                        sum.load += figures.load;
+                        sum.loadless_count += figures.loadless_count;
+                        FfiTotalsRunningDay {
+                            day_of_year,
+                            figures: sum,
+                        }
+                    })
+                    .collect();
+                FfiTotalsYear { year, days }
+            })
+            .collect();
+
+        Ok(FfiLinkTotals {
+            buckets,
+            cumulative,
+            coverage: crate::persistence::activities::pooled::period_coverage(
+                conn, start_ts, end_ts,
+            ),
+        })
+    }
 
     /// Route highlights for `activity_ids`, read from committed rows. Only the
     /// groups holding a requested activity are loaded in full, and only their
@@ -1692,6 +1893,152 @@ pub(crate) mod pooled {
                 Vec::new()
             }
         }
+    }
+
+    /// How a zone series groups days: Monday weeks or calendar months.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum ZoneBucket {
+        Week,
+        Month,
+    }
+
+    impl ZoneBucket {
+        pub(crate) fn parse(name: &str) -> Option<Self> {
+            match name {
+                "week" => Some(Self::Week),
+                "month" => Some(Self::Month),
+                _ => None,
+            }
+        }
+
+        /// The first day of the bucket holding `day`.
+        fn start_of(self, day: chrono::NaiveDate) -> chrono::NaiveDate {
+            use chrono::Datelike;
+            match self {
+                Self::Week => {
+                    day - chrono::Duration::days(day.weekday().num_days_from_monday() as i64)
+                }
+                Self::Month => day.with_day(1).unwrap_or(day),
+            }
+        }
+
+        fn next(self, start: chrono::NaiveDate) -> chrono::NaiveDate {
+            use chrono::Datelike;
+            match self {
+                Self::Week => start + chrono::Duration::days(7),
+                Self::Month => {
+                    let (year, month) = (start.year(), start.month());
+                    let (year, month) = if month == 12 {
+                        (year + 1, 1)
+                    } else {
+                        (year, month + 1)
+                    };
+                    chrono::NaiveDate::from_ymd_opt(year, month, 1).unwrap_or(start)
+                }
+            }
+        }
+    }
+
+    /// The most buckets one series answers.
+    pub(crate) const MAX_ZONE_BUCKETS: usize = 1000;
+
+    /// [`zone_distribution`] for each week or month of `start_ts..=end_ts`, the
+    /// same columns grouped by the bucket holding the activity's day. Every
+    /// bucket from the one holding `start_ts` to the one holding `end_ts` is
+    /// answered, an empty one as zeros, its start the bucket's first day at
+    /// midnight in the same wall-clock timebase. An unknown zone type has no
+    /// buckets, and a window of more than [`MAX_ZONE_BUCKETS`] is an error.
+    pub(crate) fn zone_series(
+        conn: &Connection,
+        sport_type: &str,
+        zone_type: &str,
+        start_ts: i64,
+        end_ts: i64,
+        bucket: ZoneBucket,
+    ) -> Result<crate::FfiZoneSeries, String> {
+        let prefix = match zone_type {
+            "power" => "power_z",
+            "hr" => "hr_z",
+            _ => {
+                return Ok(crate::FfiZoneSeries {
+                    names: Vec::new(),
+                    buckets: Vec::new(),
+                });
+            }
+        };
+        let day_of = |ts: i64| {
+            chrono::DateTime::from_timestamp(ts, 0)
+                .map(|stamp| stamp.date_naive())
+                .ok_or_else(|| "bad params: a window edge is out of range".to_string())
+        };
+        let first = bucket.start_of(day_of(start_ts)?);
+        let last = bucket.start_of(day_of(end_ts)?);
+        let mut starts = Vec::new();
+        let mut cursor = first;
+        while cursor <= last {
+            if starts.len() == MAX_ZONE_BUCKETS {
+                return Err(format!("bad params: more than {MAX_ZONE_BUCKETS} buckets"));
+            }
+            starts.push(cursor);
+            cursor = bucket.next(cursor);
+        }
+
+        let columns = crate::persistence::fitness::ZONE_COLUMNS;
+        let family = crate::sport::sql_list(&crate::sport::family_of(sport_type));
+        let sums = (1..=columns)
+            .map(|zone| format!("COALESCE(SUM({prefix}{zone}), 0)"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let key = match bucket {
+            ZoneBucket::Week => "date(date, 'unixepoch', 'weekday 0', '-6 days')",
+            ZoneBucket::Month => "date(date, 'unixepoch', 'start of month')",
+        };
+        let query = format!(
+            "SELECT {key}, {sums}
+             FROM activity_metrics
+             WHERE sport_type IN ({family}) AND date BETWEEN ?1 AND ?2
+             GROUP BY 1"
+        );
+        let mut seconds_by_day: std::collections::HashMap<String, Vec<f64>> =
+            std::collections::HashMap::new();
+        let mut stmt = conn.prepare(&query).map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![start_ts, end_ts], |row| {
+                let day: String = row.get(0)?;
+                let seconds = (1..=columns)
+                    .map(|zone| row.get(zone))
+                    .collect::<SqlResult<Vec<f64>>>()?;
+                Ok((day, seconds))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (day, seconds) = row.map_err(|e| e.to_string())?;
+            seconds_by_day.insert(day, seconds);
+        }
+
+        let settings = crate::persistence::fitness::sport_settings_from(conn);
+        let buckets = starts
+            .into_iter()
+            .map(|day| {
+                let seconds = seconds_by_day
+                    .remove(&day.format("%Y-%m-%d").to_string())
+                    .unwrap_or_else(|| vec![0.0; columns]);
+                crate::FfiZoneBucket {
+                    start_ts: first_ts(day) as f64,
+                    shares: crate::persistence::fitness::whole_shares(&seconds),
+                    seconds,
+                }
+            })
+            .collect();
+        Ok(crate::FfiZoneSeries {
+            names: zone_names(settings.as_deref(), sport_type, zone_type),
+            buckets,
+        })
+    }
+
+    fn first_ts(day: chrono::NaiveDate) -> i64 {
+        day.and_hms_opt(0, 0, 0)
+            .map_or(0, |at| at.and_utc().timestamp())
     }
 
     /// The athlete's own zone names for a sport, from the cached sport
@@ -3855,6 +4202,150 @@ mod tests {
             .timestamp()
     }
 
+    fn on_day_as(id: &str, sport: &str, day: &str, load: Option<f64>) -> ActivityMetrics {
+        ActivityMetrics {
+            sport_type: sport.to_string(),
+            training_load: load,
+            elevation_gain: 100.0,
+            ..on_day(id, day, 3_600, 10_000.0, 0.0)
+        }
+    }
+
+    fn totals_of(
+        engine: &PersistentEngine,
+        start: &str,
+        end: &str,
+        bucket: crate::remote::protocol::FfiTotalsBucket,
+    ) -> crate::remote::protocol::FfiLinkTotals {
+        super::pooled::totals_series(
+            &engine.db,
+            day_ts(start),
+            day_ts(end) + 86_399,
+            bucket,
+            &[],
+            chrono::NaiveDate::from_ymd_opt(2030, 1, 1).unwrap(),
+        )
+        .unwrap()
+    }
+
+    // Scenario: a ride and a run either side of a year boundary, a week apart
+    // with an empty week between, and one activity with no load.
+    #[test]
+    fn totals_by_week_run_monday_first_with_each_family_apart_and_the_gap_kept() {
+        use crate::FfiSportFamily::{Ride, Run};
+        use crate::remote::protocol::FfiTotalsBucket::Week;
+        // 2025-12-29 is a Monday, 2026-01-12 the Monday two weeks on.
+        let engine = engine_with(vec![
+            on_day_as("a", "Ride", "2025-12-31", Some(50.0)),
+            on_day_as("b", "Run", "2026-01-04", None),
+            on_day_as("c", "Ride", "2026-01-13", Some(30.0)),
+        ]);
+
+        let totals = totals_of(&engine, "2025-12-30", "2026-01-14", Week);
+
+        let starts: Vec<&str> = totals
+            .buckets
+            .iter()
+            .map(|b| b.start_day.as_str())
+            .collect();
+        assert_eq!(starts, ["2025-12-29", "2026-01-05", "2026-01-12"]);
+        let first = &totals.buckets[0];
+        assert_eq!(first.cells.len(), 2);
+        let ride = first.cells.iter().find(|c| c.family == Ride).unwrap();
+        let run = first.cells.iter().find(|c| c.family == Run).unwrap();
+        assert_eq!((ride.figures.count, ride.figures.load), (1, 50.0));
+        assert_eq!(ride.figures.climb_metres, 100.0);
+        assert_eq!(ride.figures.moving_seconds, 3_600.0);
+        assert_eq!(ride.figures.metres, 10_000.0);
+        assert_eq!((run.figures.count, run.figures.loadless_count), (1, 1));
+        assert_eq!(first.total.count, 2);
+        assert_eq!(first.total.load, 50.0);
+        assert_eq!(first.total.loadless_count, 1);
+        assert!(totals.buckets[1].cells.is_empty());
+        assert_eq!(totals.buckets[1].total.count, 0);
+    }
+
+    #[test]
+    fn an_activity_at_the_last_second_of_a_bucket_falls_in_that_bucket_only() {
+        use crate::remote::protocol::FfiTotalsBucket::{Month, Week};
+        let mut last = on_day_as("a", "Ride", "2026-01-04", Some(10.0));
+        last.date += 12 * 3_600 - 1;
+        let mut next = on_day_as("b", "Ride", "2026-01-04", Some(10.0));
+        next.date = day_ts("2026-01-05");
+        let engine = engine_with(vec![last, next]);
+
+        let weeks = totals_of(&engine, "2025-12-29", "2026-01-11", Week);
+        let counts: Vec<u32> = weeks.buckets.iter().map(|b| b.total.count).collect();
+        assert_eq!(counts, [1, 1]);
+        let months = totals_of(&engine, "2026-01-01", "2026-02-28", Month);
+        let counts: Vec<u32> = months.buckets.iter().map(|b| b.total.count).collect();
+        assert_eq!(counts, [2, 0]);
+    }
+
+    #[test]
+    fn each_years_cumulative_ends_on_that_years_total() {
+        use crate::remote::protocol::FfiTotalsBucket::Year;
+        let engine = engine_with(vec![
+            on_day_as("a", "Ride", "2025-06-01", Some(50.0)),
+            on_day_as("b", "Ride", "2025-12-31", Some(25.0)),
+            on_day_as("c", "Run", "2026-01-02", Some(10.0)),
+        ]);
+
+        let totals = totals_of(&engine, "2025-01-01", "2026-12-31", Year);
+
+        assert_eq!(totals.buckets.len(), 2);
+        assert_eq!(totals.cumulative.len(), 2);
+        for (bucket, year) in totals.buckets.iter().zip(&totals.cumulative) {
+            let end = year.days.last().unwrap();
+            assert_eq!(end.figures.count, bucket.total.count);
+            assert_eq!(end.figures.load, bucket.total.load);
+            assert_eq!(end.figures.metres, bucket.total.metres);
+        }
+        assert_eq!(totals.cumulative[0].year, 2025);
+        assert_eq!(totals.cumulative[0].days[0].day_of_year, 152);
+        assert_eq!(totals.cumulative[0].days[1].day_of_year, 365);
+    }
+
+    #[test]
+    fn the_running_bucket_is_partial_and_the_families_narrow_the_read() {
+        use crate::FfiSportFamily::Run;
+        use crate::remote::protocol::FfiTotalsBucket::Month;
+        let engine = engine_with(vec![
+            on_day_as("a", "Ride", "2026-01-03", Some(10.0)),
+            on_day_as("b", "Run", "2026-02-03", Some(10.0)),
+        ]);
+
+        let totals = super::pooled::totals_series(
+            &engine.db,
+            day_ts("2026-01-01"),
+            day_ts("2026-02-28"),
+            Month,
+            &[Run],
+            chrono::NaiveDate::from_ymd_opt(2026, 2, 10).unwrap(),
+        )
+        .unwrap();
+
+        let partial: Vec<bool> = totals.buckets.iter().map(|b| b.partial).collect();
+        assert_eq!(partial, [false, true]);
+        assert_eq!(totals.buckets[0].total.count, 0);
+        assert_eq!(totals.buckets[1].total.count, 1);
+    }
+
+    #[test]
+    fn a_range_of_over_a_thousand_buckets_is_refused() {
+        use crate::remote::protocol::FfiTotalsBucket::Week;
+        let engine = engine_with(Vec::new());
+        let read = super::pooled::totals_series(
+            &engine.db,
+            day_ts("2000-01-01"),
+            day_ts("2026-01-01"),
+            Week,
+            &[],
+            chrono::NaiveDate::from_ymd_opt(2030, 1, 1).unwrap(),
+        );
+        assert!(read.is_err());
+    }
+
     // Scenario: the zone chart asked for `Ride` and the aggregate matched the
     // string exactly, so a gravel or e-bike ride's zone seconds never reached
     // the chart the athlete filtered to cycling.
@@ -3900,6 +4391,153 @@ mod tests {
         assert_eq!(
             engine.get_zone_distribution("Ride", "power", end, end + 1),
             vec![0.0; 7]
+        );
+    }
+
+    fn ride_on(id: &str, date: i64, power: [u32; 7]) -> ActivityMetrics {
+        let mut ride = metric(id, "Ride", None);
+        ride.date = date;
+        ride.power_zone_times = Some(power.to_vec());
+        ride
+    }
+
+    // Scenario: the zones-over-time page asks for each week of a window.
+    // Expected behaviour: each Monday week holds its own seconds, shares total
+    // 100, a week with no rides is zeros, and the weeks add up to the one-window read.
+    #[test]
+    fn zone_series_answers_each_week_and_sums_to_the_one_window_read() {
+        let engine = engine_with(vec![
+            ride_on(
+                "w1",
+                MONDAY_21_SEPTEMBER + 3 * 86_400,
+                [60, 20, 20, 0, 0, 0, 0],
+            ),
+            ride_on(
+                "w1b",
+                MONDAY_21_SEPTEMBER + 6 * 86_400,
+                [0, 0, 100, 0, 0, 0, 0],
+            ),
+            ride_on(
+                "w3",
+                MONDAY_21_SEPTEMBER + 14 * 86_400,
+                [0, 50, 0, 50, 0, 0, 0],
+            ),
+        ]);
+        let week = 7 * 86_400;
+        let (start, end) = (
+            MONDAY_21_SEPTEMBER + 2 * 86_400,
+            MONDAY_21_SEPTEMBER + 20 * 86_400,
+        );
+
+        let series = super::pooled::zone_series(
+            &engine.db,
+            "Ride",
+            "power",
+            start,
+            end,
+            super::pooled::ZoneBucket::Week,
+        )
+        .unwrap();
+
+        let starts: Vec<f64> = series.buckets.iter().map(|b| b.start_ts).collect();
+        assert_eq!(
+            starts,
+            vec![
+                MONDAY_21_SEPTEMBER as f64,
+                (MONDAY_21_SEPTEMBER + week) as f64,
+                (MONDAY_21_SEPTEMBER + 2 * week) as f64
+            ]
+        );
+        assert_eq!(
+            series.buckets[0].seconds,
+            vec![60.0, 20.0, 120.0, 0.0, 0.0, 0.0, 0.0]
+        );
+        assert_eq!(series.buckets[1].seconds, vec![0.0; 7]);
+        assert_eq!(series.buckets[1].shares, vec![0; 7]);
+        assert_eq!(
+            series.buckets[2].seconds,
+            vec![0.0, 50.0, 0.0, 50.0, 0.0, 0.0, 0.0]
+        );
+        assert_eq!(series.buckets[0].shares.iter().sum::<u32>(), 100);
+        assert_eq!(series.buckets[2].shares.iter().sum::<u32>(), 100);
+        let summed: Vec<f64> = (0..7)
+            .map(|zone| series.buckets.iter().map(|b| b.seconds[zone]).sum())
+            .collect();
+        assert_eq!(
+            summed,
+            super::pooled::zone_distribution(&engine.db, "Ride", "power", start, end)
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn zone_series_groups_by_calendar_month_and_refuses_an_unknown_zone_type() {
+        let engine = engine_with(vec![
+            ride_on("sep", day_ts("2026-09-30") + 3_600, [10, 0, 0, 0, 0, 0, 0]),
+            ride_on("oct", day_ts("2026-10-01") + 3_600, [0, 20, 0, 0, 0, 0, 0]),
+        ]);
+        let (start, end) = (day_ts("2026-09-15"), day_ts("2026-10-20"));
+
+        let months = super::pooled::zone_series(
+            &engine.db,
+            "Ride",
+            "power",
+            start,
+            end,
+            super::pooled::ZoneBucket::Month,
+        )
+        .unwrap();
+        let starts: Vec<f64> = months.buckets.iter().map(|b| b.start_ts).collect();
+        assert_eq!(
+            starts,
+            vec![day_ts("2026-09-01") as f64, day_ts("2026-10-01") as f64]
+        );
+        assert_eq!(months.buckets[0].seconds[0], 10.0);
+        assert_eq!(months.buckets[1].seconds[1], 20.0);
+
+        let none = super::pooled::zone_series(
+            &engine.db,
+            "Ride",
+            "cadence",
+            start,
+            end,
+            super::pooled::ZoneBucket::Month,
+        )
+        .unwrap();
+        assert!(none.buckets.is_empty());
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn zone_series_sums_the_sport_family_and_refuses_past_1000_buckets() {
+        let mut gravel = metric("g", "GravelRide", None);
+        gravel.date = MONDAY_21_SEPTEMBER;
+        let engine = engine_with(vec![gravel, metric("run", "Run", None)]);
+
+        let series = super::pooled::zone_series(
+            &engine.db,
+            "Ride",
+            "power",
+            MONDAY_21_SEPTEMBER,
+            MONDAY_21_SEPTEMBER + 1,
+            super::pooled::ZoneBucket::Week,
+        )
+        .unwrap();
+        assert_eq!(
+            series.buckets[0].seconds,
+            vec![10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0]
+        );
+
+        assert!(
+            super::pooled::zone_series(
+                &engine.db,
+                "Ride",
+                "power",
+                0,
+                1_001 * 7 * 86_400,
+                super::pooled::ZoneBucket::Week
+            )
+            .is_err()
         );
     }
 

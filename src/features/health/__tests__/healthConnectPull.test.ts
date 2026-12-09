@@ -1,0 +1,86 @@
+/**
+ * Scenario: the app opens, or the athlete pulls to refresh, and the library
+ * holds a Health Connect source row.
+ *
+ * Expected behaviour: the read runs once per open or pull while the row is
+ * enabled on Android, never on iOS, never with the row removed or absent, and
+ * a read still running is not started a second time.
+ */
+import { Platform } from 'react-native';
+import { FfiSourceKind, settings, type FfiLibrarySourceEntry } from 'veloqrs';
+
+import { pullHealthConnect } from '../lib/healthConnectPull';
+
+jest.mock('veloqrs', () => require('../../../__tests__/__shared__/veloqrsStub'));
+
+const mockRead = jest.fn(async () => undefined);
+jest.mock('../lib/healthConnectRead', () => ({ readHealthConnect: () => mockRead() }));
+
+function row(kind: FfiSourceKind, enabled: boolean): FfiLibrarySourceEntry {
+  return { kind, enabled } as FfiLibrarySourceEntry;
+}
+
+function holdSources(...rows: FfiLibrarySourceEntry[]) {
+  (settings.getLibrarySources as jest.Mock).mockReturnValue(rows);
+}
+
+function setPlatform(os: 'android' | 'ios') {
+  Object.defineProperty(Platform, 'OS', { configurable: true, get: () => os });
+}
+
+describe('pullHealthConnect', () => {
+  beforeEach(() => {
+    mockRead.mockClear();
+    setPlatform('android');
+  });
+
+  it('reads once when the row is enabled on Android', async () => {
+    holdSources(row(FfiSourceKind.Intervals, true), row(FfiSourceKind.HealthConnect, true));
+    await pullHealthConnect();
+    expect(mockRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not read on iOS', async () => {
+    setPlatform('ios');
+    holdSources(row(FfiSourceKind.HealthConnect, true));
+    await pullHealthConnect();
+    expect(mockRead).not.toHaveBeenCalled();
+  });
+
+  it('does not read once the row is removed', async () => {
+    holdSources(row(FfiSourceKind.HealthConnect, false));
+    await pullHealthConnect();
+    expect(mockRead).not.toHaveBeenCalled();
+  });
+
+  it('does not read with no row, or when the engine cannot answer', async () => {
+    holdSources(row(FfiSourceKind.Intervals, true));
+    await pullHealthConnect();
+    (settings.getLibrarySources as jest.Mock).mockImplementation(() => {
+      throw new Error('engine down');
+    });
+    await pullHealthConnect();
+    expect(mockRead).not.toHaveBeenCalled();
+  });
+
+  it('does not start a second read while one runs, and reads again after', async () => {
+    holdSources(row(FfiSourceKind.HealthConnect, true));
+    let finish: () => void = () => undefined;
+    mockRead.mockImplementationOnce(
+      () => new Promise<undefined>((r) => (finish = () => r(undefined)))
+    );
+    const first = pullHealthConnect();
+    const second = pullHealthConnect();
+    expect(mockRead).toHaveBeenCalledTimes(1);
+    finish();
+    await Promise.all([first, second]);
+    await pullHealthConnect();
+    expect(mockRead).toHaveBeenCalledTimes(2);
+  });
+
+  it('swallows a failed read so open and pull go on', async () => {
+    holdSources(row(FfiSourceKind.HealthConnect, true));
+    mockRead.mockRejectedValueOnce(new Error('permission revoked'));
+    await expect(pullHealthConnect()).resolves.toBeUndefined();
+  });
+});

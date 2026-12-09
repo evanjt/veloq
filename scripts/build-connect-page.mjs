@@ -7,6 +7,12 @@
 // pair it with a file from another. The output directory is emptied first, so
 // nothing from an earlier build stays in it.
 //
+// The scripts are built first and the stylesheets after them, so each of the
+// component kit's stylesheets keeps only the rules for classes the built scripts
+// name (`lib/kitSheet.mjs`). Each file under `web/connect/sheets/` is built to a
+// stylesheet of its own, which the page's `deferred-sheets` block names and the
+// page or component that reads it adds with its own script.
+//
 // The page speaks every locale the app does. Each supported locale gets one
 // chunk, `locales/<tag>-<hash>.json`, holding only the namespaces listed in
 // `web/connect/namespaces.json`, with the locale's fallback chain already
@@ -21,12 +27,17 @@
 // speaks, which is how the current page finds an older one for a phone below
 // its range.
 //
-// Usage: node scripts/build-connect-page.mjs [--root <repo>] [--out <dir>] [--plain]
+// Usage: node scripts/build-connect-page.mjs [--root <repo>] [--out <dir>] [--plain] [--relay <origin>]
 //
 // `--out` defaults to `docs/connect` under the root. `--plain` writes the page
 // alone, which is how a kept page is built from its own commit. The build also
 // writes `schema.json`, the link's JSON Schema, beside the page and in the
 // versioned directory, which is where the API reference links it.
+//
+// The build also writes `sw.js`, a service worker that keeps the files the first open needs, so
+// a page loaded once runs with its site down. `--relay` builds the page against a relay of the
+// host's own: the policy and the page's `veloq-relay` tag both name it. The page for a host of
+// one's own is packaged by `scripts/package-connect-page.mjs`.
 //
 // The map renderer is not bundled: it is the app's own vendored copy, a UMD
 // build that sets a global, so it is copied from the basemap assets under a
@@ -50,10 +61,13 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { build, transform } from 'esbuild';
 
 import { gitFreeEnv } from './lib/indexedSources.mjs';
+import { kitClasses, narrowKitSheet } from './lib/kitSheet.mjs';
+import { ttfToWoff2 } from './lib/woff2.mjs';
 
 const SOURCE = 'web/connect';
 const SCHEMA_INPUT = 'methods.json';
@@ -75,6 +89,12 @@ const TEMPLATE = 'index.html';
 const SCHEMA_DOCUMENT = 'schema.json';
 /** Copied beside the output unchanged: the vendored encoder's licence. */
 const NOTICES = ['qr.LICENSE.txt'];
+/**
+ * The faces the stylesheet names as WOFF2. Each is the app's TrueType file in `assets/fonts/`,
+ * encoded when the bundler reaches it, so the source tree keeps only the TrueType files.
+ */
+const FACE_EXTENSION = /\.woff2$/;
+const FACE_TRUETYPE = (path) => path.replace(FACE_EXTENSION, '.ttf');
 /** The app's font licence, copied beside the faces the stylesheet names. */
 const FONT_LICENCE = { source: 'assets/fonts/Manrope-OFL.txt', name: 'Manrope.LICENSE.txt' };
 /** The body drawing's licence, copied beside the page whose figure draws those shapes. */
@@ -84,15 +104,35 @@ const BODY_LICENCE = {
 };
 /** The template's own names for what it loads, replaced by the built names. */
 const ENTRIES = ['boot.ts', 'connect.css'];
+const STYLE = /\.css$/;
+/** The component kit's own stylesheets, each narrowed to the classes the built scripts name. */
+const KIT_STYLES =
+  /[\\/]node_modules[\\/]@mantine[\\/][^\\/]+[\\/]styles(?:[\\/][^\\/]+)?\.layer\.css$/;
+/**
+ * Stylesheets a deferred page or component adds to the page with its own script, rather than the
+ * first open carrying them. Each `.css` file here is one, named in the template's
+ * `deferred-sheets` block by its file name without the extension.
+ */
+const SHEETS = 'sheets';
+const SHEET_MANIFEST = /<script type="application\/json" id="deferred-sheets">\s*<\/script>/;
 /** Where the app keeps the renderer, and the module that pins its version and hashes. */
 const RENDERER_DIR = 'modules/veloqrs/assets/basemap';
 const RENDERER_PIN = 'src/features/maps/assets/maplibreRenderer.generated.ts';
-/** The template's names for the renderer's files, and the pin's name for each. */
+/**
+ * The renderer's files, the key each has in the template's `renderer-files` block, and the pin's
+ * name for each. The page adds both to itself when its first map mounts.
+ */
 const RENDERER_FILES = [
-  { template: 'maplibre-gl.js', pin: 'MAPLIBRE_GL_JS', stem: 'maplibre', extension: 'js' },
-  { template: 'maplibre-gl.css', pin: 'MAPLIBRE_GL_CSS', stem: 'maplibre', extension: 'css' },
+  { key: 'script', pin: 'MAPLIBRE_GL_JS', stem: 'maplibre', extension: 'js' },
+  { key: 'stylesheet', pin: 'MAPLIBRE_GL_CSS', stem: 'maplibre', extension: 'css' },
 ];
+const RENDERER_MANIFEST = /<script type="application\/json" id="renderer-files">\s*<\/script>/;
 const RENDERER_LICENCE = { source: 'renderer/LICENSE.txt', stem: 'maplibre.LICENSE' };
+/** The relay the deployed page names, in its content security policy and its `veloq-relay` tag. */
+const DEPLOYED_RELAY = 'https://auth.veloq.fit';
+const RELAY_ORIGIN = /^https?:\/\/[A-Za-z0-9.-]+(?::\d+)?$/;
+/** The service worker's source, written beside the page as `sw.js` under a name that never changes. */
+const WORKER = { source: 'sw.ts', name: 'sw.js' };
 const NAMESPACES = 'namespaces.json';
 const LOCALES = 'src/i18n/locales';
 const MANIFEST = /<script type="application\/json" id="locale-chunks">\s*<\/script>/;
@@ -113,6 +153,49 @@ function builtNames(metafile, root) {
     if (!names.has(entry)) throw new Error(`the build made nothing for ${entry} under ${root}`);
   }
   return names;
+}
+
+/** The bundler's plugin that serves each `.woff2` face from the TrueType file beside it. */
+function woff2Faces() {
+  return {
+    name: 'woff2-faces',
+    setup(build) {
+      build.onResolve({ filter: /\/assets\/fonts\/[^/]+\.woff2$/ }, (args) => ({
+        path: resolve(args.resolveDir, args.path),
+        namespace: 'woff2-face',
+      }));
+      build.onLoad({ filter: /.*/, namespace: 'woff2-face' }, (args) => ({
+        contents: ttfToWoff2(readFileSync(FACE_TRUETYPE(args.path))),
+        loader: 'file',
+      }));
+    },
+  };
+}
+
+/** The faces the template preloads, the two the first screen draws, as the template names them. */
+const PRELOADED_FACES = ['Manrope-Regular.woff2', 'Manrope-SemiBold.woff2'];
+
+/** The built name of each face the bundler wrote, keyed by the name the template and CSS use. */
+function faceNames(metafile) {
+  const names = new Map();
+  for (const [output, meta] of Object.entries(metafile.outputs)) {
+    for (const input of Object.keys(meta.inputs)) {
+      const face = /^woff2-face:.*\/([^/]+\.woff2)$/.exec(input);
+      if (face) names.set(face[1], basename(output));
+    }
+  }
+  return names;
+}
+
+/** The template with each preloaded face's source name replaced by its built name. */
+function withFaceNames(template, names) {
+  let page = template;
+  for (const face of PRELOADED_FACES) {
+    if (!page.includes(`href="${face}"`)) throw new Error(`${TEMPLATE} does not preload ${face}`);
+    if (!names.has(face)) throw new Error(`the build made no WOFF2 face for ${face}`);
+    page = page.replace(`href="${face}"`, `href="${names.get(face)}"`);
+  }
+  return page;
 }
 
 /** The template with each entry's source name replaced by its built name. */
@@ -152,7 +235,7 @@ function rendererFiles(root) {
       throw new Error(`${RENDERER_DIR}/${asset} is not the bytes ${RENDERER_PIN} pins`);
     }
     return {
-      template: file.template,
+      key: file.key,
       name: `${file.stem}-${nameHash(bytes)}.${file.extension}`,
       bytes,
     };
@@ -163,29 +246,99 @@ function rendererFiles(root) {
   }
   const licence = readFileSync(licencePath);
   files.push({
-    template: null,
+    key: null,
     name: `${RENDERER_LICENCE.stem}-${nameHash(licence)}.txt`,
     bytes: licence,
   });
   return files;
 }
 
-/** The template with each renderer file's template name replaced by its built name. */
+/** The template with the built names of the renderer's files written into its manifest block. */
 function withRendererNames(page, files) {
-  let built = page;
-  for (const file of files) {
-    if (!file.template) continue;
-    const attribute = new RegExp(`\\b(src|href)="${file.template.replaceAll('.', '\\.')}"`);
-    if (!attribute.test(built)) throw new Error(`${TEMPLATE} does not load ${file.template}`);
-    built = built.replace(attribute, `$1="${file.name}"`);
+  if (!RENDERER_MANIFEST.test(page)) throw new Error(`${TEMPLATE} has no renderer-files block`);
+  const names = Object.fromEntries(files.filter((file) => file.key).map((f) => [f.key, f.name]));
+  return page.replace(
+    RENDERER_MANIFEST,
+    () => `<script type="application/json" id="renderer-files">${JSON.stringify(names)}</script>`
+  );
+}
+
+/**
+ * The bundler's plugin that loads each kit stylesheet minified and narrowed to `used`. Scripts that
+ * name no kit class would leave every kit rule out, so the build refuses them.
+ */
+function narrowedKit(used) {
+  if (used.size === 0) throw new Error('the built scripts name no class of the component kit');
+  return {
+    name: 'narrowed-kit',
+    setup(build) {
+      build.onLoad({ filter: KIT_STYLES }, async (args) => {
+        const { code } = await transform(readFileSync(args.path, 'utf8'), {
+          loader: 'css',
+          minify: true,
+        });
+        return { contents: narrowKitSheet(code, used), loader: 'css' };
+      });
+    },
+  };
+}
+
+/** The source of each sheet a deferred page or component adds with its own script. */
+function sheetSources(source) {
+  const dir = join(source, SHEETS);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((name) => STYLE.test(name))
+    .sort()
+    .map((name) => join(SOURCE, SHEETS, name));
+}
+
+/** The built name of each deferred sheet, keyed by its source name's stem. */
+function sheetNames(metafile) {
+  const names = {};
+  for (const [output, meta] of Object.entries(metafile.outputs)) {
+    const entry = meta.entryPoint?.split('\\').join('/');
+    if (!entry?.startsWith(`${SOURCE}/${SHEETS}/`) || !STYLE.test(output)) continue;
+    names[basename(entry).replace(STYLE, '')] = basename(output);
   }
-  return built;
+  return names;
+}
+
+/** The template with the built names of the deferred sheets written into its block. */
+function withSheetNames(page, names) {
+  if (!SHEET_MANIFEST.test(page)) throw new Error(`${TEMPLATE} has no deferred-sheets block`);
+  return page.replace(
+    SHEET_MANIFEST,
+    () => `<script type="application/json" id="deferred-sheets">${JSON.stringify(names)}</script>`
+  );
 }
 
 /**
  * The app's theme index reaches react-native, which a browser does not have, so
  * the specifier `@/theme` resolves to the part of it the page's map styles read.
  */
+/**
+ * The page reads the method manifest for what each read it keeps declares: its
+ * hold, the arguments that carry the present and the item it is about. The
+ * manifest also carries every method's documentation and every live read and
+ * write, which the page's copy never keeps, so the page bundles the
+ * declarations of the held and stored reads and nothing else.
+ */
+function methodDeclarations() {
+  return {
+    name: 'method-declarations',
+    setup(build) {
+      build.onLoad({ filter: /[\\/]web[\\/]connect[\\/]methods\.json$/ }, (args) => {
+        const { methods, ...rest } = JSON.parse(readFileSync(args.path, 'utf8'));
+        const declared = methods
+          .filter(({ hold }) => hold === 'held' || hold === 'stored')
+          .map(({ name, hold, clock, item }) => ({ name, hold, clock, item }));
+        return { contents: JSON.stringify({ ...rest, methods: declared }), loader: 'json' };
+      });
+    },
+  };
+}
+
 function themeSubset(root) {
   return {
     name: 'theme-subset',
@@ -280,28 +433,62 @@ async function localeChunks(root) {
   return { files, manifest };
 }
 
-export async function buildConnectPage({ root, out, plain = false }) {
+/** Builds the page into `out`; returns the built entry names and esbuild's metafile. */
+/**
+ * The template with its relay, in the policy and the tag the page reads, changed to `relay`. A
+ * host that serves the page itself builds it against its own relay this way.
+ */
+export function withRelay(page, relay) {
+  if (relay === undefined || relay === DEPLOYED_RELAY) return page;
+  if (!RELAY_ORIGIN.test(relay)) {
+    throw new Error(
+      `the relay ${JSON.stringify(relay)} is not an origin like https://relay.example.net`
+    );
+  }
+  const host = relay.replace(/^https?:\/\//, '');
+  const socket = `${relay.startsWith('https') ? 'wss' : 'ws'}://${host}`;
+  const policy = `wss://auth.veloq.fit ${DEPLOYED_RELAY}`;
+  const tag = `<meta name="veloq-relay" content="${DEPLOYED_RELAY}"`;
+  if (!page.includes(policy) || !page.includes(tag)) {
+    throw new Error(`${TEMPLATE} does not name the relay in its policy and its veloq-relay tag`);
+  }
+  return page
+    .replace(policy, `${socket} ${relay}`)
+    .replace(tag, `<meta name="veloq-relay" content="${relay}"`);
+}
+
+/**
+ * The service worker, built with the names of every file the first open needs. The files a
+ * browser asks for later (source maps, licences, the versioned copies) are left out.
+ */
+async function serviceWorker({ root, files }) {
+  const built = await build({
+    absWorkingDir: root,
+    entryPoints: [join(SOURCE, WORKER.source)],
+    bundle: true,
+    write: false,
+    minify: true,
+    format: 'iife',
+    target: 'es2022',
+    logLevel: 'silent',
+    define: { __PRECACHE__: JSON.stringify(files) },
+  });
+  return built.outputFiles[0].text;
+}
+
+export async function buildConnectPage({ root, out, plain = false, relay }) {
   const source = join(root, SOURCE);
-  const template = readFileSync(join(source, TEMPLATE), 'utf8');
+  const template = withRelay(readFileSync(join(source, TEMPLATE), 'utf8'), relay);
   for (const entry of ENTRIES) {
     if (!template.includes(`"${entry}"`)) throw new Error(`${TEMPLATE} does not load ${entry}`);
     if (!existsSync(join(source, entry))) throw new Error(`${SOURCE}/${entry} is missing`);
   }
   const renderer = rendererFiles(root);
 
-  const result = await build({
+  const options = {
     absWorkingDir: root,
-    // The page imports the app's pure modules by the alias the app uses.
-    alias: { '@': join(root, 'src'), 'veloqrs/src': join(root, 'modules/veloqrs/src') },
-    plugins: [themeSubset(root), appShims(root)],
-    entryPoints: ENTRIES.map((entry) => join(SOURCE, entry)),
     outdir: out,
     bundle: true,
-    splitting: true,
-    format: 'esm',
-    jsx: 'automatic',
-    loader: { '.ttf': 'file' },
-    define: { 'process.env.NODE_ENV': '"production"' },
     target: 'es2022',
     minify: true,
     sourcemap: 'external',
@@ -311,12 +498,53 @@ export async function buildConnectPage({ root, out, plain = false }) {
     metafile: true,
     write: false,
     logLevel: 'silent',
+  };
+  const scripts = await build({
+    ...options,
+    // The page imports the app's pure modules by the alias the app uses.
+    alias: { '@': join(root, 'src'), 'veloqrs/src': join(root, 'modules/veloqrs/src') },
+    plugins: [themeSubset(root), appShims(root), woff2Faces(), methodDeclarations()],
+    entryPoints: ENTRIES.filter((entry) => !STYLE.test(entry)).map((entry) => join(SOURCE, entry)),
+    splitting: true,
+    format: 'esm',
+    jsx: 'automatic',
+    define: { 'process.env.NODE_ENV': '"production"' },
   });
+  // The stylesheets are built after the scripts, so the kit's rules can be narrowed to the classes
+  // the scripts name.
+  const used = kitClasses(
+    scripts.outputFiles
+      .filter((file) => /\.js$/.test(file.path))
+      .map((file) => file.text)
+      .join('\n')
+  );
+  const styles = await build({
+    ...options,
+    plugins: [narrowedKit(used), woff2Faces()],
+    entryPoints: [
+      ...ENTRIES.filter((entry) => STYLE.test(entry)).map((entry) => join(SOURCE, entry)),
+      ...sheetSources(source),
+    ],
+  });
+  const result = {
+    outputFiles: [...scripts.outputFiles, ...styles.outputFiles],
+    metafile: {
+      inputs: { ...scripts.metafile.inputs, ...styles.metafile.inputs },
+      outputs: { ...scripts.metafile.outputs, ...styles.metafile.outputs },
+    },
+  };
+  const sheets = sheetNames(result.metafile);
 
   const names = builtNames(result.metafile, root);
   if (!MANIFEST.test(template)) throw new Error(`${TEMPLATE} has no locale-chunks block`);
   const locales = await localeChunks(root);
-  const page = withRendererNames(withBuiltNames(template, names), renderer).replace(
+  const page = withSheetNames(
+    withRendererNames(
+      withFaceNames(withBuiltNames(template, names), faceNames(result.metafile)),
+      renderer
+    ),
+    sheets
+  ).replace(
     MANIFEST,
     () =>
       `<script type="application/json" id="locale-chunks">${JSON.stringify(locales.manifest)}</script>`
@@ -336,8 +564,18 @@ export async function buildConnectPage({ root, out, plain = false }) {
   cpSync(join(root, FONT_LICENCE.source), join(out, FONT_LICENCE.name));
   cpSync(join(root, BODY_LICENCE.source), join(out, BODY_LICENCE.name));
   for (const file of renderer) writeFileSync(join(out, file.name), file.bytes);
+  const precached = [
+    './',
+    TEMPLATE,
+    ...result.outputFiles
+      .map((file) => relative(out, file.path).split('\\').join('/'))
+      .filter((name) => !/\.map$/.test(name)),
+    ...Object.values(locales.manifest),
+    ...renderer.filter((file) => file.key).map((file) => file.name),
+  ];
+  writeFileSync(join(out, WORKER.name), await serviceWorker({ root, files: precached }));
   const built = [...names.values(), ...renderer.map((file) => file.name)];
-  if (plain) return built;
+  if (plain) return { built, metafile: result.metafile };
   cpSync(join(source, SCHEMA_DOCUMENT), join(out, SCHEMA_DOCUMENT));
   const { protocol, minProtocol } = JSON.parse(readFileSync(join(source, SCHEMA_INPUT), 'utf8'));
   const current = `v${protocol}/`;
@@ -357,7 +595,7 @@ export async function buildConnectPage({ root, out, plain = false }) {
     listed.push({ path: kept.path, min: kept.min, max: kept.max });
   }
   writeFileSync(join(out, BUILDS), `${JSON.stringify(listed, null, 2)}\n`);
-  return built;
+  return { built, metafile: result.metafile };
 }
 
 /** The pages `kept.json` asks to be kept online: path, versions spoken and commit. */
@@ -433,7 +671,12 @@ async function main() {
     process.exit(1);
   }
   try {
-    const entries = await buildConnectPage({ root, out, plain: argv.includes('--plain') });
+    const { built: entries } = await buildConnectPage({
+      root,
+      out,
+      plain: argv.includes('--plain'),
+      relay: argument(argv, '--relay'),
+    });
     console.log(`build-connect-page: ${entries.join(', ')} in ${relative(root, out) || '.'}`);
   } catch (error) {
     console.error(`build-connect-page: ${error instanceof Error ? error.message : error}`);
@@ -441,4 +684,4 @@ async function main() {
   }
 }
 
-await main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

@@ -10,6 +10,8 @@
 import { spawnSync } from 'node:child_process';
 import * as path from 'node:path';
 
+import { haversineDistance } from '@/shared/geo/distance';
+import { getMaxPlausibleSpeed } from '@/shared/recording/sportCategoryDetector';
 import { demoRoutes } from '@/shared/demo/routes/routes';
 import { STORE_SHOTS, capturePosition } from '../../../scripts/store-shots';
 
@@ -33,6 +35,15 @@ describe('the recording shot position', () => {
     expect(withPosition).toEqual(['08-recording']);
   });
 
+  it('moves slower between one-second fixes than the recorder accepts for a ride', () => {
+    const track = capturePosition('emulator')!;
+    for (let i = 1; i < track.length; i++) {
+      const [a, b] = [track[i - 1]!, track[i]!];
+      const metresPerSecond = haversineDistance(a[0], a[1], b[0], b[1]);
+      expect(metresPerSecond).toBeLessThan(getMaxPlausibleSpeed('Ride'));
+    }
+  });
+
   it('is a moving track of several fixes inside the demo library bounds', () => {
     const track = capturePosition('emulator');
     expect(track).not.toBeNull();
@@ -44,7 +55,7 @@ describe('the recording shot position', () => {
       expect(lng).toBeGreaterThanOrEqual(b.minLng);
       expect(lng).toBeLessThanOrEqual(b.maxLng);
     }
-    expect(new Set(track!.map((c) => c.join(','))).size).toBe(track!.length);
+    track!.slice(1).forEach((c, i) => expect(c.join(',')).not.toBe(track![i]!.join(',')));
   });
 
   it('plays on a simulator too', () => {

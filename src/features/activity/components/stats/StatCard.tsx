@@ -4,7 +4,15 @@
 
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { chartStreamColour, iconSize, layout, type Palette, spacing, themedStyles } from '@/theme';
+import {
+  chartStreamColour,
+  iconSize,
+  layout,
+  type Palette,
+  spacing,
+  themedStyles,
+  sizes,
+} from '@/theme';
 import {
   composeAccessibilityLabel,
   Dot,
@@ -78,8 +86,8 @@ const makeStyles = (palette: Palette) =>
       marginBottom: spacing.xsPlus,
     },
     iconContainer: {
-      width: 28,
-      height: 28,
+      width: sizes.iconTile,
+      height: sizes.iconTile,
       borderRadius: layout.borderRadiusSm,
       backgroundColor: palette.fillNeutral,
       justifyContent: 'center',

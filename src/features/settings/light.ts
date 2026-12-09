@@ -22,3 +22,4 @@ export {
   getNotificationPreferences,
   type NotificationPreferences,
 } from './stores/NotificationPreferencesStore';
+export { runLinkWakeDeferred } from './lib/runLinkWakeDeferred';

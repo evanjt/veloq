@@ -2765,13 +2765,16 @@ pub fn start_elevation_backfill() -> FfiStartOutcome {
 /// thread of their own, and so do the load and zone times owed to the source
 /// rows that have streams and no figures, and so do the curve figures owed to
 /// the intervals.icu activities whose streams were stored before those were
-/// kept. The series of tracks fetched before
+/// kept, and so does the repair of stored tracks and series that failed their
+/// check. The series of tracks fetched before
 /// the engine recorded it is settled last, by the pass when one runs and on a
 /// thread of its own when none does.
 pub fn start_owed_work() -> FfiStartOutcome {
     // The climb rows read only what is stored, so they are owed whatever the
     // credential and Route Matching say.
     crate::persistence::climb_bests::start_backfill();
+    crate::net::import::rebuild::start_backfill();
+    crate::net::import::repair::start_pass();
     crate::persistence::fitness::ride_metrics::start_backfill();
     crate::persistence::fitness::curve_backfill::start_backfill();
     crate::persistence::new_ground::start_pass();

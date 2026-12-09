@@ -70,6 +70,7 @@ const totals = (count: number, hours: number) => ({
 });
 
 const engine = {
+  getWellnessSource: jest.fn(() => ({ available: true, selfReport: true })),
   subscribe: jest.fn(() => () => {}),
   rangeCoverage: jest.fn(() => RangeCoverage.Loaded),
   getFitnessScreenData: jest.fn((_spanDays: number[], windows: FitnessScreenWindows) => ({

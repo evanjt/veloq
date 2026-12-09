@@ -52,6 +52,21 @@ describe('resolving a flow id against the tree', () => {
     expect(resolves('<View testID="routes-list" />', 'routes-list')).toBe(true);
   });
 
+  it('takes the error line and reveal control a text field derives from its id', () => {
+    const component = '<TextField\n  testID="key-input"\n  label="Key"\n/>';
+    expect(resolves(component, 'key-input-error')).toBe(true);
+    expect(resolves(component, 'key-input-reveal')).toBe(true);
+    expect(resolves(component, 'key-input-hint')).toBe(false);
+  });
+
+  it('does not count an id the open-link helper passes through as a target', () => {
+    const root = treeWith(
+      '<View testID="routes-list" />',
+      '- runFlow:\n    file: open-link.yaml\n    env:\n      LINK: "x://y"\n      TARGET: "${TARGET}"\n'
+    );
+    expect(runGuard(root).code).toBe(0);
+  });
+
   it('takes an id a component carries in an exported constant', () => {
     const component =
       "export const MAP_GONE_TEST_ID = 'map-gone';\n<View testID={MAP_GONE_TEST_ID} />";
@@ -104,6 +119,12 @@ describe('resolving a flow id against the tree', () => {
 
   it('takes an id built by concatenation', () => {
     expect(resolves("<View testID={'route-row-' + index} />", 'route-row-')).toBe(true);
+  });
+
+  it('takes a row id a prefix prop builds, and not the bare prefix', () => {
+    const table = '<DataTable rowTestIDPrefix="chart-data-row-" />';
+    expect(resolves(table, 'chart-data-row-0')).toBe(true);
+    expect(resolves(table, 'chart-data-row-')).toBe(false);
   });
 
   it('takes an id the operating system draws, which no component renders', () => {
@@ -175,6 +196,60 @@ describe('the guard over a tree', () => {
     expect(result.code).not.toBe(0);
     expect(result.out).toContain('routes-lst');
     expect(result.out).toContain('flow.yaml');
+  });
+
+  it('fails on an id nothing renders when the flow writes it in a flow map', () => {
+    const root = treeWith(
+      '<View testID="routes-list" />',
+      '- scrollUntilVisible:\n    element: { id: "routes-lst" }\n'
+    );
+
+    const result = runGuard(root);
+
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain('routes-lst');
+  });
+
+  it('passes an id written in a flow map when it resolves', () => {
+    const root = treeWith(
+      '<View testID="routes-list" />',
+      '- scrollUntilVisible:\n    element: { id: "routes-list" }\n'
+    );
+
+    expect(runGuard(root).code).toBe(0);
+  });
+
+  const themes =
+    "const OPTIONS = [{ testID: 'theme-button-light' }, { testID: 'theme-button-dark' }];";
+
+  it('passes a templated id that a rendered literal fills in', () => {
+    const root = treeWith(themes, '- tapOn:\n    id: "theme-button-${THEME}"\n');
+
+    expect(runGuard(root).code).toBe(0);
+  });
+
+  it('fails a templated id no rendered literal fills in, and names it', () => {
+    const root = treeWith(themes, '- tapOn:\n    id: "map-toggle-${LAYER}"\n');
+
+    const result = runGuard(root);
+
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain('map-toggle-${LAYER}');
+  });
+
+  it('passes a wildcard id that a rendered literal matches', () => {
+    const root = treeWith(
+      '<View testID="route-overlay-list" />',
+      '- assertVisible:\n    id: "route-overlay-.*"\n'
+    );
+
+    expect(runGuard(root).code).toBe(0);
+  });
+
+  it('skips an id the flow computes at run time, which has no literal to read', () => {
+    const root = treeWith(themes, '- tapOn:\n    id: "${output.layerKey}"\n');
+
+    expect(runGuard(root).code).toBe(0);
   });
 
   it('passes an unresolved id the baseline already lists', () => {
@@ -272,5 +347,77 @@ describe('a sheet close button the guard knows only iOS draws', () => {
     const popup = '<MapPopup title="Kiln" onClose={() => close()} closeTestID="kiln-close" />';
 
     expect(runGuard(treeWith(popup, '- tapOn:\n    id: "kiln-close"\n')).code).toBe(0);
+  });
+});
+
+describe('the design reference capture flows', () => {
+  it('fails on a design-refs flow that taps an id no screen renders', () => {
+    const root = treeWith(
+      '<View testID="home-activity-list" />',
+      '- tapOn:\n    id: "home-activity-list"\n'
+    );
+    fs.mkdirSync(path.join(root, '.maestro/helpers'), { recursive: true });
+    fs.writeFileSync(
+      path.join(root, '.maestro/design-refs.yaml'),
+      '---\n- runFlow:\n    file: helpers/capture-design-ref.yaml\n    env:\n      READY: "home-activity-list"\n- tapOn:\n    id: "renamed-away"\n'
+    );
+    const result = runGuard(root);
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('renamed-away');
+    expect(result.out).toContain('design-refs.yaml');
+  });
+
+  it('fails on a ready id a capture waits for that no screen renders', () => {
+    const root = treeWith(
+      '<View testID="routes-list" />',
+      '- runFlow:\n    file: ../helpers/capture-design-ref.yaml\n    env:\n      LINK: "veloq://insights"\n      TARGET: "routes-list"\n      READY: "routes-lst"\n      NAME: "routes"\n'
+    );
+
+    const result = runGuard(root);
+
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('routes-lst');
+  });
+
+  it('fails on a shot id that no screen renders, so the capture would silently be skipped', () => {
+    const root = treeWith(
+      '<View testID="routes-list" />',
+      '- runFlow:\n    file: shot.yaml\n    env: { NAME: "routes", ID: "routes-lst" }\n'
+    );
+
+    const result = runGuard(root);
+
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('routes-lst');
+  });
+
+  it('passes a shot id that lists alternatives when one of them renders', () => {
+    const root = treeWith(
+      '<View testID="routes-list" />',
+      '- runFlow:\n    file: shot.yaml\n    env: { NAME: "routes", ID: "routes-lst|routes-list" }\n'
+    );
+
+    expect(runGuard(root).code).toBe(0);
+  });
+
+  it('fails on a stale id planted in a design-refs nav flow or screen flow', () => {
+    const root = treeWith('<View testID="routes-list" />', '- tapOn: { id: "routes-list" }\n');
+    for (const dir of ['nav', 'screens']) {
+      fs.mkdirSync(path.join(root, '.maestro/design-refs', dir), { recursive: true });
+    }
+    fs.writeFileSync(
+      path.join(root, '.maestro/design-refs/nav/stale.yaml'),
+      '- runFlow:\n    file: shot.yaml\n    env: { NAME: "x", ID: "renamed-nav-id" }\n'
+    );
+    fs.writeFileSync(
+      path.join(root, '.maestro/design-refs/screens/stale.yaml'),
+      '- runFlow:\n    file: ../../helpers/capture-design-ref.yaml\n    env:\n      READY: "renamed-screen-id"\n'
+    );
+
+    const result = runGuard(root);
+
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('renamed-nav-id');
+    expect(result.out).toContain('renamed-screen-id');
   });
 });

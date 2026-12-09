@@ -61,6 +61,7 @@ const PERF_CACHE_ENTRIES: std::num::NonZeroUsize = match std::num::NonZeroUsize:
 pub(crate) mod activities;
 pub mod attempts;
 pub(crate) mod climb_bests;
+pub(crate) mod feed_match;
 pub(crate) mod name_fold;
 pub(crate) mod origin;
 pub use activities::{
@@ -84,18 +85,29 @@ pub(crate) mod file_lock;
 pub mod file_track_checks;
 pub use file_track_checks::FileTrackCheck;
 pub mod archive_import;
+pub mod body_check;
 pub mod garmin_link;
+pub mod library_check;
 pub mod library_export;
 pub mod originals;
+pub mod part_repairs;
 pub use export::{ExportPrivacyPreview, GeoJsonFeature, SuggestedHome, write_geojson_feature};
 pub(crate) mod fitness;
+pub mod import_runs;
 pub(crate) mod indicators;
 pub mod job_runs;
+pub mod library_sources;
+pub mod link_endpoints;
+pub mod link_feed;
+pub mod link_wakes;
 pub mod linked_devices;
 pub mod memory;
 pub mod open_run;
 pub(crate) use memory::release_connection_memory;
+pub mod activity_edits;
+pub mod activity_lines;
 pub mod guide_payload;
+pub mod health_session;
 pub(crate) mod line_simplify;
 #[cfg(feature = "lock-trace")]
 pub mod lock_trace;
@@ -108,6 +120,8 @@ pub(crate) mod record_restore;
 pub mod recordings;
 pub(crate) mod records;
 pub mod ride_identity;
+pub mod ride_sources;
+pub mod saved_views;
 pub mod seal;
 pub(crate) mod under_point;
 pub use recordings::{FfiRecordingEntry, MAX_AUTO_RETRIES};
@@ -129,6 +143,7 @@ pub(crate) mod screen_layout;
 pub(crate) mod screens;
 pub mod sections;
 pub(crate) mod summary_card_choice;
+pub(crate) mod threshold_history;
 pub use routes::RouteNameError;
 pub use sections::SectionNameError;
 pub use sections::conditioning::{DetectionSuspendGuard, detection_suspended, suspend_detection};
@@ -896,6 +911,9 @@ pub fn clear_all_background(heatmap_tiles_dir: Option<String>) -> ClearHandle {
             dirs.extend(in_force.filter(|dir| !dirs.contains(dir)));
             tiles::wipe_tile_sets(&dirs)
         });
+        // The wipe took every link, and the relay still holds their wake
+        // records: `link_wakes` outlives the wipe so the removals are sent.
+        crate::remote::wake_registry::kick();
         tx.send(result).ok();
     });
     ClearHandle { receiver: rx }
@@ -1685,6 +1703,7 @@ impl PersistentEngine {
         db.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
         apply_write_pragmas(&db)?;
         Self::init_schema(&mut db)?;
+        settings::mint_library_id(&db)?;
 
         let engine = Self {
             db,
@@ -2119,6 +2138,7 @@ impl PersistentEngine {
         // the recount runs on the open after it.
         if mode == EngineOpenMode::Foreground && loaded_whole && !self.cutover_is_owed() {
             self.recount_passes_if_stale();
+            library_check::start_if_due(&self.db, &self.db_path);
         }
 
         // Indicators are not populated here: the version pass runs once in
@@ -3334,10 +3354,15 @@ pub static PERSISTENT_ENGINE: LazyLock<Mutex<Option<PersistentEngine>>> =
 /// while a restore has closed the engine.
 static ENGINE_LIFECYCLE: Mutex<()> = Mutex::new(());
 static RESTORE_CLOSING: AtomicBool = AtomicBool::new(false);
+/// Set when a restore closes the engine, and taken by the next open: the file
+/// that open reads is another library, whose change feed carries an epoch
+/// that no copy made from this one can tell apart from its own.
+static EPOCH_OWED: AtomicBool = AtomicBool::new(false);
 
 pub fn close_for_restore() {
     let _lifecycle = ENGINE_LIFECYCLE.lock_recover();
     RESTORE_CLOSING.store(true, Ordering::Release);
+    EPOCH_OWED.store(true, Ordering::Release);
     let mut engine = PERSISTENT_ENGINE.lock_recover();
     *engine = None;
     ENGINE_INSTALL.fetch_add(1, Ordering::AcqRel);
@@ -4036,6 +4061,38 @@ pub mod persistent_engine_ffi {
             }
         };
 
+        // A scheduled check that found damage the open could not see is acted
+        // on here, once, before the engine is published. A push or widget open
+        // never repairs.
+        if mode == EngineOpenMode::Foreground
+            && library_check::last_check(&engine.db)
+                .ok()
+                .flatten()
+                .is_some_and(|check| check.damaged)
+        {
+            log::warn!(
+                "veloqrs: [PersistentEngine] The library check found damage in '{}', rebuilding",
+                db_path
+            );
+            drop(engine);
+            engine = match reopen_after_quarantine(&db_path) {
+                Some(fresh) => {
+                    if let Err(e) = library_check::clear_damaged(&fresh.db) {
+                        log::warn!(
+                            "veloqrs: [PersistentEngine] Could not clear the damaged state: {e}"
+                        );
+                    }
+                    fresh
+                }
+                // The files are back under their names and the state stays
+                // set, so the next launch tries the repair again.
+                None => match PersistentEngine::new(&db_path) {
+                    Ok(engine) => engine,
+                    Err(_) => return record_init_outcome(FfiInitOutcome::StorageUnavailable),
+                },
+            };
+        }
+
         let loaded = match mode {
             EngineOpenMode::Foreground => engine.load(),
             EngineOpenMode::Push => engine.load_for_push(),
@@ -4068,6 +4125,14 @@ pub mod persistent_engine_ffi {
                     e
                 );
             }
+        }
+
+        // The file a restore put in place is another library, so the feed's
+        // epoch is minted again for the copies of the one it replaced.
+        if EPOCH_OWED.swap(false, Ordering::AcqRel)
+            && let Err(e) = link_feed::mint_epoch(&engine.db)
+        {
+            log::warn!("veloqrs: [PersistentEngine] Could not mint a feed epoch: {e:?}");
         }
 
         // Exactly one mint per process, and it is what frees every lease the
@@ -4193,14 +4258,16 @@ pub mod persistent_engine_ffi {
                 // the app can ask for it.
                 crate::objects::quarantine::record_quarantine(&salvaged);
                 log::warn!(
-                    "veloqrs: [PersistentEngine] Salvaged {} history rows, {} geometry versions, {} pins, {} user sections, {} intents, {} recordings, {} route names from the quarantined database",
+                    "veloqrs: [PersistentEngine] Salvaged {} history rows, {} geometry versions, {} pins, {} user sections, {} intents, {} recordings, {} route names, {} rides from the quarantined database, {} rides read from files lost",
                     salvaged.history,
                     salvaged.geometry,
                     salvaged.pins,
                     salvaged.sections,
                     salvaged.intents,
                     salvaged.recordings,
-                    salvaged.route_names
+                    salvaged.route_names,
+                    salvaged.rides_carried,
+                    salvaged.rides_lost
                 );
                 prune_quarantine_generations(db_path);
                 Some(engine)
@@ -4617,6 +4684,10 @@ fn whole_points(name: &str, coords: &[f64]) -> Result<(), VeloqError> {
 mod garmin_only_library_tests;
 
 #[cfg(test)]
+#[path = "tests/library_id.rs"]
+mod library_id_tests;
+
+#[cfg(test)]
 #[path = "tests/held_upstream_ids.rs"]
 mod held_upstream_ids_tests;
 
@@ -4659,6 +4730,10 @@ mod route_row_preview;
 #[cfg(test)]
 #[path = "tests/preview_elevation.rs"]
 mod preview_elevation;
+
+#[cfg(test)]
+#[path = "tests/activity_lines.rs"]
+mod activity_lines_tests;
 
 #[cfg(test)]
 #[path = "tests/routes_screen_best_time.rs"]

@@ -17,6 +17,7 @@ import {
   spacing,
   themedStyles,
   typography,
+  sizes,
 } from '@/theme';
 import type { StatDetail } from './types';
 
@@ -119,8 +120,8 @@ const makeStyles = (palette: Palette) => {
       marginBottom: spacing.md,
     },
     iconContainer: {
-      width: 56,
-      height: 56,
+      width: sizes.iconTileLg,
+      height: sizes.iconTileLg,
       borderRadius: layout.borderRadius,
       backgroundColor: palette.fillNeutral,
       justifyContent: 'center',

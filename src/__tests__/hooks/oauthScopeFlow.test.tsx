@@ -42,6 +42,7 @@ jest.mock('@/shared/storage', () => ({
   clearAuthOnly: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock('@/features/auth/lib/accountChange', () => ({
+  getLibraryId: jest.fn(async () => null),
   getCachedAthleteId: jest.fn().mockResolvedValue(null),
   accountChangeAction: jest.fn().mockReturnValue('wipe'),
 }));
@@ -195,6 +196,36 @@ describe('OAuth write scope boundary', () => {
       expect(result.current.isUpgrading).toBe(false);
     }
   );
+
+  it('offers an API key when the proxy cannot be reached', async () => {
+    useAuthStore.setState({ athleteId: '123' });
+    global.fetch = jest.fn().mockRejectedValue(new TypeError('Network request failed'));
+    const { result } = await renderHook(() => usePermissionUpgrade());
+    await act(async () => {
+      expect((await result.current.upgradePermissions()).granted).toBe(false);
+    });
+    expect(result.current.error).toBe('login.oauthUnreachable');
+    expect(result.current.offersApiKey).toBe(true);
+  });
+
+  it('offers an API key when the upgrade is attempted offline', async () => {
+    mockIsOnline = false;
+    const { result } = await renderHook(() => usePermissionUpgrade());
+    await act(async () => {
+      expect((await result.current.upgradePermissions()).granted).toBe(false);
+    });
+    expect(result.current.offersApiKey).toBe(true);
+  });
+
+  it('offers no API key when the proxy answers and the flow fails', async () => {
+    mockBrowser.mockResolvedValue({ type: WebBrowser.WebBrowserResultType.LOCKED });
+    const { result } = await renderHook(() => usePermissionUpgrade());
+    await act(async () => {
+      expect((await result.current.upgradePermissions()).granted).toBe(false);
+    });
+    expect(result.current.error).toBe('login.oauthFailed');
+    expect(result.current.offersApiKey).toBe(false);
+  });
 
   it('refuses the upgrade offline without opening the flow', async () => {
     mockIsOnline = false;

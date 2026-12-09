@@ -5,9 +5,10 @@
  * is taken once the ride has covered distance.
  *
  * Expected behaviour: the guard passes a flow that does each and fails, naming
- * the shot, when the section is opened from the library-wide list, when the
- * insight is never opened or its method never expanded, and when the recording
- * shot does not wait for a distance above zero.
+ * the shot, when the section is opened from the library-wide list, when a single
+ * tap on its row leaves the card closed, when the insight is never opened or its
+ * method never expanded, and when the recording shot does not wait for a
+ * distance above zero.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -25,9 +26,18 @@ const SECTION = `- tapOn:
     env:
       LINK: "veloq://activity/demo-test-3?tab=sections"
 - tapOn:
-    id: "section-inline-plot-0"
-- takeScreenshot: "screenshots/store-capture/02-section"
+    id: "tab-sections"
+    optional: true
+- runFlow:
+    file: helpers/open-activity-section.yaml
+    env:
+      ROW: 0
+- runFlow:\n    file: helpers/store-shot.yaml\n    env:\n      SHOT: "02-section"
 `;
+const SECTION_ONE_TAP = SECTION.replace(
+  /- tapOn:\n {4}id: "tab-sections"[\s\S]*?ROW: 0\n/,
+  '- tapOn:\n    id: "section-inline-plot-0"\n'
+);
 const INSIGHTS = `- tapOn:
     id: "insight-line"
     index: 0
@@ -39,12 +49,12 @@ const INSIGHTS = `- tapOn:
 - assertVisible:
     id: "methodology-toggle"
     checked: true
-- takeScreenshot: "screenshots/store-capture/06-insights"
+- runFlow:\n    file: helpers/store-shot.yaml\n    env:\n      SHOT: "06-insights"
 `;
 const RECORDING = `- extendedWaitUntil:
     notVisible: "0 (m|ft)"
     timeout: 60000
-- takeScreenshot: "screenshots/store-capture/08-recording"
+- runFlow:\n    file: helpers/store-shot.yaml\n    env:\n      SHOT: "08-recording"
 `;
 
 function runGuard(flow: string): { status: number; output: string } {
@@ -76,15 +86,25 @@ it('passes a flow that proves each headline', () => {
 });
 
 it('fails a section shot opened from the library-wide list', () => {
-  const listed = SECTION.replace('section-inline-plot-0', 'section-row-0');
+  const listed = SECTION_ONE_TAP.replace('section-inline-plot-0', 'section-row-0');
   const run = runGuard(flowOf(listed, INSIGHTS, RECORDING));
+  expect(run.status).toBe(1);
+  expect(run.output).toContain('02-section');
+});
+
+it('fails a section shot whose row is tapped once and never opens its card', () => {
+  const run = runGuard(flowOf(SECTION_ONE_TAP, INSIGHTS, RECORDING));
   expect(run.status).toBe(1);
   expect(run.output).toContain('02-section');
 });
 
 it('fails an insights shot that never opens an insight', () => {
   const run = runGuard(
-    flowOf(SECTION, '- takeScreenshot: "screenshots/store-capture/06-insights"\n', RECORDING)
+    flowOf(
+      SECTION,
+      '- runFlow:\n    file: helpers/store-shot.yaml\n    env:\n      SHOT: "06-insights"\n',
+      RECORDING
+    )
   );
   expect(run.status).toBe(1);
   expect(run.output).toContain('06-insights');
@@ -99,7 +119,11 @@ it('fails an insights shot whose method is not expanded', () => {
 
 it('fails a recording shot that does not wait for distance', () => {
   const run = runGuard(
-    flowOf(SECTION, INSIGHTS, '- takeScreenshot: "screenshots/store-capture/08-recording"\n')
+    flowOf(
+      SECTION,
+      INSIGHTS,
+      '- runFlow:\n    file: helpers/store-shot.yaml\n    env:\n      SHOT: "08-recording"\n'
+    )
   );
   expect(run.status).toBe(1);
   expect(run.output).toContain('08-recording');

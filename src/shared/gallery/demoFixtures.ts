@@ -39,7 +39,7 @@ export function demoWellnessDays(kind: keyof typeof WELLNESS_DAYS | 'single'): W
 }
 
 /** Feed cards for the last `days` days, newest first, as the feed reads them. */
-export function demoFeedCards(days: number): FeedCard[] {
+function demoFeedCards(days: number): FeedCard[] {
   seeded_();
   const now = Math.floor(Date.now() / 1000);
   return activities.getFeedCards(now - days * SECONDS_PER_DAY, now) as FeedCard[];

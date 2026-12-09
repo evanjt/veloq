@@ -209,6 +209,48 @@ fn the_standard_file_decodes_to_the_rides_points_and_start() {
     assert_eq!(activity.samples[49].timestamp - activity.start_unix, 49);
 }
 
+/// Scenario: the ride's body names its UTC start and its wall-clock start two
+/// hours apart. Expected behaviour: the file's start is the UTC instant, not
+/// the stored wall clock.
+#[test]
+fn the_standard_file_starts_at_the_utc_instant_when_the_body_names_the_offset() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i101", "2023-11-14T10:05:00Z");
+    engine
+        .db
+        .execute(
+            "UPDATE activity_bodies SET raw = ?1 WHERE activity_id = 'i101'",
+            params![
+                r#"{"type":"Ride","start_date":"2023-11-14T06:00:00Z","start_date_local":"2023-11-14T08:00:00"}"#
+            ],
+        )
+        .unwrap();
+    let wall_clock = 1_699_950_000;
+    let entries = packed_entries(&engine.db, "i101").unwrap();
+
+    let activity = crate::fit::parse_fit_activity(fit_entry(&entries)).unwrap();
+
+    assert_eq!(activity.start_unix, wall_clock - 7_200);
+}
+
+#[test]
+fn the_standard_file_keeps_the_stored_start_when_the_body_names_no_offset() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i102", "2023-11-14T10:05:00Z");
+    engine
+        .db
+        .execute(
+            "UPDATE activity_bodies SET raw = ?1 WHERE activity_id = 'i102'",
+            params![r#"{"type":"Ride","start_date":"not a date"}"#],
+        )
+        .unwrap();
+    let entries = packed_entries(&engine.db, "i102").unwrap();
+
+    let activity = crate::fit::parse_fit_activity(fit_entry(&entries)).unwrap();
+
+    assert_eq!(activity.start_unix, 1_699_950_000);
+}
+
 #[test]
 fn a_ride_with_no_points_and_no_time_packs_no_standard_file() {
     let engine = engine();
@@ -590,4 +632,40 @@ fn a_ride_with_a_track_offers_both_and_an_absent_one_neither() {
         !crate::persistence::screens::pooled::activity_detail_data(&engine.db, "absent", 2)
             .has_samples
     );
+}
+
+#[test]
+fn a_restored_ride_still_holds_the_sources_linked_into_it() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    crate::persistence::ride_sources::record(&source.db, "i100", "garmin", "424242", 1_700_000_000)
+        .unwrap();
+    let entries = packed_entries(&source.db, "i100").unwrap();
+    let ride = unpack_rows(rows_entry(&entries)).unwrap();
+
+    let target = engine();
+    assert!(store_packed_ride(&target.db, &ride).unwrap());
+    assert!(crate::persistence::ride_sources::holds(&target.db, "garmin", "424242").unwrap());
+    let first_seen: i64 = target
+        .db
+        .query_row(
+            "SELECT first_seen FROM ride_sources WHERE kind = 'garmin' AND upstream_ref = '424242'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(first_seen, 1_700_000_000);
+}
+
+#[test]
+fn rows_written_before_sources_were_carried_still_unpack_with_none() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    let ride = collect_ride(&source.db, "i100").unwrap().unwrap();
+    let legacy = PackedRideV1::from(&ride);
+    let body = postcard::to_extend(&legacy, vec![1u8]).unwrap();
+    let unpacked = unpack_rows(&deflate_rows(&body).unwrap()).unwrap();
+    assert!(unpacked.sources.is_empty());
+    assert_eq!(unpacked.key, "i100");
+    assert_eq!(unpacked.census, ride.census);
 }

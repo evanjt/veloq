@@ -31,6 +31,9 @@ use crate::persistence::curves::{
 };
 use crate::persistence::{bodies::CurveKind, codec};
 
+use super::hr_curve;
+use crate::widget_snapshot::Clock;
+
 /// The `source` of a body worked out here.
 pub(crate) const SOURCE_LOCAL: &str = "veloq";
 
@@ -317,7 +320,7 @@ fn pace_fit(best: &Best) -> Option<CriticalFit> {
 }
 
 /// The local `YYYY-MM-DDTHH:MM:SS` of a wall-clock epoch.
-fn local_stamp(at: i64) -> String {
+pub(crate) fn local_stamp(at: i64) -> String {
     chrono::DateTime::from_timestamp(at, 0)
         .map(|t| t.naive_utc().format("%Y-%m-%dT%H:%M:%S").to_string())
         .unwrap_or_default()
@@ -332,7 +335,7 @@ pub(crate) struct Window {
 }
 
 impl Window {
-    fn start(&self) -> i64 {
+    pub(crate) fn start(&self) -> i64 {
         if self.days == ALL_TIME_CURVE_DAYS {
             self.earliest
         } else {
@@ -519,94 +522,142 @@ pub(crate) fn is_garmin_only(conn: &Connection) -> SqlResult<bool> {
     Ok(!holds_server_wellness(conn)?)
 }
 
-/// The imported rides the server's figures leave out: zero when the library is
-/// Garmin-only, since the local fold then counts every row, else the rows
-/// under `src-` that no intervals.icu ride is linked to. A recording under
-/// `local-` is a pending upload and a `demo-` row is sample data, so neither
-/// is an import.
+/// The imported rides no figures cover: zero when the library is Garmin-only,
+/// since the local fold then counts every row, else the rows under `src-` that
+/// no intervals.icu ride is linked to and that carry no load of Veloq's own. A
+/// recording under `local-` is a pending upload and a `demo-` row is sample
+/// data, so neither is an import.
 pub(crate) fn imports_outside_server_figures(conn: &Connection) -> SqlResult<u32> {
     if is_garmin_only(conn)? {
         return Ok(0);
     }
     conn.query_row(
-        "SELECT COUNT(*) FROM activities WHERE id LIKE 'src-%' AND intervals_id IS NULL",
+        "SELECT COUNT(*) FROM activities a
+          WHERE a.id LIKE 'src-%' AND a.intervals_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM activity_bodies b
+                            WHERE b.activity_id = a.id AND b.intervals_id IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM activity_metrics m
+                            WHERE m.activity_id = a.id AND m.training_load IS NOT NULL
+                              AND m.metrics_source = 'veloq')",
         [],
         |row| row.get(0),
     )
 }
 
+/// The condition on a wellness row that a figure in one of its columns is
+/// intervals.icu's: a day not marked as Veloq's fold, and whose vitals no other
+/// source served, that holds any figure at all.
+const SERVER_TYPED_FIGURE: &str = "vitals_source IS NULL AND source IS NULL
+    AND (ctl IS NOT NULL OR atl IS NOT NULL OR ramp_rate IS NOT NULL
+      OR hrv IS NOT NULL OR resting_hr IS NOT NULL OR weight IS NOT NULL
+      OR sleep_secs IS NOT NULL OR sleep_score IS NOT NULL
+      OR soreness IS NOT NULL OR fatigue IS NOT NULL OR stress IS NOT NULL
+      OR mood IS NOT NULL OR motivation IS NOT NULL)";
+
+/// Whether a stored wellness body carries a key or a `sportInfo` entry that
+/// Veloq's fold and eFTP entries do not account for.
+fn body_is_from_server(raw: &str) -> bool {
+    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) else {
+        return false;
+    };
+    let foreign_key = map.keys().any(|key| key != "sportInfo");
+    let foreign_entry = map
+        .get("sportInfo")
+        .and_then(Value::as_array)
+        .is_some_and(|entries| {
+            entries
+                .iter()
+                .any(|entry| entry.get(ENTRY_MARK).and_then(Value::as_str) != Some(SOURCE_LOCAL))
+        });
+    foreign_key || foreign_entry
+}
+
 /// Whether a wellness day came from intervals.icu: a figure in a column, or a
 /// body key, that Veloq's own fold and eFTP entries do not account for. The
 /// fold writes `source = 'veloq'` days and the eFTP entries sit marked in
-/// `sportInfo`, so neither counts.
+/// `sportInfo`, so neither counts, and a day whose vitals another source
+/// served carries that source in `vitals_source`, so it does not count either.
 fn holds_server_wellness(conn: &Connection) -> SqlResult<bool> {
     let typed: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM wellness
-                         WHERE source IS NULL
-                           AND (ctl IS NOT NULL OR atl IS NOT NULL OR ramp_rate IS NOT NULL
-                             OR hrv IS NOT NULL OR resting_hr IS NOT NULL OR weight IS NOT NULL
-                             OR sleep_secs IS NOT NULL OR sleep_score IS NOT NULL
-                             OR soreness IS NOT NULL OR fatigue IS NOT NULL OR stress IS NOT NULL
-                             OR mood IS NOT NULL OR motivation IS NOT NULL))",
+        &format!("SELECT EXISTS (SELECT 1 FROM wellness WHERE {SERVER_TYPED_FIGURE})"),
         [],
         |row| row.get(0),
     )?;
     if typed {
         return Ok(true);
     }
-    let mut stmt = conn.prepare("SELECT raw FROM wellness WHERE raw IS NOT NULL")?;
+    let mut stmt =
+        conn.prepare("SELECT raw FROM wellness WHERE raw IS NOT NULL AND vitals_source IS NULL")?;
     let bodies = stmt.query_map([], |row| row.get::<_, String>(0))?;
     for raw in bodies {
-        let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&raw?) else {
-            continue;
-        };
-        let foreign_key = map.keys().any(|key| key != "sportInfo");
-        let foreign_entry = map
-            .get("sportInfo")
-            .and_then(Value::as_array)
-            .is_some_and(|entries| {
-                entries.iter().any(|entry| {
-                    entry.get(ENTRY_MARK).and_then(Value::as_str) != Some(SOURCE_LOCAL)
-                })
-            });
-        if foreign_key || foreign_entry {
+        if body_is_from_server(&raw?) {
             return Ok(true);
         }
     }
     Ok(false)
 }
 
-fn stream_values(streams: &[StreamDto], kind: &str) -> Option<Vec<Option<f64>>> {
+/// Whether the wellness day on `date` came from intervals.icu, by the same
+/// reading [`holds_server_wellness`] gives the whole table. False for a day
+/// with no row.
+pub(crate) fn day_is_from_server(conn: &Connection, date: &str) -> SqlResult<bool> {
+    let day: Option<(bool, Option<String>, bool)> = conn
+        .prepare_cached(&format!(
+            "SELECT {SERVER_TYPED_FIGURE}, raw, vitals_source IS NULL
+               FROM wellness WHERE date = ?1"
+        ))?
+        .query_row([date], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .optional()?;
+    Ok(day.is_some_and(|(typed, raw, unclaimed)| {
+        typed || (unclaimed && raw.as_deref().is_some_and(body_is_from_server))
+    }))
+}
+
+pub(crate) fn stream_values(streams: &[StreamDto], kind: &str) -> Option<Vec<Option<f64>>> {
     streams
         .iter()
         .find(|s| s.kind == kind && !s.data.is_empty())
         .map(|s| s.data.clone())
 }
 
-/// The curves one activity's stored streams make: power for a sport that
-/// measures it, pace for one that is run or swum. Empty figures, not an
-/// absent row, when the streams hold nothing to summarise.
-fn ride_curves(conn: &Connection, id: &str, sport: &str) -> Vec<(&'static str, Vec<f32>)> {
+/// The activity's clock in seconds, when every sample of it is a number.
+pub(crate) fn finite_clock(streams: &[StreamDto]) -> Option<Vec<f64>> {
+    let time: Vec<f64> = stream_values(streams, "time")?
+        .into_iter()
+        .map(|v| v.unwrap_or(f64::NAN))
+        .collect();
+    time.iter().all(|v| v.is_finite()).then_some(time)
+}
+
+/// The curves of `kinds` one activity's stored streams make: power for a sport
+/// that measures it, pace for one that is run or swum, heart rate for any.
+/// Empty figures, not an absent row, when the streams hold nothing to
+/// summarise, except heart rate, which is absent for an activity with no
+/// heart-rate stream.
+fn ride_curves(
+    conn: &Connection,
+    id: &str,
+    kinds: &[&'static str],
+) -> Vec<(&'static str, Vec<f32>)> {
     let Some(raw) = crate::persistence::bodies::pooled::reconstruct_stream_body_quietly(
         conn,
         id,
-        "time,watts,velocity_smooth,distance",
+        "time,watts,velocity_smooth,distance,heartrate",
     ) else {
-        return curve_kinds_for(sport)
-            .into_iter()
-            .map(|k| (k, Vec::new()))
+        return kinds
+            .iter()
+            .filter(|k| **k != hr_curve::KIND)
+            .map(|k| (*k, Vec::new()))
             .collect();
     };
     let streams: Vec<StreamDto> = serde_json::from_str(&raw).unwrap_or_default();
-    let time: Option<Vec<f64>> = stream_values(&streams, "time")
-        .map(|t| t.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect());
-    let time_ok = time.as_deref().filter(|t| t.iter().all(|v| v.is_finite()));
+    let time_ok = finite_clock(&streams);
     let mut out = Vec::new();
-    for kind in curve_kinds_for(sport) {
+    for &kind in kinds {
         let points = match kind {
             "power" => stream_values(&streams, "watts")
                 .map(|watts| {
-                    let per_second = resample_1hz(time_ok, &watts);
+                    let per_second = resample_1hz(time_ok.as_deref(), &watts);
                     if per_second.is_empty() {
                         Vec::new()
                     } else {
@@ -614,7 +665,11 @@ fn ride_curves(conn: &Connection, id: &str, sport: &str) -> Vec<(&'static str, V
                     }
                 })
                 .unwrap_or_default(),
-            _ => pace_points(&streams, time_ok),
+            hr_curve::KIND => match hr_curve::heart_rate_points(&streams) {
+                Some(points) => points,
+                None => continue,
+            },
+            _ => pace_points(&streams, time_ok.as_deref()),
         };
         out.push((kind, points));
     }
@@ -675,6 +730,22 @@ pub(crate) fn curve_kinds_for(sport: &str) -> Vec<&'static str> {
     }
 }
 
+/// One activity's stored best figures of a kind, aligned with
+/// `POWER_DURATIONS` or `PACE_DISTANCES`. `None` when the activity has no row
+/// or its row holds no figures.
+pub(crate) fn stored_curve(conn: &Connection, id: &str, kind: &str) -> SqlResult<Option<Vec<f32>>> {
+    let blob: Option<Vec<u8>> = conn
+        .query_row(
+            "SELECT points FROM activity_curves WHERE activity_id = ?1 AND kind = ?2",
+            params![id, kind],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(blob
+        .and_then(|blob| codec::deserialize::<Vec<f32>>(&blob).ok())
+        .filter(|points| !points.is_empty()))
+}
+
 fn store_ride_curve(conn: &Connection, id: &str, kind: &str, points: &[f32]) -> SqlResult<()> {
     let blob = codec::serialize(&points.to_vec())
         .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
@@ -707,7 +778,7 @@ fn summarise_new_rides(conn: &Connection) -> SqlResult<Vec<i64>> {
             if held {
                 continue;
             }
-            let curves = ride_curves(conn, &id, &sport);
+            let curves = ride_curves(conn, &id, &[kind]);
             let points = curves
                 .iter()
                 .find(|(k, _)| *k == kind)
@@ -740,6 +811,197 @@ fn load_rides(conn: &Connection, kind: &str, sport: &str) -> SqlResult<Vec<RideC
         })
     })?;
     rows.collect()
+}
+
+/// The rides in the window that intervals.icu does not serve: an import no
+/// intervals.icu activity is linked to, on `activities` or on
+/// `activity_bodies`. A recording waiting to upload and sample data are not.
+fn load_unserved_rides(conn: &Connection, kind: &str, sport: &str) -> SqlResult<Vec<RideCurve>> {
+    let unserved: std::collections::HashSet<String> = {
+        let mut stmt = conn.prepare(
+            "SELECT m.activity_id FROM activity_metrics m
+              WHERE m.activity_id LIKE 'src-%'
+                AND NOT EXISTS (SELECT 1 FROM activities a
+                                 WHERE a.id = m.activity_id AND a.intervals_id IS NOT NULL)
+                AND NOT EXISTS (SELECT 1 FROM activity_bodies b
+                                 WHERE b.activity_id = m.activity_id
+                                   AND b.intervals_id IS NOT NULL)",
+        )?;
+        stmt.query_map([], |row| row.get(0))?
+            .collect::<SqlResult<_>>()?
+    };
+    Ok(load_rides(conn, kind, sport)?
+        .into_iter()
+        .filter(|ride| unserved.contains(&ride.id))
+        .collect())
+}
+
+/// Lay the best of the unserved rides in the `days` days to `clock` over a
+/// server curve body `raw`. At each duration or distance a ride that beats the
+/// server's point replaces it and names itself as its activity; one the body
+/// lacks is added. The activities it adds are marked `veloq` and the body
+/// counts the points they own. The server's fitted models are untouched. With
+/// no such ride in the window `raw` comes back as it was.
+pub(crate) fn with_unserved_rides(
+    conn: &Connection,
+    kind: CurveKind,
+    sport: &str,
+    days: i64,
+    raw: &str,
+    clock: Clock,
+) -> SqlResult<String> {
+    let (kind_name, sense, axis_key, axis) = match kind {
+        CurveKind::Power => (
+            "power",
+            Sense::Highest,
+            "secs",
+            POWER_DURATIONS
+                .iter()
+                .map(|&d| f64::from(d))
+                .collect::<Vec<_>>(),
+        ),
+        CurveKind::Pace => (
+            "pace",
+            Sense::Lowest,
+            "distance",
+            PACE_DISTANCES
+                .iter()
+                .map(|&d| f64::from(d))
+                .collect::<Vec<_>>(),
+        ),
+    };
+    let from = (days != ALL_TIME_CURVE_DAYS).then(|| clock.now_wall_seconds - days * DAY_S);
+    let rides: Vec<RideCurve> = load_unserved_rides(conn, kind_name, sport)?
+        .into_iter()
+        .filter(|ride| from.is_none_or(|from| ride.at >= from))
+        .collect();
+    if rides.is_empty() {
+        return Ok(raw.to_string());
+    }
+    let Ok(mut body) = serde_json::from_str::<Value>(raw) else {
+        return Ok(raw.to_string());
+    };
+    let refs: Vec<&RideCurve> = rides.iter().collect();
+    let best = best_of(&refs, axis.len(), sense);
+    let Some(window) = body
+        .get_mut("list")
+        .and_then(|list| list.get_mut(0))
+        .and_then(Value::as_object_mut)
+    else {
+        return Ok(raw.to_string());
+    };
+    let weight = window
+        .get("weight")
+        .and_then(Value::as_f64)
+        .filter(|w| *w > 0.0);
+    let mut owned: Vec<usize> = Vec::new();
+    let mut points = 0u32;
+    for (slot, &at) in axis.iter().enumerate() {
+        let (value, Some(ride)) = (best.values[slot], best.owner[slot]) else {
+            continue;
+        };
+        let held: Vec<f64> = number_array(window, axis_key);
+        let position = held.iter().position(|x| (*x - at).abs() < 1e-9);
+        let current = position.and_then(|p| number_array(window, "values").get(p).copied());
+        let better = match (sense, current) {
+            (_, None) => true,
+            (Sense::Highest, Some(c)) => value > c,
+            (Sense::Lowest, Some(c)) => c <= 0.0 || value < c,
+        };
+        if !better {
+            continue;
+        }
+        let id = Value::String(refs[ride].id.clone());
+        let index = position.unwrap_or_else(|| held.iter().take_while(|x| **x < at).count());
+        let adding = position.is_none();
+        set_point(window, axis_key, index, adding, json!(at));
+        set_point(window, "values", index, adding, json!(value));
+        set_id(window, "activity_id", index, adding, held.len(), &id);
+        if let Some(kg) = weight.filter(|_| kind_name == "power") {
+            let per_kg = value / kg;
+            let old = position
+                .and_then(|p| number_array(window, "watts_per_kg").get(p).copied())
+                .unwrap_or(0.0);
+            if window.contains_key("watts_per_kg") && (adding || per_kg > old) {
+                set_point(window, "watts_per_kg", index, adding, json!(per_kg));
+                set_id(window, "wkg_activity_id", index, adding, held.len(), &id);
+            }
+        }
+        if !owned.contains(&ride) {
+            owned.push(ride);
+        }
+        points += 1;
+    }
+    if points == 0 {
+        return Ok(raw.to_string());
+    }
+    let weight = weight.unwrap_or(0.0);
+    let activities = body
+        .as_object_mut()
+        .map(|map| map.entry("activities").or_insert_with(|| json!({})));
+    if let Some(Value::Object(activities)) = activities {
+        for ride in owned {
+            let ride = refs[ride];
+            activities.insert(
+                ride.id.clone(),
+                json!({
+                    "id": ride.id,
+                    "name": ride.name,
+                    "distance": ride.distance,
+                    "moving_time": ride.moving_time,
+                    "training_load": 0,
+                    "icu_weight": weight,
+                    "start_date_local": local_stamp(ride.at),
+                    "race": false,
+                    "source": SOURCE_LOCAL,
+                }),
+            );
+        }
+    }
+    body["localPoints"] = json!(points);
+    Ok(body.to_string())
+}
+
+fn number_array(window: &serde_json::Map<String, Value>, key: &str) -> Vec<f64> {
+    window
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(Value::as_f64).collect())
+        .unwrap_or_default()
+}
+
+/// Set element `index` of the array under `key`, inserting there when `adding`.
+fn set_point(
+    window: &mut serde_json::Map<String, Value>,
+    key: &str,
+    index: usize,
+    adding: bool,
+    value: Value,
+) {
+    let Some(Value::Array(items)) = window.get_mut(key) else {
+        return;
+    };
+    if adding {
+        items.insert(index.min(items.len()), value);
+    } else if let Some(item) = items.get_mut(index) {
+        *item = value;
+    }
+}
+
+/// [`set_point`] for an id array, created padded with empty ids when the body
+/// names none, so each point keeps the id at its own index.
+fn set_id(
+    window: &mut serde_json::Map<String, Value>,
+    key: &str,
+    index: usize,
+    adding: bool,
+    width: usize,
+    id: &Value,
+) {
+    window
+        .entry(key)
+        .or_insert_with(|| Value::Array(vec![Value::String(String::new()); width]));
+    set_point(window, key, index, adding, id.clone());
 }
 
 /// Write `raw` as the library body for the key, unless the server holds one.
@@ -825,7 +1087,7 @@ pub(crate) fn ends_before_today(end: i64, now_wall: i64) -> bool {
 
 /// The rides of `kind` for `sport` inside the `days` days to `end`, with the
 /// window they make. `days` 0 is every ride up to `end`.
-fn rides_ending(
+pub(crate) fn rides_ending(
     conn: &Connection,
     kind: &str,
     sport: &str,
@@ -883,10 +1145,12 @@ pub(crate) fn pace_curve_ending(
 /// only windows that end today, and these figures are what a window that
 /// closed earlier is worked out from.
 ///
-/// A Garmin-only library is left to [`refresh`], which needs the ride to have
-/// no row so that it knows the library curves have moved. A kind whose
-/// streams hold nothing to summarise gets no row, so a later write that brings
-/// the series is the one that makes it.
+/// A Garmin-only library's power and pace are left to [`refresh`], which needs
+/// the ride to have no row so that it knows the library curves have moved. Its
+/// heart rate is kept here like any library's, since no library body is
+/// written from it. A kind whose streams hold nothing to summarise gets no
+/// row, so a later write that brings the series is the one that makes it; an
+/// activity with no heart-rate stream gets none either.
 pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<()> {
     let sport: Option<String> = conn
         .query_row(
@@ -900,11 +1164,18 @@ pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<()> {
     let Some(sport) = sport else {
         return Ok(());
     };
-    if curve_kinds_for(&sport).is_empty() || is_garmin_only(conn)? {
-        return Ok(());
-    }
-    for (kind, points) in ride_curves(conn, id, &sport) {
-        if points.iter().any(|v| *v > 0.0) {
+    // Heart rate is read from the rows when asked, so it is kept in every
+    // library; the other kinds feed curves a Garmin-only library writes itself.
+    let mut kinds = if is_garmin_only(conn)? {
+        Vec::new()
+    } else {
+        curve_kinds_for(&sport)
+    };
+    kinds.push(hr_curve::KIND);
+    for (kind, points) in ride_curves(conn, id, &kinds) {
+        // A heart-rate stream that holds no reading still leaves its row, so
+        // the backfill does not owe the activity again.
+        if points.iter().any(|v| *v > 0.0) || (kind == hr_curve::KIND && !points.is_empty()) {
             store_ride_curve(conn, id, kind, &points)?;
         }
     }

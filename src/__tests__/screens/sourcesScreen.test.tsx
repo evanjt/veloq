@@ -1,0 +1,176 @@
+/**
+ * Scenario: a library holds an intervals.icu account signed in by API key and
+ * a Garmin key, and the athlete opens the Sources screen.
+ *
+ * Expected behaviour: every source the engine lists shows with its state, the
+ * OAuth action starts the OAuth flow without ending the session, and removing
+ * a source asks once and then leaves the other source and the session alone.
+ */
+
+import React from 'react';
+import { Alert, Platform, type AlertButton } from 'react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { FfiSourceKind, FfiSourceScheme, settings, type FfiLibrarySourceEntry } from 'veloqrs';
+
+import { SourcesList } from '@/features/settings/components/SourcesList';
+import { useAuthStore } from '@/shared/app/AuthStore';
+
+jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
+const mockRequestAccess = jest.fn(async () => true);
+jest.mock('@/features/health/lib/healthConnectRead', () => ({
+  requestHealthConnectAccess: () => mockRequestAccess(),
+}));
+
+jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
+
+const mockStartOAuth = jest.fn(async () => undefined);
+jest.mock('@/features/auth', () => ({
+  useOAuthLogin: () => ({ handleOAuthLogin: mockStartOAuth, isLoading: false }),
+}));
+
+const mockNavigate = jest.fn();
+jest.mock('@/shared/app/navigation', () => ({
+  navigateTo: (...args: unknown[]) => mockNavigate(...args),
+}));
+
+const alertSpy = jest.spyOn(Alert, 'alert');
+
+function entry(
+  kind: FfiSourceKind,
+  scheme: FfiSourceScheme | undefined,
+  more: Partial<FfiLibrarySourceEntry> = {}
+): FfiLibrarySourceEntry {
+  return { kind, ...(scheme ? { scheme } : {}), enabled: true, addedAt: 1_700_000_000, ...more };
+}
+
+let library: FfiLibrarySourceEntry[];
+const removeSource = jest.fn(async (kind: string) => {
+  const engineKind = kind === 'intervals' ? FfiSourceKind.Intervals : FfiSourceKind.Garmin;
+  library = library.map((s) => (s.kind === engineKind ? { ...s, enabled: false } : s));
+});
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  library = [
+    entry(FfiSourceKind.Intervals, FfiSourceScheme.ApiKey, {
+      accountRef: 'i4242',
+      lastSuccessAt: 1_700_000_500,
+    }),
+    entry(FfiSourceKind.Garmin, FfiSourceScheme.PersonalKey, { lastError: 'key rejected' }),
+  ];
+  jest.mocked(settings.getLibrarySources).mockImplementation(() => library.map((s) => ({ ...s })));
+  useAuthStore.setState({
+    isAuthenticated: true,
+    authMethod: 'apiKey',
+    apiKey: 'invented-api-key',
+    athleteId: 'i4242',
+    removeSource,
+  });
+});
+
+function confirmLastDialog(): void {
+  const buttons: AlertButton[] = alertSpy.mock.calls.at(-1)?.[2] ?? [];
+  const destructive = buttons.find((b) => b.style === 'destructive');
+  if (!destructive?.onPress) throw new Error('no destructive button');
+  destructive.onPress();
+}
+
+it('lists each source with its state, last success and last error', () => {
+  render(<SourcesList />);
+
+  expect(screen.getByTestId('source-row-intervals')).toBeTruthy();
+  expect(screen.getByTestId('source-row-garmin')).toBeTruthy();
+  expect(screen.getByTestId('source-state-intervals')).toHaveTextContent('sources.connected');
+  expect(screen.getByTestId('source-success-intervals')).toBeTruthy();
+  expect(screen.getByTestId('source-error-garmin')).toHaveTextContent('key rejected');
+});
+
+it('starts the OAuth flow from an API-key source without ending the session', async () => {
+  render(<SourcesList />);
+
+  await act(async () => {
+    fireEvent.press(screen.getByTestId('source-use-oauth-intervals'));
+  });
+
+  expect(mockStartOAuth).toHaveBeenCalledTimes(1);
+  expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: true, authMethod: 'apiKey' });
+  expect(removeSource).not.toHaveBeenCalled();
+});
+
+it('asks once, then removes Garmin and leaves intervals.icu listed with the session alive', async () => {
+  render(<SourcesList />);
+
+  fireEvent.press(screen.getByTestId('source-remove-garmin'));
+  expect(alertSpy).toHaveBeenCalledTimes(1);
+  expect(removeSource).not.toHaveBeenCalled();
+
+  await act(async () => {
+    confirmLastDialog();
+  });
+
+  expect(removeSource).toHaveBeenCalledWith('garmin');
+  expect(screen.getByTestId('source-row-intervals')).toBeTruthy();
+  expect(screen.getByTestId('source-state-garmin')).toHaveTextContent('sources.removed');
+  expect(screen.getByTestId('source-add-garmin')).toBeTruthy();
+  expect(useAuthStore.getState().isAuthenticated).toBe(true);
+});
+
+it('offers to add a source the library does not hold', () => {
+  library = [library[1]!];
+  render(<SourcesList />);
+
+  expect(screen.queryByTestId('source-row-intervals')).toBeNull();
+  fireEvent.press(screen.getByTestId('source-add-intervals'));
+  expect(mockStartOAuth).toHaveBeenCalledTimes(1);
+});
+
+it('names a Health Connect source by its own label, not as a phone recording', () => {
+  library = [...library, entry(FfiSourceKind.HealthConnect, undefined)];
+  render(<SourcesList />);
+
+  expect(
+    within(screen.getByTestId('source-row-healthConnect')).getByText('sources.kind.healthConnect')
+  ).toBeTruthy();
+  expect(screen.queryByText('sources.kind.phone')).toBeNull();
+});
+
+describe('connecting Health Connect', () => {
+  const originalOs = Platform.OS;
+  afterEach(() => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => originalOs });
+  });
+  function onPlatform(os: 'android' | 'ios') {
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => os });
+  }
+
+  it('adds the source only once the permissions are granted', async () => {
+    onPlatform('android');
+    mockRequestAccess.mockResolvedValueOnce(true);
+    render(<SourcesList />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('source-add-healthConnect'));
+    });
+
+    expect(mockRequestAccess).toHaveBeenCalledTimes(1);
+    expect(settings.addLibrarySource).toHaveBeenCalledWith(FfiSourceKind.HealthConnect, null, null);
+  });
+
+  it('adds nothing when the permissions are refused', async () => {
+    onPlatform('android');
+    mockRequestAccess.mockResolvedValueOnce(false);
+    render(<SourcesList />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('source-add-healthConnect'));
+    });
+
+    expect(settings.addLibrarySource).not.toHaveBeenCalled();
+  });
+
+  it('is not offered on iOS', () => {
+    onPlatform('ios');
+    render(<SourcesList />);
+    expect(screen.queryByTestId('source-add-healthConnect')).toBeNull();
+  });
+});

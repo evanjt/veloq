@@ -90,6 +90,7 @@ demo() {
 night=$(adb shell cmd uimode night | tr -d '\r' | sed -n -E 's/^Night mode: *([a-z]+).*/\1/p')
 
 release() {
+  [ -z "${shooter:-}" ] || kill "$shooter" 2>/dev/null || true
   [ -z "${player:-}" ] || kill "$player" 2>/dev/null || true
   demo exit || true
   if [ -n "$night" ]; then
@@ -113,6 +114,10 @@ adb shell cmd uimode night no >/dev/null
 # mode included, cannot reach the next run's shots.
 . "$here/lib/maestro-app-id.sh"
 bundle_id=$(veloq_maestro_app_id "$here")
+# Maestro's own screenshot is refused over 4 MB, which a frame on the store AVD
+# exceeds, so the flow asks this server to take each shot over adb.
+shot_port=${VELOQ_STORE_SHOT_PORT:-47653}
+shooter=
 pass() {
   adb shell pm clear "$bundle_id" >/dev/null
   player=
@@ -120,10 +125,14 @@ pass() {
     play_track &
     player=$!
   fi
+  node scripts/store-shot-server.mjs "$out" "$shot_port" &
+  shooter=$!
   status=0
-  "$maestro_run" test -e "STORE_LANGUAGE=$app" -e "STORE_THEME=$1" .maestro/store-capture.yaml || status=$?
+  "$maestro_run" test -e "STORE_LANGUAGE=$app" -e "STORE_THEME=$1" -e "STORE_SHOT_PORT=$shot_port" .maestro/store-capture.yaml || status=$?
+  kill "$shooter" 2>/dev/null || true
   [ -z "$player" ] || kill "$player" 2>/dev/null || true
   player=
+  shooter=
   return "$status"
 }
 

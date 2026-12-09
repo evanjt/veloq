@@ -228,6 +228,17 @@ export function trackedText(root, file) {
 }
 
 /**
+ * `trackedText` for a file the guard cannot run without. A missing one is an
+ * error, not an empty answer, the same refusal `refuseEmptyListing` makes for a
+ * listing.
+ */
+export function requiredTrackedText(root, file) {
+  const text = trackedText(root, file);
+  if (text === undefined) throw new Error(`${file} is not in the tree`);
+  return text;
+}
+
+/**
  * `treeSources` shaped for a guard that walks directories: `files` lists the
  * absolute paths under a directory that `accept` takes (given the path relative
  * to `root`), `text` and `has` answer for one absolute path.

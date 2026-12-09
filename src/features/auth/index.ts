@@ -20,10 +20,13 @@ export {
   promptAccountMismatch,
   UNNAMED_LIBRARY,
   getCachedAthleteId,
+  getLibraryId,
   nameLibrary,
 } from './lib/accountChange';
 
 export { recordGrantedScope } from './lib/grantedScope';
+
+export { endSession, switchToApiKeySignIn } from './lib/signOut';
 
 export { demoEntryAction } from './lib/storedActivityCount';
 

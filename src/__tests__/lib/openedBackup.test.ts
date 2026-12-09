@@ -17,25 +17,60 @@ import { importWaitsForSignIn } from '@/features/settings/lib/backup';
 import { importBackupFile } from '@/features/settings/lib/importBackupFile';
 import {
   applyOpenedFile,
+  deleteOpenedPreview,
   fileNameOf,
   openedFrom,
   receiveOpenedFile,
+  sweepOpenedPreviews,
 } from '@/features/settings/lib/openedBackup';
+import { FfiImportPhase } from 'veloqrs';
 import { getStoredCredentials } from '@/shared/app/AuthStore';
-import { readImportProgress, startCollectionImport } from '@/shared/native/collectionImport';
+import { appGroupPath } from '@/shared/native/appGroup';
+import {
+  readImportProgress,
+  scanCollection,
+  startCollectionImport,
+} from '@/shared/native/collectionImport';
+import { router } from 'expo-router';
 
 const t = ((key: string) => key) as never;
 let mockHead = '';
+/** The entries the activity queue holds, as the documents directory would list them. */
+let mockQueued: string[] = [];
+/** The entries the preview folder holds. */
+let mockPreviews: string[] = [];
 
 jest.mock('expo-file-system/legacy', () => ({
   ...jest.requireActual('expo-file-system/legacy'),
   cacheDirectory: 'file:///cache/',
   documentDirectory: 'file:///docs/',
   EncodingType: { UTF8: 'utf8', Base64: 'base64' },
-  makeDirectoryAsync: jest.fn(async () => undefined),
+  makeDirectoryAsync: jest.fn(async (uri: string) => {
+    const entry = /\/opened-activities\/([^/]+)\/?$/.exec(uri)?.[1];
+    if (entry) mockQueued.push(entry);
+  }),
   copyAsync: jest.fn(async () => undefined),
-  deleteAsync: jest.fn(async () => undefined),
+  moveAsync: jest.fn(async ({ from, to }: { from: string; to: string }) => {
+    const out = /\/opened-activities\/([^/]+)\/?$/.exec(from)?.[1];
+    const back = /\/opened-previews\/([^/]+)\/?$/.exec(from)?.[1];
+    if (out) mockQueued = mockQueued.filter((name) => name !== out);
+    if (back) mockPreviews = mockPreviews.filter((name) => name !== back);
+    const into = /\/opened-previews\/([^/]+)\/?$/.exec(to)?.[1];
+    const queued = /\/opened-activities\/([^/]+)\/?$/.exec(to)?.[1];
+    if (into) mockPreviews.push(into);
+    if (queued) mockQueued.push(queued);
+  }),
+  deleteAsync: jest.fn(async (uri: string) => {
+    const entry = /\/opened-activities\/([^/]+)\/?$/.exec(uri)?.[1];
+    if (entry) mockQueued = mockQueued.filter((name) => name !== entry);
+    const preview = /\/opened-previews\/([^/]+)\/?$/.exec(uri)?.[1];
+    if (preview) mockPreviews = mockPreviews.filter((name) => name !== preview);
+  }),
   readAsStringAsync: jest.fn(async () => mockHead),
+  readDirectoryAsync: jest.fn(async (uri: string) =>
+    uri.includes('opened-previews') ? [...mockPreviews] : [...mockQueued]
+  ),
+  getInfoAsync: jest.fn(async () => ({ exists: true })),
 }));
 jest.mock('expo-sharing', () => ({
   ...jest.requireActual('expo-sharing'),
@@ -49,16 +84,32 @@ jest.mock('@/features/settings/lib/backup', () => ({ importWaitsForSignIn: jest.
 jest.mock('@/features/settings/lib/autobackup/autoBackup', () => ({
   markPlatformRecordAnswered: jest.fn(),
 }));
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  router: { push: jest.fn() },
+}));
 jest.mock('@/shared/native/collectionImport', () => ({
   startCollectionImport: jest.fn(() => true),
+  scanCollection: jest.fn(),
   readImportProgress: jest.fn(() => ({ phase: 'Done', failed: 0, stored: 1 })),
 }));
-jest.mock('veloqrs', () => ({ FfiImportPhase: { Running: 'Running', Done: 'Done' } }));
+jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
+jest.mock('@/shared/native/appGroup', () => ({ appGroupPath: jest.fn(() => null) }));
 jest.mock('@/shared/app/AuthStore', () => ({
   getStoredCredentials: jest.fn(() => ({ athleteId: 'i1001' })),
 }));
 
 const imported = jest.mocked(importBackupFile);
+
+const noTotals = { new: 0, enhances: 0, held: 0, notActivity: 0, unsupported: 0, unreadable: 0 };
+/** A scan that stored its one new file straight away. */
+const storedByScan = () => ({ runId: 7, totals: { ...noTotals, new: 1 }, imported: true });
+/** A scan that left a run for the preview. */
+const previewedByScan = (runId = 9) => ({
+  runId,
+  totals: { ...noTotals, new: 2, held: 1 },
+  imported: false,
+});
 
 /** The name and the copy the import path was handed. */
 function importedAs(): { uri: string; name: string } {
@@ -70,8 +121,12 @@ function importedAs(): { uri: string; name: string } {
 beforeEach(() => {
   jest.clearAllMocks();
   mockHead = '';
+  mockQueued = [];
+  mockPreviews = [];
+  jest.mocked(scanCollection).mockResolvedValue(storedByScan());
   jest.mocked(importWaitsForSignIn).mockReturnValue(false);
   jest.mocked(getStoredCredentials).mockReturnValue({ athleteId: 'i1001' } as never);
+  jest.mocked(appGroupPath).mockReturnValue(null);
   jest.mocked(getResolvedSharedPayloadsAsync).mockResolvedValue([]);
   jest.mocked(startCollectionImport).mockReturnValue(true);
   jest.mocked(readImportProgress).mockReturnValue({ phase: 'Done', failed: 0, stored: 1 } as never);
@@ -186,6 +241,78 @@ describe('restoring an opened file', () => {
     expect(clearSharedPayloads).toHaveBeenCalled();
   });
 
+  it('imports every file of a share of several', async () => {
+    const file = (n: number) => ({
+      value: `content://a/${n}`,
+      shareType: 'file',
+      contentUri: `content://downloads/public/${n}`,
+      contentType: 'file',
+      contentMimeType: 'application/zip',
+      originalName: `ride-${n}.zip`,
+      contentSize: 1024,
+    });
+    jest
+      .mocked(getResolvedSharedPayloadsAsync)
+      .mockResolvedValue([file(1), file(2), file(3)] as never);
+    receiveOpenedFile('veloq://expo-sharing');
+
+    await applyOpenedFile(t);
+
+    expect(imported.mock.calls.map((call) => call[1])).toEqual([
+      'ride-1.zip',
+      'ride-2.zip',
+      'ride-3.zip',
+    ]);
+    expect(clearSharedPayloads).toHaveBeenCalledTimes(1);
+  });
+
+  it("deletes the share extension's folder once its file is taken, and nothing else of the group", async () => {
+    jest.mocked(appGroupPath).mockReturnValue('/group/');
+    const copy = (id: string, name: string) => ({
+      value: `file:///group/shared-into/${id}/${name}`,
+      shareType: 'file',
+      contentUri: `file:///group/shared-into/${id}/${name}`,
+      contentType: 'file',
+      contentMimeType: 'application/octet-stream',
+      originalName: name,
+      contentSize: 1024,
+    });
+    jest
+      .mocked(getResolvedSharedPayloadsAsync)
+      .mockResolvedValue([copy('A1', 'ride.zip'), copy('B2', 'ride.zip')] as never);
+    receiveOpenedFile('veloq://expo-sharing');
+
+    await applyOpenedFile(t);
+
+    expect(imported).toHaveBeenCalledTimes(2);
+    const deleted = jest.mocked(FileSystem.deleteAsync).mock.calls.map(([uri]) => uri);
+    expect(deleted).toEqual(
+      expect.arrayContaining(['file:///group/shared-into/A1/', 'file:///group/shared-into/B2/'])
+    );
+    expect(deleted.filter((uri) => uri.startsWith('file:///group/'))).toHaveLength(2);
+  });
+
+  it('leaves a file another app shares by its own URI where it is', async () => {
+    jest.mocked(appGroupPath).mockReturnValue('/group/');
+    jest.mocked(getResolvedSharedPayloadsAsync).mockResolvedValue([
+      {
+        value: 'file:///group/routes.db',
+        shareType: 'file',
+        contentUri: 'file:///group/routes.db',
+        contentType: 'file',
+        contentMimeType: 'application/octet-stream',
+        originalName: 'routes.db',
+        contentSize: 1024,
+      },
+    ]);
+    receiveOpenedFile('veloq://expo-sharing');
+
+    await applyOpenedFile(t);
+
+    const deleted = jest.mocked(FileSystem.deleteAsync).mock.calls.map(([uri]) => uri);
+    expect(deleted.filter((uri) => uri.startsWith('file:///group/'))).toEqual([]);
+  });
+
   it('takes nothing from a share that carries no file', async () => {
     receiveOpenedFile('veloq://expo-sharing');
 
@@ -250,12 +377,30 @@ describe('an activity file opened into the app', () => {
   const tcxHead = base64(
     '\ufeff<?xml version="1.0"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">'
   );
+  const gzipHead = base64(Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0x00, 0xff]));
+  /** The head of a zip whose entries are these names, each a local file header and a few bytes. */
+  const zipHead = (...names: string[]) =>
+    base64(
+      Buffer.concat(
+        names.map((name) => {
+          const nameBytes = Buffer.from(name);
+          const header = Buffer.alloc(30);
+          header.set([0x50, 0x4b, 0x03, 0x04], 0);
+          header.writeUInt16LE(20, 4);
+          header.writeUInt32LE(4, 18);
+          header.writeUInt32LE(4, 22);
+          header.writeUInt16LE(nameBytes.length, 26);
+          return Buffer.concat([header, nameBytes, Buffer.from('data')]);
+        })
+      )
+    );
 
-  /** The directory handed to the engine and the file moved or copied into it. */
-  function startedOn(): string {
-    expect(startCollectionImport).toHaveBeenCalledTimes(1);
-    return jest.mocked(startCollectionImport).mock.calls[0]![0];
+  /** The directory handed to the engine's scan, holding the file copied into it. */
+  function scannedOn(): string {
+    expect(scanCollection).toHaveBeenCalledTimes(1);
+    return jest.mocked(scanCollection).mock.calls[0]![0];
   }
+  const unstorable = { totals: noTotals, imported: false, halt: { tag: 'Unstorable' } };
 
   it.each([
     ['a FIT', fitHead(), 'ride.fit'],
@@ -269,12 +414,16 @@ describe('an activity file opened into the app', () => {
     await expect(applyOpenedFile(t)).resolves.toBe(true);
 
     expect(imported).not.toHaveBeenCalled();
-    expect(startedOn()).toMatch(/^file:\/\/\/cache\/collection-imports\//);
+    expect(scannedOn()).toMatch(/^file:\/\/\/docs\/opened-previews\//);
+    expect(scanCollection).toHaveBeenCalledWith(scannedOn(), 'opened');
+    expect(startCollectionImport).not.toHaveBeenCalled();
     expect(FileSystem.copyAsync).toHaveBeenCalledWith({
       from: expect.stringMatching(/^file:\/\/\/cache\/restores\//),
-      to: expect.stringMatching(new RegExp(`/${name}$`)),
+      to: expect.stringMatching(new RegExp(`/opened-activities/[^/]+/${name}$`)),
     });
-    expect(FileSystem.deleteAsync).toHaveBeenCalledWith(startedOn(), { idempotent: true });
+    expect(router.push).not.toHaveBeenCalled();
+    expect(FileSystem.deleteAsync).toHaveBeenCalledWith(scannedOn(), { idempotent: true });
+    expect(mockPreviews).toHaveLength(0);
     expect(FileSystem.deleteAsync).toHaveBeenCalledWith(inbox, { idempotent: true });
   });
 
@@ -286,7 +435,7 @@ describe('an activity file opened into the app', () => {
 
     expect(FileSystem.copyAsync).toHaveBeenCalledWith({
       from: expect.stringMatching(/^file:\/\/\/cache\/restores\//),
-      to: expect.stringMatching(/\/false\.fit$/),
+      to: expect.stringMatching(/\/opened-activities\/[^/]+\/false\.fit$/),
     });
   });
 
@@ -296,8 +445,104 @@ describe('an activity file opened into the app', () => {
 
     await applyOpenedFile(t);
 
-    expect(startCollectionImport).not.toHaveBeenCalled();
+    expect(scanCollection).not.toHaveBeenCalled();
     expect(imported).toHaveBeenCalledTimes(1);
+  });
+
+  it('imports a zip of activity files as an archive of rides, never as a backup', async () => {
+    mockHead = zipHead('a.fit', 'b.gpx');
+    receiveOpenedFile('file:///docs/Inbox/rides.zip');
+
+    await expect(applyOpenedFile(t)).resolves.toBe(true);
+
+    expect(imported).not.toHaveBeenCalled();
+    expect(startCollectionImport).not.toHaveBeenCalled();
+    expect(scanCollection).toHaveBeenCalledTimes(1);
+    expect(FileSystem.copyAsync).toHaveBeenCalledWith({
+      from: expect.stringMatching(/^file:\/\/\/cache\/restores\//),
+      to: expect.stringMatching(/\/opened-activities\/[^/]+\/rides\.zip$/),
+    });
+    expect(markPlatformRecordAnswered).not.toHaveBeenCalled();
+  });
+
+  it('leaves a zip of rides at the preview, kept on disk until its run is confirmed', async () => {
+    mockHead = zipHead('a.fit', 'b.fit', 'c.fit');
+    jest.mocked(scanCollection).mockResolvedValue(previewedByScan(9));
+    receiveOpenedFile('file:///docs/Inbox/rides.zip');
+
+    await applyOpenedFile(t);
+
+    expect(startCollectionImport).not.toHaveBeenCalled();
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: '/import-collection',
+      params: { runId: '9' },
+    });
+    expect(mockPreviews).toHaveLength(1);
+    expect(FileSystem.deleteAsync).not.toHaveBeenCalledWith(
+      expect.stringMatching(/opened-previews/),
+      expect.anything()
+    );
+    expect(mockQueued).toHaveLength(0);
+  });
+
+  it('tells a shared file from an opened one by the origin it scans under', async () => {
+    mockHead = fitHead();
+    jest.mocked(getResolvedSharedPayloadsAsync).mockResolvedValue([
+      {
+        value: 'content://a/b',
+        shareType: 'file',
+        contentUri: 'content://downloads/public/77',
+        contentType: 'file',
+        contentMimeType: 'application/octet-stream',
+        originalName: 'ride.fit',
+        contentSize: 1024,
+      },
+    ]);
+    receiveOpenedFile('veloq://expo-sharing');
+
+    await applyOpenedFile(t);
+
+    expect(scanCollection).toHaveBeenCalledWith(expect.any(String), 'share');
+  });
+
+  it('drops a file the scan could not read, and says so', async () => {
+    mockHead = fitHead();
+    jest.mocked(scanCollection).mockResolvedValue({
+      totals: noTotals,
+      imported: false,
+      halt: { tag: 'Unreadable' },
+    } as never);
+    receiveOpenedFile('file:///docs/Inbox/torn.fit');
+
+    await applyOpenedFile(t);
+
+    expect(router.push).not.toHaveBeenCalled();
+    expect(mockPreviews).toHaveLength(0);
+    expect(mockQueued).toHaveLength(0);
+  });
+
+  it('imports a gzipped FIT as an activity file under its own name', async () => {
+    mockHead = gzipHead;
+    receiveOpenedFile('content://com.android.externalstorage.documents/document/ride.fit.gz');
+
+    await applyOpenedFile(t);
+
+    expect(imported).not.toHaveBeenCalled();
+    expect(FileSystem.copyAsync).toHaveBeenCalledWith({
+      from: expect.stringMatching(/^file:\/\/\/cache\/restores\//),
+      to: expect.stringMatching(/\/opened-activities\/[^/]+\/ride\.fit\.gz$/),
+    });
+  });
+
+  it('keeps a zip holding a Veloq record on the restore path', async () => {
+    mockHead = zipHead('record.json');
+    receiveOpenedFile('file:///docs/Inbox/veloq-backup.zip');
+
+    await applyOpenedFile(t);
+
+    expect(scanCollection).not.toHaveBeenCalled();
+    expect(imported).toHaveBeenCalledTimes(1);
+    expect(importedAs().name).toBe('veloq-backup.zip');
   });
 
   it('keeps an XML file of another root off the import', async () => {
@@ -306,7 +551,7 @@ describe('an activity file opened into the app', () => {
 
     await applyOpenedFile(t);
 
-    expect(startCollectionImport).not.toHaveBeenCalled();
+    expect(scanCollection).not.toHaveBeenCalled();
   });
 
   it('takes a second file after the first import settles', async () => {
@@ -325,21 +570,107 @@ describe('an activity file opened into the app', () => {
       await jest.advanceTimersByTimeAsync(5000);
       await first;
       await jest.advanceTimersByTimeAsync(5000);
-      expect(startCollectionImport).toHaveBeenCalledTimes(2);
+      expect(scanCollection).toHaveBeenCalledTimes(2);
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it('cleans up and says so when the engine will not start the import', async () => {
+  it('keeps the file mockQueued when the engine will not start the import, and imports it later', async () => {
     mockHead = fitHead();
-    jest.mocked(startCollectionImport).mockReturnValue(false);
-    const alert = jest.spyOn(require('react-native').Alert, 'alert').mockImplementation(() => {});
+    jest.mocked(scanCollection).mockResolvedValueOnce(unstorable as never);
     receiveOpenedFile('file:///docs/Inbox/busy.fit');
 
     await applyOpenedFile(t);
 
-    expect(alert).toHaveBeenCalled();
-    expect(FileSystem.deleteAsync).toHaveBeenCalledWith(startedOn(), { idempotent: true });
+    expect(mockQueued).toHaveLength(1);
+    expect(mockPreviews).toHaveLength(0);
+    expect(imported).not.toHaveBeenCalled();
+
+    await applyOpenedFile(t);
+
+    expect(scanCollection).toHaveBeenCalledTimes(2);
+    expect(mockQueued).toHaveLength(0);
+  });
+
+  it('keeps a file opened with no session until a library starts, then imports it', async () => {
+    mockHead = fitHead();
+    jest.mocked(importWaitsForSignIn).mockReturnValue(true);
+    jest.mocked(getStoredCredentials).mockReturnValue({ athleteId: null } as never);
+    receiveOpenedFile('file:///docs/Inbox/cold.fit');
+
+    await applyOpenedFile(t);
+
+    expect(scanCollection).not.toHaveBeenCalled();
+    expect(mockQueued).toHaveLength(1);
+    expect(FileSystem.deleteAsync).not.toHaveBeenCalledWith(
+      expect.stringMatching(/opened-activities/),
+      expect.anything()
+    );
+
+    jest.mocked(importWaitsForSignIn).mockReturnValue(false);
+    await expect(applyOpenedFile(t)).resolves.toBe(true);
+
+    expect(scannedOn()).toMatch(/^file:\/\/\/docs\/opened-previews\//);
+    expect(mockQueued).toHaveLength(0);
+  });
+
+  it('queues a file opened while another import runs behind that job', async () => {
+    mockHead = fitHead();
+    jest
+      .mocked(scanCollection)
+      .mockImplementation(async () =>
+        jest.mocked(readImportProgress)().phase !== FfiImportPhase.Running
+          ? storedByScan()
+          : (unstorable as never)
+      );
+    let reads = 0;
+    jest
+      .mocked(readImportProgress)
+      .mockImplementation(
+        () => ({ phase: reads++ < 2 ? FfiImportPhase.Running : FfiImportPhase.Done }) as never
+      );
+    jest.useFakeTimers();
+    try {
+      receiveOpenedFile('file:///docs/Inbox/during.fit');
+      const done = applyOpenedFile(t);
+      await jest.advanceTimersByTimeAsync(5000);
+      await done;
+      expect(scanCollection).toHaveBeenCalledTimes(1);
+      expect(mockQueued).toHaveLength(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('deletes the folder of a run left for the preview when asked', async () => {
+    mockHead = zipHead('a.fit', 'b.fit', 'c.fit');
+    jest.mocked(scanCollection).mockResolvedValue(previewedByScan(9));
+    receiveOpenedFile('file:///docs/Inbox/rides.zip');
+    await applyOpenedFile(t);
+    expect(mockPreviews).toHaveLength(1);
+
+    await deleteOpenedPreview(9);
+    expect(mockPreviews).toHaveLength(0);
+
+    await deleteOpenedPreview(9);
+    await deleteOpenedPreview(404);
+  });
+
+  it('removes preview folders no run holds when a launch sweeps them', async () => {
+    mockPreviews = ['opened-old', 'share-old'];
+
+    await sweepOpenedPreviews();
+
+    expect(mockPreviews).toHaveLength(0);
+  });
+
+  it('keeps preview folders while an import is running', async () => {
+    mockPreviews = ['opened-old'];
+    jest.mocked(readImportProgress).mockReturnValue({ phase: FfiImportPhase.Running } as never);
+
+    await sweepOpenedPreviews();
+
+    expect(mockPreviews).toEqual(['opened-old']);
   });
 });

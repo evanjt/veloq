@@ -55,6 +55,11 @@ struct ReadCache {
     /// Weighed by curve bytes, since one long route's curves outweigh a
     /// screenful of performance results.
     lap_curves: Mutex<LapCurveSlot>,
+    /// The streams of chosen laps on a section's or route's grid, by the
+    /// section or route, sport, laps and series asked. The page asks again
+    /// whenever it redraws the same choice, and each answer costs a track and
+    /// streams decoded for every lap, so a handful are held.
+    lap_series: Mutex<LruCache<String, Arc<Result<crate::FfiLapSeriesRead, String>>>>,
     /// The corridors an athlete named, resolved onto the catalogue: the name
     /// per section and the corridor listing. One value for the whole library,
     /// and every pooled read that names a section or lists corridors wants
@@ -83,6 +88,10 @@ const SIGNATURE_CAPACITY: usize = 200;
 /// a screenful of sections at once, and each result carries every traversal,
 /// so this is a screenful and not a library.
 const PERFORMANCE_CAPACITY: usize = 32;
+
+/// How many lap series answers to keep. Each is at most ten laps of four
+/// streams, so a screenful of choices is a few hundred kilobytes.
+const LAP_SERIES_CAPACITY: usize = 16;
 
 /// How many bytes of lap curves to keep. One long route ridden fifty times
 /// carries about 0.9 MB of curves, so this holds the open screen and the few
@@ -199,6 +208,9 @@ static READ_CACHE: LazyLock<ReadCache> = LazyLock::new(|| ReadCache {
         NonZeroUsize::new(PERFORMANCE_CAPACITY).expect("a cache with no room is a bug"),
     )),
     lap_curves: Mutex::new(LapCurveSlot::new()),
+    lap_series: Mutex::new(LruCache::new(
+        NonZeroUsize::new(LAP_SERIES_CAPACITY).expect("a cache with no room is a bug"),
+    )),
     named_overlay: Mutex::new(None),
     split_lineage: Mutex::new(None),
     map_sections: Mutex::new(None),
@@ -225,6 +237,7 @@ pub(crate) fn clear() {
     READ_CACHE.signatures.lock_recover().clear();
     READ_CACHE.performances.lock_recover().clear();
     READ_CACHE.lap_curves.lock_recover().clear();
+    READ_CACHE.lap_series.lock_recover().clear();
     *READ_CACHE.named_overlay.lock_recover() = None;
     *READ_CACHE.split_lineage.lock_recover() = None;
     *READ_CACHE.map_sections.lock_recover() = None;
@@ -401,6 +414,16 @@ pub fn lap_curves(
     fill: impl FnOnce() -> Option<crate::FfiSectionLapCurves>,
 ) -> Arc<Option<crate::FfiSectionLapCurves>> {
     cached_by_key(conn, &READ_CACHE.lap_curves, key, fill)
+}
+
+/// The streams of chosen laps on one section's or route's grid, cached until
+/// the database moves. A refusal is an answer like any other.
+pub fn lap_series(
+    conn: &Connection,
+    key: &str,
+    fill: impl FnOnce() -> Result<crate::FfiLapSeriesRead, String>,
+) -> Arc<Result<crate::FfiLapSeriesRead, String>> {
+    cached_by_key(conn, &READ_CACHE.lap_series, key, fill)
 }
 
 /// One route's or section's lap delta curves if they are held for the

@@ -9,7 +9,11 @@
 //
 // Sets:
 //   commit       correctness and data guards, run by pre-commit
-//   data         the data guards alone, run by the land gate (scripts/land-gate.sh)
+//   data         the data guards alone
+//   landing      the commit set and the style guards, run by the land gate (scripts/land-gate.sh)
+//                on the merged tree, a guard that names `paths` only when the landing touches them.
+//                The style guards are in it because a hand landing runs them: a landing that
+//                skipped them left main failing guards that then refused every hand landing
 //   land         every kind, run by the merge gates
 //   all          the same as land, run by CI through `npm run audit`
 //   environment  the worktree checks alone, `npm run doctor`
@@ -64,6 +68,14 @@ const GUARDS = [
       'a shell script in scripts/ that starts with a shebang and is tracked without the executable bit, so running it by path fails with Permission denied on every checkout',
   },
   {
+    name: 'check:typed-mocks',
+    kind: 'correctness',
+    paths: ['src/__tests__/', 'scripts/check-typed-mocks.mjs', 'scripts/lib/typedMocks.mjs'],
+    cmd: node('check-typed-mocks.mjs'),
+    catches:
+      'a test that mocks the record backup export hook or the activity detail read without its typed factory, so a field added to the real type crashes every suite whose literal lacks it instead of failing the type check where the field is added',
+  },
+  {
     name: 'check:garmin-key-sites',
     kind: 'correctness',
     cmd: node('check-garmin-key-sites.mjs'),
@@ -80,6 +92,8 @@ const GUARDS = [
   {
     name: 'check:bindings-fresh',
     kind: 'build',
+    // It compiles Rust on a cold cache, which takes longer than the 120 s default on a CI runner.
+    bound: 300,
     paths: ['modules/veloqrs/', 'src/', 'package.json'],
     cmd: node('check-bindings-fresh.mjs'),
     catches:
@@ -104,6 +118,8 @@ const GUARDS = [
   {
     name: 'check:tracematch-docs',
     kind: 'build',
+    // It compiles Rust on a cold cache, which takes longer than the 120 s default on a CI runner.
+    bound: 300,
     paths: ['modules/veloqrs/rust/tracematch', 'scripts/check-tracematch-docs.mjs', 'scripts/lib/'],
     cmd: node('check-tracematch-docs.mjs'),
     catches:
@@ -128,6 +144,19 @@ const GUARDS = [
     kind: 'correctness',
     cmd: node('check-module-version.mjs'),
     catches: 'an app release carrying a veloqrs pod with a stale version and source tag',
+  },
+  {
+    name: 'check:matchfile-targets',
+    kind: 'correctness',
+    paths: [
+      'app.json',
+      'config/fastlane/Matchfile',
+      'src/plugins/',
+      'scripts/check-matchfile-targets.mjs',
+    ],
+    cmd: node('check-matchfile-targets.mjs'),
+    catches:
+      'an iOS extension or watch app added by a plugin whose bundle id is missing from the Matchfile, so App Store signing fails at the release step',
   },
   {
     name: 'check:maestro-flows',
@@ -214,15 +243,10 @@ const GUARDS = [
   {
     name: 'check:oauth-proxy-types',
     kind: 'correctness',
+    paths: ['oauth-proxy/', 'scripts/check-oauth-proxy-types.mjs', 'scripts/lib/'],
     cmd: node('check-oauth-proxy-types.mjs'),
     catches:
       'a type error in the OAuth proxy, its own package that no other local gate typechecks, which fails CI on the next push',
-  },
-  {
-    name: 'check:link-relay-types',
-    kind: 'correctness',
-    cmd: node('check-oauth-proxy-types.mjs', '--package', 'link-relay'),
-    catches: 'a type error in the link relay, its own package that no other local gate typechecks',
   },
   {
     name: 'check:connect-page-local',
@@ -245,11 +269,11 @@ const GUARDS = [
     catches: 'a new Connect write that ships with neither undo nor a confirm',
   },
   {
-    name: 'check:link-relay-unlogged',
+    name: 'check:auth-worker-unlogged',
     kind: 'correctness',
-    cmd: node('check-link-relay-unlogged.mjs'),
+    cmd: node('check-auth-worker-unlogged.mjs'),
     catches:
-      'request logging switched on for the link relay, or a logging call in it, which would keep who connected and when',
+      'request logging switched on for the auth worker, or a console call outside its fault module, which would keep who connected or a token, state or id',
   },
   {
     name: 'config:sports:check',
@@ -572,7 +596,7 @@ const GUARDS = [
     kind: 'correctness',
     cmd: node('lint-connect-page-builds.mjs'),
     catches:
-      'a module the connect page bundles importing a name the page theme subset does not export, which stops the page building',
+      'a dependency or an eager import that adds to what every first open of the connect page downloads, or a module importing a name the page theme subset does not export',
   },
   {
     name: 'lint:intervals-paths',
@@ -1629,6 +1653,19 @@ const GUARDS = [
     catches: 'an animation duration or delay written by hand instead of a named duration',
   },
   {
+    name: 'lint:style-size',
+    kind: 'style',
+    paths: [
+      'src/',
+      'scripts/lint-style-literals.mjs',
+      'scripts/style-size-geometry.json',
+      'scripts/lib/',
+    ],
+    cmd: node('lint-style-literals.mjs', '--class', 'size'),
+    catches:
+      'an icon tile, avatar, dot or handle sized by hand, so the same element draws at two sizes on two screens, or a new size no token or listed geometry accounts for',
+  },
+  {
     name: 'lint:style-containers',
     kind: 'style',
     paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
@@ -1856,13 +1893,14 @@ const GUARDS = [
 const SETS = {
   commit: ['correctness', 'data'],
   data: ['data'],
+  landing: ['correctness', 'data', 'style'],
   land: ['correctness', 'data', 'style', 'environment', 'build', 'merge'],
   all: ['correctness', 'data', 'style', 'environment', 'build', 'merge'],
   environment: ['environment'],
 };
 
 // The sets the land gates run, which skip a guard whose paths the landing does not touch.
-const SCOPED_SETS = new Set(['land', 'data']);
+const SCOPED_SETS = new Set(['land', 'data', 'landing']);
 
 // The lines git prints for `args`, run without the environment a hook hands down.
 function gitLines(...args) {
@@ -1995,6 +2033,9 @@ async function main() {
   const source = argv.includes('--guards')
     ? JSON.parse(readFileSync(argv[argv.indexOf('--guards') + 1], 'utf8'))
     : GUARDS;
+  // The landing set is the commit set and the style guards: a job's commit runs no hook, so a
+  // whole-tree guard the land gate left out reached main unjudged and then refused every commit
+  // and every hand landing made on top of it.
   const guards = source.filter((g) => SETS[set].includes(g.kind));
   if (argv.includes('--json')) {
     console.log(JSON.stringify(guards, null, 2));

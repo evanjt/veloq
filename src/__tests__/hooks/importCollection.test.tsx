@@ -5,15 +5,19 @@
  */
 import { act, renderHook } from '@testing-library/react-native';
 import * as DocumentPicker from 'expo-document-picker';
+import { Directory } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
-import { FfiImportPhase } from 'veloqrs';
+import { Platform } from 'react-native';
+import { FfiImportOrigin, FfiImportPhase } from 'veloqrs';
 
 import { useImportCollection } from '@/features/settings/hooks/useImportCollection';
 import { importPickedArchive } from '@/features/settings/lib/backup';
 import {
   cancelCollectionImport,
+  confirmCollectionImport,
+  readImportPreview,
   readImportProgress,
-  startCollectionImport,
+  scanCollectionImport,
 } from '@/shared/native/collectionImport';
 
 jest.mock('expo-document-picker', () => ({
@@ -31,20 +35,67 @@ jest.mock('expo-file-system/legacy', () => ({
     requestDirectoryPermissionsAsync: jest.fn(),
     readDirectoryAsync: jest.fn(),
   },
+  getFreeDiskStorageAsync: jest.fn(async () => 10_000_000_000),
   getInfoAsync: jest.fn(),
 }));
+jest.mock('expo-file-system', () => {
+  /** A folder of the picked tree, holding what `mockTree` lists under its path. */
+  class MockDirectory {
+    uri: string;
+    constructor(mockUri: string) {
+      this.uri = mockUri;
+    }
+    get name() {
+      return this.uri.replace(/\/$/, '').split('/').pop()!;
+    }
+    list() {
+      return (mockTree[this.uri] ?? []).map((child: string) =>
+        child.endsWith('/') ? new MockDirectory(child) : new MockFile(child)
+      );
+    }
+    static pickDirectoryAsync = jest.fn();
+  }
+  class MockFile {
+    uri: string;
+    constructor(mockUri: string) {
+      this.uri = mockUri;
+    }
+    get name() {
+      return this.uri.split('/').pop()!;
+    }
+    get size() {
+      return mockSizes[this.uri] ?? 1024;
+    }
+  }
+  return { Directory: MockDirectory, File: MockFile };
+});
+/** Each folder of the picked tree by URI, listing its children; a folder's URI ends in a slash. */
+let mockTree: Record<string, string[]> = {};
+/** A picked file's size in bytes by URI, where it is not the default kilobyte. */
+let mockSizes: Record<string, number> = {};
 jest.mock('@/features/settings/lib/backup', () => ({
   importPickedArchive: jest.fn(),
 }));
 jest.mock('@/shared/native/collectionImport', () => ({
-  startCollectionImport: jest.fn(() => true),
+  scanCollectionImport: jest.fn(),
+  readImportPreview: jest.fn(),
+  confirmCollectionImport: jest.fn(() => true),
   cancelCollectionImport: jest.fn(),
   importReadsName: jest.fn((name: string) => /\.(fit|gpx|tcx|zip|gz)$/i.test(name)),
   readImportProgress: jest.fn(),
+  readImportHistory: jest.fn(() => []),
+  dropCollectionScan: jest.fn(),
 }));
 
 const picker = DocumentPicker.getDocumentAsync as jest.Mock;
-const start = startCollectionImport as jest.Mock;
+const scan = scanCollectionImport as jest.Mock;
+const confirmImport = confirmCollectionImport as jest.Mock;
+const preview = readImportPreview as jest.Mock;
+const scanned = {
+  runId: 3,
+  totals: { new: 2, enhances: 0, held: 0, notActivity: 0, unsupported: 0, unreadable: 0 },
+  imported: false,
+};
 const importArchive = importPickedArchive as jest.Mock;
 const read = readImportProgress as jest.Mock;
 const move = FileSystem.moveAsync as jest.Mock;
@@ -75,8 +126,15 @@ const done = {
 beforeEach(() => {
   jest.clearAllMocks();
   jest.useFakeTimers();
-  start.mockReturnValue(true);
-  read.mockReturnValue(running);
+  // A zip of an export holds no recording, so its scan reads nothing and the archive import runs.
+  scan.mockImplementation(async (uri: string) =>
+    uri.endsWith('.zip')
+      ? { runId: 9, totals: { ...scanned.totals, new: 0 }, imported: false }
+      : scanned
+  );
+  confirmImport.mockReturnValue(true);
+  preview.mockReturnValue({ entries: [], sports: [] });
+  read.mockReturnValue({ ...empty, phase: FfiImportPhase.Idle });
   importArchive.mockResolvedValue({
     form: 1,
     record: undefined,
@@ -102,8 +160,9 @@ it('hands both picked files to the engine in one call', async () => {
   });
 
   expect(picker).toHaveBeenCalledWith(expect.objectContaining({ multiple: true, type: '*/*' }));
-  expect(start).toHaveBeenCalledTimes(1);
-  const dir = start.mock.calls[0][0] as string;
+  expect(scan).toHaveBeenCalledTimes(1);
+  expect(confirmImport).not.toHaveBeenCalled();
+  const dir = scan.mock.calls[0][0] as string;
   expect(move.mock.calls.map(([m]) => m.to)).toEqual([`${dir}/a.fit`, `${dir}/b.fit`]);
 });
 
@@ -113,7 +172,7 @@ it('calls nothing when the picker is cancelled', async () => {
   await act(async () => {
     await result.current.pickFiles();
   });
-  expect(start).not.toHaveBeenCalled();
+  expect(scan).not.toHaveBeenCalled();
   expect(move).not.toHaveBeenCalled();
   expect(result.current.progress).toBeUndefined();
 });
@@ -122,6 +181,10 @@ it('shows the counts and the failed file with its reason, then deletes the copie
   picker.mockResolvedValue({
     canceled: false,
     assets: [{ uri: 'file:///cache/DocumentPicker/z9/all.zip', name: 'all.zip' }],
+  });
+  importArchive.mockImplementation(async () => {
+    read.mockReturnValue(running);
+    return { form: 1, ridesStored: 0, ridesSkipped: 0, ridesRefused: 0, jobStarted: true };
   });
   const { result } = await renderHook(() => useImportCollection());
   await act(async () => {
@@ -160,6 +223,7 @@ it('cancels the job and still deletes the copies when it settles', async () => {
     await result.current.pickFiles();
   });
   await act(async () => {
+    result.current.confirm();
     result.current.cancel();
   });
   expect(cancelCollectionImport).toHaveBeenCalledTimes(1);
@@ -172,8 +236,8 @@ it('cancels the job and still deletes the copies when it settles', async () => {
   expect(result.current.running).toBe(false);
 });
 
-it('deletes the copies when the engine refuses to start', async () => {
-  start.mockReturnValue(false);
+it('keeps the preview and says so when the engine refuses to store', async () => {
+  confirmImport.mockReturnValue(false);
   picker.mockResolvedValue({
     canceled: false,
     assets: [{ uri: 'file:///cache/DocumentPicker/a1/a.fit', name: 'a.fit' }],
@@ -182,9 +246,12 @@ it('deletes the copies when the engine refuses to start', async () => {
   await act(async () => {
     await result.current.pickFiles();
   });
-  expect(del).toHaveBeenCalled();
+  await act(async () => {
+    result.current.confirm();
+  });
   expect(result.current.running).toBe(false);
   expect(result.current.refused).toBe(true);
+  expect(result.current.preview?.runId).toBe(3);
 });
 
 const exportZip = {
@@ -208,7 +275,7 @@ it('sends an archive pick through the archive import and shows the export counts
   });
 
   expect(importArchive).toHaveBeenCalledWith('file:///cache/DocumentPicker/e1/export.zip');
-  expect(start).not.toHaveBeenCalled();
+  expect(confirmImport).not.toHaveBeenCalled();
   expect(result.current.running).toBe(false);
   expect(result.current.progress).toMatchObject({
     phase: FfiImportPhase.Done,
@@ -243,12 +310,13 @@ it('reports a refused archive and deletes the copy', async () => {
 });
 
 it('follows the file job when the archive is a zip of recordings', async () => {
+  read.mockReturnValue(running);
   picker.mockResolvedValue(exportZip);
   const { result } = await renderHook(() => useImportCollection());
   await act(async () => {
     await result.current.pickArchive();
   });
-  expect(start).not.toHaveBeenCalled();
+  expect(confirmImport).not.toHaveBeenCalled();
   expect(result.current.running).toBe(true);
   expect(result.current.progress?.phase).toBe(FfiImportPhase.Running);
 });
@@ -271,7 +339,93 @@ it('says another import is running when the archive started no job', async () =>
   expect(del).toHaveBeenCalled();
 });
 
-describe('a picked folder', () => {
+describe('a folder picked on iOS', () => {
+  const pick = Directory.pickDirectoryAsync as jest.Mock;
+  const copy = FileSystem.copyAsync as jest.Mock;
+  const root =
+    'file:///private/var/mobile/Containers/Shared/AppGroup/X/File%20Provider%20Storage/Watch/';
+  const originalOS = Platform.OS;
+
+  beforeEach(() => {
+    Platform.OS = 'ios';
+    mockTree = {
+      [root]: [`${root}Activity/`, `${root}Music/`, `${root}GarminDevice.xml`],
+      [`${root}Activity/`]: [`${root}Activity/2026-12-01.fit`, `${root}Activity/Laps/`],
+      [`${root}Activity/Laps/`]: [`${root}Activity/Laps/2026-12-02.FIT.gz`],
+      [`${root}Music/`]: [`${root}Music/song.mp3`],
+    };
+    mockSizes = {};
+    pick.mockImplementation(async () => new Directory(root));
+  });
+  afterEach(() => {
+    Platform.OS = originalOS;
+  });
+
+  it('copies every file the engine reads, at any depth, under its relative path, and scans it', async () => {
+    const { result } = await renderHook(() => useImportCollection());
+    await act(async () => {
+      await result.current.pickFolder();
+    });
+
+    expect(scan).toHaveBeenCalledTimes(1);
+    const [dir, origin] = scan.mock.calls[0] as [string, FfiImportOrigin];
+    expect(origin).toBe(FfiImportOrigin.Folder);
+    expect(copy.mock.calls.map(([c]) => c)).toEqual([
+      { from: `${root}Activity/2026-12-01.fit`, to: `${dir}/Activity/2026-12-01.fit` },
+      {
+        from: `${root}Activity/Laps/2026-12-02.FIT.gz`,
+        to: `${dir}/Activity/Laps/2026-12-02.FIT.gz`,
+      },
+    ]);
+    expect(confirmImport).not.toHaveBeenCalled();
+    expect(result.current.preview).toBeDefined();
+    expect(result.current.scanning).toBe(false);
+  });
+
+  it('stores the scanned folder only once the preview is confirmed', async () => {
+    const { result } = await renderHook(() => useImportCollection());
+    await act(async () => {
+      await result.current.pickFolder();
+    });
+    await act(async () => {
+      result.current.confirm();
+    });
+    expect(confirmImport).toHaveBeenCalledTimes(1);
+    expect(confirmImport.mock.calls[0][0]).toBe(scanned.runId);
+  });
+
+  it('copies nothing and says so when the folder will not fit on the device', async () => {
+    mockSizes[`${root}Activity/2026-12-01.fit`] = 20_000_000_000;
+    const { result } = await renderHook(() => useImportCollection());
+    await act(async () => {
+      await result.current.pickFolder();
+    });
+    expect(copy).not.toHaveBeenCalled();
+    expect(scan).not.toHaveBeenCalled();
+    expect(result.current.lowSpace).toBe(true);
+  });
+
+  it('starts nothing when the picker is dismissed', async () => {
+    pick.mockRejectedValue(Object.assign(new Error('dismissed'), { code: 'ERR_PICKER_CANCELLED' }));
+    const { result } = await renderHook(() => useImportCollection());
+    await act(async () => {
+      await result.current.pickFolder();
+    });
+    expect(copy).not.toHaveBeenCalled();
+    expect(scan).not.toHaveBeenCalled();
+    expect(result.current.scanning).toBe(false);
+  });
+});
+
+describe('a folder picked on Android', () => {
+  const originalOS = Platform.OS;
+  beforeEach(() => {
+    Platform.OS = 'android';
+  });
+  afterEach(() => {
+    Platform.OS = originalOS;
+  });
+
   const saf = FileSystem.StorageAccessFramework as unknown as {
     requestDirectoryPermissionsAsync: jest.Mock;
     readDirectoryAsync: jest.Mock;
@@ -301,8 +455,8 @@ describe('a picked folder', () => {
       await result.current.pickFolder();
     });
 
-    expect(start).toHaveBeenCalledTimes(1);
-    const dir = start.mock.calls[0][0] as string;
+    expect(scan).toHaveBeenCalledTimes(1);
+    const dir = scan.mock.calls[0][0] as string;
     expect(copy.mock.calls.map(([c]) => c.to)).toEqual([
       `${dir}/Activity/2026-12-01.fit`,
       `${dir}/Activity/2026-12-02.fit`,
@@ -317,6 +471,6 @@ describe('a picked folder', () => {
       await result.current.pickFolder();
     });
     expect(copy).not.toHaveBeenCalled();
-    expect(start).not.toHaveBeenCalled();
+    expect(scan).not.toHaveBeenCalled();
   });
 });

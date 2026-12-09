@@ -10,3 +10,4 @@ mod snapshot;
 mod spoken;
 mod strength;
 mod verdict;
+mod wellness_source;

@@ -1,5 +1,5 @@
 [workspace]
-members = ["tracematch", "veloqrs", "veloq-unseal", "veloq-link", "veloqrs/examples/link/rust"]
+members = ["tracematch", "veloqrs", "veloq-unseal", "veloq-link", "veloq-import", "veloq-cli", "veloq-python", "veloqrs/examples/link/rust"]
 resolver = "2"
 
 # Cargo only honours a profile declared at the workspace root. These lived in

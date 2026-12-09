@@ -20,7 +20,7 @@ use super::stored_curve_frame;
 use crate::net::offline_prefetch::{CURVE_DAYS, curve_window, split_curve_windows};
 use crate::persistence::PersistentEngine;
 use crate::persistence::bodies::CurveKind;
-use crate::persistence::curves::pooled::{pace_curve, power_curve};
+use crate::persistence::curves::pooled::{pace_curve, power_curve_with_unserved};
 use crate::persistence::screens::pooled::best_efforts_data;
 use crate::widget_snapshot::Clock;
 
@@ -115,7 +115,8 @@ fn raw(engine: &PersistentEngine, key: &Key, days: i64) -> String {
 fn as_read(engine: &PersistentEngine, key: &Key, days: i64) -> (String, BTreeMap<String, String>) {
     match key.kind {
         CurveKind::Power => {
-            let (_, curve) = power_curve(&engine.db, key.sport, days).expect("read");
+            let (_, curve) =
+                power_curve_with_unserved(&engine.db, key.sport, days, Clock::now()).expect("read");
             let mut curve = curve.expect("a stored body parses");
             curve.fetched_at = 0.0;
             let activities = std::mem::take(&mut curve.activities);

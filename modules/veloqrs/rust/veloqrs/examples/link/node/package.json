@@ -8,7 +8,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "self-check": "node client.mjs --self-check"
+    "self-check": "node client.mjs --self-check",
+    "test": "node --test"
   },
   "dependencies": {
     "node-datachannel": "0.33.7",

@@ -11,17 +11,25 @@ description = "Example clients for the Veloq link: pair by terminal QR, read the
 default = ["relay"]
 # The terminal tools: the relay WebSocket and the QR printer. The flow the tools
 # run is in the library without them, so the engine's tests need neither.
-relay = ["dep:tungstenite", "dep:qrcode"]
+relay = ["dep:tungstenite", "dep:qrcode", "dep:rustls", "veloq-link/relay"]
 
 [dependencies]
 veloq-link = { path = "../../../../veloq-link", features = ["client"] }
 serde_json = "1.0"
 tungstenite = { version = "0.30", optional = true, features = ["rustls-tls-webpki-roots"] }
+# The provider is named here because the workspace also compiles aws-lc-rs, and
+# with two providers rustls will not choose one from its features.
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
 qrcode = { version = "0.15", optional = true, default-features = false, features = ["std"] }
 
 [[bin]]
 name = "veloq-link-read"
 path = "src/bin/read.rs"
+required-features = ["relay"]
+
+[[bin]]
+name = "veloq-link-relay"
+path = "src/bin/relay.rs"
 required-features = ["relay"]
 
 [[bin]]

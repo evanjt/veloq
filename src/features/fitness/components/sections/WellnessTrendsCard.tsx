@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import type { RangeCoverage } from 'veloqrs';
 
 import { Button, ChartCard, ChartSkeleton, ErrorState, selectLabel } from '@/shared/ui';
-import { WellnessTrendsChart, type TimeRange } from '@/features/wellness';
+import { WellnessTrendsChart, useWellnessSource, type TimeRange } from '@/features/wellness';
 import type { WellnessData } from '@/types';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import type { SmoothingSheetInput } from '@/app/sheets/smoothing';
@@ -48,6 +48,7 @@ export function WellnessTrendsCard({
   onRetry,
 }: WellnessTrendsCardProps) {
   const { t } = useTranslation();
+  const source = useWellnessSource();
   // Null until the stored choice is read, so neither the chip nor the chart names a window the athlete did not pick.
   const [smoothingWindow, setSmoothingWindow] = useState<SmoothingWindow | null>(null);
   useEffect(() => {
@@ -114,6 +115,7 @@ export function WellnessTrendsCard({
           timeRange={timeRange}
           smoothingWindow={smoothingWindow}
           held={held}
+          source={source}
         />
       )}
     </ChartCard>

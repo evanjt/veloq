@@ -37,6 +37,26 @@ struct VeloqPushPayload {
     self.athleteId = athleteId
   }
 
+  /// Whether this push is a link wake the page asked to show: the visible kind.
+  /// A wake names no athlete and no activity, and a quiet wake has no alert, so
+  /// it never reaches the extension. A wake with no kind is quiet.
+  static func isVisibleLinkWake(userInfo: [AnyHashable: Any]) -> Bool {
+    visibleLinkWakeId(userInfo: userInfo) != nil
+  }
+
+  /// The wake id of a visible link wake, which the engine answers a browser's
+  /// name for, and nil for any other push.
+  static func visibleLinkWakeId(userInfo: [AnyHashable: Any]) -> String? {
+    let data = (userInfo["body"] as? [String: Any]) ?? rootFields(userInfo)
+    guard
+      data["event_type"] as? String == "LINK_WAKE",
+      let wake = data["wake"] as? String,
+      !wake.isEmpty,
+      data["kind"] as? String == "visible"
+    else { return nil }
+    return wake
+  }
+
   private static func rootFields(_ userInfo: [AnyHashable: Any]) -> [String: Any] {
     var fields: [String: Any] = [:]
     for (key, value) in userInfo {

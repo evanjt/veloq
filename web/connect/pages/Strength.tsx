@@ -10,7 +10,7 @@ import { balancePairName, muscleName } from '../../../src/features/strength/lib/
 import { BodyFigure } from '../BodyFigure';
 import { dayText, groupedNumber } from '../format';
 import { Chart } from '../charts/Chart';
-import { Sparkline } from '../charts/Sparkline';
+import { Sparkline, SPARK_HEIGHT } from '../charts/Sparkline';
 import { compareAction } from '../compareAction';
 import { exerciseCompareHref, MAX_EXERCISES } from '../exerciseCompare';
 import { settledNow, wallSeconds } from '../fitness';
@@ -29,7 +29,8 @@ import {
   splitText,
   type ExerciseRow,
 } from '../strengthView';
-import { Button, Card, CardHeader, DataTable, LinkButton, PeriodPicker, type Column } from '../ui';
+import { Button, Card, CardHeader, DataTable, LinkButton, type Column } from '../ui';
+import { PeriodPicker } from '../ui/PeriodPicker';
 import { tableFileName } from '../ui/tableCsv';
 import { filterCount, matchesFilter, readFilterText, withFilterText } from '../ui/filterText';
 import { useFilterDraft } from '../useFilterDraft';
@@ -87,7 +88,7 @@ function ProgressionCard({ progression, name }: { progression: Progression; name
       <Sparkline
         className="progression-line"
         range="zero"
-        height={32}
+        height={SPARK_HEIGHT.card}
         lines={[{ values: progression.weeklyWeightedSets }]}
       />
       <dl className="progression-facts">

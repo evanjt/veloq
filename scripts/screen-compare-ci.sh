@@ -44,9 +44,11 @@ candidates=screen-compare/candidates/$platform
 
 # Maestro resolves a flow's relative screenshot path against the workspace on
 # some versions and against its own run directory under ~/.maestro/tests on
-# others. Without captures in the workspace, the newest run's are used.
+# others. There the path sits under the flow's name and the command's name:
+# <run>/screen-compare/takeScreenshot/screenshots/compare. Without captures in
+# the workspace, the newest run's are used.
 if [ ! -d "$captures" ]; then
-  run_captures=$(ls -d "${HOME:-/nonexistent}"/.maestro/tests/*/screenshots/compare 2>/dev/null | sort | tail -1)
+  run_captures=$(ls -d "${HOME:-/nonexistent}"/.maestro/tests/*/screen-compare/takeScreenshot/screenshots/compare 2>/dev/null | sort | tail -1)
   if [ -n "$run_captures" ]; then
     echo "screen-compare-ci: no $captures, using the Maestro run at $run_captures" >&2
     captures=$run_captures

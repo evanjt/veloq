@@ -78,6 +78,14 @@ jest.mock('veloqrs', () => require('../src/__tests__/__shared__/veloqrsStub').wi
 
 // `react-native-iap` reaches a nitro TurboModule the same way, through
 // `shared/app`, which the same barrels pull in.
+// The Health Connect library registers a native module when it loads.
+jest.mock('react-native-health-connect', () => ({
+  getSdkStatus: async () => 1,
+  SdkAvailabilityStatus: { SDK_AVAILABLE: 3 },
+  initialize: async () => false,
+  getGrantedPermissions: async () => [],
+  requestPermission: async () => [],
+}));
 jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
 
 // The gesture handler's native module, which Jest does not load, answered by the

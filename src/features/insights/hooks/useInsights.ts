@@ -6,7 +6,7 @@ import { useFocusEffect } from 'expo-router';
 import { useEngineSubscription } from '@/shared/native/useEngineSubscription';
 import { useStableBy } from '@/shared/app/useStableBy';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
-import { useWellness } from '@/features/wellness';
+import { useHasWellnessSource, useWellness } from '@/features/wellness';
 import { localizeFormText } from '@/shared/format/number';
 import { useExperimental } from '@/features/settings/light';
 
@@ -99,6 +99,7 @@ export function useInsights(): {
 
   // Get wellness data for form/TSB (from TanStack Query, not FFI)
   const { data: wellnessData } = useWellness('1m');
+  const hasWellnessSource = useHasWellnessSource();
 
   // Only update when the latest CTL/ATL values actually change: the reason is
   // on `wellnessKey`.
@@ -160,7 +161,7 @@ export function useInsights(): {
           setInsights(result.insights);
           setFailed(result.failed);
           setForm(
-            data.form
+            data.form && hasWellnessSource
               ? {
                   zone: (data.form.formZone as FormZone | undefined) ?? null,
                   text: localizeFormText(data.form.formText),
@@ -182,7 +183,16 @@ export function useInsights(): {
       clearTimeout(settle);
       cancelRun?.();
     };
-  }, [trigger, focusTrigger, retryTrigger, stableWellness, t, isMetric, experimental]);
+  }, [
+    trigger,
+    focusTrigger,
+    retryTrigger,
+    stableWellness,
+    hasWellnessSource,
+    t,
+    isMetric,
+    experimental,
+  ]);
 
   // Stabilise reference -- only update when insight IDs actually change
   const stableInsights = useStableBy(insights, insights.map((i) => i.id).join(','));

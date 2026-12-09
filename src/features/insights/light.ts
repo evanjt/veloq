@@ -5,7 +5,14 @@
  */
 export { widgetInsights } from './lib/widgetInsights';
 export type { Insight, InsightCategory, TFunc } from './types';
-export { isForSignedInAthlete, pushDataAthleteId, tapTargetFromPushData } from './lib/pushPayload';
+export {
+  LINK_WAKE_EVENT,
+  isForSignedInAthlete,
+  linkWakeOf,
+  pushDataAthleteId,
+  tapTargetFromPushData,
+} from './lib/pushPayload';
+export type { LinkWake } from './lib/pushPayload';
 export { INSIGHTS_CONFIG, confidenceFrom } from './lib/config';
 export { HISTORY_MIN_POINTS } from './lib/sparkline';
 export { printedValue } from './lib/printedValue';

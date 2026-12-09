@@ -1,0 +1,145 @@
+/**
+ * Scenario: the app reads a night's sleep, resting heart rate, SDNN and body
+ * mass from the phone's health store and hands one record per day to the
+ * engine's platform wellness write.
+ *
+ * Expected behaviour: sleep stages that sum to one night belong to the day the
+ * night ends, even when it spans midnight; SDNN is handed over with its method;
+ * a denied grant hands nothing over; a repeat read hands a settled day once;
+ * what the read cannot give (sleep score, load) is never sent.
+ */
+import {
+  syncAppleWellness,
+  type AppleWellnessPlatform,
+  type AppleWellnessRead,
+  type PlatformWellnessDay,
+} from '../lib/appleHealthWellness';
+
+const DAY = 86400;
+// 2026-03-10T00:00:00Z
+const MARCH_10 = 1773100800;
+
+function read(extra: Partial<AppleWellnessRead> = {}): AppleWellnessRead {
+  return { restingHr: [], sdnn: [], bodyMass: [], sleep: [], ...extra };
+}
+
+function fixture(result: AppleWellnessRead, granted = true, since: string | null = null) {
+  const written: PlatformWellnessDay[][] = [];
+  const engine = {
+    upsertHealthPlatformWellness: jest.fn((days: PlatformWellnessDay[]) => {
+      written.push(days);
+    }),
+  };
+  let memory = since;
+  const store = {
+    load: jest.fn(async () => memory),
+    save: jest.fn(async (day: string) => {
+      memory = day;
+    }),
+  };
+  const platform: AppleWellnessPlatform = {
+    wellnessGranted: async () => granted,
+    readWellness: jest.fn(async () => result),
+  };
+  return { written, engine, store, platform, since: () => memory };
+}
+
+const asleep = (startUnix: number, endUnix: number, utcOffsetSecs = 0) => ({
+  startUnix,
+  endUnix,
+  utcOffsetSecs,
+});
+
+describe('syncAppleWellness', () => {
+  it('sums the stages of a night that crosses midnight into the day it ends', async () => {
+    const f = fixture(
+      read({
+        sleep: [
+          asleep(MARCH_10 - 2 * 3600, MARCH_10 + 3600), // 22:00 to 01:00
+          asleep(MARCH_10 + 2 * 3600, MARCH_10 + 7 * 3600), // 02:00 to 07:00
+        ],
+      })
+    );
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
+    expect(f.written.flat()).toEqual([{ date: '2026-03-10', sleepSecs: 8 * 3600 }]);
+  });
+
+  it('puts a night on the local day, by the offset of the interval', async () => {
+    const f = fixture(read({ sleep: [asleep(MARCH_10 - 3600, MARCH_10 + 6 * 3600, -2 * 3600)] }));
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
+    // Ends 06:00 UTC, which is 04:00 on the 10th at -02:00; the 23:00 start is on the 9th.
+    expect(f.written.flat()).toEqual([{ date: '2026-03-10', sleepSecs: 7 * 3600 }]);
+  });
+
+  it('stores SDNN with its method, as the day mean', async () => {
+    const f = fixture(
+      read({
+        sdnn: [
+          { unix: MARCH_10 + 100, value: 40, utcOffsetSecs: 0 },
+          { unix: MARCH_10 + 200, value: 60, utcOffsetSecs: 0 },
+        ],
+        restingHr: [{ unix: MARCH_10 + 300, value: 52, utcOffsetSecs: 0 }],
+        bodyMass: [
+          { unix: MARCH_10 + 400, value: 71, utcOffsetSecs: 0 },
+          { unix: MARCH_10 + 500, value: 70.5, utcOffsetSecs: 0 },
+        ],
+      })
+    );
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
+    expect(f.written.flat()).toEqual([
+      { date: '2026-03-10', hrv: 50, hrvMethod: 'sdnn', restingHr: 52, weight: 70.5 },
+    ]);
+  });
+
+  it('leaves the table untouched when the grant is denied', async () => {
+    const f = fixture(
+      read({ restingHr: [{ unix: MARCH_10, value: 50, utcOffsetSecs: 0 }] }),
+      false
+    );
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
+    expect(f.platform.readWellness).not.toHaveBeenCalled();
+    expect(f.engine.upsertHealthPlatformWellness).not.toHaveBeenCalled();
+    expect(f.store.save).not.toHaveBeenCalled();
+  });
+
+  it('hands nothing over when the store holds nothing', async () => {
+    const f = fixture(read());
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
+    expect(f.engine.upsertHealthPlatformWellness).not.toHaveBeenCalled();
+  });
+
+  it('reads on from the last settled day and feeds a settled day once', async () => {
+    const f = fixture(read({ restingHr: [{ unix: MARCH_10, value: 50, utcOffsetSecs: 0 }] }));
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
+    expect(f.platform.readWellness).toHaveBeenLastCalledWith({ sinceDate: null });
+    expect(f.since()).toBe('2026-03-11');
+
+    // The second read finds the same day again: the watermark has passed it.
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
+    expect(f.platform.readWellness).toHaveBeenLastCalledWith({ sinceDate: '2026-03-11' });
+    expect(f.engine.upsertHealthPlatformWellness).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps today open so a day that fills later is read again', async () => {
+    const f = fixture(read({ restingHr: [{ unix: MARCH_10 + DAY, value: 50, utcOffsetSecs: 0 }] }));
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-11');
+    expect(f.since()).toBe('2026-03-11');
+  });
+
+  it('does not move the watermark when the engine write fails', async () => {
+    const f = fixture(read({ restingHr: [{ unix: MARCH_10, value: 50, utcOffsetSecs: 0 }] }));
+    f.engine.upsertHealthPlatformWellness.mockImplementation(() => {
+      throw new Error('disk full');
+    });
+    await expect(syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12')).rejects.toThrow(
+      'disk full'
+    );
+    expect(f.store.save).not.toHaveBeenCalled();
+  });
+
+  it('ignores non-finite readings', async () => {
+    const f = fixture(read({ sdnn: [{ unix: MARCH_10, value: NaN, utcOffsetSecs: 0 }] }));
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
+    expect(f.engine.upsertHealthPlatformWellness).not.toHaveBeenCalled();
+  });
+});

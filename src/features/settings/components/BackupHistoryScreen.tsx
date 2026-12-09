@@ -15,12 +15,11 @@ import {
   getBackupFolderName,
   getWebdavConfig,
   icloudBackend,
-  isIcloudBackupOn,
   isIcloudSupported,
   isSharedBackupFolder,
   localBackend,
   webdavBackend,
-  type BackupBackend,
+  type RestoreSource,
   type BackupEntry,
 } from '@/features/settings/lib/autobackup';
 import {
@@ -67,18 +66,14 @@ export function BackupHistoryScreen() {
       const icloudSupported = isIcloudSupported();
       const driveAccount = isGoogleDriveSupported() ? await loadGoogleDriveAccount() : null;
       const candidates: RestorePointCandidate[] = [
-        ...(getWebdavConfig() !== null ? [{ backend: webdavBackend, listedWhenOff: false }] : []),
-        ...(getBackupFolderName() ? [{ backend: folderBackend, listedWhenOff: false }] : []),
-        ...(driveAccount ? [{ backend: googleDriveBackend, listedWhenOff: false }] : []),
-        // iCloud Drive is listed even while turned off, since the backups an earlier
-        // install wrote are still there.
-        ...(icloudSupported ? [{ backend: icloudBackend, listedWhenOff: true }] : []),
-        { backend: localBackend, listedWhenOff: false },
+        ...(getWebdavConfig() !== null ? [{ backend: webdavBackend, quiet: false }] : []),
+        ...(getBackupFolderName() ? [{ backend: folderBackend, quiet: false }] : []),
+        ...(driveAccount ? [{ backend: googleDriveBackend, quiet: false }] : []),
+        // The backups an earlier build wrote to iCloud Drive are still there, read only.
+        ...(icloudSupported ? [{ backend: icloudBackend, quiet: true }] : []),
+        { backend: localBackend, quiet: false },
       ];
-      const listing = await listRestorePoints(candidates, {
-        icloudOn: icloudSupported && isIcloudBackupOn(),
-        t,
-      });
+      const listing = await listRestorePoints(candidates, { t });
       if (!active) return;
       setGroups(listing.groups);
       setSetUpDestination(listing.setUpDestination);
@@ -99,7 +94,7 @@ export function BackupHistoryScreen() {
   }, [t, describeBackupError, restoreGeneration]);
 
   const handleRestoreEntry = useCallback(
-    async (backend: BackupBackend, entry: BackupEntry) => {
+    async (backend: RestoreSource, entry: BackupEntry) => {
       if (restoreRunning.current) return;
       restoreRunning.current = true;
       setRestoringEntry(entry.id);

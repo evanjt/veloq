@@ -82,6 +82,7 @@ Every flow names its app as `appId: ${APP_ID}`. `scripts/with-maestro.sh` and `.
 | `helpers/navigate-to-settings.yaml` | Deep link to settings screen |
 | `helpers/open-detection-preview.yaml` | Settings to routes and sections to the detection preview |
 | `helpers/unlock-developer-links.yaml` | Five taps on the settings version line, so a link to a developer screen opens in the build that ships as it does in the development build; held in memory for the session |
+| `helpers/unlock-debug.yaml` | The same five taps for the store capture: sent over adb by the capture server on Android, where Maestro's repeat is too slow, and a repeat on iOS |
 | `helpers/reveal.yaml` | Scroll `LIST` until a tap on the centre of `ELEMENT` lands on it, clear of the tab bar and the record button; `DIRECTION: UP` scrolls back towards the top |
 
 Usage in a flow:

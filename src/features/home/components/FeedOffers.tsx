@@ -9,6 +9,7 @@
 import React from 'react';
 
 import {
+  BackupMovedCard,
   GarminOfferCard,
   NotificationsCard,
   RestoreOfferCard,
@@ -30,6 +31,7 @@ export function FeedOffers() {
   return (
     <>
       {ask === 'restore' ? <RestoreOfferCard /> : null}
+      {ask === 'backupMoved' ? <BackupMovedCard /> : null}
       {ask === 'sectionsChanged' ? <SectionsChangedCard /> : null}
       {ask === 'seriesConsent' ? <StreamConsentCard /> : null}
       {ask === 'tourOffer' ? <TourOfferCard /> : null}

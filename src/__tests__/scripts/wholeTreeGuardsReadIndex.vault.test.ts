@@ -273,6 +273,52 @@ const CASES: Record<string, Case> = {
     violation: peerLock('>= 2.0.0'),
     args: ['--allow', 'allow.json'],
   },
+  'check-matchfile-targets': {
+    guard: 'check-matchfile-targets.mjs',
+    tree: {
+      'app.json': JSON.stringify({
+        expo: {
+          ios: { bundleIdentifier: 'com.example.app' },
+          plugins: ['./plugin/add-example'],
+        },
+      }),
+      'plugin/add-example.js':
+        "module.exports = {\n  targetBundleId: (id) => `${id}.ExampleTarget`,\n  add: (proj) => proj.addTarget('ExampleTarget', 'app_extension', 'ExampleTarget', 'x'),\n};\n",
+    },
+    target: 'config/fastlane/Matchfile',
+    clean: 'app_identifier(["com.example.app", "com.example.app.ExampleTarget"])\n',
+    violation: 'app_identifier(["com.example.app"])\n',
+  },
+  'check-connect-export-labels': {
+    guard: 'check-connect-export-labels.mjs',
+    tree: { 'web/connect/page.tsx': 'export const page = 1;\n' },
+    target: 'src/i18n/locales/en-GB.json',
+    clean: JSON.stringify({
+      connectPage: {
+        export: {
+          gpxTrack: 'GPX track',
+          fitActivity: 'FIT activity',
+          fitCourse: 'FIT course',
+          bulkGpx: 'GPX files',
+          bulkGpxCount: '{{count}} GPX files',
+          bulkFit: 'FIT files',
+          bulkFitCount: '{{count}} FIT files',
+        },
+      },
+    }),
+    violation: JSON.stringify({
+      connectPage: {
+        export: {
+          gpxTrack: 'GPX track',
+          fitActivity: 'FIT activity',
+          fitCourse: 'FIT course',
+          bulkGpx: 'GPX files',
+          bulkGpxCount: '{{count}} GPX files',
+          bulkFitCount: '{{count}} FIT files',
+        },
+      },
+    }),
+  },
   'lint-bash-empty-arrays': {
     guard: 'lint-bash-empty-arrays.mjs',
     tree: {},

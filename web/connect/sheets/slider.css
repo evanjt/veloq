@@ -1,0 +1,3 @@
+/* The range slider, which only the map's timeline draws, so its rules are added with the slider's
+   chunk rather than carried by the first open. */
+@import '@mantine/core/styles/Slider.layer.css';

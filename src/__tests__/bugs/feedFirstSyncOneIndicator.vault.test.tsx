@@ -110,6 +110,7 @@ async function renderFeedDuringFirstSync() {
       stepItemsDone: 12,
       stepItemsTotal: 40,
     }),
+    getLibrarySources: () => undefined,
     subscribe: () => () => {},
   });
   useAuthStore.setState({ isAuthenticated: true, athleteId: 'i1' });

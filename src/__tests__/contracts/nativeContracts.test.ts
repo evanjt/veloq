@@ -69,6 +69,7 @@ import {
   ELEVATION_SMOOTHING_POINTS,
 } from '@/features/recording/lib/elevationChange';
 import { GEO_KINDS } from '../../../web/connect/map/protocol';
+import type { FfiLinkGeoTracksAsk } from '../../../web/connect/schema';
 import { pushDataFor } from '../../../oauth-proxy/src/pushMessages';
 import { resolvedLocale } from '../i18n/resolvedLocale';
 
@@ -296,6 +297,16 @@ const CONTRACTS: Contract[] = [
     b: { file: `${PUSH}/VeloqPushEngine.swift`, has: 'veloq_push_activity(id, athlete)' },
   },
   {
+    agree: 'the iOS extension and the JavaScript task read a link wake by the same event type',
+    a: { file: `${PUSH}/VeloqPushPayload.swift`, has: '"LINK_WAKE"' },
+    b: { file: 'src/features/insights/lib/pushPayload.ts', has: "'LINK_WAKE'" },
+  },
+  {
+    agree: 'the iOS extension rewrites a link wake only for the visible kind the page names',
+    a: { file: `${PUSH}/VeloqPushPayload.swift`, has: 'data["kind"] as? String == "visible"' },
+    b: { file: 'src/features/insights/lib/pushPayload.ts', has: "obj.kind === 'visible'" },
+  },
+  {
     agree: 'the extension point names the class the extension declares',
     a: { file: `${PUSH}/Info.plist`, has: '$(PRODUCT_MODULE_NAME).NotificationService' },
     b: {
@@ -433,6 +444,14 @@ const CONTRACTS: Contract[] = [
     b: {
       file: 'src/features/insights/lib/pushPayload.ts',
       has: `ACTIVITY_LINK_ATHLETE_PARAM = '${ACTIVITY_LINK_ATHLETE_PARAM}'`,
+    },
+  },
+  {
+    agree: 'the app deletes the folder the share extension copies a shared file into',
+    a: { file: 'share/ios/ShareIntoViewController.swift', has: 'sharedIntoFolder = "shared-into"' },
+    b: {
+      file: 'src/features/settings/lib/openedBackup.ts',
+      has: "SHARED_INTO_FOLDER = 'shared-into'",
     },
   },
   {
@@ -813,6 +832,60 @@ const CONTRACTS: Contract[] = [
     b: {
       file: 'modules/veloq-recording-notification/android/src/main/java/com/veloq/recording/IndoorRecordingService.kt',
       has: 'ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE',
+    },
+  },
+  {
+    agree: 'the import bridge declares the JNI symbol Rust exports for the job read',
+    a: {
+      file: `${TILE_ANDROID}/ImportBridge.java`,
+      has: 'private static native String nativeProgress();',
+    },
+    b: {
+      file: `${RUST}/net/import/jni.rs`,
+      has: 'pub extern "system" fn Java_com_veloq_ImportBridge_nativeProgress<',
+    },
+  },
+  {
+    agree: 'the import service is declared with the foreground type it starts with',
+    a: {
+      file: 'modules/veloqrs/android/src/main/AndroidManifest.xml',
+      has: /android:name="com\.veloq\.ImportService"[\s\S]*?android:foregroundServiceType="dataSync"/,
+    },
+    b: {
+      file: `${TILE_ANDROID}/ImportService.kt`,
+      has: 'ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC',
+    },
+  },
+  {
+    agree: 'the app holds the permission the import service type needs to start',
+    a: {
+      file: 'modules/veloqrs/android/src/main/AndroidManifest.xml',
+      has: 'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
+    },
+    b: {
+      file: `${TILE_ANDROID}/ImportService.kt`,
+      has: 'ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC',
+    },
+  },
+  {
+    agree: 'the import module JavaScript holds an import running through is registered',
+    a: {
+      file: 'modules/veloqrs/expo-module.config.json',
+      has: '"com.veloq.VeloqImportModule"',
+    },
+    b: { file: `${TILE_ANDROID}/VeloqImportModule.kt`, has: 'Name("VeloqImport")' },
+  },
+  {
+    agree: 'the import module defines keepRunning, which the import service bridge calls',
+    a: { file: `${TILE_ANDROID}/VeloqImportModule.kt`, has: 'Function("keepRunning")' },
+    b: { file: 'src/shared/native/importService.ts', has: "('VeloqImport')?.keepRunning(" },
+  },
+  {
+    agree: 'the import service reads the phases the engine writes into its job read',
+    a: { file: `${TILE_ANDROID}/ImportService.kt`, has: 'phase == "done" || phase == "stopped"' },
+    b: {
+      file: `${RUST}/net/import/mod.rs`,
+      has: /State::Done => "done",[\s\S]*?State::Stopped\(_\) => "stopped",/,
     },
   },
   {
@@ -1294,6 +1367,17 @@ const CONTRACTS: Contract[] = [
     }))
   ),
   {
+    agree: 'VeloqEngineSuspension.h declares veloq_engine_resume_for_wake, a symbol Rust exports',
+    a: {
+      file: 'modules/veloq-app-group/ios/VeloqEngineSuspension.h',
+      has: 'veloq_engine_resume_for_wake(',
+    },
+    b: {
+      file: `${RUST}/persistence/suspension.rs`,
+      has: /pub extern "C" fn veloq_engine_resume_for_wake\(/,
+    },
+  },
+  {
     agree: 'the pod registers the subscriber that reports the background to the engine',
     a: {
       file: 'modules/veloq-app-group/expo-module.config.json',
@@ -1304,7 +1388,7 @@ const CONTRACTS: Contract[] = [
       has: 'public final class VeloqEngineSuspensionSubscriber: ExpoAppDelegateSubscriber',
     },
   },
-  ...['beginBackgroundTask', 'endBackgroundTask'].map((name) => ({
+  ...['beginBackgroundTask', 'endBackgroundTask', 'resumeEngineForWake'].map((name) => ({
     agree: `the App Group module defines the ${name} the app calls`,
     a: { file: 'src/shared/native/appGroup.ts', has: `mod?.${name}` },
     b: {
@@ -1312,6 +1396,14 @@ const CONTRACTS: Contract[] = [
       has: `Function("${name}")`,
     },
   })),
+  {
+    agree: 'the App Group module sends the task expiry the app listens for',
+    a: { file: 'src/shared/native/appGroup.ts', has: "addListener('onBackgroundTaskExpired'" },
+    b: {
+      file: 'modules/veloq-app-group/ios/VeloqAppGroupModule.swift',
+      has: 'sendEvent("onBackgroundTaskExpired", ["id": id])',
+    },
+  },
   {
     agree: 'the App Group module defines the prepareEngineForSuspension the app calls',
     a: { file: 'src/shared/native/appGroup.ts', has: 'mod?.prepareEngineForSuspension' },
@@ -1393,10 +1485,62 @@ const CONTRACTS: Contract[] = [
       b: { file, has: 'Function("takeRequest")' },
     },
   ]),
+  ...[
+    'modules/veloq-discovery/ios/VeloqDiscoveryModule.swift',
+    'modules/veloq-discovery/android/src/main/java/com/veloq/discovery/VeloqDiscoveryModule.kt',
+  ].flatMap((file) => [
+    {
+      agree: `the service announcer reads the module ${file} registers`,
+      a: { file: 'src/shared/native/serviceAnnouncer.ts', has: "('VeloqDiscovery')" },
+      b: { file, has: 'Name("VeloqDiscovery")' },
+    },
+    {
+      agree: `the service announcer calls the advertise ${file} defines`,
+      a: { file: 'src/shared/native/serviceAnnouncer.ts', has: 'native?.advertise(' },
+      b: { file, has: 'Function("advertise")' },
+    },
+    {
+      agree: `the service announcer calls the stop ${file} defines`,
+      a: { file: 'src/shared/native/serviceAnnouncer.ts', has: '?.stop()' },
+      b: { file, has: 'Function("stop")' },
+    },
+  ]),
+  {
+    agree: 'the service type the engine announces is one the Info.plist lets Bonjour announce',
+    a: {
+      file: 'modules/veloqrs/rust/veloq-link/src/discovery.rs',
+      has: 'pub const SERVICE_TYPE: &str = "_veloq._udp";',
+    },
+    b: { file: 'app.json', has: /"NSBonjourServices": \[\s*"_veloq\._udp"/ },
+  },
   {
     agree: 'the task identifier the refresh submits is one the Info.plist permits',
     a: { file: 'app.json', has: '"$(PRODUCT_BUNDLE_IDENTIFIER).widget-refresh"' },
     b: { file: 'modules/veloq-widget/ios/VeloqWidgetRefresh.swift', has: '".widget-refresh"' },
+  },
+  {
+    agree: 'the task identifier the import submits is one the Info.plist permits',
+    a: { file: 'app.json', has: '"$(PRODUCT_BUNDLE_IDENTIFIER).import"' },
+    b: { file: 'modules/veloq-widget/ios/VeloqImportTask.swift', has: '".import"' },
+  },
+  {
+    agree: 'the import task reads the job through the C entry the engine exports',
+    a: {
+      file: 'modules/veloq-widget/ios/VeloqImportTask.swift',
+      has: 'veloq_import_progress()',
+    },
+    b: { file: `${RUST}/net/import/c.rs`, has: 'pub extern "C" fn veloq_import_progress(' },
+  },
+  {
+    agree: 'the widget pod registers the iOS import module JavaScript holds an import through',
+    a: {
+      file: 'modules/veloq-widget/expo-module.config.json',
+      has: /"modules": \[[^\]]*"VeloqImportModule"/,
+    },
+    b: {
+      file: 'modules/veloq-widget/ios/VeloqImportModule.swift',
+      has: 'Name("VeloqImport")',
+    },
   },
   {
     agree: 'the pod registers the subscriber that registers the task before launch finishes',
@@ -1612,6 +1756,25 @@ function swiftProperties(swift: string, structName: string): string[] {
   const after = swift.slice(match.index + match[0].length);
   const body = after.slice(0, after.search(new RegExp(`^${match[1]}\\}`, 'm')));
   return [...body.matchAll(own)].map((m) => m[1]);
+}
+
+const HEALTH_IOS = 'modules/veloq-health/ios';
+
+/** The stored properties, `let` or `var`, of a Swift struct in the Apple Health join. */
+function healthPayloadFields(structName: string): string[] {
+  const swift = read(`${HEALTH_IOS}/HealthSessionJoin.swift`);
+  const body =
+    new RegExp(`^struct ${structName}\\b[^{]*\\{([\\s\\S]*?)^\\}`, 'm').exec(swift)?.[1] ?? '';
+  return [...body.matchAll(/^ {2}(?:let|var) (\w+):/gm)].map((m) => m[1]);
+}
+
+/** The engine's serde fields of a health session struct, camelCased as it reads them. */
+function healthSessionFields(structName: string): string[] {
+  const rust = read(`${RUST}/persistence/health_session.rs`);
+  const body = new RegExp(`pub struct ${structName} \\{([\\s\\S]*?)\\n\\}`).exec(rust)?.[1] ?? '';
+  return [...body.matchAll(/^ {4}pub (\w+):/gm)].map((m) =>
+    m[1].replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
+  );
 }
 
 function walk(dir: string, ext: string): string[] {
@@ -2233,6 +2396,37 @@ const SETS: SetContract[] = [
       ...[...engine.members.keys()].map((m) => `engine.${m}`),
     ],
   },
+  ...(
+    [
+      ['HealthSessionPayload', 'HealthSession'],
+      ['HealthSamplePayload', 'HealthSample'],
+      ['HealthLapPayload', 'HealthLap'],
+    ] as const
+  ).map(([swift, rust]) => ({
+    agree: `every field of the Apple Health ${swift} Swift encodes is a ${rust} field the engine reads`,
+    mode: 'equal' as const,
+    a: () => healthPayloadFields(swift),
+    b: () => healthSessionFields(rust),
+  })),
+  {
+    agree: 'every sport word the Apple Health reader writes is one the engine maps to a sport',
+    mode: 'within',
+    atLeast: 10,
+    a: () => {
+      const swift = read(`${HEALTH_IOS}/HealthPageReader.swift`);
+      const body =
+        /static func kind\(of type: HKWorkoutActivityType[\s\S]*?\n {2}\}/.exec(swift)?.[0] ?? '';
+      return [...body.matchAll(/"(\w+)"/g)]
+        .map((m) => m[1])
+        .filter((word) => word !== 'other')
+        .map((word) => word.toLowerCase());
+    },
+    b: () => {
+      const rust = read(`${RUST}/persistence/health_session.rs`);
+      const body = /pub fn sport_of\(kind: &str\)[\s\S]*?\n\}/.exec(rust)?.[0] ?? '';
+      return [...body.matchAll(/"([a-z0-9]+)"(?= *(?:\||=>))/g)].map((m) => m[1]);
+    },
+  },
 ];
 
 describe('name lists written on two sides agree', () => {
@@ -2603,6 +2797,16 @@ describe('the connect page schema follows the engine', () => {
   });
 
   it('asks every map geo kind with the keys its method takes', () => {
+    // Typed by the schema, so a field the method gains or loses fails the compile here.
+    const TRACKS_ASK: FfiLinkGeoTracksAsk = {
+      startDate: 0,
+      endDate: 1,
+      sportTypes: [],
+      distanceBand: 'all',
+      isMetric: true,
+      nameNeedle: '',
+      limit: 1,
+    };
     const requiredKeys = (type: string) => {
       const body = new RegExp(`^export type ${type} = \\{\\n([\\s\\S]*?)^\\};`, 'm').exec(
         schema
@@ -2616,8 +2820,15 @@ describe('the connect page schema follows the engine', () => {
     for (const [kind, entry] of Object.entries(GEO_KINDS)) {
       const method = methods.methods.find((m) => m.name === entry.method);
       expect(method).toBeDefined();
-      // The section version key is `<version>:<section id>`, the rest are one id.
-      const asked = Object.keys(entry.params(kind === 'section-version' ? '3:probe' : 'probe'));
+      // The section version key is `<version>:<section id>`, the tracks key is the ask as
+      // JSON, the rest are one id.
+      const key =
+        kind === 'section-version'
+          ? '3:probe'
+          : kind === 'tracks'
+            ? JSON.stringify(TRACKS_ASK)
+            : 'probe';
+      const asked = Object.keys(entry.params(key));
       expect({ kind, asked: asked.sort() }).toEqual({
         kind,
         asked: requiredKeys(method?.params ?? ''),
@@ -2637,7 +2848,10 @@ describe('the connect page schema follows the engine', () => {
     const rust = rustTypes();
     expect(schemaTypes.length).toBeGreaterThanOrEqual(named.size);
     for (const name of schemaTypes) {
-      const declared = rust.get(name);
+      // An item answer's type is its record with the library figures left out, so the record declares it.
+      const declared =
+        rust.get(name) ??
+        (name.endsWith('Item') ? rust.get(name.slice(0, -'Item'.length)) : undefined);
       expect([name, declared !== undefined]).toEqual([name, true]);
       if (name === 'FfiBounds') continue;
       expect(declared?.attributes).toMatch(/serde::Serialize|[(, ]Serialize/);
@@ -2675,6 +2889,7 @@ describe('the connect page schema follows the engine', () => {
       'FfiDirectionStats',
       'FfiGarminPull',
       'FfiJobRun',
+      'FfiLibraryCheck',
       'FfiLinkActivityPreview',
       'FfiLinkSectionAttempt',
       'FfiLinkSectionBest',

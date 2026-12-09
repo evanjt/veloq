@@ -91,21 +91,78 @@ impl SettingsManager {
         with_reader(crate::persistence::screens::cache_screen_data)?
     }
 
+    /// Every source the library has had, connected ones first. The session
+    /// lives while one of them, or the library itself, remains.
+    fn library_sources(
+        &self,
+    ) -> Result<Vec<crate::persistence::library_sources::FfiLibrarySourceEntry>, VeloqError> {
+        with_reader(crate::persistence::library_sources::list)?
+            .map_err(|e| VeloqError::database(format!("{e}")))
+    }
+
+    /// Whether a connected source serves wellness, and which. With none, every
+    /// wellness surface is hidden.
+    fn wellness_source(
+        &self,
+    ) -> Result<crate::persistence::library_sources::FfiWellnessSource, VeloqError> {
+        with_reader(crate::persistence::library_sources::wellness_source)?
+            .map_err(|e| VeloqError::database(format!("{e}")))
+    }
+
+    /// Connect a source to the library, or say again how it signs in. A
+    /// removed source is connected again on the same row. Returns whether
+    /// anything changed.
+    fn add_library_source(
+        &self,
+        kind: crate::persistence::library_sources::FfiSourceKind,
+        scheme: Option<crate::persistence::library_sources::FfiSourceScheme>,
+        account_ref: Option<String>,
+    ) -> Result<bool, VeloqError> {
+        let now = chrono::Utc::now().timestamp();
+        with_settings_writer(|conn| {
+            crate::persistence::library_sources::add(
+                conn,
+                kind,
+                scheme,
+                account_ref.as_deref(),
+                now,
+            )
+        })
+    }
+
+    /// Disconnect a source from the library. Every row it brought stays.
+    /// Returns whether a connected source was removed.
+    fn remove_library_source(
+        &self,
+        kind: crate::persistence::library_sources::FfiSourceKind,
+    ) -> Result<bool, VeloqError> {
+        let now = chrono::Utc::now().timestamp();
+        with_settings_writer(|conn| crate::persistence::library_sources::remove(conn, kind, now))
+    }
+
     /// The threshold figures of each offered sport, each with its source, and
     /// the default heart rate zone percentages.
     fn thresholds_screen_data(&self) -> Result<crate::FfiThresholdsScreenData, VeloqError> {
         with_reader(crate::persistence::screens::thresholds_screen_data)
     }
 
-    /// Set one threshold figure for a sport's family by hand, or clear it with
-    /// `None` so the activity files answer again. A value that is not a
-    /// positive number is refused.
+    /// Set one threshold figure for a sport's family by hand from the day
+    /// `effective_from` (`YYYY-MM-DD`), or from the start of history when it is
+    /// `None`, so rides before that day keep the figure in force on their own
+    /// date. A `value` of `None` clears the figure set from that day, and the
+    /// one before it answers again. A value that is not a positive number, or
+    /// a day that is not a date, is refused.
     fn set_threshold_override(
         &self,
         sport: String,
         field: crate::FfiThresholdField,
         value: Option<f64>,
+        effective_from: Option<String>,
     ) -> Result<(), VeloqError> {
+        let from = crate::persistence::fitness::sport_settings::parse_effective_from(
+            effective_from.as_deref(),
+        )
+        .map_err(|msg| VeloqError::ParseError { msg })?;
         with_settings_writer(|conn| {
             Ok(
                 crate::persistence::fitness::sport_settings::set_threshold_override(
@@ -113,8 +170,32 @@ impl SettingsManager {
                     &sport,
                     field.into(),
                     value,
+                    from,
                 ),
             )
+        })?
+        .map_err(|msg| VeloqError::ParseError { msg })
+    }
+
+    /// Set a sport family's zone bounds of one kind by hand, each the upper
+    /// edge of a zone in ascending order: percents of FTP for power, with 999
+    /// for an open top zone, and bpm for heart rate. `None` clears them, and
+    /// the sport settings or the defaults answer again. A list that is empty,
+    /// holds more than ten bounds, a bound that is not a positive number, or
+    /// bounds out of order is refused.
+    fn set_zones(
+        &self,
+        sport: String,
+        kind: crate::FfiZoneKind,
+        upper: Option<Vec<f64>>,
+    ) -> Result<(), VeloqError> {
+        with_settings_writer(|conn| {
+            Ok(crate::persistence::fitness::zone_settings::set_zones(
+                conn,
+                &sport,
+                kind.into(),
+                upper.as_deref(),
+            ))
         })?
         .map_err(|msg| VeloqError::ParseError { msg })
     }

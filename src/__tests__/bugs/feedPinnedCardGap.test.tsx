@@ -22,6 +22,8 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import { Keyboard, StyleSheet } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import { routesStatus } from 'veloqrs';
+import { openLaunchSession } from '../__shared__/launchSession';
 import { getEngine } from '@/shared/native/engine';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useDashboardPreferences } from '@/features/settings';
@@ -125,6 +127,19 @@ async function renderFeed(fontScale = 1) {
     subscribe: () => () => {},
   });
   useAuthStore.setState({ isAuthenticated: true, athleteId: 'i1' });
+  openLaunchSession();
+  (routesStatus.getRoutesStatusData as jest.Mock).mockReturnValue({
+    stream: {
+      phase: 'awaiting_consent',
+      completed: 0,
+      total: 0,
+      stored: 0,
+      estimateRequests: 400,
+      estimateBytes: 120_000_000,
+    },
+    streamRemaining: 400,
+    streamRemainingBytes: 120_000_000,
+  });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await render(
     <QueryClientProvider client={client}>

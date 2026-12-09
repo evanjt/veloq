@@ -169,6 +169,7 @@ export function CreateSectionPanel(props: {
         <Button
           variant="primary"
           disabled={!enough}
+          disabledReason={batch.blocked ? t(batch.blocked) : undefined}
           busy={saving}
           onClick={() => void save()}
         >

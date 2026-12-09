@@ -24,6 +24,7 @@ import {
   seconds,
   sectionRows,
   singles,
+  stats,
   streams,
   trackOf,
   type DemoActivity,
@@ -257,6 +258,14 @@ function highlightsOf(a: DemoActivity): Result<'feed.highlights'> {
   };
 }
 
+type SectionRow = Result<'routes.screen'>['sections'][number];
+
+/** A section row as a link answer about one item carries it: without the ranks among all sections. */
+function withoutRanks(row: SectionRow): Omit<SectionRow, 'rankScore' | 'sportRankScore'> {
+  const { rankScore: _rank, sportRankScore: _sport, ...rest } = row;
+  return rest;
+}
+
 function sectionObject(index: number): NonNullable<Result<'section.detail'>['section']> {
   const part = sectionPart(index);
   const passes = onRoute(index);
@@ -301,8 +310,6 @@ function sectionObject(index: number): NonNullable<Result<'section.detail'>['sec
     maxGradePercent: row?.maxGradePercent ?? null,
     klass: null,
     isLift: false,
-    rankScore: row?.rankScore ?? null,
-    sportRankScore: row?.sportRankScore ?? null,
   };
 }
 
@@ -371,14 +378,11 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
           fatigueDays: 7,
         }
       : null,
-    activityCount: ACTIVITIES.length,
     hasGpsTrack: a.sport.gps,
     hasSamples: true,
-    sectionCount: route === null ? 0 : 1,
     routeGroups: route === null ? [] : [routeGroupOf(route)],
     representativeSignature: '',
-    matchedSections:
-      route === null ? [] : [{ ...(sectionRows()[route] as object) } as never].slice(0, 1),
+    matchedSections: route === null ? [] : [withoutRanks(sectionRows()[route] as SectionRow)],
     customSections: [],
     encounters: encounter,
     memberships: [],
@@ -410,8 +414,15 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     poolSwim: a.sport.family === 'water' && !a.sport.gps ? poolSwim(a) : null,
     syncFailure: null,
     heldBack: null,
+    lostTrack: false,
+    originalUnreadable: false,
+    lostSeries: [],
     provenance: 'intervals',
     heatmapHidden: false,
+    edits: {
+      edited: { name: null, sport: null, description: null, rpe: null },
+      source: { name: a.name, sport: a.sport.type, description: null, rpe: null },
+    },
     imagerySharp: null,
     blocks: [],
   };
@@ -582,6 +593,41 @@ function deltaCurves(
       defaultReference: 'record',
     },
     reverse: null,
+  };
+}
+
+/**
+ * The streams of up to ten attempts along a line on the grid the delta curves use: each attempt's
+ * speed holds its average with a gentle swell, heart rate drifts up with the effort, and the line
+ * climbs to a crest and falls away.
+ */
+function lapSeries(
+  attempts: Attempt[],
+  distance: number,
+  startIndex: number
+): Result<'section.series'> {
+  const grid = range(CURVE_POINTS);
+  const share = (k: number) => k / (CURVE_POINTS - 1);
+  return {
+    gridStepM: distance / (CURVE_POINTS - 1),
+    lengthM: distance,
+    profile: {
+      elevationM: singles(grid.map((k) => 120 + 60 * Math.sin(share(k) * Math.PI))),
+      gradePercent: singles(grid.map((k) => 8 * Math.cos(share(k) * Math.PI))),
+    },
+    laps: attempts.slice(0, 10).map((attempt, index) => {
+      const mean = distance / Math.max(1, attempt.time);
+      return {
+        activityId: attempt.a.id,
+        startIndex,
+        direction: 'same',
+        speed: singles(grid.map((k) => mean * (1 + 0.1 * Math.sin(share(k) * 7 + index)))),
+        heartRate: singles(grid.map((k) => 128 + 22 * share(k) + 3 * Math.sin(k + index))),
+        power: singles(grid.map((k) => 190 + 40 * Math.sin(share(k) * 5 + index))),
+        cadence: singles(grid.map((k) => 84 + 6 * Math.sin(share(k) * 3 + index))),
+      };
+    }),
+    missing: [],
   };
 }
 
@@ -909,7 +955,6 @@ function routeAttempts(index: number): Result<'route.attempts'> {
 function routeDetail(index: number): Result<'route.detail'> {
   const list = onRoute(index);
   return {
-    activityCount: list.length,
     group: routeGroupOf(index),
     distanceMeters: routeLength(index),
     elevationGainMeters: Math.round((routeLength(index) / 1000) * 11),
@@ -1055,13 +1100,14 @@ const recentAttempt = (a: DemoActivity) => ({
 });
 
 function sectionStanding(id: string, index: number): Result<'section.standing'> {
+  const row = sectionRows()[index];
   return {
     id,
-    name: `Section ${index + 1}`,
+    name: row?.name ?? null,
     sportType: ROUTE_SPORT[index] ?? 'Ride',
     distanceMeters: sectionLength(index),
     elevationGainM: null,
-    traversalCount: 0,
+    traversalCount: row?.visitCount ?? 0,
     best: { forward: null, reverse: null },
     recent: attemptsOn(index)
       .slice(-STANDING_RECENT)
@@ -1151,7 +1197,6 @@ function sectionDetail(index: number): Result<'section.detail'> {
   const history = sectionHistory(index);
   const part = sectionPart(index);
   return {
-    activityCount: onRoute(index).length,
     section: sectionObject(index),
     retirement: null,
     mergeCandidates: [mergeCandidate(index)],
@@ -1281,6 +1326,7 @@ function strengthScreen(): Result<'strength.screen'> {
 
 function exerciseDetail(spec: (typeof STRENGTH)[number]): Result<'strength.exercise'> {
   const volumes = new Map<string, number>();
+  const held = { weight: 0, estimate: 0, volume: 0 };
   const sessions = strengthActivities
     .filter((a) => exercisesOf(a).some((e) => e.spec.category === spec.category))
     .slice(-14)
@@ -1288,20 +1334,41 @@ function exerciseDetail(spec: (typeof STRENGTH)[number]): Result<'strength.exerc
       const hit = exerciseSets(a).groups.find((g) => g.exerciseCategory === spec.category);
       const best = hit?.bestSet as NonNullable<typeof hit>['bestSet'] & object;
       const kg = best?.weightKg ?? null;
-      volumes.set(
-        a.id,
-        (hit?.sets ?? []).reduce(
-          (sum, set) => sum + (set.weightKg ?? 0) * (set.repetitions ?? 0),
-          0
-        )
+      const listed = hit?.sets ?? [];
+      const volume = listed.reduce(
+        (sum, set) => sum + (set.weightKg ?? 0) * (set.repetitions ?? 0),
+        0
       );
+      volumes.set(a.id, volume);
+      const estimate =
+        kg === null ? null : Math.round(kg * (1 + (best?.repetitions ?? 1) / 30) * 10) / 10;
+      const setBestSetRecord = kg !== null && kg > held.weight;
+      const setOneRepRecord = estimate !== null && estimate > held.estimate;
+      const setVolumeRecord = volume > held.volume;
+      held.weight = Math.max(held.weight, kg ?? 0);
+      held.estimate = Math.max(held.estimate, estimate ?? 0);
+      held.volume = Math.max(held.volume, volume);
       return {
         activityId: a.id,
         activityName: a.name,
         date: seconds(a.start),
         bestSet: { repetitions: best?.repetitions ?? null, weight: kg },
-        estimatedOneRepMax:
-          kg === null ? null : Math.round(kg * (1 + (best?.repetitions ?? 1) / 30) * 10) / 10,
+        estimatedOneRepMax: estimate,
+        sets: listed.map((set) => ({
+          setOrder: set.setOrder,
+          repetitions: set.repetitions ?? null,
+          weight: set.weightKg ?? null,
+          durationSecs: set.durationSecs ?? null,
+          estimatedOneRepMax:
+            set.weightKg == null
+              ? null
+              : Math.round(set.weightKg * (1 + (set.repetitions ?? 1) / 30) * 10) / 10,
+        })),
+        volume,
+        setCount: listed.length,
+        setBestSetRecord,
+        setOneRepRecord,
+        setVolumeRecord,
       };
     });
   const highest = <T>(items: T[], value: (item: T) => number): T | undefined =>
@@ -1337,6 +1404,42 @@ function exerciseDetail(spec: (typeof STRENGTH)[number]): Result<'strength.exerc
           }
         : null,
     },
+  };
+}
+
+function exerciseIndex(): Result<'strength.exercises'> {
+  const exercises = STRENGTH.map((spec) => {
+    const detail = exerciseDetail(spec);
+    const dates = detail.sessions.map((session) => session.date);
+    return {
+      exerciseCategory: spec.category,
+      exerciseName: spec.label,
+      primaryMuscles: [MUSCLES[spec.category % MUSCLES.length]?.slug ?? 'chest'],
+      secondaryMuscles: [MUSCLES[(spec.category + 1) % MUSCLES.length]?.slug ?? 'chest'],
+      sessions: detail.sessions.length,
+      firstDone: Math.min(...dates),
+      lastDone: Math.max(...dates),
+      bestSet: detail.records.bestSet,
+      oneRepMax: detail.records.oneRepMax,
+      bestVolume: detail.records.bestVolume,
+      recentOneRepMax: detail.sessions
+        .flatMap((session) =>
+          session.estimatedOneRepMax === null
+            ? []
+            : [
+                {
+                  activityId: session.activityId,
+                  date: session.date,
+                  value: session.estimatedOneRepMax,
+                },
+              ]
+        )
+        .slice(-8),
+    };
+  }).filter((row) => row.sessions > 0);
+  return {
+    weightSymbol: 'kg',
+    exercises: exercises.sort((a, b) => b.lastDone - a.lastDone),
   };
 }
 
@@ -1499,6 +1602,76 @@ const RECORDINGS: Result<'recordings.list'>['recordings'] = [
   rpeSent: at === 0,
 }));
 
+// ── Calendar ──
+
+/** The library's last whole week, Monday to Sunday, with its activities on their days. */
+function calendarScreen(): Result<'calendar.screen'> {
+  const sunday = LIBRARY_END;
+  const monday = sunday - 6 * DAY;
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const days = range(7).map((offset) => {
+    const date = iso(monday + offset * DAY);
+    const held = ACTIVITIES.filter((a) => isoLocal(a.start).startsWith(date));
+    const loaded = held.filter((a) => a.load > 0);
+    return {
+      date,
+      load: {
+        date,
+        status: loaded.length === 0 ? ('rest' as const) : ('complete' as const),
+        total: loaded.length === 0 ? null : loaded.reduce((sum, a) => sum + a.load, 0),
+        activityCount: held.length,
+      },
+      activities: held.map((a) => ({
+        id: a.id,
+        name: a.name,
+        sportType: a.sport.type,
+        family: a.sport.family,
+        startDateLocal: isoLocal(a.start),
+        movingTime: a.seconds,
+        distance: a.distance,
+        trainingLoad: a.load,
+        hasTrack: a.sport.gps,
+        plannedEventId: null,
+      })),
+      events: [],
+    };
+  });
+  const trend = (current: number, previous: number) => ({
+    glyph: current >= previous ? '↑' : '↓',
+    percent: previous === 0 ? null : Math.round(((current - previous) / previous) * 100),
+    change: current - previous,
+  });
+  const current = stats(monday, sunday + DAY);
+  const previous = stats(monday - 7 * DAY, monday);
+  return {
+    today: iso(sunday),
+    firstWeekday: 1,
+    plannedWindow: null,
+    days,
+    weeks: [
+      {
+        start: iso(monday),
+        end: iso(sunday),
+        partial: false,
+        plannedDuration: 0,
+        plannedLoad: 0,
+        comparison: {
+          current: { startTs: seconds(monday), endTs: seconds(sunday + DAY) - 1 },
+          previous: { startTs: seconds(monday - 7 * DAY), endTs: seconds(monday) - 1 },
+          currentStats: current,
+          previousStats: previous,
+          count: trend(current.count, previous.count),
+          duration: trend(current.totalDuration, previous.totalDuration),
+          distance: trend(current.totalDistance, previous.totalDistance),
+          load: trend(current.totalTss, previous.totalTss),
+          currentCoverage: 'loaded',
+          previousCoverage: 'loaded',
+        },
+      },
+    ],
+  };
+}
+
 // ── Planned events ──
 
 function plannedEvents(): Result<'insights.plannedEvents'> {
@@ -1514,6 +1687,11 @@ function plannedEvents(): Result<'insights.plannedEvents'> {
         target: 'power',
         movingTime: 4_500,
         trainingLoad: 78,
+        pairedActivityId: null,
+        distance: 41_000,
+        description: 'Two threshold blocks after a long warm-up',
+        fitness: 58.2,
+        fatigue: 64.9,
         lines: [
           {
             kind: 'work',
@@ -1563,6 +1741,11 @@ function plannedEvents(): Result<'insights.plannedEvents'> {
         target: null,
         movingTime: null,
         trainingLoad: null,
+        pairedActivityId: null,
+        distance: null,
+        description: null,
+        fitness: null,
+        fatigue: null,
         lines: [],
         bar: [],
       },
@@ -1625,6 +1808,34 @@ function bestEfforts(): Result<'fitness.bestEfforts'> {
   };
 }
 
+/** Two names given to ground. The second is dormant: no section on the library covers its ground now. */
+function names(): Result<'sections.names'> {
+  return {
+    names: [
+      {
+        intentId: 'ni-demo-1',
+        name: SECTION_NAMES[0] ?? 'Vineyard Climb',
+        encodedFootprint: encodeTrack(sectionPart(0)),
+        sportType: 'Ride',
+        createdAt: isoLocal(LIBRARY_END - 30 * DAY),
+        sectionId: 'section-0',
+        coverage: 1,
+        primary: true,
+      },
+      {
+        intentId: 'ni-demo-2',
+        name: 'Mill rise',
+        encodedFootprint: encodeTrack(sectionPart(1)),
+        sportType: 'Ride',
+        createdAt: isoLocal(LIBRARY_END - 60 * DAY),
+        sectionId: null,
+        coverage: 0,
+        primary: true,
+      },
+    ],
+  };
+}
+
 function retired(): Result<'sections.retired'> {
   return {
     retired: [
@@ -1676,6 +1887,31 @@ const everyActivity = newestFirst;
 const groupIds = range(LOOPS.length).map((index) => `route-${index}`);
 const sectionIds = range(LOOPS.length).map((index) => `section-${index}`);
 
+/** The figures of the first half of an activity, as the engine answers a range over it. */
+function activityRange(a: DemoActivity): Result<'activity.range'> {
+  const speed = speedOf(a);
+  const seconds = Math.round(a.seconds / 2);
+  return {
+    range: {
+      samples: seconds + 1,
+      elapsedSeconds: seconds,
+      movingSeconds: seconds,
+      distance: Math.round(a.distance / 2),
+      climb: Math.round(a.gain / 2),
+      descent: Math.round(a.gain / 2),
+      averageGrade: 0,
+      averageHeartRate: a.avgHr,
+      maxHeartRate: Math.round(a.avgHr * 1.15),
+      averageWatts: a.avgPower,
+      maxWatts: a.avgPower === null ? null : Math.round(a.avgPower * 1.8),
+      normalisedPower: a.avgPower === null ? null : Math.round(a.avgPower * 1.05),
+      averageSpeed: speed,
+      pace: null,
+      averageCadence: null,
+    },
+  };
+}
+
 /** The activities either side of one in the feed, newest first, as the engine answers them. */
 function neighboursOf(a: DemoActivity): Result<'activity.neighbours'> {
   const at = everyActivity.indexOf(a);
@@ -1693,7 +1929,8 @@ export function keyedResults(): Record<string, Rows<unknown>> {
   ) => Object.fromEntries(list.map((a) => [a.id, make(a)]));
   return {
     'activity.summary': forActivities((a) => activityDetail(a).summary),
-    'activity.streams': forActivities(streams),
+    'activity.streams': forActivities((a) => streams(a)),
+    'activity.streams#packed': forActivities((a) => streams(a, true)),
     'activity.detail': forActivities(activityDetail),
     'activity.neighbours': forActivities(neighboursOf),
     'activity.preview': forActivities(activityPreview),
@@ -1744,6 +1981,19 @@ export function keyedResults(): Record<string, Rows<unknown>> {
         id,
         performanceData(attemptsOn(at), sectionLength(at), ROUTE_SPORT[at] ?? 'Ride'),
       ])
+    ),
+    'route.series': Object.fromEntries(
+      groupIds.map((id, at) => [
+        id,
+        lapSeries(
+          onRoute(at).map((a) => ({ a, time: a.seconds })),
+          routeLength(at),
+          0
+        ),
+      ])
+    ),
+    'section.series': Object.fromEntries(
+      sectionIds.map((id, at) => [id, lapSeries(attemptsOn(at), sectionLength(at), 40)])
     ),
     'section.standing': Object.fromEntries(
       sectionIds.map((id, at) => [id, sectionStanding(id, at)])
@@ -1807,6 +2057,23 @@ export function keyedResults(): Record<string, Rows<unknown>> {
   };
 }
 
+/** The totals of the whole library, each figure summed over the rows that carry it. */
+function totalsOf(library: readonly DemoActivity[]): Result<'feed.totals'> {
+  const summed = (values: readonly (number | null)[]) => {
+    const present = values.filter((v): v is number => v !== null);
+    return { sum: present.reduce((a, b) => a + b, 0), rows: present.length };
+  };
+  return {
+    count: library.length,
+    distance: summed(library.map((a) => a.distance || null)),
+    movingTime: summed(library.map((a) => a.seconds)),
+    elapsedTime: summed([]),
+    climb: summed(library.map((a) => a.gain || null)),
+    load: summed(library.map((a) => a.load)),
+    calories: summed(library.map((a) => Math.round(a.seconds * 0.2))),
+  };
+}
+
 /** The library's span as the engine answers it: every start, and only the positive distances and times. */
 function filterBoundsOf(library: readonly DemoActivity[]): Result<'feed.filterBounds'> {
   const distances = library.map((a) => a.distance).filter((d) => d > 0);
@@ -1819,6 +2086,9 @@ function filterBoundsOf(library: readonly DemoActivity[]): Result<'feed.filterBo
     maxDistance: Math.max(...distances),
     minMovingTime: Math.min(...times),
     maxMovingTime: Math.max(...times),
+    figures: [],
+    sports: [],
+    devices: [],
   };
 }
 
@@ -1838,8 +2108,10 @@ export function moreResults(
       strengthCards: known.flatMap((a) => highlightsOf(a).strengthCards),
     },
     'feed.filterBounds': filterBoundsOf(everyActivity),
+    'feed.totals': totalsOf(everyActivity),
     'activity.summary': activityDetail(shown).summary,
     'activity.detail': activityDetail(shown),
+    'activity.range': activityRange(shown),
     'activity.neighbours': neighboursOf(shown),
     'activity.preview': activityPreview(shown),
     'activity.record': activityRecord(shown),
@@ -1869,17 +2141,21 @@ export function moreResults(
     'route.detail': first('route.detail'),
     'route.performance': first('route.performance'),
     'route.attempts': first('route.attempts'),
+    'route.series': first('route.series'),
     'route.standing': first('route.standing'),
     'section.detail': first('section.detail'),
     'section.performance': first('section.performance'),
+    'section.series': first('section.series'),
     'section.standing': first('section.standing'),
     'section.history': first('section.history'),
     'section.extensionTrack': first('section.extensionTrack'),
     'section.excluded': { activityIds: [] },
     'sections.retired': retired(),
+    'sections.names': names(),
     'fitness.bestEfforts': bestEfforts(),
     'strength.screen': strengthScreen(),
     'strength.exercise': exerciseDetail(STRENGTH[0]),
+    'strength.exercises': exerciseIndex(),
     'strength.muscle': {
       slug: 'chest',
       exercises: [
@@ -1938,6 +2214,15 @@ export function moreResults(
     'geo.sectionVersion': first('geo.sectionVersion'),
     'geo.sectionPasses': first('geo.sectionPasses'),
     'export.begin': { exportId: 'demo-export' },
+    'export.estimate': { rides: known.length, bytes: 0 },
+    'sync.changes': {
+      epoch: 'demo',
+      revision: 0,
+      reset: false,
+      domains: [],
+      changed: {},
+      gone: {},
+    },
     'export.status': {
       state: 'ready',
       bytes: 0,
@@ -1945,6 +2230,7 @@ export function moreResults(
       ridesDone: 0,
       sha256: null,
       error: null,
+      unreadableOriginals: [],
     },
     'export.read': { length: 0 },
     'export.done': { ok: true },
@@ -1961,36 +2247,147 @@ export function moreResults(
         divergenceThreshold: 30,
       },
     },
+    'detection.previewAreas': {
+      areas: [
+        {
+          binKey: '1027:162',
+          lat: 46.2,
+          lng: 7.35,
+          visitTotal: 18,
+          sectionCount: 3,
+          routeCount: 1,
+          name: 'Demo valley',
+          source: 'sections',
+        },
+      ],
+    },
+    'detection.previewCurrent': {
+      sections: [
+        {
+          id: 'section-0',
+          liveId: null,
+          status: 'unchanged',
+          name: 'Demo climb',
+          packedLine: [2, 0, 4_620_000, 735_000, 100, 100],
+          visits: 6,
+          distanceM: 1_200,
+          elevationGainM: 80,
+          avgGradePercent: 6.5,
+          pinned: false,
+        },
+      ],
+    },
+    'detection.previewProgress': {
+      state: 'complete',
+      phase: '',
+      completed: 0,
+      total: 0,
+      percent: 100,
+    },
+    'detection.previewTake': {
+      payload: {
+        pool: { activities: 12, empty: 0, unreadable: 0 },
+        elapsedMs: 420,
+        config: {
+          proximityThreshold: 50,
+          minSectionLength: 200,
+          maxSectionLength: 5_000,
+          minActivities: 2,
+          divergenceThreshold: 30,
+        },
+        counts: { current: 1, proposed: 2, unchanged: 1, changed: 0, new: 1, gone: 0 },
+        sections: [
+          {
+            id: 'section-0',
+            liveId: 'section-0',
+            status: 'unchanged',
+            name: 'Demo climb',
+            packedLine: [2, 0, 4_620_000, 735_000, 100, 100],
+            visits: 6,
+            distanceM: 1_200,
+            elevationGainM: 80,
+            avgGradePercent: 6.5,
+            pinned: false,
+          },
+          {
+            id: 'preview-1',
+            liveId: null,
+            status: 'new',
+            name: null,
+            packedLine: [2, 0, 4_621_000, 735_500, 120, 90],
+            visits: 3,
+            distanceM: 900,
+            elevationGainM: null,
+            avgGradePercent: null,
+            pinned: false,
+          },
+        ],
+      },
+    },
+    'detection.groupingPreview': {
+      outcome: 'grouped',
+      groups: [{ key: 'preview-group-0', activityIds: ['demo-test-0', 'demo-test-1'] }],
+      spreads: [{ groupId: 'route-0', previewGroups: 1 }],
+    },
+    'detection.previewStart': { outcome: 'started', retryAtMs: null },
+    'detection.previewCancel': { cancelled: true },
     'settings.thresholds': {
       profile: [
-        { field: 'restingHr', value: 47, source: 'file' },
-        { field: 'weightKg', value: 71.4, source: 'athlete' },
+        { field: 'restingHr', value: 47, source: 'file', effectiveFrom: null },
+        { field: 'weightKg', value: 71.4, source: 'athlete', effectiveFrom: '2026-02-01' },
       ],
       sports: [
         {
           sport: 'Ride',
           hrZones: { upper: [120, 140, 155, 170, 185], source: 'sportSettings' },
           powerZones: [55, 75, 90, 105, 120, 150, 999],
+          powerZoneSource: 'sportSettings',
+          powerZoneWatts: [131, 179, 214, 250, 286, 357, null],
+          hrZoneBpm: [120, 140, 155, 170, 185],
+          paceZones: null,
           figures: [
-            { field: 'ftp', value: 238, source: 'sportSettings' },
-            { field: 'thresholdHr', value: 168, source: 'sportSettings' },
-            { field: 'maxHr', value: 189, source: 'file' },
+            { field: 'ftp', value: 238, source: 'sportSettings', effectiveFrom: null },
+            { field: 'thresholdHr', value: 168, source: 'sportSettings', effectiveFrom: null },
+            { field: 'maxHr', value: 189, source: 'file', effectiveFrom: null },
           ],
         },
         {
           sport: 'Run',
           hrZones: { upper: [60, 70, 80, 90, 100], source: 'default' },
-          powerZones: [],
+          powerZones: [55, 75, 90, 105, 120, 150, 999],
+          powerZoneSource: 'default',
+          powerZoneWatts: [],
+          hrZoneBpm: [115, 134, 153, 172, 191],
+          paceZones: { upper: [77.5, 87.7, 94.3, 100, 103.4, 111.5, 999], source: 'default' },
           figures: [
-            { field: 'ftp', value: null, source: null },
-            { field: 'thresholdHr', value: 172, source: 'file' },
-            { field: 'maxHr', value: 191, source: 'athlete' },
+            { field: 'ftp', value: null, source: null, effectiveFrom: null },
+            { field: 'thresholdHr', value: 172, source: 'file', effectiveFrom: null },
+            { field: 'maxHr', value: 191, source: 'athlete', effectiveFrom: null },
+            { field: 'thresholdPace', value: 3.6, source: 'sportSettings', effectiveFrom: null },
           ],
         },
       ],
       hrZoneDefaultPercents: [60, 70, 80, 90, 100],
     },
+    'settings.thresholdHistory': {
+      sports: [
+        {
+          sport: 'Ride',
+          lanes: [
+            {
+              field: 'ftp',
+              inForce: 238,
+              changes: [],
+            },
+          ],
+        },
+      ],
+      eftp: { history: [], historyDays: [], changes: [], coverage: 'empty' },
+      thresholdPaces: [],
+      activityCoverage: 'loaded',
+    },
     'section.rename': done,
+    'section.removeName': done,
     'section.setLift': done,
     'section.accept': done,
     'section.acceptMany': { ok: true, ids: [] },
@@ -2017,11 +2414,14 @@ export function moreResults(
     'route.resetReference': done,
     'heatmap.setHidden': done,
     'heatmap.setHiddenMany': done,
+    'activity.readyMany': done,
+    'activity.stopReadyMany': done,
     'detection.setEnabled': done,
     'detection.setStrictness': done,
     'detection.setSectionConfig': done,
     'settings.set': done,
     'settings.setThreshold': done,
+    'settings.setZones': done,
     'garmin.connectKey': { status: 'connected', account: 'Demo Rider', pull: null },
     'garmin.disconnect': { status: 'off', account: null, pull: null },
     'garmin.state': { status: 'off', account: null, pull: null },
@@ -2036,9 +2436,51 @@ export function moreResults(
     'strength.revertSets': exerciseSets(
       strengthActivities[strengthActivities.length - 1] as DemoActivity
     ),
+    'calendar.screen': calendarScreen(),
+    'views.list': { views: [] },
+    'views.save': {
+      view: {
+        id: 'view-demo-1',
+        name: 'Demo view',
+        address: '#/fitness',
+        position: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      replaced: false,
+    },
+    'views.rename': {
+      id: 'view-demo-1',
+      name: 'Demo view',
+      address: '#/fitness',
+      position: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    'views.reorder': done,
+    'views.remove': done,
+    'calendar.fetchWindow': {
+      oldest: new Date(LIBRARY_END - 30 * DAY).toISOString().slice(0, 10),
+      newest: new Date(LIBRARY_END).toISOString().slice(0, 10),
+    },
     'import.begin': { importId: 1, offset: 0 },
+    'import.check': { files: [] },
     'import.commit': { jobId: 1 },
+    'import.preview': {
+      preview: {
+        runId: 1,
+        confirmed: false,
+        totals: { new: 39, enhances: 0, held: 2, notActivity: 0, unsupported: 1, unreadable: 0 },
+        kind: 'new',
+        firstStart: null,
+        lastStart: null,
+        sports: [],
+        entries: [],
+      },
+    },
+    'import.confirm': done,
     'import.cancel': done,
+    'import.stop': done,
     'import.status': {
       state: 'done',
       stopped: null,
@@ -2049,8 +2491,11 @@ export function moreResults(
       failed: 0,
       otherFormat: 1,
       skipped: 0,
+      ambiguous: 0,
       current: null,
       failures: [],
+      storedKeys: [],
+      ambiguousKeys: [],
     },
   };
 }

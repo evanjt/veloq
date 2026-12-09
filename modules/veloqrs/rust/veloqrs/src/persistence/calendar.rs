@@ -135,6 +135,20 @@ pub struct FfiPlannedEvent {
     pub lines: Vec<FfiPlanLine>,
     /// The step bar, one block per line.
     pub bar: Vec<FfiStepBlock>,
+    /// The id, as the library keys activities, of the activity that answered
+    /// this event. `None` when the event is unpaired or the id is empty or zero.
+    pub paired_activity_id: Option<String>,
+    /// The planned distance, in metres.
+    /// Unit: metre.
+    pub distance: Option<f64>,
+    /// The description as the athlete or coach wrote it.
+    pub description: Option<String>,
+    /// The fitness the source projects for the event's day.
+    /// Unit: tss.
+    pub fitness: Option<f64>,
+    /// The fatigue the source projects for the event's day.
+    /// Unit: tss.
+    pub fatigue: Option<f64>,
 }
 
 /// The most lines one plan expands to. A repeat count past any real session
@@ -158,6 +172,8 @@ struct PlanReferences {
 /// the event's sport, and the thresholds the plan carries.
 struct ZoneBasis<'a> {
     settings: &'a SportSettings,
+    /// The bpm edges the athlete set by hand for the sport, empty when none.
+    athlete_hr: &'a [f64],
     sport: &'a str,
     refs: PlanReferences,
 }
@@ -309,7 +325,7 @@ fn step_zone(step: &Value, basis: &ZoneBasis) -> Option<u32> {
             let bpm = midpoint(step.get("_hr"))
                 .filter(|b| *b > 0.0)
                 .or_else(|| absolute_reading(hr, &["bpm"], ("%lthr", lthr)))?;
-            super::screens::hr_zone_in(basis.settings, basis.sport, bpm)
+            super::screens::hr_zone_in(basis.settings, basis.athlete_hr, basis.sport, bpm)
         })
         .map(|zone| zone.min(TOP_ZONE))
 }
@@ -393,6 +409,7 @@ fn walk(
 fn expand_plan(
     doc: &Value,
     settings: &SportSettings,
+    athlete_hr: &[f64],
     sport: &str,
 ) -> (Vec<FfiPlanLine>, Vec<FfiStepBlock>) {
     let (mut lines, mut bar) = (Vec::new(), Vec::new());
@@ -401,6 +418,7 @@ fn expand_plan(
     };
     let basis = ZoneBasis {
         settings,
+        athlete_hr,
         sport,
         refs: PlanReferences {
             ftp: positive(doc.get("ftp")),
@@ -433,7 +451,11 @@ fn plan_target(raw: Option<&str>) -> Option<FfiPlanTarget> {
 
 /// One stored event body as the screens read it. `None` when the body does
 /// not parse or has no numeric id or dated start.
-fn planned_event(raw: &str, settings: &SportSettings) -> Option<FfiPlannedEvent> {
+fn planned_event(
+    raw: &str,
+    settings: &SportSettings,
+    athlete_hr: &dyn Fn(&str) -> Vec<f64>,
+) -> Option<FfiPlannedEvent> {
     let event: Value = serde_json::from_str(raw).ok()?;
     let id = event.get("id").and_then(|id| {
         id.as_f64()
@@ -448,7 +470,9 @@ fn planned_event(raw: &str, settings: &SportSettings) -> Option<FfiPlannedEvent>
     let sport = text("type").unwrap_or("").to_string();
     let category = category(text("category"));
     let (lines, bar) = match (category, event.get("workout_doc")) {
-        (FfiPlannedCategory::Workout, Some(doc)) => expand_plan(doc, settings, &sport),
+        (FfiPlannedCategory::Workout, Some(doc)) => {
+            expand_plan(doc, settings, &athlete_hr(&sport), &sport)
+        }
         _ => (Vec::new(), Vec::new()),
     };
     Some(FfiPlannedEvent {
@@ -462,13 +486,46 @@ fn planned_event(raw: &str, settings: &SportSettings) -> Option<FfiPlannedEvent>
         training_load: positive(event.get("icu_training_load")),
         lines,
         bar,
+        paired_activity_id: paired_activity_id(event.get("paired_activity_id")),
+        distance: positive(event.get("distance")),
+        description: text("description")
+            .filter(|d| !d.trim().is_empty())
+            .map(str::to_string),
+        fitness: finite(event.get("icu_ctl")),
+        fatigue: finite(event.get("icu_atl")),
     })
+}
+
+/// The paired activity's id as text: a string as stored, a number as its
+/// decimal form. Empty and zero mean no pairing.
+fn paired_activity_id(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::String(s) => Some(s.trim().to_string()).filter(|s| !s.is_empty() && s != "0"),
+        Value::Number(n) => n.as_u64().filter(|n| *n > 0).map(|n| n.to_string()),
+        _ => None,
+    }
 }
 
 pub(crate) mod pooled {
     use rusqlite::{Connection, Result};
 
     use super::{FfiPlannedEvent, SportSettings, planned_event};
+
+    /// The first and last local day a stored event falls on, `None` when no
+    /// event is stored.
+    pub(crate) fn stored_span(conn: &Connection) -> Result<Option<(String, String)>> {
+        let (oldest, newest): (Option<i64>, Option<i64>) = conn.query_row(
+            "SELECT MIN(date), MAX(date) FROM calendar_event_bodies",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let iso = |seconds: i64| {
+            chrono::DateTime::from_timestamp(seconds, 0).map(|at| at.format("%Y-%m-%d").to_string())
+        };
+        Ok(oldest
+            .zip(newest)
+            .and_then(|(first, last)| iso(first).zip(iso(last))))
+    }
 
     /// The calendar events stored over an inclusive window, oldest first. A
     /// body that does not parse, or has no id or day, is skipped.
@@ -482,7 +539,11 @@ pub(crate) mod pooled {
         let settings = SportSettings::read(conn);
         Ok(bodies
             .iter()
-            .filter_map(|raw| planned_event(raw, &settings))
+            .filter_map(|raw| {
+                planned_event(raw, &settings, &|sport| {
+                    crate::persistence::fitness::zone_settings::athlete_hr_bounds(conn, sport)
+                })
+            })
             .collect())
     }
 }
@@ -622,8 +683,65 @@ mod tests {
         assert!(target.lines.is_empty() && target.bar.is_empty());
     }
 
+    fn read_one(body: Value) -> FfiPlannedEvent {
+        let mut body = body;
+        body["id"] = json!(9100);
+        body["start_date_local"] = json!("2026-01-02T00:00:00");
+        planned_event(&body.to_string(), &SportSettings::default(), &|_| {
+            Vec::new()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn a_planned_event_carries_its_pairing_distance_description_and_projection() {
+        let event = read_one(json!({
+            "name": "Lantern hill repeats", "category": "WORKOUT", "type": "Ride",
+            "paired_activity_id": "i4242", "distance": 52_300.0,
+            "description": "Steady, then two hard efforts",
+            "icu_ctl": 61.5, "icu_atl": 70.25
+        }));
+        assert_eq!(event.paired_activity_id.as_deref(), Some("i4242"));
+        assert_eq!(event.distance, Some(52_300.0));
+        assert_eq!(
+            event.description.as_deref(),
+            Some("Steady, then two hard efforts")
+        );
+        assert_eq!(event.fitness, Some(61.5));
+        assert_eq!(event.fatigue, Some(70.25));
+    }
+
+    #[test]
+    fn a_planned_event_without_them_reads_none_for_each() {
+        let event = read_one(json!({ "name": "Rest", "category": "WORKOUT", "type": "Ride" }));
+        assert_eq!(event.paired_activity_id, None);
+        assert_eq!(event.distance, None);
+        assert_eq!(event.description, None);
+        assert_eq!(event.fitness, None);
+        assert_eq!(event.fatigue, None);
+    }
+
+    #[test]
+    fn an_empty_or_zero_pairing_and_an_empty_description_read_none() {
+        for paired in [json!(""), json!(0), json!("0"), json!(null)] {
+            let event = read_one(json!({ "paired_activity_id": paired, "description": "" }));
+            assert_eq!(event.paired_activity_id, None, "{paired}");
+            assert_eq!(event.description, None);
+        }
+        let event = read_one(json!({ "distance": 0, "icu_ctl": 0, "icu_atl": 0 }));
+        assert_eq!(event.distance, None);
+        assert_eq!(event.fitness, Some(0.0));
+        assert_eq!(event.fatigue, Some(0.0));
+    }
+
+    #[test]
+    fn a_numeric_pairing_reads_as_its_decimal_text() {
+        let event = read_one(json!({ "paired_activity_id": 4242 }));
+        assert_eq!(event.paired_activity_id.as_deref(), Some("4242"));
+    }
+
     fn expand(doc: Value) -> Vec<FfiPlanLine> {
-        expand_plan(&doc, &SportSettings::default(), "Ride").0
+        expand_plan(&doc, &SportSettings::default(), &[], "Ride").0
     }
 
     fn texts(lines: &[FfiPlanLine]) -> Vec<(FfiPlanLineKind, &str)> {
@@ -631,7 +749,7 @@ mod tests {
     }
 
     fn bar(doc: Value, settings: &str, sport: &str) -> Vec<FfiStepBlock> {
-        expand_plan(&doc, &SportSettings::parse(Some(settings)), sport).1
+        expand_plan(&doc, &SportSettings::parse(Some(settings)), &[], sport).1
     }
 
     fn zones(blocks: &[FfiStepBlock]) -> Vec<Option<u32>> {
@@ -849,7 +967,12 @@ mod tests {
             "Ride",
         );
         let lookup = |bpm| {
-            super::super::screens::hr_zone_in(&SportSettings::parse(Some(RIDE_ZONES)), "Ride", bpm)
+            super::super::screens::hr_zone_in(
+                &SportSettings::parse(Some(RIDE_ZONES)),
+                &[],
+                "Ride",
+                bpm,
+            )
         };
         assert_eq!(
             zones(&blocks),
@@ -866,7 +989,7 @@ mod tests {
             {"duration":600,"hr":{"start":90,"end":100,"units":"%lthr"}},
             {"duration":600,"pace":{"start":300,"end":310,"units":"secs/km"}}]});
         let settings = r#"[{"types":["Run"],"lthr":160,"hr_zones":[120,140,150,160,170,180,190]}]"#;
-        let (lines, blocks) = expand_plan(&doc, &SportSettings::parse(Some(settings)), "Run");
+        let (lines, blocks) = expand_plan(&doc, &SportSettings::parse(Some(settings)), &[], "Run");
         // 95 % of 160 bpm is 152 bpm, zone 4.
         assert_eq!(zones(&blocks), vec![Some(4), None]);
         assert_eq!(
@@ -925,6 +1048,7 @@ mod tests {
                         "target":target,"workout_doc":{"steps":[{"text":"A","duration":60}]}})
                 .to_string(),
                 &settings,
+                &|_| Vec::new(),
             )
             .unwrap()
         };
@@ -957,14 +1081,27 @@ mod tests {
         assert_eq!(event("WORKOUT", json!(null)).moving_time, None);
 
         assert!(
-            planned_event(r#"{"start_date_local":"2026-01-02T00:00:00"}"#, &settings).is_none()
+            planned_event(
+                r#"{"start_date_local":"2026-01-02T00:00:00"}"#,
+                &settings,
+                &|_| Vec::new()
+            )
+            .is_none()
         );
-        assert!(planned_event(r#"{"id":4,"start_date_local":7}"#, &settings).is_none());
-        assert!(planned_event("{", &settings).is_none());
+        assert!(
+            planned_event(
+                r#"{"id":4,"start_date_local":7}"#,
+                &settings,
+                &|_| Vec::new()
+            )
+            .is_none()
+        );
+        assert!(planned_event("{", &settings, &|_| Vec::new()).is_none());
         assert_eq!(
             planned_event(
                 r#"{"id":"42","start_date_local":"2026-01-02T00:00:00"}"#,
-                &settings
+                &settings,
+                &|_| Vec::new()
             )
             .unwrap()
             .id,

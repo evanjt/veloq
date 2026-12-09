@@ -1,0 +1,53 @@
+# A live recording screen for each of ride, run and strength, started from the record entry
+# screen. Each is discarded after, so nothing is saved to the library.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: end-ride.yaml
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://", TARGET: "home-screen" }
+- tapOn: { id: "record-fab", optional: true }
+- runFlow:
+    when:
+      visible: "(?i)discard"
+    commands:
+      - tapOn: "(?i)discard"
+- extendedWaitUntil:
+    visible: { id: "record-start" }
+    timeout: 15000
+    optional: true
+
+- runFlow:
+    file: ../../helpers/start-from-entry.yaml
+    env: { SPORT: Ride, ARMED: "true" }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "recording-type-ride", ID: "recording-timer" }
+- runFlow:
+    file: end-ride.yaml
+- tapOn: { id: "record-fab", optional: true }
+- runFlow:
+    file: ../../helpers/start-from-entry.yaml
+    env: { SPORT: Run, ARMED: "true" }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "recording-type-run", ID: "recording-timer" }
+- runFlow:
+    file: end-ride.yaml
+
+# Strength opens its own start form, then a session with the first exercise group.
+- tapOn: { id: "record-fab", optional: true }
+- runFlow:
+    file: ../../helpers/start-from-entry.yaml
+    env: { SPORT: WeightTraining, ARMED: "false" }
+- extendedWaitUntil:
+    visible: { id: "strength-start" }
+    timeout: 10000
+    optional: true
+- tapOn: { id: "strength-start-group-0", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "recording-type-strength", ID: "strength-session" }
+- runFlow:
+    file: end-ride.yaml

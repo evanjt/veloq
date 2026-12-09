@@ -211,6 +211,7 @@ function RecordingDetailScreenContent() {
     return (
       <ScreenSafeAreaView style={styles.center}>
         <EmptyState
+          testID="recording-detail-not-found"
           icon="record-circle-outline"
           title={t('recording.library.notFound', 'Recording not found')}
           actionLabel={t('common.back')}

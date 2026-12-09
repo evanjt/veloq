@@ -88,6 +88,11 @@ impl Scopes {
         self.words().join(",")
     }
 
+    /// Whether `self` lacks a right that `before` held.
+    pub fn narrows(self, before: Scopes) -> bool {
+        before.0 & !self.0 != 0
+    }
+
     /// What is held in both sets, which always includes `read`.
     pub fn narrowed_to(self, granted: Scopes) -> Scopes {
         Scopes(self.0 & granted.0 | Self::READ_ONLY.0)
@@ -99,18 +104,22 @@ impl Scopes {
 /// and only read.
 pub fn required(method: &str) -> Scope {
     match method {
-        "section.delete" | "strength.deleteWorkout" => Scope::Delete,
+        "section.delete" | "section.removeName" | "strength.deleteWorkout" => Scope::Delete,
         _ if !super::protocol::is_write(method) || method.starts_with("export.") => Scope::Read,
         _ if method.starts_with("import.") => Scope::Import,
         _ => Scope::Edit,
     }
 }
 
+/// The reply to a browser the phone has not linked. Every gate and method that
+/// refuses one answers this text.
+pub const NOT_LINKED: &str = "not linked";
+
 /// The reply that refuses `method` to a device that holds `held`, none when
 /// it may have it. A device that is not linked holds nothing.
 pub fn refusal(held: Option<Scopes>, method: &str) -> Option<String> {
     let Some(held) = held else {
-        return Some("not linked".into());
+        return Some(NOT_LINKED.into());
     };
     let needed = required(method);
     (!held.allows(needed))

@@ -16,22 +16,32 @@ export const STATUS: Record<State['name'], ParseKeys> = {
   connecting: 'connectPage.status.connecting',
   connected: 'connectPage.status.connected',
   update: 'connectPage.status.update',
+  reload: 'connectPage.status.reload',
 };
 
 /**
  * The sentence the waiting pane reads. Not reaching the phone from here comes
  * first, since only a change of network mends it; then why the phone left, since
- * it names what to do; then the long wait; then the standing line.
+ * it names what to do; then the long wait; then the standing line. A woken
+ * phone whose window closed asks nothing of the athlete, so it reads as the
+ * standing line rather than as the phone put away.
  */
 export function waitingKey(state: State): ParseKeys {
   if (state.name !== 'waiting' && state.name !== 'connecting') return 'connectPage.waiting.body';
   if (state.unreachable) return 'connectPage.waiting.unreachable';
   if (state.name === 'connecting') return 'connectPage.waiting.body';
+  if (state.directOnly) return 'connectPage.waiting.directOnly';
   if (state.reason === 'background') return 'connectPage.waiting.background';
   if (state.reason === 'disconnected') return 'connectPage.waiting.disconnected';
   if (state.reason === 'switchedOff') return 'connectPage.waiting.switchedOff';
   return state.long ? 'connectPage.waiting.long' : 'connectPage.waiting.body';
 }
+
+/**
+ * The status a transfer shows while the phone is away and holds its writes. The phone is away
+ * for the reason the background farewell gives, so the farewell's words are the ones shown.
+ */
+export const AWAY_KEY = 'connectPage.waiting.background' satisfies ParseKeys;
 
 /** The message a read carries while the link is down, told apart from a failure of the phone. */
 export const NOT_CONNECTED = 'not-connected';
@@ -78,6 +88,7 @@ const TONE: Record<State['name'], Tone> = {
   connecting: 'waiting',
   connected: 'live',
   update: 'warning',
+  reload: 'warning',
 };
 
 /**

@@ -48,6 +48,9 @@ pub struct FfiCurveActivity {
     pub weight: f64,
     pub start_date_local: String,
     pub race: bool,
+    /// `intervals` for an activity the server names, `veloq` for one whose
+    /// figures were worked out on the phone.
+    pub source: String,
 }
 
 /// A power curve for one sport and window, and when its body was fetched.
@@ -83,6 +86,9 @@ pub struct FfiPowerCurve {
     /// `intervals` for a body the server sent, `veloq` for one worked out on
     /// the phone from the library's own streams, which the chart says.
     pub source: String,
+    /// How many points of a server body were replaced by, or added from,
+    /// rides the server does not serve and so worked out on the phone.
+    pub local_points: u32,
 }
 
 /// A pace curve for one sport and window, and when its body was fetched.
@@ -124,6 +130,9 @@ pub struct FfiPaceCurve {
     /// `intervals` for a body the server sent, `veloq` for one worked out on
     /// the phone from the library's own streams, which the chart says.
     pub source: String,
+    /// How many points of a server body were replaced by, or added from,
+    /// rides the server does not serve and so worked out on the phone.
+    pub local_points: u32,
 }
 
 /// What a body that names no source of its own was made by.
@@ -139,6 +148,7 @@ struct RawCurveActivity {
     icu_weight: Option<f64>,
     start_date_local: Option<String>,
     race: Option<bool>,
+    source: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -195,6 +205,8 @@ struct RawPaceWindow {
 #[derive(Debug, Deserialize)]
 struct RawPowerCurve {
     source: Option<String>,
+    #[serde(rename = "localPoints")]
+    local_points: Option<u32>,
     list: Option<Vec<RawPowerWindow>>,
     activities: Option<HashMap<String, RawCurveActivity>>,
 }
@@ -202,6 +214,8 @@ struct RawPowerCurve {
 #[derive(Debug, Deserialize)]
 struct RawPaceCurve {
     source: Option<String>,
+    #[serde(rename = "localPoints")]
+    local_points: Option<u32>,
     list: Option<Vec<RawPaceWindow>>,
     activities: Option<HashMap<String, RawCurveActivity>>,
 }
@@ -221,6 +235,7 @@ fn activities_of(
                 weight: a.icu_weight.unwrap_or(0.0),
                 start_date_local: a.start_date_local.unwrap_or_default(),
                 race: a.race.unwrap_or(false),
+                source: a.source.unwrap_or_else(|| SERVER_SOURCE.to_string()),
             };
             (id, activity)
         })
@@ -301,6 +316,7 @@ pub fn parse_power_curve(body: &str, sport: &str, fetched_at: i64) -> Option<Ffi
         days: days.map(|v| v as f64),
         fetched_at: fetched_at as f64,
         source: parsed.source.unwrap_or_else(|| SERVER_SOURCE.to_string()),
+        local_points: parsed.local_points.unwrap_or(0),
     })
 }
 
@@ -361,6 +377,7 @@ pub fn parse_pace_curve(body: &str, sport: &str, fetched_at: i64) -> Option<FfiP
         days: days.map(|v| v as f64),
         fetched_at: fetched_at as f64,
         source: parsed.source.unwrap_or_else(|| SERVER_SOURCE.to_string()),
+        local_points: parsed.local_points.unwrap_or(0),
     })
 }
 
@@ -372,16 +389,56 @@ pub(crate) mod pooled {
     use crate::persistence::fitness::curves_local::{self, ends_before_today};
     use crate::widget_snapshot::Clock;
 
-    pub(crate) fn power_curve(
+    /// [`power_curve`] with the best of the rides intervals.icu does not
+    /// serve in the window ending now laid over the server's points.
+    pub(crate) fn power_curve_with_unserved(
         conn: &Connection,
         sport: &str,
         days: i64,
+        clock: Clock,
     ) -> Result<(bool, Option<FfiPowerCurve>)> {
         let stored = stored_curve(conn, CurveKind::Power, sport, days, false)?;
         let fetched = stored.is_some();
-        let curve =
-            stored.and_then(|body| parse_power_curve(&body.raw, sport, body.fetched_at as i64));
-        Ok((fetched, curve))
+        let Some(body) = stored else {
+            return Ok((fetched, None));
+        };
+        let raw = curves_local::with_unserved_rides(
+            conn,
+            CurveKind::Power,
+            sport,
+            days,
+            &body.raw,
+            clock,
+        )?;
+        Ok((
+            fetched,
+            parse_power_curve(&raw, sport, body.fetched_at as i64),
+        ))
+    }
+
+    /// [`pace_curve`] as [`power_curve_with_unserved`] reads power. The rides
+    /// hold no grade adjusted pace, so that curve is the server's alone.
+    pub(crate) fn pace_curve_with_unserved(
+        conn: &Connection,
+        sport: &str,
+        days: i64,
+        gap: bool,
+        clock: Clock,
+    ) -> Result<(bool, Option<FfiPaceCurve>)> {
+        let stored = stored_curve(conn, CurveKind::Pace, sport, days, gap)?;
+        let fetched = stored.is_some();
+        let Some(body) = stored else {
+            return Ok((fetched, None));
+        };
+        let raw = if gap {
+            body.raw.clone()
+        } else {
+            curves_local::with_unserved_rides(conn, CurveKind::Pace, sport, days, &body.raw, clock)?
+        };
+        Ok((
+            fetched,
+            parse_pace_curve(&raw, sport, body.fetched_at as i64),
+        ))
     }
 
     pub(crate) fn pace_curve(
@@ -420,7 +477,7 @@ pub(crate) mod pooled {
                     curves_local::power_curve_ending(conn, sport, days, end, clock.now_seconds)?;
                 Ok((true, curve))
             }
-            None => power_curve(conn, sport, days),
+            None => power_curve_with_unserved(conn, sport, days, clock),
         }
     }
 
@@ -442,7 +499,7 @@ pub(crate) mod pooled {
                     curves_local::pace_curve_ending(conn, sport, days, end, clock.now_seconds)?;
                 Ok((true, curve))
             }
-            None => pace_curve(conn, sport, days, gap),
+            None => pace_curve_with_unserved(conn, sport, days, gap, clock),
         }
     }
 }

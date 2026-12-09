@@ -6,9 +6,11 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
 import { usePermissionUpgrade } from '@/features/recording/hooks/usePermissionUpgrade';
+import { useSwitchToApiKey } from '@/features/recording/hooks/useSwitchToApiKey';
 import { spacing } from '@/theme';
 import { InlineNotice } from '@/shared/ui/InlineNotice';
 import { GrantAccessButton } from './GrantAccessButton';
+import { UseApiKeyButton } from './UseApiKeyButton';
 
 function PermissionUpgradeBannerInner() {
   const { t } = useTranslation();
@@ -16,7 +18,9 @@ function PermissionUpgradeBannerInner() {
   const hasWritePermission = useUploadPermissionStore((s) => s.hasWritePermission);
   const bannerDismissed = useUploadPermissionStore((s) => s.bannerDismissed);
   const dismissBanner = useUploadPermissionStore((s) => s.dismissBanner);
-  const { upgradePermissions, isUpgrading, error } = usePermissionUpgrade();
+  const { upgradePermissions, isUpgrading, error, offersApiKey } = usePermissionUpgrade();
+  const apiKey = useSwitchToApiKey();
+  const failure = error ?? apiKey.error;
 
   // Only show for OAuth users without confirmed write permission, and not dismissed
   if (!sourceFor({ authMethod })?.can.scoped || hasWritePermission === true || bannerDismissed)
@@ -28,8 +32,13 @@ function PermissionUpgradeBannerInner() {
       tone="warning"
       icon="shield-lock-outline"
       title={t('recording.permissionNeeded', 'Permission needed to upload activities')}
-      detail={error}
-      action={<GrantAccessButton onPress={upgradePermissions} loading={isUpgrading} small />}
+      detail={failure}
+      action={
+        <>
+          <GrantAccessButton onPress={upgradePermissions} loading={isUpgrading} small />
+          {offersApiKey ? <UseApiKeyButton onPress={apiKey.switchToApiKey} small /> : null}
+        </>
+      }
       onDismiss={dismissBanner}
       style={styles.container}
     />

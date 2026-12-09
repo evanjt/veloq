@@ -50,12 +50,15 @@ for (const id of DEBUG_IDS) {
   if (!asserted.has(id)) failures.push(`.maestro/${HELPER} does not assert ${id} is absent`);
 }
 
-const isShot = (step) => typeof step?.takeScreenshot !== 'undefined';
+const isShot = (step) =>
+  typeof step?.takeScreenshot !== 'undefined' || step?.runFlow?.file === 'helpers/store-shot.yaml';
 const runsHelper = (step) => step?.runFlow?.file === HELPER;
 const switchesDebugOff = (step) =>
   step?.runFlow?.when?.visible?.id === SWITCH && step.runFlow.when.visible.checked === true;
+// Turning debug mode off locks the switch away, so a flow may assert it reads off or assert it gone.
 const assertsSwitchOff = (step) =>
-  step?.assertVisible?.id === SWITCH && step.assertVisible.checked === false;
+  (step?.assertVisible?.id === SWITCH && step.assertVisible.checked === false) ||
+  step?.assertNotVisible?.id === SWITCH;
 
 const flow = commandsOf(readYaml(FLOW));
 flow.forEach((step, index) => {

@@ -9,6 +9,7 @@ scripts/style-combo-baseline.json merge=ratchet-baseline
 # (scripts/regenerate-link-files.mjs), so two branches that each add a link
 # method never conflict here.
 web/connect/methods.json merge=regenerated
+python/veloq-link/src/veloq_link/methods.json merge=regenerated
 modules/veloqrs/rust/veloqrs/examples/link/vectors.json merge=regenerated
 web/connect/schema.d.ts merge=regenerated
 web/connect/schema.json merge=regenerated

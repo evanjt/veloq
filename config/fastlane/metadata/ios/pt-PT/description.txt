@@ -28,7 +28,7 @@ Notificações
 Uma notificação com o nome do percurso e os recordes pessoais quando chega uma nova atividade. Desativada até a ativar.
 
 Backups
-Cópias de segurança automáticas das suas definições e edições de troços no iCloud Drive, numa pasta ou num servidor WebDAV.
+Cópias de segurança automáticas das suas definições e edições de troços numa pasta à sua escolha ou num servidor WebDAV.
 
 Privacidade
 Os seus dados de treino ficam no seu dispositivo. Sem análises, sem rastreio. As notificações push opcionais guardam o seu ID de atleta intervals.icu e um token do dispositivo no nosso servidor, apagados automaticamente após 30 dias. Código aberto sob Apache 2.0.

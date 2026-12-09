@@ -231,7 +231,9 @@ describe('the recordings list columns and selection', () => {
     const phone = fakeSession(ENGINE_RIDE);
     const root = await mount(phone.wrap(<RecordingsPage route={route('recordings')} />));
     await act(async () => {
-      buttonNamed(root, 'connectPage.table.selectAll').props.onClick();
+      root.root
+        .findByProps({ 'aria-label': 'connectPage.table.selectAll' })
+        .props.onChange({ nativeEvent: {} });
     });
     await settle();
     await act(async () => {

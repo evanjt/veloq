@@ -24,6 +24,8 @@
  */
 import { hasStarted, isRetryableStart, FfiStartOutcome, startOutcome, sync } from 'veloqrs';
 
+import { readAppleHealthIfEnabled } from '@/features/health/lib/appleHealthSource';
+
 import { getEngine } from './engine';
 
 let waiting: (() => void) | null = null;
@@ -42,6 +44,7 @@ export function requestSyncRefresh(): FfiStartOutcome {
   const engine = getEngine();
   if (!engine) return FfiStartOutcome.NotReady;
 
+  void readAppleHealthIfEnabled();
   const result = sync.syncNow(true);
   const outcome = startOutcome(result);
   if (hasStarted(result) || !isRetryableStart(result)) return outcome;

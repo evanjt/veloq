@@ -1,0 +1,55 @@
+# The settings sheets: language, tile cache budget and history range.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://display-settings", TARGET: "display-settings-screen" }
+- scrollUntilVisible:
+    element: { id: "settings-language-row" }
+    direction: DOWN
+    timeout: 10000
+    optional: true
+- tapOn: { id: "settings-language-row", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-language", ID: "language-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "language-sheet" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://cache-settings", TARGET: "settings-storage-stats" }
+- scrollUntilVisible:
+    element: { id: "settings-tile-cache-limit" }
+    direction: DOWN
+    timeout: 10000
+    optional: true
+- tapOn: { id: "settings-tile-cache-limit", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-tile-cache-budget", ID: "settings-tile-cache-picker" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "settings-tile-cache-picker" }
+
+# Settings opens the history range sheet on the request the retired sync settings
+# link is routed to. The flow names that request, which the app opens as written.
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://settings?historyRange=1", TARGET: "history-range-sheet" }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-history-range", ID: "history-range-sheet" }
+# Otherwise the map's Expand range link opens it.
+- runFlow:
+    when:
+      notVisible: { id: "history-range-sheet" }
+    commands:
+      - runFlow:
+          file: go.yaml
+          env: { LINK: "veloq://map", TARGET: "map-screen" }
+      - tapOn: { text: "Expand range", optional: true }
+      - runFlow:
+          file: shot.yaml
+          env: { NAME: "sheets-history-range", ID: "history-range-sheet" }

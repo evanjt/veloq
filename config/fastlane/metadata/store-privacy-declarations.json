@@ -148,7 +148,7 @@
         "what": "iCloud Drive backups",
         "carriers": ["plugin:react-native-cloud-storage"],
         "reason": "athletesOwnAccount",
-        "note": "On iPhone the backup goes to the Veloq folder in the athlete's own iCloud Drive. It reaches no server of ours, and only the athlete's devices can read it."
+        "note": "On iPhone this build writes none to iCloud Drive. It reads, for a restore, the backups earlier versions wrote to the Veloq folder in the athlete's own iCloud Drive, and it reaches no server of ours."
       },
       {
         "what": "Location",
@@ -278,7 +278,7 @@
         "what": "iCloud Drive backups",
         "carriers": ["plugin:react-native-cloud-storage"],
         "reason": "athletesOwnAccount",
-        "note": "On iPhone the backup goes to the Veloq folder in the athlete's own iCloud Drive. It reaches no server of ours, and only the athlete's devices can read it."
+        "note": "On iPhone this build writes none to iCloud Drive. It reads, for a restore, the backups earlier versions wrote to the Veloq folder in the athlete's own iCloud Drive, and it reaches no server of ours."
       },
       {
         "what": "Google Drive backups",

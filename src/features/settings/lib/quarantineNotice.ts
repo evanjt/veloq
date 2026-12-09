@@ -4,7 +4,8 @@
  * A quarantine renames a database that cannot be opened aside and starts a
  * fresh one, which is the right call: the alternative is an engine that is
  * bricked on every launch. The engine carries over the rows a rebuild cannot
- * re-derive and counts them; the catalogue is left behind because the next
+ * re-derive and counts them, the rides read from a file or recorded on the
+ * phone among them; the rest of the catalogue is left behind because the next
  * sync refills it.
  *
  * This is only the rule for turning the report counts into a sentence. A count
@@ -14,7 +15,14 @@
 import type { FfiQuarantineReport } from 'veloqrs';
 
 export type QuarantineNoticeKey =
-  'sections' | 'history' | 'geometry' | 'pins' | 'intents' | 'recordings' | 'routeNames';
+  | 'ridesCarried'
+  | 'sections'
+  | 'history'
+  | 'geometry'
+  | 'pins'
+  | 'intents'
+  | 'recordings'
+  | 'routeNames';
 
 interface QuarantineNoticePart {
   key: QuarantineNoticeKey;
@@ -22,12 +30,14 @@ interface QuarantineNoticePart {
 }
 
 /**
- * The athlete's own sections first, because those are what they would miss.
- * The rest follow in the order they mean something to someone reading: what
- * happened to those sections, then the geometry behind them, then the pins on
- * it, then the corridors they removed.
+ * The rides no sync brings back first, with the recordings and route names
+ * that live only on this phone, then the athlete's own sections, because those
+ * are what they would miss. The rest follow in the order they mean something
+ * to someone reading: what happened to those sections, then the geometry
+ * behind them, then the pins on it, then the corridors they removed.
  */
 const ORDER: QuarantineNoticeKey[] = [
+  'ridesCarried',
   'recordings',
   'routeNames',
   'sections',
@@ -48,9 +58,20 @@ export function quarantineNoticeParts(
 ): QuarantineNoticePart[] | null {
   if (!report) return null;
   const counts: Partial<Record<QuarantineNoticeKey, number>> = report;
-  const parts = ORDER.map((key) => ({ key, count: counts[key] })).filter(
-    (part): part is QuarantineNoticePart =>
-      typeof part.count === 'number' && Number.isFinite(part.count) && part.count > 0
+  return ORDER.map((key) => ({ key, count: counted(counts[key]) })).filter(
+    (part) => part.count > 0
   );
-  return parts;
+}
+
+function counted(count: number | undefined): number {
+  return typeof count === 'number' && Number.isFinite(count) && count > 0 ? count : 0;
+}
+
+/**
+ * The rides read from a file that kept neither their rows nor their original,
+ * zero when there was no quarantine. The engine has let go of their files, so
+ * importing them again brings them back, which is what the notice says.
+ */
+export function quarantineRidesLost(report: FfiQuarantineReport | null): number {
+  return counted(report?.ridesLost);
 }

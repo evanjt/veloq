@@ -171,3 +171,93 @@ fn a_pack_under_another_key_is_refused_and_writes_nothing() {
     assert!(import_pack(&target.db, &bytes, &other).is_err());
     assert_eq!(count(&target, "activities"), 0);
 }
+
+/// Scenario: a files library whose original carries the athlete's FTP is
+/// sealed, and a fresh library restores it from its packs.
+///
+/// Expected behaviour: the restored library reads the FTP from the original
+/// again, so its rides score against the figure the file carries.
+#[test]
+fn a_restored_original_gives_back_the_thresholds_its_file_carries() {
+    use crate::persistence::fitness::sport_settings::{ThresholdSource, thresholds_for};
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine();
+    seed_imported_ride(&source, "src-file-aa");
+    let mut ride = crate::fit_synthetic::outdoor_ride();
+    ride.thresholds = Some(crate::fit_synthetic::Thresholds {
+        ftp: Some(240),
+        threshold_hr: Some(171),
+        ..crate::fit_synthetic::Thresholds::default()
+    });
+    keep_original(
+        &source.db,
+        "src-file-aa",
+        "import",
+        "fit",
+        &ride.to_fit(),
+        10,
+    )
+    .unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    let target = engine();
+    assert_eq!(thresholds_for(&target.db, "Ride", 1_699_960_000).ftp, None);
+
+    import_pack(
+        &target.db,
+        &pack_bytes(dir.path(), &sealing, "2023-11"),
+        &sealing.dek,
+    )
+    .unwrap();
+
+    let found = thresholds_for(&target.db, "Ride", 1_699_960_000);
+    assert_eq!(
+        found.ftp.map(|t| (t.value, t.source)),
+        Some((240.0, ThresholdSource::File))
+    );
+    assert_eq!(found.threshold_hr.map(|t| t.value), Some(171.0));
+}
+
+/// Scenario: a ride keeps two files that each hold a field the other lacks,
+/// is sealed, and a fresh library restores it from its pack.
+///
+/// Expected behaviour: the restored library holds the original and the file
+/// held beside it, each byte for byte.
+#[test]
+fn a_file_held_beside_the_original_survives_a_pack_and_its_restore() {
+    use crate::persistence::originals::{extra_originals_of, keep_fuller, original_of};
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine();
+    seed_imported_ride(&source, "src-file-aa");
+    let mut indoor = crate::fit_synthetic::indoor_ride();
+    indoor.thresholds = Some(crate::fit_synthetic::Thresholds {
+        ftp: Some(250),
+        ..Default::default()
+    });
+    let first = indoor.to_fit();
+    let second = crate::fit_synthetic::outdoor_ride().to_fit();
+    keep_fuller(&source.db, "src-file-aa", "import", "fit", &first, 1).unwrap();
+    keep_fuller(&source.db, "src-file-aa", "garmin", "fit", &second, 2).unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    let held_first = original_of(&source.db, "src-file-aa").unwrap().unwrap();
+    let held_beside = extra_originals_of(&source.db, "src-file-aa").unwrap();
+    assert!(!held_beside.is_empty());
+    let target = engine();
+
+    import_pack(
+        &target.db,
+        &pack_bytes(dir.path(), &sealing, "2023-11"),
+        &sealing.dek,
+    )
+    .unwrap();
+
+    assert_eq!(
+        original_of(&target.db, "src-file-aa").unwrap(),
+        Some(held_first)
+    );
+    assert_eq!(
+        extra_originals_of(&target.db, "src-file-aa").unwrap(),
+        held_beside
+    );
+}

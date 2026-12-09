@@ -120,6 +120,10 @@ fn every_class_is_used_and_the_record_set_is_named() {
         record,
         vec![
             "heatmap_hidden_activities",
+            "library_sources",
+            "athlete_thresholds",
+            "zone_settings",
+            "saved_views",
             "exercise_set_corrections",
             "route_names",
             "route_numbers",
@@ -267,4 +271,81 @@ fn the_cascade_check_catches_a_record_table_that_cascades() {
         kept_tables_cascading_from_activities(&conn, classify),
         vec!["athlete_notes".to_string()]
     );
+}
+
+/// A table says what it feeds in the change feed, even when that is nothing, so
+/// a table added next year cannot reach the library unread by the copies of it.
+#[test]
+fn every_table_says_what_it_feeds() {
+    let silent: Vec<&'static str> = declared_tables()
+        .iter()
+        .filter(|t| t.feeds.is_none())
+        .map(|t| t.name)
+        .collect();
+    assert!(
+        silent.is_empty(),
+        "these tables do not say which domains a write to them marks, `feeds_none` \
+         included: {silent:?}"
+    );
+}
+
+/// The feed is kept by triggers on the tables that feed it. A table declared
+/// with a domain and no trigger in the schema marks nothing, so a copy of the
+/// library never learns of a write to it.
+#[test]
+fn every_feeding_table_has_its_triggers_in_the_schema() {
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("feeds.db");
+    PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+    let conn = Connection::open(&path).expect("second connection");
+    let triggers: BTreeSet<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+        .expect("read schema")
+        .query_map([], |r| r.get::<_, String>(0))
+        .expect("query")
+        .map(|r| r.expect("name"))
+        .collect();
+
+    let mut missing = Vec::new();
+    for table in declared_tables() {
+        let feeds = table.feeds.unwrap_or(&[]);
+        if feeds.is_empty() {
+            continue;
+        }
+        for suffix in ["ai", "au", "ad"] {
+            let name = format!("link_feed_{}_{suffix}", table.name);
+            if !triggers.contains(&name) {
+                missing.push(name);
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "declared as feeding a domain with no trigger in the schema; add a migration that \
+         makes them: {missing:?}"
+    );
+}
+
+/// A feed names the column that names the item. A column the table does not
+/// have is a trigger that fails on the first write to the table.
+#[test]
+fn every_item_column_a_table_feeds_by_exists() {
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("columns.db");
+    PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+    let conn = Connection::open(&path).expect("second connection");
+
+    for table in declared_tables() {
+        for feed in table.feeds.unwrap_or(&[]) {
+            let Some(column) = feed.item else { continue };
+            let found: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM pragma_table_info(?1) WHERE name = ?2",
+                    [table.name, column],
+                    |r| r.get(0),
+                )
+                .expect("columns");
+            assert_eq!(found, 1, "{} has no column {column}", table.name);
+        }
+    }
 }

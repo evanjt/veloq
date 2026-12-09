@@ -77,10 +77,18 @@ export function AccountConnectionsSection() {
   if (sourceFor({ authMethod })?.id === 'files')
     return <FilesConnections garminShown={garminShown} />;
 
-  if (!isDemoMode && !garminShown) return null;
-
   return (
     <SettingsCard>
+      {!isDemoMode ? (
+        <NavRow
+          icon="source-branch"
+          title={t('sources.title')}
+          subtitle={t('sources.rowSubtitle')}
+          onPress={() => navigateTo('/sources')}
+          testID="settings-nav-sources"
+        />
+      ) : null}
+      {!isDemoMode && garminShown ? <RowDivider /> : null}
       {isDemoMode ? (
         <>
           <SwitchRow

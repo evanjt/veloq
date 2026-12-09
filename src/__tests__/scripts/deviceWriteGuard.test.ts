@@ -155,4 +155,51 @@ describe('the device write guard', () => {
 
     expect(runGuard(root, {}).status).toBe(0);
   });
+
+  describe('the crates the engine links', () => {
+    const WORKSPACE_TREE = {
+      'modules/veloqrs/rust/Cargo.toml':
+        '[workspace]\nmembers = ["veloqrs", "veloq-import", "veloq-unseal", "tracematch"]\nresolver = "2"\n',
+      'modules/veloqrs/rust/veloqrs/Cargo.toml':
+        '[package]\nname = "veloqrs"\n\n[dependencies]\nveloq-import = { path = "../veloq-import" }\n\n[dev-dependencies]\nveloq-unseal = { path = "../veloq-unseal" }\n',
+      'modules/veloqrs/rust/veloqrs/src/lib.rs': 'pub fn engine() {}\n',
+      'modules/veloqrs/rust/veloq-import/Cargo.toml':
+        '[package]\nname = "veloq-import"\n\n[dependencies]\ntracematch = { path = "../tracematch" }\n',
+      'modules/veloqrs/rust/veloq-import/src/spill.rs':
+        'pub fn spill(path: &str) {\n    std::fs::write(path, b"x").unwrap();\n}\n',
+      'modules/veloqrs/rust/veloq-unseal/Cargo.toml': '[package]\nname = "veloq-unseal"\n',
+      'modules/veloqrs/rust/veloq-unseal/src/main.rs':
+        'fn main() {\n    std::fs::write("out", b"x").unwrap();\n}\n',
+      'modules/veloqrs/rust/tracematch/Cargo.toml': '[package]\nname = "tracematch"\n',
+      'modules/veloqrs/rust/tracematch/src/lib.rs':
+        'pub fn save(path: &str) {\n    std::fs::write(path, b"x").unwrap();\n}\n',
+      '.gitmodules':
+        '[submodule "modules/veloqrs/rust/tracematch"]\n\tpath = modules/veloqrs/rust/tracematch\n\turl = git@example.invalid:tracematch.git\n',
+    };
+
+    it('counts a write in a sibling crate the engine links', () => {
+      const root = treeWith(WORKSPACE_TREE);
+      const run = runGuard(root, {});
+
+      expect(run.status).toBe(1);
+      expect(run.output).toContain('modules/veloqrs/rust/veloq-import/src/spill.rs  1, listed 0');
+    });
+
+    it('passes a sibling crate write that is listed', () => {
+      const root = treeWith(WORKSPACE_TREE);
+
+      expect(runGuard(root, { 'modules/veloqrs/rust/veloq-import/src/spill.rs': 1 }).status).toBe(
+        0
+      );
+    });
+
+    it('leaves out a workspace crate the engine does not link, and a submodule', () => {
+      const root = treeWith(WORKSPACE_TREE);
+      const run = runGuard(root, { 'modules/veloqrs/rust/veloq-import/src/spill.rs': 1 });
+
+      expect(run.output).not.toContain('veloq-unseal');
+      expect(run.output).not.toContain('tracematch');
+      expect(run.status).toBe(0);
+    });
+  });
 });

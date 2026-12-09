@@ -8,9 +8,22 @@
 //! Exercise category IDs and set_type values follow the Garmin FIT SDK
 //! Profile (v21.133). See FIT SDK Profile.xlsx → Types → ExerciseCategory
 //! and SetType for the authoritative enum definitions.
+//!
+//! An activity file's decode, its peek and its type are `veloq_import::fit`'s,
+//! which a computer reads with too, and are named here as the engine has
+//! always named them.
 
 use std::collections::HashMap;
-use std::io::Cursor;
+
+#[cfg(test)]
+pub(crate) use veloq_import::fit::decodes;
+pub use veloq_import::fit::{
+    FILE_TYPE_ACTIVITY, FitActivity, FitLap, FitParseError, FitPeek, FitSample, FitThresholds,
+    FitTotals, file_type, file_type_name, parse_fit_activity, peek,
+};
+use veloq_import::fit::{
+    decode, enum_number, finite_number, max_of, semicircles_to_degrees, sum_of, timestamp_of,
+};
 
 // ============================================================================
 // FIT Parser (using fitparser crate)
@@ -70,15 +83,6 @@ pub fn strength_weight_unit(
     Ok(None)
 }
 
-/// Errors from parsing a FIT binary file.
-#[derive(Debug, thiserror::Error)]
-pub enum FitParseError {
-    #[error("FIT bytes empty")]
-    Empty,
-    #[error("FIT decode failed: {0}")]
-    Decode(String),
-}
-
 /// Parse a FIT binary file and return extracted exercise sets or a typed error.
 ///
 /// The error keeps an unparseable file apart from a valid-but-empty one (e.g.
@@ -89,35 +93,6 @@ pub fn parse_fit_strength_sets(data: &[u8]) -> Result<Vec<FitExerciseSet>, FitPa
     }
     let records = decode(data)?;
     Ok(sets_from_records(&records))
-}
-
-/// Decode a FIT file with every enum field left as its number.
-///
-/// By default the decoder names a one-element enum field, so a `category`
-/// written with a single slot arrived as `"squat"` while the same field written
-/// with three slots arrived as numbers. The numbers are what the category and
-/// set type tables below key on, whichever way the device wrote the field.
-///
-/// The file comes from outside, so a malformed one has to settle as an error.
-/// The decoder slices the header to the size the file's first byte claims, so a
-/// claim past the end of the file is refused before it is called, and any other
-/// panic inside it is caught and returned as a decode error.
-fn decode(data: &[u8]) -> Result<Vec<fitparser::FitDataRecord>, FitParseError> {
-    let claimed = data.first().map_or(0, |&size| usize::from(size));
-    if data.len() < claimed {
-        return Err(FitParseError::Decode(format!(
-            "header claims {claimed} bytes in a {}-byte file",
-            data.len()
-        )));
-    }
-    let options = [fitparser::de::DecodeOption::ReturnNumericEnumValues]
-        .into_iter()
-        .collect();
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        fitparser::de::from_reader_with_options(&mut Cursor::new(data), &options)
-    }))
-    .map_err(|_| FitParseError::Decode("decoder panicked".to_string()))?
-    .map_err(|e| FitParseError::Decode(e.to_string()))
 }
 
 /// Every message type a FIT file holds, paired with each field name that
@@ -305,513 +280,8 @@ pub fn parse_fit_recording(data: &[u8]) -> Result<FitRecording, FitParseError> {
     Ok(recording)
 }
 
-/// One `record` message: the readings a device took at one second.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct FitSample {
-    /// Unix seconds.
-    pub timestamp: i64,
-    /// Latitude and longitude in degrees, `None` where the device had no fix.
-    pub position: Option<(f64, f64)>,
-    /// Metres.
-    pub altitude: Option<f64>,
-    pub heart_rate: Option<f64>,
-    pub cadence: Option<f64>,
-    /// Metres from the start.
-    pub distance: Option<f64>,
-    /// Metres per second.
-    pub speed: Option<f64>,
-    pub power: Option<f64>,
-}
-
-/// The session messages' totals combined. A figure the device did not write is
-/// `None`, never zero.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct FitTotals {
-    /// The timer's seconds, which pauses do not run.
-    pub moving_secs: Option<f64>,
-    /// The wall-clock span in seconds, pauses included.
-    pub elapsed_secs: Option<f64>,
-    pub distance: Option<f64>,
-    pub ascent: Option<f64>,
-    pub avg_speed: Option<f64>,
-    pub max_speed: Option<f64>,
-    pub avg_heart_rate: Option<f64>,
-    pub max_heart_rate: Option<f64>,
-    pub avg_cadence: Option<f64>,
-    pub avg_power: Option<f64>,
-    pub max_power: Option<f64>,
-    pub calories: Option<f64>,
-}
-
-/// The athlete figures a device writes into an activity file, from its
-/// `zones_target`, `user_profile` and `time_in_zone` messages. A figure the
-/// file does not carry is `None`, never zero.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct FitThresholds {
-    /// Functional threshold power, in watts.
-    pub ftp: Option<f64>,
-    /// Lactate threshold heart rate, in bpm.
-    pub threshold_hr: Option<f64>,
-    pub max_hr: Option<f64>,
-    pub resting_hr: Option<f64>,
-    pub weight_kg: Option<f64>,
-    /// The profile's `hr_calc_type` number: how the device derives its heart
-    /// rate zones (1 percent of max, 2 percent of reserve, 3 percent of LTHR).
-    pub hr_calc_type: Option<u8>,
-    /// The profile's `pwr_calc_type` number (1 is percent of FTP).
-    pub pwr_calc_type: Option<u8>,
-    /// The upper bpm edge of each heart rate zone, from `hr_zone_high_boundary`.
-    pub hr_zone_bounds: Vec<f64>,
-}
-
-impl FitThresholds {
-    fn is_empty(&self) -> bool {
-        *self == Self::default()
-    }
-
-    /// Read a figure from `record` into every slot still unset: the first
-    /// message to carry a figure sets it.
-    fn read(&mut self, record: &fitparser::FitDataRecord) {
-        use fitparser::profile::MesgNum;
-        let kind = record.kind();
-        for field in record.fields() {
-            let value = field.value();
-            let positive = || finite_number(value).filter(|v| *v > 0.0);
-            let slot = match (kind, field.name()) {
-                (MesgNum::ZonesTarget | MesgNum::TimeInZone, "functional_threshold_power") => {
-                    &mut self.ftp
-                }
-                (MesgNum::ZonesTarget | MesgNum::TimeInZone, "threshold_heart_rate") => {
-                    &mut self.threshold_hr
-                }
-                (MesgNum::ZonesTarget | MesgNum::TimeInZone, "max_heart_rate") => &mut self.max_hr,
-                (MesgNum::UserProfile | MesgNum::TimeInZone, "resting_heart_rate") => {
-                    &mut self.resting_hr
-                }
-                (MesgNum::UserProfile, "weight") => &mut self.weight_kg,
-                (MesgNum::ZonesTarget | MesgNum::TimeInZone, "hr_calc_type") => {
-                    if self.hr_calc_type.is_none() {
-                        self.hr_calc_type = enum_number(value);
-                    }
-                    continue;
-                }
-                (MesgNum::ZonesTarget | MesgNum::TimeInZone, "pwr_calc_type") => {
-                    if self.pwr_calc_type.is_none() {
-                        self.pwr_calc_type = enum_number(value);
-                    }
-                    continue;
-                }
-                (MesgNum::TimeInZone, "hr_zone_high_boundary") => {
-                    if self.hr_zone_bounds.is_empty() {
-                        self.hr_zone_bounds = zone_bounds(value);
-                    }
-                    continue;
-                }
-                _ => continue,
-            };
-            if slot.is_none() {
-                *slot = positive();
-            }
-        }
-    }
-}
-
-/// The edges of a zone list, in order. A list holding anything but positive
-/// numbers is read as none, so a half-written list never shifts the zones.
-fn zone_bounds(value: &fitparser::Value) -> Vec<f64> {
-    let items = match value {
-        fitparser::Value::Array(items) => items.as_slice(),
-        single => std::slice::from_ref(single),
-    };
-    items
-        .iter()
-        .map(|item| finite_number(item).filter(|v| *v > 0.0))
-        .collect::<Option<Vec<_>>>()
-        .unwrap_or_default()
-}
-
-/// Everything an activity file holds that a stored activity is made of.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct FitActivity {
-    /// The start in Unix seconds, UTC.
-    pub start_unix: i64,
-    /// Wall clock minus UTC in seconds, when the file says what the clock
-    /// read.
-    pub utc_offset_secs: Option<i64>,
-    /// The profile's Sport and SubSport numbers.
-    pub sport: Option<u8>,
-    pub sub_sport: Option<u8>,
-    pub samples: Vec<FitSample>,
-    pub totals: FitTotals,
-    /// The recording device, from the file's `file_id` message: its product
-    /// name, or its manufacturer when the product has none.
-    pub device: Option<String>,
-    /// The recording device's serial number and the time the file was created,
-    /// in Unix seconds, from the same message. A file that was written again
-    /// by another program carries its own, or none.
-    pub serial_number: Option<u64>,
-    pub time_created: Option<i64>,
-    /// The athlete's thresholds and profile, `None` when the file carries none.
-    pub thresholds: Option<FitThresholds>,
-    /// The `lap` messages, in file order.
-    pub laps: Vec<FitLap>,
-}
-
-/// One `lap` message: a stretch of the recording the device closed, by the
-/// athlete's press or by its own rule. A figure the device did not write is
-/// `None`, never zero.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct FitLap {
-    /// Unix seconds.
-    pub start_unix: i64,
-    /// The wall-clock span in seconds.
-    pub elapsed_secs: Option<f64>,
-    /// The timer's seconds, which pauses do not run.
-    pub timer_secs: Option<f64>,
-    /// Metres.
-    pub distance: Option<f64>,
-    /// Metres per second.
-    pub avg_speed: Option<f64>,
-    pub max_speed: Option<f64>,
-    pub avg_heart_rate: Option<f64>,
-    pub max_heart_rate: Option<f64>,
-    pub avg_cadence: Option<f64>,
-    pub avg_power: Option<f64>,
-    pub max_power: Option<f64>,
-}
-
-fn read_lap(record: &fitparser::FitDataRecord) -> Option<FitLap> {
-    let mut lap = FitLap::default();
-    let mut start = None;
-    let (mut avg_speed, mut enhanced_avg_speed) = (None, None);
-    let (mut max_speed, mut enhanced_max_speed) = (None, None);
-    for field in record.fields() {
-        let value = field.value();
-        match field.name() {
-            "start_time" => start = timestamp_of(value),
-            "total_elapsed_time" => lap.elapsed_secs = finite_number(value),
-            "total_timer_time" => lap.timer_secs = finite_number(value),
-            "total_distance" => lap.distance = finite_number(value),
-            "avg_speed" => avg_speed = finite_number(value),
-            "enhanced_avg_speed" => enhanced_avg_speed = finite_number(value),
-            "max_speed" => max_speed = finite_number(value),
-            "enhanced_max_speed" => enhanced_max_speed = finite_number(value),
-            "avg_heart_rate" => lap.avg_heart_rate = finite_number(value),
-            "max_heart_rate" => lap.max_heart_rate = finite_number(value),
-            "avg_cadence" => lap.avg_cadence = finite_number(value),
-            "avg_power" => lap.avg_power = finite_number(value),
-            "max_power" => lap.max_power = finite_number(value),
-            _ => {}
-        }
-    }
-    lap.start_unix = start?;
-    lap.avg_speed = enhanced_avg_speed.or(avg_speed);
-    lap.max_speed = enhanced_max_speed.or(max_speed);
-    Some(lap)
-}
-
-/// Seconds from the Unix epoch to the FIT epoch, 1989-12-31T00:00:00Z.
-const FIT_EPOCH_UNIX: i64 = 631_065_600;
-
-/// No zone is further than this from UTC, so an offset past it is a file that
-/// does not mean what it says.
-const MAX_UTC_OFFSET_SECS: i64 = 18 * 3600;
-
-/// The activity a FIT file records, from one decode.
-///
-/// The totals are every session message's, because the samples are: a
-/// multisport device writes one session per leg and keeps every record. Times,
-/// distance, ascent and calories add, maxima take the largest, and averages
-/// are weighted by each session's timer time. The sport is the sessions' own
-/// when they all agree and unset when they differ; the sub-sport and the start
-/// are the first session's. A sensor the device had no
-/// reading from at a second leaves that sample's field unset. A file with no
-/// start time, on its session or on any record, is an error: an activity with
-/// no date has no place in a library.
-pub fn parse_fit_activity(data: &[u8]) -> Result<FitActivity, FitParseError> {
-    if data.is_empty() {
-        return Err(FitParseError::Empty);
-    }
-    let records = decode(data)?;
-    let mut activity = FitActivity::default();
-    let mut sessions = Vec::new();
-    let mut clock = (None, None);
-    let mut thresholds = FitThresholds::default();
-    for record in &records {
-        match record.kind() {
-            fitparser::profile::MesgNum::ZonesTarget
-            | fitparser::profile::MesgNum::UserProfile
-            | fitparser::profile::MesgNum::TimeInZone => thresholds.read(record),
-            fitparser::profile::MesgNum::Record => {
-                if let Some(sample) = sample_of(record) {
-                    activity.samples.push(sample);
-                }
-            }
-            fitparser::profile::MesgNum::Session => sessions.push(read_session(record)),
-            fitparser::profile::MesgNum::Lap => activity.laps.extend(read_lap(record)),
-            fitparser::profile::MesgNum::FileId => read_file_id(&mut activity, record),
-            fitparser::profile::MesgNum::Activity => {
-                for field in record.fields() {
-                    if let fitparser::Value::Timestamp(at) = field.value() {
-                        match field.name() {
-                            "timestamp" => clock.0 = Some(*at),
-                            "local_timestamp" => clock.1 = Some(*at),
-                            _ => {}
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    activity.thresholds = (!thresholds.is_empty()).then_some(thresholds);
-    let session_start = sessions.first().and_then(|session| session.start);
-    activity.sport = common_sport(&sessions);
-    activity.sub_sport = sessions.first().and_then(|session| session.sub_sport);
-    activity.totals = combine_totals(&sessions);
-    activity.start_unix = session_start
-        .or_else(|| activity.samples.first().map(|s| s.timestamp))
-        .ok_or_else(|| FitParseError::Decode("the file holds no start time".to_string()))?;
-    if let (Some(utc), Some(local)) = clock {
-        activity.utc_offset_secs = utc_offset_of(utc.timestamp(), &local);
-    }
-    Ok(activity)
-}
-
-/// What the first `file_id` message says about the device and the file. A
-/// later one fills only what the first left unset.
-fn read_file_id(activity: &mut FitActivity, record: &fitparser::FitDataRecord) {
-    if activity.device.is_none() {
-        activity.device = device_of(record);
-    }
-    for field in record.fields() {
-        match (field.name(), field.value()) {
-            ("serial_number", fitparser::Value::UInt32z(n) | fitparser::Value::UInt32(n))
-                if activity.serial_number.is_none() && *n != 0 =>
-            {
-                activity.serial_number = Some(u64::from(*n));
-            }
-            ("time_created", value) if activity.time_created.is_none() => {
-                activity.time_created = timestamp_of(value);
-            }
-            _ => {}
-        }
-    }
-}
-
-/// The device a `file_id` message names: the product name when it has one,
-/// else the manufacturer.
-fn device_of(record: &fitparser::FitDataRecord) -> Option<String> {
-    let text = |name: &str| {
-        record
-            .fields()
-            .iter()
-            .find_map(|field| match field.value() {
-                fitparser::Value::String(text)
-                    if field.name() == name && !text.trim().is_empty() =>
-                {
-                    Some(text.trim().to_string())
-                }
-                _ => None,
-            })
-    };
-    text("product_name").or_else(|| text("manufacturer"))
-}
-
-/// One record message as a sample, `None` for a record with no timestamp.
-fn sample_of(record: &fitparser::FitDataRecord) -> Option<FitSample> {
-    let mut sample = FitSample::default();
-    let mut timestamp = None;
-    let (mut lat, mut lng) = (None, None);
-    let (mut altitude, mut enhanced_altitude) = (None, None);
-    let (mut speed, mut enhanced_speed) = (None, None);
-    for field in record.fields() {
-        let value = field.value();
-        match field.name() {
-            "timestamp" => timestamp = timestamp_of(value),
-            "position_lat" => lat = semicircles_to_degrees(value),
-            "position_long" => lng = semicircles_to_degrees(value),
-            "altitude" => altitude = signed_number(value),
-            "enhanced_altitude" => enhanced_altitude = signed_number(value),
-            "heart_rate" => sample.heart_rate = finite_number(value),
-            "cadence" => sample.cadence = finite_number(value),
-            "distance" => sample.distance = finite_number(value),
-            "speed" => speed = finite_number(value),
-            "enhanced_speed" => enhanced_speed = finite_number(value),
-            "power" => sample.power = finite_number(value),
-            _ => {}
-        }
-    }
-    sample.timestamp = timestamp?;
-    sample.position = lat.zip(lng);
-    // The decoder widens a 16-bit reading into its enhanced field, so the
-    // enhanced one is the reading when both are present.
-    sample.altitude = enhanced_altitude.or(altitude);
-    sample.speed = enhanced_speed.or(speed);
-    Some(sample)
-}
-
-/// One session message as it was written.
-#[derive(Debug, Default)]
-struct SessionReading {
-    start: Option<i64>,
-    sport: Option<u8>,
-    sub_sport: Option<u8>,
-    totals: FitTotals,
-}
-
-fn read_session(record: &fitparser::FitDataRecord) -> SessionReading {
-    let mut session = SessionReading::default();
-    let totals = &mut session.totals;
-    let (mut max_speed, mut enhanced_max_speed) = (None, None);
-    let (mut avg_speed, mut enhanced_avg_speed) = (None, None);
-    for field in record.fields() {
-        let value = field.value();
-        match field.name() {
-            "start_time" => session.start = timestamp_of(value),
-            "sport" => session.sport = enum_number(value),
-            "sub_sport" => session.sub_sport = enum_number(value),
-            "total_timer_time" => totals.moving_secs = finite_number(value),
-            "total_elapsed_time" => totals.elapsed_secs = finite_number(value),
-            "total_distance" => totals.distance = finite_number(value),
-            "total_ascent" => totals.ascent = finite_number(value),
-            "avg_speed" => avg_speed = finite_number(value),
-            "enhanced_avg_speed" => enhanced_avg_speed = finite_number(value),
-            "max_speed" => max_speed = finite_number(value),
-            "enhanced_max_speed" => enhanced_max_speed = finite_number(value),
-            "avg_heart_rate" => totals.avg_heart_rate = finite_number(value),
-            "max_heart_rate" => totals.max_heart_rate = finite_number(value),
-            "avg_cadence" => totals.avg_cadence = finite_number(value),
-            "avg_power" => totals.avg_power = finite_number(value),
-            "max_power" => totals.max_power = finite_number(value),
-            "total_calories" => totals.calories = finite_number(value),
-            _ => {}
-        }
-    }
-    totals.avg_speed = enhanced_avg_speed.or(avg_speed);
-    totals.max_speed = enhanced_max_speed.or(max_speed);
-    session
-}
-
-/// The sport every session shares, `None` when they differ or there are none.
-fn common_sport(sessions: &[SessionReading]) -> Option<u8> {
-    let first = sessions.first()?.sport;
-    sessions
-        .iter()
-        .all(|session| session.sport == first)
-        .then_some(first)
-        .flatten()
-}
-
-/// The sum of two readings, unset only when neither exists.
-fn sum_of(a: Option<f64>, b: Option<f64>) -> Option<f64> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(a + b),
-        (a, b) => a.or(b),
-    }
-}
-
-/// The larger of two readings, unset only when neither exists.
-fn max_of(a: Option<f64>, b: Option<f64>) -> Option<f64> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(a.max(b)),
-        (a, b) => a.or(b),
-    }
-}
-
-/// The mean of a figure over the sessions that carry it, weighted by timer
-/// time. Sessions with no timer time weigh equally when none has any.
-fn weighted_mean(
-    sessions: &[SessionReading],
-    figure: impl Fn(&FitTotals) -> Option<f64>,
-) -> Option<f64> {
-    let carried: Vec<(f64, f64)> = sessions
-        .iter()
-        .filter_map(|session| {
-            figure(&session.totals).map(|value| (value, session.totals.moving_secs.unwrap_or(0.0)))
-        })
-        .collect();
-    let weight: f64 = carried.iter().map(|(_, w)| w).sum();
-    if weight > 0.0 {
-        Some(carried.iter().map(|(v, w)| v * w).sum::<f64>() / weight)
-    } else if carried.is_empty() {
-        None
-    } else {
-        Some(carried.iter().map(|(v, _)| v).sum::<f64>() / carried.len() as f64)
-    }
-}
-
-fn combine_totals(sessions: &[SessionReading]) -> FitTotals {
-    let sum = |figure: fn(&FitTotals) -> Option<f64>| {
-        sessions
-            .iter()
-            .fold(None, |acc, s| sum_of(acc, figure(&s.totals)))
-    };
-    let max = |figure: fn(&FitTotals) -> Option<f64>| {
-        sessions
-            .iter()
-            .fold(None, |acc, s| max_of(acc, figure(&s.totals)))
-    };
-    FitTotals {
-        moving_secs: sum(|t| t.moving_secs),
-        elapsed_secs: sum(|t| t.elapsed_secs),
-        distance: sum(|t| t.distance),
-        ascent: sum(|t| t.ascent),
-        avg_speed: weighted_mean(sessions, |t| t.avg_speed),
-        max_speed: max(|t| t.max_speed),
-        avg_heart_rate: weighted_mean(sessions, |t| t.avg_heart_rate),
-        max_heart_rate: max(|t| t.max_heart_rate),
-        avg_cadence: weighted_mean(sessions, |t| t.avg_cadence),
-        avg_power: weighted_mean(sessions, |t| t.avg_power),
-        max_power: max(|t| t.max_power),
-        calories: sum(|t| t.calories),
-    }
-}
-
-fn timestamp_of(value: &fitparser::Value) -> Option<i64> {
-    match value {
-        fitparser::Value::Timestamp(at) => Some(at.timestamp()),
-        _ => None,
-    }
-}
-
-/// The wall clock's offset from UTC at the end of the file.
-///
-/// The decoder reads a local timestamp as seconds after the FIT epoch laid on
-/// the host's own clock, so the host's zone at that epoch is taken back out
-/// first. What remains is the file's own clock minus its UTC one, whichever
-/// zone this runs in.
-fn utc_offset_of(utc_unix: i64, local: &chrono::DateTime<chrono::Local>) -> Option<i64> {
-    use chrono::TimeZone;
-    let epoch = chrono::NaiveDate::from_ymd_opt(1989, 12, 31)?.and_hms_opt(0, 0, 0)?;
-    let epoch_on_host = chrono::Local
-        .from_local_datetime(&epoch)
-        .single()?
-        .timestamp();
-    let local_seconds = local.timestamp() - epoch_on_host;
-    let utc_seconds = utc_unix - FIT_EPOCH_UNIX;
-    Some(local_seconds - utc_seconds).filter(|offset| offset.abs() <= MAX_UTC_OFFSET_SECS)
-}
-
-/// A signed reading in its unit, unlike [`finite_number`] which refuses a
-/// negative one: an altitude below sea level is a reading.
-fn signed_number(value: &fitparser::Value) -> Option<f64> {
-    let number = match value {
-        fitparser::Value::Float64(v) => *v,
-        fitparser::Value::Float32(v) => f64::from(*v),
-        fitparser::Value::SInt8(v) => f64::from(*v),
-        fitparser::Value::SInt16(v) => f64::from(*v),
-        fitparser::Value::SInt32(v) => f64::from(*v),
-        fitparser::Value::SInt64(v) => *v as f64,
-        fitparser::Value::UInt8(v) => f64::from(*v),
-        fitparser::Value::UInt16(v) => f64::from(*v),
-        fitparser::Value::UInt32(v) => f64::from(*v),
-        _ => return None,
-    };
-    number.is_finite().then_some(number)
-}
-
-impl FitActivity {
+/// An activity's record series as the engine stores them.
+pub trait ActivityStreams {
     /// The record series in intervals.icu's names and order, one value per
     /// record, a second with no reading as a gap. A series nothing in the
     /// file measured is left out rather than written as all gaps, so the
@@ -821,7 +291,11 @@ impl FitActivity {
     /// seconds after the start, `latlng` carries latitude in `data` and
     /// longitude in `data2`, and `velocity_smooth` is the recorded speed in
     /// metres per second.
-    pub fn streams(&self) -> Vec<crate::net::types::StreamDto> {
+    fn streams(&self) -> Vec<crate::net::types::StreamDto>;
+}
+
+impl ActivityStreams for FitActivity {
+    fn streams(&self) -> Vec<crate::net::types::StreamDto> {
         use crate::net::types::StreamDto;
         let series = |kind: &str, read: &dyn Fn(&FitSample) -> Option<f64>| {
             let data: Vec<Option<f64>> = self.samples.iter().map(read).collect();
@@ -887,9 +361,6 @@ pub struct FitPoolLength {
     pub avg_speed: Option<f64>,
 }
 
-/// The FIT invalid value for an enum field.
-const INVALID_ENUM: i64 = 0xFF;
-
 /// The lengths and pool length a FIT file records, from one decode.
 ///
 /// A file with no `Length` messages reads as no lengths, which is how an
@@ -943,41 +414,6 @@ pub fn parse_fit_pool_swim(data: &[u8]) -> Result<FitPoolSwim, FitParseError> {
         }
     }
     Ok(swim)
-}
-
-/// An enum field's number, left as a number by `decode`, or `None` when the
-/// slot holds the invalid value.
-fn enum_number(value: &fitparser::Value) -> Option<u8> {
-    match value {
-        fitparser::Value::SInt64(v) if *v != INVALID_ENUM => u8::try_from(*v).ok(),
-        fitparser::Value::Enum(v) if i64::from(*v) != INVALID_ENUM => Some(*v),
-        _ => None,
-    }
-}
-
-/// A scaled FIT number as a finite, non-negative float.
-fn finite_number(value: &fitparser::Value) -> Option<f64> {
-    let number = match value {
-        fitparser::Value::Float64(v) => *v,
-        fitparser::Value::Float32(v) => f64::from(*v),
-        fitparser::Value::UInt8(v) => f64::from(*v),
-        fitparser::Value::UInt16(v) => f64::from(*v),
-        fitparser::Value::UInt32(v) => f64::from(*v),
-        fitparser::Value::SInt64(v) => *v as f64,
-        _ => return None,
-    };
-    (number.is_finite() && number >= 0.0).then_some(number)
-}
-
-/// A FIT position is a signed 32-bit count of 2^-31 half turns.
-fn semicircles_to_degrees(value: &fitparser::Value) -> Option<f64> {
-    let semicircles = match value {
-        fitparser::Value::SInt32(v) => f64::from(*v),
-        fitparser::Value::SInt64(v) => *v as f64,
-        fitparser::Value::Float64(v) => *v,
-        _ => return None,
-    };
-    Some(semicircles * (180.0 / 2_147_483_648.0))
 }
 
 /// The exercise sets among already-decoded FIT records.
@@ -1319,6 +755,49 @@ pub(crate) fn pool_swim_fit() -> Vec<u8> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::*;
+    use crate::fit_write::{BASE_ENUM, BASE_UINT16, MESG_FILE_ID, definition, wrap};
+
+    /// A file holding only a `file_id` of `kind`, with the fields `fields` (a
+    /// number, size and base type each) before the type when `lead` is set.
+    pub(crate) fn file_of_type(kind: u8, lead: bool) -> Vec<u8> {
+        let mut data = Vec::new();
+        if lead {
+            definition(
+                &mut data,
+                0,
+                MESG_FILE_ID,
+                &[(1, 2, BASE_UINT16), (0, 1, BASE_ENUM)],
+            );
+            data.push(0);
+            data.extend_from_slice(&255u16.to_le_bytes());
+        } else {
+            definition(&mut data, 0, MESG_FILE_ID, &[(0, 1, BASE_ENUM)]);
+            data.push(0);
+        }
+        data.push(kind);
+        wrap(data)
+    }
+
+    /// Scenario: files open with a `file_id` naming what they are.
+    ///
+    /// Expected behaviour: the type is read from the first message wherever the
+    /// type field sits in it; a file with no readable `file_id` has none.
+    #[test]
+    fn the_file_id_type_is_read_from_the_first_message() {
+        assert_eq!(file_type(&file_of_type(4, false)), Some(4));
+        assert_eq!(file_type(&file_of_type(32, true)), Some(32));
+        assert_eq!(file_type(&file_of_type(6, false)), Some(6));
+        let mut ride = crate::fit_synthetic::outdoor_ride();
+        assert_eq!(file_type(&ride.to_fit()), None, "no file_id");
+        ride.serial = Some(7);
+        assert_eq!(file_type(&ride.to_fit()), Some(4));
+        assert_eq!(file_type(&[]), None);
+        assert_eq!(file_type(&[14, 0x20, 0, 0]), None);
+        assert_eq!(file_type(&file_of_type(6, false)[..16]), None);
+        assert_eq!(file_type(&[0xAB; 64]), None);
+    }
+
     /// Scenario: a file declares a developer field in a `field_description`
     /// message, as running-power and trainer-app files do.
     ///
@@ -1757,26 +1236,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// The decoder lays a local timestamp on the host's own clock, so the
-    /// offset has to come out the same whichever zone the host is in.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_utc_offset_does_not_depend_on_the_hosts_zone() {
-        use chrono::TimeZone;
-        let epoch = chrono::NaiveDate::from_ymd_opt(1989, 12, 31)
-            .unwrap()
-            .and_hms_opt(0, 0, 0)
-            .unwrap();
-        let on_host = chrono::Local.from_local_datetime(&epoch).single().unwrap();
-        let utc_unix = 1_773_471_600;
-        for offset in [-9 * 3600, 0, 5 * 3600 + 1800, 14 * 3600] {
-            let local = on_host + chrono::Duration::seconds(utc_unix - FIT_EPOCH_UNIX + offset);
-            assert_eq!(utc_offset_of(utc_unix, &local), Some(offset));
-        }
-        let far = on_host + chrono::Duration::seconds(utc_unix - FIT_EPOCH_UNIX + 20 * 3600);
-        assert_eq!(utc_offset_of(utc_unix, &far), None);
-    }
-
     #[test]
     fn an_unreadable_activity_fit_is_an_error_not_an_empty_activity() {
         assert!(matches!(parse_fit_activity(&[]), Err(FitParseError::Empty)));
@@ -1833,8 +1292,6 @@ pub(crate) mod tests {
             ));
         }
     }
-
-    use super::*;
 
     fn candidates(slots: &[u16]) -> fitparser::Value {
         fitparser::Value::Array(slots.iter().map(|v| fitparser::Value::UInt16(*v)).collect())
@@ -2190,5 +1647,62 @@ pub(crate) mod tests {
             ]
         );
         assert_eq!(swim_stroke_display_name(42), "Stroke 42");
+    }
+}
+
+#[cfg(test)]
+mod peek_tests {
+    use super::{FitParseError, FitPeek, parse_fit_activity, peek};
+    use crate::fit_synthetic::{Leg, indoor_ride, outdoor_ride};
+
+    /// What a full decode says about the ride, in the peek's shape.
+    fn decoded(data: &[u8]) -> FitPeek {
+        let activity = parse_fit_activity(data).unwrap();
+        FitPeek {
+            start_unix: Some(activity.start_unix),
+            utc_offset_secs: activity.utc_offset_secs,
+            sport: activity.sport,
+            sub_sport: activity.sub_sport,
+            serial_number: activity.serial_number,
+            time_created: activity.time_created,
+            records: u32::try_from(activity.samples.len()).unwrap(),
+            positioned: activity.samples.iter().any(|s| s.position.is_some()),
+        }
+    }
+
+    /// Scenario: rides recorded outdoors, indoors, by a device that names its
+    /// serial number, and as a multisport file of two sports.
+    ///
+    /// Expected behaviour: the peek reads the same start, clock, sport and
+    /// device figures as a full decode, so a scan matches a file to the ride
+    /// its store would match.
+    #[test]
+    fn a_peek_reads_the_ride_a_decode_reads() {
+        let mut device = outdoor_ride();
+        device.device = Some((1, 3_990));
+        device.serial = Some(3_456_789_012);
+        device.time_created = Some(device.start_unix + 4_000);
+        let mut multisport = outdoor_ride();
+        multisport.legs.push(Leg {
+            sport: 1,
+            sub_sport: 0,
+            totals: multisport.totals.clone(),
+        });
+        for ride in [outdoor_ride(), indoor_ride(), device, multisport] {
+            let data = ride.to_fit();
+            assert_eq!(peek(&data).unwrap(), decoded(&data));
+        }
+        assert!(peek(&outdoor_ride().to_fit()).unwrap().positioned);
+        assert!(!peek(&indoor_ride().to_fit()).unwrap().positioned);
+    }
+
+    /// Scenario: a ride cut short, and an empty file.
+    ///
+    /// Expected behaviour: both are errors, as a full decode makes them.
+    #[test]
+    fn a_damaged_file_does_not_peek() {
+        let ride = outdoor_ride().to_fit();
+        assert!(matches!(peek(&ride[..600]), Err(FitParseError::Decode(_))));
+        assert!(matches!(peek(&[]), Err(FitParseError::Empty)));
     }
 }

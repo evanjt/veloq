@@ -4,6 +4,7 @@
  * The capture flow (.maestro/store-capture.yaml) takes the captured stems, the
  * compositor frames them, and a test holds the flow to this list.
  */
+import { haversineDistance } from '@/shared/geo/distance';
 import { getRouteCoordinates } from '@/shared/demo/routes/routes';
 import type { ShotLayout } from './store-device';
 
@@ -59,7 +60,9 @@ export function shotsFor(target: StoreTarget): StoreShot[] {
   return STORE_SHOTS.filter((s) => s.targets.includes(target));
 }
 
-const TRACK_FIXES = 12;
+// One fix a second at 10 m/s sits under every sport's teleport guard, which drops a faster hop.
+const TRACK_STEP_M = 10;
+const TRACK_FIXES = 60;
 
 export type CaptureDevice = 'emulator' | 'simulator' | 'physical';
 
@@ -77,12 +80,26 @@ export function capturePosition(device: CaptureDevice): [number, number][] | nul
     );
   }
   const coords = getRouteCoordinates(shot.position.routeId);
-  if (coords.length < TRACK_FIXES) throw new Error(`No demo route ${shot.position.routeId}`);
-  const step = (coords.length - 1) / (TRACK_FIXES - 1);
-  return Array.from(
-    { length: TRACK_FIXES },
-    (_, i) => coords[Math.round(i * step)] as [number, number]
-  );
+  if (coords.length < 2) throw new Error(`No demo route ${shot.position.routeId}`);
+  const out: [number, number][] = [coords[0] as [number, number]];
+  let leg = 0;
+  let from = coords[0] as [number, number];
+  // Walk the route a fixed distance per fix, so the recorder sees a ride and not a jump.
+  while (out.length < TRACK_FIXES && leg < coords.length - 1) {
+    const to = coords[leg + 1] as [number, number];
+    const gap = haversineDistance(from[0], from[1], to[0], to[1]);
+    if (gap <= TRACK_STEP_M) {
+      from = to;
+      leg++;
+      continue;
+    }
+    const t = TRACK_STEP_M / gap;
+    from = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
+    out.push(from);
+  }
+  if (out.length < TRACK_FIXES) throw new Error(`Demo route ${shot.position.routeId} is too short`);
+  // The player loops, so the track returns along itself: a jump back to the start would be dropped.
+  return [...out, ...out.slice(1, -1).reverse()];
 }
 
 // `npx tsx scripts/store-shots.ts track <emulator|simulator|physical>` prints one `lat,lng`

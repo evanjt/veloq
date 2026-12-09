@@ -364,6 +364,7 @@ fn feed_failure_of(
     id: &str,
 ) -> Option<crate::persistence::activity_sync_failures::ActivitySyncFailure> {
     let query = crate::FfiActivityBodiesQuery {
+        filters: Default::default(),
         oldest_ts: None,
         newest_ts: None,
         needle: String::new(),

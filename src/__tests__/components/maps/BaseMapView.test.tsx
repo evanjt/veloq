@@ -17,6 +17,7 @@ import { MapSurface, type MapCameraState } from '@/features/maps/components/MapS
 import { CompassArrow } from '@/shared/ui';
 import { darkColors } from '@/theme';
 import { TERRAIN_3D_CONFIG } from '@/features/maps/components/mapStyles';
+import { MapPreferencesProvider } from '@/features/settings/stores/MapPreferencesContext';
 
 // The map page is hidden from screen readers, so a query reaching it includes hidden elements.
 const MAP_PAGE = { includeHiddenElements: true };
@@ -157,7 +158,8 @@ function renderMap(props: Partial<BaseMapViewProps> = {}) {
   return render(
     <SafeAreaProvider initialMetrics={METRICS}>
       <BaseMapView {...props} />
-    </SafeAreaProvider>
+    </SafeAreaProvider>,
+    { wrapper: MapPreferencesProvider }
   );
 }
 

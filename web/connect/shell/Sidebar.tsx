@@ -5,8 +5,11 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { NAV, type NavKey } from '../pages';
+import { carryScope } from '../scope';
+import { parse, write, type Route } from '../router';
 import { RailGlyph } from '../RailGlyph';
-import { IconButton, NavLink } from '../ui';
+import { IconButton } from '../ui/IconButton';
+import { NavLink } from '../ui/NavLink';
 
 /** Where the browser keeps whether the sidebar is collapsed. */
 export const SIDEBAR_KEY = 'veloq-connect-sidebar';
@@ -41,10 +44,13 @@ export function useCollapsed(): [collapsed: boolean, toggle: () => void] {
 
 export function Sidebar({
   current,
+  route,
   collapsed,
   onToggle,
 }: {
   current: NavKey | null;
+  /** The address held, whose analysis scope the analysis entries keep. */
+  route?: Route;
   collapsed: boolean;
   onToggle: () => void;
 }) {
@@ -82,7 +88,7 @@ export function Sidebar({
               return (
                 <li key={entry.key}>
                   <NavLink
-                    href={entry.href}
+                    href={route ? write(carryScope(route, parse(entry.href))) : entry.href}
                     tab={entry.key}
                     current={selected}
                     title={collapsed ? t(entry.title) : undefined}

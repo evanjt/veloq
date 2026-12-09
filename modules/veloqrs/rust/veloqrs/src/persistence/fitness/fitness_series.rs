@@ -6,6 +6,9 @@
 //! fatigue over the shorter, and written to the wellness rows every fitness
 //! surface already reads, marked `veloq`. Form is the difference of the two
 //! and is not stored. The ramp rate is the week's change in fitness.
+//!
+//! In a library intervals.icu serves, the same fold over the imported rides it
+//! does not serve is the share every read adds to the server's figures.
 
 use chrono::{Duration, NaiveDate};
 use rusqlite::{Connection, Result as SqlResult, params};
@@ -39,16 +42,31 @@ struct Load {
     fitness: f64,
 }
 
-/// The daily loads of the activities stored, by local date.
-fn daily_loads(conn: &Connection) -> SqlResult<HashMap<NaiveDate, Load>> {
-    let mut stmt = conn.prepare(
+/// Every stored activity with a load.
+const ALL_FROM_WHERE: &str = "FROM activity_metrics m
+     WHERE m.training_load >= 0
+       AND EXISTS (SELECT 1 FROM activities a WHERE a.id = m.activity_id)";
+
+/// The imported rides intervals.icu does not serve whose load Veloq worked
+/// out: a row under `src-` marked `veloq`, with no intervals.icu id on the
+/// activity or on its body. A served ride, or an import linked to one, carries
+/// the server's id, so its load is in the server's figures and never here.
+const UNSERVED_FROM_WHERE: &str = "FROM activity_metrics m
+     WHERE m.activity_id >= 'src-' AND m.activity_id < 'src.'
+       AND m.metrics_source = 'veloq' AND m.training_load >= 0
+       AND EXISTS (SELECT 1 FROM activities a
+                   WHERE a.id = m.activity_id AND a.intervals_id IS NULL)
+       AND NOT EXISTS (SELECT 1 FROM activity_bodies b
+                       WHERE b.activity_id = m.activity_id AND b.intervals_id IS NOT NULL)";
+
+/// The daily loads of the activities `from_where` selects, by local date.
+fn daily_loads(conn: &Connection, from_where: &str) -> SqlResult<HashMap<NaiveDate, Load>> {
+    let mut stmt = conn.prepare(&format!(
         "SELECT date(m.date, 'unixepoch'), SUM(m.training_load),
                 SUM(CASE WHEN m.sport_type = 'WeightTraining' THEN 0 ELSE m.training_load END)
-           FROM activity_metrics m
-          WHERE m.training_load >= 0
-            AND EXISTS (SELECT 1 FROM activities a WHERE a.id = m.activity_id)
-          GROUP BY 1",
-    )?;
+           {from_where}
+          GROUP BY 1"
+    ))?;
     let rows = stmt.query_map([], |row| {
         Ok((
             row.get::<_, String>(0)?,
@@ -104,6 +122,15 @@ fn series(
     out
 }
 
+/// The stored fitness model events, which set the time constants of each day.
+fn model_events(conn: &Connection) -> SqlResult<String> {
+    Ok(crate::persistence::settings::setting_from(
+        conn,
+        crate::persistence::settings_keys::FITNESS_MODEL_EVENTS,
+    )?
+    .unwrap_or_default())
+}
+
 /// The figures a wellness row holds, and whose they are.
 #[derive(Debug, PartialEq)]
 struct Held {
@@ -151,19 +178,14 @@ pub(crate) fn refresh(conn: &Connection, today: &str) -> SqlResult<usize> {
     if !super::curves_local::is_garmin_only(conn)? {
         return Ok(0);
     }
-    let loads = daily_loads(conn)?;
+    let loads = daily_loads(conn, ALL_FROM_WHERE)?;
     let Some(first) = loads.keys().min().copied() else {
         return Ok(0);
     };
     let newest = loads.keys().max().copied().unwrap_or(first);
     let last =
         NaiveDate::parse_from_str(today, "%Y-%m-%d").map_or(newest, |today| today.max(newest));
-    let events = crate::persistence::settings::setting_from(
-        conn,
-        crate::persistence::settings_keys::FITNESS_MODEL_EVENTS,
-    )?
-    .unwrap_or_default();
-    let days = series(&loads, first, last, &events);
+    let days = series(&loads, first, last, &model_events(conn)?);
     let held = stored(conn, first, last)?;
 
     conn.execute_batch("SAVEPOINT fitness_series")?;
@@ -220,6 +242,101 @@ pub(crate) fn refresh(conn: &Connection, today: &str) -> SqlResult<usize> {
             Err(error)
         }
     }
+}
+
+/// The fitness, fatigue and ramp rate of the imported rides intervals.icu does
+/// not serve, in a library it serves.
+///
+/// The fold is linear in the loads at fixed time constants, so a day's figures
+/// over every ride are the server's figures plus the fold of the unserved
+/// loads alone, started at nothing the day before the first of them. Nothing
+/// is stored: the server's rows stay as served, and every read adds the share
+/// through [`UnservedShare::add`].
+pub(crate) struct UnservedShare {
+    first: NaiveDate,
+    days: Vec<Day>,
+}
+
+impl UnservedShare {
+    /// The share from the first unserved ride through `last`, the newest day
+    /// the caller reads. `None` when there is no such ride, and in a library
+    /// with no intervals.icu account, whose own fold already counts every
+    /// ride.
+    pub(crate) fn read(conn: &Connection, last: &str) -> SqlResult<Option<Self>> {
+        let loads = daily_loads(conn, UNSERVED_FROM_WHERE)?;
+        let Some(first) = loads.keys().min().copied() else {
+            return Ok(None);
+        };
+        let Ok(last) = NaiveDate::parse_from_str(last, "%Y-%m-%d") else {
+            return Ok(None);
+        };
+        if last < first || super::curves_local::is_garmin_only(conn)? {
+            return Ok(None);
+        }
+        let days = series(&loads, first, last, &model_events(conn)?)
+            .into_iter()
+            .map(|(_, day)| day)
+            .collect();
+        Ok(Some(Self { first, days }))
+    }
+
+    /// [`Self::read`] for a reader that cannot fail: a share that cannot be
+    /// read leaves the server's figures as they are, and says so in the log.
+    pub(crate) fn read_or_none(conn: &Connection, last: &str) -> Option<Self> {
+        Self::read(conn, last).unwrap_or_else(|error| {
+            log::warn!("veloqrs: [fitness] unserved share read failed: {error}");
+            None
+        })
+    }
+
+    fn on(&self, date: &str) -> Option<Day> {
+        let date = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
+        let offset = usize::try_from((date - self.first).num_days()).ok()?;
+        self.days.get(offset).copied()
+    }
+
+    /// A day's figures as the screens read them: the server's figure of
+    /// `date` plus the share on it. A figure the server did not give stays
+    /// absent, and a day marked `veloq` is Veloq's own fold, which already
+    /// holds every ride.
+    pub(crate) fn add(
+        &self,
+        date: &str,
+        source: Option<&str>,
+        ctl: &mut Option<f64>,
+        atl: &mut Option<f64>,
+        ramp_rate: &mut Option<f64>,
+    ) {
+        if source == Some(SOURCE_VELOQ) {
+            return;
+        }
+        let Some(share) = self.on(date) else {
+            return;
+        };
+        for (figure, part) in [
+            (ctl, share.fitness),
+            (atl, share.fatigue),
+            (ramp_rate, share.ramp_rate),
+        ] {
+            if let Some(figure) = figure.as_mut() {
+                *figure += part;
+            }
+        }
+    }
+}
+
+/// How many rides the unserved share holds: zero in a library with no
+/// intervals.icu account, whose own fold counts every ride.
+pub(crate) fn rides_in_share(conn: &Connection) -> SqlResult<u32> {
+    let rides: u32 = conn.query_row(
+        &format!("SELECT COUNT(DISTINCT m.activity_id) {UNSERVED_FROM_WHERE}"),
+        [],
+        |row| row.get(0),
+    )?;
+    if rides == 0 || super::curves_local::is_garmin_only(conn)? {
+        return Ok(0);
+    }
+    Ok(rides)
 }
 
 #[cfg(test)]

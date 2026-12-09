@@ -37,32 +37,44 @@ fn an_upgraded_library_pins_a_linked_device_until_it_is_removed() {
     let _serial_state = super::serial_state();
     let (_dir, conn) = upgraded_release_library();
 
-    assert!(linked_devices::list(&conn, &[]).unwrap().is_empty());
-    assert!(!linked_devices::is_pinned(&conn, LAPTOP).unwrap());
+    assert!(
+        linked_devices::list(&conn, &[], 1_700_000_000)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!linked_devices::is_pinned(&conn, LAPTOP, 1_700_000_000).unwrap());
 
     let id = linked_devices::add(&conn, "Firefox on Linux", LAPTOP, None, 1_700_000_000).unwrap();
-    let listed = linked_devices::list(&conn, &[]).unwrap();
+    let listed = linked_devices::list(&conn, &[], 1_700_000_000).unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id, id);
     assert_eq!(listed[0].name, "Firefox on Linux");
     assert_eq!(listed[0].last_seen_at, None);
-    assert!(linked_devices::is_pinned(&conn, LAPTOP).unwrap());
-    assert!(!linked_devices::is_pinned(&conn, STRANGER).unwrap());
+    assert!(linked_devices::is_pinned(&conn, LAPTOP, 1_700_000_000).unwrap());
+    assert!(!linked_devices::is_pinned(&conn, STRANGER, 1_700_000_000).unwrap());
     assert_eq!(
-        linked_devices::room_keys(&conn).unwrap(),
+        linked_devices::room_keys(&conn, 1_700_000_000).unwrap(),
         vec![(LAPTOP.to_owned(), None)]
     );
 
     linked_devices::touch(&conn, LAPTOP, 1_700_000_500).unwrap();
     assert_eq!(
-        linked_devices::list(&conn, &[]).unwrap()[0].last_seen_at,
+        linked_devices::list(&conn, &[], 1_700_000_000).unwrap()[0].last_seen_at,
         Some(1_700_000_500.0)
     );
 
     assert!(linked_devices::remove(&conn, &id).unwrap());
-    assert!(!linked_devices::is_pinned(&conn, LAPTOP).unwrap());
-    assert!(linked_devices::list(&conn, &[]).unwrap().is_empty());
-    assert!(linked_devices::room_keys(&conn).unwrap().is_empty());
+    assert!(!linked_devices::is_pinned(&conn, LAPTOP, 1_700_000_000).unwrap());
+    assert!(
+        linked_devices::list(&conn, &[], 1_700_000_000)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        linked_devices::room_keys(&conn, 1_700_000_000)
+            .unwrap()
+            .is_empty()
+    );
     assert!(!linked_devices::remove(&conn, &id).unwrap());
 }
 
@@ -73,7 +85,7 @@ fn linking_the_same_certificate_twice_keeps_one_device() {
 
     linked_devices::add(&conn, "Old name", LAPTOP, None, 1).unwrap();
     linked_devices::add(&conn, "New name", LAPTOP, None, 2).unwrap();
-    let listed = linked_devices::list(&conn, &[]).unwrap();
+    let listed = linked_devices::list(&conn, &[], 2).unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].name, "New name");
 }
@@ -106,8 +118,12 @@ fn signing_out_unlinks_every_device() {
     drop(engine);
 
     let conn = Connection::open(&path).expect("reopen");
-    assert!(!linked_devices::is_pinned(&conn, LAPTOP).unwrap());
-    assert!(linked_devices::list(&conn, &[]).unwrap().is_empty());
+    assert!(!linked_devices::is_pinned(&conn, LAPTOP, 1_700_000_000).unwrap());
+    assert!(
+        linked_devices::list(&conn, &[], 1_700_000_000)
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
         linked_devices::identity(&conn).unwrap().as_deref(),
         Some(&b"phone"[..])
@@ -159,6 +175,27 @@ fn laptop_description() -> Client {
         os: Some("Linux".into()),
         tool: None,
         tool_version: None,
+        keeps_copy: None,
+    }
+}
+
+#[test]
+fn a_hello_saying_whether_the_browser_keeps_a_copy_is_read_back_on_the_connection() {
+    let _serial_state = super::serial_state();
+    let (_dir, conn) = upgraded_release_library();
+    let id = linked_devices::add(&conn, "Firefox on Linux", LAPTOP, None, 1).unwrap();
+    for (keeps, at) in [(Some(true), 10), (Some(false), 20), (None, 30)] {
+        let row =
+            linked_devices::open_connection(&conn, LAPTOP, home_lan(20), Some(home_lan(5)), at)
+                .unwrap()
+                .expect("a linked device has a row");
+        let client = Client {
+            keeps_copy: keeps,
+            ..laptop_description()
+        };
+        linked_devices::set_client(&conn, row, &client).unwrap();
+        let read = linked_devices::recent_connections(&conn, &id, 10).unwrap();
+        assert_eq!(read[0].client, Some(client));
     }
 }
 
@@ -241,7 +278,8 @@ fn the_fifty_first_connection_trims_the_oldest_of_that_device_only() {
 
     linked_devices::open_connection(&conn, STRANGER, remote, local, 5).unwrap();
     for at in 0..=CONNECTION_ROWS {
-        linked_devices::open_connection(&conn, LAPTOP, remote, local, 1_000 + at).unwrap();
+        linked_devices::open_connection(&conn, LAPTOP, remote, local, 1_000 + i64::from(at))
+            .unwrap();
     }
 
     let rows = linked_devices::recent_connections(&conn, &laptop, 100).unwrap();

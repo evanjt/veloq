@@ -35,6 +35,12 @@
       "detailGarmin": "连接你的 Garmin 密钥后，会用原始数据补全。",
       "connectGarmin": "连接 Garmin"
     },
+    "lostParts": {
+      "title": "此次骑行的一部分无法读取",
+      "track": "轨迹无法读取，因此此次骑行在地图上没有线路。",
+      "series": "无法读取：{{names}}",
+      "original": "无法读取原始文件。将此次骑行导出为 FIT，即可获得由已保存数据生成的文件。"
+    },
     "provenance": {
       "garminOnPhone": "由你的 Garmin 文件补全",
       "fileOnPhone": "从这部手机上的文件导入",
@@ -200,6 +206,15 @@
     },
     "hideFromHeatmap": "从热力图中隐藏",
     "showOnHeatmap": "在热力图中显示",
+    "edit": {
+      "menu": "编辑详情",
+      "title": "编辑活动",
+      "description": "描述",
+      "rateEffort": "评估强度",
+      "restore": "恢复原始内容",
+      "kept": "你的更改保留在 Veloq 中，同步后也会保留。",
+      "failed": "无法保存更改。请重试。"
+    },
     "lineKeyActivity": "本次活动",
     "lineKeyRoute": "匹配路线",
     "failedToLoad": "加载活动失败",
@@ -292,6 +307,7 @@
     "clearReload": "清除并重新加载",
     "signOut": "退出登录",
     "signOutMessage": "您的资料库、名称和设置会保留在这部手机上。重新登录即可同步。",
+    "signOutFilesMessage": "您的资料库、骑行和设置会保留在这部手机上。不登录账户即可重新打开。",
     "disconnectOffline": "你目前处于离线状态。两种登录方式都需要网络，网络恢复前无法重新登录。",
     "signOutTitle": "退出登录？",
     "leaveDemoTitle": "退出演示？",
@@ -344,6 +360,7 @@
   "backup": {
     "exportBackup": "导出备份",
     "exportError": "导出备份失败。",
+    "exportUnreadable": "无法读取并已从存档中排除的原始文件：{{count}} 个。每次骑行的已保存数据仍会导出。骑行：{{activities}}",
     "exporting": "正在导出…",
     "exportFormTitle": "导出你的数据",
     "exportEncrypted": "已加密",
@@ -393,7 +410,7 @@
     "carrierGoogleDriveSignInFailed": "无法登录 Google。请检查网络连接后重试。",
     "carrierGoogleDriveDescription": "保存在您 Google 云端硬盘中一个只有 Veloq 能打开的隐藏文件夹里。退出登录后，备份仍保留在那里。",
     "carrierIcloud": "iCloud 云盘",
-    "carrierIcloudDescription": "保存在您 iCloud 云盘的 Veloq 文件夹中，可在“文件”App 中看到。关闭后，备份仍保留在那里。",
+    "icloudEarlierCopies": "之前的备份位于 iCloud Drive › Veloq，仅在恢复时读取。",
     "carrierOlderOnDevice": "此设备上的旧备份",
     "serverUrl": "服务器 URL",
     "username": "用户名",
@@ -428,7 +445,6 @@
     "recordSavedFolder": "记录归档已保存到文件夹 {{destination}}。",
     "recordSavedSharedFolder": "记录归档已保存到 {{destination}}。",
     "recordSavedGoogleDrive": "记录归档已保存到 {{destination}} 的 Google 云端硬盘。",
-    "recordSavedIcloud": "记录归档已保存到 iCloud 云盘。",
     "restoreFromDestination": "查找备份",
     "history": "历史记录",
     "entryEncrypted": "已加密",
@@ -452,7 +468,7 @@
     "restoreFromGoogleDrive": "从 Google 云端硬盘恢复",
     "restoreFromIcloud": "从 iCloud 云盘恢复",
     "packOfferTitle": "与此备份一起保存的骑行",
-    "packOfferBody": "骑行:{{rides}}({{size}})。将从同一位置下载。",
+    "packOfferBody": "骑行:{{activities}}({{size}})。将从同一位置下载。",
     "packOfferAccept": "恢复这些骑行",
     "packOfferLater": "暂不",
     "packProgress": "已完成 {{done}}/{{total}} 个月,已存入 {{stored}} 次骑行",
@@ -726,8 +742,12 @@
       "dismiss": "知道了",
       "separator": "、",
       "keptNothing": "部分数据无法读取，因此活动库已重建。未能保留任何数据。",
+      "ridesLost_one": "从文件读取的 {{count}} 项活动未能保留。重新导入这些文件即可恢复。",
+      "ridesLost_other": "从文件读取的 {{count}} 项活动未能保留。重新导入这些文件即可恢复。",
       "kept": {
         "lead": "部分数据无法读取，因此活动库已重建。已保留：{{kept}}。",
+        "ridesCarried_one": "来自文件或此手机的 {{count}} 项活动",
+        "ridesCarried_other": "来自文件或此手机的 {{count}} 项活动",
         "sections_one": "{{count}} 个你自己的路段",
         "sections_other": "{{count}} 个你自己的路段",
         "history_one": "{{count}} 条路段记录",
@@ -910,7 +930,8 @@
       "emptyTitle": "暂无活动",
       "emptyBody": "活动来自你的 intervals.icu 账户，也可以在这里记录。",
       "record": "记录活动",
-      "emptyBodyGarmin": "活动来自你的 Garmin 账户，或来自在此处的录制。"
+      "emptyBodyGarmin": "活动来自你的 Garmin 账户，或来自在此处的录制。",
+      "emptyBodyLocal": "活动来自你导入的文件，或来自在此处的录制。"
     },
     "noActivitiesFor": "没有符合 {{filters}} 的活动",
     "searchPlaceholder": "搜索活动…",
@@ -929,6 +950,12 @@
     "sectionsChangedProgress": "查看进度",
     "sectionsChangedSee": "查看",
     "sectionsChangedDismiss": "暂不",
+    "backupMovedTitle": "备份不再保存到 iCloud Drive",
+    "backupMovedBody": "自动备份不再保存到 iCloud Drive。之前的备份仍在“文件” › iCloud Drive › Veloq 中，依然可以恢复。若要在这台 iPhone 之外保留一份副本，请选择一个文件夹或 WebDAV 服务器。",
+    "backupMovedBodySet": "自动备份不再保存到 iCloud Drive。之前的备份仍在“文件” › iCloud Drive › Veloq 中，依然可以恢复。你的备份保存到：{{destinations}}。",
+    "backupMovedChoose": "选择保存位置",
+    "backupMovedReview": "查看保存位置",
+    "backupMovedDismiss": "知道了",
     "notificationsTitle": "你错过了个性化通知",
     "notificationsBody": "当一次骑行刷新个人最佳或在某条路线上跑出更快用时，Veloq 可以通知你，并注明路线名称。"
   },
@@ -948,7 +975,7 @@
     "noDataCause": "体能、疲劳和状态来自 intervals.icu，而 intervals.icu 在此时间段内没有保存任何数据。",
     "restDay": "休息日",
     "selectActivity": "选择活动",
-    "noDataCauseGarmin": "体能、疲劳和状态需要训练负荷，而 Veloq 没有这一时段的训练负荷。"
+    "noDataCauseOwnLoad": "体能、疲劳和状态需要训练负荷，而 Veloq 没有这一时段的训练负荷。"
   },
   "fitnessScreen": {
     "atl": "ATL",
@@ -971,6 +998,8 @@
       "trends": "趋势"
     },
     "provenanceGarmin": "根据你的 Garmin 骑行记录在这部手机上计算。",
+    "importsCounted_one": "体能、疲劳和状态包含 intervals.icu 没有的{{count}}次已导入骑行，其负荷在这部手机上计算。",
+    "importsCounted_other": "体能、疲劳和状态包含 intervals.icu 没有的{{count}}次已导入骑行，其负荷在这部手机上计算。",
     "importsNotCounted_one": "已导入的{{count}}次骑行会显示为骑行，但不计入体能、疲劳、状态和曲线，这些由 intervals.icu 根据其自身数据计算。",
     "importsNotCounted_other": "已导入的{{count}}次骑行会显示为骑行，但不计入体能、疲劳、状态和曲线，这些由 intervals.icu 根据其自身数据计算。",
     "methodGarmin": "Garmin 文件不含训练负荷，因此 Veloq 在这部手机上计算每次骑行的负荷，体能、疲劳和状态由这些负荷得出。"
@@ -1068,7 +1097,9 @@
       "criticalSpeedDescription": "将42天配速曲线得出的最新临界速度，与前90天内相差超过0.02 m/s的最近一个值比较，并以配速显示变化。",
       "efficiencyDescription": "用普通最小二乘法的趋势，随时间追踪该路段匹配成绩的平均心率与配速之积。只有当趋势的95%区间不包含零，且拟合的变化超过平均值的2%时，才显示方向。数值下降表示每公里心跳更少：心率更低、配速更快，或两者兼有。",
       "efficiencyFormula": "{{quantity}} ({{unit}}) = 平均心率 × 配速(每公里秒数)",
-      "route": "统计某条路线在同一运动和方向上有计时、未被排除、非部分且在路线距离范围内的尝试。纪录是其中最快的一次，且为近期所创。趋势将最近三次的中位数与之前三次比较，至少需要六次尝试。"
+      "route": "统计某条路线在同一运动和方向上有计时、未被排除、非部分且在路线距离范围内的尝试。纪录是其中最快的一次，且为近期所创。趋势将最近三次的中位数与之前三次比较，至少需要六次尝试。",
+      "hrvSourceGarmin": "HRV 为 Garmin 的夜间平均值，每晚一个读数。",
+      "hrvSourceIntervals": "HRV 读数来自 intervals.icu。"
     },
     "data": {
       "activitiesLastWeek": "上周同期活动",
@@ -1096,7 +1127,8 @@
       "sevenDayAvg": "7 日平均",
       "thisWeek": "本周",
       "trendSlope": "趋势斜率",
-      "weeklyLoad": "每周负荷"
+      "weeklyLoad": "每周负荷",
+      "latestHrvOvernight": "最新夜间 HRV"
     },
     "hrvTrend": {
       "trendingUp": "HRV：较新的一半更高",
@@ -1181,7 +1213,8 @@
       },
       "sourcesLabel": "数据来源",
       "sources": "用时、心率和功率来自您的活动，eFTP、临界速度和 HRV 来自 intervals.icu，每张卡片的方法和数据见“{{howCalculated}}”。",
-      "strengthTitle": "了解力量"
+      "strengthTitle": "了解力量",
+      "sourcesGarmin": "时间、心率和功率来自你的活动，HRV 为 Garmin 的夜间平均值。每张卡片的方法和数据见“{{howCalculated}}”。"
     },
     "aboutRanking": "卡片按是否新近、与你的常态差多少、变化有多大、你重复该路段的频率排序。",
     "efficiencyTrend": {
@@ -1358,6 +1391,7 @@
     "connecting": "连接中…",
     "connectionFailed": "连接失败。请检查您的 API 密钥并重试。",
     "createAccount": "创建帐户",
+    "startWithoutAccount": "无需账户即可开始",
     "disclaimer": "Veloq 与 intervals.icu 无关",
     "getApiKey": "获取您的 API 密钥",
     "invalidApiKey": "无效的 API 密钥。请检查您的密钥并重试。",
@@ -1386,7 +1420,7 @@
     "sessionRestore": "重新登录即可恢复。",
     "sessionRestoreAthlete": "以 {{athleteId}} 身份重新登录即可恢复。",
     "sessionHeldRide": "您在 {{when}} 的记录已保留，重新登录后即可打开。",
-    "subtitle": "连接到 intervals.icu",
+    "subtitle": "你的活动、路段与体能，都在这部手机上。",
     "termsOfService": "服务条款",
     "title": "Veloq",
     "demoCaption": "示例骑行。不会保存任何内容，关闭应用后演示即结束。",
@@ -1573,6 +1607,7 @@
       "title": "通知",
       "enable": "启用通知",
       "requiresOAuth": "要启用通知，请断开连接并使用 OAuth 登录流程重新连接，而非个人 API 密钥。",
+      "requiresIntervals": "通知需要 intervals.icu 账户，而此资料库没有已连接的账户。",
       "privacyHint": "在我们的服务器上存储推送令牌和运动员 ID（30天过期）。详见 veloq.fit/privacy",
       "sectionPr": "个人最佳",
       "fitnessMilestone": "体能里程碑"
@@ -1742,6 +1777,7 @@
     "uploadFailed": "无法上传活动。它已保存在此设备上。",
     "openInRecordings": "在我的录制中打开",
     "writePermissionNotGranted": "写入权限未授予",
+    "signOutForApiKey": "退出登录并使用 API 密钥",
     "writePermissionRequired": "需要写入权限",
     "savedLocally": "活动已保存到此设备。你可以随时在我的录制中上传。",
     "savedLocallyNoScope": "活动已保存在本机。授权上传后会自动上传。",
@@ -2185,7 +2221,7 @@
   "thresholds": {
     "title": "阈值与个人资料",
     "rowSubtitle": "FTP、心率和体重",
-    "description": "每个数值取你在此设置的值；没有则取运动设置中的值；再没有则取活动文件中最新的值。留空即使用后两者。",
+    "description": "每个数值取你在此设置的值；没有则取运动设置中的值；再没有则取活动文件中最新的值。在此设置的数值从你选择的日期起生效，默认为今天，更早的骑行保留评估时使用的数值。留空即使用后两者。",
     "cycling": "骑行",
     "running": "跑步",
     "profile": "个人资料",
@@ -2194,18 +2230,36 @@
       "thresholdHr": "阈值心率",
       "maxHr": "最大心率",
       "restingHr": "静息心率",
-      "weightKg": "体重"
+      "weightKg": "体重",
+      "thresholdPace": "阈值配速"
     },
     "source": {
       "athlete": "你设置的",
       "sportSettings": "来自运动设置",
-      "file": "来自活动文件"
+      "file": "来自活动文件",
+      "athleteFrom": "由你设置，自 {{day}} 起"
     },
     "notSet": "未设置",
     "loadFailed": "无法读取这些数值。",
     "invalid": "请输入大于零的数字",
     "zones": "心率区间",
-    "zoneDefaults": "运动设置未列出心率区间时，Veloq 的默认区间上限为最大心率的以下百分比：{{percents}}。"
+    "zoneDefaults": "运动设置未列出心率区间时，Veloq 的默认区间上限为最大心率的以下百分比：{{percents}}。",
+    "holdsFrom": "生效日期",
+    "holdsFromHint": "日期写作 2026-01-01 的形式。更早的活动保留其原有数值。",
+    "invalidPace": "请输入分和秒，例如 4:30",
+    "invalidDay": "请按 2026-01-01 的形式输入日期",
+    "zoneEdges": {
+      "power": "功率区间上限",
+      "pace": "配速区间边界",
+      "hr": "心率区间上限"
+    },
+    "zoneUnitPower": "FTP 的 %",
+    "zoneUnitPace": "阈值配速的%",
+    "zoneHint": "{{source}}：{{edges}}",
+    "zoneSource": {
+      "default": "Veloq 默认值"
+    },
+    "zonesInvalid": "请输入每个区间的上限，须大于零且大于前一个，用逗号分隔"
   },
   "settings": {
     "offlineRow": {
@@ -2219,7 +2273,8 @@
     "clearAllReload": "清除全部并重新加载",
     "clearCache": "清除",
     "customiseByActivity": "按活动类型自定义",
-    "overridesSet": "已设置 {{count}} 项",
+    "overridesSet_one": "已设置 {{count}} 项",
+    "overridesSet_other": "已设置 {{count}} 项",
     "overridesNone": "未设置",
     "dark": "深色",
     "dataSourcesDescription": "活动和健康数据来自 intervals.icu，该平台与下方列出的平台同步。",
@@ -2700,8 +2755,15 @@
     "smoothingRaw": "原始数据",
     "smoothingTitle": "数据平滑",
     "trendHint": "来自 intervals.icu 的健康数据（心率变异性、静息心率、睡眠、睡眠评分、体重）记录后将显示在这里。",
+    "sourceGarmin": "来自 Garmin 的健康数据",
+    "sourceIntervals": "来自 intervals.icu 的健康数据",
+    "hrvOvernight": "HRV，夜间平均值",
+    "trendHintGarmin": "Garmin 记录后，其 HRV、静息心率、睡眠和睡眠评分会显示在这里。",
+    "historyArriving": "历史数据仍在陆续到达",
+    "historyArrivingHint": "Garmin 的健康历史会在后台下载，并随到达逐步填入此图表。",
     "weight": "体重",
-    "sleepDuration": "{{hours}}小时{{minutes}}分"
+    "sleepDuration": "{{hours}}小时{{minutes}}分",
+    "hrvOvernightShort": "夜间 HRV"
   },
   "wellnessScreen": {
     "trends": "健康趋势"
@@ -2831,7 +2893,8 @@
     "openExerciseHistory": "打开{{exercise}}的历史记录",
     "history": "动作历史",
     "changeExercise": "更改动作",
-    "changeExerciseCount": "更改动作（{{count}}）",
+    "changeExerciseCount_one": "更改动作（{{count}}）",
+    "changeExerciseCount_other": "更改动作（{{count}}）",
     "recordedAs": "手表：{{name}}",
     "revertCorrection": "还原",
     "selectSets": "选择组",
@@ -3117,25 +3180,25 @@
     "headline_formed_one": "新路段。{{count}}次活动沿此路线行进。",
     "headline_formed_other": "新路段。{{count}}次活动沿此路线行进。",
     "headline_split_at": "在距起点{{distance}}处拆分",
-    "headline_split_fork": "在距起点{{distance}}处拆分，你的大多数活动（{{of}}次中的{{rides}}次）在此转向{{name}}。",
+    "headline_split_fork": "在距起点{{distance}}处拆分，你的大多数活动（{{of}}次中的{{activities}}次）在此转向{{name}}。",
     "headline_longer_start": "起点处变长，{{from}} → {{to}}",
     "headline_longer_end": "终点处变长，{{from}} → {{to}}",
     "headline_longer_both": "两端都变长，{{from}} → {{to}}",
     "headline_shorter_start": "起点处变短，{{from}} → {{to}}",
     "headline_shorter_end": "终点处变短，{{from}} → {{to}}",
     "headline_shorter_both": "两端都变短，{{from}} → {{to}}",
-    "reason_usage_change_start": "起点现在位于你的大多数活动（{{of}}次中的{{rides}}次）折返或绕圈的位置。",
-    "reason_usage_change_end": "终点现在位于你的大多数活动（{{of}}次中的{{rides}}次）折返或绕圈的位置。",
-    "reason_usage_change_both": "两端现在都位于你的大多数活动（{{of}}次中的{{rides}}次）折返或绕圈的位置。",
-    "reason_fork_start": "起点现在位于路口，你的大多数活动（{{of}}次中的{{rides}}次）在此转向{{name}}。",
-    "reason_fork_end": "终点现在位于路口，你的大多数活动（{{of}}次中的{{rides}}次）在此转向{{name}}。",
-    "reason_fork_both": "两端现在都位于路口，你的大多数活动（{{of}}次中的{{rides}}次）在此转向{{name}}。",
-    "reason_traffic_cliff_start": "起点现在位于你的大多数活动（{{of}}次中的{{rides}}次）汇入此路线的位置。",
-    "reason_traffic_cliff_end": "终点现在位于你的大多数活动（{{of}}次中的{{rides}}次）离开此路线的位置。",
-    "reason_traffic_cliff_both": "两端现在都位于你的大多数活动（{{of}}次中的{{rides}}次）汇入或离开此路线的位置。",
-    "reason_terminus_start": "起点现在位于你的许多活动（{{of}}次中的{{rides}}次）开始或结束的位置。",
-    "reason_terminus_end": "终点现在位于你的许多活动（{{of}}次中的{{rides}}次）开始或结束的位置。",
-    "reason_terminus_both": "两端现在都位于你的许多活动（{{of}}次中的{{rides}}次）开始或结束的位置。",
+    "reason_usage_change_start": "起点现在位于你的大多数活动（{{of}}次中的{{activities}}次）折返或绕圈的位置。",
+    "reason_usage_change_end": "终点现在位于你的大多数活动（{{of}}次中的{{activities}}次）折返或绕圈的位置。",
+    "reason_usage_change_both": "两端现在都位于你的大多数活动（{{of}}次中的{{activities}}次）折返或绕圈的位置。",
+    "reason_fork_start": "起点现在位于路口，你的大多数活动（{{of}}次中的{{activities}}次）在此转向{{name}}。",
+    "reason_fork_end": "终点现在位于路口，你的大多数活动（{{of}}次中的{{activities}}次）在此转向{{name}}。",
+    "reason_fork_both": "两端现在都位于路口，你的大多数活动（{{of}}次中的{{activities}}次）在此转向{{name}}。",
+    "reason_traffic_cliff_start": "起点现在位于你的大多数活动（{{of}}次中的{{activities}}次）汇入此路线的位置。",
+    "reason_traffic_cliff_end": "终点现在位于你的大多数活动（{{of}}次中的{{activities}}次）离开此路线的位置。",
+    "reason_traffic_cliff_both": "两端现在都位于你的大多数活动（{{of}}次中的{{activities}}次）汇入或离开此路线的位置。",
+    "reason_terminus_start": "起点现在位于你的许多活动（{{of}}次中的{{activities}}次）开始或结束的位置。",
+    "reason_terminus_end": "终点现在位于你的许多活动（{{of}}次中的{{activities}}次）开始或结束的位置。",
+    "reason_terminus_both": "两端现在都位于你的许多活动（{{of}}次中的{{activities}}次）开始或结束的位置。",
     "reason_low_support_start": "前{{distance}}已移除。覆盖这一段的活动少于{{of}}次。",
     "reason_low_support_end": "后{{distance}}已移除。覆盖这一段的活动少于{{of}}次。",
     "reason_low_support_both": "路线中的{{distance}}已移除。覆盖这一段的活动少于{{of}}次。",
@@ -3417,7 +3480,9 @@
     "microphone": "Veloq不会录制声音。相机仅用于扫描二维码。",
     "faceId": "Veloq在显示备份的恢复密钥前会请求面容ID验证。",
     "motion": "Veloq不读取运动数据。",
-    "localNetwork": "Veloq 会连接同一网络中已关联的浏览器，以便在其中显示你的活动。"
+    "localNetwork": "Veloq 允许同一网络中的电脑或浏览器找到这部手机并与之连接，以便在那里显示你的活动。",
+    "healthShare": "Veloq 会从“健康”读取你的体能训练，包括路线、心率、功率、踏频、速度和距离，并将其添加到这台手机上的资料库中。选择“所有已记录的数据”即可导入完整历史，而不只是最近 30 天。",
+    "healthUpdate": "Veloq 不会向“健康”写入数据。"
   },
   "permissionNotice": {
     "notificationsOff": "Veloq 的通知已关闭。请在设置中开启。",
@@ -3543,6 +3608,15 @@
     "garminRefuse": "拒绝",
     "title": "已关联的设备",
     "intro": "当这部手机上的 Veloq 处于打开状态时，已关联的电脑可以在浏览器中浏览此资料库。你的数据直接从手机发送到浏览器。连接期间屏幕会保持常亮。",
+    "directTitle": "在此网络上直接连接",
+    "directDescription": "同一网络中已关联的设备可在 Veloq 打开期间，不经过 Veloq 的辅助服务器直接连接此手机。",
+    "directAddressHint": "请在设备的关联设置中输入一次。",
+    "directAddressCopy": "复制地址",
+    "relayLabel": "中继地址",
+    "relayHint": "以 / 结尾的 WebSocket 地址。留空则使用 Veloq 的地址。",
+    "stunLabel": "STUN 服务器",
+    "stunHint": "格式为 主机:端口。留空则使用 Veloq 的服务器。",
+    "endpointsSave": "保存地址",
     "none": "无",
     "linkedCount_one": "已关联 {{count}} 台",
     "linkedCount_other": "已关联 {{count}} 台",
@@ -3556,14 +3630,20 @@
     "scanTitle": "扫描关联码",
     "scanInstructions": "在电脑上打开 veloq.fit/connect，然后扫描显示的二维码。",
     "invalidCode": "关联码无效或已过期",
+    "codeLabel": "关联码",
+    "codeHint": "或输入另一台设备显示的代码",
+    "codeLink": "使用代码关联",
     "waiting": "正在等待浏览器…",
     "confirmTitle": "关联 {{name}}？",
     "confirmMessage": "只要这部手机上的 Veloq 处于打开状态，它就能浏览你的活动。你可以随时在设置中将其移除。连接期间屏幕会保持常亮。",
+    "renewTitle": "续用 {{name}}？",
+    "renewMessage": "此浏览器丢失了关联，正在重新关联。它将取代列表中的 {{name}}，并保留其历史记录。",
     "confirm": "关联",
     "decline": "拒绝",
     "expired": "浏览器未能及时连接。请在页面上生成新的二维码，然后重新扫描。",
     "connected_one": "已连接 {{count}} 个浏览器",
     "connected_other": "已连接 {{count}} 个浏览器",
+    "transferUnderWay": "正在传输。请在此手机上保持 Veloq 打开。",
     "disconnect": "断开连接",
     "headerConnected": "已关联的浏览器已连接",
     "headerWaiting": "正在等待已关联的浏览器连接",
@@ -3582,6 +3662,9 @@
     "refusedToday_other": "今天已拒绝 {{count}} 个来自未关联浏览器的连接请求。",
     "howAccess": "关联会一直保留，直到你移除。已关联的浏览器可以读取你的资料库，并进行其页面上列出的更改。",
     "linkedOn": "关联于 {{date}}",
+    "copyKept": "在其电脑上保存你的资料库副本",
+    "copyNotKept": "不保存你的资料库副本",
+    "linkedUntil": "保持关联至 {{date}}。每次连接都会续期。",
     "connectedNow": "当前已连接",
     "watchScope": "可以读取你的资料库，不能更改任何内容。",
     "watchOwned": "此链接由手机的手表配对管理。要取消配对，请使用手表应用或手机的系统设置。",
@@ -3611,10 +3694,20 @@
       "switched_off": "已关闭连接",
       "removed": "已移除",
       "disconnected": "已与手机断开",
-      "refused": "已拒绝"
+      "refused": "已拒绝",
+      "window_closed": "后台更新已结束"
     },
     "rename": "重命名",
-    "renameLabel": "名称"
+    "renameLabel": "名称",
+    "wakeTitle": "打开 Veloq 以更新 {{name}}",
+    "wakeTitleUnnamed": "打开 Veloq 以更新已关联的浏览器",
+    "wakeBody": "它已有一天未能更新。",
+    "wakeChannelName": "已关联的浏览器",
+    "wakeChannelDescription": "已关联的浏览器无法更新时，提醒你打开 Veloq",
+    "notifyAskTitle": "允许通知？",
+    "notifyAsk": "已关联的浏览器一天未能更新时，可以请求此手机显示通知。",
+    "notificationsOff": "通知已关闭，因此已关联的浏览器无法请求此手机打开 Veloq。",
+    "copyConfirm": "在解除关联之前，此浏览器会在那台电脑上保留一份已加密封存的资料库副本。"
   },
   "connectPage": {
     "undo": {
@@ -3640,6 +3733,7 @@
       "connecting": "正在连接",
       "connected": "已连接到你的手机",
       "update": "请更新手机上的 Veloq",
+      "reload": "请刷新页面",
       "unsupported": "不受支持",
       "phoneNeedsUpdate": "手机需要更新"
     },
@@ -3648,6 +3742,8 @@
       "refused": "手机拒绝了此浏览器。请用新的代码重新关联。",
       "declined": "手机上已拒绝关联。",
       "removed": "此浏览器已在手机上移除。请扫描新的代码重新关联。",
+      "forgotten": "此浏览器忘记了它的关联。请在手机上扫描代码以续用。",
+      "lapsed": "此关联已有 30 天未使用，因此已失效。请扫描新的代码重新关联。",
       "unreachable": "无法从此处连接到手机。请让两者使用同一 Wi-Fi，并扫描新的代码。",
       "phoneLocked": "请解锁手机并打开 Veloq，然后再进行更改",
       "badId": "手机未接受该请求，请重试。"
@@ -3670,6 +3766,20 @@
       "search": "搜索",
       "account": "账户",
       "skipToContent": "跳到内容"
+    },
+    "connector": {
+      "button": "Python",
+      "title": "通过脚本读取手机数据",
+      "tabs": "设置脚本的方式",
+      "intro": "脚本会请求手机允许其访问。这里不保存任何密钥。",
+      "script": "脚本",
+      "scriptNote": "保存为 veloq.py，然后用 uv 运行，uv 会安装所需的内容。",
+      "notebook": "Notebook",
+      "notebookNote": "打开已准备好该包的 Jupyter。",
+      "pip": "pip",
+      "pipNote": "将该包安装到你正在使用的 Python 中。",
+      "copy": "复制",
+      "guide": "入门指南"
     },
     "yourPhone": "你的手机",
     "notFound": {
@@ -3701,13 +3811,19 @@
       "long": "仍在等待。Veloq 必须在手机上打开，而不是只在后台运行。",
       "background": "Veloq 在你的手机上进入了后台。打开它，此页面会继续连接。",
       "disconnected": "已在手机上断开连接。打开 Veloq 即可重新连接。",
-      "switchedOff": "手机上已关闭“已关联的设备”。请在“设置”中的“已关联的设备”里打开它。"
+      "switchedOff": "手机上已关闭“已关联的设备”。请在“设置”中的“已关联的设备”里打开它。",
+      "directOnly": "手机没有在其地址上响应。请检查 Veloq 是否已打开并开启直接连接，地址是否仍是手机显示的地址，以及电脑是否在同一网络。"
     },
     "update": {
       "heading": "请更新手机上的 Veloq",
       "body": "此页面与手机上的 Veloq 所用的链接版本不一致。请更新手机上的 Veloq，然后重新打开此页面。",
       "banner": "此页面的部分内容需要手机上更新版本的 Veloq。请更新后重新打开此页面。",
       "dismiss": "关闭"
+    },
+    "reload": {
+      "heading": "请刷新此页面",
+      "body": "手机上的 Veloq 比此页面更新。请刷新页面以获取匹配的版本。如果此消息仍然显示，说明新版页面尚未上线。",
+      "action": "刷新"
     },
     "keys": {
       "heading": "键盘快捷键",
@@ -3823,7 +3939,10 @@
       "pathUnknown": "暂时未知",
       "trafficLabel": "最近三分钟每秒字节数",
       "traffic": "已接收 {{received}}，已发送 {{sent}}",
-      "notKnown": "未知"
+      "notKnown": "未知",
+      "setUp": "建立方式",
+      "setUpDirect": "直接连接，不使用辅助服务器",
+      "setUpRelay": "辅助服务器"
     },
     "activity": {
       "compareLast": "与此路线的最近三次比较",
@@ -3923,7 +4042,13 @@
       "zoomIn": "放大",
       "zoomOut": "缩小",
       "hint": "拖动以缩放，双击以重置",
-      "pace": "配速"
+      "pace": "配速",
+      "more": "更多",
+      "viewTable": "以表格查看",
+      "viewChart": "以图表查看",
+      "downloadCsv": "下载 CSV",
+      "downloadImage": "下载图片",
+      "rowLabel": "行"
     },
     "fitness": {
       "days_other": "{{count}} 天",
@@ -4122,7 +4247,8 @@
         "profile": "个人资料",
         "thresholds": "阈值与区间",
         "garmin": "Garmin 连接器",
-        "importExport": "导入和导出"
+        "importExport": "导入和导出",
+        "link": "关联"
       },
       "garmin": {
         "intro": "在 Garmin Connect 获取你的个人密钥并粘贴到这里,手机会向 Garmin 验证并将其保存在钥匙串中。密钥不会留在这个页面上。",
@@ -4219,7 +4345,7 @@
       },
       "displayNote": "主题、单位和主要运动保存在手机上。语言和健康数据平滑设置请在手机上更改。",
       "thresholds": {
-        "note": "您在此输入的数值会保存在手机上，并优先于 intervals.icu 或活动文件中的数值使用。",
+        "note": "您在此输入的数值会保存在手机上，并从旁边的日期起生效，默认为今天。更早的活动保留评估时使用的数值，该数值优先于 intervals.icu 或活动文件中的数值使用。",
         "invalid": "请输入大于零的数字，或留空以使用活动文件。",
         "useFiles": "使用其他来源",
         "otherSport": "其他运动",
@@ -4233,26 +4359,39 @@
           "thresholdHr": "阈值心率",
           "maxHr": "最大心率",
           "restingHr": "静息心率",
-          "weightKg": "体重"
+          "weightKg": "体重",
+          "thresholdPace": "阈值配速"
         },
         "source": {
           "athlete": "在此设置",
           "sportSettings": "intervals.icu 运动设置",
           "file": "活动文件",
-          "default": "Veloq 默认值"
+          "default": "Veloq 默认值",
+          "athleteFrom": "在此设置，自 {{day}} 起"
         },
         "zones": {
           "title": "{{sport}}心率区间",
           "powerTitle": "{{sport}}功率区间",
+          "paceTitle": "{{sport}}配速区间",
           "zone": "区间",
           "upper": "上限",
           "bpm": "{{value}} bpm",
           "percentOfMaxHr": "最大心率的 {{percent}}",
           "percentOfFtp": "FTP 的 {{percent}}",
+          "percentOfPace": "阈值配速的{{percent}}",
           "openTop": "无上限",
           "name": "区间 {{n}}",
-          "note": "intervals.icu 运动设置中未列出区间的运动，将显示默认边界。"
-        }
+          "note": "intervals.icu 运动设置中未列出区间的运动，将显示默认边界。",
+          "editPower": "功率区间上限，FTP 的百分比",
+          "editPace": "配速区间上限，阈值配速的百分比",
+          "editHr": "心率区间上限，bpm",
+          "invalid": "请输入每个区间的上限，须大于零且大于前一个，用逗号分隔；留空则使用运动设置或默认值。",
+          "clear": "使用运动设置或默认值",
+          "ownFirst": "在此输入的上限优先于运动设置和默认值，Veloq 计算的活动区间时间也按此划分。"
+        },
+        "holdsFrom": "生效日期",
+        "invalidPace": "请输入分和秒，例如 4:30",
+        "invalidDay": "请按 2026-01-01 的形式输入日期"
       },
       "saveLibraryLink": "将资料库保存到此电脑",
       "scope": {
@@ -4306,6 +4445,17 @@
           "sectionPr": "路段个人纪录",
           "fitnessMilestone": "体能里程碑"
         }
+      },
+      "link": {
+        "direct": "在此网络中直接连接",
+        "directNote": "此页面通过网络中的地址直接连接手机，不使用 Veloq 的辅助服务器。手机上需要开启同样的设置。",
+        "address": "手机地址",
+        "addressNote": "手机显示的地址和端口，例如 192.0.2.10:29170。",
+        "found": "在此网络中找到的手机：",
+        "badAddress": "请输入地址和端口，例如 192.0.2.10:29170。",
+        "directOnly": "仅直接连接",
+        "directOnlyNote": "此页面不会联系 Veloq 的辅助服务器，也无法从其他网络连接手机。",
+        "ownHostNote": "此页面所在的地址与 Veloq 网站不同。浏览器按地址保存关联，因此此页面起初没有关联，需要重新与手机关联。"
       }
     },
     "compare": {
@@ -4538,18 +4688,30 @@
     },
     "import": {
       "title": "导入活动",
-      "note": "将 ZIP、FIT 或 FIT.GZ 文件发送到手机。发送期间请保持手机上的应用打开并位于前台。",
+      "note": "将 zip、fit、gpx、tcx 或 gz 文件，或整个文件夹发送到手机。发送期间请保持手机打开并位于前台。",
       "choose": "选择文件",
+      "chooseFolder": "选择文件夹",
       "hashing": "正在读取 {{done}} / {{size}} MB",
       "sending": "已发送 {{done}} / {{size}} MB",
       "waiting": "连接已恢复，从 {{done}} / {{size}} MB 继续",
       "importing": "手机正在导入",
+      "scanning": "手机正在检查文件",
+      "previewed": "手机找到以下内容。要导入吗？",
+      "confirm": "导入",
+      "classNew": "新活动",
+      "classEnhances": "补充资料库中的活动",
+      "classHeld": "已在资料库中",
+      "classNotActivity": "不含活动的文件",
+      "classUnsupported": "其他文件",
+      "classUnreadable": "无法读取",
       "finished": "导入完成",
+      "cancelled": "导入已停止",
       "failed": "导入失败",
+      "cancel": "取消",
       "stored": "已保存",
       "alreadyStored": "已在资料库中",
       "failedCount": "失败",
-      "refusedType": "只能导入 .zip、.fit 和 .fit.gz 文件。"
+      "refusedType": "只能导入 .zip、.gz、.fit、.gpx 和 .tcx 文件。"
     },
     "export": {
       "title": "导出资料库",
@@ -4557,9 +4719,16 @@
       "form": "导出形式",
       "encrypted": "已加密（推荐）",
       "decrypted": "已解密",
+      "gpx": "GPX 文件",
+      "fit": "FIT 文件",
+      "table": "活动表（CSV）",
+      "estimate_one": "{{count}} 项活动，最多 {{size}} MB",
+      "estimate_other": "{{count}} 项活动，最多 {{size}} MB",
+      "estimateFailed": "手机无法估算此导出。",
+      "unreadable": "无法读取并已从存档中排除的原始文件：{{count}} 个。每次骑行的已保存数据仍会导出。骑行：{{activities}}",
       "decryptedWarning": "已解密的文件将你的活动保存为开放的 FIT 文件，将你的记录保存为可读的 JSON。轨迹未经裁剪，文件包含你的家的位置，因此任何拿到文件的人都能读取。请妥善保管。",
       "start": "全部导出",
-      "building": "手机正在写入归档：{{done}} / {{rides}} 项活动",
+      "building": "手机正在写入归档：{{done}} / {{activities}} 项活动",
       "reading": "已保存 {{done}} / {{size}} MB",
       "waiting": "连接已恢复,从 {{done}} / {{size}} MB 继续",
       "finished": "导出已保存",
@@ -4568,9 +4737,11 @@
       "fitActivity": "导出 FIT 活动",
       "fitCourse": "导出 FIT 路线",
       "bulkGpx": "将 GPX 导出为 ZIP",
-      "bulkGpxCount": "将 {{count}} 个 GPX 导出为 ZIP",
+      "bulkGpxCount_one": "将 {{count}} 个 GPX 导出为 ZIP",
+      "bulkGpxCount_other": "将 {{count}} 个 GPX 导出为 ZIP",
       "bulkFit": "将 FIT 导出为 ZIP",
-      "bulkFitCount": "将 {{count}} 个 FIT 导出为 ZIP"
+      "bulkFitCount_one": "将 {{count}} 个 FIT 导出为 ZIP",
+      "bulkFitCount_other": "将 {{count}} 个 FIT 导出为 ZIP"
     },
     "read": {
       "loading": "正在从手机读取",
@@ -4836,6 +5007,25 @@
       "trimmedAway": "没有可导出的内容。裁剪住所附近后剩下的轨迹太少。请更改导出隐私设置以保留更多轨迹。",
       "failed": "导出失败：{{error}}",
       "tryAgain": "重试"
+    },
+    "copy": {
+      "switch": "在此电脑上保留副本",
+      "firstLink": "在你解除关联之前，此页面会在这台电脑上保留一份已加密封存的资料库副本。关闭此项则不保留。"
+    },
+    "sync": {
+      "current": "已是最新",
+      "syncing": "正在更新…",
+      "syncingOwed_one": "正在更新… 还剩 {{count}} 项",
+      "syncingOwed_other": "正在更新… 还剩 {{count}} 项",
+      "asOf": "截至 {{time}}",
+      "waking": "截至 {{time}} · 正在询问手机",
+      "unreached": "截至 {{time}} · 手机没有响应",
+      "tryAgain": "重试",
+      "needsPhoneWrite": "请在手机上打开 Veloq 以更改",
+      "needsPhone": "需要手机",
+      "copyHeading": "此电脑上的副本",
+      "copySize": "大小",
+      "copyLastSync": "上次同步"
     }
   },
   "exerciseLabels": {
@@ -6430,13 +6620,32 @@
     "unreadable": "无法读取该文件集：{{reason}}",
     "unstorable": "你的资料库尚未就绪。请登录后重试。",
     "doneTitle": "导入完成",
+    "stoppedTitle": "导入已停止",
+    "channelName": "导入",
     "cancelledTitle": "导入已取消。已保存的内容会保留。",
     "runningTitle": "正在导入",
-    "rowSubtitle": "文件、压缩包或文件夹"
+    "rowSubtitle": "文件、压缩包或文件夹",
+    "scanning": "正在读取文件集",
+    "previewTitle": "可以导入",
+    "classNew": "新增",
+    "classEnhances": "与已有骑行匹配，补全其缺少的内容",
+    "classNotActivity": "不是活动",
+    "classUnsupported": "未读取",
+    "classUnreadable": "无法读取",
+    "range": "{{first}} 至 {{last}}",
+    "sports": "运动：{{sports}}",
+    "showMore": "显示更多",
+    "importAction": "导入",
+    "discard": "放弃",
+    "storedOfTotal": "已存储 {{stored}} / {{total}}",
+    "ambiguous": "已存储，可能与已有骑行匹配",
+    "lowSpace": "此手机的可用空间不足，无法完成本次导入。",
+    "historyTitle": "以往的导入",
+    "historyUnnamed": "导入",
+    "historyNotImported": "未导入"
   },
   "filesSource": {
     "authLabel": "仅文件",
-    "importButton": "导入你的活动文件",
     "linkBrowserButton": "关联浏览器",
     "caption": "无需账户。",
     "connectIntervals": "连接 intervals.icu",
@@ -6471,5 +6680,31 @@
       "activity": "活动",
       "feed_card": "动态卡片"
     }
+  },
+  "sources": {
+    "title": "数据源",
+    "rowSubtitle": "此资料库保存的账户和文件",
+    "kind": {
+      "intervals": "intervals.icu",
+      "garmin": "Garmin",
+      "files": "导入的文件",
+      "phone": "在此手机上记录",
+      "healthConnect": "Health Connect",
+      "appleHealth": "Apple Health"
+    },
+    "scheme": {
+      "oauth": "通过 OAuth 登录",
+      "apiKey": "通过 API 密钥登录",
+      "personalKey": "个人密钥"
+    },
+    "connected": "已连接",
+    "removed": "已移除",
+    "lastSuccess": "最近响应 {{when}}",
+    "useOAuth": "改用 OAuth",
+    "useApiKey": "改用 API 密钥",
+    "remove": "移除",
+    "removeTitle": "移除 {{name}}？",
+    "removeMessage": "它带来的每次骑行和数据都会保留在资料库中，但不会再添加新的内容。",
+    "add": "添加 {{name}}"
   }
 }

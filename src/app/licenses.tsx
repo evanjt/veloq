@@ -195,6 +195,11 @@ export const LICENSE_DATA: LicenseSection[] = [
         repository: 'https://github.com/kuatsu/react-native-cloud-storage',
       },
       {
+        name: 'react-native-health-connect',
+        license: 'MIT',
+        repository: 'https://github.com/matinzd/react-native-health-connect',
+      },
+      {
         name: 'react-native-iap',
         license: 'MIT',
         repository: 'https://github.com/hyodotdev/openiap',

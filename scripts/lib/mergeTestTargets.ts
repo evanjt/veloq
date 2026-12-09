@@ -486,9 +486,18 @@ function touchesSchema(path: string): boolean {
  * changed on one side and its caller on the other is the shape that got
  * through, and the integration suites alone do not cover it.
  */
+/** The workspace crates the engine depends on, which its unit tests run through. */
+const ENGINE_DEPENDENCIES = [
+  'modules/veloqrs/rust/veloq-import/',
+  'modules/veloqrs/rust/veloq-link/',
+];
+
 function touchesRustSource(path: string): boolean {
   return (
-    path.startsWith(`${CRATE}src/`) || path === `${CRATE}Cargo.toml` || touchesTracematch(path)
+    path.startsWith(`${CRATE}src/`) ||
+    path === `${CRATE}Cargo.toml` ||
+    ENGINE_DEPENDENCIES.some((crate) => path.startsWith(crate)) ||
+    touchesTracematch(path)
   );
 }
 

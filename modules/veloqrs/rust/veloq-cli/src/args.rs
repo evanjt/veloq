@@ -1,0 +1,223 @@
+//! The command line.
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use chrono::NaiveDate;
+use clap::{Args, Parser, Subcommand, ValueEnum};
+
+use crate::commands::Form;
+use crate::link::Reach;
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "veloq",
+    version,
+    about = "Reach the Veloq library on your phone from this computer"
+)]
+pub struct Cli {
+    #[command(flatten)]
+    pub global: Global,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+/// The flags every subcommand takes.
+#[derive(Debug, Args)]
+pub struct Global {
+    /// Print one JSON object a line, for scripts.
+    #[arg(long, global = true)]
+    pub json: bool,
+    /// The phone's direct address, as Linked devices shows it, tried before the relay.
+    #[arg(
+        long,
+        global = true,
+        value_name = "ADDR:PORT",
+        env = "VELOQ_LINK_PHONE"
+    )]
+    pub phone: Option<SocketAddr>,
+    /// A relay of your own, in place of the default.
+    #[arg(long, global = true, value_name = "URL")]
+    pub relay: Option<String>,
+    /// A STUN server of your own, in place of the default.
+    #[arg(long, global = true, value_name = "HOST:PORT")]
+    pub stun: Option<String>,
+    /// Never use the relay.
+    #[arg(long, global = true)]
+    pub direct_only: bool,
+    /// The file the pairing is kept in.
+    #[arg(long, global = true, value_name = "PATH")]
+    pub state: Option<PathBuf>,
+    /// The longest to wait for the phone to come back, in seconds. Waits for ever when absent.
+    #[arg(long, global = true, value_name = "SECONDS")]
+    pub wait_limit: Option<u64>,
+}
+
+impl Global {
+    #[must_use]
+    pub fn reach(&self) -> Reach {
+        Reach {
+            phone: self.phone,
+            relay: self.relay.clone(),
+            stun: self.stun.clone(),
+            direct_only: self.direct_only,
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Pair this computer with the phone: scan the code shown with Veloq.
+    Pair {
+        /// What to ask the phone for beside reading, comma separated: import, edit.
+        #[arg(long, value_delimiter = ',', default_value = "import")]
+        scope: Vec<String>,
+    },
+    /// List the phones announcing the link on this network, and the paired one.
+    Phones {
+        /// How long to listen for announcements, in seconds.
+        #[arg(long, default_value_t = 3)]
+        listen: u64,
+    },
+    /// Import ride files: scan them here, send what the phone lacks, show its preview.
+    Import {
+        /// Confirm the phone's preview without asking.
+        #[arg(long, short)]
+        yes: bool,
+        /// Keep running: import each ride file that appears or changes in the folders, with no
+        /// preview to confirm, so it needs --yes.
+        #[arg(long, requires = "yes")]
+        watch: bool,
+        /// With --watch, how long a file's size and time must stay unchanged before it is
+        /// taken, in seconds.
+        #[arg(long, default_value_t = 2, value_name = "SECONDS", requires = "watch")]
+        settle: u64,
+        /// With --watch, how often the folders are listed again, in seconds, for drives that
+        /// send no change notifications.
+        #[arg(long, default_value_t = 10, value_name = "SECONDS", requires = "watch")]
+        rescan: u64,
+        /// Folders, files or archives of FIT, GPX and TCX files.
+        #[arg(required = true, value_name = "PATH")]
+        paths: Vec<PathBuf>,
+    },
+    /// Export the library into a folder.
+    Export {
+        #[arg(long, value_enum)]
+        form: FormArg,
+        /// Rides starting on this day or later (YYYY-MM-DD, this computer's zone) or Unix seconds.
+        #[arg(long, value_name = "DATE")]
+        since: Option<String>,
+        /// Rides starting on this day or earlier (YYYY-MM-DD, this computer's zone) or Unix seconds.
+        #[arg(long, value_name = "DATE")]
+        until: Option<String>,
+        /// Sport families, comma separated: Ride, Winter, Run, Water, Foot, Strength, Other.
+        #[arg(long, value_delimiter = ',')]
+        sports: Vec<String>,
+        /// The folder to write into.
+        #[arg(value_name = "DIR")]
+        dir: PathBuf,
+    },
+    /// Ask the phone any read by its method name, with JSON params.
+    Get {
+        #[arg(value_name = "METHOD")]
+        method: String,
+        #[arg(value_name = "JSON")]
+        params: Option<String>,
+    },
+    /// Serve the Connect page on this computer and open it in the browser.
+    Connect {
+        /// The port to serve on. The browser keeps its pairing per address, so another port
+        /// means pairing again.
+        #[arg(long, default_value_t = crate::serve::DEFAULT_PORT)]
+        port: u16,
+        /// Print the address instead of opening the browser.
+        #[arg(long)]
+        no_open: bool,
+    },
+    /// Run a relay of your own.
+    Relay {
+        #[arg(long, default_value = "0.0.0.0:8787", value_name = "ADDR:PORT")]
+        listen: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum FormArg {
+    Fit,
+    Gpx,
+    Table,
+    Decrypted,
+}
+
+impl From<FormArg> for Form {
+    fn from(form: FormArg) -> Self {
+        match form {
+            FormArg::Fit => Form::Fit,
+            FormArg::Gpx => Form::Gpx,
+            FormArg::Table => Form::Table,
+            FormArg::Decrypted => Form::Decrypted,
+        }
+    }
+}
+
+/// The Unix time `text` names: whole seconds, or a day in a zone `offset`
+/// seconds east of UTC, at its first second or, for `end`, its last.
+///
+/// # Errors
+///
+/// When `text` is neither, naming it.
+pub fn moment(text: &str, offset: i64, end: bool) -> Result<i64, String> {
+    if let Ok(seconds) = text.parse::<i64>() {
+        return Ok(seconds);
+    }
+    let day = NaiveDate::parse_from_str(text, "%Y-%m-%d")
+        .map_err(|_| format!("{text} is not a day (YYYY-MM-DD) or Unix seconds"))?;
+    let midnight = day
+        .and_hms_opt(0, 0, 0)
+        .ok_or_else(|| format!("{text} has no midnight"))?
+        .and_utc()
+        .timestamp();
+    Ok(midnight - offset + if end { 86_399 } else { 0 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_day_is_read_in_the_computers_zone_and_seconds_pass_through() {
+        assert_eq!(moment("2026-03-14", 0, false), Ok(1_773_446_400));
+        assert_eq!(moment("2026-03-14", 3_600, false), Ok(1_773_442_800));
+        assert_eq!(moment("2026-03-14", 0, true), Ok(1_773_446_400 + 86_399));
+        assert_eq!(moment("1773471600", 3_600, true), Ok(1_773_471_600));
+        assert!(moment("14/03/2026", 0, false).is_err());
+    }
+
+    #[test]
+    fn a_watch_needs_the_flag_that_confirms_for_scripts() {
+        assert!(Cli::try_parse_from(["veloq", "import", "--watch", "dir"]).is_err());
+        let cli = Cli::try_parse_from(["veloq", "import", "--watch", "--yes", "dir"]).unwrap();
+        let Command::Import { watch, settle, .. } = cli.command else {
+            panic!("not an import");
+        };
+        assert!(watch);
+        assert_eq!(settle, 2);
+        assert!(Cli::try_parse_from(["veloq", "import", "--settle", "3", "dir"]).is_err());
+    }
+
+    #[test]
+    fn the_command_line_parses() {
+        use clap::CommandFactory;
+        Cli::command().debug_assert();
+        let cli = Cli::try_parse_from([
+            "veloq", "export", "--form", "fit", "--sports", "Ride,Run", "out", "--json",
+        ])
+        .unwrap();
+        assert!(cli.global.json);
+        let Command::Export { form, sports, .. } = cli.command else {
+            panic!("not an export");
+        };
+        assert_eq!(form, FormArg::Fit);
+        assert_eq!(sports, ["Ride", "Run"]);
+    }
+}

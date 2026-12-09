@@ -80,21 +80,25 @@ export function removeNamedCorridor(host: DelegateHost, intentId: string): boole
 /**
  * Build a new custom section from an inclusive index range of an activity's
  * stored track. The engine slices the track itself and refuses a range the
- * track cannot hold, so nothing here decodes or re-boxes points.
+ * track cannot hold, so nothing here decodes or re-boxes points. Matching the
+ * library against a long line takes seconds, so it runs off the JS thread
+ * under the one section-edit slot.
  */
-export function createSectionFromIndices(
+export async function createSectionFromIndices(
   host: DelegateHost,
   activityId: string,
   startIndex: number,
   endIndex: number,
   sportType: string,
   name: string | undefined
-): string {
+): Promise<string> {
   if (!host.ready) return '';
   validateId(activityId, 'activity ID');
 
-  const sectionId = host.timed('createSection', () =>
-    host.engine.sections().create(sportType, name || undefined, activityId, startIndex, endIndex)
+  const sectionId = await host.timedAsync('runSectionCreate', () =>
+    host.engine
+      .sections()
+      .runSectionCreate(sportType, name || undefined, activityId, startIndex, endIndex)
   );
 
   if (sectionId) {

@@ -1,10 +1,11 @@
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { debug } from '@/shared/debug/debug';
 import {
   beginBackgroundTask,
   endBackgroundTask,
   prepareEngineForSuspension,
+  resumeEngineForWake,
 } from '@/shared/native/appGroup';
 
 const log = debug.create('EngineSuspension');
@@ -21,6 +22,26 @@ const BACKGROUND_WORK_ALLOWANCE_MS = 12_000;
  * back. One that outlasts it is left to the system.
  */
 const SUSPENSION_DEADLINE_MS = 8_000;
+
+/**
+ * How long a wake out of front may serve, from the start of its own
+ * background task. It is the allowance any background work is given, so the
+ * stop after it fits the same thirty seconds.
+ */
+export const WAKE_SERVE_MS = BACKGROUND_WORK_ALLOWANCE_MS;
+
+/** Wakes out of front holding the engine open now; the last one to end stops it. */
+let wakesServing = 0;
+
+/** Stop the engine, unless a wake out of front still holds it and will stop it when it ends. */
+async function stopEngine(): Promise<void> {
+  if (wakesServing > 0) {
+    log.log('a wake out of front holds the engine, and stops it when it ends');
+    return;
+  }
+  const quiet = await prepareEngineForSuspension(SUSPENSION_DEADLINE_MS);
+  if (quiet === false) log.warn('the engine was not quiet when the app was suspended');
+}
 
 /**
  * Stop the engine writing before iOS suspends the app.
@@ -45,12 +66,62 @@ export async function quietEngineForSuspension(pending?: Promise<void>): Promise
         allowance = setTimeout(resolve, BACKGROUND_WORK_ALLOWANCE_MS);
       }),
     ]);
-    const quiet = await prepareEngineForSuspension(SUSPENSION_DEADLINE_MS);
-    if (quiet === false) log.warn('the engine was not quiet when the app was suspended');
+    await stopEngine();
   } catch (e) {
     log.warn('could not stop the engine writing for the suspension:', e);
   } finally {
     clearTimeout(allowance);
     endBackgroundTask(task);
   }
+}
+
+/**
+ * Serve a wake out of front on iOS, inside a background task of its own.
+ *
+ * A suspended app's engine is stopped, so the task begins, the engine is
+ * opened for the wake, `serve` runs with a deadline `WAKE_SERVE_MS` on, and the
+ * engine is stopped again before the task ends, exactly as on the way to the
+ * background. A task the system refuses, or an engine that cannot be opened,
+ * drops the wake: `serve` never runs and the answer is null. When the system
+ * ends the time early, `closeWindow` ends what `serve` started at once, then
+ * the engine is stopped. A wake that ends after the app came to the front
+ * leaves the engine to the foreground.
+ */
+export async function withEngineForWake<T>(
+  serve: (deadline: number) => Promise<T>,
+  closeWindow: () => void
+): Promise<T | null> {
+  let expire: () => void = () => undefined;
+  const expired = new Promise<null>((resolve) => {
+    expire = () => resolve(null);
+  });
+  const task = beginBackgroundTask('veloq-link-wake', () => expire());
+  if (task === null) return null;
+  if (!resumeEngineForWake()) {
+    endBackgroundTask(task);
+    return null;
+  }
+  wakesServing += 1;
+  let answer: T | null = null;
+  try {
+    const served = await Promise.race([
+      serve(Date.now() + WAKE_SERVE_MS).then((value) => ({ value })),
+      expired,
+    ]);
+    if (served === null) closeWindow();
+    else answer = served.value;
+  } catch (e) {
+    log.warn('a wake out of front failed:', e);
+  } finally {
+    wakesServing -= 1;
+    try {
+      // The engine refuses a stop once the app has come back anyway; this
+      // only saves the call.
+      if (AppState.currentState !== 'active') await stopEngine();
+    } catch (e) {
+      log.warn('could not stop the engine after a wake:', e);
+    }
+    endBackgroundTask(task);
+  }
+  return answer;
 }

@@ -28,7 +28,7 @@ Notifications
 A notification naming the route and any personal bests when a new activity arrives. Off until you turn it on.
 
 Backups
-Automatic backups of your settings and section edits to iCloud Drive, a folder or a WebDAV server.
+Automatic backups of your settings and section edits to a folder you pick or a WebDAV server.
 
 Privacy
 Your training data stays on your device, with no analytics and no tracking. Optional push notifications store your athlete ID and a device token on our server for 30 days. Open source under Apache 2.0.

@@ -180,7 +180,8 @@ fn a_sync_that_links_two_rides_leaves_intervals_numbers_on_them_and_none_of_velo
             "SELECT COUNT(*) FROM curve_bodies WHERE source = 'veloq'"
         ) > 0
     );
-    assert!(count(&engine, "SELECT COUNT(*) FROM activity_curves") > 0);
+    let curve_rows = count(&engine, "SELECT COUNT(*) FROM activity_curves");
+    assert!(curve_rows > 0);
 
     let page = [
         ("i501".to_owned(), served(&engine, "i501", RIDES[0])),
@@ -200,23 +201,16 @@ fn a_sync_that_links_two_rides_leaves_intervals_numbers_on_them_and_none_of_velo
 
     let third = garmin_source_key(RIDES[2]);
     let unserved = figures(&engine, &third);
-    assert_eq!(
-        unserved.load, None,
-        "no figure until intervals.icu serves it"
+    assert!(
+        unserved.load.is_some(),
+        "an unserved ride keeps Veloq's load"
     );
-    assert_eq!(unserved.mark, None);
-    assert_eq!(unserved.power_z4, 0.0);
+    assert_eq!(unserved.mark.as_deref(), Some("veloq"));
+    assert!(unserved.power_z4 > 0.0, "and its zone times");
     let body = body_of(&engine, &third);
-    for key in [
-        "icu_training_load",
-        "icu_intensity",
-        "icu_ftp",
-        "metrics_source",
-    ] {
-        assert!(body.get(key).is_none(), "{key} left on the unserved ride");
-    }
-    assert_eq!(body["name"], "Long ride", "the rest of the body is kept");
-    assert_eq!(engine.activity_metrics[&third].training_load, None);
+    assert!(body.get("icu_training_load").is_some());
+    assert_eq!(body["name"], "Long ride");
+    assert!(engine.activity_metrics[&third].training_load.is_some());
 
     assert_eq!(
         count(
@@ -240,27 +234,25 @@ fn a_sync_that_links_two_rides_leaves_intervals_numbers_on_them_and_none_of_velo
         ),
         0
     );
-    assert_eq!(count(&engine, "SELECT COUNT(*) FROM activity_curves"), 0);
+    assert_eq!(
+        count(&engine, "SELECT COUNT(*) FROM activity_curves"),
+        curve_rows,
+        "no ride's curve row is deleted, served or not"
+    );
 }
 
 #[test]
-fn an_unserved_ride_is_not_scored_again_in_a_library_that_holds_intervals() {
+fn an_unserved_ride_keeps_veloqs_figures_after_a_sync_that_serves_another() {
     let (_dir, mut engine) = garmin_only_library();
+    let third = garmin_source_key(RIDES[2]);
+    let before = figures(&engine, &third);
     let page = [("i501".to_owned(), served(&engine, "i501", RIDES[0]))];
     sync_page(&mut engine, &page);
-    let third = garmin_source_key(RIDES[2]);
 
-    assert!(!engine.settle_ride_metrics(&third).unwrap());
-    assert_eq!(figures(&engine, &third).load, None);
-    assert_eq!(
-        crate::persistence::fitness::ride_metrics::owed_count(&engine.db).unwrap(),
-        0,
-        "the backfill owes nothing here"
-    );
-    assert_eq!(
-        crate::persistence::fitness::fitness_series::refresh(&engine.db, "2026-04-01").unwrap(),
-        0
-    );
+    let after = figures(&engine, &third);
+    assert_eq!(after.load, before.load);
+    assert_eq!(after.mark.as_deref(), Some("veloq"));
+    assert_eq!(after.power_z4, before.power_z4);
 }
 
 #[test]
@@ -414,11 +406,16 @@ fn a_second_page_drops_nothing_more() {
     sync_page(&mut engine, &page);
     let third = garmin_source_key(RIDES[2]);
     let before = body_of(&engine, &third);
+    let curves = count(&engine, "SELECT COUNT(*) FROM activity_curves");
 
     sync_page(&mut engine, &page);
 
     assert_eq!(body_of(&engine, &third), before);
     assert!(engine.drop_veloq_figures().unwrap().is_empty());
+    assert_eq!(
+        count(&engine, "SELECT COUNT(*) FROM activity_curves"),
+        curves
+    );
 }
 
 #[test]
@@ -466,6 +463,8 @@ fn a_library_holding_intervals_rows_scores_nothing_whatever_name_it_carries() {
 
     assert!(!crate::persistence::fitness::curves_local::is_garmin_only(&engine.db).unwrap());
     let third = garmin_source_key(RIDES[2]);
+    let kept_load = figures(&engine, &third).load;
+    assert!(kept_load.is_some());
     assert_eq!(
         crate::persistence::fitness::ride_metrics::owed_count(&engine.db).unwrap(),
         0
@@ -474,7 +473,7 @@ fn a_library_holding_intervals_rows_scores_nothing_whatever_name_it_carries() {
     engine
         .backfill_ride_metrics_page(&mut attempted, 25)
         .unwrap();
-    assert_eq!(figures(&engine, &third).load, None);
+    assert_eq!(figures(&engine, &third).load, kept_load);
     assert_eq!(
         crate::persistence::fitness::fitness_series::refresh(&engine.db, "2026-04-01").unwrap(),
         0
@@ -490,7 +489,7 @@ fn a_library_holding_intervals_rows_scores_nothing_whatever_name_it_carries() {
 }
 
 #[test]
-fn a_library_still_named_for_garmin_under_intervals_rows_is_dropped_as_before() {
+fn a_library_still_named_for_garmin_under_intervals_rows_keeps_unserved_rides_figures() {
     let (_dir, mut engine) = garmin_only_library();
     name_library(&engine, "garmin:8841");
     let page = [("i501".to_owned(), served(&engine, "i501", RIDES[0]))];
@@ -498,7 +497,7 @@ fn a_library_still_named_for_garmin_under_intervals_rows_is_dropped_as_before() 
     sync_page(&mut engine, &page);
 
     let third = garmin_source_key(RIDES[2]);
-    assert_eq!(figures(&engine, &third).load, None);
+    assert!(figures(&engine, &third).load.is_some());
     assert!(!crate::persistence::fitness::curves_local::is_garmin_only(&engine.db).unwrap());
 }
 
@@ -543,7 +542,7 @@ fn wellness_day(date: &str, hrv: f64) -> crate::persistence::wellness::WellnessR
 }
 
 #[test]
-fn a_wellness_page_with_no_activity_ends_the_garmin_only_library_and_drops_veloqs_figures() {
+fn a_wellness_page_with_no_activity_ends_the_garmin_only_library_and_drops_veloqs_series() {
     let (_dir, mut engine) = garmin_only_library();
     assert!(
         count(
@@ -566,7 +565,11 @@ fn a_wellness_page_with_no_activity_ends_the_garmin_only_library_and_drops_veloq
         0
     );
     for id in RIDES {
-        assert_eq!(figures(&engine, &garmin_source_key(id)).mark, None);
+        assert_eq!(
+            figures(&engine, &garmin_source_key(id)).mark.as_deref(),
+            Some("veloq"),
+            "no ride is served, so none loses its figures"
+        );
     }
     assert_eq!(count(&engine, "SELECT COUNT(*) FROM wellness"), 1);
 }

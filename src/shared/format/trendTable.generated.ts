@@ -19,6 +19,8 @@ export const TREND_DEADBAND = {
   weekCount: 1,
   /** Kilometres, and load in the server's own points. */
   weekDistance: 1,
+  /** Metres climbed, which moves with no judgement of better or worse. */
+  weekClimb: 10,
   /** Load is fatigue's number, so it moves with no judgement, as fatigue does. */
   weekTss: 5,
   /** change of its two-week averages, and read only the polarity from here. */
@@ -49,6 +51,7 @@ export const TREND_POLARITY: Record<TrendMetric, 'higher' | 'lower' | 'none'> = 
   weekHours: 'higher',
   weekCount: 'higher',
   weekDistance: 'higher',
+  weekClimb: 'none',
   weekTss: 'none',
   weekSets: 'none',
   ftp: 'higher',

@@ -14,8 +14,10 @@ import {
   READ_BYTES,
   pullArchive,
   type ArchiveSink,
+  type PullProgress,
   type PullState,
 } from '../../../web/connect/exportArchive';
+import { openSink } from '../../../web/connect/archiveSink';
 import { Replies } from '../../../web/connect/link';
 
 const MIB = 1024 * 1024;
@@ -43,7 +45,14 @@ class MemorySink implements ArchiveSink {
 }
 
 /** A phone that answers the four export methods for one archive. */
-function phone(data: Uint8Array, options: { building?: number; failure?: string } = {}) {
+function phone(
+  data: Uint8Array,
+  options: {
+    building?: number;
+    failure?: string;
+    unreadable?: { key: string; source: string; start: number }[];
+  } = {}
+) {
   const sha256 = createHash('sha256').update(data).digest('hex');
   const asked: [string, Record<string, number>][] = [];
   let statuses = 0;
@@ -64,6 +73,7 @@ function phone(data: Uint8Array, options: { building?: number; failure?: string 
             ridesDone: 1,
             sha256: null,
             error: options.failure,
+            unreadableOriginals: [],
           };
         }
         if (statuses <= (options.building ?? 0)) {
@@ -74,9 +84,18 @@ function phone(data: Uint8Array, options: { building?: number; failure?: string 
             ridesDone: statuses,
             sha256: null,
             error: null,
+            unreadableOriginals: [],
           };
         }
-        return { state: 'ready', bytes: data.length, rides: 4, ridesDone: 4, sha256, error: null };
+        return {
+          state: 'ready',
+          bytes: data.length,
+          rides: 4,
+          ridesDone: 4,
+          sha256,
+          error: null,
+          unreadableOriginals: options.unreadable ?? [],
+        };
       }
       case 'export.read': {
         if (dropAt !== null && params.offset >= dropAt) {
@@ -171,6 +190,24 @@ describe('pulling the library archive', () => {
     });
     expect(seen[0]).toMatchObject({ ridesDone: 1, rides: 4, written: 0 });
     expect(seen.at(-1)).toMatchObject({ ridesDone: 4, rides: 4, written: 2 * MIB });
+  });
+
+  it('reports the originals the phone left out once the archive is ready', async () => {
+    const ride = { key: 'ride-a', source: 'import', start: 1_700_000_000 };
+    const data = archive(10);
+    const seen: PullProgress['unreadableOriginals'][] = [];
+
+    await pullArchive({
+      ask: phone(data, { building: 1, unreadable: [ride] }).ask,
+      sink: new MemorySink(),
+      state: state(),
+      options,
+      pollMs: 0,
+      onProgress: (progress) => seen.push(progress.unreadableOriginals),
+    });
+
+    expect(seen[0]).toEqual([]);
+    expect(seen.at(-1)).toEqual([ride]);
   });
 
   it('resumes a dropped link at the bytes written and saves the same bytes', async () => {
@@ -312,5 +349,28 @@ describe('a raw reply frame', () => {
   it('is an empty result when the one frame carries nothing', async () => {
     const reply = await new Replies().take(frame(9, 0, RAW | LAST, new Uint8Array()), () => true);
     expect((reply?.result as Uint8Array).length).toBe(0);
+  });
+});
+
+describe('the save picker for an export', () => {
+  it('offers a CSV table as text and every archive as a zip', async () => {
+    const offered: { suggestedName: string; types: { accept: Record<string, string[]> }[] }[] = [];
+    const host = {
+      showSaveFilePicker: async (options: (typeof offered)[number]) => {
+        offered.push(options);
+        return {
+          createWritable: async () => ({
+            write: async () => undefined,
+            close: async () => undefined,
+            abort: async () => undefined,
+          }),
+        };
+      },
+    };
+    await openSink('veloq-export-2026-12-04.csv', host);
+    await openSink('veloq-export-2026-12-04-fit.zip', host);
+    expect(offered[0].suggestedName).toBe('veloq-export-2026-12-04.csv');
+    expect(offered[0].types[0].accept).toEqual({ 'text/csv': ['.csv'] });
+    expect(offered[1].types[0].accept).toEqual({ 'application/zip': ['.zip'] });
   });
 });

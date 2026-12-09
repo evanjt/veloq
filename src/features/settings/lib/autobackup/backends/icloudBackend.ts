@@ -1,17 +1,11 @@
 /**
- * Veloq's own folder in the athlete's iCloud Drive, on iPhone.
+ * Veloq's own folder in the athlete's iCloud Drive, on iPhone, read for a restore.
  *
  * The container is `iCloud.com.veloq.app`, reached through the Documents
- * scope so the backups show in the Files app under Veloq: a backup is worth
- * having precisely when the app is not, and a delete and reinstall finds them
- * again. Each run adds one `veloq-<timestamp>.zip` under `/Veloq`, named as the
- * folder carrier names them. A run deletes only a plain zip an older build
- * left, once a sealed copy is verified: what else the folder keeps is the
- * athlete's to manage.
- *
- * It is on with nothing to set up. The athlete can turn it off; that switch is
- * held with the rest of the backup settings in `autoBackup.ts`, and forgetting
- * the carriers turns it back on and leaves every file in iCloud.
+ * scope so the earlier backups show in the Files app under Veloq. An earlier
+ * build wrote one `veloq-<timestamp>.zip` per run under `/Veloq`, and those
+ * archives stay where they are. This build never writes to the folder: it only
+ * lists and reads what is there, so a delete and reinstall still finds them.
  *
  * The module is loaded only on iOS, since Android has no native half for it.
  */
@@ -22,15 +16,14 @@ import { errorMessage } from '@/shared/format/errorMessage';
 import { createAwakeClock } from '@/shared/app/awakeClock';
 
 import { safeGetTime } from '@/shared/format/format';
-import { backupFileName, backupMimeType, backupNameTimestamp } from './backupName';
+import { backupNameTimestamp } from './backupName';
 import { BackupTransferError } from './errors';
-import type { BackupBackend, BackupEntry, BackupObject } from './types';
+import type { BackupEntry, BackupObject, RestoreSource } from './types';
 
 /** The container the config plugin entitles the app to. */
 export const ICLOUD_CONTAINER = 'iCloud.com.veloq.app';
 
 const REMOTE_DIR = '/Veloq';
-const OBJECT_MIME_TYPE = 'application/octet-stream';
 
 /**
  * How long a listing waits for iCloud to answer. Straight after a launch, and
@@ -73,11 +66,7 @@ function remotePath(name: string): string {
   return `${REMOTE_DIR}/${name}`;
 }
 
-/**
- * A failure inside the container. The write is to the phone's own copy of
- * the container and iCloud uploads it later, so a refusal here is the phone's
- * and passes on its own: the next trigger sends the copy again.
- */
+/** A failure reading the container. */
 function cloudFailure(operation: string, cause: unknown): BackupTransferError {
   if (cause instanceof BackupTransferError) return cause;
   const detail = errorMessage(cause);
@@ -93,7 +82,7 @@ async function attempt<T>(operation: string, run: () => Promise<T>): Promise<T> 
 }
 
 /** Whether this iPhone has an iCloud account Veloq can write to now. */
-export async function isIcloudReachable(): Promise<boolean> {
+async function isIcloudReachable(): Promise<boolean> {
   const api = cloudStorage();
   if (!api) return false;
   try {
@@ -135,22 +124,18 @@ async function copyOut(operation: string, name: string, destPath: string): Promi
   await attempt(operation, () => cs.downloadFile(from, plainPath(destPath), scope));
 }
 
-export const icloudBackend: BackupBackend = {
+export const icloudBackend: RestoreSource = {
   id: 'icloud',
   name: 'iCloud Drive',
-  // The write lands in the phone's copy of the container, and iCloud uploads
-  // it when it can, so a run needs no radio for it.
-  isRemote: false,
 
-  // Whether the athlete left it on is the run's to ask, beside this.
   async isAvailable(): Promise<boolean> {
     return isIcloudReachable();
   },
 
   /**
    * The zips in `/Veloq`, newest first, whether or not each is on the phone
-   * yet. Listed whatever the switch says, so a restore after a reinstall finds
-   * them. Off iOS there is nothing to list.
+   * yet, so a restore after a reinstall finds them. Off iOS there is nothing
+   * to list.
    */
   async listBackups(): Promise<BackupEntry[]> {
     const api = cloudStorage();
@@ -188,46 +173,8 @@ export const icloudBackend: BackupBackend = {
     return entries;
   },
 
-  async upload(localPath: string, metadata: Omit<BackupEntry, 'id'>): Promise<string> {
-    const api = cloudStorage();
-    if (!api) throw new Error('iCloud is not available on this device');
-    const { cs } = api;
-    const operation = 'Upload backup';
-    const name = backupFileName(metadata.timestamp, metadata.sealed);
-    if (!(await attempt(operation, () => cs.exists(REMOTE_DIR)))) {
-      await attempt(operation, () => cs.mkdir(REMOTE_DIR));
-    }
-    // A native copy keeps the zip out of the JS heap.
-    await attempt(operation, () =>
-      cs.uploadFile(remotePath(name), plainPath(localPath), {
-        mimeType: backupMimeType(metadata.sealed),
-      })
-    );
-    return name;
-  },
-
-  async deleteBackup(backupId: string): Promise<void> {
-    const api = cloudStorage();
-    if (!api) throw new Error('iCloud is not available on this device');
-    await attempt('Delete backup', () => api.cs.unlink(remotePath(backupId), api.scope));
-  },
-
   async download(backupId: string, destPath: string): Promise<void> {
     await copyOut('Download backup', backupId, destPath);
-  },
-
-  /** The native upload replaces a file of the same name. */
-  async putObject(name: string, localPath: string): Promise<void> {
-    const api = cloudStorage();
-    if (!api) throw new Error('iCloud is not available on this device');
-    const { cs } = api;
-    const operation = 'Upload backup object';
-    if (!(await attempt(operation, () => cs.exists(REMOTE_DIR)))) {
-      await attempt(operation, () => cs.mkdir(REMOTE_DIR));
-    }
-    await attempt(operation, () =>
-      cs.uploadFile(remotePath(name), plainPath(localPath), { mimeType: OBJECT_MIME_TYPE })
-    );
   },
 
   async listObjects(prefix: string): Promise<BackupObject[]> {

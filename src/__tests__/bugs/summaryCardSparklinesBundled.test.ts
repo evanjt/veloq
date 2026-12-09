@@ -28,6 +28,9 @@ jest.mock('@/shared/native/engine', () => {
 jest.mock('@/shared/app/useAthlete', () => ({ useAthlete: () => ({ data: undefined }) }));
 let mockWellnessGeneration = 0;
 jest.mock('@/features/wellness', () => ({
+  ...jest.requireActual('@/features/wellness/lib/wellnessSourceCopy'),
+  useHasWellnessSource: () => true,
+  useWellnessSource: () => undefined,
   useWellness: () => ({ data: undefined }),
   useWellnessGeneration: () => mockWellnessGeneration,
 }));

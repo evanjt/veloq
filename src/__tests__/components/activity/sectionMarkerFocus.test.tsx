@@ -82,16 +82,14 @@ describe('a section marker tap brings its card into view', () => {
     expect(scrollToIndex).toHaveBeenCalledWith(expect.objectContaining({ index: 4 }));
   });
 
-  vaultIt('marks the card for the hold duration, then clears the mark', () => {
+  it('leaves the mark to the map selection, so the list neither sets nor clears it', () => {
     const onHighlightedSectionIdChange = jest.fn();
     renderList({ focusSectionId: 'trail-9', onHighlightedSectionIdChange });
-    expect(onHighlightedSectionIdChange).toHaveBeenLastCalledWith('trail-9');
+    act(() => jest.runOnlyPendingTimers());
+    expect(scrollToIndex).toHaveBeenCalledWith(expect.objectContaining({ index: 9 }));
 
-    act(() => jest.advanceTimersByTime(duration.hold - 1));
-    expect(onHighlightedSectionIdChange).not.toHaveBeenCalledWith(null);
-
-    act(() => jest.advanceTimersByTime(1));
-    expect(onHighlightedSectionIdChange).toHaveBeenLastCalledWith(null);
+    act(() => jest.advanceTimersByTime(duration.hold * 2));
+    expect(onHighlightedSectionIdChange).not.toHaveBeenCalled();
   });
 
   it('reports the focus handled so the same marker can be tapped again', () => {

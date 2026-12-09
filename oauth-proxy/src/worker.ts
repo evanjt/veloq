@@ -8,6 +8,8 @@
  *      beside it
  *   3. Device token management: register/unregister push tokens
  *   4. A scheduled check of the receipts for the pushes Expo accepted
+ *   5. The link routes under `/link/`: a WebSocket room per pair and a wake
+ *      record per link, in `link/`
  *
  * See README.md for deployment instructions.
  *
@@ -17,6 +19,8 @@
  * - OAUTH_STATES: KV namespace for CSRF state validation and rate limiting
  * - DEVICE_TOKENS: KV namespace for push token storage
  * - WEBHOOK_SECRET: Shared secret from intervals.icu webhook config
+ * - ROOMS, WAKES, LINK_LIMIT: the link routes' rooms, wake records and
+ *   per-address limit
  */
 
 import { secretsMatch } from "./secrets";
@@ -24,6 +28,7 @@ import { dedupeKey, exchangeKey, type RateRoute, rateKey, stateKey } from "./key
 import { authoriseDevice, type DeviceAuth, intervalsAthleteResolver } from "./deviceAuth";
 import { isValidVerifier, newOpaqueToken, verifierMatches } from "./pkce";
 import { buildPushMessages, pushDataFor } from "./pushMessages";
+import { sendPush } from "./expoPush";
 import {
   type ExpoOutcome,
   isSentPush,
@@ -34,12 +39,15 @@ import {
   RECEIPT_TTL_SECONDS,
   receiptKey,
   type SentPush,
-  withoutToken,
 } from "./pushReceipts";
 import { webhookShapeLine } from "./webhookShape";
+import { errorName, reportFault, reportWebhookShape } from "./faults";
 import { capTokenRows } from "./tokenCap";
+import { handleLink, LINK_PREFIX, type LinkEnv } from "./link/worker";
 
-interface Env {
+export { LinkRoom, LinkWake } from "./link/worker";
+
+interface Env extends LinkEnv {
   INTERVALS_CLIENT_ID: string;
   INTERVALS_CLIENT_SECRET: string;
   OAUTH_STATES: KVNamespace;
@@ -157,6 +165,13 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
+    // The link routes answer their own preflight, for the connect page's
+    // origin only, and keep no records, so they go first and outside the
+    // logging catch below.
+    if (path.startsWith(LINK_PREFIX)) {
+      return handleLink(request, env);
+    }
+
     // CORS is not needed - mobile app uses deep links, not browser requests
     // Return 405 for OPTIONS requests since we don't support CORS
     if (request.method === "OPTIONS") {
@@ -215,7 +230,7 @@ export default {
 
       return new Response("Not Found", { status: 404 });
     } catch (error) {
-      console.error("Worker error:", error);
+      reportFault({ kind: "worker_error", name: errorName(error) });
       return new Response("Internal Server Error", { status: 500 });
     }
   },
@@ -254,7 +269,7 @@ async function checkRateLimit(
       expirationTtl: RATE_LIMIT_WINDOW_SECONDS,
     });
   } catch (error) {
-    console.error("Rate limit counter failed, allowing the request:", error);
+    reportFault({ kind: "upstream_failed", upstream: "kv", name: errorName(error) });
   }
   return true;
 }
@@ -347,7 +362,7 @@ async function handleOAuthCallback(url: URL, env: Env): Promise<Response> {
 
   // Validate state parameter (CSRF protection)
   if (!state) {
-    console.error("OAuth callback missing state parameter");
+    reportFault({ kind: "oauth_refused", code: "missing_state" });
     return redirectToAppWithError("missing_state");
   }
 
@@ -362,14 +377,11 @@ async function handleOAuthCallback(url: URL, env: Env): Promise<Response> {
       await env.OAUTH_STATES.delete(stateKey(state));
     }
   } catch (error) {
-    console.error("OAuth state lookup failed:", error);
+    reportFault({ kind: "upstream_failed", upstream: "kv", name: errorName(error) });
     return redirectToAppWithError("server_error");
   }
   if (!storedState) {
-    console.error(
-      "OAuth state not found or expired:",
-      state.substring(0, 8) + "..."
-    );
+    reportFault({ kind: "oauth_refused", code: "unknown_state" });
     return redirectToAppWithError("invalid_state");
   }
 
@@ -387,7 +399,7 @@ async function handleOAuthCallback(url: URL, env: Env): Promise<Response> {
       );
       return redirectToAppWithCode(exchangeCode, state);
     } catch (error) {
-      console.error("Parking the code failed:", error);
+      reportFault({ kind: "upstream_failed", upstream: "kv", name: errorName(error) });
       return redirectToAppWithError("server_error");
     }
   }
@@ -399,7 +411,7 @@ async function handleOAuthCallback(url: URL, env: Env): Promise<Response> {
     if (!tokenData) return redirectToAppWithError("token_exchange_failed");
     return redirectToAppWithLegacyToken(tokenData, state);
   } catch (error) {
-    console.error("Token exchange failed:", error);
+    reportFault({ kind: "upstream_failed", upstream: "intervals_token", name: errorName(error) });
     return redirectToAppWithError("token_exchange_failed");
   }
 }
@@ -428,14 +440,13 @@ async function exchangeCodeForToken(
   });
 
   if (!tokenResponse.ok) {
-    const errorText = await tokenResponse.text();
-    console.error("Token exchange failed:", tokenResponse.status, errorText);
+    reportFault({ kind: "upstream_failed", upstream: "intervals_token", status: tokenResponse.status });
     return null;
   }
 
   const tokenData: IntervalsTokenResponse = await tokenResponse.json();
   if (!tokenData.access_token || !tokenData.athlete?.id) {
-    console.error("Invalid token response, keys:", Object.keys(tokenData));
+    reportFault({ kind: "upstream_failed", upstream: "intervals_token", status: tokenResponse.status });
     return null;
   }
   return tokenData;
@@ -511,7 +522,7 @@ async function handleTokenExchange(request: Request, env: Env): Promise<Response
   await env.OAUTH_STATES.delete(exchangeKey(code));
 
   if (!(await verifierMatches(body.code_verifier, parsed.challenge))) {
-    console.error("Code exchange verifier did not match the challenge");
+    reportFault({ kind: "oauth_refused", code: "verifier_mismatch" });
     return exchangeRefused("invalid_grant");
   }
 
@@ -524,7 +535,7 @@ async function handleTokenExchange(request: Request, env: Env): Promise<Response
   try {
     token = await exchangeCodeForToken(parsed.code, env);
   } catch (error) {
-    console.error("Token exchange failed:", error);
+    reportFault({ kind: "upstream_failed", upstream: "intervals_token", name: errorName(error) });
     token = null;
   }
   if (!token) {
@@ -863,7 +874,7 @@ async function handleIntervalsWebhook(
   ctx?: ExecutionContext
 ): Promise<Response> {
   if (!env.WEBHOOK_SECRET) {
-    console.error("WEBHOOK_SECRET not configured");
+    reportFault({ kind: "webhook_refused", code: "misconfigured" });
     return jsonResponse({ error: "Server misconfigured" }, 500);
   }
 
@@ -881,12 +892,12 @@ async function handleIntervalsWebhook(
     // Validate shared secret. The route is public, so the comparison must not
     // say how much of a guess was right.
     if (!(await secretsMatch(payload.secret, env.WEBHOOK_SECRET))) {
-      console.error("Invalid webhook secret");
+      reportFault({ kind: "webhook_refused", code: "bad_secret" });
       return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
     const shape = webhookShapeLine(payload, new Date().toISOString(), env.WEBHOOK_SHAPE_ATHLETE);
-    if (shape) console.log(shape);
+    if (shape) reportWebhookShape(shape);
 
     if (!payload.events || !Array.isArray(payload.events)) {
       return jsonResponse({ success: true }); // Nothing to process
@@ -918,7 +929,7 @@ async function handleIntervalsWebhook(
         if (sent) deliveries.push(sent);
       } catch (err) {
         failed += 1;
-        console.error(`Webhook event ${event.type} failed:`, err);
+        reportFault({ kind: "worker_error", name: errorName(err) });
       }
     }
 
@@ -931,7 +942,7 @@ async function handleIntervalsWebhook(
     }
     return jsonResponse({ success: true });
   } catch (err) {
-    console.error("Webhook processing error:", err);
+    reportFault({ kind: "worker_error", name: errorName(err) });
     return jsonResponse({ error: "Processing failed" }, 500);
   }
 }
@@ -988,7 +999,7 @@ async function startEventPushes(
     )
       .then((alive) => ({ token: device.token, alive }))
       .catch((err) => {
-        console.error(`Push failed for ${device.platform}:`, err);
+        reportFault({ kind: "push_failed", path: "webhook", name: errorName(err) });
         // Transient transport error, keep the token (don't prune).
         return { token: device.token, alive: true };
       })
@@ -1002,7 +1013,7 @@ async function startEventPushes(
     const dead = results.filter((r) => !r.alive).map((r) => r.token);
     await pruneDeadTokens(env, athleteId, dead);
   })().catch((err) => {
-    console.error("Dead-token prune failed:", err);
+    reportFault({ kind: "upstream_failed", upstream: "kv", name: errorName(err) });
   });
 }
 
@@ -1022,7 +1033,6 @@ async function pruneDeadTokens(env: Env, athleteId: string, dead: string[]): Pro
   for (const token of dead) {
     await clearTokenOwner(env, athleteId, token);
   }
-  console.log(`Pruned ${dead.length} dead token(s) (${surviving.length} remain)`);
 }
 
 /**
@@ -1051,38 +1061,13 @@ async function sendExpoPush(
 
   let alive = true;
   for (const payload of messages) {
-    const response = await fetch("https://exp.host/--/api/v2/push/send", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify(payload),
+    const sent = await sendPush(payload, {
+      path: "webhook",
+      platform: device.platform,
+      legacy: device.legacy,
     });
-
-    const body = await response.text();
-    if (!response.ok) {
-      console.error(
-        `Expo push failed (${response.status}) for ${device.platform}: ${withoutToken(body, device.token)}`
-      );
-      continue; // transport error, don't prune on transient failures
-    }
-
-    let ticket: ExpoOutcome | undefined;
-    try {
-      ticket = (JSON.parse(body) as { data?: ExpoOutcome }).data;
-    } catch {
-      // unparseable body, assume alive
-    }
-    if (!ticket) {
-      console.error(`Expo push answered with no ticket for ${device.platform}`);
-      continue;
-    }
-
-    const refusal = pushRefusal("ticket", ticket, device);
-    if (refusal) console.error(refusal);
-    if (isUnregistered(ticket)) alive = false;
-    if (ticket.status === "ok" && ticket.id) await keepForReceipt(env, ticket.id, device);
+    if (sent.outcome === "unregistered") alive = false;
+    if (sent.ticketId) await keepForReceipt(env, sent.ticketId, device);
   }
 
   return alive;
@@ -1100,7 +1085,7 @@ async function keepForReceipt(env: Env, ticketId: string, device: SentPush): Pro
       metadata: device,
     });
   } catch (err) {
-    console.error(`Could not keep a ${device.platform} push for its receipt:`, err);
+    reportFault({ kind: "upstream_failed", upstream: "kv", name: errorName(err) });
   }
 }
 
@@ -1135,7 +1120,7 @@ async function checkPushReceipts(env: Env): Promise<void> {
       const receipt = receipts[id];
       if (!receipt) continue;
       const refusal = pushRefusal("receipt", receipt, sent);
-      if (refusal) console.error(refusal);
+      if (refusal) reportFault({ kind: "push_refused", path: "webhook", code: refusal.error, stage: refusal.stage, platform: refusal.platform, legacy: refusal.legacy });
       if (isUnregistered(receipt)) {
         dead.set(sent.athleteId, [...(dead.get(sent.athleteId) ?? []), sent.token]);
       }
@@ -1147,7 +1132,7 @@ async function checkPushReceipts(env: Env): Promise<void> {
     try {
       await pruneDeadTokens(env, athleteId, tokens);
     } catch (err) {
-      console.error("Dead-token prune after a receipt failed:", err);
+      reportFault({ kind: "upstream_failed", upstream: "kv", name: errorName(err) });
     }
   }
 }
@@ -1164,13 +1149,13 @@ async function fetchReceipts(ids: string[]): Promise<Record<string, ExpoOutcome>
       body: JSON.stringify({ ids }),
     });
     if (!response.ok) {
-      console.error(`Expo receipt request failed (${response.status})`);
+      reportFault({ kind: "receipt_check_failed", status: response.status });
       return null;
     }
     const parsed = (await response.json()) as { data?: Record<string, ExpoOutcome> };
     return parsed.data ?? null;
   } catch (err) {
-    console.error("Expo receipt request failed:", err);
+    reportFault({ kind: "receipt_check_failed", name: errorName(err) });
     return null;
   }
 }

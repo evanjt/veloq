@@ -3,7 +3,7 @@
 // menu.
 
 import { useTranslation } from 'react-i18next';
-import type { RefObject } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 
 import { ConnectionChip } from '../ConnectionChip';
 import { canRetry } from '../connection';
@@ -12,8 +12,11 @@ import type { State } from '../link';
 import type { ThemeChoice } from '../appearance';
 import type { PageInfo } from '../pages';
 import type { Session } from '../session';
-import { Button } from '../ui';
+import type { SyncView } from '../sync';
+import type { Woken } from '../wake';
+import { Button } from '../ui/Button';
 import { AccountMenu } from './AccountMenu';
+import { ConnectorHelp } from './ConnectorHelp';
 import { pageTitle } from './documentTitle';
 import { LiveSessionLink } from './LiveSessionLink';
 
@@ -23,6 +26,8 @@ export function TopBar({
   failed,
   phoneLacks,
   since,
+  copy,
+  woken,
   page,
   name,
   titleRef,
@@ -40,6 +45,8 @@ export function TopBar({
   failed: boolean;
   phoneLacks: boolean;
   since: number | null;
+  copy: SyncView;
+  woken: Pick<Woken, 'answer'> | null;
   /** The page on view; absent until the link is connected. */
   page: PageInfo | null;
   /** What a page that shows one named thing has named it, or null while it loads. */
@@ -57,6 +64,14 @@ export function TopBar({
   onShortcuts: (on: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const [keepCopy, setKeepCopy] = useState<boolean | null>(null);
+  useEffect(() => {
+    let current = true;
+    void session.keepsCopy().then((on) => current && setKeepCopy(on));
+    return () => {
+      current = false;
+    };
+  }, [session]);
   const title = page ? pageTitle(page, name, t) : 'Veloq';
   const device = state.name === 'connected' && state.device ? state.device : null;
   const phone = pairing ? null : (device ?? t('connectPage.yourPhone'));
@@ -87,15 +102,36 @@ export function TopBar({
           onClick={onPalette}
         >
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
-            <circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" strokeWidth={1.75} />
-            <path d="M16 16l4 4" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" />
+            <circle
+              cx="11"
+              cy="11"
+              r="6"
+              fill="none"
+              stroke="currentColor"
+              style={{ strokeWidth: 'var(--stroke-icon)' }}
+            />
+            <path
+              d="M16 16l4 4"
+              stroke="currentColor"
+              style={{ strokeWidth: 'var(--stroke-icon)' }}
+              strokeLinecap="round"
+            />
           </svg>
           <span className="topbar-search-text">{t('connectPage.nav.search')}</span>
           <kbd>{controlKeyLabel(navigator.platform, t('connectPage.keys.control'))} K</kbd>
         </Button>
       ) : null}
       {connected ? <LiveSessionLink /> : null}
-      <ConnectionChip session={session} state={state} failed={failed} phoneLacks={phoneLacks} since={since} />
+      <ConnectionChip
+        session={session}
+        state={state}
+        failed={failed}
+        phoneLacks={phoneLacks}
+        since={since}
+        copy={copy}
+        woken={woken}
+      />
+      <ConnectorHelp />
       <AccountMenu
         phone={phone}
         device={device}
@@ -105,6 +141,11 @@ export function TopBar({
         shortcuts={shortcuts}
         onShortcuts={onShortcuts}
         onRetry={canRetry(state) ? session.retry : null}
+        keepCopy={pairing ? null : keepCopy}
+        onKeepCopy={(on) => {
+          setKeepCopy(on);
+          void session.setKeepsCopy(on);
+        }}
         onUnlink={pairing ? null : session.unlink}
       />
     </header>

@@ -218,6 +218,7 @@ export const NO_FITNESS_PARTS = {
   decouplingSources: [],
   loadDots: [],
   weeklyHours: [],
+  countedImports: 0,
   uncountedImports: 0,
 };
 

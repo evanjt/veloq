@@ -9,7 +9,7 @@ import {
   relay,
   type AddressLimiter,
   type Peer,
-} from '../../../link-relay/src/room';
+} from '../../../oauth-proxy/src/link/room';
 
 function peer(): Peer & { received: string[] } {
   const received: string[] = [];

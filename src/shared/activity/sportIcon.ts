@@ -12,7 +12,7 @@ import type { ComponentProps } from 'react';
 
 export type MaterialIconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
-export interface SportIconSpec {
+interface SportIconSpec {
   glyph: MaterialIconName;
   badge?: MaterialIconName;
 }

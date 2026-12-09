@@ -1,0 +1,272 @@
+/**
+ * Scenario: the adapter turns what the Health Connect library returns into the
+ * sessions the read logic hands to the engine.
+ *
+ * Expected behaviour: an exercise session carries its heart rate, power, speed,
+ * cadence, distance and route as separate series in SI units; a route the
+ * athlete has not consented to is left out; a changes token the platform no
+ * longer honours reads as expired; a deletion reaches the read logic by id.
+ */
+import {
+  HEALTH_CONNECT_PERMISSIONS,
+  createHealthConnectPlatform,
+  requestHealthConnectPermissions,
+  type HealthConnectApi,
+} from '../lib/healthConnectPlatform';
+
+const START = '2026-03-01T08:00:00.000Z';
+const END = '2026-03-01T08:10:00.000Z';
+const START_UNIX = Date.parse(START) / 1000; // true-instant: a fixture timestamp
+
+function at(secs: number): string {
+  return new Date(Date.parse(START) + secs * 1000).toISOString(); // true-instant: a fixture timestamp
+}
+
+function sessionRecord(extra: Record<string, unknown> = {}) {
+  return {
+    recordType: 'ExerciseSession' as const,
+    metadata: { id: 'hc-1' },
+    startTime: START,
+    endTime: END,
+    startZoneOffset: { id: 'Europe/Zurich', totalSeconds: 3600 },
+    exerciseType: 8,
+    laps: [{ startTime: START, endTime: at(300), length: { inMeters: 2500 } }],
+    exerciseRoute: {
+      type: 'DATA',
+      route: [
+        { time: at(0), latitude: 46.5, longitude: 7.25, altitude: { inMeters: 500 } },
+        { time: at(5), latitude: 46.6, longitude: 7.26 },
+      ],
+    },
+    ...extra,
+  };
+}
+
+function fakeApi(overrides: Partial<HealthConnectApi> = {}) {
+  const series: Record<string, unknown[]> = {
+    HeartRate: [
+      { startTime: START, endTime: END, samples: [{ time: at(0), beatsPerMinute: 120 }] },
+    ],
+    Power: [
+      {
+        startTime: START,
+        endTime: END,
+        samples: [{ time: at(0), power: { inWatts: 210, inKilocaloriesPerDay: 0 } }],
+      },
+    ],
+    Speed: [
+      {
+        startTime: START,
+        endTime: END,
+        samples: [{ time: at(0), speed: { inMetersPerSecond: 7.5, inKilometersPerHour: 27 } }],
+      },
+    ],
+    CyclingPedalingCadence: [
+      { startTime: START, endTime: END, samples: [{ time: at(0), revolutionsPerMinute: 88 }] },
+    ],
+    StepsCadence: [],
+    Distance: [
+      { startTime: START, endTime: at(300), distance: { inMeters: 2500 } },
+      { startTime: at(300), endTime: END, distance: { inMeters: 2400 } },
+    ],
+    ExerciseSession: [sessionRecord()],
+  };
+  const api: HealthConnectApi = {
+    ExerciseType: { BIKING: 8, RUNNING: 56 },
+    getGrantedPermissions: jest.fn(async () => [
+      { accessType: 'read', recordType: 'ExerciseSession' },
+    ]),
+    requestPermission: jest.fn(async (wanted) => wanted),
+    readRecords: jest.fn(async (type: string) => ({ records: series[type] ?? [] })),
+    getChanges: jest.fn(async () => ({
+      upsertionChanges: [],
+      deletionChanges: [],
+      nextChangesToken: 'next',
+      changesTokenExpired: false,
+      hasMore: false,
+    })),
+    ...overrides,
+  } as HealthConnectApi;
+  return { api, series };
+}
+
+describe('readSessions', () => {
+  it('maps a session to its series in SI units', async () => {
+    const { api } = fakeApi();
+    const page = await createHealthConnectPlatform(api).readSessions({ includeRoute: true });
+    expect(page.sessions).toHaveLength(1);
+    const [s] = page.sessions;
+    expect(s).toMatchObject({
+      id: 'hc-1',
+      kind: 'BIKING',
+      startUnix: START_UNIX,
+      endUnix: START_UNIX + 600,
+      utcOffsetSecs: 3600,
+      heartRate: [{ unix: START_UNIX, value: 120 }],
+      power: [{ unix: START_UNIX, value: 210 }],
+      speed: [{ unix: START_UNIX, value: 7.5 }],
+      cadence: [{ unix: START_UNIX, value: 88 }],
+      laps: [{ startUnix: START_UNIX, elapsedSecs: 300, distance: 2500 }],
+    });
+    expect(s?.route).toEqual([
+      { unix: START_UNIX, lat: 46.5, lon: 7.25, altitude: 500 },
+      { unix: START_UNIX + 5, lat: 46.6, lon: 7.26 },
+    ]);
+  });
+
+  it('turns distance intervals into distance from the start', async () => {
+    const { api } = fakeApi();
+    const [s] = (await createHealthConnectPlatform(api).readSessions({ includeRoute: true }))
+      .sessions;
+    expect(s?.distance).toEqual([
+      { unix: START_UNIX + 300, value: 2500 },
+      { unix: START_UNIX + 600, value: 4900 },
+    ]);
+  });
+
+  it('reads step cadence when there is no pedalling cadence', async () => {
+    const { api, series } = fakeApi();
+    series.CyclingPedalingCadence = [];
+    series.StepsCadence = [
+      { startTime: START, endTime: END, samples: [{ time: at(0), rate: 170 }] },
+    ];
+    const [s] = (await createHealthConnectPlatform(api).readSessions({ includeRoute: true }))
+      .sessions;
+    expect(s?.cadence).toEqual([{ unix: START_UNIX, value: 170 }]);
+  });
+
+  it('leaves the route out when it was not asked for or not consented to', async () => {
+    const { api, series } = fakeApi();
+    const platform = createHealthConnectPlatform(api);
+    expect((await platform.readSessions({ includeRoute: false })).sessions[0]?.route).toEqual([]);
+    series.ExerciseSession = [
+      sessionRecord({ exerciseRoute: { type: 'CONSENT_REQUIRED', route: [] } }),
+    ];
+    expect((await platform.readSessions({ includeRoute: true })).sessions[0]?.route).toEqual([]);
+  });
+
+  it('names an exercise type the library does not list as OTHER_WORKOUT', async () => {
+    const { api, series } = fakeApi();
+    series.ExerciseSession = [sessionRecord({ exerciseType: 9999 })];
+    const [s] = (await createHealthConnectPlatform(api).readSessions({ includeRoute: true }))
+      .sessions;
+    expect(s?.kind).toBe('OTHER_WORKOUT');
+  });
+
+  it('pages sessions by the library page token and starts after the given second', async () => {
+    const { api } = fakeApi();
+    (api.readRecords as jest.Mock).mockImplementationOnce(async () => ({
+      records: [sessionRecord()],
+      pageToken: 'p2',
+    }));
+    const platform = createHealthConnectPlatform(api);
+    const page = await platform.readSessions({
+      fromUnix: START_UNIX,
+      includeRoute: true,
+      pageToken: 'p1',
+    });
+    expect(page.nextPageToken).toBe('p2');
+    const [type, options] = (api.readRecords as jest.Mock).mock.calls[0];
+    expect(type).toBe('ExerciseSession');
+    expect(options).toMatchObject({
+      pageToken: 'p1',
+      timeRangeFilter: { operator: 'after', startTime: START },
+    });
+  });
+
+  it('keeps a session whose series read is refused', async () => {
+    const { api } = fakeApi();
+    const read = api.readRecords as jest.Mock;
+    const base = read.getMockImplementation() as (type: string) => Promise<unknown>;
+    read.mockImplementation(async (type: string) => {
+      if (type === 'Power') throw new Error('permission denied');
+      return base(type);
+    });
+    const [s] = (await createHealthConnectPlatform(api).readSessions({ includeRoute: true }))
+      .sessions;
+    expect(s?.power).toEqual([]);
+    expect(s?.heartRate).toHaveLength(1);
+  });
+});
+
+describe('readChanges', () => {
+  it('hands upserted sessions and deleted ids on with the next token', async () => {
+    const { api } = fakeApi({
+      getChanges: jest.fn(async () => ({
+        upsertionChanges: [{ record: sessionRecord() }, { record: { recordType: 'Steps' } }],
+        deletionChanges: [{ recordId: 'gone' }],
+        nextChangesToken: 'tok2',
+        changesTokenExpired: false,
+        hasMore: true,
+      })) as unknown as HealthConnectApi['getChanges'],
+    });
+    const changes = await createHealthConnectPlatform(api).readChanges('tok1', true);
+    expect(changes.upserted.map((s) => s.id)).toEqual(['hc-1']);
+    expect(changes.deletedIds).toEqual(['gone']);
+    expect(changes).toMatchObject({ nextToken: 'tok2', expired: false, hasMore: true });
+    expect(api.getChanges).toHaveBeenCalledWith({ changesToken: 'tok1' });
+  });
+
+  it('reads an expired token as expired', async () => {
+    const { api } = fakeApi({
+      getChanges: jest.fn(async () => ({
+        upsertionChanges: [],
+        deletionChanges: [],
+        nextChangesToken: '',
+        changesTokenExpired: true,
+        hasMore: false,
+      })) as unknown as HealthConnectApi['getChanges'],
+    });
+    const changes = await createHealthConnectPlatform(api).readChanges('old', true);
+    expect(changes.expired).toBe(true);
+    expect(changes.upserted).toEqual([]);
+  });
+
+  it('reads a rejected call about an expired token as expired, and rethrows any other', async () => {
+    const expired = fakeApi({
+      getChanges: jest.fn(async () => {
+        throw new Error('Changes token has expired');
+      }) as unknown as HealthConnectApi['getChanges'],
+    });
+    expect((await createHealthConnectPlatform(expired.api).readChanges('old', true)).expired).toBe(
+      true
+    );
+    const failing = fakeApi({
+      getChanges: jest.fn(async () => {
+        throw new Error('service unavailable');
+      }) as unknown as HealthConnectApi['getChanges'],
+    });
+    await expect(createHealthConnectPlatform(failing.api).readChanges('t', true)).rejects.toThrow(
+      'service unavailable'
+    );
+  });
+});
+
+describe('changesToken and permissions', () => {
+  it('takes a token scoped to exercise sessions', async () => {
+    const { api } = fakeApi();
+    expect(await createHealthConnectPlatform(api).changesToken()).toBe('next');
+    expect(api.getChanges).toHaveBeenCalledWith({ recordTypes: ['ExerciseSession'] });
+  });
+
+  it('reads the route as granted only with the session read permission', async () => {
+    const { api } = fakeApi();
+    expect(await createHealthConnectPlatform(api).routeGranted()).toBe(true);
+    (api.getGrantedPermissions as jest.Mock).mockResolvedValueOnce([
+      { accessType: 'read', recordType: 'HeartRate' },
+    ]);
+    expect(await createHealthConnectPlatform(api).routeGranted()).toBe(false);
+  });
+
+  it('requests the first-slice list and reports whether sessions may be read', async () => {
+    const { api } = fakeApi();
+    expect(await requestHealthConnectPermissions(api)).toBe(true);
+    expect(api.requestPermission).toHaveBeenCalledWith(HEALTH_CONNECT_PERMISSIONS);
+    const types = HEALTH_CONNECT_PERMISSIONS.map((p) => p.recordType);
+    expect(types).toEqual(
+      expect.arrayContaining(['ExerciseSession', 'HeartRate', 'Power', 'Speed', 'Distance'])
+    );
+    (api.requestPermission as jest.Mock).mockResolvedValueOnce([]);
+    expect(await requestHealthConnectPermissions(api)).toBe(false);
+  });
+});

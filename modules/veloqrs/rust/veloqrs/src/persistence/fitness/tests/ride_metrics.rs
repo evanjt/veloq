@@ -15,6 +15,7 @@ fn judged() -> Judged {
         max_hr: Some(190.0),
         resting_hr: Some(50.0),
         threshold_pace: None,
+        ..Judged::default()
     }
 }
 

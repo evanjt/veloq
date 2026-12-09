@@ -297,4 +297,13 @@ describe('the record in the tree', () => {
     ]);
     expect(drive(record.appStore.notCollected)).toEqual([]);
   });
+
+  vaultIt('says in both halves that the iOS build writes no backup to iCloud Drive', () => {
+    const record = loadPrivacyRecord();
+    const icloud = (entries: StorePrivacyRecord['play']['notCollected']) =>
+      entries.filter((entry) => entry.what === 'iCloud Drive backups');
+    const noWrite = expect.objectContaining({ note: expect.stringMatching(/writes none/) });
+    expect(icloud(record.appStore.notCollected)).toEqual([noWrite]);
+    expect(icloud(record.play.notCollected)).toEqual([noWrite]);
+  });
 });

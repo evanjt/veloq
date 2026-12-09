@@ -15,6 +15,9 @@ mod section_algorithm_change;
 #[path = "../section_anchor_geometry.rs"]
 mod section_anchor_geometry;
 
+#[path = "../section_create_matches_library.rs"]
+mod section_create_matches_library;
+
 #[path = "../section_avg_hr.rs"]
 mod section_avg_hr;
 

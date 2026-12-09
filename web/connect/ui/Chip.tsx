@@ -49,7 +49,7 @@ export function Chip(props: {
 
 export function ChipGroup(props: { label: string; children: ReactNode }) {
   return (
-    <Group role="group" aria-label={props.label} data-kit="chips" gap="var(--space-xs-plus)">
+    <Group role="group" aria-label={props.label} data-kit="chips" gap="var(--web-space-xs-plus)">
       {props.children}
     </Group>
   );

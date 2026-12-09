@@ -1,31 +1,20 @@
 /**
- * Scenario: on an iPhone, automatic backup copies the record zip into Veloq's own folder in the
- * athlete's iCloud Drive, with nothing to set up. Veloq is later deleted and installed again, and
- * the container's files are listed before any of them is on the phone.
+ * Scenario: an iPhone holds archives an earlier build wrote to Veloq's own folder in iCloud Drive.
+ * The iOS build no longer writes there, and the archives stay listed for a restore.
  *
- * Expected behaviour: a run writes one zip under `/Veloq` in the Documents scope, reads it back
- * and stamps the destination, and each run adds another without deleting one. The restore list
- * finds them newest first, waiting for iCloud to answer, and a backup not yet on the phone is
- * fetched before it is copied. The athlete can turn the destination off, an iPhone signed out of
- * iCloud is told so rather than skipped in silence, and forgetting the carriers forgets the switch
- * and never a file. On Android the carrier does not exist.
+ * Expected behaviour: a run makes no upload, folder or delete call on the container and reports no
+ * iCloud outcome. The folder still lists newest first, waiting for iCloud to answer, and a backup
+ * not yet on the phone is fetched before it is copied. An owed list from an older build that names
+ * iCloud leaves nothing owed. Forgetting the carriers never touches a file. On Android there is
+ * nothing to list.
  */
 
 import { Platform } from 'react-native';
 
-import {
-  forgetBackupCarrier,
-  getBackupFailures,
-  getDestinationLastBackup,
-  icloudBackupState,
-  isIcloudBackupOn,
-  performBackup,
-  setIcloudBackupOn,
-} from '@/features/settings/lib/autobackup';
+import { forgetBackupCarrier, performBackup } from '@/features/settings/lib/autobackup';
 import { icloudBackend } from '@/features/settings/lib/autobackup/backends/icloudBackend';
 
 const MOCK_ZIP_BYTES = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 7, 7, 7, 7]);
-const BACKUP_NAME = /^veloq-backup-\d{4}-\d{2}-\d{2}-\d{6}\.zip$/;
 
 const mockSettings = new Map<string, string>();
 /** Every file on the device by uri, the record zip among them. */
@@ -46,6 +35,7 @@ const mockCloud = {
   /** Whether a write keeps only part of the bytes. */
   truncates: false,
   unlinks: [] as string[],
+  writes: [] as string[],
   calls: [] as string[],
 };
 
@@ -78,6 +68,7 @@ jest.mock('react-native-cloud-storage', () => ({
     },
     exists: async (path: string) => mockCloud.dirs.has(path) || mockCloud.files.has(path),
     mkdir: async (path: string) => {
+      mockCloud.writes.push(`mkdir ${path}`);
       mockCloud.dirs.add(path);
     },
     readdir: async (path: string) => {
@@ -95,7 +86,7 @@ jest.mock('react-native-cloud-storage', () => ({
       return { size: bytes.length, isFile: () => true, isDirectory: () => false };
     },
     uploadFile: async (remote: string, local: string, options: { mimeType: string }) => {
-      expect(['application/zip', 'application/octet-stream']).toContain(options.mimeType);
+      mockCloud.writes.push(`uploadFile ${remote} ${options.mimeType}`);
       const bytes = mockFiles.get(`file://${local}`);
       if (!bytes) throw mockCloudError(`missing ${local}`, 'ERR_FILE_NOT_FOUND');
       mockCloud.dirs.add(mockParent(remote));
@@ -117,6 +108,7 @@ jest.mock('react-native-cloud-storage', () => ({
       mockFiles.set(`file://${local}`, bytes);
     },
     unlink: async (path: string) => {
+      mockCloud.writes.push(`unlink ${path}`);
       mockCloud.unlinks.push(path);
       mockCloud.files.delete(path);
     },
@@ -225,6 +217,7 @@ beforeEach(() => {
   mockCloud.onDevice.clear();
   mockCloud.truncates = false;
   mockCloud.unlinks = [];
+  mockCloud.writes = [];
   mockCloud.calls = [];
   mockSettings.set('__auto_backup_enabled', '1');
 });
@@ -233,94 +226,59 @@ afterEach(() => {
   Object.defineProperty(Platform, 'OS', { value: os, configurable: true });
 });
 
+const ARCHIVE = 'veloq-2026-06-10T08-00-00-000Z.zip';
+const OLDER = 'veloq-2026-06-03T08-00-00-000Z.zip';
+
+function seedEarlierArchives(): void {
+  mockCloud.dirs.add('/Veloq');
+  mockCloud.files.set(`/Veloq/${ARCHIVE}`, MOCK_ZIP_BYTES);
+  mockCloud.files.set(`/Veloq/${OLDER}`, MOCK_ZIP_BYTES);
+}
+
 describe('on iPhone', () => {
   beforeEach(() => onPlatform('ios'));
 
-  it('is on with nothing set up', async () => {
-    expect(isIcloudBackupOn()).toBe(true);
-    expect(await icloudBackend.isAvailable()).toBe(true);
-    expect(await icloudBackupState()).toBe('ready');
-  });
+  it('writes nothing to the container from a run and reports no iCloud outcome', async () => {
+    seedEarlierArchives();
 
-  it('writes one zip under /Veloq from a run, reads it back and stamps it', async () => {
     const result = await performBackup(true);
 
-    expect(result.carriers.icloud).toEqual({ status: 'written' });
-    const files = containerFiles();
-    expect(files).toHaveLength(1);
-    expect(files[0]).toMatch(/^\/Veloq\//);
-    expect(files[0].slice('/Veloq/'.length)).toMatch(BACKUP_NAME);
-    expect(mockCloud.files.get(files[0])).toEqual(MOCK_ZIP_BYTES);
-    expect(mockCloud.scope).toBe('documents');
-    expect(getDestinationLastBackup('icloud')).not.toBeNull();
-    expect(getBackupFailures()).toEqual({});
-  });
-
-  it('adds a zip on every run and deletes none', async () => {
-    await performBackup(true);
-    jest.setSystemTime(Date.now() + 1000);
-    await performBackup(true);
-
+    expect(result.carriers.icloud).toBeUndefined();
+    expect(mockCloud.writes).toEqual([]);
     expect(containerFiles()).toHaveLength(2);
-    expect(mockCloud.unlinks).toEqual([]);
   });
 
-  it('reports a copy that did not read back the same as unverified and owes it', async () => {
-    mockCloud.truncates = true;
+  it('stays out of the container on a first run with no folder yet', async () => {
+    await performBackup(true);
 
-    const result = await performBackup(true);
-
-    expect(result.carriers.icloud).toEqual({ status: 'failed', kind: 'unverified' });
-    expect(getDestinationLastBackup('icloud')).toBeNull();
-    expect(JSON.parse(mockSettings.get('__backup_owed_carriers') ?? '[]')).toEqual(['icloud']);
+    expect(mockCloud.writes).toEqual([]);
+    expect(mockCloud.dirs.size).toBe(0);
   });
 
-  it('lists the zips runs wrote, newest first, and restores one by its listed id', async () => {
-    await performBackup(true);
-    jest.setSystemTime(Date.now() + 1000);
-    await performBackup(true);
+  it('lists the earlier archives newest first and restores one by its listed id', async () => {
+    seedEarlierArchives();
     mockCloud.files.set('/Veloq/notes.txt', new Uint8Array([1]));
-
-    const entries = await icloudBackend.listBackups();
-
-    expect(entries).toHaveLength(2);
-    expect(entries[0].id).toMatch(BACKUP_NAME);
-    expect(new Date(entries[0].timestamp).getTime()).toBeGreaterThan(
-      new Date(entries[1].timestamp).getTime()
-    );
-    expect(entries[0].sizeBytes).toBe(MOCK_ZIP_BYTES.length);
-
-    await icloudBackend.download(entries[1].id, 'file:///cache/restore.zip');
-    expect(mockFiles.get('file:///cache/restore.zip')).toEqual(MOCK_ZIP_BYTES);
-  });
-
-  it('after a reinstall, waits for iCloud, lists the container and fetches a zip not yet on the phone', async () => {
-    const name = 'veloq-2026-06-10T08-00-00-000Z.zip';
-    const older = 'veloq-2026-06-03T08-00-00-000Z.zip';
-    mockCloud.dirs.add('/Veloq');
-    mockCloud.files.set(`/Veloq/${name}`, MOCK_ZIP_BYTES);
-    mockCloud.files.set(`/Veloq/${older}`, MOCK_ZIP_BYTES);
     mockCloud.availability = [false, false];
 
     const entries = await icloudBackend.listBackups();
 
-    expect(entries.map((entry) => entry.id)).toEqual([name, older]);
+    expect(entries.map((entry) => entry.id)).toEqual([ARCHIVE, OLDER]);
     expect(entries[0].timestamp).toBe('2026-06-10T08:00:00.000Z');
+    expect(entries[0].sizeBytes).toBe(MOCK_ZIP_BYTES.length);
     expect(mockCloud.calls.indexOf('readdir /Veloq')).toBeGreaterThan(
       mockCloud.calls.lastIndexOf('isCloudAvailable')
     );
 
-    await icloudBackend.download(name, 'file:///cache/restore.zip');
-    expect(mockCloud.calls).toContain(`triggerSync /Veloq/${name}`);
+    await icloudBackend.download(OLDER, 'file:///cache/restore.zip');
+    expect(mockCloud.calls).toContain(`triggerSync /Veloq/${OLDER}`);
     expect(mockFiles.get('file:///cache/restore.zip')).toEqual(MOCK_ZIP_BYTES);
+    expect(mockCloud.writes).toEqual([]);
   });
 
   it('keeps waiting for iCloud when the clock jumps past the wait in one tick, as a suspension does', async () => {
     jest.useFakeTimers();
     try {
-      const name = 'veloq-2026-06-10T08-00-00-000Z.zip';
-      mockCloud.dirs.add('/Veloq');
-      mockCloud.files.set(`/Veloq/${name}`, MOCK_ZIP_BYTES);
+      seedEarlierArchives();
       mockCloud.availability = [false, false];
 
       const listed = icloudBackend.listBackups();
@@ -328,119 +286,86 @@ describe('on iPhone', () => {
       jest.setSystemTime(Date.now() + 60 * 60 * 1_000);
       await jest.advanceTimersByTimeAsync(1_000);
 
-      await expect(listed).resolves.toHaveLength(1);
+      await expect(listed).resolves.toHaveLength(2);
     } finally {
       jest.useRealTimers();
     }
   });
 
-  describe('sealed pack objects beside the record', () => {
-    const PACK_BYTES = new Uint8Array([9, 8, 7, 6, 5]);
-    const PACK = 'veloq-pack-abcd-2024-05.sealed';
-
-    beforeEach(() => {
-      mockFiles.set('file:///cache/pack', PACK_BYTES);
-    });
-
-    it('puts an object by name, lists it by prefix with its size and fetches the same bytes', async () => {
-      await icloudBackend.putObject(PACK, 'file:///cache/pack');
-
-      expect(mockCloud.files.get(`/Veloq/${PACK}`)).toEqual(PACK_BYTES);
-      await expect(icloudBackend.listObjects('veloq-pack-abcd-')).resolves.toEqual([
-        { name: PACK, sizeBytes: PACK_BYTES.length },
-      ]);
-      await expect(icloudBackend.listObjects('veloq-pack-zzzz-')).resolves.toEqual([]);
-      await icloudBackend.fetchObject(PACK, 'file:///cache/out');
-      expect(mockFiles.get('file:///cache/out')).toEqual(PACK_BYTES);
-    });
-
-    it('leaves the record listing without the object, and the record without the pack', async () => {
-      await performBackup(true);
-      await icloudBackend.putObject(PACK, 'file:///cache/pack');
-
-      const listed = await icloudBackend.listBackups();
-      expect(listed).toHaveLength(1);
-      expect(listed[0].id).toMatch(BACKUP_NAME);
-      await expect(icloudBackend.listObjects('veloq-pack-')).resolves.toEqual([
-        { name: PACK, sizeBytes: PACK_BYTES.length },
-      ]);
-    });
-
-    it('replaces an object of the same name with the new bytes', async () => {
-      await icloudBackend.putObject(PACK, 'file:///cache/pack');
-      mockFiles.set('file:///cache/pack', new Uint8Array([1, 2]));
-      await icloudBackend.putObject(PACK, 'file:///cache/pack');
-
-      expect(containerFiles()).toEqual([`/Veloq/${PACK}`]);
-      expect(mockCloud.files.get(`/Veloq/${PACK}`)).toEqual(new Uint8Array([1, 2]));
-    });
-
-    it('lists nothing from a container with no folder yet', async () => {
-      await expect(icloudBackend.listObjects('veloq-pack-')).resolves.toEqual([]);
-    });
+  it('is a read-only source: no upload, delete or object write is offered', () => {
+    const offered = icloudBackend as unknown as Record<string, unknown>;
+    expect(offered.upload).toBeUndefined();
+    expect(offered.deleteBackup).toBeUndefined();
+    expect(offered.putObject).toBeUndefined();
   });
 
-  it('lists nothing from a container no run has written to', async () => {
+  it('lists and fetches the sealed pack objects an earlier build left beside the record', async () => {
+    const pack = 'veloq-pack-abcd-2024-05.sealed';
+    const bytes = new Uint8Array([9, 8, 7, 6, 5]);
+    seedEarlierArchives();
+    mockCloud.files.set(`/Veloq/${pack}`, bytes);
+
+    await expect(icloudBackend.listObjects('veloq-pack-abcd-')).resolves.toEqual([
+      { name: pack, sizeBytes: bytes.length },
+    ]);
+    await expect(icloudBackend.listObjects('veloq-pack-zzzz-')).resolves.toEqual([]);
+    await icloudBackend.fetchObject(pack, 'file:///cache/out');
+    expect(mockFiles.get('file:///cache/out')).toEqual(bytes);
+    expect((await icloudBackend.listBackups()).map((entry) => entry.id)).toEqual([ARCHIVE, OLDER]);
+  });
+
+  it('lists nothing from a container with no folder', async () => {
     await expect(icloudBackend.listBackups()).resolves.toEqual([]);
+    await expect(icloudBackend.listObjects('veloq-pack-')).resolves.toEqual([]);
   });
 
   it('replaces a copy a failed restore left behind rather than refusing it', async () => {
-    await performBackup(true);
-    const [entry] = await icloudBackend.listBackups();
+    seedEarlierArchives();
     mockFiles.set('file:///cache/restore.zip', new Uint8Array([9]));
 
-    await icloudBackend.download(entry.id, 'file:///cache/restore.zip');
+    await icloudBackend.download(ARCHIVE, 'file:///cache/restore.zip');
 
     expect(mockFiles.get('file:///cache/restore.zip')).toEqual(MOCK_ZIP_BYTES);
   });
 
-  it('skips a run while the athlete has turned it off', async () => {
-    setIcloudBackupOn(false);
-
-    const result = await performBackup(true);
-
-    expect(isIcloudBackupOn()).toBe(false);
-    expect(await icloudBackupState()).toBe('off');
-    expect(result.carriers.icloud).toEqual({ status: 'skipped', reason: 'unavailable' });
-    expect(containerFiles()).toEqual([]);
-    expect(getDestinationLastBackup('icloud')).toBeNull();
-  });
-
-  it('says why when the iPhone is signed out of iCloud or iCloud Drive is off for Veloq', async () => {
+  it('refuses a listing when the iPhone is signed out of iCloud', async () => {
     mockCloud.available = false;
 
-    expect(await icloudBackupState()).toBe('unavailable');
-    const result = await performBackup(true);
-
-    expect(result.carriers.icloud).toEqual({ status: 'skipped', reason: 'unavailable' });
-    expect(containerFiles()).toEqual([]);
     await expect(icloudBackend.listBackups()).rejects.toThrow();
+    expect(mockCloud.writes).toEqual([]);
   });
 
-  it('forgets the switch with the carriers and leaves every file in iCloud', async () => {
-    await performBackup(true);
-    setIcloudBackupOn(false);
+  it('owes nothing to iCloud when an older build left it in the owed list', async () => {
+    seedEarlierArchives();
+    mockSettings.set('__backup_owed_carriers', JSON.stringify(['icloud']));
+
+    const result = await performBackup(true);
+
+    expect(result.carriers.icloud).toBeUndefined();
+    expect(mockSettings.get('__backup_owed_carriers') ?? '').toBe('');
+    expect(mockCloud.writes).toEqual([]);
+  });
+
+  it('forgets the carriers and leaves every file in iCloud', async () => {
+    seedEarlierArchives();
 
     forgetBackupCarrier();
 
-    expect(isIcloudBackupOn()).toBe(true);
-    expect(getDestinationLastBackup('icloud')).toBeNull();
-    expect(containerFiles()).toHaveLength(1);
-    expect(mockCloud.unlinks).toEqual([]);
+    expect(containerFiles()).toHaveLength(2);
+    expect(mockCloud.writes).toEqual([]);
   });
 });
 
 describe('on Android', () => {
   beforeEach(() => onPlatform('android'));
 
-  it('has no iCloud carrier and lists nothing', async () => {
+  it('lists nothing and writes nothing', async () => {
     expect(await icloudBackend.isAvailable()).toBe(false);
-    expect(await icloudBackupState()).toBe('unsupported');
     await expect(icloudBackend.listBackups()).resolves.toEqual([]);
 
     const result = await performBackup(true);
 
-    expect(result.carriers.icloud).toEqual({ status: 'skipped', reason: 'unavailable' });
+    expect(result.carriers.icloud).toBeUndefined();
     expect(containerFiles()).toEqual([]);
     expect(mockCloud.calls).toEqual([]);
   });

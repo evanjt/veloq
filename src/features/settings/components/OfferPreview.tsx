@@ -10,6 +10,7 @@ import React from 'react';
 
 import type { CutoverCounts } from 'veloqrs';
 
+import { BackupMovedCardView } from './BackupMovedCard';
 import { GarminOfferCardBody } from './GarminOfferCard';
 import { NotificationsCardView } from './NotificationsCard';
 import { RestoreOfferCardView } from './RestoreOfferCard';
@@ -51,6 +52,7 @@ export const OFFER_PREVIEWS: Record<PreviewableOffer, () => React.JSX.Element> =
       onRestore={noop}
     />
   ),
+  backupMoved: () => <BackupMovedCardView destinations="" choose={noop} dismiss={noop} />,
   sectionsChanged: () => (
     <SectionsChangedCardView
       total={4}

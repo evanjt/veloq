@@ -103,6 +103,6 @@ describe('the generated tables', () => {
       .filter(([rel, text]) => fs.readFileSync(path.join(REPO, rel), 'utf-8') !== text)
       .map(([rel]) => rel);
     expect(stale).toEqual([]);
-    expect(Object.keys(outputs)).toHaveLength(5);
+    expect(Object.keys(outputs)).toHaveLength(6);
   });
 });

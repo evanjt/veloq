@@ -1,0 +1,24 @@
+# The parameter editor, from the detection preview's parameter panel.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen" }
+# Settings keeps the scroll of an earlier visit, so the list can be left at its bottom, past the
+# detection row. The list goes back to the top before the helper's swipe brings the row up.
+- scrollUntilVisible:
+    element: { id: "settings-nav-display" }
+    direction: UP
+    timeout: 15000
+    optional: true
+- runFlow:
+    file: ../../helpers/open-detection-preview.yaml
+- scrollUntilVisible:
+    element: { id: "param-edit-.*" }
+    direction: DOWN
+    timeout: 15000
+    optional: true
+- tapOn: { id: "param-edit-.*", index: 0, optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-param-editor", ID: "param-editor-input" }

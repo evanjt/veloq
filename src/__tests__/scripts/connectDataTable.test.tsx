@@ -401,6 +401,21 @@ describe('the data table', () => {
     expect(root.root.findByProps({ role: 'toolbar' }).props['aria-label']).toBe('1 selected');
   });
 
+  it('selects every row from the header checkbox and draws no Select all button', () => {
+    const root = mount({ selectable: true, labels, rowAction: 'open' });
+    const text = (node: ReactTestInstance | string): string =>
+      typeof node === 'string' ? node : node.children.map(text).join('');
+    const buttonTexts = () =>
+      root.root.findAll((node) => node.type === 'button').map((node) => text(node));
+    expect(buttonTexts()).not.toContain('Select all');
+    const header = root.root.findByProps({ 'aria-label': 'Select all' });
+    act(() => header.props.onChange({ nativeEvent: {} }));
+    expect(root.root.findByProps({ role: 'toolbar' }).props['aria-label']).toBe('10 selected');
+    expect(buttonTexts()).not.toContain('Select all');
+    act(() => header.props.onChange({ nativeEvent: {} }));
+    expect(root.root.findAll((node) => node.props.role === 'toolbar')).toHaveLength(0);
+  });
+
   it('closes the column chooser on Escape and returns focus to its button', () => {
     const root = mount({ tableId: 'feed', labels });
     const button = () =>

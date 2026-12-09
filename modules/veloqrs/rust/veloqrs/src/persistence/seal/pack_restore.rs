@@ -5,13 +5,21 @@
 //! [`import_pack`] stores one fetched pack's rides. A ride is stored through
 //! [`store_packed_ride`] under the key it was packed with, so a restore that
 //! stops and runs again finishes the library and duplicates nothing.
+//!
+//! A library that still holds a ride heals from its packs instead:
+//! [`packs_holding`] names the newest pack holding each ride for the caller to
+//! fetch, and [`packed_rides`] reads what a fetched pack holds of each ride
+//! back by key: its rows and the files kept as its originals.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::Connection;
 
 use super::Dek;
-use super::pack::{EntryKind, Month, PackRide, read_manifest, read_pack};
-use super::ride_bytes::{store_packed_ride, unpack_rows};
-use crate::persistence::originals::keep_original;
+use super::layout::KEY_ID_LEN;
+use super::pack::{EntryKind, Month, PackRide, pack_name, read_manifest, read_pack};
+use super::ride_bytes::{PackedRide, store_packed_ride, unpack_rows};
+use crate::persistence::originals::{keep_original, set_aside};
 
 /// One pack the manifest lists, as the restore screen shows it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
@@ -82,7 +90,9 @@ pub fn read_pack_offer(bytes: &[u8], dek: &Dek) -> Result<PackOffer, String> {
     })
 }
 
-pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, String> {
+/// The decoded rows a packed ride carries, refused when they are another
+/// ride's.
+fn rows_of(ride: &PackRide) -> Result<PackedRide, String> {
     let rows = ride
         .entries
         .iter()
@@ -92,6 +102,11 @@ pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, Str
     if packed.key != ride.key {
         return Err(format!("{} holds the rows of {}", ride.key, packed.key));
     }
+    Ok(packed)
+}
+
+pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, String> {
+    let packed = rows_of(ride)?;
     let stored = store_packed_ride(conn, &packed).map_err(|e| e.to_string())?;
     if stored
         && let Some(original) = ride
@@ -108,8 +123,46 @@ pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, Str
             chrono::Utc::now().timestamp(),
         )
         .map_err(|e| e.to_string())?;
+        keep_file_thresholds(conn, &ride.key, &original.bytes);
+        let kept_at = chrono::Utc::now().timestamp();
+        for extra in ride
+            .entries
+            .iter()
+            .filter(|entry| matches!(entry.kind, EntryKind::ExtraOriginalFit(_)))
+        {
+            set_aside(conn, &ride.key, &ride.source, "fit", &extra.bytes, kept_at)
+                .map_err(|e| e.to_string())?;
+        }
     }
     Ok(stored)
+}
+
+/// Read the athlete's thresholds out of a restored ride's original, as its
+/// first import did, so a library brought back from its packs scores against
+/// the figures its files carry. A file that does not decode, or carries none,
+/// keeps nothing, and the ride is stored either way.
+fn keep_file_thresholds(conn: &Connection, key: &str, original: &[u8]) {
+    let Some(found) = crate::fit::parse_fit_activity(original)
+        .ok()
+        .and_then(|activity| activity.thresholds)
+    else {
+        return;
+    };
+    let placed = conn.query_row(
+        "SELECT a.sport_type, b.date FROM activities a
+         JOIN activity_bodies b ON b.activity_id = a.id
+         WHERE a.id = ?1",
+        [key],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+    );
+    let kept = placed.and_then(|(sport, at)| {
+        crate::persistence::fitness::sport_settings::record_file_thresholds(
+            conn, &sport, at, &found,
+        )
+    });
+    if let Err(e) = kept {
+        log::warn!("veloqrs: [pack_restore] thresholds of {key} not kept: {e}");
+    }
 }
 
 /// Store the rides of one sealed pack. A ride the library holds is skipped and
@@ -131,6 +184,74 @@ pub fn import_pack(conn: &Connection, bytes: &[u8], dek: &Dek) -> Result<PackImp
         }
     }
     Ok(done)
+}
+
+/// The names a carrier holds the packs under that hold any of `keys`, newest
+/// month first. The library keeps one row per month for the last pack it
+/// sealed, so each name is the newest pack holding its rides, and the library
+/// keeps no pack itself: the caller fetches each one named.
+///
+/// # Errors
+///
+/// Fails when the library's record of its packs cannot be read.
+pub fn packs_holding(conn: &Connection, keys: &BTreeSet<String>) -> Result<Vec<String>, String> {
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    let state = super::pack_run::read_state(conn)?;
+    Ok(state
+        .iter()
+        .rev()
+        .filter(|(_, sealed)| sealed.ride_keys.iter().any(|key| keys.contains(key)))
+        .filter_map(|(month, sealed)| {
+            let key_id: [u8; KEY_ID_LEN] = sealed.key_id.as_slice().try_into().ok()?;
+            Some(pack_name(&key_id, *month))
+        })
+        .collect())
+}
+
+/// What a fetched pack holds of one ride.
+#[derive(Debug, Clone)]
+pub struct PackedCopy {
+    /// The ride's decoded rows, `None` when they do not read.
+    pub rows: Option<PackedRide>,
+    /// The files the ride kept as its originals, the original first and then
+    /// each held beside it.
+    pub originals: Vec<Vec<u8>>,
+}
+
+/// What a fetched pack holds of every ride it carries, by the key each is
+/// stored under. The pack is authenticated whole as it is opened. A ride whose
+/// rows do not read keeps its files, and one with neither is left out.
+///
+/// # Errors
+///
+/// Fails when the bytes are not a pack this build reads or the key does not
+/// authenticate them.
+pub fn packed_rides(bytes: &[u8], dek: &Dek) -> Result<BTreeMap<String, PackedCopy>, String> {
+    let pack = read_pack(bytes, dek).map_err(|e| e.to_string())?;
+    Ok(pack
+        .rides
+        .into_iter()
+        .filter_map(|ride| {
+            let rows = rows_of(&ride)
+                .inspect_err(|e| log::warn!("veloqrs: [pack_restore] {e}"))
+                .ok();
+            let mut originals: Vec<(u16, Vec<u8>)> = ride
+                .entries
+                .into_iter()
+                .filter_map(|entry| match entry.kind {
+                    EntryKind::OriginalFit => Some((0, entry.bytes)),
+                    EntryKind::ExtraOriginalFit(n) => Some((n, entry.bytes)),
+                    EntryKind::StreamsBin | EntryKind::ActivityFit => None,
+                })
+                .collect();
+            originals.sort_by_key(|(n, _)| *n);
+            let originals: Vec<Vec<u8>> = originals.into_iter().map(|(_, file)| file).collect();
+            (rows.is_some() || !originals.is_empty())
+                .then_some((ride.key, PackedCopy { rows, originals }))
+        })
+        .collect())
 }
 
 #[cfg(test)]

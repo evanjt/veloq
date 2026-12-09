@@ -31,6 +31,7 @@ export { OFFER_PREVIEWS, OfferPreview, type PreviewableOffer } from './component
 export { TourOfferCard } from './components/TourOfferCard';
 export { GarminOfferCard } from './components/GarminOfferCard';
 export { NotificationsCard } from './components/NotificationsCard';
+export { BackupMovedCard } from './components/BackupMovedCard';
 export { SectionsChangedCard } from './components/SectionsChangedCard';
 export { useDaysOfUse, useLaunchSurfaces } from './hooks/useLaunchSurfaces';
 export { useFeedAsk, useSupportEligible } from './hooks/useFeedAsk';
@@ -44,10 +45,11 @@ export {
 } from './lib/autobackup/backends/localBackend';
 export { applyOpenedFile, receiveOpenedFile } from './lib/openedBackup';
 export { runLaunchRestores } from './lib/launchRestore';
+export { resumeImportAtLaunch } from './lib/importResume';
 export { useLastBackupTimestamp, useAutoBackupEnabled } from './hooks/useLastBackupTimestamp';
 export { resumeRecordImport, type ExportForm } from './lib/backup';
 export { ExportFormSheet } from './components/ExportFormSheet';
-export { PairingAskSheet, type PairingAnswer } from './components/PairingAskSheet';
+export { PairingAskSheet, type PairingAnswer, type PairingAsk } from './components/PairingAskSheet';
 export { sweepIdleBackupFiles } from './lib/backupCache';
 export { settingsStyles } from './components/settingsStyles';
 export { SettingsCard } from './components/SettingsCard';
@@ -91,6 +93,7 @@ export {
   DataAttribution,
   DataCacheSection,
   AccountConnectionsSection,
+  SourcesList,
   DisplaySettings,
   PurposeChooser,
   ElevationBackfillStatus,
@@ -118,6 +121,7 @@ export {
   handleInitialNotificationResponse,
   requestNotificationPermission,
   presentActivityNotification,
+  dismissLinkWakeNotifications,
 } from './lib/notificationService';
 export { GarminConnector } from './components/GarminConnector';
 export { InfoButton } from './components/InfoButton';

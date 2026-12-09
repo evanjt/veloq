@@ -1,0 +1,11 @@
+# One design reference screen, run on its own so a hang names it.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../../helpers/capture-design-ref.yaml
+    env:
+      LINK: "veloq://activity/demo-strength-push-0"
+      TARGET: "activity-detail-screen"
+      READY: "activity-detail-screen"
+      NAME: "activity-id-strength"
+      PAGES: "3"

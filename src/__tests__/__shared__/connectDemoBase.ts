@@ -9,6 +9,7 @@ import { deflateSync } from 'node:zlib';
 import { mapPalette, type MapBase } from '@/theme/palette';
 
 import type { Methods } from '../../../web/connect/schema';
+import { packedSeries } from './seriesBytes';
 
 export type Result<M extends keyof Methods> = Methods[M]['result'];
 
@@ -351,6 +352,18 @@ export function card(a: DemoActivity): Result<'feed.page'>['cards'][number] {
     stub: 'notStub',
     heatmapHidden: false,
     imagerySharp: null,
+    averageSpeed: null,
+    maxSpeed: null,
+    maxHr: null,
+    maxPower: null,
+    normalisedPower: null,
+    intensity: null,
+    cadence: null,
+    cadenceUnit: null,
+    elapsedTime: null,
+    effort: null,
+    feel: null,
+    deviceName: null,
   };
 }
 
@@ -538,31 +551,45 @@ export function trackOf(a: DemoActivity): [number, number][] {
   });
 }
 
-/** The streams of one activity: a lap of its route with the effort rising and falling. */
-export function streams(a: DemoActivity): Result<'activity.streams'> {
+/** Counts per unit each series is packed at, as the engine's packed answer chooses them. */
+const PACKED_SCALE: Record<string, number> = {
+  altitude: 10,
+  velocitySmooth: 100,
+  distance: 10,
+  gradeSmooth: 100,
+  temp: 10,
+};
+
+/** The streams of one activity: a lap of its route with the effort rising and falling, as float runs or, packed, in the store's encoding. */
+export function streams(a: DemoActivity, packed = false): Result<'activity.streams'> {
   const track = trackOf(a);
   const count = track.length;
-  const series = (fn: (t: number) => number) =>
-    doubles(Array.from({ length: count }, (_, i) => fn(i / (count - 1))));
   const outdoor = a.sport.gps;
   const speed = a.distance / Math.max(1, a.seconds);
+  const series = (field: string, fn: (t: number) => number) => {
+    const values = Array.from({ length: count }, (_, i) => fn(i / (count - 1)));
+    return packed ? packedSeries(values, PACKED_SCALE[field] ?? 1) : doubles(values);
+  };
   return {
     latlng: outdoor ? encodeTrack(track) : '',
-    time: series((t) => t * a.seconds),
+    time: series('time', (t) => t * a.seconds),
     altitude: outdoor
-      ? series((t) => 420 + 90 * Math.sin(t * Math.PI * 4) + 30 * Math.sin(t * 17))
+      ? series('altitude', (t) => 420 + 90 * Math.sin(t * Math.PI * 4) + 30 * Math.sin(t * 17))
       : '',
-    heartrate: series((t) => a.avgHr + 14 * Math.sin(t * 11) + 8 * t),
+    heartrate: series('heartrate', (t) => a.avgHr + 14 * Math.sin(t * 11) + 8 * t),
     watts: a.avgPower
-      ? series((t) => Math.max(0, a.avgPower! + 70 * Math.sin(t * 23) + 35 * Math.sin(t * 7)))
+      ? series('watts', (t) =>
+          Math.max(0, a.avgPower! + 70 * Math.sin(t * 23) + 35 * Math.sin(t * 7))
+        )
       : '',
-    cadence: a.sport.family === 'ride' ? series((t) => 84 + 8 * Math.sin(t * 13)) : '',
+    cadence: a.sport.family === 'ride' ? series('cadence', (t) => 84 + 8 * Math.sin(t * 13)) : '',
     velocitySmooth:
       outdoor || a.sport.family === 'water'
-        ? series((t) => speed * (1 + 0.25 * Math.sin(t * 9)))
+        ? series('velocitySmooth', (t) => speed * (1 + 0.25 * Math.sin(t * 9)))
         : '',
-    distance: outdoor || a.sport.family === 'water' ? series((t) => t * a.distance) : '',
-    gradeSmooth: outdoor ? series((t) => 6 * Math.sin(t * Math.PI * 4)) : '',
+    distance:
+      outdoor || a.sport.family === 'water' ? series('distance', (t) => t * a.distance) : '',
+    gradeSmooth: outdoor ? series('gradeSmooth', (t) => 6 * Math.sin(t * Math.PI * 4)) : '',
     temp: '',
     wbal: '',
     gap: '',
@@ -597,6 +624,24 @@ function sectionLines(): string {
       },
     })),
   });
+}
+
+/** The lines of the activities the demo map lists, as `geo.tracks` answers them. */
+function trackLines(): Result<'geo.tracks'> {
+  const listed = withTrack.slice(-120).reverse();
+  const text = JSON.stringify({
+    type: 'FeatureCollection',
+    features: listed.map((a) => ({
+      type: 'Feature',
+      id: a.id,
+      properties: { id: a.id, sport: a.sport.type, date: Math.floor(a.start / 1000) },
+      geometry: {
+        type: 'LineString',
+        coordinates: (LOOPS[a.route as number] ?? []).map(([la, lo]) => [lo, la]),
+      },
+    })),
+  });
+  return { text, count: listed.length, drawn: listed.length };
 }
 
 export function bounds(line: readonly (readonly [number, number])[]) {
@@ -885,6 +930,7 @@ function fitnessScreen(): Result<'fitness.screen'> {
     }),
     calendarFirstDay: (LOADS[0] as (typeof LOADS)[number]).date,
     calendarOlderOwed: 0,
+    countedImports: 0,
     uncountedImports: 0,
     months: months(),
     seasonYear: season(yearStart, LIBRARY_END + DAY),
@@ -917,6 +963,7 @@ function powerCurve(): Result<'fitness.powerCurve'> {
       days: 365,
       fetchedAt: seconds(LIBRARY_END),
       source: 'demo',
+      localPoints: 0,
     },
   };
 }
@@ -977,6 +1024,22 @@ function fitnessAnswers() {
       })),
       total: LOADS.reduce((sum, day) => sum + day.load, 0),
     } satisfies Result<'fitness.loads'>,
+    'fitness.periods': {
+      total: {
+        current: ZERO_PERIOD,
+        previous: ZERO_PERIOD,
+        count: null,
+        duration: null,
+        distance: null,
+        climb: null,
+        load: null,
+      },
+      families: [],
+      currentCoverage: 'empty',
+      previousCoverage: 'empty',
+      currentForm: null,
+      previousForm: null,
+    } satisfies Result<'fitness.periods'>,
     'fitness.zones': {
       seconds: [41_000, 118_000, 52_000, 21_000, 8_000, 2_000, 600],
       shares: [17, 48, 21, 9, 3, 1, 1],
@@ -990,10 +1053,78 @@ function fitnessAnswers() {
         'Neuromuscular',
       ],
     } satisfies Result<'fitness.zones'>,
+    'fitness.zoneSeries': {
+      names: [
+        'Recovery',
+        'Endurance',
+        'Tempo',
+        'Threshold',
+        'VO2 max',
+        'Anaerobic',
+        'Neuromuscular',
+      ],
+      buckets: [
+        {
+          startTs: 1_789_948_800,
+          seconds: [4_000, 12_000, 5_000, 2_000, 800, 200, 0],
+          shares: [17, 50, 21, 8, 3, 1, 0],
+        },
+      ],
+    } satisfies Result<'fitness.zoneSeries'>,
+    'fitness.activities': {
+      ids: [],
+      names: [],
+      startDateLocal: [],
+      sports: [],
+      families: [],
+      distance: '',
+      movingTime: '',
+      climb: '',
+      load: '',
+      averageHeartRate: '',
+      maxHeartRate: '',
+      averagePower: '',
+      normalisedPower: '',
+      intensity: '',
+      efficiencyFactor: '',
+      decoupling: '',
+      averageSpeed: '',
+      calories: '',
+      matchedCount: 0,
+      trend: null,
+    } satisfies Result<'fitness.activities'>,
+    'fitness.totals': {
+      buckets: [],
+      cumulative: [],
+      coverage: 'loaded',
+    } satisfies Result<'fitness.totals'>,
     'fitness.powerCurve': powerCurve(),
     'fitness.paceCurve': { curve: null },
+    'compare.series': { xs: singles([]), activities: [] },
+    'compare.curves': { curves: [] },
+    'fitness.hrCurve': {
+      curve: {
+        sport: 'Ride',
+        secs: [],
+        bpm: [],
+        activityIds: [],
+        activities: {},
+        startDate: null,
+        endDate: null,
+        days: 42,
+        owed: 0,
+        computedAt: 0,
+        source: 'veloq',
+      },
+    },
+    'fitness.curveSet': {
+      curves: [{ power: powerCurve().curve, pace: null, hr: null }],
+      checkpoints: [],
+    },
   } satisfies Partial<DemoResults>;
 }
+
+const ZERO_PERIOD = { count: 0, duration: 0, distance: 0, climb: 0, load: 0 };
 
 // ── Insights ──
 
@@ -1113,6 +1244,7 @@ export function baseResults() {
     'map.screen': MAP,
     'geo.routeLines': { text: routeLines(), packedLine: null },
     'geo.sections': { text: sectionLines(), packedLine: null },
+    'geo.tracks': trackLines(),
     'heatmap.progress': { processed: ACTIVITIES.length, total: ACTIVITIES.length },
     'routes.screen': ROUTES,
     'settings.get': SETTINGS,
@@ -1146,6 +1278,7 @@ export function baseResults() {
           name: 'Studio laptop',
           createdAt: 1,
           lastSeenAt: null,
+          expiresAt: 2_592_001,
           connectedSince: 2,
           kind: 'browser',
           scope: ['read'],
@@ -1155,6 +1288,7 @@ export function baseResults() {
           name: 'Desk',
           createdAt: 1,
           lastSeenAt: null,
+          expiresAt: 2_592_001,
           connectedSince: null,
           kind: 'browser',
           scope: ['read'],
@@ -1162,11 +1296,60 @@ export function baseResults() {
       ],
       thisBrowser: '1',
     },
+    'status.connections': {
+      connections: [
+        {
+          deviceId: '1',
+          startedAt: Math.floor(LIBRARY_END / 1000) - 3600,
+          endedAt: null,
+          endReason: null,
+          remoteAddress: '192.0.2.42',
+          thisNetwork: true,
+          country: null,
+          client: {
+            kind: 'browser',
+            browser: null,
+            os: null,
+            tool: null,
+            toolVersion: null,
+            keepsCopy: null,
+          },
+        },
+        {
+          deviceId: '1',
+          startedAt: Math.floor(LIBRARY_END / 1000) - 86_400,
+          endedAt: Math.floor(LIBRARY_END / 1000) - 86_000,
+          endReason: 'closed',
+          remoteAddress: '203.0.113.9',
+          thisNetwork: false,
+          country: 'CH',
+          client: null,
+        },
+      ],
+    },
     'status.cache': {
       streamRetentionDays: 180,
       streamStoreBytes: 48_000_000,
       originalStoreBytes: 212_000_000,
       activityYearCounts: [],
+    },
+    'status.library': {
+      rows: [],
+      byYear: [],
+      bySource: [],
+      total: {
+        year: null,
+        source: null,
+        activities: 0,
+        withTrack: 0,
+        withStreams: 0,
+        withOriginal: 0,
+        streamBytes: 0,
+        originalBytes: 0,
+        firstStart: 0,
+        lastStart: 0,
+      },
+      check: null,
     },
     'status.backup': {
       homeLat: null,
@@ -1194,6 +1377,7 @@ export function baseResults() {
       downloadsHeldCause: null,
       dailyLimit: null,
       passRecountRunning: false,
+      readyMany: null,
       stagedHistory: null,
     },
   } satisfies Partial<DemoResults>;

@@ -1,11 +1,12 @@
 name = "veloq-oauth-proxy"
 main = "src/worker.ts"
-compatibility_date = "2024-01-01"
+compatibility_date = "2026-10-01"
 
-# Workers Logs keeps what the worker logs, so a push Expo refused can be found
-# after the fact rather than only while someone runs `wrangler tail`.
+# The worker keeps no request records: no request logs, no traces, so the link
+# routes never keep who connected and when. A guard holds this off. A fault
+# reaches only a live `wrangler tail`.
 [observability]
-enabled = true
+enabled = false
 
 # Reads the receipts of recent pushes, which is where Apple or Google refusing
 # one shows up. Expo has most receipts within fifteen minutes.
@@ -25,6 +26,29 @@ id = "54c9bae1afed491e8cd0177102800b8d"
 [[kv_namespaces]]
 binding = "DEVICE_TOKENS"
 id = "36c0a670f2924225b557104215bcff62"
+
+# Caps how many link requests one address makes a minute, before a room or a
+# wake record is billed. The limiter counts per address and keeps nothing else.
+[[ratelimits]]
+name = "LINK_LIMIT"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }
+
+# One object per link room, holding nothing but the alarm that closes it.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "LinkRoom"
+
+# One object per link, holding its wake record: the wake key, the phone's push
+# token and platform, when it lapses and the times of its recent wakes. It names
+# no athlete, no room and no address, and an alarm at its expiry deletes it.
+[[durable_objects.bindings]]
+name = "WAKES"
+class_name = "LinkWake"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LinkRoom", "LinkWake"]
 
 # Secrets (set via Dashboard or `wrangler secret put`)
 # - INTERVALS_CLIENT_ID

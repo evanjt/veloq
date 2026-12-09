@@ -6,7 +6,8 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 
-import { Sparkline } from "../charts/Sparkline";
+import { rootFontPx } from "../ui/rootSize";
+import { Sparkline, SPARK_HEIGHT } from "../charts/Sparkline";
 import { CompareSummary } from "../CompareSummary";
 import { IMPORT_EXPORT_HREF } from "../settings";
 import {
@@ -18,7 +19,7 @@ import {
 import { compareAction } from "../compareAction";
 import { clock, dayTextOf, distanceUnit, km, metresOfDistance } from "../format";
 import type { FeedFilter, SportFamily } from "../link";
-import { sportMark, THUMB, trackShape } from "../preview";
+import { sportMark, THUMB, THUMB_MARK_RADIUS, trackShape } from "../preview";
 import { go, queryValue, replaceRoute, type Route } from "../router";
 import {
   collectMatching,
@@ -54,7 +55,6 @@ import {
   Chip,
   ChipGroup,
   Popover,
-  PeriodPicker,
   DataTable,
   Menu,
   TextField,
@@ -64,6 +64,7 @@ import {
   useToast,
   type Column,
 } from "../ui";
+import { PeriodPicker } from "../ui/PeriodPicker";
 import { useTableLabels } from "../tableLabels";
 import { filterCount } from "../ui/filterText";
 import { useFilterDraft, useLastAnswered } from "../useFilterDraft";
@@ -328,7 +329,7 @@ function SummaryStrip({
               <Sparkline
                 className="summary-spark"
                 range="fit"
-                height={32}
+                height={SPARK_HEIGHT.card}
                 label={t("connectPage.library.fitnessTrend")}
                 lines={[{ values: lines?.fitness ?? [] }]}
               />
@@ -624,7 +625,7 @@ function FeedTable({
       return null;
     }
   };
-  const shown = columnsForWidth(useWindowWidth());
+  const shown = columnsForWidth(useWindowWidth(), rootFontPx());
   const columns: Column<Card>[] = COLUMNS.filter((column) =>
     shown.includes(column.key),
   ).map((column) => ({
@@ -693,6 +694,7 @@ function FeedTable({
           }),
           {
             key: "hideFromHeatmap",
+            disabledReason: editor.blocked ? t(editor.blocked) : undefined,
             label: t("connectPage.activity.hideFromHeatmap"),
             run: (chosen) =>
               void editor.run({
@@ -703,6 +705,7 @@ function FeedTable({
           },
           {
             key: "showOnHeatmap",
+            disabledReason: editor.blocked ? t(editor.blocked) : undefined,
             label: t("connectPage.activity.showOnHeatmap"),
             run: (chosen) =>
               void editor.run({
@@ -818,13 +821,13 @@ export function Thumbnail({
       <circle
         cx={shape.start[0]}
         cy={shape.start[1]}
-        r="2.5"
+        r={THUMB_MARK_RADIUS}
         className="thumb-start"
       />
       <circle
         cx={shape.end[0]}
         cy={shape.end[1]}
-        r="2.5"
+        r={THUMB_MARK_RADIUS}
         className="thumb-end"
       />
     </svg>

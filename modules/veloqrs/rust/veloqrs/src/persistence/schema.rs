@@ -11,7 +11,7 @@ use super::{PersistentEngine, codec, sections};
 /// pass and read by the post-migration hooks. `PRAGMA user_version` is the
 /// other record, the one `rusqlite_migration` skips on, and it ends one for
 /// one with the migration list. Hooks <= 7 are dead code for any user on 0.2.2+.
-pub const SUPPORTED_SCHEMA_VERSION: i32 = 109;
+pub const SUPPORTED_SCHEMA_VERSION: i32 = 133;
 
 /// The migration SQL in application order. The stamp and the list must end
 /// together: a merge of two branches that each add one migration writes the
@@ -126,6 +126,30 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261204_195500_linked_device_scope.sql"),
     include_str!("../migrations/m20261204_200815_linked_connection_country.sql"),
     include_str!("../migrations/m20261204_215702_linked_watches.sql"),
+    include_str!("../migrations/m20261207_001443_linked_device_renewal.sql"),
+    include_str!("../migrations/m20261207_020122_linked_device_lifetime.sql"),
+    include_str!("../migrations/m20261207_031927_saved_views.sql"),
+    include_str!("../migrations/m20261207_091943_activity_lines.sql"),
+    include_str!("../migrations/m20261207_100508_link_feed.sql"),
+    include_str!("../migrations/m20261207_104527_link_wakes.sql"),
+    include_str!("../migrations/m20261208_121502_linked_connection_keeps_copy.sql"),
+    include_str!("../migrations/m20261208_233009_import_runs.sql"),
+    include_str!("../migrations/m20261209_000100_ride_identity_start_utc.sql"),
+    include_str!("../migrations/m20261209_010000_ride_sources.sql"),
+    include_str!("../migrations/m20261209_010100_athlete_thresholds.sql"),
+    include_str!("../migrations/m20261209_010200_library_sources.sql"),
+    include_str!("../migrations/m20261209_040142_import_scan.sql"),
+    include_str!("../migrations/m20261209_040648_ride_original_extras.sql"),
+    include_str!("../migrations/m20261209_061807_wellness_vitals_source.sql"),
+    include_str!("../migrations/m20261209_082005_wellness_hrv_method.sql"),
+    include_str!("../migrations/m20261209_104500_zone_settings.sql"),
+    include_str!("../migrations/m20261209_110000_garmin_pull_cursor.sql"),
+    include_str!("../migrations/m20261209_134500_file_laps.sql"),
+    include_str!("../migrations/m20261209_141737_link_endpoints.sql"),
+    include_str!("../migrations/m20261209_170000_activity_edits.sql"),
+    include_str!("../migrations/m20261209_170552_stored_part_repairs.sql"),
+    include_str!("../migrations/m20261209_192010_activity_body_crc.sql"),
+    include_str!("../migrations/m20261209_202838_ride_original_lost.sql"),
 ];
 
 const _: () = assert!(
@@ -611,6 +635,11 @@ impl PersistentEngine {
         sections::numbers::ensure_section_numbers(conn, current_version < 47)?;
         Self::ensure_section_rank_triggers(conn)?;
         Self::ensure_route_list_counts(conn)?;
+        // After every rebuild of a feeding table, which drops the triggers
+        // named on it with the old table.
+        super::link_feed::ensure_triggers(conn)?;
+        // Idempotent: a file with no undated map stored moves nothing.
+        super::fitness::sport_settings::adopt_legacy_overrides(conn)?;
         if current_version < EXERCISE_USAGE_VERSION {
             super::exercise_usage::rebuild(conn)?;
         }
@@ -1837,6 +1866,10 @@ WHERE activity_count IS NOT NULL GROUP BY activity_count;"#
         Ok(promoted)
     }
 }
+
+#[cfg(test)]
+#[path = "tests/old_library.rs"]
+pub(crate) mod old_library;
 
 #[cfg(test)]
 #[path = "tests/schema.rs"]

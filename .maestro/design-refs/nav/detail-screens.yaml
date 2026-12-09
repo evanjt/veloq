@@ -1,0 +1,55 @@
+# The first demo route and section opened by tapping their rows, then the section's history and
+# laps. The links take a demo id that is only known from the list, so each screen is reached from
+# its list. Each capture is taken only when its screen shows.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://insights?tab=routes", TARGET: "routes-screen" }
+- extendedWaitUntil:
+    visible: { id: "route-row-0" }
+    timeout: 60000
+    optional: true
+- tapOn: { id: "route-row-0", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "route-id", ID: "route-detail-screen", PAGES: "3" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://insights?tab=sections", TARGET: "routes-screen" }
+- extendedWaitUntil:
+    visible: { id: "section-row-0" }
+    timeout: 60000
+    optional: true
+- repeat:
+    while:
+      notVisible: { id: "section-row-0" }
+    times: 12
+    commands:
+      - swipe:
+          start: 50%, 45%
+          end: 50%, 90%
+          duration: 300
+- tapOn: { id: "section-row-0", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "section-id", ID: "section-detail-screen", PAGES: "3" }
+
+# The links to history and laps sit in the card's link rows, below the visits.
+- scrollUntilVisible:
+    element: { id: "section-open-history" }
+    direction: DOWN
+    timeout: 20000
+    optional: true
+- tapOn: { id: "section-open-history", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "section-history-id", TEXT: "History" }
+- runFlow:
+    when:
+      visible: "History"
+    commands:
+      - back
+      - waitForAnimationToEnd:
+          timeout: 2000

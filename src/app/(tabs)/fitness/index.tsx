@@ -36,11 +36,12 @@ import {
   useSportPreference,
   fitnessBlocksOnPage,
   hiddenFitnessBlocks,
+  editableFitnessBlocks,
   type PrimarySport,
 } from '@/features/fitness';
 import { openLayoutSheet } from '@/shared/app/layoutSheet';
 import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
-import { timeRangeToDays } from '@/features/wellness';
+import { timeRangeToDays, useHasWellnessSource } from '@/features/wellness';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { ActivityHeatmap, SeasonComparison, WeeklySummary } from '@/features/stats';
 import { useTheme } from '@/shared/app';
@@ -225,6 +226,8 @@ function FitnessScreenContent() {
   }, [fitnessScroll, calendarScroll, performanceScroll, trendsScroll]);
   useScrollToTopOnReselect('/fitness', frontPageRef);
 
+  const hasWellnessSource = useHasWellnessSource();
+
   // Gather all screen data via consolidated hook (wellness, load dots, zones, curves, bests)
   const {
     blocks,
@@ -232,6 +235,7 @@ function FitnessScreenContent() {
     wellnessCoverage,
     wellnessHeld,
     loadDots,
+    countedImports,
     uncountedImports,
     dailyLoads,
     powerZones,
@@ -280,12 +284,12 @@ function FitnessScreenContent() {
     void openLayoutSheet({
       screen: 'fitness',
       title: t('layout.editTitle'),
-      blocks,
+      blocks: editableFitnessBlocks(blocks, { wellness: hasWellnessSource }),
       labels: layoutBlockLabels('fitness', t),
     }).then((changed) => {
       if (changed) retryRead();
     });
-  }, [blocks, t, retryRead]);
+  }, [blocks, hasWellnessSource, t, retryRead]);
   const hiddenBlocks = hiddenFitnessBlocks(blocks);
   const hiddenFooter =
     hiddenBlocks > 0 ? (
@@ -423,6 +427,7 @@ function FitnessScreenContent() {
             wellness={wellness ?? NO_WELLNESS}
             wellnessCoverage={wellnessCoverage}
             loadDots={loadDots}
+            countedImports={countedImports}
             uncountedImports={uncountedImports}
             dailyLoads={dailyLoads}
             eftpChanges={eftpChanges}
@@ -482,7 +487,7 @@ function FitnessScreenContent() {
     <StagedPage last={WELLNESS_STAGE}>
       {(stage) => (
         <>
-          {fitnessBlocksOnPage(blocks, 'fitness').map((id) =>
+          {fitnessBlocksOnPage(blocks, 'fitness', { wellness: hasWellnessSource }).map((id) =>
             fitnessCards[id as keyof typeof fitnessCards](stage)
           )}
           {hiddenFooter}

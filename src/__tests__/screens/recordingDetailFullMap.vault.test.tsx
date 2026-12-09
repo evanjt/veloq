@@ -17,16 +17,18 @@ jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides())
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKey());
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
+  Stack: { Screen: () => null },
   useLocalSearchParams: () => ({ id: 'rec-hill' }),
   router: { back: jest.fn(), canGoBack: () => true, replace: jest.fn() },
 }));
 jest.mock('@/shared/app', () => ({
-  useTheme: () => ({ isDark: false }),
+  useTheme: () => ({ isDark: false, colors: require('@/theme').colors }),
   useMetricSystem: () => true,
 }));
 jest.mock('@/shared/ui', () => ({
   Card: jest.requireActual('@/shared/ui/Card').Card,
   PressTarget: jest.requireActual('@/shared/ui/PressTarget').PressTarget,
+  StatTile: jest.requireActual('@/shared/ui/StatTile').StatTile,
   ScreenSafeAreaView: require('react-native').View,
   useHeroMapHeight: () => 300,
   useScrollEndInset: () => 0,

@@ -25,7 +25,7 @@
 
 /* In a narrow pane the list and the map share one column, in that order, and the map scrolls
    with them. */
-@container content (max-width: 900px) {
+@container content (max-width: 56.25rem) {
   #routes-page {
     height: auto;
   }
@@ -48,8 +48,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-sm);
+  gap: var(--web-space-sm);
+  margin-bottom: var(--web-space-sm);
 }
 
 #routes-list .row-thumb {
@@ -87,7 +87,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
 }
 
 #route-page .rename label {
@@ -99,8 +99,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm);
-  margin: var(--space-sm) 0;
+  gap: var(--web-space-sm);
+  margin: var(--web-space-sm) 0;
 }
 
 #route-page tr[data-pr='true'] {
@@ -108,12 +108,12 @@
 }
 
 #route-page .excluded {
-  margin-top: var(--space-md);
+  margin-top: var(--web-space-md);
 }
 
 .history {
   margin: 0;
-  padding-left: calc(var(--space-md) + var(--space-xs));
+  padding-left: calc(var(--web-space-md) + var(--web-space-xs));
 }
 
 .history li[data-pinned='true'] {

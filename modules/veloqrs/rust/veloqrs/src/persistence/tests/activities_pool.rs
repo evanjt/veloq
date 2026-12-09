@@ -115,8 +115,8 @@ fn a_body_read_that_fails_is_an_error_and_not_an_absent_body() {
     let writer = rusqlite::Connection::open(&path).expect("writer");
     writer
         .execute_batch(
-            "CREATE TABLE activity_bodies (activity_id TEXT PRIMARY KEY, date INTEGER, raw TEXT);
-             INSERT INTO activity_bodies VALUES ('a1', 100, '{\"name\":\"Hill loop\"}');",
+            "CREATE TABLE activity_bodies (activity_id TEXT PRIMARY KEY, date INTEGER, raw TEXT, raw_crc INTEGER);
+             INSERT INTO activity_bodies (activity_id, date, raw) VALUES ('a1', 100, '{\"name\":\"Hill loop\"}');",
         )
         .expect("one stored body");
     let reader = rusqlite::Connection::open(&path).expect("reader");

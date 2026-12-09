@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Rewrites the files that follow from the link method table and the
 // engine's exports, in the order each reads the one before:
-//   1. web/connect/methods.json, rendered from `METHODS` in the engine;
+//   1. web/connect/methods.json, rendered from `METHODS` in the engine, and its
+//      copy shipped in the Python package;
 //   2. examples/link/vectors.json under the engine crate, the derivations a
 //      client in another language checks itself against;
 //   3. the generated bindings, from the engine's exported signatures;
@@ -42,6 +43,7 @@ const methods = run('cargo', ['run', '-q', '-p', 'veloqrs', '--example', 'link_m
   stdio: ['ignore', 'pipe', 'inherit'],
 });
 writeFileSync(join(ROOT, 'web/connect/methods.json'), methods);
+writeFileSync(join(ROOT, 'python/veloq-link/src/veloq_link/methods.json'), methods);
 const vectors = run('cargo', ['run', '-q', '-p', 'veloqrs', '--example', 'link_vectors_json'], {
   cwd: join(ROOT, 'modules/veloqrs/rust'),
   stdio: ['ignore', 'pipe', 'inherit'],

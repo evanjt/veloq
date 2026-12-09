@@ -22,6 +22,17 @@ pub fn latest_version() -> u32 {
     PersistentEngine::migration_scripts().len() as u32
 }
 
+/// The schema version just before `script` runs: the number of migrations the
+/// chain applies ahead of it. A test that seeds the database a migration
+/// upgrades names that migration rather than counting back from the latest,
+/// so a later migration does not move its seed past the one it tests.
+pub fn version_before(script: &str) -> u32 {
+    PersistentEngine::migration_scripts()
+        .iter()
+        .position(|listed| *listed == script)
+        .expect("the migration is listed") as u32
+}
+
 /// A released build and the database its install leaves behind.
 pub struct Release {
     pub name: &'static str,

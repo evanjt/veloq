@@ -55,6 +55,23 @@ export enum FfiSwapState {
   Unchanged = 5,
 }
 
+/** `FfiSourceKind` as generated. */
+export enum FfiSourceKind {
+  Intervals = 1,
+  Garmin = 2,
+  Files = 3,
+  Phone = 4,
+  HealthConnect = 5,
+  AppleHealth = 6,
+}
+
+/** `FfiSourceScheme` as generated. */
+export enum FfiSourceScheme {
+  Oauth = 1,
+  ApiKey = 2,
+  PersonalKey = 3,
+}
+
 /** `FfiStubVerdict` as generated, held to the source by the same test. */
 export enum FfiStubVerdict {
   NotStub = 1,
@@ -242,6 +259,7 @@ export enum ThresholdField {
   MaxHr = 2,
   RestingHr = 3,
   WeightKg = 4,
+  ThresholdPace = 5,
 }
 
 /** `FfiThresholdSource` as generated, where a threshold figure came from. */
@@ -249,6 +267,20 @@ export enum ThresholdSource {
   Athlete = 0,
   SportSettings = 1,
   File = 2,
+}
+
+/** `FfiZoneKind` as generated, the kind of zone edges the athlete sets. */
+export enum ZoneKind {
+  Power = 0,
+  HeartRate = 1,
+  Pace = 2,
+}
+
+/** `FfiZoneSource` as generated, where a sport's zone edges came from. */
+export enum ZoneSource {
+  SportSettings = 0,
+  Default = 1,
+  Athlete = 2,
 }
 
 /** `FfiPoolSwimState` as generated, where a pool swim's lengths stand. */
@@ -351,6 +383,13 @@ export enum DisconnectReason {
   Removed,
   Disconnected,
   Declined,
+  WindowClosed,
+}
+
+/** `LinkWakePlatform` as generated, held to the source by the same test. */
+export enum LinkWakePlatform {
+  Ios,
+  Android,
 }
 
 /** `RangeCoverage` as generated, held to the source by the same test. */
@@ -392,6 +431,36 @@ export enum FfiImportPhase {
   Done,
   Cancelled,
   Stopped,
+}
+
+/** `FfiImportClass` as generated, held to the source by the same test. */
+export enum FfiImportClass {
+  New,
+  Enhances,
+  Held,
+  NotActivity,
+  Unsupported,
+  Unreadable,
+}
+
+/** `FfiImportOrigin` as generated, held to the source by the same test. */
+export enum FfiImportOrigin {
+  Picker,
+  Folder,
+  Opened,
+  Share,
+  Link,
+  Computer,
+}
+
+/** `FfiImportRunState` as generated, held to the source by the same test. */
+export enum FfiImportRunState {
+  Scanning,
+  Previewed,
+  Running,
+  Done,
+  Stopped,
+  Failed,
 }
 
 /** `FfiImportHalt_Tags` as generated, held to the source by the same test. */
@@ -597,6 +666,11 @@ export const settings = {
   getRecordScreenData: jest.fn(() => undefined),
   getThresholdsScreenData: jest.fn(() => undefined),
   setThresholdOverride: jest.fn(),
+  setZones: jest.fn(),
+  getLibrarySources: jest.fn(() => undefined),
+  getWellnessSource: jest.fn(() => undefined),
+  addLibrarySource: jest.fn(() => false),
+  removeLibrarySource: jest.fn(() => false),
   getExperimentalExamples: jest.fn(() => undefined),
   buildActivityGpxFile: jest.fn(),
   buildActivityFitFile: jest.fn(),
@@ -714,6 +788,24 @@ export const sync = {
   cancelSync: jest.fn(),
   getSyncStatus: jest.fn(() => null),
   getBodiesStored: jest.fn(),
+  /** No import was left running. */
+  resumeImport: jest.fn(() => null),
+  /** No import is running. */
+  importProgress: jest.fn(() => ({
+    phase: FfiImportPhase.Idle,
+    seen: 0,
+    stored: 0,
+    alreadyStored: 0,
+    linked: 0,
+    ambiguous: 0,
+    failed: 0,
+    notActivity: 0,
+    otherFormat: 0,
+    skipped: 0,
+    failures: [],
+  })),
+  importHistory: jest.fn(() => []),
+  dropImportScan: jest.fn(() => false),
 };
 
 /** Closed like the delegates: a read of a list answers an empty list, and the wellness window answers that nothing is known. */
@@ -727,6 +819,7 @@ export const fitness = {
   getFitnessScreenData: jest.fn(),
   getDailyActivityLoads: jest.fn(() => []),
   upsertWellness: jest.fn(),
+  upsertHealthPlatformWellness: jest.fn(),
   getWellnessDays: jest.fn(() => ({
     days: [],
     coverage: RangeCoverage.NotFetched,
@@ -785,14 +878,29 @@ export const remote = {
   removeLinkedDevice: jest.fn(() => false),
   disconnectLinkedDevice: jest.fn(() => false),
   renameLinkedDevice: jest.fn(() => false),
+  setLinkedDeviceScope: jest.fn(() => false),
   recentWrites: jest.fn(() => []),
-  linkedDevicesScreen: jest.fn(() => ({ browsers: [], refusedToday: 0 })),
+  linkedDevicesScreen: jest.fn(() => ({
+    browsers: [],
+    refusedToday: 0,
+    relay: undefined,
+    stun: undefined,
+  })),
   linkedRooms: jest.fn(() => []),
+  relayForRoom: jest.fn(() => 'wss://auth.veloq.fit/link/'),
+  setLinkEndpoints: jest.fn((relay?: string, stun?: string) => ({ relay, stun })),
+  wakeRoom: jest.fn(() => undefined),
+  wakeName: jest.fn(() => undefined),
+  setWakeToken: jest.fn(),
   acceptOffer: jest.fn(),
   disconnectAll: jest.fn(),
   setInFront: jest.fn(),
   setDeviceName: jest.fn(),
   connectedCount: jest.fn(() => 0),
+  transferUnderWay: jest.fn(() => false),
+  directListen: jest.fn(async () => undefined),
+  directAddress: jest.fn(() => undefined),
+  directAnnouncement: jest.fn(() => undefined),
   beginPairing: jest.fn(),
   pairingAsk: jest.fn(() => null),
   phoneRequest: jest.fn(() => null),
@@ -966,6 +1074,8 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiCallKind,
     FfiUploadOutcome,
     FfiSwapState,
+    FfiSourceKind,
+    FfiSourceScheme,
     FfiStubVerdict,
     FfiSwapOutcome,
     SyncState,
@@ -991,6 +1101,8 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiMaxHrSource,
     FfiThresholdField: ThresholdField,
     FfiThresholdSource: ThresholdSource,
+    FfiZoneKind: ZoneKind,
+    FfiZoneSource: ZoneSource,
     FfiPoolSwimState,
     FfiPoolUnit,
     FfiCadenceUnit,
@@ -1006,9 +1118,13 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiGarminPullPhase,
     FfiGarminHalt,
     FfiImportPhase,
+    FfiImportClass,
+    FfiImportOrigin,
+    FfiImportRunState,
     FfiImportHalt_Tags,
     FfiRetiredPairLink,
     DisconnectReason,
+    LinkWakePlatform,
     FfiReferenceSource,
     FfiPlannedCategory,
     FfiPlanTarget,

@@ -1,6 +1,6 @@
 import { StyleSheet } from 'react-native';
 
-import { spacing, layout, typography, stroke } from '@/theme';
+import { spacing, layout, typography, stroke, sizes } from '@/theme';
 
 export const styles = StyleSheet.create({
   container: {
@@ -32,8 +32,8 @@ export const styles = StyleSheet.create({
     borderRadius: layout.borderRadiusFull,
   },
   statusDot: {
-    width: 8,
-    height: 8,
+    width: sizes.dot,
+    height: sizes.dot,
     borderRadius: layout.borderRadiusFull,
   },
   statusText: {

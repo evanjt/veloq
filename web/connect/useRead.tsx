@@ -12,14 +12,20 @@ import {
   type ReactNode,
 } from 'react';
 
+import type { ParseKeys } from 'i18next';
+
+import { NOT_CONNECTED } from './connection';
 import {
   QueryClient,
-  type ReadError,
+  ReadError,
   type ReadState,
   type WriteOptions,
   type WriteOutcome,
 } from './query';
 import type { Methods } from './schema';
+
+/** Whether the phone is connected, so a write can be made now; the shell provides it for its pages. */
+export const PhoneInFront = createContext(true);
 
 const QueryContext = createContext<QueryClient | null>(null);
 
@@ -106,15 +112,19 @@ export type Write = {
   ) => Promise<WriteOutcome<Methods[M]['result']>>;
   pending: boolean;
   error: ReadError | null;
+  /** The reason a control that writes is disabled, as a string key, or null while a write can go. */
+  blocked: ParseKeys | null;
 };
 
 /** Writes to the phone: the reads each names are read again when it answers. */
 export function useWrite(): Write {
   const client = useQueries();
+  const inFront = useContext(PhoneInFront);
   const [pending, setPending] = useState(0);
   const [error, setError] = useState<ReadError | null>(null);
   const run = useCallback<Write['run']>(
     async (method, params, options) => {
+      if (!inFront) throw new ReadError('failed', method, NOT_CONNECTED);
       setPending((count) => count + 1);
       try {
         const outcome = await client.write(method, params, options);
@@ -127,7 +137,12 @@ export function useWrite(): Write {
         setPending((count) => count - 1);
       }
     },
-    [client]
+    [client, inFront]
   );
-  return { run, pending: pending > 0, error };
+  return {
+    run,
+    pending: pending > 0,
+    error,
+    blocked: inFront ? null : 'connectPage.sync.needsPhoneWrite',
+  };
 }

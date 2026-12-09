@@ -20,6 +20,7 @@ import type {
   FfiActivitySyncFailure,
   FfiActivityHeldBack,
   FfiActivityProvenance,
+  FfiActivityEdits,
   Section as NativeSection,
   SectionEncounter,
   SectionWithPolyline,
@@ -83,10 +84,18 @@ export interface ActivityDetailBundle {
   syncFailure: FfiActivitySyncFailure | null;
   /** Set when intervals.icu holds this activity but does not serve it to apps; null for a served one */
   heldBack: FfiActivityHeldBack | null;
+  /** Whether the stored track failed its check and nothing holds it again */
+  lostTrack: boolean;
+  /** The kinds of the stored series that failed their check and nothing holds again */
+  lostSeries: string[];
+  /** Whether the kept original failed its check; the rows are intact and the FIT export builds from them */
+  originalUnreadable: boolean;
   /** Where the ride's data was filled from; null only before the read answers */
   provenance: FfiActivityProvenance | null;
   /** Whether the athlete hid this activity from the heatmap; it stays everywhere else */
   heatmapHidden: boolean;
+  /** The name, sport, description and effort the athlete set, and the source's for each */
+  edits: FfiActivityEdits;
   /** The screen's cards and chart lanes in the athlete's order, hidden ones included */
   blocks: FfiLayoutBlock[];
 }
@@ -163,8 +172,12 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       poolSwim: result.poolSwim ?? null,
       syncFailure: result.syncFailure ?? null,
       heldBack: result.heldBack ?? null,
+      lostTrack: result.lostTrack,
+      lostSeries: result.lostSeries,
+      originalUnreadable: result.originalUnreadable,
       provenance: result.provenance ?? null,
       heatmapHidden: result.heatmapHidden,
+      edits: result.edits,
       blocks: result.blocks,
     },
     error: undefined,

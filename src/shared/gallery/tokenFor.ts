@@ -1,6 +1,6 @@
 import { layout, spacing, typography } from '@/theme';
 
-export type TokenKind = 'spacing' | 'radius' | 'type';
+type TokenKind = 'spacing' | 'radius' | 'type';
 
 export type TokenHit = { onLadder: true; name: string } | { onLadder: false; value: number };
 

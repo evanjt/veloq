@@ -73,3 +73,36 @@ it('accepts a Mantine import inside the kit and a page importing the kit', () =>
     }).status
   ).toBe(0);
 });
+
+describe('the kit stylesheet imports', () => {
+  const kit = "import { Tooltip, createTheme } from '@mantine/core';\nexport const x = Tooltip;\n";
+
+  it('refuses the whole kit stylesheet, which holds every component the page does not draw', () => {
+    const { status, output } = run({
+      'web/connect/ui/Tooltip.tsx': kit,
+      'web/connect/connect.css':
+        "@import '@mantine/core/styles.layer.css';\n@import '@mantine/core/styles/Tooltip.layer.css';\n",
+    });
+    expect(status).toBe(1);
+    expect(output).toContain('web/connect/connect.css:1 imports the whole kit stylesheet');
+  });
+
+  it('refuses a component the kit imports whose own stylesheet connect.css leaves out', () => {
+    const { status, output } = run({
+      'web/connect/ui/Tooltip.tsx': kit,
+      'web/connect/connect.css': "@import '@mantine/core/styles/Button.layer.css';\n",
+    });
+    expect(status).toBe(1);
+    expect(output).toContain('Tooltip has no import of its stylesheet');
+    expect(output).not.toContain('createTheme');
+  });
+
+  it('accepts a kit whose components each have their stylesheet imported', () => {
+    expect(
+      run({
+        'web/connect/ui/Tooltip.tsx': kit,
+        'web/connect/connect.css': "@import '@mantine/core/styles/Tooltip.layer.css';\n",
+      }).status
+    ).toBe(0);
+  });
+});

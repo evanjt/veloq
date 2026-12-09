@@ -9,10 +9,15 @@
  * on both platforms. While the app is in front and at least one browser is
  * connected the screen is kept awake, and it is released when the last one goes
  * or the app leaves the front.
+ *
+ * Out of front the phone sits in a room only when a wake asks it to: one room,
+ * for one window the system gave the push, after which the connection ends.
+ * The engine is never told the app is in front, so a write stays refused.
  */
 
 import { DisconnectReason } from 'veloqrs';
 import { errorMessage } from '@/shared/format/errorMessage';
+import { watchHeartbeat, type HeartbeatWatcher } from '@/shared/link/relayHeartbeat';
 
 /** The relay socket the controller needs, which the platform WebSocket satisfies. */
 export interface RelaySocket {
@@ -25,12 +30,29 @@ export interface RelaySocket {
 
 export interface RemoteLinkEngine {
   linkedRooms(): string[];
+  /**
+   * The relay a room is joined on, the address its room id is appended to:
+   * the one the room's invitation or link was made at, else the phone's own.
+   */
+  relayForRoom(room: string): string;
   acceptOffer(offer: string): Promise<string>;
   /** End every connection, telling each browser why before it hangs up. */
   disconnectAll(reason: DisconnectReason): void;
   /** Whether the app is in front; the engine answers a browser's write only while it is. */
   setInFront(inFront: boolean): void;
   connectedCount(): number;
+  /** Whether a linked device's import or export is under way, kept after its link drops. */
+  transferUnderWay(): boolean;
+  /**
+   * Open or close the listener a linked device on the same network connects to
+   * without the relay. Asking to open again rebinds it when the address moved.
+   */
+  directListen(open: boolean): void;
+  /**
+   * The push token a linked browser's wake is sent to, none to remove every
+   * registration. The engine reconciles on its own thread.
+   */
+  setWakeToken(token: string | undefined): void;
 }
 
 /** Keeps the screen awake from one `on` call until the matching `off`. */
@@ -43,9 +65,15 @@ interface RemoteLinkOptions {
   engine: RemoteLinkEngine;
   /** Whether the remote link is switched on. Off, no room is joined at all. */
   enabled?: () => boolean;
-  relayUrl: string;
+  /** Whether the athlete allows connecting directly on this network. Off by default. */
+  direct?: () => boolean;
   open: (url: string) => RelaySocket;
   keepAwake: KeepAwake;
+  /**
+   * This phone's push token, null when the lookup failed. Without it no token
+   * is handed over and only switching off is passed on.
+   */
+  wakeToken?: (() => Promise<string | null>) | undefined;
   /** Debug builds only: why an offer was not answered. Never a fingerprint. */
   diagnose?: ((line: string) => void) | undefined;
 }
@@ -53,6 +81,8 @@ interface RemoteLinkOptions {
 interface RemoteLinkState {
   /** Browsers connected now. */
   connected: number;
+  /** Whether a linked device's import or export is under way, connected or not. */
+  transferUnderWay: boolean;
   /** Rooms the phone is open in on the relay, waiting for a browser to join. */
   rooms: number;
 }
@@ -62,6 +92,27 @@ export interface RemoteLink {
   background(): void;
   /** Reopen the rooms after a browser is linked or removed. */
   refresh(): void;
+  /**
+   * A wake push named this room: close its seat if it has one and sit again at
+   * once, without waiting out a backoff. Out of front, with the switch off or
+   * for a room not held, it does nothing.
+   */
+  wake(room: string): void;
+  /**
+   * A quiet wake out of front named this room: sit in it and no other, answer
+   * an offer, leave the relay once the browser's channel opens, and end every
+   * connection with `WindowClosed` at `deadline`, a `Date.now()` time. Leaves
+   * early when no offer comes within `WAKE_OFFER_WAIT_MS` or the browser that
+   * connected has gone. Resolves whether a browser connected. In front, with
+   * the switch off, for a room no link holds or while the room is already being
+   * served, it opens nothing and resolves false.
+   */
+  serveWake(room: string, deadline: number): Promise<boolean>;
+  /**
+   * The system ended the window early: end every wake being served now, with
+   * `WindowClosed` to any browser still connected, and resolve each.
+   */
+  closeWakes(): void;
   /** Wait in a pairing room until `leave`, whether or not anything is linked. */
   join(room: string): void;
   leave(room: string): void;
@@ -73,10 +124,32 @@ const FIRST_RETRY_MS = 5_000;
 const LAST_RETRY_MS = 60_000;
 const POLL_MS = 2_000;
 
+/**
+ * How long after a push reached the app a wake out of front may serve. The
+ * system gives the push twenty seconds; the rest is the margin to say
+ * farewell and let the task end inside them.
+ */
+export const WAKE_WINDOW_MS = 15_000;
+
+/** How long a wake waits in its room for the browser's offer before it leaves. */
+export const WAKE_OFFER_WAIT_MS = 6_000;
+
 interface Seat {
   socket: RelaySocket | null;
   retry: ReturnType<typeof setTimeout> | null;
   delay: number;
+  watcher: HeartbeatWatcher | null;
+}
+
+/** One room served out of front for one wake's window. */
+interface Wake {
+  socket: RelaySocket | null;
+  /** Ends the wait for an offer, then the window. */
+  timers: ReturnType<typeof setTimeout>[];
+  poll: ReturnType<typeof setInterval> | null;
+  /** Whether a browser's channel opened during the window. */
+  connected: boolean;
+  resolve: (connected: boolean) => void;
 }
 
 function offerOf(data: unknown): string | null {
@@ -92,19 +165,22 @@ function offerOf(data: unknown): string | null {
 
 export function createRemoteLink({
   engine,
-  relayUrl,
   open,
   keepAwake,
   enabled = () => true,
+  direct = () => false,
+  wakeToken,
   diagnose,
 }: RemoteLinkOptions): RemoteLink {
   const seats = new Map<string, Seat>();
+  const wakes = new Map<string, Wake>();
   const pairing = new Set<string>();
   const listeners = new Set<(state: RemoteLinkState) => void>();
   let inFront = false;
   let awake = false;
   let poll: ReturnType<typeof setInterval> | null = null;
-  let state: RemoteLinkState = { connected: 0, rooms: 0 };
+  let state: RemoteLinkState = { connected: 0, transferUnderWay: false, rooms: 0 };
+  let listening = false;
 
   const openRooms = () => {
     let open = 0;
@@ -115,17 +191,23 @@ export function createRemoteLink({
   // Only the front keeps the screen awake: a browser connected while the app is
   // out of front never holds it.
   const syncAwake = () => {
-    const wanted = inFront && state.connected > 0;
+    const wanted = inFront && (state.connected > 0 || state.transferUnderWay);
     if (wanted === awake) return;
     awake = wanted;
     if (wanted) keepAwake.on();
     else keepAwake.off();
   };
 
-  const publish = (connected: number) => {
+  const publish = (connected: number, transferUnderWay = state.transferUnderWay) => {
     const rooms = openRooms();
-    if (connected === state.connected && rooms === state.rooms) return;
-    state = { connected, rooms };
+    if (
+      connected === state.connected &&
+      transferUnderWay === state.transferUnderWay &&
+      rooms === state.rooms
+    ) {
+      return;
+    }
+    state = { connected, transferUnderWay, rooms };
     syncAwake();
     for (const listener of listeners) listener(state);
   };
@@ -136,45 +218,104 @@ export function createRemoteLink({
     poll = null;
   };
 
+  // The listener follows the same facts the rooms do (in front, Connect on)
+  // and the setting. While it is wanted it is asked for again, so the engine
+  // rebinds it when the phone's address changed. It is asked to close only
+  // after it was opened, so a phone with the setting off is never touched.
+  const syncDirect = () => {
+    const wanted = inFront && enabled() && direct();
+    if (!wanted && !listening) return;
+    listening = wanted;
+    try {
+      engine.directListen(wanted);
+    } catch (error) {
+      diagnose?.(`direct listener: ${errorMessage(error)}`);
+    }
+  };
+
   const tick = () => {
-    publish(engine.connectedCount());
-    if (seats.size === 0 && state.connected === 0) stopPoll();
+    publish(engine.connectedCount(), engine.transferUnderWay());
+    syncDirect();
+    if (seats.size === 0 && state.connected === 0 && !state.transferUnderWay && !listening) {
+      stopPoll();
+    }
+  };
+
+  // The engine refuses any browser not linked. The answer goes back only on a
+  // socket that is still the one the offer came on.
+  const answer = (offer: string, current: () => RelaySocket | false) => {
+    engine.acceptOffer(offer).then(
+      (reply) => {
+        const socket = current();
+        if (socket) socket.send(reply);
+      },
+      (error: unknown) => {
+        diagnose?.(`offer refused: ${errorMessage(error)}`);
+      }
+    );
+  };
+
+  // The relay a room is joined on, none when the engine cannot say. A room is
+  // never joined on a guessed relay: an athlete's own would be passed over for
+  // Veloq's, which would then see the room.
+  const relayOf = (room: string): string | null => {
+    try {
+      return engine.relayForRoom(room);
+    } catch (error) {
+      diagnose?.(`relay for a room: ${errorMessage(error)}`);
+      return null;
+    }
   };
 
   const sit = (room: string, seat: Seat) => {
-    const socket = open(relayUrl + room);
+    const relay = relayOf(room);
+    if (relay === null) {
+      retryLater(room, seat);
+      return;
+    }
+    const socket = open(relay + room);
     seat.socket = socket;
     publish(state.connected);
     // A room that opened starts the next backoff again: a phone alone in a
     // room receives no message, so an open is the only sign it was reached.
     socket.onopen = () => {
       seat.delay = FIRST_RETRY_MS;
+      seat.watcher?.stop();
+      seat.watcher = watchHeartbeat(
+        (message) => socket.send(message),
+        () => lost(room, seat, socket, true)
+      );
     };
     socket.onmessage = ({ data }) => {
+      seat.watcher?.heard();
       const offer = offerOf(data);
-      if (offer === null) return;
-      engine.acceptOffer(offer).then(
-        (answer) => {
-          if (seat.socket === socket) socket.send(answer);
-        },
-        (error: unknown) => {
-          diagnose?.(`offer refused: ${errorMessage(error)}`);
-        }
-      );
+      if (offer !== null) answer(offer, () => seat.socket === socket && socket);
     };
     // The relay ends a room on its own after a while, so a closed room is
     // rejoined for as long as it is still wanted.
-    socket.onclose = () => {
-      if (seat.socket !== socket) return;
-      seat.socket = null;
-      publish(state.connected);
-      if (!inFront || seats.get(room) !== seat) return;
-      seat.retry = setTimeout(() => {
-        seat.retry = null;
-        if (inFront && seats.get(room) === seat) sit(room, seat);
-      }, seat.delay);
-      seat.delay = Math.min(seat.delay * 2, LAST_RETRY_MS);
-    };
+    socket.onclose = () => lost(room, seat, socket, false);
+  };
+
+  // The one rejoin rule: a socket that closed, or that heard nothing for too
+  // long on a path that never reported a close, is replaced after the backoff.
+  const lost = (room: string, seat: Seat, socket: RelaySocket, abandon: boolean) => {
+    if (seat.socket !== socket) return;
+    seat.socket = null;
+    seat.watcher?.stop();
+    seat.watcher = null;
+    if (abandon) socket.close();
+    publish(state.connected);
+    retryLater(room, seat);
+  };
+
+  // Sit in the room again after the backoff, for as long as it is still wanted.
+  const retryLater = (room: string, seat: Seat) => {
+    if (!inFront || seats.get(room) !== seat) return;
+    seat.retry = setTimeout(() => {
+      seat.retry = null;
+      if (inFront && seats.get(room) === seat) sit(room, seat);
+    }, seat.delay);
+    seat.delay = Math.min(seat.delay * 2, LAST_RETRY_MS);
   };
 
   const unseat = (seat: Seat) => {
@@ -182,8 +323,90 @@ export function createRemoteLink({
     const socket = seat.socket;
     seat.socket = null;
     seat.retry = null;
+    seat.watcher?.stop();
+    seat.watcher = null;
     socket?.close();
   };
+
+  const leaveRelay = (wake: Wake) => {
+    const socket = wake.socket;
+    wake.socket = null;
+    socket?.close();
+  };
+
+  // The one way a wake ends. Only the deadline says farewell, and only once the
+  // last wake being served is done, since the engine ends every connection at
+  // once; a wake that found nobody, or whose browser has gone, has none to say.
+  const endWake = (room: string, wake: Wake, farewell: boolean) => {
+    if (wakes.get(room) !== wake) return;
+    wakes.delete(room);
+    for (const timer of wake.timers) clearTimeout(timer);
+    if (wake.poll !== null) clearInterval(wake.poll);
+    leaveRelay(wake);
+    if (farewell && wakes.size === 0 && !inFront) {
+      engine.disconnectAll(DisconnectReason.WindowClosed);
+    }
+    wake.resolve(wake.connected);
+  };
+
+  // Coming to the front hands every room to the seats, which reconcile opens.
+  // The connection itself is the engine's and is left as it is.
+  const endWakes = () => {
+    for (const [room, wake] of wakes) endWake(room, wake, false);
+  };
+
+  // A room no live link holds, or an engine that cannot say, is served nothing.
+  const holds = (room: string) => {
+    try {
+      return engine.linkedRooms().includes(room);
+    } catch {
+      return false;
+    }
+  };
+
+  const serveWake = (room: string, deadline: number): Promise<boolean> =>
+    new Promise((resolve) => {
+      if (inFront || !enabled() || wakes.has(room) || !holds(room)) {
+        resolve(false);
+        return;
+      }
+      const relay = relayOf(room);
+      if (relay === null) {
+        resolve(false);
+        return;
+      }
+      const wake: Wake = { socket: null, timers: [], poll: null, connected: false, resolve };
+      wakes.set(room, wake);
+      const socket = open(relay + room);
+      wake.socket = socket;
+      let offered = false;
+      socket.onmessage = ({ data }) => {
+        const offer = offerOf(data);
+        if (offer === null || offered) return;
+        offered = true;
+        answer(offer, () => wake.socket === socket && socket);
+        // The channel opens after the answer; once it has, the relay room is
+        // no longer needed, and once the browser has gone the wake is done.
+        wake.poll = setInterval(() => {
+          const count = engine.connectedCount();
+          if (count > 0 && !wake.connected) {
+            wake.connected = true;
+            leaveRelay(wake);
+          } else if (count === 0 && wake.connected) {
+            endWake(room, wake, false);
+          }
+        }, POLL_MS);
+      };
+      socket.onclose = () => {
+        if (wake.socket === socket && !offered) endWake(room, wake, false);
+      };
+      wake.timers.push(
+        setTimeout(() => {
+          if (!offered) endWake(room, wake, false);
+        }, WAKE_OFFER_WAIT_MS),
+        setTimeout(() => endWake(room, wake, true), Math.max(0, deadline - Date.now()))
+      );
+    });
 
   const reconcile = () => {
     const on = inFront && enabled();
@@ -203,13 +426,14 @@ export function createRemoteLink({
     }
     for (const room of wanted) {
       if (seats.has(room)) continue;
-      const seat: Seat = { socket: null, retry: null, delay: FIRST_RETRY_MS };
+      const seat: Seat = { socket: null, retry: null, delay: FIRST_RETRY_MS, watcher: null };
       seats.set(room, seat);
       sit(room, seat);
     }
     // The count is polled while a room is open, and also while a connection is
     // still counted after its room closed, so the screen is released once it ends.
-    if (on && (seats.size > 0 || state.connected > 0)) {
+    syncDirect();
+    if (on && (seats.size > 0 || state.connected > 0 || state.transferUnderWay || listening)) {
       if (poll === null) poll = setInterval(tick, POLL_MS);
     } else {
       stopPoll();
@@ -217,21 +441,58 @@ export function createRemoteLink({
     publish(state.connected);
   };
 
+  // The last lookup started wins, so a slow one never undoes a later switch.
+  let tokenLookup = 0;
+  const handWakeToken = () => {
+    const lookup = ++tokenLookup;
+    if (!enabled()) {
+      engine.setWakeToken(undefined);
+      return;
+    }
+    if (!wakeToken) return;
+    wakeToken()
+      .catch(() => null)
+      .then((token) => {
+        // A failed lookup keeps what is registered: the relay drops a record
+        // whose token the push service no longer knows.
+        if (lookup !== tokenLookup || !token || !enabled()) return;
+        engine.setWakeToken(token);
+      })
+      .catch(() => {});
+  };
+
   return {
     foreground() {
       inFront = true;
+      endWakes();
       engine.setInFront(true);
       reconcile();
+      handWakeToken();
     },
     background() {
       inFront = false;
+      endWakes();
       engine.setInFront(false);
       pairing.clear();
       reconcile();
       engine.disconnectAll(DisconnectReason.Background);
-      publish(0);
+      publish(0, false);
     },
-    refresh: reconcile,
+    refresh() {
+      reconcile();
+      handWakeToken();
+    },
+    wake(room) {
+      const seat = seats.get(room);
+      if (!inFront || !enabled() || seat === undefined) return;
+      unseat(seat);
+      seat.delay = FIRST_RETRY_MS;
+      sit(room, seat);
+    },
+    serveWake,
+    closeWakes() {
+      for (const [room, wake] of wakes) endWake(room, wake, true);
+    },
     join(room) {
       pairing.add(room);
       reconcile();

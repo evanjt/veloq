@@ -1,0 +1,11 @@
+# One design reference screen, run on its own so a hang names it.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../../helpers/capture-design-ref.yaml
+    env:
+      LINK: "veloq://backup-settings"
+      TARGET: "backup-settings-screen"
+      READY: "backup-settings-screen"
+      NAME: "backup-settings"
+      PAGES: "2"

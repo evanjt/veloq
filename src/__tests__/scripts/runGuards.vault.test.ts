@@ -54,6 +54,8 @@ const NOT_GATES: Record<string, string> = {
   'check-app-crashes.mjs':
     'the emulator and simulator jobs of build.yml, e2e-gate.yml and e2e.yml, after their flows',
   'check-rust-coverage.mjs': 'the Rust Coverage workflow',
+  'check-rust-coverage-tests.mjs':
+    'the Rust Coverage workflow, on the test outcome of its nextest run',
   'check-main-gates.mjs':
     'the Release workflow, as its first job, with the tagged sha as its argument',
   'lint-empty-test-binaries.js':
@@ -226,6 +228,49 @@ describe('the runner', () => {
       const correctnessOnly = join(dir, 'correctness.json');
       writeFileSync(correctnessOnly, JSON.stringify([other]));
       expect(runner('--set', 'data', '--guards', correctnessOnly).status).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a landing that fails a whole-tree correctness guard, which names no paths', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'run-guards-'));
+    try {
+      const file = join(dir, 'guards.json');
+      writeFileSync(file, JSON.stringify([guard('whole-tree', 'echo broke; exit 1')]));
+      const { status, output } = runnerIn(cleanRepo(dir), '--set', 'landing', '--guards', file);
+      expect(status).toBe(1);
+      expect(output).toContain('--- whole-tree failed');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a landing that fails a style guard, which a hand landing refuses too', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'run-guards-'));
+    try {
+      const file = join(dir, 'guards.json');
+      const style: Guard = { ...guard('style-rule', 'echo broke; exit 1'), kind: 'style' };
+      writeFileSync(file, JSON.stringify([guard('correct', 'exit 0'), style]));
+      const { status, output } = runnerIn(cleanRepo(dir), '--set', 'landing', '--guards', file);
+      expect(status).toBe(1);
+      expect(output).toContain('--- style-rule failed');
+      expect(runner('--set', 'commit', '--guards', file).status).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves the host-compiler and worktree guards out of a landing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'run-guards-'));
+    try {
+      const file = join(dir, 'guards.json');
+      const others = ['environment', 'build', 'merge'].map((kind) => ({
+        ...guard(`${kind}-rule`, 'exit 1'),
+        kind,
+      }));
+      writeFileSync(file, JSON.stringify([guard('correct', 'exit 0'), ...others]));
+      expect(runnerIn(cleanRepo(dir), '--set', 'landing', '--guards', file).status).toBe(0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -309,12 +309,13 @@ describe('the dense text cap', () => {
     )
       .split('\n')
       .filter(Boolean)
-      .filter((f) => !f.startsWith('src/__tests__/'))
+      .filter((f) => !f.includes('__tests__/'))
       // A bare `dense` line is the cap only on a Txt: Row takes a `dense` of its own, for
       // spacing, which leaves the text scale alone.
       .filter(capsText)
-      // The cap's own modules: where it is defined, re-exported, and read as
-      // the large-text threshold, none of which draws text under it.
+      // The cap's own modules: where it is defined, re-exported, read as the
+      // large-text threshold, and read as one of the gallery's capture scales,
+      // none of which draws text under it.
       .filter(
         (f) =>
           ![
@@ -322,6 +323,7 @@ describe('the dense text cap', () => {
             'src/shared/ui/Txt.tsx',
             'src/shared/ui/index.ts',
             'src/shared/ui/useLargeText.ts',
+            'src/shared/gallery/captureMatrix.ts',
           ].includes(f)
       )
       .sort();

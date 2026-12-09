@@ -20,6 +20,7 @@ void veloq_push_record_refusal(const char *db_path, const char *activity_id, con
 char *veloq_push_payload_reason(const char *top_level_keys, const char *body_keys);
 char *veloq_push_activity(const char *activity_id, const char *athlete_id);
 char *veloq_push_widget_snapshot(void);
+char *veloq_push_wake_name(const char *wake_id);
 void veloq_push_string_free(char *text);
 
 #endif

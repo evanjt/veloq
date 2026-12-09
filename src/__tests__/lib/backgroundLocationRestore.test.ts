@@ -19,6 +19,12 @@ jest.mock('@/features/recording/lib/storage/recordingBackup', () => ({
   saveRecordingBackup: jest.fn(),
 }));
 
+let mockLibraryId: string | null = null;
+jest.mock('@/shared/app/recordingOwner', () => ({
+  recordingOwnerId: () =>
+    jest.requireActual('@/shared/app/AuthStore').useAuthStore.getState().athleteId ?? mockLibraryId,
+}));
+
 // The real modules behind the mocks are read once, not again for every fresh runtime.
 const mockActualLocation = jest.requireActual('expo-location');
 const mockActualTaskManager = jest.requireActual('expo-task-manager');
@@ -155,6 +161,16 @@ describe('background location in a headless runtime', () => {
     expect(rt.useRecordingStore.getState().status).toBe('idle');
     expect(rt.useRecordingStore.getState().streams.time).toHaveLength(0);
     expect(rt.saveRecordingBackup).not.toHaveBeenCalled();
+  });
+
+  it('restores a ride of a files library, which has a library id and no athlete', async () => {
+    mockLibraryId = 'lib-9';
+    const rt = freshRuntime();
+    rt.useAuthStore.setState({ athleteId: null, isAuthenticated: true });
+    rt.loadRecordingBackup.mockResolvedValue({ ...backupAt('recording', 60), athleteId: 'lib-9' });
+    await rt.handleBackgroundLocations(locationsFrom([70], [100]));
+    expect(rt.useRecordingStore.getState().status).toBe('recording');
+    mockLibraryId = null;
   });
 
   it('does not restore another athlete or an ownerless backup', async () => {

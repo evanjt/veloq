@@ -219,12 +219,14 @@ describe('the chart keyboard', () => {
         onPick={(i) => picked.push(i)}
       />
     );
-    const svg = hosts(root, 'svg')[0]!;
+    const svg = hosts(root, 'svg').find((s) => s.props.role === 'group')!;
     await act(async () => {
       svg.props.onKeyDown({ key: 'ArrowRight', preventDefault() {} });
     });
     await act(async () => {
-      hosts(root, 'svg')[0]!.props.onKeyDown({ key: 'Enter', preventDefault() {} });
+      hosts(root, 'svg')
+        .find((s) => s.props.role === 'group')!
+        .props.onKeyDown({ key: 'Enter', preventDefault() {} });
     });
     expect(picked).toEqual([0]);
   });

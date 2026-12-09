@@ -1,0 +1,103 @@
+# Fitness: Best Efforts, the layout editor, the wellness smoothing sheet, a chart's data table and
+# the activities of one day.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen" }
+- tapOn: { id: "fitness-best-efforts-button", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "best-efforts", ID: "best-efforts-screen", PAGES: "2" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen" }
+- tapOn: { id: "fitness-edit-layout", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-edit-layout", ID: "edit-layout-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "edit-layout-sheet" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen" }
+# A scroll counts the chip visible under the tab bar, where a tap lands on a tab, so swipe until
+# it sits above the bar.
+- repeat:
+    while:
+      notVisible:
+        id: "wellness-smoothing-button"
+        above: { id: "bottom-tab-bar" }
+    times: 10
+    commands:
+      - swipe:
+          start: 50%, 75%
+          end: 50%, 45%
+          duration: 400
+- tapOn: { id: "wellness-smoothing-button", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-smoothing", ID: "smoothing-option-.*" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "smoothing-option-.*" }
+
+# A chart's data table, from the zones chart at the top of the Trends page.
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://fitness", TARGET: "fitness-screen" }
+- tapOn: { id: "tab-trends", optional: true }
+- extendedWaitUntil:
+    visible: { id: "fitness-section-zones" }
+    timeout: 10000
+    optional: true
+- tapOn: { text: "Show data", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-chart-data", ID: "chart-data-row-0" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "chart-data-row-0" }
+- tapOn: { id: "tab-fitness", optional: true }
+
+# A day with more than one activity, from the activity dots under the fitness chart. The demo
+# library's last month stacks two dots on the days near the right edge at 1M.
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen" }
+- repeat:
+    times: 3
+    commands:
+      - swipe:
+          start: 50%, 40%
+          end: 50%, 85%
+          duration: 300
+- waitForAnimationToEnd:
+    timeout: 2000
+- tapOn: { point: "76%, 66%", optional: true }
+- runFlow:
+    when:
+      notVisible: { id: "day-activity-.*" }
+    commands:
+      - runFlow:
+          file: go.yaml
+          env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen" }
+      - repeat:
+          times: 3
+          commands:
+            - swipe:
+                start: 50%, 40%
+                end: 50%, 85%
+                duration: 300
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - tapOn: { point: "71%, 66%", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-day-activities", ID: "day-activity-.*" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "day-activity-.*" }

@@ -23,6 +23,12 @@ jest.mock('veloqrs', () =>
     )
   )
 );
+jest.mock('@/features/wellness/hooks/useHasWellnessSource', () => ({
+  useHasWellnessSource: () => true,
+  hasWellnessSourceNow: () => true,
+  useWellnessSource: () => undefined,
+  wellnessSourceNow: () => undefined,
+}));
 jest.mock('@/i18n', () => ({
   i18n: { t: (key: string) => key },
   getCurrentLanguage: () => 'en-GB',

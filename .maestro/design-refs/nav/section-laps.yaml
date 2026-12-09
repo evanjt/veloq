@@ -1,0 +1,11 @@
+# The laps screen of a demo section. The link shows on the section card only for a section with a
+# multi-lap pass, which the demo library has none of, so the screen is opened by link with the id
+# of the first demo section. It is taken only when its title shows.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://section/laps/s_-37735_16992", TARGET: "section-laps-scope" }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "section-laps-id", TEXT: "Laps" }

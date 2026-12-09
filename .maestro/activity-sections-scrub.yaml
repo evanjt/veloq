@@ -61,17 +61,18 @@ tags:
 - waitForAnimationToEnd:
     timeout: 2000
 
-# Long-press each rendered row. activateAfterLongPress fires the Pan gesture
-# at LONG_PRESS_DURATION (500ms), and the Rust-side haptic + row highlight
-# confirm the scrub started. If the gesture failed to activate on any row,
-# the app would either freeze or throw, both would fail this flow.
+# Long-press each rendered row's sparkline, which is where hold-to-scrub sits; a
+# press elsewhere on the row is a tap and opens the section. The Pan gesture
+# activates after the long-press delay and ends when the press lifts. If it
+# failed to activate on any row, the app would either freeze or throw, both
+# would fail this flow.
 - runFlow:
     when:
       visible:
-        id: "section-inline-plot-0"
+        id: "section-inline-sparkline-0"
     commands:
       - longPressOn:
-          id: "section-inline-plot-0"
+          id: "section-inline-sparkline-0"
       - waitForAnimationToEnd:
           timeout: 1500
       - takeScreenshot: "screenshots/sections-scrub-row-0"
@@ -79,10 +80,10 @@ tags:
 - runFlow:
     when:
       visible:
-        id: "section-inline-plot-1"
+        id: "section-inline-sparkline-1"
     commands:
       - longPressOn:
-          id: "section-inline-plot-1"
+          id: "section-inline-sparkline-1"
       - waitForAnimationToEnd:
           timeout: 1500
       - takeScreenshot: "screenshots/sections-scrub-row-1"
@@ -90,10 +91,10 @@ tags:
 - runFlow:
     when:
       visible:
-        id: "section-inline-plot-2"
+        id: "section-inline-sparkline-2"
     commands:
       - longPressOn:
-          id: "section-inline-plot-2"
+          id: "section-inline-sparkline-2"
       - waitForAnimationToEnd:
           timeout: 1500
       - takeScreenshot: "screenshots/sections-scrub-row-2"

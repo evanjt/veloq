@@ -32,4 +32,12 @@ bool veloq_engine_prepare_for_suspension(uint32_t deadline_ms);
 /// Start the engine writing again.
 void veloq_engine_resume_after_suspension(void);
 
+/// A wake out of front: the engine answers again for the task's window while
+/// the app stays in the background. True when it is open.
+bool veloq_engine_resume_for_wake(void);
+
+/// The import job's phase and counts as one JSON object, null when the string
+/// could not be made. The caller hands it to `veloq_push_string_free`.
+char *_Nullable veloq_import_progress(void);
+
 #endif

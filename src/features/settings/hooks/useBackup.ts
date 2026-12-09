@@ -8,10 +8,12 @@ import {
   hasPendingRecordExport,
   pendingRecordExportSettled,
   resumePendingRecordExport,
+  unreadableOriginalsOfLastExport,
   type DatabaseRestoreResult,
   type ExportForm,
   type RecordExportOutcome,
 } from '@/features/settings/lib/backup';
+import type { UnreadableOriginal } from '@/features/settings/lib/unreadableOriginals';
 import { importBackupFile } from '@/features/settings/lib/importBackupFile';
 import { RESTORE_REFUSAL_KEYS, restoreRefusal } from '@/features/settings/lib/restoreRefusal';
 import type { ShareAnchor } from '@/features/settings/lib/shareFile';
@@ -27,6 +29,8 @@ export function useExportRecordBackup(anchor?: ShareAnchor) {
   const [stillRunning, setStillRunning] = useState(false);
   // The athlete stopped the last export. Kept until the next one starts.
   const [cancelled, setCancelled] = useState(false);
+  // The rides the last finished export left an original out for, because it failed its check.
+  const [unreadableOriginals, setUnreadableOriginals] = useState<readonly UnreadableOriginal[]>([]);
   const running = useRef(false);
   const waiting = useRef(false);
   const live = useRef(true);
@@ -78,6 +82,7 @@ export function useExportRecordBackup(anchor?: ShareAnchor) {
         }
       } else if (live.current && outcome === 'complete') {
         setStillRunning(false);
+        setUnreadableOriginals(unreadableOriginalsOfLastExport());
       }
     },
     [anchor, reportFailure]
@@ -99,6 +104,7 @@ export function useExportRecordBackup(anchor?: ShareAnchor) {
       running.current = true;
       setExporting(true);
       setCancelled(false);
+      setUnreadableOriginals([]);
       try {
         const outcome = await exportRecordBackup(form, anchor);
         await settle(outcome);
@@ -119,7 +125,14 @@ export function useExportRecordBackup(anchor?: ShareAnchor) {
     cancelRecordBackup();
   }, []);
 
-  return { exportRecordBackup: doExport, cancel, cancelled, exporting, stillRunning };
+  return {
+    exportRecordBackup: doExport,
+    cancel,
+    cancelled,
+    exporting,
+    stillRunning,
+    unreadableOriginals,
+  };
 }
 
 /**

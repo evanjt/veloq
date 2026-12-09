@@ -26,6 +26,7 @@
 //! rows outright. A screen that shows a phone-only operation's state is a read
 //! and is answered; the operation itself is not.
 
+use crate::persistence::tables::Domain;
 use crate::strength::weight::{WeightUnit, display_weight, stored_weight_kg};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -42,6 +43,10 @@ const PREVIEW_TRACK_POINTS: usize = 100;
 
 /// The largest feed page one request may ask for.
 pub const MAX_PAGE: u32 = 100;
+
+/// The most ids one `feed.totals` ask names, the size of a select-all over
+/// the matching rows.
+pub const MAX_TOTAL_IDS: usize = 10_000;
 
 pub use veloq_link::request::{BAD_ID, BUSY, MAX_OUTSTANDING};
 
@@ -168,6 +173,38 @@ pub fn refusal(request: &str) -> Option<String> {
     })
 }
 
+/// The params fields a page built before this phone sends and this build no
+/// longer reads, by method. Each was dropped within one protocol version, so
+/// the version a page names cannot tell an older page from a current one: the
+/// field itself does. A page that sends one is older than the phone, and a
+/// reload fetches the build that matches it.
+const RETIRED_FIELDS: &[(&str, &str)] = &[("export.begin", "originals")];
+
+/// The reply to an ask from a page older than this phone, or `None` for any
+/// other: one whose params carry a field this build retired. It names the
+/// phone's build in a sentence an older page shows as it is, and carries
+/// `reload` and `app` for a page that knows to reload itself.
+pub fn stale_page(request: &str) -> Option<String> {
+    let value = serde_json::from_str::<Value>(request).ok()?;
+    let method = value["method"].as_str()?;
+    let params = value["params"].as_object()?;
+    RETIRED_FIELDS
+        .iter()
+        .any(|(retired_in, field)| *retired_in == method && params.contains_key(*field))
+        .then(|| {
+            let app = env!("CARGO_PKG_VERSION");
+            json!({
+                "id": value["id"],
+                "error": format!(
+                    "This Connect page is older than Veloq {app} on the phone: reload the page."
+                ),
+                "reload": true,
+                "app": app,
+            })
+            .to_string()
+        })
+}
+
 /// The version a request asks its reply in: its `protocol` field when it names
 /// one in the window. A request with none, or one `refusal` turns away, is
 /// answered in the oldest format.
@@ -181,6 +218,37 @@ pub fn wire_of(request: &str) -> u32 {
         .and_then(|asked| asked.protocol)
         .filter(|version| in_window(u64::from(*version)))
         .unwrap_or(MIN_PROTOCOL_VERSION)
+}
+
+/// What `sync.changes` is asked: the epoch and revision of the copy the
+/// client holds. A client with no copy asks with an empty epoch.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkChangesAsk {
+    #[serde(default)]
+    pub epoch: String,
+    /// The revision the copy was last settled at. A plain count.
+    /// Unit: count.
+    #[serde(default)]
+    pub revision: u32,
+}
+
+/// What moved in the library since the revision asked. `reset` says the copy
+/// is not of this library and holds nothing in common with it.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkChanges {
+    pub epoch: String,
+    /// The revision the answer is settled at; the client asks again from it.
+    /// Unit: count.
+    pub revision: u32,
+    pub reset: bool,
+    /// The domains that moved, in the feed's order.
+    pub domains: Vec<String>,
+    /// The items that moved and still exist, by domain.
+    pub changed: std::collections::HashMap<String, Vec<String>>,
+    /// The items removed, by domain.
+    pub gone: std::collections::HashMap<String, Vec<String>>,
 }
 
 /// What `link.hello` is asked: the newest protocol the page speaks, the
@@ -214,6 +282,10 @@ pub struct FfiLinkClient {
     pub tool: Option<String>,
     #[serde(default)]
     pub tool_version: Option<String>,
+    /// Whether a browser keeps a copy of the library on its computer. Absent
+    /// from an older page, which reads as unknown.
+    #[serde(default)]
+    pub keeps_copy: Option<bool>,
 }
 
 /// What `link.hello` answers: the protocol the two will speak (the phone's own
@@ -233,6 +305,30 @@ pub struct FfiLinkHelloAnswer {
     pub methods: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
+    /// The address and port the phone's direct listener is open at, while it
+    /// is, so a client keeps where to reach the phone next time. Left out when
+    /// the listener is closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct: Option<FfiLinkDirect>,
+}
+
+/// Where a phone's direct listener answers connectivity checks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkDirect {
+    /// The phone's address on the network it is on.
+    pub address: String,
+    /// Unit: identifier.
+    pub port: u16,
+}
+
+impl From<std::net::SocketAddr> for FfiLinkDirect {
+    fn from(address: std::net::SocketAddr) -> Self {
+        Self {
+            address: address.ip().to_string(),
+            port: address.port(),
+        }
+    }
 }
 
 /// What `feed.page` is asked: a window of the feed, narrowed by a search, a
@@ -280,9 +376,49 @@ pub struct FfiLinkFeedPageAsk {
     /// first.
     #[serde(default)]
     pub sort: Option<crate::FfiFeedSort>,
+    /// Bounds on stored figures, exact sports and devices, and yes-or-no
+    /// flags, all of which a row passes. Absent narrows nothing.
+    #[serde(default)]
+    pub filters: crate::FfiFeedFilters,
     /// Answer `rows` in place of cards and previews.
     #[serde(default)]
     pub lean: bool,
+}
+
+/// What `feed.totals` is asked: the activities a feed filter matches, or
+/// the ones named by `ids`, which the filter then does not narrow.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkFeedTotalsAsk {
+    /// Row keys of the activities to total; at most [`MAX_TOTAL_IDS`]. None
+    /// totals whatever the filter matches.
+    #[serde(default)]
+    pub ids: Option<Vec<String>>,
+    #[serde(default)]
+    pub needle: String,
+    /// Empty matches every sport.
+    #[serde(default)]
+    pub sport_families: Vec<crate::FfiSportFamily>,
+    /// Unit: epoch_second.
+    #[serde(default)]
+    pub oldest_ts: Option<f64>,
+    /// Unit: epoch_second.
+    #[serde(default)]
+    pub newest_ts: Option<f64>,
+    /// Unit: metre.
+    #[serde(default)]
+    pub min_distance: Option<f64>,
+    /// Unit: metre.
+    #[serde(default)]
+    pub max_distance: Option<f64>,
+    /// Unit: second.
+    #[serde(default)]
+    pub min_moving_time: Option<u32>,
+    /// Unit: second.
+    #[serde(default)]
+    pub max_moving_time: Option<u32>,
+    #[serde(default)]
+    pub filters: crate::FfiFeedFilters,
 }
 
 /// One activity as a client that does not draw cards reads it: the fields of
@@ -303,6 +439,25 @@ pub struct FfiLinkLeanRow {
     /// Unit: tss.
     pub training_load: Option<f64>,
     pub has_track: bool,
+    /// Unit: metre_per_second.
+    pub average_speed: Option<f64>,
+    /// Unit: metre_per_second.
+    pub max_speed: Option<f64>,
+    /// Unit: beat_per_minute.
+    pub max_hr: Option<f64>,
+    /// Unit: watt.
+    pub max_power: Option<f64>,
+    /// Unit: watt.
+    pub normalised_power: Option<f64>,
+    pub intensity: Option<f64>,
+    pub cadence: Option<f64>,
+    /// `spm` or `rpm`; None when there is no cadence.
+    pub cadence_unit: Option<String>,
+    /// Unit: second.
+    pub elapsed_time: Option<f64>,
+    pub effort: Option<f64>,
+    pub feel: Option<f64>,
+    pub device_name: Option<String>,
 }
 
 impl From<&crate::FfiFeedCard> for FfiLinkLeanRow {
@@ -317,6 +472,18 @@ impl From<&crate::FfiFeedCard> for FfiLinkLeanRow {
             elevation_gain: card.elevation_gain,
             training_load: card.training_load,
             has_track: card.has_gps,
+            average_speed: card.average_speed,
+            max_speed: card.max_speed,
+            max_hr: card.max_hr,
+            max_power: card.max_power,
+            normalised_power: card.normalised_power,
+            intensity: card.intensity,
+            cadence: card.cadence,
+            cadence_unit: card.cadence_unit.clone(),
+            elapsed_time: card.elapsed_time,
+            effort: card.effort,
+            feel: card.feel,
+            device_name: card.device_name.clone(),
         }
     }
 }
@@ -414,7 +581,10 @@ pub struct FfiLinkSettingSetAsk {
 
 /// What `settings.setThreshold` is asked: the sport the figure belongs to,
 /// the figure, and its value, or `null` to clear the athlete's own figure so
-/// the activity files answer again. `value` has to be present.
+/// the one before it answers again. `value` has to be present. `effectiveFrom`
+/// is the day, `YYYY-MM-DD`, the figure holds from, so rides before it keep
+/// the figure in force on their own date; absent, the figure holds from the
+/// start of history.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkThresholdAsk {
@@ -423,6 +593,23 @@ pub struct FfiLinkThresholdAsk {
     /// Unit: varies.
     #[serde(deserialize_with = "Option::deserialize")]
     pub value: Option<f64>,
+    #[serde(default)]
+    pub effective_from: Option<String>,
+}
+
+/// What `settings.setZones` is asked: the sport the zones belong to, their
+/// kind, and the upper edge of each zone in ascending order, or `null` to
+/// clear the athlete's own so the sport settings or the defaults answer again.
+/// `upper` has to be present. Power edges are percents of FTP and pace edges
+/// percents of threshold pace, 999 for an open top zone; heart rate edges are bpm.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkZoneBoundsAsk {
+    pub sport: String,
+    pub kind: crate::FfiZoneKind,
+    /// Unit: varies.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub upper: Option<Vec<f64>>,
 }
 
 /// What `garmin.connectKey` is asked. The key is a credential, so the record
@@ -458,6 +645,24 @@ pub struct FfiLinkDevicesAnswer {
     pub this_browser: Option<String>,
 }
 
+/// What `status.connections` is asked: how many of the asking browser's
+/// connections to answer, at most the history keeps.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkConnectionsAsk {
+    /// None asks for every connection the history keeps.
+    /// Unit: count.
+    pub limit: Option<u32>,
+}
+
+/// What `status.connections` answers: the asking browser's own connections,
+/// newest first.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkConnectionsAnswer {
+    pub connections: Vec<crate::persistence::linked_devices::LinkedConnection>,
+}
+
 /// What `map.screen` is asked: the phone's map filters. The date window is in
 /// epoch seconds, as the phone reads it; an empty `sportTypes` keeps every sport.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
@@ -476,6 +681,43 @@ pub struct FfiLinkMapAsk {
     pub name_needle: String,
 }
 
+/// What `geo.tracks` is asked: the map's filters, as `map.screen` takes them, and how
+/// many of the newest activities to draw.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkGeoTracksAsk {
+    /// Unit: epoch_second.
+    pub start_date: f64,
+    /// Unit: epoch_second.
+    pub end_date: f64,
+    #[serde(default)]
+    pub sport_types: Vec<String>,
+    pub distance_band: crate::MapDistanceBand,
+    #[serde(default)]
+    pub is_metric: bool,
+    #[serde(default)]
+    pub name_needle: String,
+    /// The most lines to draw, the newest first. The engine draws no more than
+    /// its own ceiling whatever this says.
+    /// Unit: count.
+    pub limit: u32,
+}
+
+/// What `geo.tracks` answers: the filtered activities' lines as GeoJSON text, and how many
+/// the filter kept against how many the text draws.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkGeoTracks {
+    /// A `FeatureCollection` of `LineString`s, each with `id`, `sport` and `date`.
+    pub text: String,
+    /// The activities the filter keeps, whether or not their lines are in `text`.
+    /// Unit: count.
+    pub count: u32,
+    /// The lines in `text`: none when `count` is over the engine's ceiling.
+    /// Unit: count.
+    pub drawn: u32,
+}
+
 /// What `map.screen` answers: the phone's map read without its line layers,
 /// and the revisions of the two layers the page fetches by URL, so a filter
 /// change that leaves a layer alone refetches nothing.
@@ -487,8 +729,9 @@ pub struct FfiLinkMapScreen {
     /// while there is no layer.
     /// Unit: identifier.
     pub route_generation: Option<f64>,
-    /// The database state the section layer is read in; `None` when the read
-    /// cannot vouch for one.
+    /// The database state the section layer and the tracks layer are read in, so a
+    /// copy of either is current while it holds; `None` when the read cannot
+    /// vouch for one.
     /// Unit: identifier.
     pub section_stamp: Option<f64>,
 }
@@ -684,6 +927,27 @@ pub struct FfiLinkCourseAsk {
 pub struct FfiLinkStreamsAsk {
     pub id: String,
     pub types: Vec<String>,
+    /// Answer each series but the track in the store's quantised encoding, which
+    /// records its sample count and scale, instead of as float runs. Protocol 4.
+    #[serde(default)]
+    pub packed: bool,
+}
+
+/// What `activity.range` is asked: the activity and an inclusive pair of sample indices.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkRangeAsk {
+    pub id: String,
+    pub from: u32,
+    pub to: u32,
+}
+
+/// What `activity.range` answers: the figures of the part, or none when the
+/// activity has no samples there.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkActivityRange {
+    pub range: Option<crate::persistence::fitness::activity_range::FfiActivityRange>,
 }
 
 /// What `activity.record` answers: the stored body typed as the detail screen
@@ -753,6 +1017,28 @@ pub struct FfiLinkPerformanceAsk {
     pub sport_filter: Option<String>,
     #[serde(default)]
     pub highlight_activity_id: Option<String>,
+}
+
+/// One lap a series read is asked for.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkSeriesLap {
+    pub activity_id: String,
+    /// Unit: index.
+    pub start_index: u32,
+}
+
+/// What `section.series` and `route.series` are asked: the section or route,
+/// the sport its laps are read under, the laps (at most ten) and the streams
+/// to read for each. A route's attempt is the lap at start index 0.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkSeriesAsk {
+    pub id: String,
+    #[serde(default)]
+    pub sport_type: Option<String>,
+    pub laps: Vec<FfiLinkSeriesLap>,
+    pub series: Vec<crate::FfiLapSeriesKind>,
 }
 
 /// What `section.standing` is asked: the section, how many days back the
@@ -1004,6 +1290,21 @@ pub struct FfiLinkSectionRenameAsk {
     pub name: String,
 }
 
+/// What `section.removeName` is asked: the name to take back, by its intent id.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkNameRemoveAsk {
+    pub intent_id: String,
+}
+
+/// What `sections.names` answers: every name given to ground. A name whose
+/// section is not visible carries no section id.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkNamedCorridors {
+    pub names: Vec<crate::FfiNamedCorridor>,
+}
+
 /// What a method that edits one section is asked.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -1208,6 +1509,13 @@ pub struct FfiLinkHeatmapHiddenManyAsk {
     pub hidden: bool,
 }
 
+/// What `activity.readyMany` is asked: the activities to fetch again.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkReadyManyAsk {
+    pub activity_ids: Vec<String>,
+}
+
 /// What `detection.setEnabled` is asked: whether route matching is on.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -1235,6 +1543,163 @@ pub struct FfiLinkDetectionSettings {
     pub enabled: bool,
     pub strictness: FfiLinkStrictness,
     pub section_config: crate::FfiSectionConfig,
+}
+
+/// What `detection.previewAreas` is asked: how many riding areas to rank.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkDetectionPreviewAreasAsk {
+    /// Unit: count.
+    pub limit: u32,
+}
+
+/// What `detection.previewAreas` answers: the ranked riding areas, most visited first.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkDetectionPreviewAreas {
+    pub areas: Vec<crate::persistence::sections::preview::PreviewCentre>,
+}
+
+/// What `detection.previewCurrent` is asked: a point inside the riding area.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkDetectionPreviewPointAsk {
+    /// Unit: degree.
+    pub lat: f64,
+    /// Unit: degree.
+    pub lng: f64,
+}
+
+/// One section of a preview, with its line packed as `geo.section`'s `packed` form packs it.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkDetectionPreviewSection {
+    pub id: String,
+    /// The live section this one was paired with, when it was paired.
+    pub live_id: Option<String>,
+    /// "unchanged" | "changed" | "new" | "gone"
+    pub status: String,
+    pub name: Option<String>,
+    /// The line as one integer array, capped to [`PREVIEW_LINE_POINTS`] points.
+    /// Unit: varies.
+    pub packed_line: Vec<i32>,
+    /// Unit: count.
+    pub visits: u32,
+    /// Unit: metre.
+    pub distance_m: f64,
+    /// Unit: metre.
+    pub elevation_gain_m: Option<f64>,
+    /// Unit: percent.
+    pub avg_grade_percent: Option<f64>,
+    pub pinned: bool,
+}
+
+/// What `detection.previewCurrent` answers: the live catalogue of the area, none when no activity
+/// covers the point.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkDetectionPreviewCurrent {
+    pub sections: Option<Vec<FfiLinkDetectionPreviewSection>>,
+}
+
+/// What `detection.previewStart` is asked: the point, and the five numbers the run overlays on
+/// the live section config. Nothing is stored.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkDetectionPreviewStartAsk {
+    /// Unit: degree.
+    pub lat: f64,
+    /// Unit: degree.
+    pub lng: f64,
+    pub config: crate::FfiSectionConfig,
+}
+
+/// What `detection.previewStart` answers: the start's verdict as a word, and when a failed
+/// component may be asked again.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkDetectionPreviewStarted {
+    /// "started" | "busy" | "held" | "notReady" | "notConfigured" | "notOwed" | "failed" | "offline"
+    pub outcome: String,
+    /// Unit: epoch_millisecond.
+    pub retry_at_ms: Option<f64>,
+}
+
+/// What `detection.previewProgress` answers: where the run stands.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkDetectionPreviewProgress {
+    /// "idle" | "running" | "complete" | "cancelled" | "failed" | "refused"
+    pub state: String,
+    pub phase: String,
+    /// Unit: count.
+    pub completed: u32,
+    /// Unit: count.
+    pub total: u32,
+    /// Unit: percent.
+    pub percent: u32,
+}
+
+/// How a proposed catalogue compares with the live one.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkDetectionPreviewCounts {
+    /// Unit: count.
+    pub current: u32,
+    /// Unit: count.
+    pub proposed: u32,
+    /// Unit: count.
+    pub unchanged: u32,
+    /// Unit: count.
+    pub changed: u32,
+    /// Unit: count.
+    pub new: u32,
+    /// Unit: count.
+    pub gone: u32,
+}
+
+/// One finished preview run.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkDetectionPreviewPayload {
+    pub pool: crate::FfiPreviewPool,
+    /// Unit: millisecond.
+    pub elapsed_ms: f64,
+    pub config: crate::FfiSectionConfig,
+    pub counts: FfiLinkDetectionPreviewCounts,
+    pub sections: Vec<FfiLinkDetectionPreviewSection>,
+}
+
+/// What `detection.previewTake` answers: the run's payload the first time, none after.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkDetectionPreviewTaken {
+    pub payload: Option<FfiLinkDetectionPreviewPayload>,
+}
+
+/// What `detection.previewCancel` answers: whether a run was there to be asked to stop.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkDetectionPreviewCancelled {
+    pub cancelled: bool,
+}
+
+/// What `detection.groupingPreview` is asked: the strictness to group the library at.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkGroupingPreviewAsk {
+    pub strictness: FfiLinkStrictness,
+}
+
+/// What `detection.groupingPreview` answers: how the run ended and, when it grouped, the groups
+/// and how today's routes spread over them.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkGroupingPreview {
+    /// "grouped" | "cancelled" | "refused"
+    pub outcome: String,
+    pub groups: Vec<crate::objects::preview::FfiRouteGroupPreview>,
+    pub spreads: Vec<crate::persistence::route_grouping_preview::RouteSpread>,
 }
 
 /// What `strength.screen` is asked: the phone's wall clock in seconds and the span
@@ -1603,6 +2068,32 @@ pub struct FfiLinkExerciseSession {
     pub best_set: FfiLinkBestSet,
     /// Unit: varies.
     pub estimated_one_rep_max: Option<f64>,
+    /// Every working set of the session, in set order, weights in the athlete's unit.
+    pub sets: Vec<FfiLinkSessionSet>,
+    /// Weight times repetitions over the session's sets, in the athlete's unit.
+    /// Unit: varies.
+    pub volume: f64,
+    /// Unit: count.
+    pub set_count: u32,
+    pub set_best_set_record: bool,
+    pub set_one_rep_record: bool,
+    pub set_volume_record: bool,
+}
+
+/// One working set of an exercise session, its weights in the athlete's unit.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkSessionSet {
+    /// Unit: identifier.
+    pub set_order: u32,
+    /// Unit: count.
+    pub repetitions: Option<u16>,
+    /// Unit: varies.
+    pub weight: Option<f64>,
+    /// Unit: second.
+    pub duration_secs: Option<f64>,
+    /// Unit: varies.
+    pub estimated_one_rep_max: Option<f64>,
 }
 
 /// A best value of one exercise, in the athlete's unit, and the session it came from.
@@ -1638,6 +2129,41 @@ pub struct FfiLinkExerciseDetail {
     pub exercise_name: String,
     pub sessions: Vec<FfiLinkExerciseSession>,
     pub records: FfiLinkExerciseRecords,
+}
+
+/// One exercise of the index, every weight in the athlete's unit. The row is the category the
+/// detail opens, and its records are the detail's.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkExerciseIndexRow {
+    /// Unit: identifier.
+    pub exercise_category: u16,
+    pub exercise_name: String,
+    /// Muscle slugs the exercise works hardest.
+    pub primary_muscles: Vec<String>,
+    /// Muscle slugs the exercise works less.
+    pub secondary_muscles: Vec<String>,
+    /// Unit: count.
+    pub sessions: u32,
+    /// Unit: epoch_second.
+    pub first_done: f64,
+    /// Unit: epoch_second.
+    pub last_done: f64,
+    pub best_set: Option<FfiLinkExerciseSession>,
+    pub one_rep_max: Option<FfiLinkExerciseRecord>,
+    pub best_volume: Option<FfiLinkExerciseRecord>,
+    /// The one-rep estimates of the latest sessions that have one, at most eight, oldest first.
+    pub recent_one_rep_max: Vec<FfiLinkExerciseRecord>,
+}
+
+/// What `strength.exercises` answers: every exercise ever done, latest first, with every weight
+/// in the athlete's unit.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkExerciseIndex {
+    /// The athlete's weight unit as a symbol, `kg` or `lb`.
+    pub weight_symbol: String,
+    pub exercises: Vec<FfiLinkExerciseIndexRow>,
 }
 
 /// One exercise under a muscle on the strength screen, its volume in the athlete's unit.
@@ -1736,6 +2262,46 @@ pub struct FfiLinkStrengthScreen {
 /// The trailing weeks the strength tab draws, which the page asks for.
 pub const STRENGTH_WEEKS: u32 = 4;
 
+/// What `views.save` is asked: a name and the address of the page to keep
+/// under it.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkViewSaveAsk {
+    pub name: String,
+    /// The page's address, which starts `#/`.
+    pub address: String,
+}
+
+/// What `views.rename` is asked: the view and its new name.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkViewRenameAsk {
+    pub id: String,
+    pub name: String,
+}
+
+/// What `views.reorder` is asked: the id of every view, in the order wanted.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkViewReorderAsk {
+    /// Unit: identifier.
+    pub ids: Vec<String>,
+}
+
+/// What `views.remove` is asked: the view to take out.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkViewRemoveAsk {
+    pub id: String,
+}
+
+/// What `views.list` answers: every saved view, in the athlete's order.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkViewList {
+    pub views: Vec<crate::persistence::saved_views::SavedView>,
+}
+
 /// What a write answers once it is made.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -1753,6 +2319,14 @@ pub enum FfiLinkExportForm {
     /// Open files: the record as JSON and each ride as a FIT file. The phone
     /// unseals them, so the page holds no key.
     Decrypted,
+    /// A zip of one GPX file a ride that has a track, shortened by the export
+    /// privacy trim.
+    Gpx,
+    /// A zip of one FIT file a ride that has samples, shortened by the same trim.
+    Fit,
+    /// One CSV of the activity list: a row an activity, the stored summary
+    /// figures in base units.
+    Table,
 }
 
 /// What `export.begin` is asked: which rides the library export carries and
@@ -1770,6 +2344,27 @@ pub struct FfiLinkExportBeginAsk {
     pub until: Option<f64>,
     /// Which archive to write.
     pub form: FfiLinkExportForm,
+    /// Keep the rides in these sport families, named as the activity feed
+    /// groups them (`Ride`, `Winter`, `Run`, `Water`, `Foot`, `Strength`,
+    /// `Other`). Absent or empty keeps every sport. With `keys`, a ride must
+    /// be in both. The record and the library tables are written whole.
+    pub sports: Option<Vec<String>>,
+    /// Keep the rides with these activity keys. Absent or empty keeps every
+    /// ride. At most 5000 keys; a longer list is refused.
+    pub keys: Option<Vec<String>>,
+}
+
+/// What `export.estimate` answers for the options an `export.begin` would take.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkExportEstimate {
+    /// The rides the export would keep.
+    pub rides: u32,
+    /// An upper estimate of the bytes the kept rides' entries take: the size of
+    /// their stored rows and kept originals with a margin for the files built
+    /// from them. The record and the library tables are not in it.
+    /// Unit: byte.
+    pub bytes: f64,
 }
 
 /// What `export.begin` answers: the id of the spool the export is written to.
@@ -1803,6 +2398,9 @@ pub struct FfiLinkExportStatus {
     pub sha256: Option<String>,
     /// Why a failed export failed.
     pub error: Option<String>,
+    /// Rides whose kept original failed its check, so the archive carries the
+    /// FIT built from their rows and no original. Known once the export is ready.
+    pub unreadable_originals: Vec<crate::persistence::library_export::UnreadableOriginal>,
 }
 
 /// What `export.read` is asked: a range of the finished archive.
@@ -1853,7 +2451,35 @@ pub struct FfiLinkImportBegun {
     pub offset: f64,
 }
 
-/// What `import.commit` and `import.cancel` are asked: which import.
+/// What `import.check` is asked: the SHA-256 of each file the page holds, in
+/// lowercase hex.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkImportCheckAsk {
+    /// At most 1000 digests.
+    pub sha256s: Vec<String>,
+}
+
+/// One digest `import.check` was asked about.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkImportKnown {
+    pub sha256: String,
+    /// Whether the phone holds this file, so the page need not send it.
+    pub held: bool,
+    /// The row the file was read into, when it is held as a ride.
+    pub activity_id: Option<String>,
+}
+
+/// What `import.check` answers: one entry per digest asked, in the order asked.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkImportChecked {
+    pub files: Vec<FfiLinkImportKnown>,
+}
+
+/// What `import.commit`, `import.confirm`, `import.cancel` and `import.status`
+/// are asked: which import, by the id `import.begin` answered.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkImportRef {
@@ -1861,13 +2487,37 @@ pub struct FfiLinkImportRef {
     pub import_id: u32,
 }
 
-/// What `import.commit` answers once the import job has the archive. There is
-/// one importer at a time, so the job is named by the import that started it.
+/// What `import.commit` answers once the archive is whole and its scan has
+/// begun. The scan and the job that stores it are named by the import id.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkImportCommitted {
     /// Unit: identifier.
     pub job_id: u32,
+}
+
+/// What `import.preview` is asked: which import, and which page of which
+/// class of its entries.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkImportPreviewAsk {
+    /// Unit: identifier.
+    pub import_id: u32,
+    pub kind: crate::ffi_types::FfiImportClass,
+    /// Unit: count.
+    pub offset: u32,
+    /// At most 500.
+    /// Unit: count.
+    pub limit: u32,
+}
+
+/// What `import.preview` answers: the scan's totals by class and one page of
+/// one class, as the app's own preview reads them. `preview` is null until the
+/// import has been scanned.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkImportPreview {
+    pub preview: Option<crate::ffi_types::FfiImportPreview>,
 }
 
 /// A file the import job could not make a ride of.
@@ -1879,9 +2529,11 @@ pub struct FfiLinkImportFailure {
     pub reason: String,
 }
 
-/// What `import.status` answers: where the import job stands and what it has
-/// walked. `state` is `idle`, `running`, `done` or `stopped`, and a stopped
-/// job says why in `stopped`: `cancelled`, `unreadable` or `unstorable`.
+/// What `import.status` answers: where one import stands and what its job has
+/// walked. `state` is `idle` for an id the phone does not hold, `receiving`
+/// while its bytes arrive, `scanning`, `scanned` once its preview can be read,
+/// then `running`, `done` or `stopped` once the athlete confirmed it. A stopped
+/// import says why in `stopped`: `cancelled`, `unreadable` or `unstorable`.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkImportStatus {
@@ -1900,8 +2552,18 @@ pub struct FfiLinkImportStatus {
     pub other_format: u32,
     /// Unit: count.
     pub skipped: u32,
+    /// Files stored as a row of their own although more than one row could be
+    /// their ride. Unit: count.
+    #[serde(default)]
+    pub ambiguous: u32,
     pub current: Option<String>,
     pub failures: Vec<FfiLinkImportFailure>,
+    /// The keys of the rows the job stored, the first few hundred.
+    #[serde(default)]
+    pub stored_keys: Vec<String>,
+    /// The keys of the stored rows that are counted in `ambiguous`.
+    #[serde(default)]
+    pub ambiguous_keys: Vec<String>,
 }
 
 /// What `fitness.screen` is asked: the spans the decoupling ride and the
@@ -1924,6 +2586,17 @@ pub struct FfiLinkWellnessAsk {
     pub newest: String,
 }
 
+/// What `settings.thresholdHistory` is asked: an inclusive window of
+/// `YYYY-MM-DD` days, either end open.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkThresholdHistoryAsk {
+    #[serde(default)]
+    pub oldest: Option<String>,
+    #[serde(default)]
+    pub newest: Option<String>,
+}
+
 /// What `insights.plannedEvents` is asked: an inclusive window of wall-clock
 /// seconds, as the phone's calendar read takes it.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
@@ -1941,6 +2614,24 @@ pub struct FfiLinkPlannedEventsAsk {
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkPlannedEvents {
     pub events: Vec<crate::persistence::calendar::FfiPlannedEvent>,
+}
+
+/// What `calendar.fetchWindow` is asked: an inclusive window of local days,
+/// `YYYY-MM-DD`, of at most 400 days.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkCalendarFetchAsk {
+    pub oldest: String,
+    pub newest: String,
+}
+
+/// What `calendar.fetchWindow` answers once the window is stored: the days it
+/// stored, so the page reads the calendar again over them.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkCalendarFetched {
+    pub oldest: String,
+    pub newest: String,
 }
 
 /// What `insights.workoutSections` is asked: the sport and how many sections
@@ -1989,6 +2680,207 @@ impl FfiLinkDayLoads {
     }
 }
 
+/// The span a totals bucket covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiTotalsBucket {
+    /// Monday to Sunday.
+    Week,
+    Month,
+    Year,
+}
+
+/// What `fitness.totals` is asked: an inclusive window of wall-clock seconds,
+/// the bucket to group it in and the sport families to count. No families
+/// counts them all.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkTotalsAsk {
+    /// Unit: epoch_second.
+    pub start_ts: f64,
+    /// Unit: epoch_second.
+    pub end_ts: f64,
+    pub bucket: FfiTotalsBucket,
+    pub sport_families: Vec<crate::FfiSportFamily>,
+}
+
+/// The five measures a totals cell, bucket total or running total carries.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiTotalsFigures {
+    /// Unit: count.
+    pub count: u32,
+    /// Unit: second.
+    pub moving_seconds: f64,
+    /// Unit: metre.
+    pub metres: f64,
+    /// Unit: metre.
+    pub climb_metres: f64,
+    /// The recorded loads summed, an activity with none adding nothing.
+    /// Unit: tss.
+    pub load: f64,
+    /// How many of `count` carry no recorded load.
+    /// Unit: count.
+    pub loadless_count: u32,
+}
+
+/// One sport family's figures in a bucket.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiTotalsCell {
+    pub family: crate::FfiSportFamily,
+    pub figures: FfiTotalsFigures,
+}
+
+/// One bucket of the series. A bucket with no activity keeps its place.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiTotalsBucketRow {
+    /// The bucket's first day, `YYYY-MM-DD`.
+    pub start_day: String,
+    /// The bucket has not ended, so its figures are still growing.
+    pub partial: bool,
+    pub cells: Vec<FfiTotalsCell>,
+    pub total: FfiTotalsFigures,
+}
+
+/// The running total after a day with activity.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiTotalsRunningDay {
+    /// 1 for 1 January.
+    /// Unit: day.
+    pub day_of_year: u32,
+    pub figures: FfiTotalsFigures,
+}
+
+/// A calendar year's running total over the part of it the window holds.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiTotalsYear {
+    /// Unit: year.
+    pub year: i32,
+    pub days: Vec<FfiTotalsRunningDay>,
+}
+
+/// What `fitness.totals` answers.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkTotals {
+    pub buckets: Vec<FfiTotalsBucketRow>,
+    pub cumulative: Vec<FfiTotalsYear>,
+    /// Whether the window's days were downloaded, so an empty chart says why.
+    pub coverage: crate::RangeCoverage,
+}
+
+/// The figures `fitness.activities` packs as columns, and the ones a trend
+/// pairs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiActivityColumn {
+    Distance,
+    MovingTime,
+    Climb,
+    Load,
+    AverageHeartRate,
+    MaxHeartRate,
+    AveragePower,
+    NormalisedPower,
+    Intensity,
+    EfficiencyFactor,
+    Decoupling,
+    AverageSpeed,
+    Calories,
+}
+
+/// The two columns a trend runs through: `y` as a line of `x`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiActivityColumnPair {
+    pub x: FfiActivityColumn,
+    pub y: FfiActivityColumn,
+}
+
+/// What `fitness.activities` is asked: an inclusive window of wall-clock
+/// seconds, the sport families to read (none reads them all) and the pair of
+/// columns to fit a line through.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkActivitiesAsk {
+    /// Unit: epoch_second.
+    pub start_ts: f64,
+    /// Unit: epoch_second.
+    pub end_ts: f64,
+    #[serde(default)]
+    pub sport_families: Vec<crate::FfiSportFamily>,
+    #[serde(default)]
+    pub pair: Option<FfiActivityColumnPair>,
+}
+
+/// The least-squares line of one column through another, and the spread of
+/// the rows about it.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiActivityColumnTrend {
+    /// The change in `y` per unit of `x`.
+    pub slope: f64,
+    /// The line's `y` where `x` is zero.
+    pub intercept: f64,
+    /// The standard deviation of `y` about the line, zero for two rows.
+    pub spread: f64,
+    /// How many rows held both figures.
+    /// Unit: count.
+    pub rows: u32,
+}
+
+/// What `fitness.activities` answers: one entry per activity in each column,
+/// oldest first. A figure is a run of little-endian 64-bit floats, one per
+/// row, with NaN where the activity has none.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkActivityColumns {
+    pub ids: Vec<String>,
+    pub names: Vec<String>,
+    /// Wall-clock start, `YYYY-MM-DDTHH:MM:SS`.
+    pub start_date_local: Vec<String>,
+    pub sports: Vec<String>,
+    /// The sport's family, lower case: `ride`, `winter`, `run`, `water`,
+    /// `foot`, `strength` or `other`.
+    pub families: Vec<String>,
+    #[serde(with = "crate::remote::bytes")]
+    pub distance: Vec<u8>,
+    #[serde(with = "crate::remote::bytes")]
+    pub moving_time: Vec<u8>,
+    #[serde(with = "crate::remote::bytes")]
+    pub climb: Vec<u8>,
+    #[serde(with = "crate::remote::bytes")]
+    pub load: Vec<u8>,
+    #[serde(with = "crate::remote::bytes")]
+    pub average_heart_rate: Vec<u8>,
+    #[serde(with = "crate::remote::bytes")]
+    pub max_heart_rate: Vec<u8>,
+    #[serde(with = "crate::remote::bytes")]
+    pub average_power: Vec<u8>,
+    #[serde(with = "crate::remote::bytes")]
+    pub normalised_power: Vec<u8>,
+    #[serde(with = "crate::remote::bytes")]
+    pub intensity: Vec<u8>,
+    #[serde(with = "crate::remote::bytes")]
+    pub efficiency_factor: Vec<u8>,
+    #[serde(with = "crate::remote::bytes")]
+    pub decoupling: Vec<u8>,
+    #[serde(with = "crate::remote::bytes")]
+    pub average_speed: Vec<u8>,
+    #[serde(with = "crate::remote::bytes")]
+    pub calories: Vec<u8>,
+    /// Every activity the window and families match, which is more than the
+    /// rows when it passes the cap.
+    /// Unit: count.
+    pub matched_count: u32,
+    /// Absent under two rows holding both figures, or with no spread in `x`.
+    pub trend: Option<FfiActivityColumnTrend>,
+}
+
 /// What `fitness.zones` is asked: a sport, a zone kind (`power` or `hr`) and an
 /// inclusive window of wall-clock seconds.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
@@ -2000,6 +2892,20 @@ pub struct FfiLinkZonesAsk {
     pub start_ts: f64,
     /// Unit: epoch_second.
     pub end_ts: f64,
+}
+
+/// What `fitness.zoneSeries` is asked: `fitness.zones`' ask and a bucket, `week`
+/// (Monday to Sunday) or `month`.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkZoneSeriesAsk {
+    pub sport_type: String,
+    pub zone_type: String,
+    /// Unit: epoch_second.
+    pub start_ts: f64,
+    /// Unit: epoch_second.
+    pub end_ts: f64,
+    pub bucket: String,
 }
 
 /// What `fitness.powerCurve` is asked: a sport and a window in days, where 0
@@ -2050,6 +2956,31 @@ pub struct FfiLinkPowerCurve {
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkPaceCurve {
     pub curve: Option<crate::persistence::curves::FfiPaceCurve>,
+}
+
+/// What `fitness.hrCurve` is asked: a sport, and a window in days ending at
+/// `end_ts` or today. The curve is worked out from the activities of the
+/// sport's family in the window, in any library.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkHeartRateCurveAsk {
+    pub sport: String,
+    /// Unit: day.
+    pub days: f64,
+    /// The last second of the window, in the wall-clock epoch seconds
+    /// activities are dated in; absent is today.
+    /// Unit: epoch_second.
+    #[serde(default)]
+    pub end_ts: Option<f64>,
+}
+
+/// What `fitness.hrCurve` answers. `curve.secs` is empty when no activity of
+/// the window holds a figure, and `curve.owed` says how many are still to be
+/// worked out.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkHeartRateCurve {
+    pub curve: crate::persistence::fitness::hr_curve::FfiHeartRateCurve,
 }
 
 /// What `fitness.bestEfforts` is asked: a window in days, where 0 is all time,
@@ -2140,7 +3071,80 @@ pub struct Method {
     pub params: &'static str,
     /// The `uniffi::Record` the result serialises from.
     pub result: &'static str,
+    /// What a read's answer depends on and how a client may keep it. A write
+    /// and a spool declare none.
+    pub read: Option<Reading>,
     run: Run,
+}
+
+/// How a client may keep a read's answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    /// The answer never changes once its item is stored.
+    Stored,
+    /// A client keeps the answer and asks the change feed whether it moved.
+    Held,
+    /// A client never keeps the answer.
+    Live,
+}
+
+impl Hold {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Hold::Stored => "stored",
+            Hold::Held => "held",
+            Hold::Live => "live",
+        }
+    }
+}
+
+/// What a read's answer depends on. A domain in `reads` moves the answer when
+/// anything in it is written. `item` names the one item the answer is about,
+/// by its domain and the argument that carries its id, so a change to another
+/// item of that domain leaves the answer alone. `clock` lists the argument
+/// paths that name the present, so a copy keyed by the arguments is looked up
+/// by what they mean, not by the instant they were built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reading {
+    pub reads: &'static [Domain],
+    pub item: Option<(Domain, &'static str)>,
+    pub clock: &'static [&'static str],
+    pub hold: Hold,
+}
+
+impl Reading {
+    /// An answer a client never keeps.
+    pub const LIVE: Reading = Reading {
+        reads: &[],
+        item: None,
+        clock: &[],
+        hold: Hold::Live,
+    };
+
+    /// An answer a client keeps and checks against the domains it reads.
+    pub const fn held(reads: &'static [Domain]) -> Reading {
+        Reading {
+            reads,
+            item: None,
+            clock: &[],
+            hold: Hold::Held,
+        }
+    }
+
+    pub const fn item(mut self, domain: Domain, argument: &'static str) -> Reading {
+        self.item = Some((domain, argument));
+        self
+    }
+
+    pub const fn clock(mut self, paths: &'static [&'static str]) -> Reading {
+        self.clock = paths;
+        self
+    }
+
+    pub const fn stored(mut self) -> Reading {
+        self.hold = Hold::Stored;
+        self
+    }
 }
 
 impl Method {
@@ -2166,20 +3170,46 @@ pub const METHODS: &[Method] = &[
         doc: "Negotiates the protocol version: the page names the newest and oldest it speaks and the phone answers with the highest both hold, its app version, its device name and the methods it answers. A page sends it first.",
         params: "FfiLinkHello",
         result: "FfiLinkHelloAnswer",
+        read: Some(Reading::LIVE),
         run: Run::Read(hello),
     },
     Method {
+        name: "sync.changes",
+        doc: "What moved in the library since a revision: the domains, and the items of each that changed or are gone. A client with no copy asks with an empty epoch and is told to reset with the current epoch and revision, as is one whose epoch is not this library's.",
+        params: "FfiLinkChangesAsk",
+        result: "FfiLinkChanges",
+        read: Some(Reading::LIVE),
+        run: Run::Read(sync_changes),
+    },
+    Method {
         name: "feed.page",
-        doc: "One page of the activity feed, narrowed by a search, sport families and a span of start times.",
+        doc: "One page of the activity feed, narrowed by a search, sport families, a span of start times, size bounds and the stored-figure, sport, device and flag filters.",
         params: "FfiLinkFeedPageAsk",
         result: "FfiLinkFeedPage",
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Series,
+            Domain::Settings,
+        ])),
         run: Run::Read(feed_page),
+    },
+    Method {
+        name: "feed.totals",
+        doc: "The count of a set of activities and the sum of their distance, moving time, elapsed time, climb, load and calories, each with how many rows carried it. The set is what a feed filter matches or a list of row keys.",
+        params: "FfiLinkFeedTotalsAsk",
+        result: "FfiFeedTotals",
+        read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
+        run: Run::Read(feed_totals),
     },
     Method {
         name: "feed.summary",
         doc: "The feed's summary card for a span of dates.",
         params: "FfiLinkSummaryAsk",
         result: "FfiSummaryCardData",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Settings, Domain::Wellness])
+                .clock(&["nowWallSeconds"]),
+        ),
         run: Run::Read(feed_summary),
     },
     Method {
@@ -2187,6 +3217,11 @@ pub const METHODS: &[Method] = &[
         doc: "The wellness sparklines the feed shows above its list.",
         params: "FfiLinkSparklinesAsk",
         result: "FfiWellnessSparklines",
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Settings,
+            Domain::Wellness,
+        ])),
         run: Run::Read(feed_sparklines),
     },
     Method {
@@ -2194,13 +3229,20 @@ pub const METHODS: &[Method] = &[
         doc: "The highlights bundle the feed shows for a span of dates.",
         params: "FfiLinkHighlightsAsk",
         result: "FfiActivityHighlightsBundle",
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Sections,
+            Domain::Routes,
+            Domain::Settings,
+        ])),
         run: Run::Read(feed_highlights),
     },
     Method {
         name: "feed.filterBounds",
-        doc: "The span of dates, distances and durations the library holds, which the feed filter bars draw.",
+        doc: "The span of dates, distances, durations and every other stored figure the library holds, and the sports and devices with their counts, which the feed filter bars and pickers draw.",
         params: "FfiLinkNoAsk",
         result: "FfiFeedFilterBounds",
+        read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
         run: Run::Read(feed_filter_bounds),
     },
     Method {
@@ -2208,6 +3250,9 @@ pub const METHODS: &[Method] = &[
         doc: "One activity's summary fields.",
         params: "FfiLinkActivityAsk",
         result: "FfiActivitySummary",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Settings]).item(Domain::Activities, "id"),
+        ),
         run: Run::Read(activity_summary),
     },
     Method {
@@ -2215,6 +3260,7 @@ pub const METHODS: &[Method] = &[
         doc: "A hover card's worth of one activity in one read: its figures, a thinned track, an elevation profile of at most 200 points, its sections with lap times and record flags, and its route with its rank.",
         params: "FfiLinkActivityAsk",
         result: "FfiLinkActivityPreview",
+        read: Some(Reading::LIVE),
         run: Run::Read(activity_preview),
     },
     Method {
@@ -2222,6 +3268,15 @@ pub const METHODS: &[Method] = &[
         doc: "The activity detail screen's data for one activity.",
         params: "FfiLinkActivityAsk",
         result: "FfiActivityDetailData",
+        read: Some(
+            Reading::held(&[
+                Domain::Activities,
+                Domain::Sections,
+                Domain::Routes,
+                Domain::Settings,
+            ])
+            .item(Domain::Activities, "id"),
+        ),
         run: Run::Read(activity_detail),
     },
     Method {
@@ -2229,20 +3284,45 @@ pub const METHODS: &[Method] = &[
         doc: "One activity's stored body typed as the detail screen reads it, or none when nothing is stored.",
         params: "FfiLinkActivityAsk",
         result: "FfiLinkActivityRecord",
+        read: Some(
+            Reading::held(&[Domain::Activities])
+                .item(Domain::Activities, "id")
+                .stored(),
+        ),
         run: Run::Read(activity_record),
     },
     Method {
         name: "activity.streams",
-        doc: "The chart series of one activity as little-endian 64-bit float runs, a gap being NaN, with the track in the engine's own encoding.",
+        doc: "The chart series of one activity as little-endian 64-bit float runs, a gap being NaN, with the track in the engine's own encoding. Asked packed (protocol 4), each series but the track is instead in the store's quantised encoding, which carries its sample count and scale.",
         params: "FfiLinkStreamsAsk",
         result: "FfiActivityStreams",
+        read: Some(
+            Reading::held(&[Domain::Series])
+                .item(Domain::Series, "id")
+                .stored(),
+        ),
         run: Run::Read(activity_streams),
+    },
+    Method {
+        name: "activity.range",
+        doc: "The figures of an inclusive range of sample indices of one activity, worked out from its stored streams: elapsed and moving time, distance, climb, descent, average grade, heart rate, power, normalised power, speed with the sport's pace text and cadence, each absent where the stream is. A range past the end is clamped; one with no samples answers none.",
+        params: "FfiLinkRangeAsk",
+        result: "FfiLinkActivityRange",
+        read: Some(
+            Reading::held(&[Domain::Series])
+                .item(Domain::Series, "id")
+                .stored(),
+        ),
+        run: Run::Read(activity_range),
     },
     Method {
         name: "activity.neighbours",
         doc: "The activities either side of one in the feed's order, newest first with a tie on the date broken by the key: the next newer and the next older, each none at an end of the feed.",
         params: "FfiLinkActivityAsk",
         result: "FfiLinkActivityNeighbours",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Settings]).item(Domain::Activities, "id"),
+        ),
         run: Run::Read(activity_neighbours),
     },
     Method {
@@ -2250,6 +3330,9 @@ pub const METHODS: &[Method] = &[
         doc: "The laps of one activity, or none when its body was never fetched or will not parse.",
         params: "FfiLinkActivityAsk",
         result: "FfiLinkActivityIntervals",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Series]).item(Domain::Activities, "id"),
+        ),
         run: Run::Read(activity_intervals),
     },
     Method {
@@ -2257,6 +3340,10 @@ pub const METHODS: &[Method] = &[
         doc: "The visible custom sections that name one activity.",
         params: "FfiLinkActivityAsk",
         result: "FfiLinkActivitySections",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Sections, Domain::Settings])
+                .item(Domain::Activities, "id"),
+        ),
         run: Run::Read(activity_sections),
     },
     Method {
@@ -2264,6 +3351,10 @@ pub const METHODS: &[Method] = &[
         doc: "The exercise sets of one strength activity, grouped by exercise.",
         params: "FfiLinkActivityAsk",
         result: "FfiExerciseSession",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Strength, Domain::Settings])
+                .item(Domain::Activities, "id"),
+        ),
         run: Run::Read(activity_exercise_sets),
     },
     Method {
@@ -2271,6 +3362,30 @@ pub const METHODS: &[Method] = &[
         doc: "The insights screen's data for the period and sports asked.",
         params: "FfiInsightsParams",
         result: "FfiInsightsData",
+        read: Some(
+            Reading::held(&[
+                Domain::Activities,
+                Domain::Series,
+                Domain::Sections,
+                Domain::Routes,
+                Domain::Wellness,
+                Domain::Strength,
+                Domain::Calendar,
+                Domain::Settings,
+            ])
+            .clock(&[
+                "currentStart",
+                "currentEnd",
+                "prevStart",
+                "prevEnd",
+                "chronicStart",
+                "todayStart",
+                "strengthMonth.startTs",
+                "strengthMonth.endTs",
+                "wellnessOldest",
+                "wellnessNewest",
+            ]),
+        ),
         run: Run::Read(insights_data),
     },
     Method {
@@ -2278,13 +3393,32 @@ pub const METHODS: &[Method] = &[
         doc: "The calendar events in an inclusive window of wall-clock seconds, oldest first.",
         params: "FfiLinkPlannedEventsAsk",
         result: "FfiLinkPlannedEvents",
+        read: Some(Reading::held(&[Domain::Calendar, Domain::Settings])),
         run: Run::Read(insights_planned_events),
+    },
+    Method {
+        name: "calendar.screen",
+        doc: "A window of at most 400 local days with each day's activities, load and planned events, and each week the window touches with its totals done and planned against the week before. The weeks grain leaves each day's activities and events out. The planned window is the span of days that have a stored event; a day outside it has never had a plan fetched.",
+        params: "FfiCalendarScreenAsk",
+        result: "FfiCalendarScreen",
+        read: Some(
+            Reading::held(&[
+                Domain::Activities,
+                Domain::Wellness,
+                Domain::Strength,
+                Domain::Calendar,
+                Domain::Settings,
+            ])
+            .clock(&["nowWallSeconds"]),
+        ),
+        run: Run::Read(calendar_screen),
     },
     Method {
         name: "insights.workoutSections",
         doc: "The ranked sections for a sport, at most the count asked.",
         params: "FfiLinkWorkoutSectionsAsk",
         result: "FfiLinkWorkoutSections",
+        read: Some(Reading::held(&[Domain::Sections, Domain::Settings])),
         run: Run::Read(insights_workout_sections),
     },
     Method {
@@ -2292,6 +3426,12 @@ pub const METHODS: &[Method] = &[
         doc: "The routes screen's data: the route groups and sections the phone has found, narrowed by the query.",
         params: "FfiRoutesScreenQuery",
         result: "FfiRoutesScreenData",
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Sections,
+            Domain::Routes,
+            Domain::Settings,
+        ])),
         run: Run::Read(routes_screen),
     },
     Method {
@@ -2299,6 +3439,15 @@ pub const METHODS: &[Method] = &[
         doc: "One route group's detail screen data.",
         params: "FfiLinkActivityAsk",
         result: "FfiRouteDetailData",
+        read: Some(
+            Reading::held(&[
+                Domain::Activities,
+                Domain::Sections,
+                Domain::Routes,
+                Domain::Settings,
+            ])
+            .item(Domain::Routes, "id"),
+        ),
         run: Run::Read(route_detail),
     },
     Method {
@@ -2306,13 +3455,47 @@ pub const METHODS: &[Method] = &[
         doc: "The lap reads of one route over a range of days for one sport, as the section detail reads them.",
         params: "FfiLinkPerformanceAsk",
         result: "FfiSectionPerformanceData",
+        read: Some(
+            Reading::held(&[
+                Domain::Activities,
+                Domain::Sections,
+                Domain::Routes,
+                Domain::Settings,
+            ])
+            .item(Domain::Routes, "id"),
+        ),
         run: Run::Read(route_performance),
+    },
+    Method {
+        name: "route.series",
+        doc: "The speed, heart rate, power and cadence of up to ten chosen attempts at one route on the distance grid of its representative's track, with that track's elevation profile.",
+        params: "FfiLinkSeriesAsk",
+        result: "FfiLapSeriesRead",
+        read: Some(
+            Reading::held(&[
+                Domain::Activities,
+                Domain::Series,
+                Domain::Routes,
+                Domain::Settings,
+            ])
+            .item(Domain::Routes, "id"),
+        ),
+        run: Run::Read(route_series),
     },
     Method {
         name: "route.attempts",
         doc: "The attempts at one route, narrowed by the activity being viewed and a sport, with the route's performance.",
         params: "FfiLinkRouteAttemptsAsk",
         result: "FfiRoutePerformanceResult",
+        read: Some(
+            Reading::held(&[
+                Domain::Activities,
+                Domain::Sections,
+                Domain::Routes,
+                Domain::Settings,
+            ])
+            .item(Domain::Routes, "id"),
+        ),
         run: Run::Read(route_attempts),
     },
     Method {
@@ -2320,6 +3503,15 @@ pub const METHODS: &[Method] = &[
         doc: "Where one route stands: its best time, its outings, its trend and its newest attempt over a range of days, in a few kilobytes.",
         params: "FfiLinkSectionStandingAsk",
         result: "FfiLinkRouteStanding",
+        read: Some(
+            Reading::held(&[
+                Domain::Activities,
+                Domain::Sections,
+                Domain::Routes,
+                Domain::Settings,
+            ])
+            .item(Domain::Routes, "id"),
+        ),
         run: Run::Read(route_standing),
     },
     Method {
@@ -2327,6 +3519,10 @@ pub const METHODS: &[Method] = &[
         doc: "One section's detail screen data.",
         params: "FfiLinkActivityAsk",
         result: "FfiSectionDetailData",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Sections, Domain::Settings])
+                .item(Domain::Sections, "id"),
+        ),
         run: Run::Read(section_detail),
     },
     Method {
@@ -2334,13 +3530,37 @@ pub const METHODS: &[Method] = &[
         doc: "The lap reads of one section over a range of days for one sport.",
         params: "FfiLinkPerformanceAsk",
         result: "FfiSectionPerformanceData",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Sections, Domain::Settings])
+                .item(Domain::Sections, "id"),
+        ),
         run: Run::Read(section_performance),
+    },
+    Method {
+        name: "section.series",
+        doc: "The speed, heart rate, power and cadence of up to ten chosen laps of one section on the lap curves' distance grid, with the line's elevation profile.",
+        params: "FfiLinkSeriesAsk",
+        result: "FfiLapSeriesRead",
+        read: Some(
+            Reading::held(&[
+                Domain::Activities,
+                Domain::Series,
+                Domain::Sections,
+                Domain::Settings,
+            ])
+            .item(Domain::Sections, "id"),
+        ),
+        run: Run::Read(section_series),
     },
     Method {
         name: "section.standing",
         doc: "Where one section stands: its trend and a page of recent attempts over a range of days, in a few kilobytes.",
         params: "FfiLinkSectionStandingAsk",
         result: "FfiLinkSectionStanding",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Sections, Domain::Settings])
+                .item(Domain::Sections, "id"),
+        ),
         run: Run::Read(section_standing),
     },
     Method {
@@ -2348,6 +3568,10 @@ pub const METHODS: &[Method] = &[
         doc: "One section's change ledger oldest first, its stored geometry versions with the pinned one flagged, and the names of the activities the ledger names.",
         params: "FfiLinkActivityAsk",
         result: "FfiLinkSectionHistory",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Sections, Domain::Settings])
+                .item(Domain::Sections, "id"),
+        ),
         run: Run::Read(section_history),
     },
     Method {
@@ -2355,6 +3579,15 @@ pub const METHODS: &[Method] = &[
         doc: "The activity a section is cut from, its whole stored track and the inclusive indices where the section's line runs on it.",
         params: "FfiLinkActivityAsk",
         result: "FfiLinkSectionExtension",
+        read: Some(
+            Reading::held(&[
+                Domain::Activities,
+                Domain::Series,
+                Domain::Sections,
+                Domain::Settings,
+            ])
+            .item(Domain::Sections, "id"),
+        ),
         run: Run::Read(section_extension_track),
     },
     Method {
@@ -2362,6 +3595,10 @@ pub const METHODS: &[Method] = &[
         doc: "The activities whose every traversal of one section is excluded.",
         params: "FfiLinkActivityAsk",
         result: "FfiLinkSectionExcluded",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Sections, Domain::Settings])
+                .item(Domain::Sections, "id"),
+        ),
         run: Run::Read(section_excluded),
     },
     Method {
@@ -2369,13 +3606,31 @@ pub const METHODS: &[Method] = &[
         doc: "The sections the athlete retired, which the phone lists and can restore.",
         params: "FfiLinkNoAsk",
         result: "FfiRetiredMapData",
+        read: Some(Reading::held(&[Domain::Sections, Domain::Settings])),
         run: Run::Read(sections_retired),
+    },
+    Method {
+        name: "sections.names",
+        doc: "Every name the athlete gave to ground, with the section showing each now, or none while the name is dormant.",
+        params: "FfiLinkNoAsk",
+        result: "FfiLinkNamedCorridors",
+        read: Some(Reading::held(&[Domain::Sections, Domain::Settings])),
+        run: Run::Read(sections_names),
     },
     Method {
         name: "fitness.screen",
         doc: "The fitness screen's data: fitness, fatigue and form over the span asked.",
         params: "FfiLinkFitnessScreenAsk",
         result: "FfiFitnessScreenData",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Wellness, Domain::Settings]).clock(&[
+                "windows.heatmapFirstDay",
+                "windows.heatmapLastDay",
+                "windows.months.startTs",
+                "windows.months.endTs",
+                "windows.nowWallSeconds",
+            ]),
+        ),
         run: Run::Read(fitness_screen),
     },
     Method {
@@ -2383,6 +3638,7 @@ pub const METHODS: &[Method] = &[
         doc: "The daily wellness rows over a span of dates.",
         params: "FfiLinkWellnessAsk",
         result: "FfiWellnessDays",
+        read: Some(Reading::held(&[Domain::Wellness, Domain::Settings])),
         run: Run::Read(fitness_wellness),
     },
     Method {
@@ -2390,20 +3646,64 @@ pub const METHODS: &[Method] = &[
         doc: "The training load of each day over a span of dates.",
         params: "FfiLinkLoadsAsk",
         result: "FfiLinkDayLoads",
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Wellness,
+            Domain::Settings,
+        ])),
         run: Run::Read(fitness_loads),
+    },
+    Method {
+        name: "fitness.periods",
+        doc: "Any two windows compared, the totals and each sport family, each move judged by the trend table.",
+        params: "FfiLinkPeriodsAsk",
+        result: "FfiLinkPeriods",
+        read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
+        run: Run::Read(periods::fitness_periods),
+    },
+    Method {
+        name: "fitness.totals",
+        doc: "Count, time, distance, climb and load per week, month or year and sport family over a span of dates.",
+        params: "FfiLinkTotalsAsk",
+        result: "FfiLinkTotals",
+        read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
+        run: Run::Read(fitness_totals),
+    },
+    Method {
+        name: "fitness.activities",
+        doc: "Every activity of a span of dates as columns of figures, with the line through a chosen pair.",
+        params: "FfiLinkActivitiesAsk",
+        result: "FfiLinkActivityColumns",
+        read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
+        run: Run::Read(fitness_activities),
     },
     Method {
         name: "fitness.zones",
         doc: "The time spent in each zone over a span of dates.",
         params: "FfiLinkZonesAsk",
         result: "FfiZoneDistribution",
+        read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
         run: Run::Read(fitness_zones),
+    },
+    Method {
+        name: "fitness.zoneSeries",
+        doc: "The time spent in each zone for each week or month over a span of dates.",
+        params: "FfiLinkZoneSeriesAsk",
+        result: "FfiZoneSeries",
+        read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
+        run: Run::Read(fitness_zone_series),
     },
     Method {
         name: "fitness.powerCurve",
         doc: "The best power at each duration over a span of dates.",
         params: "FfiLinkPowerCurveAsk",
         result: "FfiLinkPowerCurve",
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Series,
+            Domain::Settings,
+            Domain::Wellness,
+        ])),
         run: Run::Read(fitness_power_curve),
     },
     Method {
@@ -2411,13 +3711,76 @@ pub const METHODS: &[Method] = &[
         doc: "The best pace at each distance over a span of dates.",
         params: "FfiLinkPaceCurveAsk",
         result: "FfiLinkPaceCurve",
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Series,
+            Domain::Settings,
+            Domain::Wellness,
+        ])),
         run: Run::Read(fitness_pace_curve),
+    },
+    Method {
+        name: "fitness.hrCurve",
+        doc: "The highest heart rate held for each duration over a span of dates, with the activity behind each figure and how many activities of the span are still owed theirs.",
+        params: "FfiLinkHeartRateCurveAsk",
+        result: "FfiLinkHeartRateCurve",
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Series,
+            Domain::Settings,
+            Domain::Wellness,
+        ])),
+        run: Run::Read(fitness_hr_curve),
+    },
+    Method {
+        name: "fitness.curveSet",
+        doc: "Up to six windows of a power or pace curve, with each checkpoint's best per window and its change against the first.",
+        params: "FfiLinkCurveSetAsk",
+        result: "FfiLinkCurveSet",
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Series,
+            Domain::Settings,
+            Domain::Wellness,
+        ])),
+        run: Run::Read(fitness_curve_set),
+    },
+    Method {
+        name: "compare.series",
+        doc: "Two to ten activities' speed, heart rate, power, cadence or altitude on one grid of distance or time, resampled here: a line is NaN outside its own range and across a gap.",
+        params: "FfiLinkCompareSeriesAsk",
+        result: "FfiLinkCompareSeries",
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Series,
+            Domain::Settings,
+        ])),
+        run: Run::Read(compare_series),
+    },
+    Method {
+        name: "compare.curves",
+        doc: "Two to ten activities' stored power or pace curves, each at the standard durations or distances; an activity with none is absent.",
+        params: "FfiLinkCompareCurvesAsk",
+        result: "FfiLinkCompareCurves",
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Series,
+            Domain::Settings,
+            Domain::Wellness,
+        ])),
+        run: Run::Read(compare_curves),
     },
     Method {
         name: "fitness.bestEfforts",
         doc: "The best efforts screen's data over a window of days, where 0 is all time.",
         params: "FfiLinkBestEffortsAsk",
         result: "FfiBestEffortsData",
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Series,
+            Domain::Settings,
+            Domain::Wellness,
+        ])),
         run: Run::Read(fitness_best_efforts),
     },
     Method {
@@ -2425,6 +3788,10 @@ pub const METHODS: &[Method] = &[
         doc: "The strength screen's data over the weeks asked.",
         params: "FfiLinkStrengthAsk",
         result: "FfiLinkStrengthScreen",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Strength, Domain::Settings])
+                .clock(&["nowWallSeconds"]),
+        ),
         run: Run::Read(strength_screen),
     },
     Method {
@@ -2432,13 +3799,26 @@ pub const METHODS: &[Method] = &[
         doc: "The detail of one exercise: its history and records.",
         params: "FfiLinkExerciseAsk",
         result: "FfiLinkExerciseDetail",
+        read: Some(Reading::held(&[Domain::Strength, Domain::Settings])),
         run: Run::Read(strength_exercise),
+    },
+    Method {
+        name: "strength.exercises",
+        doc: "Every exercise the athlete has done, all time, latest first, with its sessions, dates, records and recent one-rep estimates.",
+        params: "FfiLinkNoAsk",
+        result: "FfiLinkExerciseIndex",
+        read: Some(Reading::held(&[Domain::Strength, Domain::Settings])),
+        run: Run::Read(strength_exercises),
     },
     Method {
         name: "strength.muscle",
         doc: "The sets of one muscle group in one activity, grouped by exercise, primary and secondary work classed apart.",
         params: "FfiLinkMuscleAsk",
         result: "FfiMuscleGroupDetail",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Strength, Domain::Settings])
+                .item(Domain::Activities, "activityId"),
+        ),
         run: Run::Read(strength_muscle),
     },
     Method {
@@ -2446,6 +3826,7 @@ pub const METHODS: &[Method] = &[
         doc: "The exercise picker's narrowed list and the vocabulary its filters use, for the filters and query asked.",
         params: "FfiLinkPickerAsk",
         result: "FfiLinkExercisePicker",
+        read: Some(Reading::held(&[Domain::Strength, Domain::Settings]).clock(&["nowWallSeconds"])),
         run: Run::Read(strength_picker),
     },
     Method {
@@ -2453,6 +3834,7 @@ pub const METHODS: &[Method] = &[
         doc: "What the athlete did last time for one exercise, or none for an exercise never done.",
         params: "FfiLinkLastTimeAsk",
         result: "FfiLinkLastTimeAnswer",
+        read: Some(Reading::held(&[Domain::Strength, Domain::Settings]).clock(&["nowWallSeconds"])),
         run: Run::Read(strength_last_time),
     },
     Method {
@@ -2460,6 +3842,10 @@ pub const METHODS: &[Method] = &[
         doc: "The recent strength groups, newest first.",
         params: "FfiLinkGroupsAsk",
         result: "FfiLinkStrengthGroups",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Strength, Domain::Settings])
+                .clock(&["nowWallSeconds"]),
+        ),
         run: Run::Read(strength_groups),
     },
     Method {
@@ -2467,6 +3853,7 @@ pub const METHODS: &[Method] = &[
         doc: "The saved strength workouts.",
         params: "FfiLinkNoAsk",
         result: "FfiLinkWorkouts",
+        read: Some(Reading::held(&[Domain::Strength, Domain::Settings])),
         run: Run::Read(strength_workouts),
     },
     Method {
@@ -2474,6 +3861,9 @@ pub const METHODS: &[Method] = &[
         doc: "One saved strength workout.",
         params: "FfiLinkWorkoutAsk",
         result: "FfiLinkWorkoutAnswer",
+        read: Some(
+            Reading::held(&[Domain::Strength, Domain::Settings]).item(Domain::Strength, "id"),
+        ),
         run: Run::Read(strength_workout),
     },
     Method {
@@ -2481,6 +3871,7 @@ pub const METHODS: &[Method] = &[
         doc: "The strength session being recorded and what the focus view shows of it, both none when no session is live.",
         params: "FfiLinkNoAsk",
         result: "FfiLinkLiveAnswer",
+        read: Some(Reading::LIVE),
         run: Run::Read(strength_live),
     },
     Method {
@@ -2488,6 +3879,7 @@ pub const METHODS: &[Method] = &[
         doc: "The recordings the signed-in athlete may see, newest first.",
         params: "FfiLinkRecordingsAsk",
         result: "FfiLinkRecordingsAnswer",
+        read: Some(Reading::LIVE),
         run: Run::ReadAs(recordings_list),
     },
     Method {
@@ -2495,6 +3887,7 @@ pub const METHODS: &[Method] = &[
         doc: "One recording by id, or none when it is absent or held by another athlete.",
         params: "FfiLinkRecordingAsk",
         result: "FfiLinkRecordingAnswer",
+        read: Some(Reading::LIVE),
         run: Run::ReadAs(recordings_get),
     },
     Method {
@@ -2502,6 +3895,11 @@ pub const METHODS: &[Method] = &[
         doc: "The map screen's data without its line layers, for the date window in epoch seconds, sports and filters asked, with the revisions of the layers the page fetches by URL.",
         params: "FfiLinkMapAsk",
         result: "FfiLinkMapScreen",
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Settings,
+            Domain::Sections,
+        ])),
         run: Run::Read(map_screen),
     },
     Method {
@@ -2509,13 +3907,27 @@ pub const METHODS: &[Method] = &[
         doc: "The route lines of every route group, as GeoJSON text.",
         params: "FfiLinkNoAsk",
         result: "FfiLinkGeoText",
+        read: Some(Reading::held(&[Domain::Activities, Domain::Routes])),
         run: Run::Read(geo_route_lines),
+    },
+    Method {
+        name: "geo.tracks",
+        doc: "The lines of the activities the map filters keep, newest first, as GeoJSON text, with the number kept and the number drawn; a filter that keeps more than the engine draws answers no lines.",
+        params: "FfiLinkGeoTracksAsk",
+        result: "FfiLinkGeoTracks",
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Series,
+            Domain::Settings,
+        ])),
+        run: Run::Read(geo_tracks),
     },
     Method {
         name: "geo.track",
         doc: "One activity's track, as GeoJSON text.",
         params: "FfiLinkActivityAsk",
         result: "FfiLinkGeoText",
+        read: Some(Reading::held(&[Domain::Activities, Domain::Series]).item(Domain::Series, "id")),
         run: Run::Read(geo_track),
     },
     Method {
@@ -2523,6 +3935,9 @@ pub const METHODS: &[Method] = &[
         doc: "One activity's GPX file with its elevation, shortened by the export privacy trim; the outcome tells no track from a track the trim removed.",
         params: "FfiLinkActivityAsk",
         result: "FfiLinkActivityGpx",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Series]).item(Domain::Activities, "id"),
+        ),
         run: Run::Read(export_activity_gpx),
     },
     Method {
@@ -2530,6 +3945,9 @@ pub const METHODS: &[Method] = &[
         doc: "One activity's FIT file written from its stored samples, shortened by the export privacy trim; the outcome tells an activity with no samples from a track the trim removed.",
         params: "FfiLinkActivityAsk",
         result: "FfiLinkActivityFit",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Series]).item(Domain::Activities, "id"),
+        ),
         run: Run::Read(export_activity_fit),
     },
     Method {
@@ -2537,6 +3955,10 @@ pub const METHODS: &[Method] = &[
         doc: "One route's representative track as the GPX file the phone shares, with its elevation, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a track.",
         params: "FfiLinkCourseAsk",
         result: "FfiLinkGpxFile",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Series, Domain::Routes])
+                .item(Domain::Routes, "id"),
+        ),
         run: Run::Read(export_route_gpx),
     },
     Method {
@@ -2544,6 +3966,10 @@ pub const METHODS: &[Method] = &[
         doc: "One route's representative line as the FIT course file the phone shares, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a course.",
         params: "FfiLinkCourseAsk",
         result: "FfiLinkFitFile",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Series, Domain::Routes])
+                .item(Domain::Routes, "id"),
+        ),
         run: Run::Read(export_route_fit),
     },
     Method {
@@ -2551,6 +3977,7 @@ pub const METHODS: &[Method] = &[
         doc: "One section's stored line as the GPX file the phone shares, with its elevation, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a track.",
         params: "FfiLinkCourseAsk",
         result: "FfiLinkGpxFile",
+        read: Some(Reading::held(&[Domain::Sections]).item(Domain::Sections, "id")),
         run: Run::Read(export_section_gpx),
     },
     Method {
@@ -2558,6 +3985,7 @@ pub const METHODS: &[Method] = &[
         doc: "One section's stored line as the FIT course file the phone shares, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a course.",
         params: "FfiLinkCourseAsk",
         result: "FfiLinkFitFile",
+        read: Some(Reading::held(&[Domain::Sections]).item(Domain::Sections, "id")),
         run: Run::Read(export_section_fit),
     },
     Method {
@@ -2565,6 +3993,15 @@ pub const METHODS: &[Method] = &[
         doc: "The overlay drawn over one activity, as GeoJSON text.",
         params: "FfiLinkActivityAsk",
         result: "FfiLinkGeoText",
+        read: Some(
+            Reading::held(&[
+                Domain::Activities,
+                Domain::Series,
+                Domain::Sections,
+                Domain::Routes,
+            ])
+            .item(Domain::Activities, "id"),
+        ),
         run: Run::Read(geo_activity_overlay),
     },
     Method {
@@ -2572,6 +4009,7 @@ pub const METHODS: &[Method] = &[
         doc: "Every section's line, as GeoJSON text.",
         params: "FfiLinkNoAsk",
         result: "FfiLinkGeoText",
+        read: Some(Reading::held(&[Domain::Sections])),
         run: Run::Read(geo_sections),
     },
     Method {
@@ -2579,6 +4017,10 @@ pub const METHODS: &[Method] = &[
         doc: "One route group's reference line, as GeoJSON text.",
         params: "FfiLinkGeoGroupAsk",
         result: "FfiLinkGeoText",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Series, Domain::Routes])
+                .item(Domain::Routes, "groupId"),
+        ),
         run: Run::Read(geo_route),
     },
     Method {
@@ -2586,6 +4028,10 @@ pub const METHODS: &[Method] = &[
         doc: "The latest attempt at one route group, as GeoJSON text.",
         params: "FfiLinkGeoGroupAsk",
         result: "FfiLinkGeoText",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Series, Domain::Routes])
+                .item(Domain::Routes, "groupId"),
+        ),
         run: Run::Read(geo_route_latest),
     },
     Method {
@@ -2593,6 +4039,10 @@ pub const METHODS: &[Method] = &[
         doc: "Every attempt at one route group, as GeoJSON text.",
         params: "FfiLinkGeoGroupAsk",
         result: "FfiLinkGeoText",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Series, Domain::Routes])
+                .item(Domain::Routes, "groupId"),
+        ),
         run: Run::Read(geo_route_attempts),
     },
     Method {
@@ -2600,6 +4050,10 @@ pub const METHODS: &[Method] = &[
         doc: "One section's line, as GeoJSON text, or packed and capped when asked.",
         params: "FfiLinkGeoSectionLineAsk",
         result: "FfiLinkGeoText",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Sections])
+                .item(Domain::Sections, "sectionId"),
+        ),
         run: Run::Read(geo_section),
     },
     Method {
@@ -2607,6 +4061,10 @@ pub const METHODS: &[Method] = &[
         doc: "One earlier version of a section's line, as GeoJSON text.",
         params: "FfiLinkGeoSectionVersionAsk",
         result: "FfiLinkGeoText",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Sections])
+                .item(Domain::Sections, "sectionId"),
+        ),
         run: Run::Read(geo_section_version),
     },
     Method {
@@ -2614,6 +4072,10 @@ pub const METHODS: &[Method] = &[
         doc: "The passes made of one section, as GeoJSON text.",
         params: "FfiLinkGeoSectionAsk",
         result: "FfiLinkGeoText",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Sections])
+                .item(Domain::Sections, "sectionId"),
+        ),
         run: Run::Read(geo_section_passes),
     },
     Method {
@@ -2621,6 +4083,7 @@ pub const METHODS: &[Method] = &[
         doc: "Routes and sections near a point, nearest first, each line packed and capped when asked.",
         params: "FfiLinkNearbyAsk",
         result: "FfiLinkNearbyPlaces",
+        read: Some(Reading::LIVE),
         run: Run::Read(nearby_places),
     },
     Method {
@@ -2628,6 +4091,7 @@ pub const METHODS: &[Method] = &[
         doc: "One heatmap tile as a PNG for the base map asked, or none for a tile with no heat or one not yet drawn.",
         params: "FfiLinkHeatmapTileAsk",
         result: "FfiLinkHeatmapTile",
+        read: Some(Reading::LIVE),
         run: Run::Read(heatmap_tile),
     },
     Method {
@@ -2635,6 +4099,7 @@ pub const METHODS: &[Method] = &[
         doc: "How far the heatmap has been built.",
         params: "FfiLinkNoAsk",
         result: "FfiLinkHeatmapProgress",
+        read: Some(Reading::LIVE),
         run: Run::Read(heatmap_progress),
     },
     Method {
@@ -2642,6 +4107,7 @@ pub const METHODS: &[Method] = &[
         doc: "The activities whose tracks pass under a point on the heatmap at a whole zoom, grouped by route and by section, newest first, with the figures the phone's sheet shows. A heatmap that is off answers none.",
         params: "FfiLinkHeatmapUnderPointAsk",
         result: "FfiActivitiesUnderPoint",
+        read: Some(Reading::LIVE),
         run: Run::Read(heatmap_under_point),
     },
     Method {
@@ -2649,6 +4115,7 @@ pub const METHODS: &[Method] = &[
         doc: "The values of the listed settings. A key outside the allowed list is refused by name.",
         params: "FfiLinkSettingsAsk",
         result: "FfiLinkSettingsAnswer",
+        read: Some(Reading::held(&[Domain::Settings])),
         run: Run::Read(settings_get),
     },
     Method {
@@ -2656,6 +4123,7 @@ pub const METHODS: &[Method] = &[
         doc: "The signed-in athlete's profile.",
         params: "FfiLinkNoAsk",
         result: "AthleteProfile",
+        read: Some(Reading::held(&[Domain::Settings])),
         run: Run::Read(settings_profile),
     },
     Method {
@@ -2663,6 +4131,7 @@ pub const METHODS: &[Method] = &[
         doc: "The map, summary card and notification choices the phone holds, each as named fields. Consent flags and the pending unregister stay on the phone.",
         params: "FfiLinkNoAsk",
         result: "FfiLinkPreferences",
+        read: Some(Reading::held(&[Domain::Settings])),
         run: Run::Read(settings_preferences),
     },
     Method {
@@ -2670,13 +4139,23 @@ pub const METHODS: &[Method] = &[
         doc: "The thresholds settings screen's data.",
         params: "FfiLinkNoAsk",
         result: "FfiThresholdsScreenData",
+        read: Some(Reading::held(&[Domain::Settings])),
         run: Run::Read(settings_thresholds),
+    },
+    Method {
+        name: "settings.thresholdHistory",
+        doc: "Each sport's thresholds over a window: the figures its stored activities carried, the cycling eFTP and the stored threshold paces.",
+        params: "FfiLinkThresholdHistoryAsk",
+        result: "FfiThresholdHistory",
+        read: Some(Reading::held(&[Domain::Settings])),
+        run: Run::Read(settings_threshold_history),
     },
     Method {
         name: "status.backgroundJobs",
         doc: "The background jobs the phone is running and their progress.",
         params: "FfiLinkNoAsk",
         result: "FfiBackgroundJobsData",
+        read: Some(Reading::LIVE),
         run: Run::Read(status_background_jobs),
     },
     Method {
@@ -2684,13 +4163,23 @@ pub const METHODS: &[Method] = &[
         doc: "The cache screen's data.",
         params: "FfiLinkNoAsk",
         result: "FfiCacheScreenData",
+        read: Some(Reading::LIVE),
         run: Run::Read(status_cache),
+    },
+    Method {
+        name: "status.library",
+        doc: "The library by year and source: activities, tracks, streams and kept originals.",
+        params: "FfiLinkNoAsk",
+        result: "FfiLibraryStatus",
+        read: Some(Reading::LIVE),
+        run: Run::Read(status_library),
     },
     Method {
         name: "status.backup",
         doc: "The backup screen's data.",
         params: "FfiLinkNoAsk",
         result: "FfiBackupScreenData",
+        read: Some(Reading::LIVE),
         run: Run::Read(status_backup),
     },
     Method {
@@ -2698,13 +4187,23 @@ pub const METHODS: &[Method] = &[
         doc: "Every linked device and the id of the one that asked.",
         params: "FfiLinkNoAsk",
         result: "FfiLinkDevicesAnswer",
+        read: Some(Reading::LIVE),
         run: Run::ReadAs(status_linked_devices),
+    },
+    Method {
+        name: "status.connections",
+        doc: "The asking browser's own connections, newest first: when each came up and ended, why it ended, and the address it came from. Another browser's connections are never answered.",
+        params: "FfiLinkConnectionsAsk",
+        result: "FfiLinkConnectionsAnswer",
+        read: Some(Reading::LIVE),
+        run: Run::ReadAs(status_connections),
     },
     Method {
         name: "status.coverage",
         doc: "The counts of activities and tracks the library holds against those the sync has seen.",
         params: "FfiLinkNoAsk",
         result: "LibraryCoverage",
+        read: Some(Reading::LIVE),
         run: Run::Read(status_coverage),
     },
     Method {
@@ -2712,6 +4211,7 @@ pub const METHODS: &[Method] = &[
         doc: "The state of the phone's sync with intervals.icu.",
         params: "FfiLinkNoAsk",
         result: "FfiSyncStatus",
+        read: Some(Reading::LIVE),
         run: Run::Read(status_sync),
     },
     Method {
@@ -2719,13 +4219,23 @@ pub const METHODS: &[Method] = &[
         doc: "Renames a section.",
         params: "FfiLinkSectionRenameAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(section_rename),
+    },
+    Method {
+        name: "section.removeName",
+        doc: "Takes a name given to ground back, by its intent id. No other write restores it.",
+        params: "FfiLinkNameRemoveAsk",
+        result: "FfiLinkWriteDone",
+        read: None,
+        run: Run::Write(section_remove_name),
     },
     Method {
         name: "section.setLift",
         doc: "Sets whether a section is a lift.",
         params: "FfiLinkSectionLiftAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(section_set_lift),
     },
     Method {
@@ -2733,6 +4243,7 @@ pub const METHODS: &[Method] = &[
         doc: "Accepts a suggested section.",
         params: "FfiLinkSectionAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(section_accept),
     },
     Method {
@@ -2740,6 +4251,7 @@ pub const METHODS: &[Method] = &[
         doc: "Accepts several suggested sections.",
         params: "FfiLinkSectionIdsAsk",
         result: "FfiLinkSectionsAccepted",
+        read: None,
         run: Run::Write(section_accept_many),
     },
     Method {
@@ -2747,6 +4259,7 @@ pub const METHODS: &[Method] = &[
         doc: "Accepts every suggested section.",
         params: "FfiLinkNoAsk",
         result: "FfiLinkSectionsAccepted",
+        read: None,
         run: Run::Write(section_accept_all),
     },
     Method {
@@ -2754,6 +4267,7 @@ pub const METHODS: &[Method] = &[
         doc: "Returns accepted sections to suggested.",
         params: "FfiLinkSectionIdsAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(section_unaccept),
     },
     Method {
@@ -2761,6 +4275,7 @@ pub const METHODS: &[Method] = &[
         doc: "Turns a section on.",
         params: "FfiLinkSectionAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(section_enable),
     },
     Method {
@@ -2768,6 +4283,7 @@ pub const METHODS: &[Method] = &[
         doc: "Turns a section off.",
         params: "FfiLinkSectionAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(section_disable),
     },
     Method {
@@ -2775,6 +4291,7 @@ pub const METHODS: &[Method] = &[
         doc: "Turns several sections on or off.",
         params: "FfiLinkSectionIdsEnabledAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(section_set_enabled_many),
     },
     Method {
@@ -2782,6 +4299,7 @@ pub const METHODS: &[Method] = &[
         doc: "Retires a section. The phone lists it and can restore it.",
         params: "FfiLinkSectionAsk",
         result: "FfiLinkSectionEdited",
+        read: None,
         run: Run::Write(section_delete),
     },
     Method {
@@ -2789,6 +4307,7 @@ pub const METHODS: &[Method] = &[
         doc: "Leaves one activity out of a section.",
         params: "FfiLinkExcludeAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(section_exclude_activity),
     },
     Method {
@@ -2796,6 +4315,7 @@ pub const METHODS: &[Method] = &[
         doc: "Counts one activity in a section again.",
         params: "FfiLinkExcludeAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(section_include_activity),
     },
     Method {
@@ -2803,6 +4323,7 @@ pub const METHODS: &[Method] = &[
         doc: "Leaves one traversal of a section out, addressed by the activity and its start index.",
         params: "FfiLinkLapAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(section_exclude_lap),
     },
     Method {
@@ -2810,6 +4331,7 @@ pub const METHODS: &[Method] = &[
         doc: "Counts one traversal of a section again, addressed by the activity and its start index.",
         params: "FfiLinkLapAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(section_include_lap),
     },
     Method {
@@ -2817,6 +4339,7 @@ pub const METHODS: &[Method] = &[
         doc: "Edits a section's bounds: trim, expand, set the reference activity or revert to a version. It answers the rides the edit left out, which stay in the library.",
         params: "FfiLinkSectionBoundsAsk",
         result: "FfiLinkSectionEdited",
+        read: None,
         run: Run::Write(section_edit_bounds),
     },
     Method {
@@ -2824,6 +4347,7 @@ pub const METHODS: &[Method] = &[
         doc: "What a section would hold if its bounds were moved, without writing it.",
         params: "FfiLinkSectionBoundsAsk",
         result: "FfiLinkBoundsPreview",
+        read: Some(Reading::LIVE),
         run: Run::Read(section_bounds_preview),
     },
     Method {
@@ -2831,6 +4355,7 @@ pub const METHODS: &[Method] = &[
         doc: "Creates a section from an inclusive index range of one stored activity's track, for a sport, with an optional name.",
         params: "FfiLinkSectionCreateAsk",
         result: "FfiLinkSectionCreated",
+        read: None,
         run: Run::Write(section_create),
     },
     Method {
@@ -2838,6 +4363,7 @@ pub const METHODS: &[Method] = &[
         doc: "What merging sections would produce, without writing it.",
         params: "FfiLinkMergeAsk",
         result: "FfiLinkMergePreview",
+        read: Some(Reading::LIVE),
         run: Run::Read(section_merge_preview),
     },
     Method {
@@ -2845,6 +4371,7 @@ pub const METHODS: &[Method] = &[
         doc: "Merges sections into one.",
         params: "FfiLinkMergeAsk",
         result: "FfiMergeOutcome",
+        read: None,
         run: Run::Write(section_merge),
     },
     Method {
@@ -2852,6 +4379,7 @@ pub const METHODS: &[Method] = &[
         doc: "Restores a retired section.",
         params: "FfiLinkSectionAsk",
         result: "FfiLinkSectionEdited",
+        read: None,
         run: Run::Write(section_restore),
     },
     Method {
@@ -2859,6 +4387,7 @@ pub const METHODS: &[Method] = &[
         doc: "Renames a route group.",
         params: "FfiLinkRouteRenameAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(route_rename),
     },
     Method {
@@ -2866,6 +4395,7 @@ pub const METHODS: &[Method] = &[
         doc: "Leaves one activity out of a route group.",
         params: "FfiLinkExcludeAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(route_exclude_activity),
     },
     Method {
@@ -2873,6 +4403,7 @@ pub const METHODS: &[Method] = &[
         doc: "Counts one activity in a route group again.",
         params: "FfiLinkExcludeAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(route_include_activity),
     },
     Method {
@@ -2880,6 +4411,7 @@ pub const METHODS: &[Method] = &[
         doc: "Makes one activity the route group's reference.",
         params: "FfiLinkExcludeAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(route_set_reference),
     },
     Method {
@@ -2887,6 +4419,7 @@ pub const METHODS: &[Method] = &[
         doc: "Returns a route group's reference to the one the phone chose.",
         params: "FfiLinkRouteAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(route_reset_reference),
     },
     Method {
@@ -2894,6 +4427,7 @@ pub const METHODS: &[Method] = &[
         doc: "Hides or shows one activity on the heatmap.",
         params: "FfiLinkHeatmapHiddenAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(heatmap_set_hidden),
     },
     Method {
@@ -2901,13 +4435,31 @@ pub const METHODS: &[Method] = &[
         doc: "Hides or shows several activities on the heatmap.",
         params: "FfiLinkHeatmapHiddenManyAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(heatmap_set_hidden_many),
+    },
+    Method {
+        name: "activity.readyMany",
+        doc: "Starts one background job on the phone that fetches each named activity again, in turn. It answers at once; `status.backgroundJobs` reports how many are done, failed and left. A second start while one runs is refused.",
+        params: "FfiLinkReadyManyAsk",
+        result: "FfiLinkWriteDone",
+        read: None,
+        run: Run::Write(activity_ready_many),
+    },
+    Method {
+        name: "activity.stopReadyMany",
+        doc: "Stops the running fetch of activities before its next activity.",
+        params: "FfiLinkNoAsk",
+        result: "FfiLinkWriteDone",
+        read: None,
+        run: Run::Write(activity_stop_ready_many),
     },
     Method {
         name: "detection.settings",
         doc: "The section and route detection settings.",
         params: "FfiLinkNoAsk",
         result: "FfiLinkDetectionSettings",
+        read: Some(Reading::held(&[Domain::Settings])),
         run: Run::Read(detection_settings),
     },
     Method {
@@ -2915,6 +4467,7 @@ pub const METHODS: &[Method] = &[
         doc: "Turns detection on or off.",
         params: "FfiLinkDetectionEnabledAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(detection_set_enabled),
     },
     Method {
@@ -2922,6 +4475,7 @@ pub const METHODS: &[Method] = &[
         doc: "Sets how much of a route has to match, in percent, and how far apart the two ends may be, in metres.",
         params: "FfiLinkStrictness",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(detection_set_strictness),
     },
     Method {
@@ -2929,27 +4483,103 @@ pub const METHODS: &[Method] = &[
         doc: "Sets the section detection configuration.",
         params: "FfiSectionConfig",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(detection_set_section_config),
+    },
+    Method {
+        name: "detection.previewAreas",
+        doc: "The riding areas a section setting can be previewed on, most visited first, at most `limit` of them. Reads only.",
+        params: "FfiLinkDetectionPreviewAreasAsk",
+        result: "FfiLinkDetectionPreviewAreas",
+        read: Some(Reading::LIVE),
+        run: Run::Read(detection_preview_areas),
+    },
+    Method {
+        name: "detection.previewCurrent",
+        doc: "The live section catalogue of the riding area holding a point, each line packed and capped, or none when no activity covers the point.",
+        params: "FfiLinkDetectionPreviewPointAsk",
+        result: "FfiLinkDetectionPreviewCurrent",
+        read: Some(Reading::LIVE),
+        run: Run::Read(detection_preview_current),
+    },
+    Method {
+        name: "detection.previewProgress",
+        doc: "Where the section preview run stands: idle, running, complete, cancelled, failed or refused, with its phase and percent.",
+        params: "FfiLinkNoAsk",
+        result: "FfiLinkDetectionPreviewProgress",
+        read: Some(Reading::LIVE),
+        run: Run::Read(detection_preview_progress),
+    },
+    Method {
+        name: "detection.previewTake",
+        doc: "The finished section preview, once: the counts against the live catalogue and each section with its line packed and capped. Answers none while the run goes on and after it was taken.",
+        params: "FfiLinkNoAsk",
+        result: "FfiLinkDetectionPreviewTaken",
+        read: Some(Reading::LIVE),
+        run: Run::Read(detection_preview_take),
+    },
+    Method {
+        name: "detection.groupingPreview",
+        doc: "Groups the library at a strictness without keeping it, and answers the groups and how today's routes spread over them. The phone's own preview and this one share one slot: a run already going is superseded. Stores nothing.",
+        params: "FfiLinkGroupingPreviewAsk",
+        result: "FfiLinkGroupingPreview",
+        read: Some(Reading::LIVE),
+        run: Run::Read(detection_grouping_preview),
+    },
+    Method {
+        name: "detection.previewStart",
+        doc: "Starts a section preview over the riding area holding a point, with the five section numbers given, and answers how the start went: started, busy, held, notReady, notConfigured, notOwed, failed or offline. Stores nothing; the phone's screen and a linked page share one slot, so each sees the other's run as busy.",
+        params: "FfiLinkDetectionPreviewStartAsk",
+        result: "FfiLinkDetectionPreviewStarted",
+        read: None,
+        run: Run::Spool(detection_preview_start),
+    },
+    Method {
+        name: "detection.previewCancel",
+        doc: "Asks the section preview run to stop, and answers whether there was one.",
+        params: "FfiLinkNoAsk",
+        result: "FfiLinkDetectionPreviewCancelled",
+        read: None,
+        run: Run::Spool(detection_preview_cancel),
     },
     Method {
         name: "settings.set",
         doc: "Writes one setting. Only a setting the phone's own control offers is accepted, with a value that control offers.",
         params: "FfiLinkSettingSetAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(settings_set),
+    },
+    Method {
+        name: "calendar.fetchWindow",
+        doc: "Fetches the calendar events of a window of local days from the source and replaces what the phone held for those days, then answers the window stored. A window of more than 400 days is refused; an ask for a window already being fetched answers with that fetch. A failing source answers the failure and leaves the stored days as they were.",
+        params: "FfiLinkCalendarFetchAsk",
+        result: "FfiLinkCalendarFetched",
+        read: None,
+        run: Run::Spool(calendar_fetch_window),
     },
     Method {
         name: "settings.setThreshold",
         doc: "Sets one sport's threshold.",
         params: "FfiLinkThresholdAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(settings_set_threshold),
+    },
+    Method {
+        name: "settings.setZones",
+        doc: "Sets one sport's zone bounds of a kind.",
+        params: "FfiLinkZoneBoundsAsk",
+        result: "FfiLinkWriteDone",
+        read: None,
+        run: Run::Write(settings_set_zones),
     },
     Method {
         name: "strength.saveWorkout",
         doc: "Saves a strength workout.",
         params: "FfiLinkSaveWorkoutAsk",
         result: "FfiLinkWorkoutSaved",
+        read: None,
         run: Run::Write(strength_save_workout),
     },
     Method {
@@ -2957,6 +4587,7 @@ pub const METHODS: &[Method] = &[
         doc: "Renames a saved strength workout.",
         params: "FfiLinkWorkoutRenameAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(strength_rename_workout),
     },
     Method {
@@ -2964,6 +4595,7 @@ pub const METHODS: &[Method] = &[
         doc: "Marks a saved strength workout removed. The phone lists it and can restore it.",
         params: "FfiLinkWorkoutAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(strength_delete_workout),
     },
     Method {
@@ -2971,6 +4603,7 @@ pub const METHODS: &[Method] = &[
         doc: "Restores a removed strength workout.",
         params: "FfiLinkRestoreWorkoutAsk",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Write(strength_restore_workout),
     },
     Method {
@@ -2978,6 +4611,7 @@ pub const METHODS: &[Method] = &[
         doc: "Edits the strength session in progress on the phone.",
         params: "FfiLinkLiveEditAsk",
         result: "FfiLiveStrengthOutcome",
+        read: None,
         run: Run::Write(strength_live_edit),
     },
     Method {
@@ -2985,6 +4619,7 @@ pub const METHODS: &[Method] = &[
         doc: "Takes the given sets of a watch-recorded session to one exercise, and answers the session as the activity's exercise sets read it.",
         params: "FfiLinkCorrectSetsAsk",
         result: "FfiExerciseSession",
+        read: None,
         run: Run::Write(strength_correct_sets),
     },
     Method {
@@ -2992,41 +4627,127 @@ pub const METHODS: &[Method] = &[
         doc: "Puts the given sets of a watch-recorded session back to the exercise the watch wrote, and answers the session as the activity's exercise sets read it.",
         params: "FfiLinkRevertSetsAsk",
         result: "FfiExerciseSession",
+        read: None,
         run: Run::Write(strength_revert_sets),
+    },
+    Method {
+        name: "views.list",
+        doc: "Every saved view, a name and a page address each, in the order the athlete arranged them.",
+        params: "FfiLinkNoAsk",
+        result: "FfiLinkViewList",
+        read: Some(Reading::held(&[Domain::Settings])),
+        run: Run::Read(views_list),
+    },
+    Method {
+        name: "views.save",
+        doc: "Keeps a page address under a name. The name is trimmed, one to 80 characters, and one view whatever its case: saving under a name already kept replaces that view's address and answers `replaced`. The address starts `#/` and is at most 2,000 bytes. A library keeps at most 100 views.",
+        params: "FfiLinkViewSaveAsk",
+        result: "FfiSavedViewSaved",
+        read: None,
+        run: Run::Write(views_save),
+    },
+    Method {
+        name: "views.rename",
+        doc: "Gives a saved view another name. A name another view holds is refused.",
+        params: "FfiLinkViewRenameAsk",
+        result: "FfiSavedView",
+        read: None,
+        run: Run::Write(views_rename),
+    },
+    Method {
+        name: "views.reorder",
+        doc: "Puts the saved views in the order the ids name. The ids have to be every view once, so an order made against a list another browser changed is refused.",
+        params: "FfiLinkViewReorderAsk",
+        result: "FfiLinkWriteDone",
+        read: None,
+        run: Run::Write(views_reorder),
+    },
+    Method {
+        name: "views.remove",
+        doc: "Takes a saved view out of the list.",
+        params: "FfiLinkViewRemoveAsk",
+        result: "FfiLinkWriteDone",
+        read: None,
+        run: Run::Write(views_remove),
     },
     Method {
         name: "import.begin",
         doc: "Starts an import of an archive the page will send, named by name, size and the SHA-256 of its bytes. It answers the id the binary frames carry and how many bytes the phone already holds, so a dropped link sends only the rest.",
         params: "FfiLinkImportBeginAsk",
         result: "FfiLinkImportBegun",
+        read: None,
         run: Run::Spool(import_begin),
     },
     Method {
+        name: "import.check",
+        doc: "Which of the files the page holds the phone already holds, asked by the SHA-256 of each before any byte is sent. A file is held when a ride was read from it or the library has read it and found it holds no activity; the answer names the ride. The page sends only the files that are not held.",
+        params: "FfiLinkImportCheckAsk",
+        result: "FfiLinkImportChecked",
+        read: Some(Reading::LIVE),
+        run: Run::Read(import_check),
+    },
+    Method {
         name: "import.commit",
-        doc: "Commits a begun import into the library.",
+        doc: "Checks a sent archive against its digest and scans it, storing nothing. Its status reads scanning, then scanned once import.preview can read what it found.",
         params: "FfiLinkImportRef",
         result: "FfiLinkImportCommitted",
+        read: None,
         run: Run::Spool(import_commit),
     },
     Method {
-        name: "import.cancel",
-        doc: "Discards a begun import.",
+        name: "import.preview",
+        doc: "What the scan of a committed import found: its entries counted by class (new, enhances, held, not an activity, unsupported, unreadable) and one page of one class with the span of its starts and its sports. Null until the import has been scanned.",
+        params: "FfiLinkImportPreviewAsk",
+        result: "FfiLinkImportPreview",
+        read: Some(Reading::LIVE),
+        run: Run::Read(import_preview),
+    },
+    Method {
+        name: "import.confirm",
+        doc: "Stores what the scan of an import classed new or enhances, once the athlete has confirmed its preview. Refused while another import or a Garmin pull runs.",
         params: "FfiLinkImportRef",
         result: "FfiLinkWriteDone",
+        read: None,
+        run: Run::Spool(import_confirm),
+    },
+    Method {
+        name: "import.cancel",
+        doc: "Discards an import that was not confirmed: the bytes sent so far, a scan under way, or a scanned archive. Nothing is stored.",
+        params: "FfiLinkImportRef",
+        result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Spool(import_cancel),
+    },
+    Method {
+        name: "import.stop",
+        doc: "Stops the import job the phone is running at its next entry. What the job stored stays, and so does its checkpoint.",
+        params: "FfiLinkNoAsk",
+        result: "FfiLinkWriteDone",
+        read: None,
+        run: Run::Spool(import_stop),
     },
     Method {
         name: "export.begin",
         doc: "Starts writing the library export to a spool on the phone and answers its export id at once. One export builds per device at a time, and a second begin while one builds is refused as busy.",
         params: "FfiLinkExportBeginAsk",
         result: "FfiLinkExportBegun",
+        read: None,
         run: Run::Spool(export_begin),
+    },
+    Method {
+        name: "export.estimate",
+        doc: "The rides an export of the same options as export.begin would keep and an upper estimate of the bytes their entries take, answered before anything is written. It refuses a form, a sport family or a key list the phone does not take, by name.",
+        params: "FfiLinkExportBeginAsk",
+        result: "FfiLinkExportEstimate",
+        read: Some(Reading::LIVE),
+        run: Run::Read(export_estimate),
     },
     Method {
         name: "export.status",
         doc: "How far an export has got: building, ready or failed, its length and rides, and the SHA-256 of the archive once it is ready.",
         params: "FfiLinkExportRef",
         result: "FfiLinkExportStatus",
+        read: None,
         run: Run::Spool(export_status),
     },
     Method {
@@ -3034,6 +4755,7 @@ pub const METHODS: &[Method] = &[
         doc: "Reads up to 1 MiB of a ready export from a byte offset. The answer is binary frames carrying the bytes under the raw flag, not JSON; a failure is a text reply with an error. A read past the end, or on an export still building, is an error.",
         params: "FfiLinkExportReadAsk",
         result: "FfiLinkExportBytes",
+        read: None,
         run: Run::SpoolRaw(export_read),
     },
     Method {
@@ -3041,13 +4763,15 @@ pub const METHODS: &[Method] = &[
         doc: "Deletes an export's spool.",
         params: "FfiLinkExportRef",
         result: "FfiLinkWriteDone",
+        read: None,
         run: Run::Spool(export_done),
     },
     Method {
         name: "import.status",
-        doc: "Where the import job stands and what it has walked: idle, running, done or stopped, with the reason a stopped job gives.",
-        params: "FfiLinkNoAsk",
+        doc: "Where one import stands, by the id import.begin answered: idle for an id the phone does not hold, receiving, scanning, scanned, then running, done or stopped once confirmed, with what its job has walked and the reason a stopped import gives.",
+        params: "FfiLinkImportRef",
         result: "FfiLinkImportStatus",
+        read: Some(Reading::LIVE),
         run: Run::Read(import_status),
     },
     Method {
@@ -3055,6 +4779,7 @@ pub const METHODS: &[Method] = &[
         doc: "Keeps a Garmin Personal key the athlete pasted, after the athlete allows it on the phone. The answer names the status and the account, never the key.",
         params: "FfiLinkGarminKeyAsk",
         result: "FfiLinkGarminAnswer",
+        read: None,
         run: Run::Phone {
             kind: super::phone_ask::Kind::ConnectKey,
             writes: true,
@@ -3065,6 +4790,7 @@ pub const METHODS: &[Method] = &[
         doc: "Forgets the Garmin key on the phone. Rides already fetched stay.",
         params: "FfiLinkNoAsk",
         result: "FfiLinkGarminAnswer",
+        read: None,
         run: Run::Phone {
             kind: super::phone_ask::Kind::Disconnect,
             writes: true,
@@ -3075,6 +4801,7 @@ pub const METHODS: &[Method] = &[
         doc: "Where the Garmin connector stands: connected, key needed or off, with the account when there is one, and the Garmin pull's phase and counts while a key is held.",
         params: "FfiLinkNoAsk",
         result: "FfiLinkGarminAnswer",
+        read: Some(Reading::LIVE),
         run: Run::Phone {
             kind: super::phone_ask::Kind::State,
             writes: false,
@@ -3127,12 +4854,21 @@ pub fn methods_json() -> String {
                 "params": method.params,
                 "result": method.result,
                 "write": method.is_write(),
+                "reads": method.read.map_or_else(Vec::new, |read| {
+                    read.reads.iter().map(|domain| domain.name()).collect()
+                }),
+                "item": method.read.and_then(|read| read.item).map(|(domain, argument)| {
+                    json!({ "domain": domain.name(), "argument": argument })
+                }),
+                "clock": method.read.map_or(&[][..], |read| read.clock),
+                "hold": method.read.map(|read| read.hold.name()),
             })
         })
         .collect();
     let mut text = serde_json::to_string_pretty(&json!({
         "protocol": PROTOCOL_VERSION,
         "minProtocol": MIN_PROTOCOL_VERSION,
+        "itemOmits": { "topLevel": LIBRARY_COUNTS, "anyDepth": LIBRARY_RANKS },
         "methods": methods,
     }))
     .expect("a table of strings serialises");
@@ -3194,7 +4930,15 @@ struct Request {
     method: String,
     #[serde(default)]
     params: Value,
+    /// The digest of the result the client holds for this method and
+    /// arguments. Only a read looks at it.
+    #[serde(default)]
+    have: Option<String>,
 }
+
+#[path = "periods.rs"]
+mod periods;
+pub use periods::*;
 
 fn params<T: for<'de> Deserialize<'de>>(params: Value) -> Result<T, String> {
     let params = if params.is_null() { json!({}) } else { params };
@@ -3203,6 +4947,98 @@ fn params<T: for<'de> Deserialize<'de>>(params: Value) -> Result<T, String> {
 
 fn to_result<T: Serialize>(value: &T) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|error| error.to_string())
+}
+
+/// The figures a link answer carries that are read off the whole library: a
+/// count of the library at the top of the answer, and a rank among all sections
+/// at any depth. They move when any item is written, so they are left out of
+/// every answer about one item. A nested count belongs to the nested item and
+/// stays.
+pub const LIBRARY_COUNTS: [&str; 2] = ["activityCount", "sectionCount"];
+/// The ranks among all sections, which are left out at any depth of an answer.
+pub const LIBRARY_RANKS: [&str; 2] = ["rankScore", "sportRankScore"];
+
+/// Leaves the library figures out of a link answer about one item.
+pub fn drop_library_figures(answer: &mut Value) {
+    if let Value::Object(map) = answer {
+        for name in LIBRARY_COUNTS {
+            map.remove(name);
+        }
+    }
+    drop_rank_scores(answer);
+}
+
+fn drop_rank_scores(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for name in LIBRARY_RANKS {
+                map.remove(name);
+            }
+            map.values_mut().for_each(drop_rank_scores);
+        }
+        Value::Array(items) => items.iter_mut().for_each(drop_rank_scores),
+        _ => {}
+    }
+}
+
+/// The answer a link client gets for `method`. A read that declares an `item`
+/// answers from that item's rows and the settings, so storing one unrelated
+/// activity moves no other item's answer, and its figures read off the whole
+/// library are left out. The phone's screens read the same records through FFI,
+/// where every read is asked fresh, and keep the figures.
+fn link_answer(method: &Method, mut answer: Value) -> Value {
+    if method.read.is_some_and(|read| read.item.is_some()) {
+        drop_library_figures(&mut answer);
+    }
+    answer
+}
+
+/// The changes since the copy the client holds. Settling the revision writes
+/// the clock, so the phone runs this on its settings write connection.
+fn sync_changes(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkChangesAsk = params(ask)?;
+    let changes =
+        crate::persistence::link_feed::changes_since(conn, &ask.epoch, i64::from(ask.revision))
+            .map_err(|error| error.to_string())?;
+    let mut changed = std::collections::HashMap::new();
+    let mut gone = std::collections::HashMap::new();
+    let mut domains = Vec::new();
+    for domain in changes.domains {
+        let name = domain.domain.name().to_owned();
+        domains.push(name.clone());
+        if !domain.items.is_empty() {
+            changed.insert(name.clone(), domain.items);
+        }
+        if !domain.gone.is_empty() {
+            gone.insert(name, domain.gone);
+        }
+    }
+    to_result(&FfiLinkChanges {
+        epoch: changes.epoch,
+        revision: u32::try_from(changes.revision).unwrap_or(u32::MAX),
+        reset: changes.reset,
+        domains,
+        changed,
+        gone,
+    })
+}
+
+/// Where the phone's direct listener is open, while it is.
+static DIRECT_ADDRESS: std::sync::Mutex<Option<std::net::SocketAddr>> = std::sync::Mutex::new(None);
+
+/// Set where the hello says the direct listener is open, or nothing when it is
+/// closed.
+pub fn set_direct_address(address: Option<std::net::SocketAddr>) {
+    *DIRECT_ADDRESS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = address;
+}
+
+/// Where the direct listener is open, while it is.
+pub fn direct_address() -> Option<std::net::SocketAddr> {
+    *DIRECT_ADDRESS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The name the phone gives itself in its hello.
@@ -3224,12 +5060,16 @@ fn hello(_conn: &Connection, ask: Value) -> Result<Value, String> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
-    to_result(&hello_answer(&name, protocol))
+    to_result(&hello_answer(&name, protocol, direct_address()))
 }
 
 /// The hello answer for a phone called `name` speaking `protocol`, which
-/// carries no name when it is blank.
-pub(crate) fn hello_answer(name: &str, protocol: u32) -> FfiLinkHelloAnswer {
+/// carries no name when it is blank and no direct address when `direct` is none.
+pub(crate) fn hello_answer(
+    name: &str,
+    protocol: u32,
+    direct: Option<std::net::SocketAddr>,
+) -> FfiLinkHelloAnswer {
     let name = name.trim();
     FfiLinkHelloAnswer {
         protocol,
@@ -3241,6 +5081,7 @@ pub(crate) fn hello_answer(name: &str, protocol: u32) -> FfiLinkHelloAnswer {
             .map(|method| method.name.to_owned())
             .collect(),
         device: (!name.is_empty()).then(|| name.to_owned()),
+        direct: direct.map(FfiLinkDirect::from),
     }
 }
 
@@ -3279,6 +5120,31 @@ fn geo_route_lines(conn: &Connection, ask: Value) -> Result<Value, String> {
     to_result(&FfiLinkGeoText {
         text,
         packed_line: None,
+    })
+}
+
+/// The lines of the activities the map filters keep, from the one filter `map.screen` reads
+/// through, so the marks and the lines cannot disagree.
+fn geo_tracks(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkGeoTracksAsk = params(ask)?;
+    let filter = crate::persistence::screens::pooled::MapFilter::new(
+        ask.sport_types,
+        ask.distance_band,
+        ask.is_metric,
+        &ask.name_needle,
+    );
+    let kept = crate::persistence::screens::pooled::map_kept_activities(
+        conn,
+        crate::ffi_types::int_from_wire(ask.start_date),
+        crate::ffi_types::int_from_wire(ask.end_date),
+        &filter,
+    )
+    .map_err(|error| error.to_string())?;
+    let layer = crate::basemap::tracks_collection(conn, &kept, ask.limit as usize);
+    to_result(&FfiLinkGeoTracks {
+        text: layer.text,
+        count: layer.count,
+        drawn: layer.drawn,
     })
 }
 
@@ -3552,6 +5418,7 @@ fn feed_page(conn: &Connection, ask: Value) -> Result<Value, String> {
         min_moving_time: ask.min_moving_time,
         max_moving_time: ask.max_moving_time,
         sort: ask.sort,
+        filters: ask.filters,
     };
     let page = crate::persistence::activities::pooled::feed_card_page(conn, &query)
         .map_err(|error| error.to_string())?;
@@ -3584,6 +5451,34 @@ fn feed_page(conn: &Connection, ask: Value) -> Result<Value, String> {
         family_counts,
         rows: Vec::new(),
     })
+}
+
+fn feed_totals(conn: &Connection, ask: Value) -> Result<Value, String> {
+    use crate::persistence::activities::pooled::{TotalsOf, feed_totals};
+    let ask: FfiLinkFeedTotalsAsk = params(ask)?;
+    let query = crate::FfiActivityBodiesQuery {
+        oldest_ts: ask.oldest_ts,
+        newest_ts: ask.newest_ts,
+        needle: ask.needle,
+        sport_families: ask.sport_families,
+        offset: 0,
+        limit: None,
+        min_distance: ask.min_distance,
+        max_distance: ask.max_distance,
+        min_moving_time: ask.min_moving_time,
+        max_moving_time: ask.max_moving_time,
+        sort: None,
+        filters: ask.filters,
+    };
+    let of = match &ask.ids {
+        Some(ids) if ids.len() > MAX_TOTAL_IDS => {
+            return Err(format!("at most {MAX_TOTAL_IDS} ids may be totalled"));
+        }
+        Some(ids) => TotalsOf::Ids(ids),
+        None => TotalsOf::Match(&query),
+    };
+    let totals = feed_totals(conn, of).map_err(|error| error.to_string())?;
+    to_result(&totals)
 }
 
 fn feed_summary(conn: &Connection, ask: Value) -> Result<Value, String> {
@@ -3671,9 +5566,17 @@ fn activity_streams(conn: &Connection, ask: Value) -> Result<Value, String> {
     let mut types = ask.types;
     types.sort();
     let (streams, _) =
-        crate::objects::activities::chart_streams_read(conn, &ask.id, &types.join(","))
+        crate::objects::activities::chart_streams_read(conn, &ask.id, &types.join(","), ask.packed)
             .map_err(|error| error.to_string())?;
     to_result(&streams.unwrap_or_default())
+}
+
+fn activity_range(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkRangeAsk = params(ask)?;
+    let range = crate::persistence::fitness::activity_range::activity_range(
+        conn, &ask.id, ask.from, ask.to,
+    );
+    to_result(&FfiLinkActivityRange { range })
 }
 
 fn activity_intervals(conn: &Connection, ask: Value) -> Result<Value, String> {
@@ -3782,6 +5685,45 @@ fn section_performance(conn: &Connection, ask: Value) -> Result<Value, String> {
             crate::persistence::sections::lap_curves::pooled::CurveRead::Computed,
         ),
     )
+}
+
+/// The chosen laps' streams along the section's line. An answer that was held
+/// is served as it was; the first ask decodes each lap's track and streams.
+fn section_series(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkSeriesAsk = params(ask)?;
+    known_section(conn, &ask.id)?;
+    let laps: Vec<(String, u32)> = ask
+        .laps
+        .into_iter()
+        .map(|lap| (lap.activity_id, lap.start_index))
+        .collect();
+    let answer = crate::persistence::sections::lap_curves::pooled::cached_section_lap_series(
+        conn,
+        &ask.id,
+        ask.sport_type.as_deref(),
+        &laps,
+        &ask.series,
+    );
+    to_result((*answer).as_ref().map_err(Clone::clone)?)
+}
+
+/// The chosen attempts' streams along the route's representative track.
+fn route_series(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkSeriesAsk = params(ask)?;
+    known_route(conn, &ask.id)?;
+    let laps: Vec<(String, u32)> = ask
+        .laps
+        .into_iter()
+        .map(|lap| (lap.activity_id, lap.start_index))
+        .collect();
+    let answer = crate::persistence::sections::lap_curves::pooled::cached_route_lap_series(
+        conn,
+        &ask.id,
+        ask.sport_type.as_deref(),
+        &laps,
+        &ask.series,
+    );
+    to_result((*answer).as_ref().map_err(Clone::clone)?)
 }
 
 /// One section's standing, projected from the performance read the detail
@@ -4109,6 +6051,14 @@ fn sections_retired(conn: &Connection, _ask: Value) -> Result<Value, String> {
     ))
 }
 
+fn sections_names(conn: &Connection, _ask: Value) -> Result<Value, String> {
+    let names = crate::persistence::sections::named::pooled::named_corridors(conn)
+        .into_iter()
+        .map(crate::FfiNamedCorridor::from)
+        .collect();
+    to_result(&FfiLinkNamedCorridors { names })
+}
+
 fn activity_exercise_sets(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkActivityAsk = params(ask)?;
     let session = crate::objects::strength::exercise_session_from(conn, &ask.id)
@@ -4135,6 +6085,16 @@ fn insights_planned_events(conn: &Connection, ask: Value) -> Result<Value, Strin
     )
     .map_err(|error| error.to_string())?;
     to_result(&FfiLinkPlannedEvents { events })
+}
+
+fn calendar_screen(conn: &Connection, ask: Value) -> Result<Value, String> {
+    use crate::persistence::screens::pooled::CalendarScreenError;
+    let ask: crate::FfiCalendarScreenAsk = params(ask)?;
+    match crate::persistence::screens::pooled::calendar_screen_data(conn, &ask) {
+        Ok(screen) => to_result(&screen),
+        Err(CalendarScreenError::BadWindow(reason)) => Err(bad(reason)),
+        Err(CalendarScreenError::Database(error)) => Err(error.to_string()),
+    }
 }
 
 fn insights_workout_sections(conn: &Connection, ask: Value) -> Result<Value, String> {
@@ -4207,6 +6167,38 @@ fn fitness_loads(conn: &Connection, ask: Value) -> Result<Value, String> {
     to_result(&FfiLinkDayLoads::of(days))
 }
 
+fn fitness_totals(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkTotalsAsk = params(ask)?;
+    let (start, end) = seconds_window(ask.start_ts, ask.end_ts)?;
+    let today =
+        chrono::NaiveDate::parse_from_str(&crate::persistence::wellness::today_iso(), "%Y-%m-%d")
+            .map_err(|error| error.to_string())?;
+    let totals = crate::persistence::fitness::derivations::pooled::totals_series(
+        conn,
+        start,
+        end,
+        ask.bucket,
+        &ask.sport_families,
+        today,
+    )
+    .map_err(|reason| bad(&reason))?;
+    to_result(&totals)
+}
+
+fn fitness_activities(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkActivitiesAsk = params(ask)?;
+    let (start, end) = seconds_window(ask.start_ts, ask.end_ts)?;
+    let columns = crate::persistence::fitness::activity_columns::activity_columns(
+        conn,
+        start,
+        end,
+        &ask.sport_families,
+        ask.pair,
+    )
+    .map_err(|error| error.to_string())?;
+    to_result(&columns)
+}
+
 fn fitness_zones(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkZonesAsk = params(ask)?;
     let (start, end) = seconds_window(ask.start_ts, ask.end_ts)?;
@@ -4218,6 +6210,22 @@ fn fitness_zones(conn: &Connection, ask: Value) -> Result<Value, String> {
         end,
     );
     to_result(&zones)
+}
+
+fn fitness_zone_series(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkZoneSeriesAsk = params(ask)?;
+    let (start, end) = seconds_window(ask.start_ts, ask.end_ts)?;
+    let bucket = crate::persistence::fitness::derivations::pooled::ZoneBucket::parse(&ask.bucket)
+        .ok_or_else(|| bad("bucket is week or month"))?;
+    let series = crate::persistence::fitness::derivations::pooled::zone_series(
+        conn,
+        &ask.sport_type,
+        &ask.zone_type,
+        start,
+        end,
+        bucket,
+    )?;
+    to_result(&series)
 }
 
 /// The wall-clock second a curve window ends at, when the ask names one.
@@ -4258,6 +6266,80 @@ fn fitness_pace_curve(conn: &Connection, ask: Value) -> Result<Value, String> {
     )
     .map_err(|error| error.to_string())?;
     to_result(&FfiLinkPaceCurve { curve })
+}
+
+fn fitness_hr_curve(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkHeartRateCurveAsk = params(ask)?;
+    let days = day_window(ask.days)?;
+    let clock = crate::widget_snapshot::Clock::now();
+    let end = window_end(ask.end_ts)?.unwrap_or(clock.now_wall_seconds);
+    let curve = crate::persistence::fitness::hr_curve::heart_rate_curve_ending(
+        conn,
+        &ask.sport,
+        days,
+        end,
+        clock.now_seconds,
+    )
+    .map_err(|error| error.to_string())?;
+    to_result(&FfiLinkHeartRateCurve { curve })
+}
+
+fn fitness_curve_set(conn: &Connection, ask: Value) -> Result<Value, String> {
+    use super::curve_set::{FfiLinkCurveSetAsk, MAX_WINDOWS, Window, curve_set};
+    let ask: FfiLinkCurveSetAsk = params(ask)?;
+    if ask.windows.is_empty() || ask.windows.len() > MAX_WINDOWS {
+        return Err(bad(&format!("windows takes one to {MAX_WINDOWS}")));
+    }
+    let windows = ask
+        .windows
+        .iter()
+        .map(|window| {
+            Ok(Window {
+                days: day_window(window.days)?,
+                end: window_end(window.end_ts)?,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let set = curve_set(
+        conn,
+        ask.kind,
+        &ask.sport,
+        ask.gap,
+        &windows,
+        crate::widget_snapshot::Clock::now(),
+    )
+    .map_err(|error| error.to_string())?;
+    to_result(&set)
+}
+
+fn compare_ids(ids: &[String]) -> Result<(), String> {
+    use super::compare::{MAX_IDS, MIN_IDS};
+    if (MIN_IDS..=MAX_IDS).contains(&ids.len()) {
+        Ok(())
+    } else {
+        Err(bad(&format!("ids takes {MIN_IDS} to {MAX_IDS}")))
+    }
+}
+
+fn compare_series(conn: &Connection, ask: Value) -> Result<Value, String> {
+    use super::compare::{FfiLinkCompareSeriesAsk, MAX_POINTS};
+    let ask: FfiLinkCompareSeriesAsk = params(ask)?;
+    compare_ids(&ask.ids)?;
+    if ask.types.is_empty() {
+        return Err(bad("types takes at least one"));
+    }
+    if !(1..=MAX_POINTS).contains(&ask.points) {
+        return Err(bad(&format!("points takes 1 to {MAX_POINTS}")));
+    }
+    let series = super::compare::compare_series(conn, &ask).map_err(|error| error.to_string())?;
+    to_result(&series)
+}
+
+fn compare_curves(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: super::compare::FfiLinkCompareCurvesAsk = params(ask)?;
+    compare_ids(&ask.ids)?;
+    let curves = super::compare::compare_curves(conn, &ask).map_err(|error| error.to_string())?;
+    to_result(&curves)
 }
 
 fn fitness_best_efforts(conn: &Connection, ask: Value) -> Result<Value, String> {
@@ -4369,6 +6451,24 @@ fn link_session(
         estimated_one_rep_max: session
             .estimated_one_rep_max_kg
             .map(|kg| display_weight(kg, unit)),
+        sets: session
+            .sets
+            .into_iter()
+            .map(|set| FfiLinkSessionSet {
+                set_order: set.set_order,
+                repetitions: set.repetitions,
+                weight: set.weight_kg.map(|kg| display_weight(kg, unit)),
+                duration_secs: set.duration_secs,
+                estimated_one_rep_max: set
+                    .estimated_one_rep_max_kg
+                    .map(|kg| display_weight(kg, unit)),
+            })
+            .collect(),
+        volume: display_weight(session.volume_kg, unit),
+        set_count: session.set_count,
+        set_best_set_record: session.set_best_set_record,
+        set_one_rep_record: session.set_one_rep_record,
+        set_volume_record: session.set_volume_record,
     }
 }
 
@@ -4412,6 +6512,43 @@ fn strength_exercise(conn: &Connection, ask: Value) -> Result<Value, String> {
     let detail = crate::persistence::screens::exercise_detail_data(conn, ask.exercise_category)
         .map_err(|error| error.to_string())?;
     to_result(&link_exercise(detail, athlete_unit(conn)?))
+}
+
+fn link_index_row(
+    row: crate::persistence::screens::ExerciseIndexRow,
+    unit: WeightUnit,
+) -> FfiLinkExerciseIndexRow {
+    let records = row.detail.records;
+    FfiLinkExerciseIndexRow {
+        exercise_category: row.category,
+        exercise_name: row.name,
+        primary_muscles: row.primary_muscles,
+        secondary_muscles: row.secondary_muscles,
+        sessions: row.sessions,
+        first_done: row.first_done as f64,
+        last_done: row.last_done as f64,
+        best_set: records.best_set.map(|session| link_session(session, unit)),
+        one_rep_max: records.one_rep_max.map(|record| link_record(record, unit)),
+        best_volume: records.best_volume.map(|record| link_record(record, unit)),
+        recent_one_rep_max: row
+            .recent_one_rep_max
+            .into_iter()
+            .map(|record| link_record(record, unit))
+            .collect(),
+    }
+}
+
+fn strength_exercises(conn: &Connection, _ask: Value) -> Result<Value, String> {
+    let unit = athlete_unit(conn)?;
+    let rows = crate::persistence::screens::exercise_index_data(conn)
+        .map_err(|error| error.to_string())?;
+    to_result(&FfiLinkExerciseIndex {
+        weight_symbol: unit.symbol().to_string(),
+        exercises: rows
+            .into_iter()
+            .map(|row| link_index_row(row, unit))
+            .collect(),
+    })
 }
 
 fn strength_muscle(conn: &Connection, ask: Value) -> Result<Value, String> {
@@ -4780,6 +6917,67 @@ fn strength_rename_workout(
     )
 }
 
+fn views_list(conn: &Connection, _ask: Value) -> Result<Value, String> {
+    to_result(&FfiLinkViewList {
+        views: crate::persistence::saved_views::list(conn)?,
+    })
+}
+
+fn views_save(
+    engine: &mut crate::persistence::PersistentEngine,
+    ask: Value,
+) -> Result<Written, String> {
+    let ask: FfiLinkViewSaveAsk = params(ask)?;
+    let now = crate::widget_snapshot::Clock::now().now_seconds;
+    let saved = crate::persistence::saved_views::save(&engine.db, &ask.name, &ask.address, now)?;
+    let verb = if saved.replaced { "Replaced" } else { "Saved" };
+    Ok(Written {
+        result: to_result(&saved)?,
+        moved: "views",
+        summary: format!("{verb} the view {}", saved.view.name),
+        target_id: saved.view.id.clone(),
+        starts_backfill: false,
+    })
+}
+
+fn views_rename(
+    engine: &mut crate::persistence::PersistentEngine,
+    ask: Value,
+) -> Result<Written, String> {
+    let ask: FfiLinkViewRenameAsk = params(ask)?;
+    let now = crate::widget_snapshot::Clock::now().now_seconds;
+    let view = crate::persistence::saved_views::rename(&engine.db, &ask.id, &ask.name, now)?;
+    Ok(Written {
+        result: to_result(&view)?,
+        moved: "views",
+        summary: format!("Renamed a view to {}", view.name),
+        target_id: ask.id,
+        starts_backfill: false,
+    })
+}
+
+fn views_reorder(
+    engine: &mut crate::persistence::PersistentEngine,
+    ask: Value,
+) -> Result<Written, String> {
+    let ask: FfiLinkViewReorderAsk = params(ask)?;
+    crate::persistence::saved_views::reorder(&engine.db, &ask.ids)?;
+    done(
+        "views",
+        String::new(),
+        format!("Arranged {} views", ask.ids.len()),
+    )
+}
+
+fn views_remove(
+    engine: &mut crate::persistence::PersistentEngine,
+    ask: Value,
+) -> Result<Written, String> {
+    let ask: FfiLinkViewRemoveAsk = params(ask)?;
+    let name = crate::persistence::saved_views::remove(&engine.db, &ask.id)?;
+    done("views", ask.id, format!("Removed the view {name}"))
+}
+
 fn strength_delete_workout(
     engine: &mut crate::persistence::PersistentEngine,
     ask: Value,
@@ -4858,6 +7056,23 @@ fn settings_thresholds(conn: &Connection, _ask: Value) -> Result<Value, String> 
     to_result(&crate::persistence::screens::thresholds_screen_data(conn))
 }
 
+fn settings_threshold_history(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkThresholdHistoryAsk = params(ask)?;
+    let day = |day: &Option<String>| day.as_deref().map(iso_day).transpose();
+    let (oldest, newest) = (day(&ask.oldest)?, day(&ask.newest)?);
+    if let (Some(oldest), Some(newest)) = (oldest, newest)
+        && newest < oldest
+    {
+        return Err(bad("the window ends before it starts"));
+    }
+    let today = iso_day(&crate::persistence::wellness::today_iso())?;
+    to_result(&crate::persistence::threshold_history::threshold_history(
+        conn,
+        crate::persistence::threshold_history::Window::new(oldest, newest),
+        today,
+    ))
+}
+
 fn status_background_jobs(conn: &Connection, _ask: Value) -> Result<Value, String> {
     let data = crate::persistence::screens::background_jobs_data(conn)
         .map_err(|error| error.to_string())?;
@@ -4870,6 +7085,12 @@ fn status_cache(conn: &Connection, _ask: Value) -> Result<Value, String> {
     to_result(&data)
 }
 
+fn status_library(conn: &Connection, _ask: Value) -> Result<Value, String> {
+    let data =
+        crate::persistence::screens::library_status(conn).map_err(|error| error.to_string())?;
+    to_result(&data)
+}
+
 fn status_backup(conn: &Connection, _ask: Value) -> Result<Value, String> {
     let data =
         crate::persistence::screens::backup_screen_data(conn).map_err(|error| error.to_string())?;
@@ -4877,14 +7098,36 @@ fn status_backup(conn: &Connection, _ask: Value) -> Result<Value, String> {
 }
 
 fn status_linked_devices(conn: &Connection, caller: &Caller, _ask: Value) -> Result<Value, String> {
-    let devices = crate::persistence::linked_devices::list(conn, caller.connections)
-        .map_err(|error| error.to_string())?;
+    let devices = crate::persistence::linked_devices::list(
+        conn,
+        caller.connections,
+        crate::remote::service::now(),
+    )
+    .map_err(|error| error.to_string())?;
     let this_browser = crate::persistence::linked_devices::id_of(conn, caller.browser)
         .map_err(|error| error.to_string())?;
     to_result(&FfiLinkDevicesAnswer {
         devices,
         this_browser,
     })
+}
+
+/// The asking browser's own connections, newest first, at most the limit it
+/// names and the history keeps. A browser that is not linked is refused.
+fn status_connections(conn: &Connection, caller: &Caller, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkConnectionsAsk = params(ask)?;
+    let Some(device) = crate::persistence::linked_devices::id_of(conn, caller.browser)
+        .map_err(|error| error.to_string())?
+    else {
+        return Err(super::scope::NOT_LINKED.into());
+    };
+    let limit = ask
+        .limit
+        .unwrap_or(crate::persistence::linked_devices::CONNECTION_ROWS)
+        .min(crate::persistence::linked_devices::CONNECTION_ROWS);
+    let connections = crate::persistence::linked_devices::recent_connections(conn, &device, limit)
+        .map_err(|error| error.to_string())?;
+    to_result(&FfiLinkConnectionsAnswer { connections })
 }
 
 fn status_coverage(conn: &Connection, _ask: Value) -> Result<Value, String> {
@@ -4917,6 +7160,30 @@ fn section_rename(
     })
 }
 
+/// Takes a name back. An intent id that names no name, a second removal
+/// included, is refused before anything changes.
+fn section_remove_name(
+    engine: &mut crate::persistence::PersistentEngine,
+    ask: Value,
+) -> Result<Written, String> {
+    let ask: FfiLinkNameRemoveAsk = params(ask)?;
+    let name = engine
+        .get_named_corridors()
+        .into_iter()
+        .find(|corridor| corridor.intent_id == ask.intent_id)
+        .ok_or_else(|| format!("Name not found: {}", ask.intent_id))?;
+    engine
+        .remove_named_corridor(&ask.intent_id)
+        .map_err(|error| error.to_string())?;
+    Ok(Written {
+        result: to_result(&FfiLinkWriteDone { ok: true })?,
+        moved: "sections",
+        target_id: ask.intent_id,
+        summary: format!("Removed the name {}", name.name),
+        starts_backfill: false,
+    })
+}
+
 /// The answer every edit gives: it was made.
 fn done(moved: &'static str, target_id: String, summary: String) -> Result<Written, String> {
     Ok(Written {
@@ -4928,9 +7195,16 @@ fn done(moved: &'static str, target_id: String, summary: String) -> Result<Writt
     })
 }
 
+fn calendar_fetch_window(_browser: &str, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkCalendarFetchAsk = params(ask)?;
+    let (oldest, newest) = crate::objects::sync::fetch_calendar_window(&ask.oldest, &ask.newest)?;
+    to_result(&FfiLinkCalendarFetched { oldest, newest })
+}
+
 fn import_begin(browser: &str, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkImportBeginAsk = params(ask)?;
-    if ask.size.fract() != 0.0 || !(0.0..=super::import::MAX_BYTES as f64).contains(&ask.size) {
+    if ask.size.fract() != 0.0 || !(0.0..=super::import::MAX_BEGIN_BYTES as f64).contains(&ask.size)
+    {
         return Err("size is not a whole number of bytes the phone takes".into());
     }
     let begun = super::import::begin(
@@ -4955,25 +7229,119 @@ fn import_commit(browser: &str, ask: Value) -> Result<Value, String> {
     })
 }
 
+fn import_confirm(browser: &str, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkImportRef = params(ask)?;
+    super::import::confirm(browser, ask.import_id)?;
+    to_result(&FfiLinkWriteDone { ok: true })
+}
+
+fn import_preview(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkImportPreviewAsk = params(ask)?;
+    let preview = match super::import::stage(ask.import_id) {
+        Some(super::import::Stage::Scanned { run_id, .. }) => {
+            crate::ffi_types::FfiImportPreview::read(conn, run_id, ask.kind, ask.offset, ask.limit)
+        }
+        _ => None,
+    };
+    to_result(&FfiLinkImportPreview { preview })
+}
+
 fn import_cancel(browser: &str, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkImportRef = params(ask)?;
     super::import::cancel(browser, ask.import_id)?;
     to_result(&FfiLinkWriteDone { ok: true })
 }
 
-fn import_status(_conn: &Connection, _ask: Value) -> Result<Value, String> {
-    use crate::net::import::{Halt, State};
-    let snapshot = crate::net::import::progress_now();
-    let (state, stopped, detail) = match snapshot.state {
-        State::Idle => ("idle", None, None),
-        State::Running => ("running", None, None),
-        State::Done => ("done", None, None),
-        State::Stopped(Halt::Cancelled) => ("stopped", Some("cancelled"), None),
-        State::Stopped(Halt::Unreadable(why)) => ("stopped", Some("unreadable"), Some(why)),
-        State::Stopped(Halt::Unstorable) => ("stopped", Some("unstorable"), None),
+fn import_stop(_browser: &str, _ask: Value) -> Result<Value, String> {
+    crate::net::import::cancel();
+    to_result(&FfiLinkWriteDone { ok: true })
+}
+
+/// The most digests one `import.check` answers.
+pub const IMPORT_CHECK_MAX: usize = 1000;
+
+fn import_check(conn: &Connection, ask: Value) -> Result<Value, String> {
+    use crate::persistence::{import_runs, ride_sources};
+    let ask: FfiLinkImportCheckAsk = params(ask)?;
+    if ask.sha256s.len() > IMPORT_CHECK_MAX {
+        return Err(format!(
+            "import.check takes at most {IMPORT_CHECK_MAX} digests"
+        ));
+    }
+    let mut files = Vec::with_capacity(ask.sha256s.len());
+    for sha256 in ask.sha256s {
+        let activity_id =
+            ride_sources::settled_file_row(conn, &sha256).map_err(|e| e.to_string())?;
+        let known = import_runs::seen(conn, &sha256).map_err(|e| e.to_string())?;
+        let read_without_ride = known
+            .is_some_and(|seen| matches!(seen.outcome.as_str(), "not_activity" | "unsupported"));
+        files.push(FfiLinkImportKnown {
+            held: activity_id.is_some() || read_without_ride,
+            activity_id,
+            sha256,
+        });
+    }
+    to_result(&FfiLinkImportChecked { files })
+}
+
+fn import_status(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkImportRef = params(ask)?;
+    to_result(&import_status_of(
+        conn,
+        super::import::stage(ask.import_id),
+    )?)
+}
+
+/// The status of an import at `stage`, its counts read from its run.
+fn import_status_of(
+    conn: &Connection,
+    stage: Option<super::import::Stage>,
+) -> Result<FfiLinkImportStatus, String> {
+    use super::import::Stage;
+    use crate::net::import::{Halt, Progress};
+    use crate::persistence::import_runs::{self, RunState};
+    let halted = |halt: Halt| match halt {
+        Halt::Cancelled => ("stopped", Some("cancelled"), None),
+        Halt::Unreadable(why) => ("stopped", Some("unreadable"), Some(why)),
+        Halt::Unstorable => ("stopped", Some("unstorable"), None),
     };
-    let progress = snapshot.progress;
-    to_result(&FfiLinkImportStatus {
+    let ((state, stopped, detail), progress) = match stage {
+        None => (("idle", None, None), Progress::default()),
+        Some(Stage::Receiving) => (("receiving", None, None), Progress::default()),
+        Some(Stage::Scanning) => (("scanning", None, None), Progress::default()),
+        Some(Stage::Halted(halt)) => (halted(halt), Progress::default()),
+        Some(Stage::Scanned { run_id, confirmed }) => {
+            let read = |e: rusqlite::Error| e.to_string();
+            let (Some(run), Some(progress)) = (
+                import_runs::run(conn, run_id).map_err(read)?,
+                crate::net::import::progress_of_run(conn, run_id).map_err(read)?,
+            ) else {
+                return import_status_of(conn, None);
+            };
+            let reason = run.halt_reason.unwrap_or_default();
+            let state = match run.state {
+                RunState::Scanning => ("scanning", None, None),
+                // The job takes the run up on its own thread, so a confirmed
+                // run reads previewed for a moment after the confirm answers.
+                // A job that stopped before it took the run up leaves it
+                // previewed, and says why only in this process.
+                RunState::Previewed if confirmed => {
+                    crate::net::import::halt_of_run(run_id).map_or(("running", None, None), halted)
+                }
+                RunState::Previewed => ("scanned", None, None),
+                RunState::Running => ("running", None, None),
+                RunState::Done => ("done", None, None),
+                RunState::Stopped => halted(Halt::Cancelled),
+                RunState::Failed => match reason.strip_prefix("unreadable: ") {
+                    Some(why) => halted(Halt::Unreadable(why.to_owned())),
+                    None if reason == "unstorable" => halted(Halt::Unstorable),
+                    None => halted(Halt::Unreadable(reason)),
+                },
+            };
+            (state, progress)
+        }
+    };
+    Ok(FfiLinkImportStatus {
         state: state.to_owned(),
         stopped: stopped.map(str::to_owned),
         detail,
@@ -4983,6 +7351,9 @@ fn import_status(_conn: &Connection, _ask: Value) -> Result<Value, String> {
         failed: progress.failed,
         other_format: progress.other_format,
         skipped: progress.skipped,
+        ambiguous: progress.ambiguous,
+        stored_keys: progress.stored_keys,
+        ambiguous_keys: progress.ambiguous_keys,
         current: progress.current,
         failures: progress
             .failures
@@ -5021,7 +7392,7 @@ pub fn answer_spool(browser: &str, request: &str) -> String {
             log::warn!("veloqrs: [remote] a write was made and not logged");
         }
     }
-    if result.is_ok() && request.method == "import.commit" {
+    if result.is_ok() && request.method == "import.confirm" {
         let target = request.params["importId"].to_string();
         let logged = crate::persistence::settings_conn::with_settings_conn(|conn| {
             crate::persistence::linked_devices::record_write(
@@ -5029,7 +7400,7 @@ pub fn answer_spool(browser: &str, request: &str) -> String {
                 browser,
                 &request.method,
                 &target,
-                "Sent a collection of rides to import",
+                "Imported a collection of rides it sent",
                 super::service::now(),
             )
         });
@@ -5095,8 +7466,16 @@ pub fn answer_spool_bytes(browser: &str, request: &str) -> Answer {
 /// The writer's options for an `export.begin` ask.
 fn export_options(
     ask: Value,
-) -> Result<crate::persistence::library_export::LibraryExportOptions, String> {
-    use crate::persistence::library_export::{LibraryExportForm, LibraryExportOptions};
+) -> Result<
+    (
+        crate::persistence::library_export::LibraryExportOptions,
+        crate::persistence::library_export::RideNarrowing,
+    ),
+    String,
+> {
+    use crate::persistence::library_export::{
+        LibraryExportForm, LibraryExportOptions, RideNarrowing,
+    };
     let ask: FfiLinkExportBeginAsk = params(ask)?;
     if ask.since.is_some_and(|since| !since.is_finite()) {
         return Err("since is not a time".into());
@@ -5104,19 +7483,41 @@ fn export_options(
     if ask.until.is_some_and(|until| !until.is_finite()) {
         return Err("until is not a time".into());
     }
-    Ok(LibraryExportOptions {
-        since: ask.since,
-        until: ask.until,
-        form: match ask.form {
-            FfiLinkExportForm::Encrypted => LibraryExportForm::Encrypted,
-            FfiLinkExportForm::Decrypted => LibraryExportForm::Decrypted,
+    let narrowing = RideNarrowing {
+        sports: ask.sports.unwrap_or_default(),
+        keys: ask.keys.unwrap_or_default(),
+    };
+    narrowing.check()?;
+    Ok((
+        LibraryExportOptions {
+            since: ask.since,
+            until: ask.until,
+            form: match ask.form {
+                FfiLinkExportForm::Encrypted => LibraryExportForm::Encrypted,
+                FfiLinkExportForm::Decrypted => LibraryExportForm::Decrypted,
+                FfiLinkExportForm::Gpx => LibraryExportForm::Gpx,
+                FfiLinkExportForm::Fit => LibraryExportForm::Fit,
+                FfiLinkExportForm::Table => LibraryExportForm::Table,
+            },
         },
-    })
+        narrowing,
+    ))
 }
 
 fn export_begin(browser: &str, ask: Value) -> Result<Value, String> {
-    let export_id = super::export::begin(browser, export_options(ask)?)?;
+    let (options, narrowing) = export_options(ask)?;
+    let export_id = super::export::begin(browser, options, narrowing)?;
     to_result(&FfiLinkExportBegun { export_id })
+}
+
+fn export_estimate(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let (options, narrowing) = export_options(ask)?;
+    let estimate =
+        crate::persistence::library_export::estimate_library_export(conn, options, &narrowing)?;
+    to_result(&FfiLinkExportEstimate {
+        rides: estimate.rides,
+        bytes: estimate.bytes,
+    })
 }
 
 fn export_status(browser: &str, ask: Value) -> Result<Value, String> {
@@ -5129,6 +7530,7 @@ fn export_status(browser: &str, ask: Value) -> Result<Value, String> {
         rides_done: status.rides_done,
         sha256: status.sha256,
         error: status.error,
+        unreadable_originals: status.unreadable_originals,
     })
 }
 
@@ -5709,6 +8111,37 @@ fn heatmap_set_hidden_many(
     done("activities", String::new(), summary)
 }
 
+fn activity_ready_many(
+    _engine: &mut crate::persistence::PersistentEngine,
+    ask: Value,
+) -> Result<Written, String> {
+    let ask: FfiLinkReadyManyAsk = params(ask)?;
+    let count = ask
+        .activity_ids
+        .iter()
+        .collect::<std::collections::HashSet<_>>()
+        .len();
+    crate::objects::ready_many::start(ask.activity_ids)?;
+    let noun = if count == 1 { "activity" } else { "activities" };
+    done(
+        "activities",
+        String::new(),
+        format!("Started fetching {count} {noun} again"),
+    )
+}
+
+fn activity_stop_ready_many(
+    _engine: &mut crate::persistence::PersistentEngine,
+    _ask: Value,
+) -> Result<Written, String> {
+    crate::objects::ready_many::READY_MANY.stop();
+    done(
+        "activities",
+        String::new(),
+        "Stopped fetching activities again".into(),
+    )
+}
+
 fn detection_settings(conn: &Connection, _ask: Value) -> Result<Value, String> {
     let strictness =
         crate::persistence::settings::match_config_from(conn).map_err(|error| error.to_string())?;
@@ -5832,6 +8265,151 @@ fn detection_set_section_config(
     done("settings", String::new(), summary)
 }
 
+/// The points a preview line is capped to on the link.
+const PREVIEW_LINE_POINTS: usize = 400;
+
+/// The longest the link waits on one grouping run before it asks the run to stop.
+const GROUPING_PREVIEW_CEILING: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn link_preview_section(section: crate::FfiPreviewSection) -> FfiLinkDetectionPreviewSection {
+    let line = crate::persistence::codec::decode_polyline(&section.polyline).unwrap_or_default();
+    let line = crate::persistence::screens::capped_line(&line, PREVIEW_LINE_POINTS);
+    FfiLinkDetectionPreviewSection {
+        id: section.id,
+        live_id: section.live_id,
+        status: section.status,
+        name: section.name,
+        packed_line: crate::persistence::codec::pack_line(&line),
+        visits: section.visits,
+        distance_m: section.distance_m,
+        elevation_gain_m: section.elevation_gain_m,
+        avg_grade_percent: section.avg_grade_percent,
+        pinned: section.pinned,
+    }
+}
+
+/// The word a serialised enum variant is spelled as on the wire.
+fn wire_word<T: Serialize>(value: &T) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|word| word.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+fn detection_preview_areas(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkDetectionPreviewAreasAsk = params(ask)?;
+    let areas = crate::persistence::sections::preview::pooled::preview_centres(conn, ask.limit);
+    to_result(&FfiLinkDetectionPreviewAreas { areas })
+}
+
+fn detection_preview_current(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkDetectionPreviewPointAsk = params(ask)?;
+    if !ask.lat.is_finite() || !ask.lng.is_finite() {
+        return Err("the point is not finite".to_owned());
+    }
+    let sections =
+        crate::persistence::sections::preview::pooled::preview_current(conn, ask.lat, ask.lng);
+    to_result(&FfiLinkDetectionPreviewCurrent {
+        sections: sections.map(|sections| sections.into_iter().map(link_preview_section).collect()),
+    })
+}
+
+fn detection_preview_progress(_conn: &Connection, _ask: Value) -> Result<Value, String> {
+    let progress = crate::objects::preview::SectionPreview::new().progress();
+    to_result(&FfiLinkDetectionPreviewProgress {
+        state: wire_word(&progress.state),
+        phase: progress.phase,
+        completed: progress.completed,
+        total: progress.total,
+        percent: progress.percent,
+    })
+}
+
+fn detection_preview_take(_conn: &Connection, _ask: Value) -> Result<Value, String> {
+    let payload = crate::objects::preview::SectionPreview::new()
+        .take()
+        .map(|result| FfiLinkDetectionPreviewPayload {
+            pool: result.pool,
+            elapsed_ms: result.elapsed_ms,
+            config: result.config,
+            counts: FfiLinkDetectionPreviewCounts {
+                current: result.counts.current,
+                proposed: result.counts.proposed,
+                unchanged: result.counts.unchanged,
+                changed: result.counts.changed,
+                new: result.counts.new,
+                gone: result.counts.gone,
+            },
+            sections: result
+                .sections
+                .into_iter()
+                .map(link_preview_section)
+                .collect(),
+        });
+    to_result(&FfiLinkDetectionPreviewTaken { payload })
+}
+
+fn detection_grouping_preview(_conn: &Connection, ask: Value) -> Result<Value, String> {
+    use crate::objects::preview::{FfiGroupingOutcome, RouteGroupingPreview};
+    let ask: FfiLinkGroupingPreviewAsk = params(ask)?;
+    check_strictness(&ask.strictness)?;
+    let preview = RouteGroupingPreview::new();
+    let run = preview.run(
+        ask.strictness.min_match_pct,
+        ask.strictness.endpoint_threshold,
+    );
+    // The grouping itself cannot be interrupted, so past the ceiling the link asks the run to
+    // discard its result and answers that it was cancelled.
+    let outcome = crate::runtime::block_on(async {
+        tokio::time::timeout(GROUPING_PREVIEW_CEILING, run).await
+    });
+    let outcome = match outcome {
+        Ok(outcome) => outcome.map_err(|error| error.to_string())?,
+        Err(_) => {
+            let _ = preview.cancel();
+            FfiGroupingOutcome::Cancelled
+        }
+    };
+    to_result(&match outcome {
+        FfiGroupingOutcome::Grouped { groups, spreads } => FfiLinkGroupingPreview {
+            outcome: "grouped".to_owned(),
+            groups,
+            spreads,
+        },
+        FfiGroupingOutcome::Cancelled => FfiLinkGroupingPreview {
+            outcome: "cancelled".to_owned(),
+            groups: Vec::new(),
+            spreads: Vec::new(),
+        },
+        FfiGroupingOutcome::Refused => FfiLinkGroupingPreview {
+            outcome: "refused".to_owned(),
+            groups: Vec::new(),
+            spreads: Vec::new(),
+        },
+    })
+}
+
+fn detection_preview_start(_browser: &str, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkDetectionPreviewStartAsk = params(ask)?;
+    if !ask.lat.is_finite() || !ask.lng.is_finite() {
+        return Err("the point is not finite".to_owned());
+    }
+    check_section_config(&ask.config)?;
+    let started = crate::objects::preview::SectionPreview::new()
+        .start(ask.lat, ask.lng, ask.config)
+        .map_err(|error| error.to_string())?;
+    to_result(&FfiLinkDetectionPreviewStarted {
+        outcome: wire_word(&started.outcome),
+        retry_at_ms: started.retry_at_ms,
+    })
+}
+
+fn detection_preview_cancel(_browser: &str, _ask: Value) -> Result<Value, String> {
+    to_result(&FfiLinkDetectionPreviewCancelled {
+        cancelled: crate::objects::preview::SectionPreview::new().cancel(),
+    })
+}
+
 fn settings_set(
     engine: &mut crate::persistence::PersistentEngine,
     ask: Value,
@@ -5858,13 +8436,14 @@ fn settings_set(
 }
 
 fn threshold_label(field: crate::FfiThresholdField) -> &'static str {
-    use crate::FfiThresholdField::{Ftp, MaxHr, RestingHr, ThresholdHr, WeightKg};
+    use crate::FfiThresholdField::{Ftp, MaxHr, RestingHr, ThresholdHr, ThresholdPace, WeightKg};
     match field {
         Ftp => "FTP",
         ThresholdHr => "threshold heart rate",
         MaxHr => "maximum heart rate",
         RestingHr => "resting heart rate",
         WeightKg => "weight",
+        ThresholdPace => "threshold pace",
     }
 }
 
@@ -5881,10 +8460,47 @@ fn settings_set_threshold(
         &ask.sport,
         ask.field.into(),
         ask.value,
+        crate::persistence::fitness::sport_settings::parse_effective_from(
+            ask.effective_from.as_deref(),
+        )?,
     )?;
     let label = threshold_label(ask.field);
+    let from = ask
+        .effective_from
+        .as_deref()
+        .map(|day| format!(" from {day}"))
+        .unwrap_or_default();
     let summary = match ask.value {
-        Some(value) => format!("Set {} {label} to {value}", ask.sport),
+        Some(value) => format!("Set {} {label} to {value}{from}", ask.sport),
+        None => format!("Cleared the {} {label} set by hand{from}", ask.sport),
+    };
+    done("settings", ask.sport, summary)
+}
+
+fn settings_set_zones(
+    engine: &mut crate::persistence::PersistentEngine,
+    ask: Value,
+) -> Result<Written, String> {
+    let ask: FfiLinkZoneBoundsAsk = params(ask)?;
+    if !crate::persistence::screens::THRESHOLD_SPORTS.contains(&ask.sport.as_str()) {
+        return Err(format!("{} has no zones on the phone", ask.sport));
+    }
+    crate::persistence::fitness::zone_settings::set_zones(
+        &engine.db,
+        &ask.sport,
+        ask.kind.into(),
+        ask.upper.as_deref(),
+    )?;
+    let label = match ask.kind {
+        crate::FfiZoneKind::Power => "power zones",
+        crate::FfiZoneKind::HeartRate => "heart rate zones",
+        crate::FfiZoneKind::Pace => "pace zones",
+    };
+    let summary = match &ask.upper {
+        Some(upper) => {
+            let edges: Vec<String> = upper.iter().map(f64::to_string).collect();
+            format!("Set {} {label} to {}", ask.sport, edges.join(", "))
+        }
         None => format!("Cleared the {} {label} set by hand", ask.sport),
     };
     done("settings", ask.sport, summary)
@@ -5978,15 +8594,28 @@ pub fn answer_from(conn: &Connection, caller: &Caller, request: &str) -> String 
         return malformed();
     };
     let allowed = caller.reach == Reach::Linked || WATCH_METHODS.contains(&request.method.as_str());
-    let result = match method(&request.method)
-        .filter(|_| allowed)
-        .map(|method| &method.run)
-    {
-        Some(Run::Read(run)) => run(conn, request.params),
-        Some(Run::ReadAs(run)) => run(conn, caller, request.params),
-        _ => Err(format!("unknown method: {}", request.method)),
+    let result = match method(&request.method).filter(|_| allowed) {
+        Some(found) => match &found.run {
+            Run::Read(run) => run(conn, request.params).map(|answer| link_answer(found, answer)),
+            Run::ReadAs(run) => {
+                run(conn, caller, request.params).map(|answer| link_answer(found, answer))
+            }
+            _ => Err(format!("unknown method: {}", request.method)),
+        },
+        None => Err(format!("unknown method: {}", request.method)),
     };
-    reply(request.id, result)
+    reply_having(request.id, result, request.have.as_deref())
+}
+
+/// A reply, or `same` in its place when the client holds the result this
+/// read made. The digest is taken over the exact text the reply would carry.
+fn reply_having(id: u64, result: Result<Value, String>, have: Option<&str>) -> String {
+    if let (Ok(result), Some(have)) = (&result, have)
+        && veloq_link::digest::result_digest(&result.to_string()) == have
+    {
+        return json!({ "id": id, "same": true }).to_string();
+    }
+    reply(id, result)
 }
 
 /// Answer one write from the linked browser that presented `browser`, under
@@ -6006,9 +8635,13 @@ pub fn answer_write(
     };
     // The gate has already refused a peer that is not linked; a linked one is
     // held to the scopes the athlete granted it.
-    let held = crate::persistence::linked_devices::scope_of(&engine.db, browser)
-        .ok()
-        .flatten();
+    let held = crate::persistence::linked_devices::scope_of(
+        &engine.db,
+        browser,
+        crate::remote::service::now(),
+    )
+    .ok()
+    .flatten();
     if let Some(refusal) = held.and_then(|held| super::scope::refusal(Some(held), &request.method))
     {
         return Answered {

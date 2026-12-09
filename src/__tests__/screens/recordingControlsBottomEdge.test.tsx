@@ -27,6 +27,11 @@ import type { ReactTestInstance } from 'react-test-renderer';
 let mockParams: Record<string, string | undefined> = {};
 const mockEvents: never[] = [];
 
+jest.mock('@tanstack/react-query', () => {
+  const actual = jest.requireActual('@tanstack/react-query');
+  const queryClient = new actual.QueryClient();
+  return { ...actual, useQueryClient: () => queryClient };
+});
 jest.mock('@/shared/app/useAthlete', () => ({ useAthlete: () => ({ data: null }) }));
 jest.mock('@/features/recording/hooks/useRecordingScreenColors', () => {
   const actual = jest.requireActual('@/features/recording/hooks/useRecordingScreenColors');

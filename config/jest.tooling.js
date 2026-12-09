@@ -42,6 +42,7 @@ const toolingSuites = [
   'src/__tests__/bugs/suiteRealAccountAndBinary.test.ts',
   'src/__tests__/bugs/tracematchLockfileGuard.test.ts',
   'src/__tests__/bugs/unifiedConfigGenerated.test.ts',
+  'src/__tests__/lib/headlessLaunchers.test.ts',
   'src/__tests__/lib/storeMetadataChangelog.test.ts',
   'src/__tests__/lib/storePrivacyDeclarations.test.ts',
   'src/__tests__/plugins/withStoreKitConfiguration.test.ts',

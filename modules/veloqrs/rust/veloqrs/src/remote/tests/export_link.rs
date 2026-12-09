@@ -77,6 +77,7 @@ impl Gate for ExportGate {
                                         originals: 0,
                                         tables: 0,
                                         total_bytes: 0.0,
+                                        unreadable_originals: Vec::new(),
                                     },
                                     digest: digest_of(&dest),
                                 })

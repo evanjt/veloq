@@ -20,15 +20,19 @@ pub enum BackgroundJob {
     StreamBackfill,
     Cutover,
     PassRecount,
+    LibraryCheck,
+    PartRepair,
 }
 
 impl BackgroundJob {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Detection,
         Self::ElevationBackfill,
         Self::StreamBackfill,
         Self::Cutover,
         Self::PassRecount,
+        Self::LibraryCheck,
+        Self::PartRepair,
     ];
 
     /// The stored token, which is also the id the app names the job by.
@@ -39,6 +43,8 @@ impl BackgroundJob {
             Self::StreamBackfill => "streamBackfill",
             Self::Cutover => "cutover",
             Self::PassRecount => "passRecount",
+            Self::LibraryCheck => "libraryCheck",
+            Self::PartRepair => "partRepair",
         }
     }
 
@@ -130,7 +136,8 @@ uniffi::custom_type!(RunOutcome, String, {
 #[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiJobRun")]
 pub struct JobRun {
-    /// detection, elevationBackfill, streamBackfill, cutover or passRecount.
+    /// detection, elevationBackfill, streamBackfill, cutover, passRecount,
+    /// libraryCheck or partRepair.
     pub job: BackgroundJob,
     /// When the run finished, in epoch milliseconds, from
     /// [`super::attempts::now_ms`].

@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
+	"net/netip"
 	"strings"
 )
 
@@ -100,4 +102,50 @@ func EncodeSecret(bytes []byte) string {
 // DecodeSecret reads the bytes EncodeSecret wrote.
 func DecodeSecret(text string) ([]byte, error) {
 	return base64.RawURLEncoding.DecodeString(text)
+}
+
+// DirectCredentials are the ICE username fragment and password of a direct link, in lower-case hex.
+type DirectCredentials struct {
+	Ufrag string
+	Pwd   string
+}
+
+// DirectCredentialsFor derives what a direct link checks connectivity under: an HMAC of both fingerprints under the pairing secret, one label for each.
+func DirectCredentialsFor(secret []byte, browser, phone string) DirectCredentials {
+	mac := func(label string) []byte {
+		return digest(secret, append([][]byte{[]byte(label)}, lengthed(browser, phone)...)...)
+	}
+	return DirectCredentials{
+		Ufrag: hex.EncodeToString(mac("veloq link direct ufrag")[:8]),
+		Pwd:   hex.EncodeToString(mac("veloq link direct pwd")),
+	}
+}
+
+// DirectDescription is the answer a client sets for a direct link: the phone as an ICE-lite agent at address, sending the first DTLS message. mid is the one the client's offer names.
+func DirectDescription(credentials DirectCredentials, phoneFingerprint string, address netip.AddrPort, mid string) string {
+	family := "IP4"
+	if !address.Addr().Unmap().Is4() {
+		family = "IP6"
+	}
+	ip := address.Addr().Unmap()
+	lines := []string{
+		"v=0",
+		"o=- 1 2 IN IP4 127.0.0.1",
+		"s=-",
+		"t=0 0",
+		"a=ice-lite",
+		"a=group:BUNDLE " + mid,
+		"m=application 9 UDP/DTLS/SCTP webrtc-datachannel",
+		fmt.Sprintf("c=IN %s %s", family, ip),
+		"a=mid:" + mid,
+		"a=ice-ufrag:" + credentials.Ufrag,
+		"a=ice-pwd:" + credentials.Pwd,
+		"a=fingerprint:" + phoneFingerprint,
+		"a=setup:active",
+		"a=sctp-port:5000",
+		"a=max-message-size:262144",
+		fmt.Sprintf("a=candidate:1 1 udp 2130706431 %s %d typ host", ip, address.Port()),
+		"a=end-of-candidates",
+	}
+	return strings.Join(lines, "\r\n") + "\r\n"
 }

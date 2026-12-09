@@ -1,0 +1,74 @@
+# The backup spokes, the export explainer and the recovery key, from Backup.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://backup-settings", TARGET: "backup-settings-screen" }
+- scrollUntilVisible:
+    element: { id: "backup-destinations-row" }
+    direction: DOWN
+    timeout: 10000
+    optional: true
+- tapOn: { id: "backup-destinations-row", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "backup-destinations", ID: "backup-destinations-screen" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://backup-settings", TARGET: "backup-settings-screen" }
+- scrollUntilVisible:
+    element: { id: "backup-restore-row" }
+    direction: DOWN
+    timeout: 10000
+    optional: true
+- tapOn: { id: "backup-restore-row", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "backup-restore", ID: "backup-restore-screen" }
+- scrollUntilVisible:
+    element: { id: "backup-history-button" }
+    direction: DOWN
+    timeout: 10000
+    optional: true
+- tapOn: { id: "backup-history-button", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "backup-history", ID: "backup-history-screen" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://backup-settings", TARGET: "backup-settings-screen" }
+- scrollUntilVisible:
+    element: { id: "backup-export-row" }
+    direction: DOWN
+    timeout: 10000
+    optional: true
+- tapOn: { id: "backup-export-row", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "backup-export", ID: "backup-export-screen" }
+- tapOn: { id: "backup-info-export", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-explainer", ID: "explainer-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "explainer-sheet" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://backup-settings", TARGET: "backup-settings-screen" }
+- scrollUntilVisible:
+    element: { id: "backup-recovery-key" }
+    direction: DOWN
+    timeout: 10000
+    optional: true
+- tapOn: { id: "backup-recovery-key", optional: true }
+# A phone with a screen lock raises the device lock prompt here, which hides the screen. The
+# helper cancels it, and the screen stays up, locked.
+- runFlow:
+    file: ../../helpers/pass-device-lock-prompt.yaml
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "recovery-key", ID: "recovery-key-screen" }

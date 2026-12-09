@@ -28,17 +28,25 @@ interface UsePermissionUpgrade {
   upgradePermissions: () => Promise<PermissionUpgradeResult>;
   isUpgrading: boolean;
   error: string | null;
+  /**
+   * True when the last attempt could not reach the sign-in service. The
+   * upgrade cannot finish then, and a personal API key is checked with
+   * intervals.icu directly, without the proxy, so the prompt offers that route.
+   */
+  offersApiKey: boolean;
 }
 
 export function usePermissionUpgrade(): UsePermissionUpgrade {
   const { t } = useTranslation();
   const [isUpgrading, setIsUpgrading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [offersApiKey, setOffersApiKey] = useState(false);
   const isOnline = useIsOnline();
 
   const upgradePermissions = useCallback(async (): Promise<PermissionUpgradeResult> => {
-    const fail = (message: string): PermissionUpgradeResult => {
+    const fail = (message: string, unreachable = false): PermissionUpgradeResult => {
       setError(message);
+      setOffersApiKey(unreachable);
       return { granted: false, error: message };
     };
 
@@ -49,11 +57,12 @@ export function usePermissionUpgrade(): UsePermissionUpgrade {
     // The flow registers with the proxy before the browser opens, so offline
     // it can only fail, and what it fails with is the platform's English.
     if (!isOnline) {
-      return fail(t('login.oauthUnreachable'));
+      return fail(t('login.oauthUnreachable'), true);
     }
 
     setIsUpgrading(true);
     setError(null);
+    setOffersApiKey(false);
 
     try {
       const result = await startOAuthFlow(OAUTH.UPGRADE_SCOPES);
@@ -99,11 +108,12 @@ export function usePermissionUpgrade(): UsePermissionUpgrade {
       return { granted: false, error: null };
     } catch (err) {
       log.warn(`Permission upgrade failed: ${errorMessage(err)}`);
-      return fail(t(oauthFailureKey(err)));
+      const key = oauthFailureKey(err);
+      return fail(t(key), key === 'login.oauthUnreachable');
     } finally {
       setIsUpgrading(false);
     }
   }, [t, isOnline]);
 
-  return { upgradePermissions, isUpgrading, error };
+  return { upgradePermissions, isUpgrading, error, offersApiKey };
 }

@@ -1,3 +1,4 @@
+import { recordingOwnerId } from '@/shared/app/recordingOwner';
 import { useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { View, Keyboard } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -90,7 +91,7 @@ export function ManualEntryForm({
     Keyboard.dismiss();
     if (stopWaiting.current) return;
     const session = useRecordingStore.getState();
-    const owner = useAuthStore.getState().athleteId;
+    const owner = recordingOwnerId();
     // Another athlete's ride still sits in the store while its backup is handed
     // off after sign-in. It is not this athlete's to review or replace.
     const handingOff =

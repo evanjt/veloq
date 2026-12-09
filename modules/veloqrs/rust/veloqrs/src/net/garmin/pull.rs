@@ -9,6 +9,12 @@
 //! and a month that was part way is listed again with its stored rides
 //! skipped.
 //!
+//! After the rides, a library with no intervals.icu source takes its wellness
+//! vitals from Garmin: the trailing week every pass, then a year further back
+//! each pass from a cursor of its own, until two years in a row answer empty or
+//! the oldest ride's day is reached. intervals.icu serves wellness while it is
+//! connected, so the step asks nothing then.
+//!
 //! All of the pass's state is in settings rows that never travel in a backup:
 //! the originals they describe are on this device. The pass runs on a thread
 //! of its own, never holding the engine across a request. Garmin's pace and
@@ -16,6 +22,7 @@
 //! the request deferred, the pass waits the hold out and goes on.
 
 use super::ingest::{IngestError, Ingested};
+use super::wellness::GarminDay;
 use super::wire::ListedActivity;
 use super::{GarminClient, GarminError, dispatch};
 use crate::net::transport::NetError;
@@ -41,9 +48,27 @@ pub(crate) const STORED: &str = "veloq-garmin-pulled";
 /// have found it so: `id=passes,id=passes`.
 pub(crate) const SKIPPED: &str = "veloq-garmin-pull-skipped";
 
-/// The settings rows a pass keeps, which a record backup leaves out.
-pub(crate) const SETTING_KEYS: [&str; 6] =
-    [WATERMARK, CURSOR, FLOOR, BACKFILL_DONE, STORED, SKIPPED];
+/// The first day the wellness backfill has stored through.
+pub(crate) const WELLNESS_CURSOR: &str = "veloq-garmin-wellness-cursor";
+/// Backfill years in a row that Garmin answered with no wellness at all.
+pub(crate) const WELLNESS_EMPTY_YEARS: &str = "veloq-garmin-wellness-empty-years";
+/// Present once the wellness backfill has ended.
+pub(crate) const WELLNESS_DONE: &str = "veloq-garmin-wellness-done";
+
+/// The checkpoints a pass keeps in the Garmin source's row, which a record
+/// backup leaves out. Before they moved there they were settings rows, so a
+/// backup written then may still name them and the restore refuses them.
+pub(crate) const SETTING_KEYS: [&str; 9] = [
+    WATERMARK,
+    CURSOR,
+    FLOOR,
+    BACKFILL_DONE,
+    STORED,
+    SKIPPED,
+    WELLNESS_CURSOR,
+    WELLNESS_EMPTY_YEARS,
+    WELLNESS_DONE,
+];
 
 /// The first day Garmin could hold a ride, from which the whole history is
 /// listed.
@@ -65,6 +90,17 @@ const FAILURES_TO_STOP: u32 = 5;
 /// file that never decodes would otherwise hold the checkpoints for good.
 const SKIPS_TO_GIVE_UP: u32 = 3;
 
+/// Days of wellness every pass asks for again, today included: Garmin fills a
+/// night's HRV and sleep in the morning after it.
+const WELLNESS_TRAILING_DAYS: i64 = 7;
+
+/// Days of wellness one pass's backfill asks for, within the 366 days Garmin
+/// answers in one request.
+const WELLNESS_YEAR_DAYS: i64 = 365;
+
+/// Backfill years in a row that answer empty before the backfill ends.
+const WELLNESS_EMPTY_YEARS_TO_STOP: u32 = 2;
+
 /// The longest one sleep in a hold runs, so a stop is heard within it.
 const WAIT_STEP: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -81,6 +117,19 @@ pub enum Halt {
     Unreachable,
     /// The library the pass writes into is gone or not yet known.
     Unstorable,
+}
+
+impl Halt {
+    /// The word the source's row keeps as its last error.
+    fn word(&self) -> &'static str {
+        match self {
+            Halt::Cancelled => "cancelled",
+            Halt::Paused { .. } => "paused",
+            Halt::KeyRejected => "key_rejected",
+            Halt::Unreachable => "unreachable",
+            Halt::Unstorable => "unstorable",
+        }
+    }
 }
 
 /// Where the pull stands, for the settings screen to show.
@@ -109,10 +158,14 @@ pub fn state() -> PullState {
 
 /// What a pass reads and writes on the device.
 pub(crate) trait PullStore: Send + Sync {
+    /// A checkpoint, kept in the Garmin source's row.
     fn setting(&self, key: &str) -> Option<String>;
     fn set_setting(&self, key: &str, value: &str);
-    /// Remove a setting, so a reader finds it absent.
+    /// Remove a checkpoint, so a reader finds it absent.
     fn delete_setting(&self, key: &str);
+    /// Where a pull ended: the Garmin row's last success on a full walk, its
+    /// last error on a halt. A pull that was cancelled says nothing.
+    fn settled(&self, end: &Result<(), Halt>);
     /// Which of `ids` the device holds complete: stored from Garmin's
     /// original, or served in full by intervals.icu. Read in one query per
     /// window, off the engine's write lock.
@@ -127,34 +180,43 @@ pub(crate) trait PullStore: Send + Sync {
     /// Tell the athlete of a ride stored in a window that has finished, when
     /// it is news.
     fn announce(&self, listed: &ListedActivity);
+    /// Whether the pass fills the library's wellness from Garmin: only while
+    /// it has no intervals.icu source, which serves wellness when connected.
+    fn wants_wellness(&self) -> bool;
+    /// Store the vitals Garmin answered for these days. False when the
+    /// library is gone.
+    fn store_vitals(&self, days: &[GarminDay]) -> bool;
 }
 
 /// The library open at one install.
 pub(crate) struct InstallStore(pub(crate) u64);
 
 impl InstallStore {
-    /// Write one setting row, or remove it when `value` is `None`: the one
-    /// place a pass takes the engine's write lock for a setting.
+    /// Write one checkpoint into the Garmin row, or remove it when `value` is
+    /// `None`: the one place a pass takes the engine's write lock for one.
     fn write_setting(&self, key: &str, value: Option<&str>) {
+        use crate::persistence::library_sources::{FfiSourceKind, cursor_delete, cursor_set};
         let written = crate::persistence::with_persistent_engine_for(self.0, |e| match value {
-            Some(value) => e.set_setting(key, value),
-            None => e.delete_setting(key),
+            Some(value) => cursor_set(
+                &e.db,
+                FfiSourceKind::Garmin,
+                key,
+                value,
+                Utc::now().timestamp(),
+            ),
+            None => cursor_delete(&e.db, FfiSourceKind::Garmin, key),
         });
         if !matches!(written, Some(Ok(()))) {
-            log::warn!("veloqrs: [garmin] a pull setting did not write: {key}");
+            log::warn!("veloqrs: [garmin] a pull checkpoint did not write: {key}");
         }
     }
 }
 
 impl PullStore for InstallStore {
     fn setting(&self, key: &str) -> Option<String> {
-        crate::objects::error::with_reader(|conn| {
-            crate::persistence::settings::setting_from(conn, key)
-                .ok()
-                .flatten()
-        })
-        .ok()
-        .flatten()
+        crate::objects::error::with_reader(|conn| checkpoint(conn, key))
+            .ok()
+            .flatten()
     }
 
     fn set_setting(&self, key: &str, value: &str) {
@@ -163,6 +225,18 @@ impl PullStore for InstallStore {
 
     fn delete_setting(&self, key: &str) {
         self.write_setting(key, None);
+    }
+
+    fn settled(&self, end: &Result<(), Halt>) {
+        use crate::persistence::library_sources::{FfiSourceKind, stamp_error, stamp_success};
+        let written = crate::persistence::with_persistent_engine_for(self.0, |e| match end {
+            Ok(()) => stamp_success(&e.db, FfiSourceKind::Garmin, Utc::now().timestamp()),
+            Err(Halt::Cancelled | Halt::Paused { .. }) => Ok(()),
+            Err(halt) => stamp_error(&e.db, FfiSourceKind::Garmin, halt.word()),
+        });
+        if matches!(written, Some(Err(_))) {
+            log::warn!("veloqrs: [garmin] the pull's end did not write");
+        }
     }
 
     fn completed(&self, ids: &[i64]) -> HashSet<i64> {
@@ -194,6 +268,27 @@ impl PullStore for InstallStore {
             &key,
             listed.activity_name.as_deref().unwrap_or_default(),
         );
+    }
+
+    fn wants_wellness(&self) -> bool {
+        use crate::persistence::library_sources::{FfiSourceKind, is_enabled};
+        crate::objects::error::with_reader(|conn| is_enabled(conn, FfiSourceKind::Intervals))
+            .ok()
+            .and_then(Result::ok)
+            .is_some_and(|intervals| !intervals)
+    }
+
+    fn store_vitals(&self, days: &[GarminDay]) -> bool {
+        match crate::persistence::with_persistent_engine_for(self.0, |e| {
+            e.store_garmin_vitals(days)
+        }) {
+            Some(Ok(_)) => true,
+            Some(Err(e)) => {
+                log::warn!("veloqrs: [garmin] wellness days did not store: {e}");
+                false
+            }
+            None => false,
+        }
     }
 }
 
@@ -228,7 +323,26 @@ pub(crate) fn held_garmin_ids(conn: &rusqlite::Connection) -> rusqlite::Result<H
             held.insert(id);
         }
     }
+    for id in
+        crate::persistence::ride_sources::refs_of(conn, crate::persistence::ride_sources::GARMIN)?
+    {
+        if let Ok(id) = id.parse() {
+            held.insert(id);
+        }
+    }
     Ok(held)
+}
+
+/// A checkpoint of the Garmin source as `conn` holds it, the one reader the
+/// settings screen, the library's coverage and a restore share with the pull.
+pub(crate) fn checkpoint(conn: &rusqlite::Connection, key: &str) -> Option<String> {
+    crate::persistence::library_sources::cursor_get(
+        conn,
+        crate::persistence::library_sources::FfiSourceKind::Garmin,
+        key,
+    )
+    .ok()
+    .flatten()
 }
 
 fn date_setting(store: &dyn PullStore, key: &str) -> Option<NaiveDate> {
@@ -282,11 +396,7 @@ fn progress_from(setting: &dyn Fn(&str) -> Option<String>) -> Progress {
 /// pull is not the athlete's then.
 pub(crate) fn screen_read(conn: &rusqlite::Connection) -> Option<crate::FfiGarminPull> {
     crate::objects::garmin_key::GARMIN_KEY.client()?;
-    let seen = progress_from(&|key| {
-        crate::persistence::settings::setting_from(conn, key)
-            .ok()
-            .flatten()
-    });
+    let seen = progress_from(&|key| checkpoint(conn, key));
     Some(report(&state(), &seen))
 }
 
@@ -526,9 +636,11 @@ async fn pull_window(
 }
 
 /// One pass: the days since the watermark, then the backfill as far as it
-/// goes. `Ok` is everything walked, or stopped short at a window that still
-/// owes a ride; a `Halt` leaves the checkpoints where they
-/// are, and the next pass goes on from them.
+/// goes, then the wellness step. `Ok` is everything walked, or stopped short
+/// at a window that still owes a ride; a `Halt` leaves the checkpoints where
+/// they are, and the next pass goes on from them. The wellness step runs only
+/// once the rides are checkpointed, and a failure of its own ends it alone;
+/// only a pause or a stop ends the pass.
 pub(crate) async fn run_pass(
     client: &GarminClient,
     store: &dyn PullStore,
@@ -546,7 +658,101 @@ pub(crate) async fn run_pass(
     if recent.settled {
         set_date(store, WATERMARK, today);
     }
-    backfill(client, store, today, cancel).await
+    backfill(client, store, today, cancel).await?;
+    match pull_wellness(client, store, today, cancel).await {
+        Err(halt @ (Halt::Paused { .. } | Halt::Cancelled)) => Err(halt),
+        Err(halt) => {
+            // The rides are walked and checkpointed; wellness goes on from its
+            // own cursor next pass.
+            log::warn!("veloqrs: [garmin] the wellness step stopped: {halt:?}");
+            Ok(())
+        }
+        Ok(()) => Ok(()),
+    }
+}
+
+/// Ask Garmin for the wellness of `from` to `to` and store it. Answers whether
+/// any day carried a figure.
+async fn pull_wellness_days(
+    client: &GarminClient,
+    store: &dyn PullStore,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<bool, Halt> {
+    let day = |d: NaiveDate| d.format("%Y-%m-%d").to_string();
+    let days = client
+        .wellness_days(&day(from), &day(to), dispatch())
+        .await
+        .map_err(|e| halt_of(&e).unwrap_or(Halt::Unreachable))?;
+    let days: Vec<GarminDay> = days.into_iter().filter(holds_a_figure).collect();
+    if !days.is_empty() && !store.store_vitals(&days) {
+        return Err(Halt::Unstorable);
+    }
+    Ok(!days.is_empty())
+}
+
+fn holds_a_figure(day: &GarminDay) -> bool {
+    [
+        day.resting_hr,
+        day.hrv,
+        day.sleep_secs,
+        day.sleep_score,
+        day.weight_kg,
+        day.body_fat,
+        day.vo2max,
+        day.steps,
+    ]
+    .iter()
+    .any(Option::is_some)
+}
+
+/// The wellness step: the trailing week, then one year of the backfill before
+/// the cursor, ending after two empty years in a row or at the oldest ride's
+/// day. A halt leaves the cursor where it was, and the next pass asks for the
+/// same year again.
+async fn pull_wellness(
+    client: &GarminClient,
+    store: &dyn PullStore,
+    today: NaiveDate,
+    cancel: &AtomicBool,
+) -> Result<(), Halt> {
+    if !store.wants_wellness() {
+        return Ok(());
+    }
+    let week_from = today - Duration::days(WELLNESS_TRAILING_DAYS - 1);
+    pull_wellness_days(client, store, week_from, today).await?;
+    if store.setting(WELLNESS_DONE).is_some() {
+        return Ok(());
+    }
+    if cancel.load(Ordering::SeqCst) {
+        return Err(Halt::Cancelled);
+    }
+    let reached = date_setting(store, WELLNESS_CURSOR).unwrap_or(week_from);
+    let floor = date_setting(store, FLOOR);
+    let end = reached - Duration::days(1);
+    if floor.is_some_and(|floor| end < floor) {
+        store.set_setting(WELLNESS_DONE, "1");
+        return Ok(());
+    }
+    let year_from = end - Duration::days(WELLNESS_YEAR_DAYS - 1);
+    let start = floor.map_or(year_from, |floor| year_from.max(floor));
+    let answered = pull_wellness_days(client, store, start, end).await?;
+    set_date(store, WELLNESS_CURSOR, start);
+    let empty_years = if answered {
+        0
+    } else {
+        store
+            .setting(WELLNESS_EMPTY_YEARS)
+            .and_then(|n| n.parse::<u32>().ok())
+            .unwrap_or(0)
+            + 1
+    };
+    if empty_years >= WELLNESS_EMPTY_YEARS_TO_STOP || floor.is_some_and(|floor| start <= floor) {
+        store.set_setting(WELLNESS_DONE, "1");
+    } else {
+        store.set_setting(WELLNESS_EMPTY_YEARS, &empty_years.to_string());
+    }
+    Ok(())
 }
 
 /// With no watermark, no window has yet carried the checkpoints forward, so
@@ -654,7 +860,10 @@ pub(crate) async fn run_settled(
                 }
                 set_state(PullState::Running);
             }
-            other => return other,
+            other => {
+                store.settled(&other);
+                return other;
+            }
         }
     }
 }

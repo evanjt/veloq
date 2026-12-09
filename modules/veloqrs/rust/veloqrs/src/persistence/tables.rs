@@ -12,6 +12,12 @@
 //! in both directions: a new table with no line here fails, and a line here for
 //! a table a migration dropped fails too.
 //!
+//! A table also says what it feeds: the domains of the library a link read
+//! answers about, and the column that names the item a row belongs to. The
+//! change feed's triggers are generated from those lines, so a write to any
+//! table marks what it changed without a write site naming it. A table no
+//! link read reads says so with `feeds_none`.
+//!
 //! The classes are decidable rather than a matter of taste:
 //!
 //! - `Mirror` is a copy of something intervals.icu holds. A sync refills it,
@@ -19,9 +25,9 @@
 //!   copy, so it is not a mirror row: no sync refills it, and the backup does
 //!   not carry it either, since the backup carries only what the athlete made
 //!   on top of the intervals.icu data, such as names, sections and pins. A
-//!   A sync refills only the rows `streams::SERVER_REFILLABLE_SQL` names, and
-//!   a derived clear deletes only those: an imported or recorded activity is
-//!   kept with its track, series and body.
+//!   derived clear deletes only the rows `streams::CLEAR_DROPPABLE_SQL` names:
+//!   an imported or recorded activity is kept with its track, series and body,
+//!   even once linked to an intervals.icu page.
 //! - `Derived` is recomputable on device from mirror and record rows. Losing
 //!   it costs time, never information.
 //! - `Record` is athlete work that exists nowhere else. Losing it is data loss
@@ -65,6 +71,99 @@ pub enum TableClass {
     Device,
 }
 
+/// A part of the library a link read answers about. A table that feeds one
+/// marks it in the change feed whenever a row is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Domain {
+    /// The activity list, each activity's figures, flags and recorded rides.
+    Activities,
+    /// An activity's track, streams, laps and curves.
+    Series,
+    /// The section catalogue and each section's membership and standing.
+    Sections,
+    /// Route groups, their names and numbers.
+    Routes,
+    /// Wellness days and the fitness figures drawn from them.
+    Wellness,
+    /// Strength sessions, sets and what is derived from them.
+    Strength,
+    /// Planned workouts.
+    Calendar,
+    /// Settings, the athlete's profile and thresholds, which word and measure
+    /// every answer, and the pages the athlete saved.
+    Settings,
+}
+
+impl Domain {
+    /// Every domain, in the order the feed answers them.
+    pub const ALL: [Domain; 8] = [
+        Domain::Activities,
+        Domain::Series,
+        Domain::Sections,
+        Domain::Routes,
+        Domain::Wellness,
+        Domain::Strength,
+        Domain::Calendar,
+        Domain::Settings,
+    ];
+
+    /// The name a mark and an answer carry.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Domain::Activities => "activities",
+            Domain::Series => "series",
+            Domain::Sections => "sections",
+            Domain::Routes => "routes",
+            Domain::Wellness => "wellness",
+            Domain::Strength => "strength",
+            Domain::Calendar => "calendar",
+            Domain::Settings => "settings",
+        }
+    }
+
+    /// The domain a mark's name stands for.
+    pub fn from_name(name: &str) -> Option<Domain> {
+        Domain::ALL.into_iter().find(|d| d.name() == name)
+    }
+}
+
+/// What one table marks when a row of it is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Feed {
+    pub domain: Domain,
+    /// The column that names the item the row belongs to. Without one the
+    /// write marks only the domain.
+    pub item: Option<&'static str>,
+    /// Set when a row of the table is the item itself, so deleting it is the
+    /// item's removal and storing it again undoes that. A table that only
+    /// describes an item marks it changed and never gone.
+    pub owns: bool,
+}
+
+const fn domain(domain: Domain) -> Feed {
+    Feed {
+        domain,
+        item: None,
+        owns: false,
+    }
+}
+
+const fn item(domain: Domain, column: &'static str) -> Feed {
+    Feed {
+        domain,
+        item: Some(column),
+        owns: false,
+    }
+}
+
+const fn owner(domain: Domain, column: &'static str) -> Feed {
+    Feed {
+        domain,
+        item: Some(column),
+        owns: true,
+    }
+}
+
 /// One table's declaration.
 pub struct Table {
     pub name: &'static str,
@@ -80,6 +179,21 @@ pub struct Table {
     /// activity's rows leaves those rows: they are the athlete's, and nothing
     /// refills them.
     pub claimed_when: Option<&'static str>,
+    /// What a write to the table marks in the change feed. `None` is a table
+    /// that has not said, which `every_table_declares_an_owner` refuses; a
+    /// table no link read reads says `feeds_none`.
+    pub feeds: Option<&'static [Feed]>,
+}
+
+impl Table {
+    const fn feeds(mut self, feeds: &'static [Feed]) -> Table {
+        self.feeds = Some(feeds);
+        self
+    }
+
+    const fn feeds_none(self) -> Table {
+        self.feeds(&[])
+    }
 }
 
 const fn t(name: &'static str, class: TableClass, reason: &'static str) -> Table {
@@ -89,6 +203,7 @@ const fn t(name: &'static str, class: TableClass, reason: &'static str) -> Table
         reason,
         record_part: None,
         claimed_when: None,
+        feeds: None,
     }
 }
 
@@ -104,6 +219,7 @@ const fn mixed(
         reason,
         record_part: Some(record_part),
         claimed_when: None,
+        feeds: None,
     }
 }
 
@@ -119,95 +235,109 @@ const fn claimed(
         reason,
         record_part: None,
         claimed_when: Some(claimed_when),
+        feeds: None,
     }
 }
 
+use Domain::{Activities, Calendar, Routes, Sections, Series, Settings, Strength, Wellness};
 use TableClass::{Derived, Device, Identity, Meta, Mirror, Record};
 
 /// Every table in the schema, in the order `sqlite_master` lists them.
 static TABLES: &[Table] = &[
     t(
+        "link_clock",
+        Meta,
+        "the change feed's epoch and revision, one row; the epoch changes whenever the library is replaced whole",
+    )
+    .feeds_none(),
+    t(
+        "link_marks",
+        Meta,
+        "what changed at which revision, a mark per domain and per item, with the items removed; a backup and an export never carry it, and a sign-out removes the item marks, which name the library that went, and keeps the domain marks",
+    )
+    .feeds_none(),
+    t(
         "activity_census",
         Mirror,
         "what intervals.icu says the account holds; a sync pulls it whole",
-    ),
+    ).feeds_none(),
     t(
         "activity_climb_bests",
         Derived,
         "each climbing activity's best window per length, measured from its track and stream, \
          or one row saying it was measured and gave none",
-    ),
+    ).feeds(&[item(Series, "activity_id")]),
     t(
         "activities",
         Mirror,
         "the activity list as intervals.icu holds it",
-    ),
+    ).feeds(&[owner(Activities, "id")]),
     t(
         "activity_bodies",
         Mirror,
         "the detail body the server sent, re-fetchable",
-    ),
+    ).feeds(&[item(Activities, "activity_id")]),
     t(
         "activity_heatmap",
         Derived,
         "per-day intensity, recomputed from activity metrics",
-    ),
+    ).feeds(&[domain(Activities)]),
     t(
         "activity_indicators",
         Derived,
         "computed flags shown on a feed card",
-    ),
+    ).feeds(&[item(Activities, "activity_id")]),
     mixed(
         "activity_matches",
         Derived,
         "route membership, re-cut by every detect",
         "the `excluded` column is the athlete taking one attempt out of a route",
-    ),
+    ).feeds(&[item(Routes, "route_id"), item(Activities, "activity_id")]),
     t(
         "activity_metrics",
         Derived,
         "parsed out of the bodies above",
-    ),
+    ).feeds(&[item(Activities, "activity_id")]),
     t(
         "activity_streams",
         Mirror,
         "the server's series, quantised; a fetch refills it",
-    ),
+    ).feeds(&[item(Series, "activity_id")]),
     t(
         "activity_new_ground",
         Derived,
         "how many of each activity's z17 tiles no earlier activity touched, rewritten whole by one pass",
-    ),
+    ).feeds(&[item(Activities, "activity_id")]),
     t(
         "activity_stream_backfill",
         Derived,
         "how many times the backfill asked upstream and got nothing storable",
-    ),
+    ).feeds_none(),
     t(
         "athlete_profile",
         Mirror,
         "the athlete record intervals.icu holds",
-    ),
+    ).feeds(&[domain(Settings)]),
     t(
         "calendar_event_bodies",
         Mirror,
         "planned workouts as the server sent them",
-    ),
+    ).feeds(&[item(Calendar, "event_id")]),
     t(
         "activity_curves",
         Derived,
         "each ride's best figure at the standard durations and distances, rebuilt from its streams",
-    ),
+    ).feeds(&[item(Series, "activity_id")]),
     t(
         "curve_bodies",
         Mirror,
         "the server's power and pace curves, and in a library with no intervals.icu account the ones worked out on the phone",
-    ),
+    ).feeds(&[domain(Series)]),
     t(
         "evidence_cache",
         Derived,
         "why a section was cut, recomputed with it",
-    ),
+    ).feeds_none(),
     claimed(
         "exercise_sets",
         Mirror,
@@ -215,323 +345,407 @@ static TABLES: &[Table] = &[
          are written from the session tables, which a derived-data clear leaves",
         "EXISTS (SELECT 1 FROM strength_sessions s WHERE s.kind = 'finished' \
          AND s.activity_key = exercise_sets.activity_id)",
-    ),
+    ).feeds(&[item(Strength, "activity_id")]),
     claimed(
         "ride_originals",
         Identity,
-        "the original file of a ride no connector can serve again, deflated; the athlete's own and salvaged on the device, but too large for the record backup, which carries it only once the backup reads `original_of`; a derived clear drops the original of a ride a connector serves again and keeps one an imported file supplied",
+        "the original file of a ride no connector can serve again, deflated, and when its body was first found failing its digest with nothing to restore it from; the athlete's own and salvaged on the device, but too large for the record backup, which carries it only once the backup reads `original_of`; a derived clear drops the original of a ride a connector serves again and keeps one an imported file supplied",
         "ride_originals.source = 'file'",
-    ),
+    ).feeds(&[item(Series, "activity_id")]),
+    claimed(
+        "ride_original_extras",
+        Identity,
+        "the files of a ride set aside because the original holds a message or field they lack, or they hold one it lacks, deflated and keyed by digest; they follow the original, which a derived clear keeps when an imported file supplied it",
+        "EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = ride_original_extras.activity_id AND o.source = 'file')",
+    ).feeds_none(),
+    t(
+        "ride_sources",
+        Identity,
+        "every upstream a ride is known by: the intervals.icu id, the Garmin id, the digest of a file or the phone that recorded it, so a source linked into another ride's row is still known as held",
+    ).feeds_none(),
     t(
         "ride_identity",
         Identity,
         "what two stored rows are compared by to tell one ride from two: the start and sport, kept in step with each body, and the device serial number and file creation time of a ride read from a file; a derived clear leaves the rows of the rides it keeps",
-    ),
+    ).feeds_none(),
     t(
         "exercise_usage",
         Derived,
         "each exercise's last day, session count and decayed use, rebuilt from the sets",
-    ),
+    ).feeds(&[domain(Strength)]),
     t(
         "strength_signatures",
         Derived,
         "the sorted set of exercises each strength session used, rebuilt from the sets",
-    ),
+    ).feeds(&[domain(Strength)]),
     t(
         "exercise_followers",
         Derived,
         "how often one exercise followed another in a session, rebuilt from the sets",
-    ),
+    ).feeds(&[domain(Strength)]),
     t(
         "swim_lengths",
         Mirror,
         "a pool swim's lengths as its FIT file on intervals.icu holds them",
-    ),
+    ).feeds(&[item(Series, "activity_id")]),
     t(
         "pool_swims",
         Mirror,
         "a pool swim's pool length as its FIT file on intervals.icu holds it",
-    ),
+    ).feeds(&[item(Series, "activity_id")]),
     t(
         "fit_file_status",
         Derived,
         "bookkeeping for the local FIT parse",
-    ),
+    ).feeds_none(),
     t(
         "eftp_changes",
         Mirror,
         "the activities the server says moved the accepted eFTP",
-    ),
+    ).feeds(&[domain(Wellness)]),
     t(
         "gps_tracks",
         Mirror,
         "the track intervals.icu holds, re-downloadable",
-    ),
+    ).feeds(&[item(Series, "activity_id")]),
     t(
         "identity_state",
         Identity,
         "the section and route id registries and their tombstones, keyed by this library's ids",
-    ),
+    ).feeds_none(),
     t(
         "interval_bodies",
         Mirror,
         "lap and interval bodies from the server",
-    ),
+    ).feeds(&[item(Series, "activity_id")]),
     t(
         "activity_sync_failures",
         Derived,
         "the fault the last sync met readying an activity, which the next clean readying clears",
-    ),
+    ).feeds_none(),
     t(
         "activity_held_back",
         Derived,
         "the activities intervals.icu holds but answers as an empty stub, rebuilt by the next list page that carries one",
-    ),
+    ).feeds_none(),
     t(
         "garmin_link_unresolved",
         Derived,
         "the Garmin activities that matched more than one intervals.icu activity, rebuilt by the next link pass",
-    ),
+    ).feeds_none(),
     t(
         "job_attempts",
         Derived,
         "what has been asked for and what it cost; losing it costs one attempt",
-    ),
+    ).feeds_none(),
     t(
         "job_runs",
         Derived,
         "each background job's last run on this library; losing it costs the line until the job next runs",
-    ),
+    ).feeds_none(),
     t(
         "overlap_cache",
         Derived,
         "a pairwise answer the detector recomputes",
-    ),
+    ).feeds_none(),
     t(
         "pace_history",
         Mirror,
         "dated pace readings from the server",
-    ),
+    ).feeds(&[domain(Settings)]),
     t(
         "processed_activities",
         Derived,
         "which activities a detect has already seen",
-    ),
+    ).feeds_none(),
     t(
         "push_runs",
         Derived,
         "the last twenty native push runs and why each posted what it did",
-    ),
+    ).feeds_none(),
     t(
         "retired_ground_lines",
         Derived,
         "the fingerprint of each line the retired map's ground pairs were measured at",
-    ),
+    ).feeds(&[domain(Sections)]),
     t(
         "retired_ground_pairs",
         Derived,
         "which retired and current sections share ground, measured from their lines",
-    ),
+    ).feeds(&[domain(Sections)]),
     t(
         "route_groups",
         Derived,
         "grouping output, re-cut by every detect",
-    ),
+    ).feeds(&[owner(Routes, "id")]),
     t(
         "route_group_sizes",
         Derived,
         "how many route groups have each member count, kept by triggers on the route groups table",
-    ),
+    ).feeds_none(),
     t(
         "route_line_layer",
         Derived,
         "every route's line encoded for the map, rebuilt by every group write",
-    ),
+    ).feeds(&[domain(Routes)]),
     t(
         "linked_devices",
         Identity,
         "browsers trusted to read this library, pinned by their certificates; a sign-out \
          unlinks them and a backup never carries them",
-    ),
+    ).feeds_none(),
     t(
         "remote_writes",
         Identity,
         "what each linked browser changed, the last 200 writes; it goes with its browser, a \
          sign-out and a backup never carries it",
-    ),
+    ).feeds_none(),
     t(
         "linked_connections",
         Identity,
         "when each linked browser connected, from which address and what it said it is, the last \
          50 per browser; it goes with its browser, a sign-out and a backup never carries it",
-    ),
+    ).feeds_none(),
     t(
         "linked_watches",
         Identity,
         "the watches that said hello to this library, one row per platform; a sign-out takes \
          them and a backup never carries them",
-    ),
+    ).feeds_none(),
     t(
         "linked_refusals",
         Identity,
         "how many offers from an unlinked certificate arrived each day, a count with no sender",
-    ),
+    ).feeds_none(),
     t(
         "remote_identity",
         Device,
         "this phone's own certificate, which linked browsers pinned",
-    ),
+    ).feeds_none(),
     t(
         "file_track_checks",
         Derived,
         "the record count of an imported file of a synced ride against the server's, which says whether the file's track stands in for the download; rebuilt when the file is read again",
-    ),
+    ).feeds_none(),
+    t(
+        "stored_part_repairs",
+        Derived,
+        "the tracks and series of rides that failed their check, owed a repair from the kept original or the source, or marked as lost when neither holds them",
+    ).feeds_none(),
     t(
         "pack_state",
         Derived,
         "what the last ride pack run sealed for each month, the digest of its bytes and the rides it listed; a month with no row is sealed again",
-    ),
+    ).feeds_none(),
+    t(
+        "import_runs",
+        Identity,
+        "each import of files this library ran, where it came from, how far it walked and what \
+         each outcome counted; a sign-out takes them and a backup never carries them",
+    ).feeds_none(),
+    t(
+        "import_entries",
+        Identity,
+        "each entry of an import run by its number, its path, size, digest and what became of \
+         it; a sign-out takes them and a backup never carries them",
+    ).feeds_none(),
+    t(
+        "import_seen",
+        Identity,
+        "every file this library read, by the digest of its bytes, with what became of it and \
+         what it said about its ride; a sign-out takes them and a backup never carries them",
+    ).feeds_none(),
+    t(
+        "link_wakes",
+        Device,
+        "what this phone registered with the link relay for each link's wake, kept past its \
+         link until the relay is told to remove it; a backup never carries them",
+    ).feeds_none(),
     t(
         "remote_spent",
         Device,
         "the pairing secrets this phone has spent, each until its invitation \
          expires; a backup never carries them",
-    ),
+    ).feeds_none(),
     mixed(
         "recordings",
         Device,
         "rides this handset recorded, naming FIT files on its own disk",
         "the name, notes, effort and paired workout the athlete wrote, and the keys that name the ride; the file paths and upload state stay",
-    ),
+    ).feeds(&[domain(Activities)]),
     t(
         "heatmap_hidden_activities",
         Record,
         "the activities the athlete hid from the heatmap, which a sync that refills the activities does not restore",
-    ),
+    ).feeds(&[item(Activities, "activity_id")]),
+    t(
+        "activity_edits",
+        Record,
+        "the name, sport, description and effort the athlete set on an activity, laid over \
+         every body a sync stores for it; what the source last said rides along so a cleared \
+         field reads the source's again",
+    ).feeds(&[item(Activities, "activity_id")]),
+    t(
+        "library_sources",
+        Record,
+        "the sources the athlete connected to the library, each with how it signs in, whose \
+         account and whether it is connected now, a removed one kept and stamped; when it last \
+         answered and where its pull stands are this device's, and a restore places neither",
+    ).feeds_none(),
+    t(
+        "athlete_thresholds",
+        Record,
+        "the thresholds and profile figures the athlete set by hand, each from the day it holds",
+    ).feeds(&[domain(Settings)]),
+    t(
+        "zone_settings",
+        Record,
+        "the zone bounds the athlete set by hand, one list per sport and kind",
+    ).feeds(&[domain(Settings)]),
+    t(
+        "saved_views",
+        Record,
+        "the pages the athlete named and kept, each a name and a page address in the order they arranged them",
+    ).feeds(&[domain(Settings)]),
     t(
         "exercise_set_corrections",
         Record,
         "an exercise the athlete chose over the one the watch wrote, written onto the set again after every parse of its file",
-    ),
-    t("route_names", Record, "names the athlete typed"),
+    ).feeds(&[item(Strength, "activity_id")]),
+    t("route_names", Record, "names the athlete typed").feeds(&[item(Routes, "route_id")]),
     t(
         "route_numbers",
         Record,
         "the number each route is shown under, which the athlete knows it by",
-    ),
-    t("schema_info", Meta, "the schema version"),
+    ).feeds(&[item(Routes, "route_id")]),
+    t("schema_info", Meta, "the schema version").feeds_none(),
     mixed(
         "section_activities",
         Derived,
         "the laps a detect cut, re-cut by the next one",
         "the `excluded` column is the athlete taking one lap out of a section",
-    ),
-    t("section_geometry", Derived, "the shapes a detect drew"),
+    ).feeds(&[item(Sections, "section_id"), item(Activities, "activity_id")]),
+    t("section_geometry", Derived, "the shapes a detect drew").feeds(&[item(Sections, "section_id")]),
     t(
         "section_forced_matches",
         Record,
         "the rides the athlete attached to a section by hand",
-    ),
+    ).feeds(&[item(Sections, "section_id"), item(Activities, "activity_id")]),
     t(
         "section_history",
         Record,
         "the ledger of what happened to a section and when",
-    ),
+    ).feeds(&[item(Sections, "section_id")]),
     t(
         "section_intents",
         Record,
         "hand cuts, trims and the athlete's own sections",
-    ),
+    ).feeds(&[domain(Sections)]),
     t(
         "section_rank_dirty",
         Derived,
         "the sections whose stored ranking inputs are owed a recompute",
-    ),
+    ).feeds_none(),
     t(
         "section_rank_dirty_activity",
         Derived,
         "the activities whose sections' stored ranking inputs are owed a recompute",
-    ),
+    ).feeds_none(),
     t(
         "section_rank_inputs",
         Derived,
         "what the relevance ranking reads from each section's traversals, recomputed from them",
-    ),
+    ).feeds(&[item(Sections, "section_id")]),
     t(
         "section_numbers",
         Record,
         "the number each section is shown under, which the athlete knows it by",
-    ),
-    t("section_pins", Record, "sections the athlete pinned"),
+    ).feeds(&[item(Sections, "section_id")]),
+    t("section_pins", Record, "sections the athlete pinned").feeds(&[item(Sections, "section_id")]),
     t(
         "strength_sessions",
         Record,
         "strength sessions recorded on the phone and the workouts the athlete saved; side \
          and groups reach no server and the sets reach none until an upload lands",
-    ),
+    ).feeds(&[domain(Strength)]),
     t(
         "strength_session_exercises",
         Record,
         "the exercises of a recorded or saved strength session, in order",
-    ),
+    ).feeds(&[domain(Strength)]),
     t(
         "strength_session_sets",
         Record,
         "the planned and done sets of a recorded or saved strength session, with side and warm-up",
-    ),
+    ).feeds(&[domain(Strength)]),
     t(
         "strength_session_groups",
         Record,
         "the rest planned after each group of exercises in a strength session",
-    ),
+    ).feeds(&[domain(Strength)]),
     t(
         "strength_session_rests",
         Record,
         "the rest periods of a recorded strength session as they happened",
-    ),
+    ).feeds(&[domain(Strength)]),
     t(
         "strength_session_heart_rate",
         Record,
         "the heart rate readings taken while a strength session was live",
-    ),
+    ).feeds(&[domain(Strength)]),
     t(
         "section_list_counts",
         Derived,
         "how many sections of each kind the catalogue holds, kept by triggers on the sections table",
-    ),
+    ).feeds_none(),
     mixed(
         "sections",
         Derived,
         "the catalogue a detect cuts",
         "rows the detector did not draw, which `DERIVED_SECTION_PREDICATE` is what excludes",
-    ),
+    ).feeds(&[owner(Sections, "id")]),
     t(
         "settings",
         Meta,
         "the store's own configuration, less the athlete id and detector keys a clear takes",
-    ),
-    t("signatures", Derived, "computed from the tracks"),
+    ).feeds(&[domain(Settings)]),
+    t("signatures", Derived, "computed from the tracks").feeds_none(),
+    t(
+        "activity_lines",
+        Derived,
+        "each activity's track thinned for drawing many together, computed from the tracks",
+    ).feeds(&[item(Series, "activity_id")]),
     t(
         "sport_settings",
         Mirror,
         "the sport settings body intervals.icu holds; a sync refills it",
-    ),
+    ).feeds(&[domain(Settings)]),
     t(
         "stream_bodies",
         Mirror,
         "raw server payloads, budget-trimmed and re-fetchable",
-    ),
+    ).feeds(&[item(Series, "activity_id")]),
     t(
         "time_streams",
         Mirror,
         "the server's time series for a track",
-    ),
-    t("wellness", Mirror, "the wellness rows intervals.icu holds"),
+    ).feeds(&[item(Series, "activity_id")]),
+    t("wellness", Mirror, "the wellness rows intervals.icu holds").feeds(&[item(Wellness, "date")]),
 ];
 
 /// Every declaration, in schema order.
 pub fn declared_tables() -> &'static [Table] {
     TABLES
+}
+
+/// What a write to a table marks in the change feed. A table with no
+/// declaration, or one that has not said, marks nothing.
+pub fn feeds_of(name: &str) -> &'static [Feed] {
+    TABLES
+        .iter()
+        .find(|t| t.name == name)
+        .and_then(|t| t.feeds)
+        .unwrap_or(&[])
 }
 
 /// What a table holds, or `None` for a name the declaration does not carry.

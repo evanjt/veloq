@@ -22,7 +22,8 @@ import {
   zoomOut,
 } from './scale';
 import { Readout, Tooltip } from './Tooltip';
-import { ChartToolbar, useBrushHint } from './ChartToolbar';
+import { ChartTableView, ChartToolbar } from './ChartToolbar';
+import { chartTable } from './chartTable';
 import { useBrush } from './useBrush';
 import { useChartKeys } from './useChartKeys';
 import { useMeasure, useWidth } from './useSize';
@@ -50,6 +51,8 @@ export type HistogramProps = HistogramSource & {
   height?: number;
   /** Written on the button that undoes a zoom. */
   resetLabel?: string;
+  /** The page and the period, which name the files the menu saves. Unset, the label does. */
+  exportAs?: readonly string[];
 };
 
 const DEFAULT_BINS = 12;
@@ -60,6 +63,7 @@ export function Histogram(props: HistogramProps) {
   const measure = useMeasure(ref);
   const [at, setAt] = useState<number | null>(null);
   const [zoom, setZoom] = useState<[number, number] | null>(null);
+  const [tabled, setTabled] = useState(false);
   const values = props.values ?? [];
   const within = (range: [number, number]) =>
     values.filter((value) => value >= range[0] && value <= range[1]);
@@ -81,10 +85,8 @@ export function Histogram(props: HistogramProps) {
   const box = plotBox(width, height, margins);
   const domain: [number, number] = [lowest, highest];
   const x = linearX(domain, box.left, box.right);
-  const [hint, dismissHint] = useBrushHint();
   const brush = useBrush(x, values.length > 1, (next) => {
     if (within(next).length === 0) return;
-    dismissHint();
     setZoom(next);
   });
   const sorted = values.filter(Number.isFinite);
@@ -97,12 +99,32 @@ export function Histogram(props: HistogramProps) {
     setAt,
     count: bins.length,
     onReset: () => setZoom(null),
+    onZoomIn: () => zoomTo(zoomIn(domain)),
+    onZoomOut: () => zoomTo(zoomOut(domain, full)),
     onZoom: (r) => {
       const low = bins[r.from]?.low;
       const high = bins[r.to]?.high;
       if (low !== undefined && high !== undefined) zoomTo([low, high]);
     },
   });
+  const table = chartTable(
+    [props.xTitle, props.yTitle],
+    bins.map((_, i) => i),
+    (i) => {
+      const b = bins[i];
+      return b ? [`${props.format(b.low)} – ${props.format(b.high)}`, props.count(b.count)] : [];
+    }
+  );
+  const menu = {
+    table,
+    names: props.exportAs ?? [props.label],
+    zoomedTo: zoom === null ? null : `${props.format(lowest)} ${props.format(highest)}`,
+    frame: ref,
+    tabled,
+    onTabled: setTabled,
+    onZoomIn: () => zoomTo(zoomIn(domain)),
+    onZoomOut: () => zoomTo(zoomOut(domain, full)),
+  };
   if (bins.length === 0)
     return (
       <ChartEmpty title={props.empty} {...(props.emptyNote ? { note: props.emptyNote } : {})} />
@@ -131,97 +153,99 @@ export function Histogram(props: HistogramProps) {
   const middle = bin ? x.position((bin.low + bin.high) / 2) : 0;
   return (
     <figure className="chart histogram" ref={ref}>
-      {sorted.length < 2 ? null : (
-        <ChartToolbar
-          zoomed={zoom !== null}
-          hint={hint}
-          resetLabel={props.resetLabel}
-          onZoomIn={() => zoomTo(zoomIn(domain))}
-          onZoomOut={() => zoomTo(zoomOut(domain, full))}
-          onReset={() => setZoom(null)}
-        />
-      )}
-      <svg
-        width={width}
-        height={height}
-        viewBox={`0 0 ${width} ${height}`}
-        fontSize={TEXT_PX}
-        role="group"
-        aria-label={props.label}
-        tabIndex={0}
-        onPointerDown={(event) => {
-          if (event.button !== 0) return;
-          event.currentTarget.setPointerCapture?.(event.pointerId);
-          brush.start(pixelOf(event));
-        }}
-        onPointerMove={(event) => {
-          const px = pixelOf(event);
-          if (brush.drag) brush.move(px);
-          else setAt(binAt(px));
-        }}
-        onPointerUp={() => {
-          brush.end();
-        }}
-        onPointerCancel={brush.cancel}
-        onPointerLeave={() => {
-          if (!brush.drag) setAt(null);
-        }}
-        onDoubleClick={() => setZoom(null)}
-        onKeyDown={keys.onKeyDown}
-        onBlur={() => setAt(null)}
-      >
-        <ValueGrid
-          axis={axis}
-          box={box}
-          format={props.count}
-          title={props.yTitle}
-          width={width}
-          measure={measure}
-        />
-        <XAxisRow ticks={ticks} box={box} title={props.xTitle} measure={measure} />
-        {bins.map((b, i) => (
-          <rect
-            key={b.low}
-            className="mark-bar"
-            x={x.position(b.low) + 0.5}
-            y={yOf(b.count, axis, box)}
-            width={Math.max(x.position(b.high) - x.position(b.low) - 1, 1)}
-            height={baseline - yOf(b.count, axis, box)}
-            fill={props.colour}
-            opacity={i === at ? 1 : 0.85}
-          />
-        ))}
-        {keys.range ? (
-          <rect
-            className="brush"
-            x={x.position(bins[keys.range.from]?.low ?? NaN)}
-            y={box.top}
-            width={
-              x.position(bins[keys.range.to]?.high ?? NaN) -
-              x.position(bins[keys.range.from]?.low ?? NaN)
-            }
-            height={box.bottom - box.top}
-          />
-        ) : null}
-        {brush.drag ? (
-          <rect
-            className="brush"
-            x={dragLeft}
-            y={box.top}
-            width={dragRight - dragLeft}
-            height={box.bottom - box.top}
-          />
-        ) : null}
-      </svg>
-      <Tooltip
-        lines={bin ? [text] : []}
-        x={middle}
-        left={box.left}
-        right={box.right}
-        top={box.top}
-        measure={measure}
+      <ChartToolbar
+        zoomed={zoom !== null}
+        resetLabel={props.resetLabel}
+        onReset={() => setZoom(null)}
+        data={menu}
       />
-      <Readout text={text} />
+      {tabled ? (
+        <ChartTableView table={table} label={props.label} />
+      ) : (
+        <>
+          <svg
+            width={width}
+            height={height}
+            viewBox={`0 0 ${width} ${height}`}
+            fontSize={TEXT_PX}
+            role="group"
+            aria-label={props.label}
+            tabIndex={0}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+              brush.start(pixelOf(event));
+            }}
+            onPointerMove={(event) => {
+              const px = pixelOf(event);
+              if (brush.drag) brush.move(px);
+              else setAt(binAt(px));
+            }}
+            onPointerUp={() => {
+              brush.end();
+            }}
+            onPointerCancel={brush.cancel}
+            onPointerLeave={() => {
+              if (!brush.drag) setAt(null);
+            }}
+            onDoubleClick={() => setZoom(null)}
+            onKeyDown={keys.onKeyDown}
+            onBlur={() => setAt(null)}
+          >
+            <ValueGrid
+              axis={axis}
+              box={box}
+              format={props.count}
+              title={props.yTitle}
+              width={width}
+              measure={measure}
+            />
+            <XAxisRow ticks={ticks} box={box} title={props.xTitle} measure={measure} />
+            {bins.map((b, i) => (
+              <rect
+                key={b.low}
+                className="mark-bar"
+                x={x.position(b.low) + 0.5}
+                y={yOf(b.count, axis, box)}
+                width={Math.max(x.position(b.high) - x.position(b.low) - 1, 1)}
+                height={baseline - yOf(b.count, axis, box)}
+                fill={props.colour}
+                opacity={i === at ? 1 : 0.85}
+              />
+            ))}
+            {keys.range ? (
+              <rect
+                className="brush"
+                x={x.position(bins[keys.range.from]?.low ?? NaN)}
+                y={box.top}
+                width={
+                  x.position(bins[keys.range.to]?.high ?? NaN) -
+                  x.position(bins[keys.range.from]?.low ?? NaN)
+                }
+                height={box.bottom - box.top}
+              />
+            ) : null}
+            {brush.drag ? (
+              <rect
+                className="brush"
+                x={dragLeft}
+                y={box.top}
+                width={dragRight - dragLeft}
+                height={box.bottom - box.top}
+              />
+            ) : null}
+          </svg>
+          <Tooltip
+            lines={bin ? [text] : []}
+            x={middle}
+            left={box.left}
+            right={box.right}
+            top={box.top}
+            measure={measure}
+          />
+          <Readout text={text} />
+        </>
+      )}
     </figure>
   );
 }

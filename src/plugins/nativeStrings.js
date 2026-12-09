@@ -136,10 +136,15 @@ const APPLE_STRINGS = [
  * The push extension's own `Localizable` keys. It shares no sources with the
  * widget, so it carries only what it reads: the title it posts over the
  * server's English line when the engine cannot answer, the same string the
- * engine's fallback entry reads from the stored templates.
+ * engine's fallback entry reads from the stored templates, and the two lines a
+ * visible link wake is rewritten to: the title naming the browser the engine
+ * answers for the wake id, with the general one for a wake it names none for.
  */
 const PUSH_EXTENSION_STRINGS = [
   { key: 'Activity Recorded', path: 'notifications.activityRecorded.title' },
+  { key: 'Open Veloq to update {{name}}', path: 'remoteLink.wakeTitle' },
+  { key: 'Open Veloq to update a linked browser', path: 'remoteLink.wakeTitleUnnamed' },
+  { key: 'It has not been able to update for a day.', path: 'remoteLink.wakeBody' },
 ];
 
 /**
@@ -174,6 +179,8 @@ const INFO_PLIST_STRINGS = [
   { key: 'NSFaceIDUsageDescription', path: 'permissions.faceId' },
   { key: 'NSMotionUsageDescription', path: 'permissions.motion' },
   { key: 'NSLocalNetworkUsageDescription', path: 'permissions.localNetwork' },
+  { key: 'NSHealthShareUsageDescription', path: 'permissions.healthShare' },
+  { key: 'NSHealthUpdateUsageDescription', path: 'permissions.healthUpdate' },
 ];
 
 /** The Android resources, by name, and the bundle path each reads. */

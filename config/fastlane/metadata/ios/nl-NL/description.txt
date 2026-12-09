@@ -28,7 +28,7 @@ Meldingen
 Een melding met de naam van de route en eventuele persoonlijke records zodra er een nieuwe activiteit binnenkomt. Uit totdat je haar aanzet.
 
 Back-ups
-Automatische back-ups van je instellingen en sectiewijzigingen naar iCloud Drive, een map of een WebDAV-server.
+Automatische back-ups van je instellingen en sectiewijzigingen naar een map naar keuze of een WebDAV-server.
 
 Privacy
 Je trainingsgegevens blijven op je toestel. Geen analytics, geen tracking. Optionele pushmeldingen bewaren je intervals.icu-atleet-ID en een apparaattoken op onze server, die na 30 dagen automatisch worden verwijderd. Open source onder Apache 2.0.

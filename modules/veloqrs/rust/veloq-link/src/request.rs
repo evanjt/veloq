@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 /// reshaped bumps it, and so does any change to the frame layout or its
 /// encoding. The engine's tests pin the wire format to this number, so a
 /// change to the wire format without a bump fails.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// The oldest version this build still answers. The support window is this
 /// version through [`PROTOCOL_VERSION`]. A client and a phone each name a range
@@ -26,6 +26,10 @@ pub const FRAMED_FROM: u32 = 3;
 /// The most asks one connection may have outstanding, queued or running. The
 /// next is answered with [`BUSY`] at once and is not run.
 pub const MAX_OUTSTANDING: usize = 16;
+
+/// The most bytes one `export.read` answers, and so the length a client asks
+/// for each read of an export.
+pub const EXPORT_READ_BYTES: u64 = 1024 * 1024;
 
 /// The error a connection answers an ask with when [`MAX_OUTSTANDING`] are
 /// already outstanding.
@@ -52,7 +56,25 @@ pub fn in_window(version: u64) -> bool {
 
 /// One request as the text to send.
 pub fn ask(id: u32, method: &str, params: &Value, protocol: u32) -> String {
-    json!({ "id": id, "method": method, "params": params, "protocol": protocol }).to_string()
+    ask_have(id, method, params, protocol, None)
+}
+
+/// One request that also names the [`result_digest`](crate::digest::result_digest)
+/// of the result the client holds for the same method and arguments. A phone
+/// that finds its own answer has that digest replies `same` and no result; a
+/// phone below protocol 4 ignores the field and answers whole.
+pub fn ask_have(
+    id: u32,
+    method: &str,
+    params: &Value,
+    protocol: u32,
+    have: Option<&str>,
+) -> String {
+    let mut request = json!({ "id": id, "method": method, "params": params, "protocol": protocol });
+    if let Some(have) = have {
+        request["have"] = json!(have);
+    }
+    request.to_string()
 }
 
 /// The `link.hello` a computer client sends first: the range it speaks and what
@@ -111,8 +133,15 @@ impl Farewell {
 /// What came back on the channel.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
-    /// The answer to ask `id`.
-    Answer { id: u32, result: Value },
+    /// The answer to ask `id`, with the digest of the result text as the
+    /// reply carried it.
+    Answer {
+        id: u32,
+        result: Value,
+        digest: String,
+    },
+    /// The result of ask `id` is the one the ask's `have` named.
+    Same { id: u32 },
     /// Ask `id` was answered with an error.
     Error { id: u32, error: String },
     /// The phone refused the version: its own range.
@@ -134,6 +163,9 @@ pub fn parse_reply(text: &str) -> Option<Reply> {
     let Some(id) = id.filter(|id| *id != 0) else {
         return value["event"].is_string().then_some(Reply::Changed);
     };
+    if value.get("same") == Some(&Value::Bool(true)) {
+        return Some(Reply::Same { id });
+    }
     match value.get("error").and_then(Value::as_str) {
         Some(VERSION) => Some(Reply::Refused {
             min: value["minProtocol"].as_u64()? as u32,
@@ -143,10 +175,23 @@ pub fn parse_reply(text: &str) -> Option<Reply> {
             id,
             error: error.to_owned(),
         }),
-        None => Some(Reply::Answer {
-            id,
-            result: value["result"].clone(),
-        }),
+        None => {
+            let digest = serde_json::from_str::<
+                std::collections::HashMap<&str, &serde_json::value::RawValue>,
+            >(text)
+            .ok()
+            .and_then(|fields| {
+                fields
+                    .get("result")
+                    .map(|raw| crate::digest::result_digest(raw.get()))
+            })
+            .unwrap_or_default();
+            Some(Reply::Answer {
+                id,
+                result: value["result"].clone(),
+                digest,
+            })
+        }
     }
 }
 
@@ -156,9 +201,9 @@ mod tests {
 
     #[test]
     fn a_range_that_meets_the_builds_speaks_its_highest_version() {
-        assert_eq!(negotiate(2, 3), Some(PROTOCOL_VERSION));
+        assert_eq!(negotiate(2, 4), Some(PROTOCOL_VERSION));
         assert_eq!(negotiate(1, 2), Some(2));
-        assert_eq!(negotiate(4, 9), None);
+        assert_eq!(negotiate(5, 9), None);
         assert_eq!(negotiate(3, 2), None);
     }
 
@@ -168,8 +213,13 @@ mod tests {
             parse_reply(r#"{"id":4,"result":{"a":1}}"#),
             Some(Reply::Answer {
                 id: 4,
-                result: json!({ "a": 1 })
+                result: json!({ "a": 1 }),
+                digest: crate::digest::result_digest(r#"{"a":1}"#),
             })
+        );
+        assert_eq!(
+            parse_reply(r#"{"id":4,"same":true}"#),
+            Some(Reply::Same { id: 4 })
         );
         assert_eq!(
             parse_reply(r#"{"id":4,"error":"busy"}"#),

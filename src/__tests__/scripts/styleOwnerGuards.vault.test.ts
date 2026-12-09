@@ -40,8 +40,19 @@ function run(script: string, args: string[]) {
 
 function lintClass(root: string, className: string, baseline: object = {}) {
   const baselineFile = path.join(root, 'baseline.json');
+  const geometryFile = path.join(root, 'geometry.json');
   fs.writeFileSync(baselineFile, JSON.stringify(baseline));
-  return run(LITERALS, ['--class', className, '--root', root, '--baseline', baselineFile]);
+  fs.writeFileSync(geometryFile, '{}');
+  return run(LITERALS, [
+    '--class',
+    className,
+    '--root',
+    root,
+    '--baseline',
+    baselineFile,
+    '--geometry',
+    geometryFile,
+  ]);
 }
 
 const COMPONENT = 'src/features/garden/PlotCard.tsx';
@@ -89,6 +100,8 @@ describe('the style class ratchets', () => {
     ['layout-constant', 'const BAR_RADIUS = 4;'],
     ['layout-constant', 'export const IOS_SHEET_FLOAT_MARGIN = 8;'],
     ['shadow', "const s = StyleSheet.create({ lifted: { shadowColor: '#000' } });"],
+    ['size', 'const s = StyleSheet.create({ dot: { width: 6, height: 6 } });'],
+    ['size', 'export const A = () => <View style={{ minHeight: 180, top: 2 }} />;'],
   ])('%s refuses a hand-written value and names its file', (className, source) => {
     const result = lintClass(treeWith({ [COMPONENT]: `${source}\n` }), className);
 
@@ -387,6 +400,71 @@ describe('the style class ratchets', () => {
     });
 
     expect(lintClass(root, 'border-width').status).toBe(0);
+  });
+
+  it('size passes a token, a zero, a hairline, a percentage and a size outside a style', () => {
+    const source = [
+      'const s = StyleSheet.create({',
+      "  a: { width: sizes.dot, height: iconSize.md, top: 0, left: -1, right: 1, maxWidth: '80%' },",
+      '});',
+      'const HIT_SLOP = { top: 15, bottom: 15, left: 15, right: 15 };',
+      'const pad = { top: 12, bottom: 28 };',
+      'export const A = () => <Rect width={4} height={12} />;',
+    ].join('\n');
+
+    expect(lintClass(treeWith({ [COMPONENT]: `${source}\n` }), 'size').status).toBe(0);
+  });
+
+  describe('size geometry a component owns', () => {
+    const OWNER = 'src/shared/ui/EmptyState.tsx';
+    const TWO = 'const s = StyleSheet.create({ art: { width: 96, height: 96 } });\n';
+
+    function lintSize(root: string, geometry: object) {
+      const baselineFile = path.join(root, 'baseline.json');
+      const geometryFile = path.join(root, 'geometry.json');
+      fs.writeFileSync(baselineFile, '{}');
+      fs.writeFileSync(geometryFile, JSON.stringify(geometry));
+      return run(LITERALS, [
+        '--class',
+        'size',
+        '--root',
+        root,
+        '--baseline',
+        baselineFile,
+        '--geometry',
+        geometryFile,
+      ]);
+    }
+
+    it('passes a file holding the sizes its listing allows', () => {
+      const root = treeWith({ [OWNER]: TWO });
+
+      expect(lintSize(root, { [OWNER]: { sites: 2, reason: 'the art frame' } }).status).toBe(0);
+    });
+
+    it('refuses a size past the listing, naming the file', () => {
+      const root = treeWith({ [OWNER]: TWO });
+      const result = lintSize(root, { [OWNER]: { sites: 1, reason: 'the art frame' } });
+
+      expect(result.status).toBe(1);
+      expect(result.output).toContain(OWNER);
+    });
+
+    it('refuses a listing above the tree, so the list only shrinks', () => {
+      const root = treeWith({ [OWNER]: TWO });
+      const result = lintSize(root, { [OWNER]: { sites: 3, reason: 'the art frame' } });
+
+      expect(result.status).toBe(1);
+      expect(result.output).toContain(`${OWNER} holds 2`);
+    });
+
+    it('refuses a listing with no reason', () => {
+      const root = treeWith({ [OWNER]: TWO });
+      const result = lintSize(root, { [OWNER]: { sites: 2, reason: '' } });
+
+      expect(result.status).toBe(1);
+      expect(result.output).toContain('no reason');
+    });
   });
 
   it('counts an elevation only where it is a style, not the climb in a data object', () => {

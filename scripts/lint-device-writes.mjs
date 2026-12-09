@@ -17,7 +17,7 @@
 // A count is a prompt to read the file, not a proof of what it writes.
 
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join, dirname, relative, resolve } from 'node:path';
+import { join, dirname, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { diskSources, indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
@@ -75,11 +75,97 @@ const SWIFT = [
   /\bwriteToFile:|\bwriteToURL:/g,
 ];
 
+const WORKSPACE = 'modules/veloqrs/rust';
+const ENGINE_CRATE = `${WORKSPACE}/veloqrs`;
+
+/** Refuse a manifest this reader cannot follow, rather than count a crate it missed. */
+const refuse = (message) => {
+  console.error(`Device write guard: ${message}`);
+  process.exit(1);
+};
+
+/** The `members` of a workspace manifest, as paths relative to the repository root. */
+function workspaceMembers(manifest) {
+  const body = manifest.replace(/^\s*#.*$/gm, '');
+  const match = body.match(/^\s*members\s*=\s*\[([^\]]*)\]/m);
+  if (!match) return [];
+  return [...match[1].matchAll(/"([^"]+)"/g)].map(([, member]) => {
+    if (/[*?[]/.test(member)) refuse(`workspace member "${member}" is a glob, which is not read.`);
+    return posix.normalize(posix.join(WORKSPACE, member));
+  });
+}
+
+/** The `[header]` sections of a manifest, each with the lines under it. */
+function tomlSections(toml) {
+  const sections = [{ name: '', lines: [] }];
+  for (const line of toml.split('\n')) {
+    const header = line.match(/^\s*\[\[?\s*([^\[\]]+?)\s*\]\]?\s*(?:#.*)?$/);
+    if (header) sections.push({ name: header[1], lines: [] });
+    else sections[sections.length - 1].lines.push(line);
+  }
+  return sections;
+}
+
+/**
+ * The path dependencies a crate declares in its `[dependencies]` tables, inline
+ * or as a table. Dev and build dependencies are not linked into the engine.
+ */
+function pathDependencies(toml) {
+  const paths = [];
+  for (const { name, lines } of tomlSections(toml)) {
+    const inline = /^(?:target\..+\.)?dependencies$/.test(name);
+    const table = /^(?:target\..+\.)?dependencies\.[\w-]+$/.test(name);
+    if (!inline && !table) continue;
+    const pattern = inline
+      ? /^\s*[\w-]+\s*=\s*\{[^}]*?\bpath\s*=\s*"([^"]+)"/
+      : /^\s*path\s*=\s*"([^"]+)"/;
+    for (const line of lines) {
+      const match = line.match(pattern);
+      if (match) paths.push(match[1]);
+    }
+  }
+  return paths;
+}
+
+/** The paths `.gitmodules` names: other repositories, whose code is not this one's. */
+function submodulePaths(root) {
+  const file = join(root, '.gitmodules');
+  if (!existsSync(file)) return new Set();
+  const paths = readFileSync(file, 'utf8').matchAll(/^\s*path\s*=\s*(.+?)\s*$/gm);
+  return new Set([...paths].map(([, path]) => posix.normalize(path)));
+}
+
+/**
+ * The `src` directories of the crates the engine links: the engine, and every
+ * workspace member it reaches through a normal path dependency. A dev or build
+ * dependency is not linked, a member nothing links is not shipped, and a
+ * submodule is read from its own repository. A crate the engine starts to link
+ * is read from the next run, with no list to edit.
+ */
+function engineSourceDirs(root) {
+  const manifest = join(root, WORKSPACE, 'Cargo.toml');
+  const members = existsSync(manifest)
+    ? new Set(workspaceMembers(readFileSync(manifest, 'utf8')))
+    : new Set();
+  const submodules = submodulePaths(root);
+  const linked = [ENGINE_CRATE];
+  for (let at = 0; at < linked.length; at += 1) {
+    const file = join(root, linked[at], 'Cargo.toml');
+    if (!existsSync(file)) continue;
+    for (const dep of pathDependencies(readFileSync(file, 'utf8'))) {
+      const next = posix.normalize(posix.join(linked[at], dep));
+      if (!members.has(next) || submodules.has(next) || linked.includes(next)) continue;
+      linked.push(next);
+    }
+  }
+  return linked.map((dir) => `${dir}/src`);
+}
+
 /** Where each language's shipped code lives, and the patterns it is read for. */
 const TREES = [
   { dir: 'src', ext: /\.tsx?$/, patterns: TYPESCRIPT },
   { dir: 'modules', ext: /\.tsx?$/, patterns: TYPESCRIPT, under: /^modules\/[^/]+\/src\// },
-  { dir: 'modules/veloqrs/rust/veloqrs/src', ext: /\.rs$/, patterns: RUST, rust: true },
+  ...engineSourceDirs(ROOT).map((dir) => ({ dir, ext: /\.rs$/, patterns: RUST, rust: true })),
   { dir: 'modules', ext: /\.(?:kt|java)$/, patterns: KOTLIN, under: /\/android\/src\/main\// },
   { dir: 'widget/android', ext: /\.(?:kt|java)$/, patterns: KOTLIN },
   { dir: 'android/app/src/main/java', ext: /\.(?:kt|java)$/, patterns: KOTLIN },

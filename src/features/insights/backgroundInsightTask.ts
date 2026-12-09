@@ -6,9 +6,11 @@ import { errorMessage } from '@/shared/format/errorMessage';
 import { getSetting } from '@/shared/storage';
 import { debug } from '@/shared/debug/debug';
 import { sourceFor } from '@/shared/app/source';
+import { ensureI18nInitialised } from '@/shared/app/ensureI18nInitialised';
 import {
   presentActivityNotification,
   refreshPushTokenRegistration,
+  runLinkWakeDeferred,
   type NotificationPreferences,
 } from '@/features/settings/light';
 
@@ -46,20 +48,6 @@ async function readPrefsFromStorage(): Promise<NotificationPreferences | null> {
   } catch {
     return null;
   }
-}
-
-/**
- * Make sure i18next holds the athlete's saved language. Only the launch path
- * initialises it, so a headless start finds an empty store, and a template
- * resolved there is its own key. Idempotent: a process that already ran the
- * launch path is left as it is.
- */
-async function ensureI18nInitialised(): Promise<void> {
-  const { i18n, initialiseI18n } = require('@/i18n') as typeof import('@/i18n');
-  if (i18n.isInitialized) return;
-  const { initialiseLanguage } =
-    require('@/shared/app/LanguageStore') as typeof import('@/shared/app/LanguageStore');
-  await initialiseI18n(await initialiseLanguage());
 }
 
 /**
@@ -223,6 +211,9 @@ export async function handleBackgroundInsightTask({
   data,
   error,
 }: TaskManager.TaskManagerTaskBody): Promise<void> {
+  // A link wake may serve only inside the window the system gave this push,
+  // which started when the push was handed to this task.
+  const handedAt = Date.now();
   log.log('Task fired (entry)');
   if (error) {
     log.error('Background insight error:', error.message);
@@ -247,6 +238,15 @@ export async function handleBackgroundInsightTask({
     // extractor tries every known wrapping (dataString, body, flat, nested).
     const payload = extractPushPayload(data);
     const { eventType, activityId, sourceShape } = payload;
+
+    // A wake names a link and no athlete, and a link needs no intervals.icu
+    // sign-in, so it is handled before the athlete check and does nothing
+    // else: no sync, no token refresh, no network.
+    if (payload.wake) {
+      await appendTaskRun({ stage: 'parsed', eventType, sourceShape, detail: 'link wake' });
+      await runLinkWakeDeferred(payload.wake, handedAt);
+      return;
+    }
 
     if (eventType) {
       const { ensureCredentialsHydrated, getStoredCredentials } = require('@/shared/app/AuthStore');

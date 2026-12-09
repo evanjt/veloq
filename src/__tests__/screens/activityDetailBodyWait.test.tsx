@@ -9,6 +9,7 @@
  * error keeps the failure state and re-reads the row.
  */
 
+import { activityDetailRead as mockActivityDetailRead } from '../__shared__/activityDetailBundle';
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 import { getHeaderTitle } from 'expo-router/build/react-navigation/elements/Header/getHeaderTitle';
@@ -96,7 +97,7 @@ jest.mock('@/features/activity/hooks', () => ({
   useSectionOverlays: () => ({ sectionOverlays: [] }),
 }));
 jest.mock('@/features/activity/hooks/useActivityDetailData', () => ({
-  useActivityDetailData: () => ({ data: undefined }),
+  useActivityDetailData: () => mockActivityDetailRead(),
 }));
 jest.mock('@/features/wellness', () => ({ useWellnessForDate: () => ({ data: undefined }) }));
 jest.mock('@/features/settings/hooks/exportIndex', () => ({

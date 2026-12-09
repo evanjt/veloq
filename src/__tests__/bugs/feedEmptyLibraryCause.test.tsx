@@ -10,7 +10,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { FfiSyncErrorReason, SyncState } from 'veloqrs';
+import { FfiSourceKind, FfiSyncErrorReason, SyncState } from 'veloqrs';
 
 import { getEngine } from '@/shared/native/engine';
 import { requestSyncRefresh } from '@/shared/native/syncRefresh';
@@ -100,8 +100,13 @@ jest.mock('@/features/maps/lib/storage/terrainCameraOverrides', () => ({
 }));
 jest.mock('@/features/activity/components', () => ({ ActivityCard: () => null }));
 
-async function renderFeedAfterSync(state: SyncState, lastErrorReason: FfiSyncErrorReason | null) {
+async function renderFeedAfterSync(
+  state: SyncState,
+  lastErrorReason: FfiSyncErrorReason | null,
+  sources: { kind: FfiSourceKind; enabled: boolean }[] | undefined = undefined
+) {
   (getEngine as jest.Mock).mockReturnValue({
+    getLibrarySources: () => sources,
     getActivityHighlightsBundle: () => ({ indicators: [], routeHighlights: [], newGround: [] }),
     searchFeedCards: () => ({ cards: [], matchedCount: 0, hasMore: false }),
     getSyncStatus: () => ({
@@ -113,6 +118,7 @@ async function renderFeedAfterSync(state: SyncState, lastErrorReason: FfiSyncErr
       lastErrorReason: lastErrorReason ?? undefined,
     }),
     subscribe: () => () => {},
+    getSetting: () => undefined,
   });
   useAuthStore.setState({ isAuthenticated: true, athleteId: 'i1' });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -164,6 +170,7 @@ vaultIt('says a paused sync resumes', async () => {
 });
 
 it('tells an account with no activities where they come from and offers to record', async () => {
+  useAuthStore.setState({ authMethod: 'oauth' });
   await renderFeedAfterSync(SyncState.Idle, null);
 
   expect(screen.getByText('feed.emptyLibrary.emptyTitle')).toBeTruthy();
@@ -171,6 +178,7 @@ it('tells an account with no activities where they come from and offers to recor
 
   await fireEvent.press(screen.getByText('feed.emptyLibrary.record'));
   expect(navigateTo).toHaveBeenCalledWith('/record');
+  useAuthStore.setState({ authMethod: null });
 });
 
 vaultIt('names Garmin, not intervals.icu, as where a Garmin library comes from', async () => {
@@ -180,4 +188,25 @@ vaultIt('names Garmin, not intervals.icu, as where a Garmin library comes from',
   expect(screen.getByText('feed.emptyLibrary.emptyBodyGarmin')).toBeTruthy();
   expect(screen.queryByText('feed.emptyLibrary.emptyBody')).toBeNull();
   useAuthStore.setState({ authMethod: null });
+});
+
+it('names import and recording, not intervals.icu, for a library of files', async () => {
+  useAuthStore.setState({ authMethod: 'files' });
+  await renderFeedAfterSync(SyncState.Idle, null, [
+    { kind: FfiSourceKind.Files, enabled: true },
+    { kind: FfiSourceKind.Phone, enabled: true },
+  ]);
+
+  expect(screen.getByText('feed.emptyLibrary.emptyBodyLocal')).toBeTruthy();
+  expect(screen.queryByText('feed.emptyLibrary.emptyBody')).toBeNull();
+  useAuthStore.setState({ authMethod: null });
+});
+
+it('names intervals.icu when the library holds that account beside imported files', async () => {
+  await renderFeedAfterSync(SyncState.Idle, null, [
+    { kind: FfiSourceKind.Intervals, enabled: true },
+    { kind: FfiSourceKind.Files, enabled: true },
+  ]);
+
+  expect(screen.getByText('feed.emptyLibrary.emptyBody')).toBeTruthy();
 });

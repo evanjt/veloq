@@ -1,0 +1,64 @@
+import type { FfiCadenceUnit, FfiMaxHrSource } from 'veloqrs';
+import type {
+  ActivityDetailBundle,
+  useActivityDetailData,
+} from '@/features/activity/hooks/useActivityDetailData';
+
+type Overrides = { [K in keyof ActivityDetailBundle]?: ActivityDetailBundle[K] | undefined };
+
+// The first member of the generated enum, written as its number so that a test which replaces
+// the binding module still builds the bundle.
+const ACTIVITY_ZONES = 0 as FfiMaxHrSource;
+const RPM = 0 as FfiCadenceUnit;
+
+/**
+ * The detail screen's read of one activity, with every field the type holds. A case names only
+ * the fields it is about. A field added to the type fails the type check here, once, rather than
+ * crashing the suites whose literal lacks it.
+ */
+export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailBundle {
+  const complete: ActivityDetailBundle = {
+    exerciseGroups: [],
+    activityCount: 1,
+    hasGpsTrack: false,
+    hasSamples: false,
+    sectionCount: 0,
+    routeGroups: [],
+    representativeSignature: new ArrayBuffer(0),
+    matchedSections: [],
+    customSections: [],
+    encounters: [],
+    highlights: { indicators: [], routeHighlights: [], newGround: [], strengthCards: [] },
+    sectionTraces: {},
+    prSectionIds: new Set<string>(),
+    maxHR: 0,
+    maxHrSource: ACTIVITY_ZONES,
+    hrZones: [],
+    powerZones: [],
+    summary: { cadenceUnit: RPM },
+    ledgerChanges: [],
+    intervalsId: null,
+    poolSwim: null,
+    syncFailure: null,
+    heldBack: null,
+    lostTrack: false,
+    lostSeries: [],
+    originalUnreadable: false,
+    provenance: null,
+    heatmapHidden: false,
+    edits: { edited: {}, source: {} },
+    blocks: [],
+  };
+  const merged: Record<string, unknown> = { ...complete };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value !== undefined) merged[key] = value;
+  }
+  return merged as unknown as ActivityDetailBundle;
+}
+
+type Read = ReturnType<typeof useActivityDetailData>;
+
+/** What `useActivityDetailData` hands a screen: nothing read yet unless the case gives the bundle or an error. */
+export function activityDetailRead(overrides: Partial<Read> = {}): Read {
+  return { data: null, error: undefined, refresh: jest.fn(), ...overrides };
+}

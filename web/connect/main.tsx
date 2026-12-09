@@ -9,6 +9,8 @@ import { applyTextSize, applyTheme, readTextSize, readTheme } from './appearance
 import { bindI18n } from './shims/appI18n';
 import { setNumberLocale } from './format';
 import { browserLocaleEnv, changeLanguage, startI18n } from './i18n';
+import { pageFor } from './pages';
+import { PAGES } from './pages/index';
 import { parse, restore } from './router';
 import { browserEnvironment, createSession } from './session';
 import { WriteToasts } from './shell/WriteToasts';
@@ -21,6 +23,9 @@ if (!container) throw new Error('the page has no #app');
 // Before the first render, so a page kept dark does not open light for a frame.
 applyTheme(readTheme());
 applyTextSize(readTextSize());
+
+// The page the address names is fetched while the locale and the link are made ready.
+void PAGES[pageFor(parse(location.hash)).key].preload();
 
 const localeEnv = browserLocaleEnv();
 const { locale, i18n } = await startI18n(localeEnv);

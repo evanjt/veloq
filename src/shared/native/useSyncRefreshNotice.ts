@@ -2,6 +2,7 @@ import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FfiStartOutcome } from 'veloqrs';
 
+import { pullHealthConnect } from '@/features/health/lib/healthConnectPull';
 import { hideNotice, showNotice } from '@/shared/ui/Notice';
 
 import { requestSyncRefresh } from './syncRefresh';
@@ -40,6 +41,7 @@ export function useSyncRefreshNotice() {
   const shown = useRef<number | null>(null);
 
   const requestRefresh = useCallback(() => {
+    void pullHealthConnect();
     // The next pull answers for itself, so an earlier refusal goes whatever it says.
     if (shown.current !== null) hideNotice(shown.current);
     const key = syncRefreshNoticeKey(requestSyncRefresh());

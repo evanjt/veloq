@@ -236,9 +236,7 @@ const mockWidget = (
 
 /** The engine's own wipe, which keeps the settings table's carrier keys as Rust's `clear` does. */
 const mockEngine = {
-  clear: jest.fn(async () => {
-    mockEngineSettings.delete('__garmin_connector_enabled');
-  }),
+  clear: jest.fn(async () => {}),
   getSetting: (key: string) => mockEngineSettings.get(key) ?? null,
   setSetting: (key: string, value: string) => mockEngineSettings.set(key, value),
   deleteSetting: (key: string) => mockEngineSettings.delete(key),
@@ -792,6 +790,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
       'modules/veloq-watch/ios/VeloqWatchSession.swift',
       'modules/veloq-widget/ios/WidgetSnapshotFile.swift',
       'modules/veloqrs/android/src/main/java/com/veloq/ActivityPushWorker.kt',
+      `${RUST}/persistence/library_check.rs`,
       `${RUST}/persistence/mod.rs`,
       `${RUST}/persistence/regroup.rs`,
       `${RUST}/persistence/sections/detection.rs`,
@@ -1024,6 +1023,30 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
+    where:
+      'Documents/opened-activities/, an activity file or zip opened or shared into the app, until the engine can scan it',
+    writers: ['src/features/settings/lib/openedBackup.ts'],
+    holds:
+      'an activity file the athlete opened, alone in its own folder, deleted once it is scanned',
+    wiped: { files: ['file:///docs/opened-activities/opened-k3x9a1-0/ride.fit'] },
+  },
+  {
+    confirm: [],
+    where:
+      'Documents/opened-previews/, an opened or shared activity file after its scan, until its run is confirmed or cancelled',
+    writers: ['src/features/settings/lib/openedBackup.ts'],
+    holds: 'an activity file the athlete opened, which the run reads again to store it',
+    wiped: { files: ['file:///docs/opened-previews/opened-k3x9a1-0/ride.fit'] },
+  },
+  {
+    confirm: [],
+    where: 'Documents/gallery/, the screenshots and a manifest a design capture run writes',
+    writers: ['src/shared/gallery/CaptureRun.tsx'],
+    holds: "rendered component cells drawn from fixture data, never the athlete's library",
+    kept: "a developer tool's output from fixtures, no athlete data, reachable only from the dev gallery",
+  },
+  {
+    confirm: [],
     where: "cache/DocumentPicker/, the picker's copy of a file chosen for import",
     writers: [],
     holds: 'a backup the athlete picked',
@@ -1159,6 +1182,20 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
+    where: 'an unnamed temporary file the import spills a large archive member into',
+    writers: ['modules/veloqrs/rust/veloq-import/src/walk.rs'],
+    holds: 'the bytes of one archive member while the import reads it',
+    kept: 'nothing outlives the read: the file has no name on disk and the system removes it when the import closes it',
+  },
+  {
+    confirm: [],
+    where: 'the archive of new rides a computer packs to send to the phone',
+    writers: ['modules/veloqrs/rust/veloq-import/src/scan.rs'],
+    holds: "the ride files the phone does not hold yet, from the athlete's own collection",
+    kept: 'written on the computer by the Python client to a path it names; the phone never calls it',
+  },
+  {
+    confirm: [],
     where:
       'the veloq-recording-interrupted preferences and the notice posted from them when a process dies mid-ride',
     writers: [
@@ -1196,6 +1233,14 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
+    where: 'the switch for linking a device on the same network without the relay',
+    writers: ['src/features/settings/lib/linkDirect.ts'],
+    holds:
+      'whether the phone also listens for a linked device directly, a switch and no athlete data',
+    kept: 'a preference of the device, no athlete data; the linked devices it would answer are wiped',
+  },
+  {
+    confirm: [],
     where: 'the strength summary switch',
     writers: ['src/app/recording-settings.tsx'],
     holds: "whether a strength upload's description lists its sets",
@@ -1225,7 +1270,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
         'veloq-garmin-auto-swap-handled',
         'veloq-garmin-offer-declined-at',
       ],
-      engineSettings: ['__garmin_connector_enabled'],
+      engine: 'a_cleared_library_has_no_sources',
     },
   },
 
@@ -1290,21 +1335,32 @@ const DEVICE_WRITES: DeviceWrite[] = [
       'src/features/settings/lib/notificationService.ts',
       'src/features/recording/lib/liveActivity/restAlert.ts',
       'modules/veloqrs/android/src/main/java/com/veloq/ActivityNotificationPoster.kt',
+      'modules/veloqrs/android/src/main/java/com/veloq/ImportService.kt',
+      'modules/veloq-widget/ios/VeloqImportTask.swift',
     ],
     holds:
-      'ride names, PRs, route pictures, the next set of a strength rest and the athlete id a tap checks',
+      "ride names, PRs, route pictures, the next set of a strength rest, the athlete id a tap checks, a linked browser asking this phone to open, and an import's progress and outcome counts",
     wiped: { tray: true },
   },
   {
     confirm: [],
-    where: 'the veloq-activity channel and the background insight task registration',
+    where:
+      'the veloq-activity, link wake and veloq-import channels and the background insight task registration',
     writers: [
       'src/features/insights/backgroundInsightTask.ts',
       'src/features/settings/lib/notificationService.ts',
       'modules/veloqrs/android/src/main/java/com/veloq/ActivityNotificationPoster.kt',
+      'modules/veloqrs/android/src/main/java/com/veloq/ImportService.kt',
     ],
     holds: 'a channel definition and a task name',
     kept: 'no athlete data',
+  },
+  {
+    confirm: [],
+    where: 'the import notification wording in UserDefaults, veloq.import.noticeTexts',
+    writers: ['modules/veloq-widget/ios/VeloqImportTask.swift'],
+    holds: "the notification texts in the athlete's language, with the counts left as markers",
+    kept: 'no athlete data, and the task removes it once the import ends',
   },
   {
     confirm: [],
@@ -1407,7 +1463,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['backupSetup'],
     where:
-      "the backup backend, toggle, last run, last failure, the carriers still owed, each destination's last backup and the iCloud Drive switch",
+      "the backup backend, toggle, last run, last failure, the carriers still owed, each destination's last backup, the iCloud Drive switch and the answered notice that backups left iCloud Drive",
     writers: [
       'src/features/settings/lib/autobackup/autoBackup.ts',
       'src/features/settings/lib/owedPackLedger.ts',
@@ -1423,6 +1479,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
         '__pack_restore_owed',
         '__last_backup_by_destination',
         '__backup_icloud_enabled',
+        '__backup_icloud_notice_answered',
       ],
     },
   },
@@ -1460,10 +1517,10 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
-    where: 'cached_athlete_id and stored_activity_count in AsyncStorage',
+    where: 'cached_athlete_id, stored_activity_count and cached_library_id in AsyncStorage',
     writers: ['src/shared/storage/cachedAthleteId.ts'],
-    holds: 'the athlete id and the size of the library',
-    wiped: { storage: ['cached_athlete_id', 'stored_activity_count'] },
+    holds: "the athlete id, the size of the library and the library's own id",
+    wiped: { storage: ['cached_athlete_id', 'stored_activity_count', 'cached_library_id'] },
   },
 
   {

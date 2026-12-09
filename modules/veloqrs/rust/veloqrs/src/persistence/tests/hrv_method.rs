@@ -1,0 +1,183 @@
+//! Scenario: a health platform writes HRV as RMSSD for most days while an
+//! older day holds a figure on another scale, and an intervals.icu day may
+//! already hold a value the platform must not replace.
+//!
+//! Expected behaviour: the trend and the correlations read the days of one
+//! method, the one most days carry; a platform write fills only what a day
+//! lacks; an intervals.icu write clears the method of the HRV it replaces.
+
+use crate::persistence::PersistentEngine;
+use crate::persistence::wellness::{HealthPlatformDay, WellnessRow, pooled};
+
+fn platform_day(date: &str, hrv: f64, method: &str) -> HealthPlatformDay {
+    HealthPlatformDay {
+        date: date.into(),
+        hrv: Some(hrv),
+        hrv_method: Some(method.into()),
+        resting_hr: None,
+        weight: None,
+        sleep_secs: None,
+    }
+}
+
+fn server_day(date: &str, hrv: Option<f64>) -> WellnessRow {
+    WellnessRow {
+        date: date.into(),
+        ctl: Some(40.0),
+        atl: Some(35.0),
+        ramp_rate: None,
+        hrv,
+        resting_hr: Some(50.0),
+        weight: Some(70.0),
+        sleep_secs: Some(25_200.into()),
+        sleep_score: None,
+        soreness: None,
+        fatigue: None,
+        stress: None,
+        mood: None,
+        motivation: None,
+        raw: None,
+    }
+}
+
+fn method_of(engine: &PersistentEngine, date: &str) -> Option<String> {
+    engine
+        .db
+        .query_row(
+            "SELECT hrv_method FROM wellness WHERE date = ?",
+            [date],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// Six RMSSD mornings at 60 and one SDNN morning at 120 in the middle.
+fn mixed_window() -> PersistentEngine {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let mut days: Vec<_> = (1..=7)
+        .map(|d| platform_day(&format!("2026-03-0{d}"), 60.0, "rmssd"))
+        .collect();
+    days[3] = platform_day("2026-03-04", 120.0, "sdnn");
+    engine.upsert_health_platform_wellness(&days).unwrap();
+    engine
+}
+
+#[test]
+fn the_trend_ignores_a_day_on_the_other_method() {
+    let engine = mixed_window();
+    let trend = engine
+        .compute_hrv_trend_to(7, "2026-03-07")
+        .unwrap()
+        .expect("trend");
+    assert_eq!(trend.data_points, 6);
+    assert_eq!(trend.avg, 60.0);
+}
+
+#[test]
+fn the_method_most_days_carry_is_the_one_read() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let days: Vec<_> = (1..=7)
+        .map(|d| {
+            let method = if d <= 2 { "rmssd" } else { "sdnn" };
+            platform_day(&format!("2026-03-0{d}"), 40.0 + d as f64, method)
+        })
+        .collect();
+    engine.upsert_health_platform_wellness(&days).unwrap();
+    let trend = engine
+        .compute_hrv_trend_to(7, "2026-03-07")
+        .unwrap()
+        .expect("trend");
+    assert_eq!(trend.data_points, 5);
+}
+
+#[test]
+fn days_of_unknown_method_are_read_together() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let rows: Vec<_> = (1..=6)
+        .map(|d| server_day(&format!("2026-03-0{d}"), Some(55.0)))
+        .collect();
+    engine.upsert_wellness(&rows).unwrap();
+    let trend = engine
+        .compute_hrv_trend_to(7, "2026-03-07")
+        .unwrap()
+        .expect("trend");
+    assert_eq!(trend.data_points, 6);
+}
+
+#[test]
+fn the_correlation_days_carry_one_method_only() {
+    let engine = mixed_window();
+    let days =
+        pooled::wellness_days_of_one_hrv_method(&engine.db, "2026-03-01", "2026-03-07").unwrap();
+    let hrv: Vec<_> = days.iter().map(|d| d.hrv).collect();
+    assert_eq!(hrv[3], None);
+    assert_eq!(hrv.iter().flatten().count(), 6);
+}
+
+#[test]
+fn a_platform_write_leaves_what_a_day_already_holds() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .upsert_wellness(&[
+            server_day("2026-03-01", Some(70.0)),
+            server_day("2026-03-02", None),
+        ])
+        .unwrap();
+    let write = |date: &str| HealthPlatformDay {
+        date: date.into(),
+        hrv: Some(30.0),
+        hrv_method: Some("rmssd".into()),
+        resting_hr: Some(44.0),
+        weight: Some(65.0),
+        sleep_secs: Some(100.into()),
+    };
+    engine
+        .upsert_health_platform_wellness(&[write("2026-03-01"), write("2026-03-02")])
+        .unwrap();
+
+    let days = pooled::wellness_days(&engine.db, "2026-03-01", "2026-03-02").unwrap();
+    assert_eq!(days[0].hrv, Some(70.0));
+    assert_eq!(days[0].resting_hr, Some(50.0));
+    assert_eq!(days[0].weight, Some(70.0));
+    assert_eq!(days[0].sleep_secs, Some(25_200.0));
+    assert_eq!(method_of(&engine, "2026-03-01"), None);
+    assert_eq!(days[1].hrv, Some(30.0));
+    assert_eq!(method_of(&engine, "2026-03-02").as_deref(), Some("rmssd"));
+    assert_eq!(days[1].sleep_secs, Some(25_200.0));
+}
+
+#[test]
+fn a_platform_write_leaves_load_and_scores_empty() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .upsert_health_platform_wellness(&[platform_day("2026-03-01", 60.0, "rmssd")])
+        .unwrap();
+    let day = &pooled::wellness_days(&engine.db, "2026-03-01", "2026-03-01").unwrap()[0];
+    assert_eq!((day.ctl, day.atl, day.sleep_score), (None, None, None));
+    assert_eq!((day.soreness, day.mood), (None, None));
+}
+
+#[test]
+fn a_server_write_clears_the_method_of_the_hrv_it_replaces() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .upsert_health_platform_wellness(&[platform_day("2026-03-01", 60.0, "rmssd")])
+        .unwrap();
+    engine
+        .upsert_wellness(&[server_day("2026-03-01", Some(48.0))])
+        .unwrap();
+    assert_eq!(method_of(&engine, "2026-03-01"), None);
+}
+
+#[test]
+fn an_unrecognised_method_is_stored_as_unknown() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .upsert_health_platform_wellness(&[platform_day("2026-03-01", 60.0, "RMSSD ")])
+        .unwrap();
+    assert_eq!(method_of(&engine, "2026-03-01").as_deref(), Some("rmssd"));
+    engine
+        .upsert_health_platform_wellness(&[platform_day("2026-03-02", 60.0, "ppg")])
+        .unwrap();
+    assert_eq!(method_of(&engine, "2026-03-02"), None);
+}

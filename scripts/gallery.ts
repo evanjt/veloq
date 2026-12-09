@@ -143,4 +143,21 @@ function main(): void {
   console.log(`wrote ${resolve(dir, 'index.html')}`);
 }
 
-if (require.main === module) main();
+/** Runs this script again under the device lock, unless the caller already holds it. */
+function takeDeviceLock(): void {
+  if (process.env.VELOQ_DEVICE_LOCK_HELD) return;
+  const lock = resolve(__dirname, 'with-device-lock.sh');
+  const relock = spawnSync(lock, ['npx', 'tsx', __filename, ...process.argv.slice(2)], {
+    stdio: 'inherit',
+  });
+  if (relock.error) {
+    console.error(`gallery: could not run ${lock}: ${relock.error.message}`);
+    process.exit(1);
+  }
+  process.exit(relock.status ?? 1);
+}
+
+if (require.main === module) {
+  takeDeviceLock();
+  main();
+}

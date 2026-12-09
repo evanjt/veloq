@@ -9,6 +9,62 @@ fn db(error: rusqlite::Error) -> VeloqError {
     VeloqError::database(error.to_string())
 }
 
+/// One entry of an announcement's TXT record.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkTxtEntry {
+    pub key: String,
+    pub value: String,
+}
+
+/// A DNS-SD service the phone announces on the local network.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkAnnouncement {
+    /// The service type, as the platforms name one: `_veloq._udp`.
+    pub service_type: String,
+    /// The instance name, which names no athlete.
+    pub name: String,
+    /// Unit: identifier.
+    pub port: u16,
+    pub txt: Vec<FfiLinkTxtEntry>,
+}
+
+impl From<veloq_link::discovery::Announcement> for FfiLinkAnnouncement {
+    fn from(announced: veloq_link::discovery::Announcement) -> Self {
+        Self {
+            service_type: veloq_link::discovery::SERVICE_TYPE.into(),
+            name: announced.name,
+            port: announced.port,
+            txt: announced
+                .txt
+                .into_iter()
+                .map(|(key, value)| FfiLinkTxtEntry { key, value })
+                .collect(),
+        }
+    }
+}
+
+/// The relay and STUN server the phone's links use in place of Veloq's own.
+/// Each is none while the phone follows the default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkEndpoints {
+    /// A WebSocket address ending in `/`, to which a room id is appended.
+    pub relay: Option<String>,
+    /// A STUN server as `host:port`.
+    pub stun: Option<String>,
+}
+
+impl From<veloq_link::endpoints::Endpoints> for FfiLinkEndpoints {
+    fn from(endpoints: veloq_link::endpoints::Endpoints) -> Self {
+        Self {
+            relay: endpoints.relay,
+            stun: endpoints.stun,
+        }
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct RemoteManager {
     pub(crate) _private: (),
@@ -24,7 +80,8 @@ impl RemoteManager {
     /// Every linked browser, most recently linked first.
     fn list_linked_devices(&self) -> Result<Vec<LinkedDevice>, VeloqError> {
         let connections = crate::remote::service::connections();
-        with_reader(|conn| linked_devices::list(conn, &connections).map_err(db))?
+        let now = crate::remote::service::now();
+        with_reader(|conn| linked_devices::list(conn, &connections, now).map_err(db))?
     }
 
     /// The most recent changes one linked browser made, newest first, read on
@@ -68,6 +125,13 @@ impl RemoteManager {
         crate::remote::service::rename_device(&id, &name)
     }
 
+    /// Replace the rights a linked device holds; `read` is always kept. A
+    /// device that loses a right is disconnected at once. Returns whether the
+    /// device exists; a word that is not a scope is refused.
+    fn set_linked_device_scope(&self, id: String, scope: Vec<String>) -> Result<bool, VeloqError> {
+        crate::remote::service::set_device_scope(&id, &scope)
+    }
+
     /// Answer a linked browser's connection offer and serve its requests.
     /// Refused for a browser that is not linked. Returns the answer, as the
     /// JSON the browser sets as its remote description.
@@ -86,10 +150,92 @@ impl RemoteManager {
         })
     }
 
+    /// Open or close the direct listener a linked client connects to with no
+    /// offer and no relay. Open binds one UDP socket to the phone's own
+    /// address and returns what it bound; it opens only while the app is in
+    /// front, and a call that finds it open at the same address changes
+    /// nothing, so the app may call it on every poll. Closed ends the
+    /// connections the listener carried. Off the JS thread because closing
+    /// waits for each connection's farewell.
+    async fn direct_listen(&self, open: bool) -> Option<crate::remote::protocol::FfiLinkDirect> {
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || crate::remote::service::direct_listen(open))
+            .await
+            .ok()
+            .flatten()
+            .map(Into::into)
+    }
+
+    /// Where the direct listener is open now, none when it is closed.
+    fn direct_address(&self) -> Option<crate::remote::protocol::FfiLinkDirect> {
+        crate::remote::service::direct_address().map(Into::into)
+    }
+
+    /// The DNS-SD service the phone announces while the direct listener is
+    /// open, none while it is closed. The app hands it to the platform's own
+    /// service discovery as it is.
+    fn direct_announcement(&self) -> Option<FfiLinkAnnouncement> {
+        crate::remote::service::direct_announcement().map(Into::into)
+    }
+
     /// The relay rooms the phone waits in while open, one for each linked
     /// browser. Empty when none is linked, so the app never reaches the relay.
     fn linked_rooms(&self) -> Result<Vec<String>, VeloqError> {
         crate::remote::service::linked_rooms().map_err(VeloqError::database)
+    }
+
+    /// The relay address a room is joined on, to which the room id is appended:
+    /// the one its invitation named, else the one its link was made at, else the
+    /// phone's setting, else Veloq's own. Asked for a pairing room and for each
+    /// of `linked_rooms`.
+    fn relay_for_room(&self, room: String) -> Result<String, VeloqError> {
+        crate::remote::service::relay_for_room(&room).map_err(VeloqError::database)
+    }
+
+    /// Set the relay and STUN server the phone's links use, a blank one meaning
+    /// Veloq's own. An address of the wrong shape is refused and nothing changes.
+    /// Links made at an address of their own keep it.
+    fn set_link_endpoints(
+        &self,
+        relay: Option<String>,
+        stun: Option<String>,
+    ) -> Result<FfiLinkEndpoints, VeloqError> {
+        let endpoints =
+            veloq_link::endpoints::Endpoints::checked(relay.as_deref(), stun.as_deref()).map_err(
+                |refused| VeloqError::ParseError {
+                    msg: refused.to_string(),
+                },
+            )?;
+        crate::persistence::settings_conn::with_settings_conn(|conn| {
+            crate::persistence::link_endpoints::set_phone(conn, &endpoints)
+        })
+        .ok_or_else(crate::objects::error::engine_refused)?
+        .map_err(db)?;
+        Ok(endpoints.into())
+    }
+
+    /// The relay room of the live link a wake id belongs to, none when no live
+    /// link derives it. The wake key never crosses this boundary.
+    fn wake_room(&self, id: String) -> Result<Option<String>, VeloqError> {
+        crate::remote::service::wake_room(&id).map_err(VeloqError::database)
+    }
+
+    /// The name of the linked browser a wake id belongs to, none when no live
+    /// link derives it.
+    fn wake_name(&self, id: String) -> Result<Option<String>, VeloqError> {
+        crate::remote::service::wake_name(&id).map_err(VeloqError::database)
+    }
+
+    /// Hand over the push token a linked browser's wake is sent to, or none
+    /// when the remote link is switched off or no token can be had. The
+    /// engine registers each live link's wake with the link relay, or removes
+    /// every registration, on its own thread; this returns at once.
+    fn set_wake_token(
+        &self,
+        token: Option<String>,
+        platform: crate::remote::wake_registry::LinkWakePlatform,
+    ) {
+        crate::remote::wake_registry::set_token(token.as_deref(), platform);
     }
 
     /// End every linked browser's connection, telling each why first.
@@ -112,6 +258,12 @@ impl RemoteManager {
     /// How many linked browsers are connected now, for the connected badge.
     fn connected_count(&self) -> u32 {
         crate::remote::service::connected_count()
+    }
+
+    /// Whether a linked device's import or export is under way, kept for a
+    /// grace period after its link drops.
+    fn transfer_under_way(&self) -> bool {
+        crate::remote::service::transfer_under_way()
     }
 
     /// Open a pairing from the QR code a browser shows. Returns the room the

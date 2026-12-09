@@ -1,15 +1,52 @@
 /* The connect page's stylesheet: the generated tokens, the component kit, the shell and one
-   stylesheet for each page. */
+   stylesheet for each page. A sheet under `sheets/` is not here: what draws it adds it with its
+   own script (`sheets.ts`). */
 
-/* Mantine's rules sit in the `mantine` layer, so every unlayered rule below wins over them. */
-@import '@mantine/core/styles.layer.css';
+/* Mantine's rules sit in the `mantine` layer, so every unlayered rule below wins over them. Only
+   the components the kit draws, and the ones those draw, are imported, in the order the kit's
+   full stylesheet lists them, and the build keeps only the rules for classes the page's scripts
+   name. */
+@import '@mantine/core/styles/baseline.layer.css';
+@import './ui/kitVariables.css';
+@import '@mantine/core/styles/global.layer.css';
+@import '@mantine/core/styles/ScrollArea.layer.css';
+@import '@mantine/core/styles/UnstyledButton.layer.css';
+@import '@mantine/core/styles/VisuallyHidden.layer.css';
+@import '@mantine/core/styles/Paper.layer.css';
+@import '@mantine/core/styles/Overlay.layer.css';
+@import '@mantine/core/styles/Popover.layer.css';
+@import '@mantine/core/styles/Loader.layer.css';
+@import '@mantine/core/styles/CloseButton.layer.css';
+@import '@mantine/core/styles/Group.layer.css';
+@import '@mantine/core/styles/ModalBase.layer.css';
+@import '@mantine/core/styles/Input.layer.css';
+@import '@mantine/core/styles/Text.layer.css';
+@import '@mantine/core/styles/AppShell.layer.css';
+@import '@mantine/core/styles/Combobox.layer.css';
+@import '@mantine/core/styles/InlineInput.layer.css';
+@import '@mantine/core/styles/CheckboxCard.layer.css';
+@import '@mantine/core/styles/CheckboxIndicator.layer.css';
+@import '@mantine/core/styles/Checkbox.layer.css';
+@import '@mantine/core/styles/Badge.layer.css';
+@import '@mantine/core/styles/Button.layer.css';
+@import '@mantine/core/styles/Kbd.layer.css';
+@import '@mantine/core/styles/Menu.layer.css';
+@import '@mantine/core/styles/Modal.layer.css';
+@import '@mantine/core/styles/NavLink.layer.css';
+@import '@mantine/core/styles/Notification.layer.css';
+@import '@mantine/core/styles/Radio.layer.css';
+@import '@mantine/core/styles/Tooltip.layer.css';
+@import '@mantine/core/styles/Skeleton.layer.css';
+@import '@mantine/core/styles/Stack.layer.css';
+@import '@mantine/core/styles/Switch.layer.css';
+@import '@mantine/core/styles/Tabs.layer.css';
 @import '@mantine/notifications/styles.layer.css';
-@import '@mantine/dates/styles.layer.css';
 @import url('tokens.generated.css');
 @import './ui/controls.css';
 @import './ui/layout.css';
 @import './ui/split.css';
 @import './ui/table.css';
+@import './ui/motion.css';
 @import './shell/shell.css';
 @import './charts/chart.css';
 @import './map/map.css';
@@ -18,7 +55,6 @@
 @import './pages/dashboard.css';
 @import './pages/routes.css';
 @import './pages/sections.css';
-@import './pages/strength.css';
 @import './pages/recordings.css';
 @import './pages/settings.css';
 

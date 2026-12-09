@@ -1,5 +1,6 @@
 use super::*;
 use crate::governor::{Governor, NoopPolicy};
+use crate::net::garmin::wellness::GarminDay;
 use crate::{FfiGarminHalt, FfiGarminPullPhase};
 use base64::Engine;
 use httpmock::prelude::*;
@@ -155,6 +156,12 @@ struct MemoryStore {
     /// Every call the store saw, in order: `ingest:ID`, `finish`, `announce:ID`.
     calls: Mutex<Vec<String>>,
     on_set: Mutex<Option<OnSet>>,
+    /// Whether the library fills wellness from Garmin: it has no intervals.icu
+    /// source. Off unless a test turns it on, so a ride test sends no wellness.
+    wants_wellness: AtomicBool,
+    vitals: Mutex<Vec<GarminDay>>,
+    /// How each settled pull ended: `ok` or the halt.
+    ends: Mutex<Vec<String>>,
 }
 
 impl MemoryStore {
@@ -175,6 +182,21 @@ impl MemoryStore {
     fn finished(&self) -> Vec<Vec<String>> {
         self.finished.lock().unwrap().clone()
     }
+
+    fn filling_wellness() -> Self {
+        let store = Self::with_backfill_done();
+        store.wants_wellness.store(true, Ordering::SeqCst);
+        store
+    }
+
+    fn vitals_dates(&self) -> Vec<String> {
+        self.vitals
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|d| d.date.clone())
+            .collect()
+    }
 }
 
 impl PullStore for MemoryStore {
@@ -194,6 +216,10 @@ impl PullStore for MemoryStore {
 
     fn delete_setting(&self, key: &str) {
         self.settings.lock().unwrap().remove(key);
+    }
+
+    fn settled(&self, end: &Result<(), Halt>) {
+        self.ends.lock().unwrap().push(format!("{end:?}"));
     }
 
     fn completed(&self, ids: &[i64]) -> HashSet<i64> {
@@ -221,6 +247,15 @@ impl PullStore for MemoryStore {
             .lock()
             .unwrap()
             .push(format!("announce:{}", listed.activity_id));
+    }
+
+    fn wants_wellness(&self) -> bool {
+        self.wants_wellness.load(Ordering::SeqCst)
+    }
+
+    fn store_vitals(&self, days: &[GarminDay]) -> bool {
+        self.vitals.lock().unwrap().extend_from_slice(days);
+        true
     }
 }
 
@@ -1052,6 +1087,7 @@ fn the_install_store_keeps_settings_and_stores_an_original_once() {
         start_time_local: None,
         start_time_gmt: Some("2020-01-01 05:00:00".to_string()),
         activity_name: Some("Old ride".to_string()),
+        description: None,
         activity_type: None,
         duration: None,
         elapsed_duration: None,
@@ -1179,4 +1215,288 @@ fn a_pass_that_panics_frees_the_lane_and_stops_reading_as_running() {
     set_state(PullState::Done);
     drop(Active::take().expect("the lane is free"));
     assert_eq!(state(), PullState::Done);
+}
+
+const SUMMARIES_PATH: &str = "/usersummary-service/v2/dailysummaries";
+
+impl Garmin {
+    /// Daily summaries for `from` to `to`, holding one day with a resting
+    /// heart rate.
+    fn summarises<'a>(&'a self, from: &'a str, to: &'a str, on: &str) -> httpmock::Mock<'a> {
+        let body = json!({"data": [{"calendarDate": on, "heartRate": {"restingValue": 48}}]});
+        self.server.mock(|when, then| {
+            when.method(GET)
+                .path(SUMMARIES_PATH)
+                .query_param("startDate", from)
+                .query_param("endDate", to);
+            then.status(200).json_body(body);
+        })
+    }
+
+    /// Every wellness path not arranged above answers with nothing. Created
+    /// after the others, so it only answers what they do not.
+    fn serves_no_wellness_else(&self) -> httpmock::Mock<'_> {
+        self.server.mock(|when, then| {
+            when.method(GET)
+                .path_matches(r"^/(usersummary|hrv|sleep|weight|metrics)-service/");
+            then.status(204);
+        })
+    }
+
+    /// Every wellness path answers `status`.
+    fn refuses_wellness(&self, status: u16) -> httpmock::Mock<'_> {
+        self.server.mock(|when, then| {
+            when.method(GET)
+                .path_matches(r"^/(usersummary|hrv|sleep|weight|metrics)-service/");
+            then.status(status);
+        })
+    }
+}
+
+/// Scenario: a library with no intervals.icu source is pulled twice, a day
+/// apart.
+///
+/// Expected behaviour: each pass asks Garmin for the trailing week and one year
+/// further back than the last, stores what it answers, and keeps where the year
+/// reached, so the second pass goes on from the first one's cursor.
+#[test]
+fn a_pass_fills_the_trailing_week_and_one_more_year_from_its_cursor() {
+    let garmin = Garmin::new();
+    let first_week = garmin.summarises("2026-10-19", "2026-10-25", "2026-10-24");
+    let first_year = garmin.summarises("2025-10-19", "2026-10-18", "2026-01-10");
+    let second_week = garmin.summarises("2026-10-20", "2026-10-26", "2026-10-26");
+    let second_year = garmin.summarises("2024-10-19", "2025-10-18", "2025-02-02");
+    garmin.serves_no_wellness_else();
+    garmin.lists_nothing_else();
+    let store = MemoryStore::filling_wellness();
+
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+
+    first_week.assert_calls(1);
+    first_year.assert_calls(1);
+    second_year.assert_calls(0);
+    assert_eq!(store.vitals_dates(), ["2026-10-24", "2026-01-10"]);
+    assert_eq!(store.get(WELLNESS_CURSOR).as_deref(), Some("2025-10-19"));
+
+    run(&garmin, &store, day(2026, 10, 26), &never()).unwrap();
+
+    second_week.assert_calls(1);
+    second_year.assert_calls(1);
+    first_year.assert_calls(1);
+    assert_eq!(store.get(WELLNESS_CURSOR).as_deref(), Some("2024-10-19"));
+    assert_eq!(store.get(WELLNESS_DONE), None);
+}
+
+/// Scenario: Garmin holds nothing for the two years before the trailing week.
+///
+/// Expected behaviour: the backfill ends after the second empty year, and a
+/// later pass asks only for the trailing week.
+#[test]
+fn two_empty_years_end_the_wellness_backfill() {
+    let garmin = Garmin::new();
+    garmin.summarises("2026-10-19", "2026-10-25", "2026-10-24");
+    let wellness = garmin.serves_no_wellness_else();
+    garmin.lists_nothing_else();
+    let store = MemoryStore::filling_wellness();
+
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+    assert_eq!(
+        store.get(WELLNESS_DONE),
+        None,
+        "one empty year is not the end"
+    );
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+    assert!(store.get(WELLNESS_DONE).is_some());
+    assert_eq!(store.get(WELLNESS_CURSOR).as_deref(), Some("2024-10-19"));
+
+    let before = wellness.calls();
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+
+    // The trailing week's other four paths, and no year.
+    assert_eq!(wellness.calls() - before, 4);
+    assert_eq!(store.get(WELLNESS_CURSOR).as_deref(), Some("2024-10-19"));
+}
+
+/// Scenario: the oldest ride Garmin lists is seven months back.
+///
+/// Expected behaviour: the backfill year stops at that day and the backfill
+/// ends there.
+#[test]
+fn the_wellness_backfill_ends_at_the_oldest_ride_day() {
+    let garmin = Garmin::new();
+    let clipped = garmin.summarises("2026-03-10", "2026-10-18", "2026-03-10");
+    garmin.serves_no_wellness_else();
+    garmin.lists_nothing_else();
+    let store = MemoryStore::filling_wellness();
+    store.set_setting(FLOOR, "2026-03-10");
+
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+
+    clipped.assert_calls(1);
+    assert!(store.get(WELLNESS_DONE).is_some());
+    assert_eq!(store.get(WELLNESS_CURSOR).as_deref(), Some("2026-03-10"));
+}
+
+/// Scenario: Garmin refuses a wellness path with a 429 after the rides of the
+/// pass are stored.
+///
+/// Expected behaviour: the pass pauses, the ride stays stored and the ride
+/// watermark stays where the ride pull put it; the wellness cursor does not
+/// move.
+#[test]
+fn a_429_on_a_wellness_path_leaves_the_ride_watermark_where_the_rides_put_it() {
+    let garmin = Garmin::new();
+    garmin.lists("2026-09-25", "2026-10-25", &[5]);
+    garmin.serves(5);
+    garmin.refuses_wellness(429);
+    let store = MemoryStore::filling_wellness();
+
+    let paused = run(&garmin, &store, day(2026, 10, 25), &never());
+
+    assert!(matches!(paused, Err(Halt::Paused { .. })), "{paused:?}");
+    assert_eq!(store.ingested(), vec![5]);
+    assert_eq!(store.get(WATERMARK).as_deref(), Some("2026-10-25"));
+    assert_eq!(store.get(WELLNESS_CURSOR), None);
+    assert!(store.vitals_dates().is_empty());
+}
+
+/// Scenario: Garmin refuses every wellness path for the key.
+///
+/// Expected behaviour: the ride pull ends as it would have without wellness,
+/// and the wellness cursor does not move.
+#[test]
+fn a_refused_wellness_path_does_not_fail_the_ride_pull() {
+    let garmin = Garmin::new();
+    garmin.lists("2026-09-25", "2026-10-25", &[5]);
+    garmin.serves(5);
+    garmin.refuses_wellness(403);
+    let store = MemoryStore::filling_wellness();
+
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+
+    assert_eq!(store.ingested(), vec![5]);
+    assert_eq!(store.get(WATERMARK).as_deref(), Some("2026-10-25"));
+    assert_eq!(store.get(WELLNESS_CURSOR), None);
+}
+
+/// Scenario: a pass in a library whose wellness intervals.icu serves.
+///
+/// Expected behaviour: Garmin is asked for no wellness.
+#[test]
+fn a_library_whose_wellness_intervals_icu_serves_asks_garmin_for_none() {
+    let garmin = Garmin::new();
+    let wellness = garmin.serves_no_wellness_else();
+    garmin.lists_nothing_else();
+    let store = MemoryStore::with_backfill_done();
+
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+
+    wellness.assert_calls(0);
+}
+
+/// Scenario: the library open at an install is asked whether Garmin fills its
+/// wellness, before and after an intervals.icu account is connected, and is
+/// handed a Garmin day.
+///
+/// Expected behaviour: Garmin fills it only while no intervals.icu source is
+/// connected, and the day it is handed is stored.
+#[test]
+fn the_install_store_fills_wellness_only_without_an_intervals_icu_source() {
+    use crate::persistence::library_sources::{self, FfiSourceKind};
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("pull_install_wellness.db");
+    let store = InstallStore(crate::persistence::engine_install());
+
+    assert!(store.wants_wellness());
+    assert!(store.store_vitals(&[GarminDay {
+        date: "2026-10-24".into(),
+        hrv: Some(61.0),
+        ..GarminDay::default()
+    }]));
+    let hrv = crate::objects::error::with_reader(|conn| {
+        conn.query_row(
+            "SELECT hrv FROM wellness WHERE date = '2026-10-24'",
+            [],
+            |row| row.get::<_, Option<f64>>(0),
+        )
+        .unwrap()
+    })
+    .unwrap();
+    assert_eq!(hrv, Some(61.0));
+
+    crate::persistence::settings_conn::with_settings_conn(|conn| {
+        library_sources::add(conn, FfiSourceKind::Intervals, None, Some("i1"), 0)
+    })
+    .unwrap()
+    .unwrap();
+    assert!(!store.wants_wellness());
+}
+
+/// Scenario: a pass walks a window against the library open at an install,
+/// whose Garmin source is connected.
+/// Expected behaviour: the pass's checkpoints sit in the Garmin row and in no
+/// setting, the row's last success is stamped, and a later halt writes its
+/// error and keeps that success.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_pass_keeps_its_checkpoints_and_stamps_its_end_in_the_garmin_row() {
+    use crate::persistence::library_sources::{FfiSourceKind, FfiSourceScheme, add, get};
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("pull_row_stamps.db");
+    let install = crate::persistence::engine_install();
+    crate::persistence::with_persistent_engine_for(install, |e| {
+        add(
+            &e.db,
+            FfiSourceKind::Garmin,
+            Some(FfiSourceScheme::PersonalKey),
+            None,
+            1,
+        )
+    })
+    .unwrap()
+    .unwrap();
+    let garmin = Garmin::new();
+    garmin.lists("2026-09-25", "2026-10-25", &[]);
+    let store = InstallStore(install);
+    store.set_setting(BACKFILL_DONE, "1");
+
+    let end = crate::runtime::block_on(run_settled(
+        &garmin.client(),
+        &store,
+        || day(2026, 10, 25),
+        &never(),
+    ));
+
+    assert_eq!(end, Ok(()));
+    let row = crate::persistence::with_persistent_engine_for(install, |e| {
+        let leftover: i64 = e
+            .db
+            .query_row(
+                "SELECT count(*) FROM settings WHERE key LIKE 'veloq-garmin-pull%' OR key LIKE 'veloq-garmin-backfill%'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(leftover, 0);
+        get(&e.db, FfiSourceKind::Garmin).unwrap().unwrap()
+    })
+    .unwrap();
+    assert!(row.last_success_at.is_some());
+    assert_eq!(row.last_error, None);
+    assert_eq!(store.setting(WATERMARK).as_deref(), Some("2026-10-25"));
+
+    store.settled(&Err(Halt::Unreachable));
+    let failed = crate::persistence::with_persistent_engine_for(install, |e| {
+        get(&e.db, FfiSourceKind::Garmin).unwrap().unwrap()
+    })
+    .unwrap();
+    assert_eq!(failed.last_success_at, row.last_success_at);
+    assert_eq!(failed.last_error.as_deref(), Some("unreachable"));
+
+    store.settled(&Err(Halt::Cancelled));
+    let cancelled = crate::persistence::with_persistent_engine_for(install, |e| {
+        get(&e.db, FfiSourceKind::Garmin).unwrap().unwrap()
+    })
+    .unwrap();
+    assert_eq!(cancelled.last_error.as_deref(), Some("unreachable"));
 }

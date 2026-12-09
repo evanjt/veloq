@@ -120,6 +120,11 @@ function applyPushExtensionBuildSettings(settings, { version, buildNumber }) {
   settings.REACT_NATIVE_PATH = '"$(SRCROOT)/../node_modules/react-native"';
 }
 
+/** The bundle id of the push extension, derived from the app's. */
+function targetBundleId(appBundleId) {
+  return `${appBundleId}.${TARGET}`;
+}
+
 /** Create the extension target, its phases and its group. */
 function createPushExtensionTarget(proj, bundleId) {
   // `addTarget` makes the app target depend on this one itself, but only writes
@@ -127,7 +132,7 @@ function createPushExtensionTarget(proj, bundleId) {
   // neither. Without this the extension is built by the scheme's implicit
   // dependency resolution alone.
   ensureTargetDependencySections(proj);
-  const target = proj.addTarget(TARGET, "app_extension", TARGET, `${bundleId}.${TARGET}`);
+  const target = proj.addTarget(TARGET, "app_extension", TARGET, targetBundleId(bundleId));
 
   proj.addBuildPhase([], "PBXSourcesBuildPhase", "Sources", target.uuid);
   proj.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", target.uuid);
@@ -177,6 +182,7 @@ module.exports = function withIosPushExtension(config) {
 
 module.exports.TARGET = TARGET;
 module.exports.SOURCE_DIR = SOURCE_DIR;
+module.exports.targetBundleId = targetBundleId;
 module.exports.applyPushExtensionBuildSettings = applyPushExtensionBuildSettings;
 module.exports.copyDir = copyDir;
 module.exports.configurePushExtensionProject = configurePushExtensionProject;

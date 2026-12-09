@@ -11,6 +11,7 @@ import { Alert } from './Alert';
 import { Button } from './Button';
 import { CARD_SURFACE } from './Card';
 import { Switch, TextField } from './Controls';
+import { WriteReason } from './WriteReason';
 
 export type ManageRow = {
   id: string;
@@ -34,6 +35,8 @@ export function ManagePanel(props: {
   actions?: ReactNode;
   /** The engine's refusal of the last change, shown until a change is accepted. */
   refusal?: string | null;
+  /** Why the panel's controls cannot change anything now, shown once above them. */
+  blockedReason?: string | undefined;
   onClose: () => void;
 }) {
   const panel = useRef<HTMLElement>(null);
@@ -61,8 +64,8 @@ export function ManagePanel(props: {
       aria-labelledby={titleId}
       onKeyDown={onKeyDown}
     >
-      <Stack gap="var(--space-sm)">
-        <Group component="header" justify="space-between" wrap="nowrap" gap="var(--space-sm)">
+      <Stack gap="var(--web-space-sm)">
+        <Group component="header" justify="space-between" wrap="nowrap" gap="var(--web-space-sm)">
           <h2 id={titleId} data-kit="manage-title">
             {props.title}
           </h2>
@@ -71,12 +74,13 @@ export function ManagePanel(props: {
           </Button>
         </Group>
         {props.hint ? <p data-kit="manage-hint">{props.hint}</p> : null}
+        <WriteReason reason={props.blockedReason} />
         {props.fields}
         {props.groups.map((group) => (
           <ManageGroupRows key={group.id} group={group} />
         ))}
         {props.actions ? (
-          <Group align="flex-end" gap="var(--space-sm)">
+          <Group align="flex-end" gap="var(--web-space-sm)">
             {props.actions}
           </Group>
         ) : null}
@@ -90,7 +94,7 @@ function ManageGroupRows({ group }: { group: ManageGroup }) {
   const titleId = useId();
   if (group.rows.length === 0) return null;
   return (
-    <Stack role="group" aria-labelledby={titleId} gap="var(--space-xs)">
+    <Stack role="group" aria-labelledby={titleId} gap="var(--web-space-xs)">
       <h3 id={titleId} data-kit="manage-group-title">
         {group.title}
       </h3>
@@ -116,6 +120,8 @@ export function NameField(props: {
   saveLabel: string;
   value: string;
   placeholder?: string;
+  /** Why the save cannot go now: the button is drawn disabled with this beside it. */
+  disabledReason?: string | undefined;
   onSave: (name: string) => void;
 }) {
   const [text, setText] = useState(props.value);
@@ -137,7 +143,11 @@ export function NameField(props: {
         {...(props.placeholder === undefined ? {} : { placeholder: props.placeholder })}
         onChange={setText}
       />
-      <Button type="submit" disabled={next === '' || next === props.value}>
+      <Button
+        type="submit"
+        disabled={next === '' || next === props.value}
+        disabledReason={props.disabledReason}
+      >
         {props.saveLabel}
       </Button>
     </form>

@@ -1,0 +1,77 @@
+# veloq-link
+
+Pair with Veloq, read the library, import rides and export them, from Python over the link.
+One callable per published method, named as the method is (`phone.feed.page(...)` asks
+`feed.page`), and an activity's streams come back as a table.
+
+The package is the Rust link library (`modules/veloqrs/rust/veloq-link`) compiled as a
+module, so pairing, the protocol, the local scan and transfers that outlast the phone
+leaving the front are the same code the command line and the engine's tests use.
+
+```python
+import asyncio
+import veloq_link
+
+async def main():
+    async with await veloq_link.connect(scope=("read", "import")) as phone:
+        page = await phone.feed.page(limit=5)
+        table = await phone.activity.streams(id=page["cards"][0]["id"], types=["time", "heartrate"])
+        print(table.columns, len(table), table.to_pandas().describe())
+
+        imported = await phone.import_files("~/rides", progress=print)
+        print(imported["sent"], "sent,", imported["held"], "already held")
+
+        exported = await phone.export_library("library.zip", "fit", since=1_700_000_000)
+        print(exported["rides"], "rides in", exported["path"])
+
+asyncio.run(main())
+```
+
+## Pairing
+
+The first call prints a QR code: scan it in Veloq, Linked devices. `connect(by="code")`
+prints a twelve-character code instead, to type there. `scope` is the rights asked:
+`read` always, `import` to send rides. The pairing is kept in
+`~/.config/veloq-link-python.json` (or `$VELOQ_LINK_STATE`), and later calls reconnect
+from it. A pairing kept by the pure-Python 0.1.0 is not read: delete the file and pair again.
+
+`connect(address="192.0.2.20:29170")` dials the phone's direct address, the one Veloq
+shows under Linked devices, with no relay, for the first pairing by QR code and every
+later call. `VELOQ_LINK_PHONE` names it too, and `VELOQ_LINK_DIRECT_ONLY=1` (or
+`direct_only=True`) never contacts the relay. `await veloq_link.discover()` lists the
+phones announcing the link on this network; finding one grants nothing.
+
+`relay=` and `stun=` (or `VELOQ_RELAY`, a `wss://` address ending in `/`, and `VELOQ_STUN`,
+`host:port`) name a relay and a STUN server of your own. A QR invitation carries both, so
+the phone meets the client there; a typed code carries neither, so the phone's own relay
+setting must name the same relay.
+
+## Imports and exports
+
+`phone.import_files(*paths)` reads the files and folders here, archives included, names
+each ride by its digest, asks the phone which it holds and sends only the rest. The phone
+scans them, `confirm(preview)` decides whether they are stored (they are when no
+`confirm` is given), and the call returns the counts and the phone's final status.
+
+`phone.export_library(path, form)` writes the library to `path` in the form asked (`fit`,
+`gpx`, `table`, `decrypted` or `encrypted`) and checks it against the phone's digest.
+
+Both run only with Veloq in front. When the phone leaves the front the call waits and
+carries on from where it stopped once Veloq is open again. `progress(event)` hears each
+step as a dict: `sending`, `importing`, `building`, `reading`, `waiting` with its `reason`,
+and `resumed`. `wait_limit=` seconds ends a wait that runs too long with a `LinkError`.
+
+Every call releases the interpreter while it waits on the phone.
+
+## Building and testing
+
+    pip install maturin pytest
+    maturin develop
+    python -m pytest
+
+`src/veloq_link/methods.json` is a copy of `web/connect/methods.json`, refreshed by
+`node scripts/regenerate-link-files.mjs`. The engine test pairs, reads, imports and
+exports against the engine itself: build it with
+`cargo build -p veloqrs --example link_test_engine` in `modules/veloqrs/rust` and set
+`VELOQ_TEST_ENGINE` to the binary. Without it that test is skipped; CI sets
+`VELOQ_REQUIRE_ENGINE=1`, which fails it instead.

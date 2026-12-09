@@ -978,6 +978,262 @@ fn projecting_a_long_route_allocates_per_attempt_not_per_sample() {
     );
 }
 
+mod series {
+    //! The speed, heart rate, power and cadence of chosen laps, and the line's
+    //! own profile, on the grid the delta curves use.
+
+    use super::*;
+    use crate::{FfiLapSeriesKind as Kind, FfiLapSeriesRead};
+    use std::collections::HashMap;
+
+    type Streams = HashMap<(&'static str, Kind), Vec<Option<f64>>>;
+
+    /// A stream of a lap ridden at a steady 4 m/s from the start, with
+    /// `value(d)` at each sample, `d` the metres travelled by that sample.
+    fn along(lap: &Lap, span: f64, value: impl Fn(f64) -> f64) -> Vec<Option<f64>> {
+        (0..lap.ride.0.len())
+            .map(|i| Some(value((i as f64 * 4.0).min(span))))
+            .collect()
+    }
+
+    fn ramp(distance: f64) -> f64 {
+        100.0 + distance / 10.0
+    }
+
+    fn read_on(
+        line: &[GpsPoint],
+        laps_in: &[Lap],
+        streams: &Streams,
+        asked: &[&str],
+        kinds: &[Kind],
+    ) -> Result<FfiLapSeriesRead, String> {
+        let perf = performances(laps_in);
+        let asked: Vec<(String, u32)> = asked.iter().map(|id| (id.to_string(), 0)).collect();
+        lap_series(
+            line,
+            &perf,
+            &asked,
+            kinds,
+            |id| {
+                laps_in
+                    .iter()
+                    .find(|l| l.id == id)
+                    .map(|l| l.ride.0.clone())
+            },
+            |id| {
+                laps_in
+                    .iter()
+                    .find(|l| l.id == id)
+                    .map(|l| l.ride.1.clone())
+            },
+            |id, kind| {
+                let id = laps_in.iter().find(|l| l.id == id)?.id;
+                streams.get(&(id, kind)).cloned()
+            },
+        )
+    }
+
+    fn read(
+        laps_in: &[Lap],
+        streams: &Streams,
+        asked: &[&str],
+        kinds: &[Kind],
+    ) -> Result<FfiLapSeriesRead, String> {
+        read_on(&line(), laps_in, streams, asked, kinds)
+    }
+
+    /// Scenario: a lap's heart rate rises one beat every 10 m, sampled every
+    /// 4 m.
+    ///
+    /// Expected behaviour: the series is that ramp at each grid point, a beat
+    /// per point, from 100 at the start to 200 at 1,000 m.
+    #[test]
+    fn a_heart_rate_ramp_resamples_to_the_ramp_at_each_grid_point() {
+        let laps_in = reference_and_fading();
+        let streams = Streams::from([(
+            ("steady", Kind::HeartRate),
+            along(&laps_in[0], LENGTH, ramp),
+        )]);
+        let got = read(&laps_in, &streams, &["steady"], &[Kind::HeartRate]).expect("series");
+        assert_eq!(got.grid_step_m, 10.0);
+        assert!((got.length_m - LENGTH).abs() < 0.01);
+        let lap = &got.laps[0];
+        assert_eq!(lap.activity_id, "steady");
+        assert_eq!(lap.direction, "same");
+        let heart_rate = lap.heart_rate.as_ref().expect("heart rate");
+        assert_eq!(heart_rate.len(), 101);
+        for (k, beats) in heart_rate.iter().enumerate() {
+            assert_near(
+                *beats,
+                100.0 + k as f64,
+                0.01,
+                &format!("beats at {} m", k * 10),
+            );
+        }
+    }
+
+    /// Scenario: the same ramp ridden the other way along the section.
+    ///
+    /// Expected behaviour: the lap is on its own axis from the far end, as its
+    /// clock is, so the series is the ramp in travel order and the lap says it
+    /// ran reverse.
+    #[test]
+    fn a_reverse_lap_runs_from_the_far_end() {
+        let laps_in = vec![Lap::new(
+            "back",
+            0,
+            "reverse",
+            ride(0.0, LENGTH, true, steady),
+        )];
+        let streams =
+            Streams::from([(("back", Kind::HeartRate), along(&laps_in[0], LENGTH, ramp))]);
+        let got = read(&laps_in, &streams, &["back"], &[Kind::HeartRate]).expect("series");
+        let lap = &got.laps[0];
+        assert_eq!(lap.direction, "reverse");
+        let heart_rate = lap.heart_rate.as_ref().expect("heart rate");
+        assert_near(heart_rate[0], 100.0, 0.01, "beats at the far end");
+        assert_near(heart_rate[100], 200.0, 0.01, "beats at the near end");
+    }
+
+    /// Scenario: a lap with a heart rate stream and no power stream, and a
+    /// stretch of heart rate the sensor dropped.
+    ///
+    /// Expected behaviour: the lap answers heart rate, none for power, and a
+    /// NaN where a sample either side of the grid point is missing.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_lap_without_a_stream_answers_none_for_it_and_keeps_the_rest() {
+        let laps_in = reference_and_fading();
+        let mut heart_rate = along(&laps_in[0], LENGTH, ramp);
+        // Samples 100 to 109 sit at 400 m to 436 m.
+        for sample in &mut heart_rate[100..110] {
+            *sample = None;
+        }
+        let streams = Streams::from([(("steady", Kind::HeartRate), heart_rate)]);
+        let got = read(
+            &laps_in,
+            &streams,
+            &["steady"],
+            &[Kind::HeartRate, Kind::Power],
+        )
+        .expect("series");
+        let lap = &got.laps[0];
+        assert!(lap.power.is_none());
+        assert!(lap.speed.is_none(), "an unasked series is absent");
+        let heart_rate = lap.heart_rate.as_ref().expect("heart rate");
+        assert!(heart_rate[42].is_nan(), "a dropped stretch is a gap");
+        assert_near(heart_rate[30], 130.0, 0.01, "beats before the gap");
+        assert_near(heart_rate[50], 150.0, 0.01, "beats after the gap");
+    }
+
+    /// Scenario: one of two laps asked has no time stream.
+    ///
+    /// Expected behaviour: it is listed missing with its reason and the other
+    /// still answers.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_lap_with_no_time_stream_is_missing_and_the_others_still_answer() {
+        let laps_in = reference_and_fading();
+        let streams = Streams::from([
+            (("steady", Kind::Speed), along(&laps_in[0], LENGTH, |_| 4.0)),
+            (("fading", Kind::Speed), along(&laps_in[1], LENGTH, |_| 4.0)),
+        ]);
+        let perf = performances(&laps_in);
+        let asked = vec![("steady".to_string(), 0), ("fading".to_string(), 0)];
+        let got = lap_series(
+            &line(),
+            &perf,
+            &asked,
+            &[Kind::Speed],
+            |id| {
+                laps_in
+                    .iter()
+                    .find(|l| l.id == id)
+                    .map(|l| l.ride.0.clone())
+            },
+            |id| (id == "steady").then(|| laps_in[0].ride.1.clone()),
+            |id, kind| {
+                let id = laps_in.iter().find(|l| l.id == id)?.id;
+                streams.get(&(id, kind)).cloned()
+            },
+        )
+        .expect("series");
+        assert_eq!(got.laps.len(), 1);
+        assert_eq!(got.laps[0].activity_id, "steady");
+        assert_eq!(got.missing.len(), 1);
+        assert_eq!(got.missing[0].activity_id, "fading");
+        assert_eq!(
+            got.missing[0].reason,
+            FfiLapDeltaMissingReason::NoTimeStream
+        );
+    }
+
+    /// Scenario: the line climbs 2 m every 50 m, then the same line with no
+    /// elevation, then a lap-less ask.
+    ///
+    /// Expected behaviour: the profile is the elevation at each grid point
+    /// with a 4 % grade; a line with no elevation answers no profile; no laps
+    /// answers the profile alone.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_profile_is_the_lines_elevation_and_none_without_any() {
+        let climbing: Vec<GpsPoint> = line()
+            .into_iter()
+            .enumerate()
+            .map(|(i, point)| GpsPoint {
+                elevation: Some(500.0 + 2.0 * i as f64),
+                ..point
+            })
+            .collect();
+        let got = read_on(&climbing, &[], &Streams::new(), &[], &[]).expect("series");
+        assert!(got.laps.is_empty() && got.missing.is_empty());
+        let profile = got.profile.expect("a line with elevation has a profile");
+        assert_eq!(profile.elevation_m.len(), 101);
+        assert_near(profile.elevation_m[0], 500.0, 0.01, "start elevation");
+        assert_near(profile.elevation_m[50], 520.0, 0.01, "elevation at 500 m");
+        assert_near(profile.elevation_m[100], 540.0, 0.01, "end elevation");
+        assert_eq!(profile.grade_percent.len(), 101);
+        for (k, grade) in profile.grade_percent.iter().enumerate() {
+            assert_near(*grade, 4.0, 0.01, &format!("grade at {} m", k * 10));
+        }
+
+        let flat = read_on(&line(), &[], &Streams::new(), &[], &[]).expect("series");
+        assert!(flat.profile.is_none());
+    }
+
+    /// Scenario: more laps are asked than the compare holds.
+    ///
+    /// Expected behaviour: the read is refused, naming the count and the cap,
+    /// and ten are answered.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn eleven_laps_are_refused_by_name_and_ten_are_answered() {
+        let ids: Vec<&'static str> = vec!["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"];
+        let laps_in: Vec<Lap> = ids
+            .iter()
+            .map(|id| Lap::new(id, 0, "same", ride(0.0, LENGTH, false, steady)))
+            .collect();
+        let refused = read(&laps_in, &Streams::new(), &ids, &[]).expect_err("eleven laps");
+        assert!(
+            refused.contains("11") && refused.contains("10"),
+            "{refused}"
+        );
+        let answered = read(&laps_in, &Streams::new(), &ids[..10], &[]).expect("ten laps");
+        assert_eq!(answered.laps.len(), 10);
+    }
+
+    /// Scenario: a lap the section does not hold is asked for.
+    ///
+    /// Expected behaviour: the read is refused, naming the lap.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_lap_the_section_does_not_hold_is_refused_by_name() {
+        let laps_in = reference_and_fading();
+        let refused = read(&laps_in, &Streams::new(), &["ghost"], &[]).expect_err("unknown lap");
+        assert!(refused.contains("ghost"), "{refused}");
+    }
+}
+
 mod stored {
     //! The bundle read through SQLite: the ledger names the reference, and
     //! the curves are computed once for every range.
@@ -1224,6 +1480,107 @@ mod stored {
             pooled::decodes(),
             4,
             "one track and one stream per activity"
+        );
+    }
+
+    /// A heart rate rising one beat every 10 m of a 4 m/s ride, over `points`
+    /// samples, stored in the track's index as the stream backfill stores it.
+    fn store_ramp(engine: &PersistentEngine, id: &str, points: usize) {
+        let samples = (0..points)
+            .map(|i| Some(100.0 + i as f64 * 4.0 / 10.0))
+            .collect();
+        engine
+            .store_activity_streams(
+                id,
+                &[crate::net::types::StreamDto {
+                    kind: "heartrate".into(),
+                    data: samples,
+                    data2: None,
+                }],
+            )
+            .expect("stored heart rate");
+    }
+
+    fn section_series(
+        asked: &[(String, u32)],
+        kinds: &[crate::FfiLapSeriesKind],
+    ) -> std::sync::Arc<Result<crate::FfiLapSeriesRead, String>> {
+        crate::persistence::read_pool::with_read_conn(|conn| {
+            pooled::cached_section_lap_series(conn, "climb", None, asked, kinds)
+        })
+        .expect("reader")
+    }
+
+    /// Scenario: a section's lap has a stored heart rate stream, and the page
+    /// asks for it twice, then for a lap the section does not hold.
+    ///
+    /// Expected behaviour: the stored stream is the ramp on the grid, the
+    /// second identical ask is served without a second computation, and the
+    /// unknown lap is refused by name.
+    #[test]
+    fn a_section_series_reads_the_stored_stream_once_for_two_identical_asks() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join("lap_series_section.db");
+        let db_path = path.to_str().expect("utf-8");
+        crate::persistence::read_pool::bind(db_path);
+        let engine = engine_with(db_path, &reference_and_fading());
+        store_ramp(&engine, "steady", 251);
+
+        pooled::reset_test_counters();
+        let asked = [("steady".to_string(), 0)];
+        let kinds = [crate::FfiLapSeriesKind::HeartRate];
+        let first = section_series(&asked, &kinds);
+        let second = section_series(&asked, &kinds);
+        let read = first.as_ref().as_ref().expect("a series");
+        let lap = &read.laps[0];
+        let heart_rate = lap.heart_rate.as_ref().expect("the stored stream");
+        assert_near(heart_rate[0], 100.0, 0.01, "heart rate at the start");
+        assert_near(heart_rate[100], 200.0, 0.01, "heart rate at 1,000 m");
+        assert!(lap.power.is_none());
+        assert_eq!(pooled::computations(), 1, "one computation for two asks");
+        assert!(std::sync::Arc::ptr_eq(&first, &second));
+
+        let refused = section_series(&[("ghost".to_string(), 0)], &kinds);
+        assert!(
+            refused
+                .as_ref()
+                .as_ref()
+                .is_err_and(|e| e.contains("ghost"))
+        );
+    }
+
+    /// Scenario: a route's attempt has a stored heart rate stream and the page
+    /// asks for it along the route's representative.
+    ///
+    /// Expected behaviour: the attempt answers the stored stream on the grid,
+    /// and an attempt with no time stream is listed missing beside it.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_route_series_reads_each_attempt_along_the_representative() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join("lap_series_route.db");
+        let db_path = path.to_str().expect("utf-8");
+        crate::persistence::read_pool::bind(db_path);
+        let engine = route_with(db_path, "steady", false);
+        store_ramp(&engine, "fading", reference_and_fading()[1].ride.0.len());
+
+        let asked = [("fading".to_string(), 0), ("unstreamed".to_string(), 0)];
+        let kinds = [crate::FfiLapSeriesKind::HeartRate];
+        let answer = crate::persistence::read_pool::with_read_conn(|conn| {
+            pooled::cached_route_lap_series(conn, "climb", None, &asked, &kinds)
+        })
+        .expect("reader");
+        let read = answer.as_ref().as_ref().expect("a series");
+        assert_eq!(read.laps.len(), 1);
+        let heart_rate = read.laps[0].heart_rate.as_ref().expect("the stored stream");
+        assert_near(heart_rate[50], 150.0, 0.01, "heart rate at 500 m");
+        assert_eq!(read.missing.len(), 1);
+        assert_eq!(read.missing[0].activity_id, "unstreamed");
+        assert_eq!(
+            read.missing[0].reason,
+            FfiLapDeltaMissingReason::NoTimeStream
         );
     }
 

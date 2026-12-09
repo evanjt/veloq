@@ -17,7 +17,7 @@ use rusqlite::Connection;
 
 use super::{
     begin_write, entered_background, is_suspended, prepare_for_suspension, resume_after_suspension,
-    write_or_defer,
+    resume_for_wake, write_or_defer,
 };
 use crate::objects::error::{VeloqError, with_engine};
 use crate::persistence::sections::conditioning::detection_suspended;
@@ -285,6 +285,83 @@ fn suspension_holds_detection_and_the_resume_releases_it() {
     assert!(prepare_for_suspension(CEILING));
     resume_after_suspension();
     assert!(!detection_suspended());
+}
+
+#[test]
+fn a_wake_serves_from_a_suspended_engine_and_its_stop_leaves_no_lock() {
+    let _guard = serial_global_state();
+    let tmp = init_global_engine("suspension-wake.db");
+    let path = tmp.path().join("suspension-wake.db");
+    entered_background();
+    assert!(prepare_for_suspension(CEILING));
+
+    assert!(resume_for_wake(), "a wake opens the suspended engine");
+    assert!(!is_suspended());
+    with_engine(|engine| engine.get_setting("anything"))
+        .expect("a caller's read is answered inside the wake")
+        .expect("the read succeeds");
+    assert!(
+        detection_suspended(),
+        "the wake starts none of the work the suspension cut short"
+    );
+
+    // A worker's write in flight when the wake ends is waited for, exactly as
+    // on the way to the background.
+    let (release, writer) = hold_a_write_transaction("inside_wake");
+    let releaser = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        release.send(()).unwrap();
+    });
+    assert!(
+        prepare_for_suspension(CEILING),
+        "the stop after a wake is not refused as a foreground one"
+    );
+    assert!(is_suspended());
+    assert!(
+        write_lock_is_free(&path),
+        "no write transaction is left open on the library after the wake"
+    );
+    releaser.join().unwrap();
+    writer.join().unwrap();
+
+    resume_after_suspension();
+    assert!(
+        !detection_suspended(),
+        "the front releases detection once, however many stops it was held across"
+    );
+}
+
+#[test]
+fn a_wake_the_app_came_to_the_front_during_never_stops_the_engine() {
+    let _guard = serial_global_state();
+    let _tmp = init_global_engine("suspension-wake-front.db");
+    entered_background();
+    assert!(prepare_for_suspension(CEILING));
+    assert!(resume_for_wake());
+
+    resume_after_suspension();
+    assert!(
+        !prepare_for_suspension(CEILING),
+        "the wake's stop, arriving after the app came back, is refused"
+    );
+    assert!(!is_suspended());
+    assert!(!detection_suspended());
+    with_engine(|engine| engine.set_setting("front_after_wake", "written").unwrap())
+        .expect("writes stay open in the foreground");
+}
+
+#[test]
+fn a_wake_in_front_leaves_the_engine_as_it_is() {
+    let _guard = serial_global_state();
+    let _tmp = init_global_engine("suspension-wake-in-front.db");
+    resume_after_suspension();
+
+    assert!(resume_for_wake(), "an engine in front is open to a wake");
+    assert!(
+        !prepare_for_suspension(CEILING),
+        "a wake in front leaves no stop to make"
+    );
+    assert!(!is_suspended());
 }
 
 #[test]

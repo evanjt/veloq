@@ -1,0 +1,11 @@
+# One design reference screen, run on its own so a hang names it.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../../helpers/capture-design-ref.yaml
+    env:
+      LINK: "veloq://insights?tab=strength"
+      TARGET: "strength-tab"
+      READY: "strength-tab"
+      NAME: "tabs-insights-strength"
+      PAGES: "2"

@@ -55,6 +55,17 @@ jest.mock('expo-camera', () => ({
   useCameraPermissions: jest.fn(),
 }));
 
+const mockPermission: { outcome: 'granted' | 'askable' | 'blocked' } = { outcome: 'granted' };
+const mockRequestPermission = jest.fn(async () => mockPermission.outcome);
+jest.mock('@/shared/app/permissions/notifications', () => ({
+  readNotificationPermission: async () => mockPermission.outcome,
+  requestNotificationPermissionOutcome: () => mockRequestPermission(),
+  useNotificationPermission: () => ({
+    outcome: mockPermission.outcome,
+    request: mockRequestPermission,
+  }),
+}));
+
 const mockConfirmAction = jest.fn();
 jest.mock('@/shared/ui/dialog', () => ({
   confirmAction: (args: unknown) => mockConfirmAction(args),
@@ -64,6 +75,7 @@ jest.mock('veloqrs', () =>
   require('../../__shared__/veloqrsStub').withOverrides({
     remote: {
       linkedDevicesScreen: jest.fn(),
+      setLinkEndpoints: jest.fn(),
       removeLinkedDevice: jest.fn(),
       disconnectLinkedDevice: jest.fn(),
       renameLinkedDevice: jest.fn(),
@@ -122,7 +134,16 @@ const held: {
   writes: (id: string) => unknown[];
   connections: (id: string) => unknown[];
   refusedToday: number;
-} = { devices: [], writes: () => [], connections: () => [], refusedToday: 0 };
+  relay: string | undefined;
+  stun: string | undefined;
+} = {
+  devices: [],
+  writes: () => [],
+  connections: () => [],
+  refusedToday: 0,
+  relay: undefined,
+  stun: undefined,
+};
 
 const ROOM = 'room-0123456789abcdefghij';
 const GOOD_CODE = '{"v":1,"room":"room-0123456789abcdefghij"}';
@@ -140,10 +161,13 @@ beforeEach(() => {
     jest.fn(),
     jest.fn().mockResolvedValue(undefined),
   ]);
+  mockPermission.outcome = 'granted';
   held.devices = [LAPTOP];
   held.writes = () => [];
   held.connections = () => [];
   held.refusedToday = 0;
+  held.relay = undefined;
+  held.stun = undefined;
   mockRemote.linkedDevicesScreen.mockImplementation(() => ({
     browsers: (held.devices as { id: string }[]).map((device) => ({
       device,
@@ -151,6 +175,12 @@ beforeEach(() => {
       connections: held.connections(device.id),
     })),
     refusedToday: held.refusedToday,
+    relay: held.relay,
+    stun: held.stun,
+  }));
+  mockRemote.setLinkEndpoints.mockImplementation((relay?: string, stun?: string) => ({
+    relay,
+    stun,
   }));
   mockRemote.pairingAsk.mockReturnValue(null);
   mockRemote.beginPairing.mockImplementation((qr: string) => {
@@ -181,6 +211,43 @@ async function scan(tree: Awaited<ReturnType<typeof render>>, data: string) {
 }
 
 describe('linked devices', () => {
+  it("shows the phone's relay and STUN as the engine holds them", async () => {
+    held.relay = 'wss://relay.example.test/rooms/';
+    held.stun = '203.0.113.9:3478';
+    const tree = await render(<LinkedDevices />);
+    expect(tree.getByTestId('remote-link-relay').props.value).toBe(
+      'wss://relay.example.test/rooms/'
+    );
+    expect(tree.getByTestId('remote-link-stun').props.value).toBe('203.0.113.9:3478');
+  });
+
+  it('sets the relay and STUN through the engine, a blank one meaning the default', async () => {
+    const tree = await render(<LinkedDevices />);
+    await act(async () =>
+      fireEvent.changeText(
+        tree.getByTestId('remote-link-relay'),
+        ' wss://relay.example.test/rooms/ '
+      )
+    );
+    await act(async () => fireEvent.press(tree.getByTestId('remote-link-endpoints-save')));
+    expect(mockRemote.setLinkEndpoints).toHaveBeenCalledWith(
+      'wss://relay.example.test/rooms/',
+      undefined
+    );
+    expect(mockLink.refresh).toHaveBeenCalled();
+  });
+
+  it("shows a refusal in the engine's words and keeps what was typed", async () => {
+    mockRemote.setLinkEndpoints.mockImplementation(() => {
+      throw { tag: 'ParseError', inner: { msg: 'relay must start with wss://' } };
+    });
+    const tree = await render(<LinkedDevices />);
+    await act(async () => fireEvent.changeText(tree.getByTestId('remote-link-relay'), 'ftp://x/'));
+    await act(async () => fireEvent.press(tree.getByTestId('remote-link-endpoints-save')));
+    expect(tree.getByText('relay must start with wss://')).toBeTruthy();
+    expect(tree.getByTestId('remote-link-relay').props.value).toBe('ftp://x/');
+  });
+
   it('lists a paired watch as a read-only reader the platform owns, with no remove', async () => {
     held.devices = [
       { id: 'watch-ios', name: 'Apple Watch', kind: 'watch', createdAt: 1, lastSeenAt: 2 },
@@ -239,6 +306,20 @@ describe('linked devices', () => {
     expect(within(rows[1]!).getByText(/remoteLink\.internet/)).toBeTruthy();
     expect(within(rows[1]!).getByText(/203\.0\.113\.9/)).toBeTruthy();
     expect(within(rows[1]!).getByText(/remoteLink\.endReason\.backgrounded/)).toBeTruthy();
+  });
+
+  it('states when a link lapses and that a connection renews it, and nothing for a watch', async () => {
+    held.devices = [
+      { ...LAPTOP, expiresAt: 1_702_592_000 },
+      { id: 'watch-ios', name: 'Apple Watch', kind: 'watch', createdAt: 1, lastSeenAt: 2 },
+    ];
+    const laptop = await render(<LinkedDeviceScreen id="7" />);
+    expect(laptop.getByTestId('linked-device-expires-7')).toBeTruthy();
+    expect(laptop.getByText(/remoteLink\.linkedUntil/)).toBeTruthy();
+    laptop.unmount();
+
+    const watch = await render(<LinkedDeviceScreen id="watch-ios" />);
+    expect(watch.queryByTestId('linked-device-expires-watch-ios')).toBeNull();
   });
 
   it('names the country of an internet connection, and never beside this network', async () => {
@@ -323,6 +404,60 @@ describe('linked devices', () => {
     expect(mockLink.refresh).toHaveBeenCalled();
   });
 
+  async function linkProvedBrowser() {
+    const tree = await render(<LinkedDevices />);
+    await scan(tree, GOOD_CODE);
+    mockRemote.pairingAsk.mockReturnValue(ASK);
+    await act(async () => jest.advanceTimersByTime(1_000));
+    const sheet = await askSheet();
+    await act(async () => fireEvent.press(sheet.getByTestId('pairing-ask-link')));
+    return tree;
+  }
+
+  it('asks for notifications once a browser is linked, with one sentence, while the system will ask', async () => {
+    mockPermission.outcome = 'askable';
+    await linkProvedBrowser();
+
+    const asked = mockConfirmAction.mock.calls.at(-1)[0] as { message: string } & Confirm;
+    expect(asked.message).toBe('remoteLink.notifyAsk');
+    expect(mockRequestPermission).not.toHaveBeenCalled();
+    await act(async () => asked.onConfirm());
+    expect(mockRequestPermission).toHaveBeenCalledTimes(1);
+  });
+
+  it('raises no system dialog when the athlete declines the sentence', async () => {
+    mockPermission.outcome = 'askable';
+    await linkProvedBrowser();
+
+    await act(async () => lastConfirm().onCancel?.());
+    expect(mockRequestPermission).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing when notifications are already allowed or blocked', async () => {
+    for (const outcome of ['granted', 'blocked'] as const) {
+      mockConfirmAction.mockClear();
+      mockPermission.outcome = outcome;
+      await linkProvedBrowser();
+      expect(mockConfirmAction).not.toHaveBeenCalled();
+    }
+  });
+
+  it('says in one line that notifications are off while a browser is linked, and not otherwise', async () => {
+    mockPermission.outcome = 'blocked';
+    const off = await render(<LinkedDevices />);
+    expect(off.getByText('remoteLink.notificationsOff')).toBeTruthy();
+    expect(off.getByTestId('linked-devices-notifications-off-settings')).toBeTruthy();
+
+    mockPermission.outcome = 'granted';
+    const on = await render(<LinkedDevices />);
+    expect(on.queryByText('remoteLink.notificationsOff')).toBeNull();
+
+    mockPermission.outcome = 'blocked';
+    held.devices = [];
+    const none = await render(<LinkedDevices />);
+    expect(none.queryByText('remoteLink.notificationsOff')).toBeNull();
+  });
+
   it('grants only the rights the athlete leaves on', async () => {
     const tree = await render(<LinkedDevices />);
     await scan(tree, GOOD_CODE);
@@ -351,6 +486,36 @@ describe('linked devices', () => {
     expect(sheet.queryByTestId('pairing-allow-import')).toBeNull();
     await act(async () => fireEvent.press(sheet.getByTestId('pairing-ask-link')));
     expect(mockRemote.confirmPairingGranting).toHaveBeenCalledWith(true, []);
+  });
+
+  vaultIt('asks a browser linking again as a renewal of the device it replaces', async () => {
+    const tree = await render(<LinkedDevices />);
+    await scan(tree, GOOD_CODE);
+    mockRemote.pairingAsk.mockReturnValue({ ...ASK, renews: 'Studio laptop' });
+    await act(async () => jest.advanceTimersByTime(1_000));
+
+    const sheet = await askSheet();
+    expect(sheet.getByText('remoteLink.renewTitle')).toBeTruthy();
+    expect(sheet.queryByText('remoteLink.confirmTitle')).toBeNull();
+    expect(sheet.getByTestId('pairing-ask-renews')).toBeTruthy();
+    await act(async () => fireEvent.press(sheet.getByTestId('pairing-ask-link')));
+    expect(mockRemote.confirmPairingGranting).toHaveBeenCalledWith(true, ['edit', 'import']);
+  });
+
+  it('tells the athlete a linked browser keeps a copy, and a computer tool does not', async () => {
+    const tree = await render(<LinkedDevices />);
+    await scan(tree, GOOD_CODE);
+    mockRemote.pairingAsk.mockReturnValue({ ...ASK, kind: 'browser' });
+    await act(async () => jest.advanceTimersByTime(1_000));
+    const sheet = await askSheet();
+    expect(sheet.getByText('remoteLink.copyConfirm')).toBeTruthy();
+    await act(async () => fireEvent.press(sheet.getByTestId('pairing-ask-decline')));
+
+    await scan(tree, GOOD_CODE);
+    mockRemote.pairingAsk.mockReturnValue({ ...ASK, kind: 'computer' });
+    await act(async () => jest.advanceTimersByTime(1_000));
+    const second = await askSheet();
+    expect(second.queryByText('remoteLink.copyConfirm')).toBeNull();
   });
 
   it('declines a proved browser without linking it', async () => {
@@ -385,6 +550,58 @@ describe('linked devices', () => {
     expect(mockRemote.cancelPairing).toHaveBeenCalled();
     expect(mockLink.leave).toHaveBeenCalledWith(ROOM);
     expect(tree.getByText('remoteLink.expired')).toBeTruthy();
+  });
+});
+
+describe('a typed pairing code', () => {
+  const TYPED = 'k7m2-q9xd-4tpa';
+
+  async function type(tree: Awaited<ReturnType<typeof render>>, text: string) {
+    await act(async () => fireEvent.changeText(tree.getByTestId('remote-link-code'), text));
+    await act(async () => fireEvent.press(tree.getByTestId('remote-link-code-submit')));
+  }
+
+  it('hands the typed text to beginPairing, waits in the room and shows the code on the ask', async () => {
+    mockRemote.beginPairing.mockReturnValue(ROOM);
+    const tree = await render(<LinkedDevices />);
+    await type(tree, `  ${TYPED}  `);
+
+    expect(mockRemote.beginPairing).toHaveBeenCalledWith(TYPED);
+    expect(mockLink.join).toHaveBeenCalledWith(ROOM);
+    expect(tree.getByTestId('remote-link-waiting')).toBeTruthy();
+
+    mockRemote.pairingAsk.mockReturnValue(ASK);
+    await act(async () => jest.advanceTimersByTime(1_000));
+    const sheet = await askSheet();
+    expect(sheet.getByTestId('pairing-ask-code')).toBeTruthy();
+    expect(sheet.getByText(TYPED)).toBeTruthy();
+  });
+
+  it('shows the refusal a bad scan shows, and goes no further', async () => {
+    const tree = await render(<LinkedDevices />);
+    await type(tree, 'not a code');
+
+    expect(mockRemote.beginPairing).toHaveBeenCalledTimes(1);
+    expect(mockLink.join).not.toHaveBeenCalled();
+    expect(tree.getByText('remoteLink.invalidCode')).toBeTruthy();
+    expect(tree.queryByTestId('remote-link-waiting')).toBeNull();
+  });
+
+  it('calls nothing for an empty field', async () => {
+    const tree = await render(<LinkedDevices />);
+    await type(tree, '   ');
+
+    expect(mockRemote.beginPairing).not.toHaveBeenCalled();
+  });
+
+  it('shows no code on the ask for a scanned invitation', async () => {
+    const tree = await render(<LinkedDevices />);
+    await scan(tree, GOOD_CODE);
+    mockRemote.pairingAsk.mockReturnValue(ASK);
+    await act(async () => jest.advanceTimersByTime(1_000));
+
+    const sheet = await askSheet();
+    expect(sheet.queryByTestId('pairing-ask-code')).toBeNull();
   });
 });
 

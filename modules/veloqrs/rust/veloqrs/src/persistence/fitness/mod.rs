@@ -6,14 +6,18 @@
 //! out for itself in [`curves_local`], the stale-PR selection in [`stale_pr`], and the typed
 //! sport settings every reader looks an entry up through in [`sport_settings`].
 
+pub(crate) mod activity_columns;
+pub(crate) mod activity_range;
 pub(crate) mod curve_backfill;
 pub(crate) mod curves_local;
 pub(crate) mod derivations;
 pub(crate) mod fitness_series;
+pub(crate) mod hr_curve;
 pub(crate) mod performances;
 pub(crate) mod ride_metrics;
 pub(crate) mod sport_settings;
 pub(crate) mod stale_pr;
+pub(crate) mod zone_settings;
 
 use crate::ActivityMetrics;
 use rusqlite::{OptionalExtension, Result as SqlResult, params};
@@ -109,7 +113,7 @@ impl PersistentEngine {
         }
 
         for m in metrics {
-            self.activity_metrics.insert(m.activity_id.clone(), m);
+            self.cache_metrics(m);
         }
         self.invalidate_perf_cache();
 
@@ -146,6 +150,8 @@ impl PersistentEngine {
             )?;
 
             for m in metrics {
+                let edited = crate::persistence::activity_edits::edited_metrics(&self.db, m)?;
+                let m: &ActivityMetrics = edited.as_ref().unwrap_or(*m);
                 let old_date = self
                     .db
                     .query_row(

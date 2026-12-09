@@ -108,11 +108,72 @@ jobs:
           exit 1
 
   # ============================================
+  # The veloq command for each desktop
+  # ============================================
+  # Built from the tagged sha, so the command speaks the link this release's
+  # app serves. The release job waits for all three and attaches them.
+  cli:
+    name: Build veloq ${{ matrix.target }}
+    needs: main-gates
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            binary: veloq
+          - os: macos-15
+            target: aarch64-apple-darwin
+            binary: veloq
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            binary: veloq.exe
+    steps:
+      # veloq-import reads tracks with tracematch, which is a submodule.
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # Pinned to the channel rust-toolchain.toml names.
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@fb523f40495206854c36b250850817ae0f83e3d1 # 1.99.0
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Test
+        working-directory: modules/veloqrs/rust
+        run: cargo test --locked -p veloq-cli --target ${{ matrix.target }}
+
+      - name: Build
+        working-directory: modules/veloqrs/rust
+        run: cargo build --locked --release -p veloq-cli --target ${{ matrix.target }}
+
+      - name: Name the binary for its platform
+        shell: bash
+        working-directory: modules/veloqrs/rust
+        env:
+          TARGET: ${{ matrix.target }}
+          BINARY: ${{ matrix.binary }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          mkdir -p dist
+          ext="${BINARY#veloq}"
+          cp "target/${TARGET}/release/${BINARY}" "dist/veloq-${VERSION}-${TARGET}${ext}"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: veloq-cli-${{ matrix.target }}
+          path: modules/veloqrs/rust/dist/*
+
+  # ============================================
   # Create Release
   # ============================================
   release:
     name: Create Release
-    needs: find-and-wait
+    needs: [find-and-wait, cli]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -207,6 +268,20 @@ jobs:
           echo "=== Release artifacts ==="
           ls -la release/
 
+      - name: Download the veloq command
+        uses: actions/download-artifact@v8
+        with:
+          pattern: veloq-cli-*
+          merge-multiple: true
+          path: release
+
+      # The Connect page as a zip to serve from any HTTPS host or localhost.
+      - name: Install dependencies for the Connect page
+        uses: ./.github/actions/npm-ci
+
+      - name: Build the self-host zip
+        run: node scripts/package-connect-page.mjs --out "release/veloq-connect-${{ steps.version.outputs.version }}.zip"
+
       - name: Read changelog
         id: changelog
         run: |
@@ -233,6 +308,8 @@ jobs:
             - **Android APK**: Direct install
             - **Android AAB**: For Play Store upload
             - **iOS Simulator**: For testing
+            - **Connect page**: A zip of the page to serve from your own HTTPS host or localhost. A new origin pairs again.
+            - **veloq command**: For Linux, macOS (Apple silicon) and Windows. Pairs this computer with the phone, imports ride files, exports the library and runs a relay. `veloq --help` lists the commands.
 
             ---
             Built from commit: ${{ github.sha }}

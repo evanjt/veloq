@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Getting started with Python - Veloq</title>
+<meta name="description" content="Read your Veloq library from Python: install, approve the code on the phone, read, and revoke." />
+<link rel="icon" type="image/png" href="../../icon.png" />
+<style>
+:root{--primary:#2f6699;--bg:#fafafa;--text:#1a1a1a;--muted:#666;--card:#fff;--border:#e0e0e0;--code:#f0f0f0;--write:#8a4b00}
+@media (prefers-color-scheme:dark){:root{--primary:#6aa3d8;--bg:#121212;--text:#fff;--muted:#aaa;--card:#1e1e1e;--border:#333;--code:#2a2a2a;--write:#e8a85c}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Oxygen,Ubuntu,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+.container{max-width:960px;margin:0 auto;padding:0 24px 64px}
+header{border-bottom:1px solid var(--border);padding:24px 0;margin-bottom:24px}
+header a{color:var(--text);text-decoration:none;font-weight:700;font-size:24px}
+h1{margin:0 0 8px}h2{margin-top:40px}h3{margin-top:28px}
+a{color:var(--primary)}
+code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:.9em;word-break:break-word}
+.method{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px 20px 16px;margin:16px 0}
+.method h3{margin:12px 0 4px}.method h4{margin:16px 0 4px}
+.method-write{color:var(--write);font-weight:600;font-size:.85em;margin-left:8px}
+.method-read{color:var(--muted);font-size:.85em;margin-left:8px}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.92em}
+th,td{border:1px solid var(--border);padding:6px 10px;text-align:left;vertical-align:top}
+th{background:var(--code)}
+.none{color:var(--muted)}
+.muted{color:var(--muted)}
+nav.index{columns:3 220px;font-size:.9em}
+nav.index a{display:block}
+nav.index h3{break-after:avoid;margin:12px 0 4px}
+pre{background:var(--code);padding:12px 16px;border-radius:8px;overflow-x:auto}pre code{padding:0;background:none}</style>
+</head>
+<body>
+<header><div class="container"><a href="../../">Veloq</a> <span class="muted">/ <a href="../">Link API reference</a></span></div></header>
+<main class="container">
+<h1>Getting started with Python</h1>
+<p class="muted">A Python script reads the library on your phone over the link. Nothing is uploaded: the script and the phone talk directly, and the library stays on the phone.</p>
+
+<section id="install">
+  <h2>Install</h2>
+  <p>The Veloq package for Python, <code>veloq-link</code>, is not yet on a package index, so there is nothing to install from one.</p>
+</section>
+
+<section id="approve">
+  <h2>Approve the code on the phone</h2>
+  
+  <p>The first run prints a short code and waits. Open Veloq on the phone and keep it in front: it shows the code and asks you to allow or deny the script. Nothing is read until you allow it. A denied or expired request leaves no key behind. No secret is ever in the snippet.</p>
+  <p>An allowed script keeps its own key on the computer and is not asked again until you revoke it.</p>
+</section>
+
+<section id="read">
+  <h2>Read the library</h2>
+  <p>Once allowed, the script reconnects and prints the reply. The package has one callable for each method of the <a href="../">link API reference</a>, named as the method is, and the phone answers only while Veloq is in front.</p>
+</section>
+
+<section id="revoke">
+  <h2>Revoke a script</h2>
+  <p>In Veloq, open <strong>Linked devices</strong>. Each allowed script is listed there; revoke it and its key stops working.</p>
+</section>
+
+<section id="writes">
+  <h2>Reads only, unless you grant writes</h2>
+  <p>A script's grant reads only. A method marked <em>write</em> in the reference needs a separate grant, which you give on the phone; without it the phone refuses the call.</p>
+</section>
+
+<section id="versions">
+  <h2>Supported protocol range</h2>
+  <p>The package and the phone each name a range and speak the highest version both hold. This page describes protocol 2 to 4, so a script on this range works with an app one release behind.</p>
+</section>
+
+<section id="other">
+  <h2>Other ways to run it</h2>
+  <p>Until the package is on an index, there is no other setup to follow.</p>
+</section>
+</main>
+</body>
+</html>

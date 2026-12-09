@@ -35,6 +35,12 @@
       "detailGarmin": "Wenn du deinen Garmin-Schlüssel verbindest, wird sie aus dem Original gefüllt.",
       "connectGarmin": "Garmin verbinden"
     },
+    "lostParts": {
+      "title": "Ein Teil dieser Fahrt konnte nicht gelesen werden",
+      "track": "Die Strecke konnte nicht gelesen werden, daher hat diese Fahrt keine Linie auf der Karte.",
+      "series": "Nicht lesbar: {{names}}.",
+      "original": "Die Originaldatei konnte nicht gelesen werden. Exportiere diese Fahrt als FIT, um eine aus den gespeicherten Daten erstellte Datei zu erhalten."
+    },
     "provenance": {
       "garminOnPhone": "Aus deiner Garmin-Datei ergänzt",
       "fileOnPhone": "Aus einer Datei auf diesem Handy importiert"
@@ -197,6 +203,15 @@
     },
     "hideFromHeatmap": "Vo der Wärmecharte verstecke",
     "showOnHeatmap": "Uf der Wärmecharte zeige",
+    "edit": {
+      "menu": "Details bearbeite",
+      "title": "Aktivität bearbeite",
+      "description": "Beschriibig",
+      "rateEffort": "Aastrengig bewärte",
+      "restore": "Original zruggholä",
+      "kept": "Dini Änderige bliibed in Veloq, und e Synchronisierig bhaltet si.",
+      "failed": "D Änderig het nöd chönne gspeicheret wärde. Probier's nomal."
+    },
     "lineKeyActivity": "Diese Aktivität",
     "lineKeyRoute": "Passende Route",
     "failedToLoad": "Gopferteckel, Aktivität hät nöd wele lade!",
@@ -289,6 +304,7 @@
     "clearReload": "Lösche und nöi lade",
     "signOut": "Usmälde",
     "signOutMessage": "Dini Bibliothek, Näme und Iistellige bliibed uf däm Handy. Mäld di wieder aa, zum z synchronisiere.",
+    "signOutFilesMessage": "Dini Bibliothek, Fahrte und Iistellige bliibed uf däm Handy. Fang ohne Konto aa, zum sie wieder z öffne.",
     "disconnectOffline": "Du bist offline. Beide Anmeldewege brauchen eine Verbindung, du kannst dich also erst wieder anmelden, wenn das Netz zurück ist.",
     "signOutTitle": "Usmälde?",
     "leaveDemoTitle": "Demo verlah?",
@@ -341,6 +357,7 @@
   "backup": {
     "exportBackup": "Sicherig exportiere",
     "exportError": "Sicherig exportiere hät nöd klappet.",
+    "exportUnreadable": "Originale, die nicht gelesen werden konnten und im Archiv fehlen: {{count}}. Die gespeicherten Daten jeder Fahrt werden weiterhin exportiert. Fahrten: {{activities}}",
     "exporting": "Am Exportiere…",
     "exportFormTitle": "Daten exportieren",
     "exportEncrypted": "Verschlüsselt",
@@ -390,7 +407,6 @@
     "carrierGoogleDriveSignInFailed": "D Aamäldig bi Google hät nöd klappt. Prüef d Verbindig und probier s nomal.",
     "carrierGoogleDriveDescription": "Liit imene versteckte Ordner i dim Google Drive, wo nur Veloq cha öffne. Bim Abmelde blibed d Backups det.",
     "carrierIcloud": "iCloud Drive",
-    "carrierIcloudDescription": "Liit im Ordner Veloq i dim iCloud Drive, wo d Dateie-App zeigt. Bim Uusschalte blibed d Backups det.",
     "carrierOlderOnDevice": "Ältere Sicherungen auf diesem Gerät",
     "serverUrl": "Server-URL",
     "username": "Benutzername",
@@ -425,7 +441,6 @@
     "recordSavedFolder": "Datenarchiv im Ordner {{destination}} gespeichert.",
     "recordSavedSharedFolder": "Datensicherung unter {{destination}} gespeichert.",
     "recordSavedGoogleDrive": "Datenarchiv in Google Drive für {{destination}} gespeichert.",
-    "recordSavedIcloud": "Datenarchiv in iCloud Drive gespeichert.",
     "restoreFromDestination": "Sicherige sueche",
     "history": "Verlauf",
     "entryEncrypted": "Verschlüsselt",
@@ -449,7 +464,7 @@
     "restoreFromGoogleDrive": "Von Google Drive wiederherstellen",
     "restoreFromIcloud": "Von iCloud Drive wiederherstellen",
     "packOfferTitle": "Fahrte nebem Backup gsichert",
-    "packOfferBody": "Fahrte: {{rides}} ({{size}}). Si wärde vom gliiche Ort glade.",
+    "packOfferBody": "Fahrte: {{activities}} ({{size}}). Si wärde vom gliiche Ort glade.",
     "packOfferAccept": "Fahrte zrüghole",
     "packOfferLater": "Nöd jetzt",
     "packProgress": "{{done}} vo {{total}} Monet fertig, {{stored}} Fahrte gspeicheret",
@@ -722,8 +737,12 @@
       "dismiss": "Verstanden",
       "separator": ", ",
       "keptNothing": "Einige Daten waren nicht lesbar, daher wurde die Bibliothek neu aufgebaut. Nichts davon konnte behalten werden.",
+      "ridesLost_one": "{{count}} aus einer Datei gelesene Aktivität konnte nicht behalten werden. Importiere die Datei erneut, um sie zurückzuholen.",
+      "ridesLost_other": "{{count}} aus Dateien gelesene Aktivitäten konnten nicht behalten werden. Importiere die Dateien erneut, um sie zurückzuholen.",
       "kept": {
         "lead": "Einige Daten waren nicht lesbar, daher wurde die Bibliothek neu aufgebaut. Behalten: {{kept}}.",
+        "ridesCarried_one": "{{count}} Aktivität aus einer Datei oder von diesem Telefon",
+        "ridesCarried_other": "{{count}} Aktivitäten aus Dateien oder von diesem Telefon",
         "sections_one": "{{count}} eigener Abschnitt",
         "sections_other": "{{count}} eigene Abschnitte",
         "history_one": "{{count}} Abschnittsereignis",
@@ -889,7 +908,8 @@
     },
     "emptyLibrary": {
       "emptyTitle": "Nonig nüüt da, gäll",
-      "emptyBodyGarmin": "Aktivitäten kommen aus deinem Garmin-Konto oder aus einer Aufzeichnung hier."
+      "emptyBodyGarmin": "Aktivitäten kommen aus deinem Garmin-Konto oder aus einer Aufzeichnung hier.",
+      "emptyBodyLocal": "Aktivitäten kommen aus importierte Dateie oder aus ere Aufzeichnig da."
     },
     "noActivitiesFor": "Kei Aktivitäte für {{filters}}",
     "searchPlaceholder": "Sueche…",
@@ -927,7 +947,7 @@
     "noDataCause": "Fitness, Müedigkeit und Form chömed vo intervals.icu, wo für dä Zytruum nüt gspeicheret isch.",
     "restDay": "Ruehtag",
     "selectActivity": "Aktivität uswähle",
-    "noDataCauseGarmin": "Fitness, Ermüdung und Form brauchen Trainingsbelastung, die Veloq für diesen Zeitraum nicht hat."
+    "noDataCauseOwnLoad": "Fitness, Ermüdung und Form brauchen Trainingsbelastung, die Veloq für diesen Zeitraum nicht hat."
   },
   "fitnessScreen": {
     "atl": "ATL",
@@ -1043,7 +1063,9 @@
       "criticalSpeedDescription": "Vergliicht dini neuschti kritischi Gschwindigkeit us de 42-Täg-Tempokurve mit em letschte Wärt vo de letschte 90 Täg, wo um meh als 0,02 m/s abwiicht. D Änderig wird als Tempo zeigt.",
       "efficiencyDescription": "Verfolgt d durchschnittlich Härzfrequänz mal Tempo über passendi Versüech uf em Abschnitt, als Trend nach de Methode vo de chliinschte Quadrat über d Ziit. E Richtig wird nume zeigt, wänn s 95-%-Intervall vom Trend null usschliesst und di agpasst Änderig meh als 2 % vom Schnitt usmacht. En sinkende Wärt heisst weniger Härzschläg pro km: e tüüferi Härzfrequänz, es schnällers Tempo oder beides.",
       "efficiencyFormula": "{{quantity}} ({{unit}}) = durchschnittlechi Herzfrequänz × Pace (Sekunde pro km)",
-      "route": "Zählt Versuche auf einer Strecke in einer Sportart und Richtung, die gestoppt, nicht ausgeschlossen, nicht teilweise sind und im Distanzband der Strecke liegen. Ein Rekord ist der schnellste davon, kürzlich aufgestellt. Ein Trend vergleicht den Median der letzten drei mit den drei davor, ab sechs Versuchen."
+      "route": "Zählt Versuche auf einer Strecke in einer Sportart und Richtung, die gestoppt, nicht ausgeschlossen, nicht teilweise sind und im Distanzband der Strecke liegen. Ein Rekord ist der schnellste davon, kürzlich aufgestellt. Ein Trend vergleicht den Median der letzten drei mit den drei davor, ab sechs Versuchen.",
+      "hrvSourceGarmin": "Die HRV ist der Durchschnitt der Nacht von Garmin, ein Wert pro Nacht.",
+      "hrvSourceIntervals": "Die HRV-Werte kommen von intervals.icu."
     },
     "data": {
       "activitiesLastWeek": "Aktivitäte bis zur glichä Ziit letschti Wuche",
@@ -1071,7 +1093,8 @@
       "sevenDayAvg": "7-Täg-Schnitt",
       "thisWeek": "Die Wuche",
       "trendSlope": "Trendsteiging",
-      "weeklyLoad": "Wochenbelastung"
+      "weeklyLoad": "Wochenbelastung",
+      "latestHrvOvernight": "Neueste HRV der Nacht"
     },
     "hrvTrend": {
       "trendingUp": "HRV: neueri Hälfti höcher",
@@ -1156,7 +1179,8 @@
       },
       "sourcesLabel": "Quälle",
       "sources": "Ziite, Herzfrequänz und Leischtig chömed us dine Aktivitäte, eFTP, kritischi Gschwindigkeit und HRV vo intervals.icu, und Methode und Date vo jeder Charte stönd under «{{howCalculated}}».",
-      "strengthTitle": "Chraft verstaa"
+      "strengthTitle": "Chraft verstaa",
+      "sourcesGarmin": "Zeiten, Herzfrequenz und Leistung stammen aus deinen Aktivitäten, und die HRV ist der Durchschnitt der Nacht von Garmin. Methode und Daten jeder Karte stehen unter «{{howCalculated}}»."
     },
     "aboutRanking": "Die Karten sind danach sortiert, wie aktuell sie sind, wie stark sie von deinem Üblichen abweichen, wie stark sie sich verändert haben und wie oft du den Abschnitt wiederholst.",
     "efficiencyTrend": {
@@ -1333,6 +1357,7 @@
     "connecting": "Momäntli…",
     "connectionFailed": "Hät nöd klappet. Lueg nomol!",
     "createAccount": "Konto mache",
+    "startWithoutAccount": "Ohne Konto starte",
     "disclaimer": "Veloq hät nüüt mit intervals.icu z tue",
     "getApiKey": "Schlüssel hole",
     "invalidApiKey": "Gopferteckel, Schlüssel stimmt nöd!",
@@ -1361,7 +1386,7 @@
     "sessionRestore": "Mäld di nomol aa, denn hesch si wieder.",
     "sessionRestoreAthlete": "Mäld di nomol als {{athleteId}} aa, denn hesch si wieder.",
     "sessionHeldRide": "Dini Ufzeichnig vo {{when}} isch no da und gaht uf, wenn di wieder aamäldsch.",
-    "subtitle": "Verbinde mit intervals.icu",
+    "subtitle": "Deine Aktivitäten, Abschnitte und Fitness, auf dem Handy.",
     "termsOfService": "AGB",
     "title": "Veloq",
     "demoCaption": "Biispiilfahrte. Nüt wird gspeicheret, und d Demo hört uf, wenn d App zue gaht.",
@@ -1524,6 +1549,7 @@
       "title": "Benachrichtigunge",
       "enable": "Benachrichtigunge aktiviere",
       "requiresOAuth": "Zum Benachrichtigunge aktiviere, trenn di und verbind di nomol mit em OAuth-Login statt emene persönliche API-Schlüssel.",
+      "requiresIntervals": "Benachrichtigunge bruched es intervals.icu-Konto, und die Bibliothek het keis verbunde.",
       "privacyHint": "Spicheret en Push-Token und Athleten-ID uf üsem Server (30-Täg-Ablauf). Lueg veloq.fit/privacy",
       "sectionPr": "Bestleistungen",
       "fitnessMilestone": "Fitness-Meilensteine"
@@ -1688,6 +1714,7 @@
     "uploadFailed": "D Aktivität hät nöd chönne ueglade wärde. Sie isch uf dem Gerät gspeicheret.",
     "openInRecordings": "In Meine Aufzeichnungen öffne",
     "writePermissionNotGranted": "Schriibberächtigung nöd erteilt",
+    "signOutForApiKey": "Abmelden und einen API-Schlüssel verwenden",
     "writePermissionRequired": "Schriibberächtigung nötig",
     "savedLocally": "Aktivität auf diesem Gerät gespeichert. Du kannst sie jederzeit über Meine Aufzeichnungen hochladen.",
     "savedLocallyNoScope": "Fahrt uf däm Grät gspeicheret. Si wird ufeglade, sobald du de Upload erlaubsch.",
@@ -2081,7 +2108,8 @@
     "clearAllReload": "Alls lösche und nöi lade",
     "clearCache": "Lösche",
     "customiseByActivity": "Pro Aktivität",
-    "overridesSet": "{{count}} gsetzt",
+    "overridesSet_one": "{{count}} gsetzt",
+    "overridesSet_other": "{{count}} gsetzt",
     "overridesNone": "Kei gsetzt",
     "dark": "Dunkel",
     "dataSourcesDescription": "Aktivitäts- und Wohlbefindensdate chömed vo intervals.icu, das mit de unten gnannte Plattforme synchronisiert.",
@@ -2508,8 +2536,15 @@
     "smoothingRaw": "Rohdaten",
     "smoothingTitle": "Glättig",
     "trendHint": "Wellness us intervals.icu (HRV, Ruhepuls, Schlaf, Schlafwert, Gwicht) chunnt da, sobald si erfasst isch.",
+    "sourceGarmin": "Wellness von Garmin",
+    "sourceIntervals": "Wellness von intervals.icu",
+    "hrvOvernight": "HRV, Durchschnitt der Nacht",
+    "trendHintGarmin": "HRV, Ruhe-HF, Schlaf und Schlafwert von Garmin erscheinen hier, sobald Garmin sie erfasst hat.",
+    "historyArriving": "Der Verlauf wird noch geladen",
+    "historyArrivingHint": "Der Wellness-Verlauf von Garmin wird im Hintergrund geladen und füllt dieses Diagramm nach und nach.",
     "weight": "Gwicht",
-    "sleepDuration": "{{hours}} Std. {{minutes}} Min."
+    "sleepDuration": "{{hours}} Std. {{minutes}} Min.",
+    "hrvOvernightShort": "HRV der Nacht"
   },
   "wellnessScreen": {
     "trends": "Wohlsii-Trends"
@@ -2636,7 +2671,8 @@
     "openExerciseHistory": "Verlauf für {{exercise}} öffnen",
     "history": "Übungsverlauf",
     "changeExercise": "Übung ändern",
-    "changeExerciseCount": "Übung ändern ({{count}})",
+    "changeExerciseCount_one": "Übung ändern ({{count}})",
+    "changeExerciseCount_other": "Übung ändern ({{count}})",
     "recordedAs": "Uhr: {{name}}",
     "revertCorrection": "Zurücksetzen",
     "selectSets": "Sätze auswählen",
@@ -2821,25 +2857,25 @@
     "headline_formed_one": "Neuer Abschnitt. {{count}} Fahrt folgt dieser Linie.",
     "headline_formed_other": "Neuer Abschnitt. {{count}} Fahrten folgen dieser Linie.",
     "headline_split_at": "Nach {{distance}} geteilt",
-    "headline_split_fork": "Nach {{distance}} geteilt, dort biegen die meisten deiner Fahrten ({{rides}} von {{of}}) auf {{name}} ab.",
+    "headline_split_fork": "Nach {{distance}} geteilt, dort biegen die meisten deiner Fahrten ({{activities}} von {{of}}) auf {{name}} ab.",
     "headline_longer_start": "Am Anfang länger, {{from}} → {{to}}",
     "headline_longer_end": "Am Ende länger, {{from}} → {{to}}",
     "headline_longer_both": "An beiden Enden länger, {{from}} → {{to}}",
     "headline_shorter_start": "Am Anfang kürzer, {{from}} → {{to}}",
     "headline_shorter_end": "Am Ende kürzer, {{from}} → {{to}}",
     "headline_shorter_both": "An beiden Enden kürzer, {{from}} → {{to}}",
-    "reason_usage_change_start": "Der Anfang beginnt jetzt dort, wo die meisten deiner Fahrten ({{rides}} von {{of}}) umkehren oder eine Schleife fahren.",
-    "reason_usage_change_end": "Das Ende liegt jetzt dort, wo die meisten deiner Fahrten ({{rides}} von {{of}}) umkehren oder eine Schleife fahren.",
-    "reason_usage_change_both": "Beide Enden liegen jetzt dort, wo die meisten deiner Fahrten ({{rides}} von {{of}}) umkehren oder eine Schleife fahren.",
-    "reason_fork_start": "Der Anfang beginnt jetzt an der Abzweigung, an der die meisten deiner Fahrten ({{rides}} von {{of}}) auf {{name}} abbiegen.",
-    "reason_fork_end": "Das Ende liegt jetzt an der Abzweigung, an der die meisten deiner Fahrten ({{rides}} von {{of}}) auf {{name}} abbiegen.",
-    "reason_fork_both": "Beide Enden liegen jetzt an der Abzweigung, an der die meisten deiner Fahrten ({{rides}} von {{of}}) auf {{name}} abbiegen.",
-    "reason_traffic_cliff_start": "Der Anfang beginnt jetzt dort, wo die meisten deiner Fahrten ({{rides}} von {{of}}) auf diese Linie einbiegen.",
-    "reason_traffic_cliff_end": "Das Ende liegt jetzt dort, wo die meisten deiner Fahrten ({{rides}} von {{of}}) diese Linie verlassen.",
-    "reason_traffic_cliff_both": "Beide Enden liegen jetzt dort, wo die meisten deiner Fahrten ({{rides}} von {{of}}) auf diese Linie einbiegen oder sie verlassen.",
-    "reason_terminus_start": "Der Anfang liegt jetzt dort, wo viele deiner Fahrten ({{rides}} von {{of}}) beginnen oder enden.",
-    "reason_terminus_end": "Das Ende liegt jetzt dort, wo viele deiner Fahrten ({{rides}} von {{of}}) beginnen oder enden.",
-    "reason_terminus_both": "Beide Enden liegen jetzt dort, wo viele deiner Fahrten ({{rides}} von {{of}}) beginnen oder enden.",
+    "reason_usage_change_start": "Der Anfang beginnt jetzt dort, wo die meisten deiner Fahrten ({{activities}} von {{of}}) umkehren oder eine Schleife fahren.",
+    "reason_usage_change_end": "Das Ende liegt jetzt dort, wo die meisten deiner Fahrten ({{activities}} von {{of}}) umkehren oder eine Schleife fahren.",
+    "reason_usage_change_both": "Beide Enden liegen jetzt dort, wo die meisten deiner Fahrten ({{activities}} von {{of}}) umkehren oder eine Schleife fahren.",
+    "reason_fork_start": "Der Anfang beginnt jetzt an der Abzweigung, an der die meisten deiner Fahrten ({{activities}} von {{of}}) auf {{name}} abbiegen.",
+    "reason_fork_end": "Das Ende liegt jetzt an der Abzweigung, an der die meisten deiner Fahrten ({{activities}} von {{of}}) auf {{name}} abbiegen.",
+    "reason_fork_both": "Beide Enden liegen jetzt an der Abzweigung, an der die meisten deiner Fahrten ({{activities}} von {{of}}) auf {{name}} abbiegen.",
+    "reason_traffic_cliff_start": "Der Anfang beginnt jetzt dort, wo die meisten deiner Fahrten ({{activities}} von {{of}}) auf diese Linie einbiegen.",
+    "reason_traffic_cliff_end": "Das Ende liegt jetzt dort, wo die meisten deiner Fahrten ({{activities}} von {{of}}) diese Linie verlassen.",
+    "reason_traffic_cliff_both": "Beide Enden liegen jetzt dort, wo die meisten deiner Fahrten ({{activities}} von {{of}}) auf diese Linie einbiegen oder sie verlassen.",
+    "reason_terminus_start": "Der Anfang liegt jetzt dort, wo viele deiner Fahrten ({{activities}} von {{of}}) beginnen oder enden.",
+    "reason_terminus_end": "Das Ende liegt jetzt dort, wo viele deiner Fahrten ({{activities}} von {{of}}) beginnen oder enden.",
+    "reason_terminus_both": "Beide Enden liegen jetzt dort, wo viele deiner Fahrten ({{activities}} von {{of}}) beginnen oder enden.",
     "reason_low_support_start": "Die ersten {{distance}} wurden entfernt. Weniger als {{of}} deiner Fahrten decken sie ab.",
     "reason_low_support_end": "Die letzten {{distance}} wurden entfernt. Weniger als {{of}} deiner Fahrten decken sie ab.",
     "reason_low_support_both": "{{distance}} wurden aus der Linie entfernt. Weniger als {{of}} deiner Fahrten decken sie ab.",
@@ -3121,7 +3157,9 @@
     "microphone": "Veloq nimmt kei Ton uf. D Kamera wird nur zum QR-Codes scanne bruucht.",
     "faceId": "Veloq frogt nach Face ID, bevor's de Wiederherstelligsschlüssel vo dim Backup aazeigt.",
     "motion": "Veloq liist kei Bewegigsdate.",
-    "localNetwork": "Veloq verbindet sich mit emne verchnüpfte Browser im gliiche Netzwerk, zum det dini Aktivitäte aazeige."
+    "localNetwork": "Veloq lat en Computer oder Browser im gliiche Netzwerk das Telefon finde und sich dermit verbinde, zum det dini Aktivitäte aazeige.",
+    "healthShare": "Veloq liest dini Trainings us Apple Health mit Route, Herzfrequenz, Leistig, Trittfrequenz, Gschwindigkeit und Distanz und füegt sie dinere Bibliothek uf däm Telefon dezue. Wähl «Alle erfassten Daten», zum dini ganzi Gschicht z übernäh und nöd nur di letschte 30 Täg.",
+    "healthUpdate": "Veloq schriibt nüt i Apple Health."
   },
   "permissionNotice": {
     "notificationsOff": "Benachrichtigunge sind für Veloq us. Schalt sie i de Iistellige ii.",
@@ -3220,6 +3258,15 @@
   "remoteLink": {
     "title": "Verchnüpfti Grät",
     "intro": "En verchnüpfte Computer cha die Bibliothek im Browser aaluege, solang Veloq uf dem Handy offe isch. Dini Date gönd diräkt vom Handy zum Browser.",
+    "directTitle": "Uf dem Netzwerk direkt verbinde",
+    "directDescription": "Es verchnüpfts Gerät im gliiche Netzwerk erreicht das Telefon ohni de Hilfsserver vo Veloq, solangs Veloq offe isch.",
+    "directAddressHint": "Gib das einisch i de Verchnüpfigsiistellige vom Gerät ii.",
+    "directAddressCopy": "Adrässe kopiere",
+    "relayLabel": "Relay-Adresse",
+    "relayHint": "Es WebSocket-Adrässe, wo mit / ufhört. Leer la, für die vo Veloq z bruuche.",
+    "stunLabel": "STUN-Server",
+    "stunHint": "Als Host:Port. Leer la, für de vo Veloq z bruuche.",
+    "endpointsSave": "Adrässe spichere",
     "none": "Kei",
     "linkedCount_one": "{{count}} verchnüpft",
     "linkedCount_other": "{{count}} verchnüpft",
@@ -3233,14 +3280,20 @@
     "scanTitle": "Verchnüpfigscode scanne",
     "scanInstructions": "Mach uf dim Computer veloq.fit/connect uf und scann de Code wo erschiint.",
     "invalidCode": "Kein gültige Verchnüpfigscode oder abgloffe",
+    "codeLabel": "Verchnüpfigscode",
+    "codeHint": "Oder tipp de Code, wo s anderi Grät zeigt",
+    "codeLink": "Mit Code verchnüpfe",
     "waiting": "Warte uf de Browser…",
     "confirmTitle": "{{name}} verchnüpfe?",
     "confirmMessage": "Es cha dini Aktivitäte aaluege, sobald Veloq uf dem Handy offe isch. Du chasch es jederziit i de Iistellige entferne.",
+    "renewTitle": "{{name}} erneuere?",
+    "renewMessage": "Dä Browser het sini Verchnüpfig verlore und wird nomal verchnüpft. Er nimmt dr Platz vo {{name}} i dinere Lischte ii und bhaltet dä si Verlauf.",
     "confirm": "Verchnüpfe",
     "decline": "Ablehne",
     "expired": "De Browser het sich nöd rächtziitig verbunde. Mach uf de Siite en neue Code und scann en nomal.",
     "connected_one": "En Browser isch verbunde",
     "connected_other": "{{count}} Browser sind verbunde",
+    "transferUnderWay": "Übertragung läuft. Lass Veloq auf diesem Telefon geöffnet.",
     "disconnect": "Trenne",
     "headerConnected": "En verchnüpfte Browser isch verbunde",
     "headerWaiting": "Wartet uf en verchnüpfte Browser",
@@ -3259,6 +3312,9 @@
     "refusedToday_other": "Heute wurden {{count}} Verbindungsanfragen nicht verknüpfter Browser abgelehnt.",
     "howAccess": "E Verchnüpfig blibt, bis du si entfernsch. En verchnüpfte Browser cha dini Bibliothek läse und d Änderige mache, wo uf siner Siite ufgfüehrt sind.",
     "linkedOn": "Verchnüpft am {{date}}",
+    "copyKept": "Speichert eine Kopie deiner Bibliothek auf ihrem Computer",
+    "copyNotKept": "Speichert keine Kopie deiner Bibliothek",
+    "linkedUntil": "Bliibt verchnüpft bis {{date}}. Jedi Verbindig erneuered s.",
     "connectedNow": "Jetzt verbunde",
     "watchScope": "Cha dini Bibliothek läse. Es cha nüt ändere.",
     "watchOwned": "D Uhre-Koppelig vom Telefon besitzt die Verbindig. Zum Entkoppele bruuch d Uhre-App oder d Systemiistellige vom Telefon.",
@@ -3288,10 +3344,15 @@
       "switched_off": "Usgschaltet",
       "removed": "Entfernt",
       "disconnected": "Vom Handy trennt",
-      "refused": "Abglehnt"
+      "refused": "Abglehnt",
+      "window_closed": "Aktualisierig im Hindergrund isch fertig"
     },
     "rename": "Umbenennen",
-    "renameLabel": "Name"
+    "renameLabel": "Name",
+    "wakeTitle": "Mach Veloq uf, zum {{name}} aktualisiere",
+    "wakeTitleUnnamed": "Mach Veloq uf, zum en verchnüpfte Browser aktualisiere",
+    "wakeBody": "Er het sit eme Tag nöd chöne aktualisiert werde.",
+    "copyConfirm": "Dieser Browser behält eine versiegelte Kopie deiner Bibliothek auf diesem Computer, bis die Verknüpfung gelöst wird."
   },
   "importCollection": {
     "recordPlaced": "Iträg us em Protokoll wiiderhärgstellt",
@@ -3311,13 +3372,32 @@
     "unreadable": "Die Sammlung konnte nicht gelesen werden: {{reason}}",
     "unstorable": "Deine Bibliothek ist noch nicht bereit. Melde dich an und versuche es erneut.",
     "doneTitle": "Import abgeschlossen",
+    "stoppedTitle": "Import angehalten",
+    "channelName": "Importe",
     "cancelledTitle": "Import abgebrochen. Was gespeichert wurde, bleibt.",
     "runningTitle": "Import läuft",
-    "rowSubtitle": "Dateien, Archiv oder Ordner"
+    "rowSubtitle": "Dateien, Archiv oder Ordner",
+    "scanning": "Sammlung wird gelesen",
+    "previewTitle": "Bereit zum Import",
+    "classNew": "Neu",
+    "classEnhances": "Passt zu einer vorhandenen Fahrt und ergänzt Fehlendes",
+    "classNotActivity": "Keine Aktivität",
+    "classUnsupported": "Nicht gelesen",
+    "classUnreadable": "Nicht lesbar",
+    "range": "{{first}} bis {{last}}",
+    "sports": "Sportarten: {{sports}}",
+    "showMore": "Mehr anzeigen",
+    "importAction": "Importieren",
+    "discard": "Verwerfen",
+    "storedOfTotal": "{{stored}} von {{total}} gespeichert",
+    "ambiguous": "Gespeichert, könnte zu einer vorhandenen Fahrt passen",
+    "lowSpace": "Auf diesem Telefon ist nicht genug freier Speicher für diesen Import.",
+    "historyTitle": "Frühere Importe",
+    "historyUnnamed": "Import",
+    "historyNotImported": "Nicht importiert"
   },
   "filesSource": {
     "authLabel": "Nur Dateie",
-    "importButton": "Aktivitätsdateie importiere",
     "linkBrowserButton": "Browser verchnüpfe",
     "caption": "Kei Konto nötig.",
     "connectIntervals": "intervals.icu verbinde",
@@ -3346,6 +3426,7 @@
       "connecting": "Verbindig wird ufbaut",
       "connected": "Mit dim Handy verbunde",
       "update": "Aktualisier Veloq uf dim Handy",
+      "reload": "Siite neu lade",
       "unsupported": "Nöd unterstützt",
       "phoneNeedsUpdate": "Telefon brucht es Update"
     },
@@ -3354,6 +3435,8 @@
       "refused": "S Handy het dä Browser abglehnt. Verchnüpf en nomal mit emne neue Code.",
       "declined": "D Verchnüpfig isch uf em Handy abglehnt worde.",
       "removed": "Dä Browser isch uf em Handy entfernt worde. Scan en neue Code, zum en nomal z verchnüpfe.",
+      "forgotten": "Dä Browser het sini Verchnüpfig vergässe. Scan dr Code uf dim Handy, zum si z erneuere.",
+      "lapsed": "Die Verchnüpfig isch 30 Tag nid brucht worde und isch drum abgloffe. Scan e neue Code, zum di wieder z verchnüpfe.",
       "unreachable": "Dis Handy isch vo da us nöd erreichbar. Verbind beidi mit em gliiche WLAN und scan dr neu Code.",
       "phoneLocked": "Entsperr dis Handy und öffne Veloq, zum Änderige z mache",
       "badId": "Das Handy het die Aafrag nöd aagnoh. Probier's nomal."
@@ -3376,6 +3459,20 @@
       "search": "Sueche",
       "account": "Konto",
       "skipToContent": "Zum Inhalt spränge"
+    },
+    "connector": {
+      "button": "Python",
+      "title": "Lies dis Handy uus emene Skript",
+      "tabs": "Wäg, es Skript iizrichte",
+      "intro": "Es Skript bittet dis Handy um d Erlaubnis. Hier wird kei Schlüssel gspeicheret.",
+      "script": "Skript",
+      "scriptNote": "Speicher s als veloq.py ab und start s mit uv, das installiert, was es bruucht.",
+      "notebook": "Notebook",
+      "notebookNote": "Öffnet Jupyter mit em Paket scho bereit.",
+      "pip": "pip",
+      "pipNote": "Installiert s Paket i de Python, wo du scho bruuchsch.",
+      "copy": "Kopiere",
+      "guide": "Erschti Schritt"
     },
     "yourPhone": "Dis Handy",
     "notFound": {
@@ -3407,7 +3504,8 @@
       "background": "Veloq isch uf dim Handy is Hindergrund gwächslet. Öffne es, dänn gaht es uf dere Siite wiiter.",
       "disconnected": "Uf em Handy trennt. Öffne Veloq, zum dich wieder z verbinde.",
       "switchedOff": "Verchnüpfti Grät isch uf em Handy usgschaltet. Schalt es under Istellige, Verchnüpfti Grät ii.",
-      "unreachable": "Dis Handy isch vo da us nöd erreichbar. Verbind beidi mit em gliiche WLAN."
+      "unreachable": "Dis Handy isch vo da us nöd erreichbar. Verbind beidi mit em gliiche WLAN.",
+      "directOnly": "S Telefon het uf siner Adrässe nid gantwortet. Prüef, dass Veloq offe isch und d direkt Verbindig iigschaltet isch, dass d Adrässe no die isch, wo s Telefon aazeigt, und dass dr Computer im glyche Netzwärk isch."
     },
     "read": {
       "loading": "Wird vom Handy gläse",
@@ -3437,6 +3535,11 @@
       "body": "Die Siite und Veloq uf dim Handy rede nöd diesälbi Version vo de Verchnüpfig. Aktualisier Veloq uf dim Handy und öffne dänn die Siite nomal.",
       "banner": "En Teil vo dere Site brucht es neueres Veloq uf dim Telefon. Aktualisier es und öffne die Site denn nomal.",
       "dismiss": "Schliesse"
+    },
+    "reload": {
+      "heading": "Lad die Siite neu",
+      "body": "Veloq uf dim Handy isch neuer als die Siite. Lad d Siite neu, dass du die passendi Version überchunsch. Bliibt die Meldig, isch die neuer Siite no nöd online.",
+      "action": "Neu lade"
     },
     "keys": {
       "heading": "Tastechürzel",
@@ -3571,7 +3674,10 @@
       "pathUnknown": "No nöd bekannt",
       "trafficLabel": "Bytes pro Sekunde i de letschte drü Minute",
       "traffic": "Empfange {{received}}, gsendet {{sent}}",
-      "notKnown": "Nöd bekannt"
+      "notKnown": "Nöd bekannt",
+      "setUp": "Ufbout dur",
+      "setUpDirect": "Direkt, ohni Hilfsserver",
+      "setUpRelay": "Dr Hilfsserver"
     },
     "activity": {
       "compareLast": "Mit de letschte drei Versuech uf dere Route vergliiche",
@@ -3664,7 +3770,13 @@
       "reset": "Zoom zrüggsetze",
       "zoomIn": "Vergrössere",
       "zoomOut": "Verkleinere",
-      "hint": "Ziehe zum Zoome, Doppelklick zum Zruggsetze"
+      "hint": "Ziehe zum Zoome, Doppelklick zum Zruggsetze",
+      "more": "Mehr",
+      "viewTable": "Als Tabelle anzeigen",
+      "viewChart": "Als Diagramm anzeigen",
+      "downloadCsv": "CSV herunterladen",
+      "downloadImage": "Bild herunterladen",
+      "rowLabel": "Zeile"
     },
     "fitness": {
       "days_one": "{{count}} Tag",
@@ -3873,7 +3985,8 @@
         "linkedDevices": "Verchnüpfti Grät",
         "storage": "Speicher",
         "thresholds": "Schwelle und Zone",
-        "importExport": "Import und Export"
+        "importExport": "Import und Export",
+        "link": "Verbindig"
       },
       "phoneOnly": {
         "sensors": {
@@ -3925,7 +4038,7 @@
       },
       "displayNote": "Design, Einheite und Hauptsportart werded uf em Handy gspeicheret. D Sprach und d Glättig vom Wellness-Verlauf änderisch uf em Handy.",
       "thresholds": {
-        "note": "En Wert, wo du da iigisch, wird uf em Handy gspeicheret und vor em Wert us intervals.icu oder dine Aktivitätsdateie bruucht.",
+        "note": "En Wert, wo du da iigisch, wird uf em Handy gspeicheret und gilt ab em Tag dernäbe, standardmässig hüt. Älteri Aktivitäte bhalted de Wert, mit em si bewertet worde sind; er wird vor em Wert vo intervals.icu oder dine Aktivitätsdatei brucht.",
         "invalid": "Gib e Zahl grösser als null ii, oder lass s Fäld läär, zum d Aktivitätsdateie z bruuche.",
         "useFiles": "Anderi Quälle bruuche",
         "otherSport": "Anderi Sportart",
@@ -3960,7 +4073,17 @@
           "note": "E Sportart, wo i de intervals.icu-Sportiistellige kei Zone het, zeigt d Standardgrenze."
         }
       },
-      "saveLibraryLink": "Bibliothek auf diesem Computer speichern"
+      "saveLibraryLink": "Bibliothek auf diesem Computer speichern",
+      "link": {
+        "direct": "Direkt i däm Netzwärk verbinde",
+        "directNote": "D Siite erreicht s Telefon a sinere Adrässe im Netzwärk, ohni Veloq sin Hilfsserver. S Telefon bruucht die glichi Iistellig.",
+        "address": "Adrässe vom Telefon",
+        "addressNote": "D Adrässe und dr Port, wo s Telefon aazeigt, zum Bispiel 192.0.2.10:29170.",
+        "badAddress": "Gib e Adrässe und en Port ii, zum Bispiel 192.0.2.10:29170.",
+        "directOnly": "Nur direkt verbinde",
+        "directOnlyNote": "D Siite kontaktiert dr Hilfsserver vo Veloq nie und erreicht s Telefon nid us emene andere Netzwärk.",
+        "ownHostNote": "Die Siite wird vo ere andere Adrässe als d Veloq-Website uusgliferet. Ä Browser speicheret sini Verchnüpfig pro Adrässe, drum fangt die ohni Verchnüpfig a und muess nomal mit em Telefon verchnüpft wärde."
+      }
     },
     "compare": {
       "heading_one": "Vergleich vo {{count}} Aktivität",
@@ -4380,18 +4503,30 @@
     },
     "import": {
       "title": "Aktivitäte importiere",
-      "note": "Schick e ZIP-, FIT- oder FIT.GZ-Datei a s Handy. Lass s Handy bi dr Übertragig offe und im Vordergrund.",
-      "choose": "Datei wähle",
+      "note": "Sende ZIP-, FIT-, GPX-, TCX- oder GZ-Dateien oder ganze Ordner an das Telefon. Lass das Telefon während der Übertragung geöffnet und im Vordergrund.",
+      "choose": "Dateien wählen",
+      "chooseFolder": "Ordner wählen",
       "hashing": "Läse {{done}} vo {{size}} MB",
       "sending": "Gsendet {{done}} vo {{size}} MB",
       "waiting": "Verbindig wiederhergstellt, wiiter bi {{done}} vo {{size}} MB",
       "importing": "S Handy importiert",
+      "scanning": "S Handy prüeft d Dateie",
+      "previewed": "S Handy het das gfunde. Importiere?",
+      "confirm": "Importiere",
+      "classNew": "Neui Aktivitäte",
+      "classEnhances": "Ergänzed Aktivitäte i dr Bibliothek",
+      "classHeld": "Scho i dr Bibliothek",
+      "classNotActivity": "Dateie ohni Aktivität",
+      "classUnsupported": "Anderi Dateie",
+      "classUnreadable": "Nöd läsbar",
       "finished": "Import abgschlosse",
+      "cancelled": "Import gestoppt",
       "failed": "Import fehlgschlage",
+      "cancel": "Abbrechen",
       "stored": "Gspeicheret",
       "alreadyStored": "Scho i dr Bibliothek",
       "failedCount": "Fehlgschlage",
-      "refusedType": "Nur .zip-, .fit- und .fit.gz-Dateien können importiert werden."
+      "refusedType": "Nur .zip-, .gz-, .fit-, .gpx- und .tcx-Dateien können importiert werden."
     },
     "export": {
       "title": "Bibliothek exportieren",
@@ -4399,9 +4534,16 @@
       "form": "Exportform",
       "encrypted": "Verschlüsselt (empfohle)",
       "decrypted": "Entschlüsselt",
+      "gpx": "GPX-Dateien",
+      "fit": "FIT-Dateien",
+      "table": "Aktivitätstabelle (CSV)",
+      "estimate_one": "{{count}} Aktivität, bis zu {{size}} MB",
+      "estimate_other": "{{count}} Aktivitäten, bis zu {{size}} MB",
+      "estimateFailed": "Das Telefon konnte diesen Export nicht abschätzen.",
+      "unreadable": "Originale, die nicht gelesen werden konnten und im Archiv fehlen: {{count}}. Die gespeicherten Daten jeder Fahrt werden weiterhin exportiert. Fahrten: {{activities}}",
       "decryptedWarning": "E entschlüsseleti Datei enthaltet dini Aktivitäte als offeni FIT-Dateie und dini Date als läsbars JSON. D Spure sind nöd gchürzt und d Datei enthaltet din Wohnort, drum cha sie jede läse, wo sie hät. Heb sie privat.",
       "start": "Alles exportieren",
-      "building": "S Telefon schriibt s Archiv: {{done}} vo {{rides}} Aktivitäte",
+      "building": "S Telefon schriibt s Archiv: {{done}} vo {{activities}} Aktivitäte",
       "reading": "{{done}} von {{size}} MB gespeichert",
       "waiting": "Verbindung wiederhergestellt, weiter bei {{done}} von {{size}} MB",
       "finished": "Export gespeichert",
@@ -4410,9 +4552,30 @@
       "fitActivity": "FIT-Aktivität exportiere",
       "fitCourse": "FIT-Strecke exportiere",
       "bulkGpx": "GPX als ZIP exportiere",
-      "bulkGpxCount": "{{count}} GPX als ZIP exportiere",
+      "bulkGpxCount_one": "{{count}} GPX als ZIP exportiere",
+      "bulkGpxCount_other": "{{count}} GPX als ZIP exportiere",
       "bulkFit": "FIT als ZIP exportiere",
-      "bulkFitCount": "{{count}} FIT als ZIP exportiere"
+      "bulkFitCount_one": "{{count}} FIT als ZIP exportiere",
+      "bulkFitCount_other": "{{count}} FIT als ZIP exportiere"
+    },
+    "copy": {
+      "switch": "Eine Kopie auf diesem Computer behalten",
+      "firstLink": "Diese Seite behält eine versiegelte Kopie deiner Bibliothek auf diesem Computer, bis du die Verknüpfung löst. Schalte dies aus, um keine zu behalten."
+    },
+    "sync": {
+      "current": "Auf dem neuesten Stand",
+      "syncing": "Wird aktualisiert …",
+      "syncingOwed_one": "Wird aktualisiert … noch {{count}}",
+      "syncingOwed_other": "Wird aktualisiert … noch {{count}}",
+      "asOf": "Stand {{time}}",
+      "waking": "Stand {{time}} · Handy wird gefragt",
+      "unreached": "Stand {{time}} · Handy hat nicht geantwortet",
+      "tryAgain": "Erneut versuchen",
+      "needsPhoneWrite": "Öffne Veloq auf dem Handy, um dies zu ändern",
+      "needsPhone": "Braucht dein Handy",
+      "copyHeading": "Kopie auf diesem Computer",
+      "copySize": "Grösse",
+      "copyLastSync": "Zuletzt synchronisiert"
     }
   },
   "layout": {

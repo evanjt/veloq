@@ -5,9 +5,13 @@
 // While the pointer is over the slider at such a value, the thumb on the other side of the pointer
 // is turned off for hit testing: the pointer at or left of the shared thumb's centre reaches From,
 // and the pointer right of it reaches To. The kit's own tie-break in the track takes From too.
+//
+// Only the map's timeline draws a slider, so the slider's stylesheet loads with it.
 
 import { useLayoutEffect, useRef } from 'react';
 import { RangeSlider as KitRangeSlider } from '@mantine/core';
+
+import { useSheet } from '../sheets';
 
 export type Range = readonly [number, number];
 
@@ -34,9 +38,11 @@ export function RangeSlider(props: {
   const text = props.valueText;
   const slider = useRef<HTMLDivElement>(null);
   const shared = props.value[0] === props.value[1];
+  const styled = useSheet('slider');
   useLayoutEffect(() => {
     if (!shared) reachThumb(slider.current, null);
-  }, [shared]);
+  }, [shared, styled]);
+  if (!styled) return null;
   return (
     <KitRangeSlider
       ref={slider}

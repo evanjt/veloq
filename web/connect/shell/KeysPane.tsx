@@ -8,7 +8,8 @@ import { sheetEntries, type SheetEntry } from '../keySheet';
 import { NAV } from '../pages';
 import { digitOf } from '../palette';
 import { useShortcuts } from '../shortcuts';
-import { Dialog, Kbd } from '../ui';
+import { Dialog } from '../ui/Dialog';
+import { Kbd } from '../ui/Kbd';
 
 const GROUPS = [
   { group: 'shell', title: 'connectPage.keys.shell' },

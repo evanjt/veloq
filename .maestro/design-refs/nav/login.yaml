@@ -1,0 +1,10 @@
+# The login screen, reached by leaving demo mode from its banner. Runs last: it ends demo mode.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://", TARGET: "home-screen" }
+- tapOn: { id: "demo-mode-sign-in", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "login", ID: "login-screen" }

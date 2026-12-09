@@ -1,29 +1,40 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { Platform } from 'react-native';
-import { DisconnectReason, remote } from 'veloqrs';
+import { DisconnectReason, LinkWakePlatform, remote } from 'veloqrs';
 import { i18n } from '@/i18n';
 import { confirmAction } from '@/shared/ui/dialog';
 import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
 import { experimentalOn } from './experimental';
+import { linkDirectOn } from './linkDirect';
 import { answerNextGarminRequest } from './garminLinkRequests';
+import { getExpoPushToken } from './pushTokenRegistration';
 import { createRemoteLink, type RelaySocket, type RemoteLink } from './remoteLink';
-
-/** The link relay's rooms. Its worker shares the auth host and keeps nothing. */
-const LINK_RELAY_URL = 'wss://auth.veloq.fit/link/';
 
 /** Its own tag, so releasing it never releases recording's keep-awake. */
 const KEEP_AWAKE_TAG = 'veloq-remote-link';
 
 const link = createRemoteLink({
   enabled: () => experimentalOn('remoteLink'),
+  direct: linkDirectOn,
   engine: {
     linkedRooms: () => remote.linkedRooms(),
+    relayForRoom: (room) => remote.relayForRoom(room),
     acceptOffer: (offer) => remote.acceptOffer(offer),
     disconnectAll: (reason) => remote.disconnectAll(reason),
     setInFront: (inFront) => remote.setInFront(inFront),
     connectedCount: () => remote.connectedCount(),
+    transferUnderWay: () => remote.transferUnderWay(),
+    directListen: (open) => {
+      remote.directListen(open).catch(() => {});
+    },
+    setWakeToken: (token) =>
+      remote.setWakeToken(
+        token,
+        Platform.OS === 'ios' ? LinkWakePlatform.Ios : LinkWakePlatform.Android
+      ),
   },
-  relayUrl: LINK_RELAY_URL,
+  // Needs no sign-in and no notification preference: a link works for any source.
+  wakeToken: getExpoPushToken,
   open: relaySocket,
   keepAwake: {
     on: () => {
@@ -108,8 +119,8 @@ function pollPhoneRequests(connected: number): void {
   }, PHONE_REQUEST_POLL_MS);
 }
 
-link.subscribe(({ connected, rooms }) => {
-  useRemoteLinkStatus.setState({ connected, rooms });
+link.subscribe(({ connected, transferUnderWay, rooms }) => {
+  useRemoteLinkStatus.setState({ connected, transferUnderWay, rooms });
   pollPhoneRequests(connected);
 });
 

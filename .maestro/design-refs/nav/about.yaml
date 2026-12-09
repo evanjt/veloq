@@ -1,0 +1,60 @@
+# Licences and the experimental page, from About.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://about", TARGET: "about-screen" }
+- scrollUntilVisible:
+    element: { id: "about-link-licenses" }
+    direction: DOWN
+    timeout: 15000
+    optional: true
+- tapOn: { id: "about-link-licenses", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "licenses", ID: "licenses-screen" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://about", TARGET: "about-screen" }
+- scrollUntilVisible:
+    element: { id: "settings-experimental-dashboard-link" }
+    direction: DOWN
+    timeout: 20000
+    optional: true
+- tapOn: { id: "settings-experimental-dashboard-link", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "experimental", ID: "experimental-preview-note" }
+
+# Linked devices, behind the experimental switch: on for the capture, then off again.
+- scrollUntilVisible:
+    element: { id: "experimental-switch-remoteLink" }
+    direction: DOWN
+    timeout: 15000
+    optional: true
+- tapOn: { id: "experimental-switch-remoteLink", optional: true }
+- scrollUntilVisible:
+    element: { id: "experimental-link-remoteLink" }
+    direction: DOWN
+    timeout: 10000
+    optional: true
+- tapOn: { id: "experimental-link-remoteLink", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "linked-devices", ID: "remote-link-how|linked-devices-empty|remote-link-link" }
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://about", TARGET: "about-screen" }
+- scrollUntilVisible:
+    element: { id: "settings-experimental-dashboard-link" }
+    direction: DOWN
+    timeout: 20000
+    optional: true
+- tapOn: { id: "settings-experimental-dashboard-link", optional: true }
+- scrollUntilVisible:
+    element: { id: "experimental-switch-remoteLink" }
+    direction: DOWN
+    timeout: 15000
+    optional: true
+- tapOn: { id: "experimental-switch-remoteLink", optional: true }

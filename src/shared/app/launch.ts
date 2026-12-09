@@ -244,7 +244,8 @@ async function runStoreInitialisers(
   const areas: StartupArea[] = [];
   results.forEach((result, index) => {
     if (result.status !== 'rejected') return;
-    const area = chosen[index][0];
+    const area = chosen[index]?.[0];
+    if (area === undefined) return;
     console.warn(`[AppInit] ${area} initialiser failed:`, errorMessage(result.reason));
     if (!areas.includes(area)) areas.push(area);
   });
@@ -263,6 +264,9 @@ export async function initialiseApp(): Promise<StartupArea[] | null> {
   // the database and its journal while no connection is open.
   await resolveRouteDbPath();
   await openEngine();
+  // A library kept without an intervals.icu credential opens as itself; its
+  // sources, which only the open engine lists, say whether it is more.
+  await useAuthStore.getState().settleWithLibrary();
   // Before any store or provider reads a preference: a store that finds its key
   // absent writes defaults and the repair then skips it, and the terrain override
   // cleanup must be what the map provider loads, or its next save writes the

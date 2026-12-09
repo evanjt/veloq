@@ -89,7 +89,9 @@ for (const [file, bytes] of sources) {
   for (const [, selector, body] of css.matchAll(RULE)) {
     const isTextRead = selector
       .split(',')
-      .some((part) => /(^|[\s>+~])a(:[a-z-]+)*\s*$|#rail \.brand\s*$/.test(part.trim()));
+      .some((part) =>
+        /(^|[\s>+~])a(:[a-z-]+|:not\([^()]*\))*\s*$|#rail \.brand\s*$/.test(part.trim())
+      );
     if (!isTextRead) continue;
     for (const [, name] of body.matchAll(/(?:^|[\s;{])color\s*:\s*var\(\s*(--[A-Za-z0-9_-]+)/g))
       linkReads.add(name);

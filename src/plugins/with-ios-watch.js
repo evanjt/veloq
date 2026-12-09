@@ -40,7 +40,7 @@ const ASSET_CATALOGUE_TYPE = "folder.assetcatalog";
 const unquote = (value) => String(value ?? "").replace(/^"|"$/g, "");
 
 /** The bundle id of the watch app, which watchOS requires to extend the iPhone app's. */
-function watchBundleId(appBundleId) {
+function targetBundleId(appBundleId) {
   return `${appBundleId}.watchkitapp`;
 }
 
@@ -117,7 +117,7 @@ function createWatchTarget(proj, appBundleId) {
   // it when both dependency sections already exist, and a generated project has
   // neither.
   ensureTargetDependencySections(proj);
-  const target = proj.addTarget(TARGET, "application", TARGET, watchBundleId(appBundleId));
+  const target = proj.addTarget(TARGET, "application", TARGET, targetBundleId(appBundleId));
 
   proj.addBuildPhase([], "PBXSourcesBuildPhase", "Sources", target.uuid);
   proj.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", target.uuid);
@@ -212,6 +212,6 @@ module.exports.SOURCE_DIR = SOURCE_DIR;
 module.exports.EMBED_PHASE = EMBED_PHASE;
 module.exports.applyWatchBuildSettings = applyWatchBuildSettings;
 module.exports.configureWatchProject = configureWatchProject;
-module.exports.watchBundleId = watchBundleId;
+module.exports.targetBundleId = targetBundleId;
 module.exports.watchSwiftFiles = watchSwiftFiles;
 module.exports.writeWatchFiles = writeWatchFiles;

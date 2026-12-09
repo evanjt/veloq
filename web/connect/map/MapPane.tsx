@@ -35,6 +35,7 @@ import {
 } from "./view";
 import type { QueryClient } from "../query";
 import { installProtocol } from "./protocol";
+import { loadRenderer } from "./renderer";
 import { highlightChange, reconcile } from "./reconcile";
 import {
   TERRAIN_PITCH,
@@ -200,6 +201,9 @@ function updateLayer(
     map.setLayerZoomRange(spec.id, spec.minzoom ?? 0, 24);
 }
 
+/** Maps taken down: a picture that finishes loading after its map is gone has nothing to join. */
+const removedMaps = new WeakSet<maplibregl.Map>();
+
 function apply(
   map: maplibregl.Map,
   previous: MapSurfaceSpec | null,
@@ -240,6 +244,7 @@ function apply(
     if (map.hasImage(image.id)) continue;
     const picture = new Image();
     picture.onload = () => {
+      if (removedMaps.has(map)) return;
       if (!map.hasImage(image.id))
         map.addImage(image.id, picture, { sdf: !!image.sdf });
     };
@@ -378,7 +383,38 @@ const SCALE_WIDTH_PX = 96;
 
 type CornerControl = "zoom-in" | "zoom-out" | "fit" | "reset-north";
 
+/**
+ * The map, once the renderer is loaded. Until then the pane is drawn empty at the size the map
+ * will have, since the pane's own style gives it that size.
+ */
 export function MapPane(props: MapPaneProps) {
+  const [loaded, setLoaded] = useState(typeof maplibregl !== "undefined");
+  useEffect(() => {
+    if (loaded) return undefined;
+    let current = true;
+    loadRenderer().then(
+      () => current && setLoaded(true),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [loaded]);
+  if (loaded) return <LoadedMapPane {...props} />;
+  return (
+    <div
+      className="map-pane"
+      role="region"
+      aria-label={props.label}
+      aria-busy="true"
+    >
+      <div className="map-canvas" />
+      {props.children}
+    </div>
+  );
+}
+
+function LoadedMapPane(props: MapPaneProps) {
   const { t } = useTranslation();
   const pane = useRef<HTMLDivElement>(null);
   const scaleHost = useRef<HTMLDivElement>(null);
@@ -637,6 +673,7 @@ export function MapPane(props: MapPaneProps) {
       clearTimeout(settle);
       resize.disconnect();
       release();
+      removedMaps.add(map);
       map.remove();
       live.current = null;
     };

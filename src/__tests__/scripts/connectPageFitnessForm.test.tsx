@@ -20,7 +20,7 @@ import {
   WellnessPanel,
 } from '../../../web/connect/pages/FitnessPane';
 import type { Methods } from '../../../web/connect/schema';
-import { ConnectProvider } from '../../../web/connect/ui/Provider';
+import { withKit } from '../__shared__/connectKit';
 
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
@@ -69,7 +69,7 @@ const PERCENT_WELLNESS: Wellness = {
 function mount(element: React.ReactElement) {
   let root!: ReturnType<typeof create>;
   act(() => {
-    root = create(<ConnectProvider env="test">{element}</ConnectProvider>);
+    root = create(withKit(element));
   });
   return root;
 }

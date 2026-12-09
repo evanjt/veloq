@@ -284,41 +284,144 @@ function formatAsRepository(text) {
 }
 
 /**
+ * One row of the method table. A read says which domains its answer depends on, the item it is
+ * about and the argument that names it, the argument paths that name the present, and whether a
+ * client keeps it; a write says none.
+ * @typedef {{
+ *   name: string, doc: string, params: string, result: string, write: boolean,
+ *   reads: string[], item: { domain: string, argument: string } | null, clock: string[],
+ *   hold: 'stored' | 'held' | 'live' | null,
+ * }} TableRow
+ */
+
+/**
+ * The figures an answer about one item leaves out, from the method table: a count of the library at
+ * the top of the answer, and a rank among all sections at any depth (`itemOmits`, rendered from the
+ * engine's `LIBRARY_COUNTS` and `LIBRARY_RANKS`).
+ * @typedef {{ topLevel: string[], anyDepth: string[] }} ItemOmits
+ */
+
+/**
+ * The name of a record in the form an item answer carries: the same shape with the figures left out.
+ * A record that carries none keeps its own name in every answer.
+ * @param {string} name
+ */
+const itemName = (name) => `${name}Item`;
+
+/**
+ * Whether the record `name` holds a figure an item answer leaves out: a rank at any depth, or, for the
+ * answer's own record (`top`), a count at its top. A record that refers to one holds it too.
+ * @param {string} name
+ * @param {boolean} top
+ * @param {Map<string, { kind: string, doc: string[], body: string[] }>} declared
+ * @param {ItemOmits} omits
+ * @param {Map<string, boolean>} memo
+ * @returns {boolean}
+ */
+function omitsFigure(name, top, declared, omits, memo) {
+  const key = `${name}|${top}`;
+  if (memo.has(key)) return memo.get(key) ?? false;
+  memo.set(key, false); // a record that refers to itself
+  const found = declared.get(name);
+  const refersToOmitting = (/** @type {string} */ text) => {
+    const refs = new Set();
+    jsonType(name, text, refs);
+    return [...refs].some((ref) => omitsFigure(ref, false, declared, omits, memo));
+  };
+  let holds = false;
+  if (found?.kind === 'record') {
+    holds = fieldsOf(found.body).some(({ text }) => {
+      const match = /^(\w+)(\?)?: (.+);$/.exec(text);
+      if (!match) return false;
+      const [, field, , type] = match;
+      if (omits.anyDepth.includes(field) || (top && omits.topLevel.includes(field))) return true;
+      return refersToOmitting(type);
+    });
+  } else if (found?.kind === 'alias' && !/InstanceType/.test(found.body[0])) {
+    holds = refersToOmitting(found.body[0]);
+  }
+  memo.set(key, holds);
+  return holds;
+}
+
+/**
  * Render the schema text.
- * @param {{ protocol: number, methods: { name: string, params: string, result: string }[] }} table
+ * @param {{ protocol: number, methods: TableRow[], itemOmits: ItemOmits }} table
  * @param {string} bindings
  */
 export function renderSchema(table, bindings) {
+  if (!table.itemOmits) {
+    throw new Error(`${METHODS_FILE} has no itemOmits: run node scripts/regenerate-link-files.mjs`);
+  }
+  const omits = table.itemOmits;
   const declared = readDeclarations(bindings);
+  /** @type {Map<string, boolean>} */
+  const memo = new Map();
+  /**
+   * The name a type is written under: its item form when `item` is set and it holds a figure the
+   * item form leaves out.
+   * @param {string} name
+   * @param {boolean} item
+   * @param {boolean} top
+   */
+  const keyOf = (name, item, top) =>
+    item && omitsFigure(name, top, declared, omits, memo) ? itemName(name) : name;
   /** @type {Map<string, string>} */
   const rendered = new Map();
-  /** @param {string} name */
-  function include(name) {
-    if (rendered.has(name)) return;
+  /**
+   * Write a type and the types it refers to. `item` writes it in the item form, and `top` marks
+   * the answer's own record, which the item form also drops the counts of.
+   * @param {string} name
+   * @param {boolean} item
+   * @param {boolean} top
+   */
+  function include(name, item = false, top = false) {
+    const key = keyOf(name, item, top);
+    if (rendered.has(key)) return;
     const dataEnum = DATA_ENUMS.get(name);
     if (dataEnum) {
       const bound = declared.get(name);
       const doc = bound?.doc.length ? `${bound.doc.join('\n')}\n` : '';
-      rendered.set(name, `${doc}export type ${name} =\n${dataEnum.text};\n`);
+      rendered.set(key, `${doc}export type ${key} =\n${dataEnum.text};\n`);
       for (const ref of dataEnum.refs) include(ref);
       return;
     }
     const found = declared.get(name);
     if (!found) throw new Error(`${name} is not declared in ${BINDINGS_FILE}`);
-    rendered.set(name, ''); // a record that refers to itself
+    const omitting = key !== name;
+    if (omitting && found.kind !== 'record' && found.kind !== 'alias') {
+      throw new Error(
+        `${name}: an item answer leaves a figure out of a ${found.kind}, which the link does not yet say`
+      );
+    }
+    rendered.set(key, ''); // a record that refers to itself
     /** @type {Set<string>} */
     const refs = new Set();
     const doc = found.doc.length ? `${found.doc.join('\n')}\n` : '';
+    /** @param {string} ref */
+    const written = (ref) => keyOf(ref, item, false);
+    /** @param {string} text */
+    const renamed = (text) => text.replace(/\b\w+\b/g, (word) => written(word));
     if (found.kind === 'record') {
-      const fields = fieldsOf(found.body).map(({ doc: fieldDoc, text }) => {
-        const match = /^(\w+)(\?)?: (.+);$/.exec(text);
-        if (!match) throw new Error(`${name}: cannot read the field \`${text}\``);
-        const [, field, optional, type] = match;
-        const written = jsonType(`${name}.${field}`, type, refs);
-        const lines = fieldDoc.length ? `${fieldDoc.join('\n')}\n` : '';
-        return `${lines}  ${field}: ${optional ? `${written} | null` : written};`;
-      });
-      rendered.set(name, `${doc}export type ${name} = {\n${fields.join('\n')}\n};\n`);
+      const fields = fieldsOf(found.body)
+        .filter(({ text }) => {
+          const field = /^(\w+)/.exec(text)?.[1] ?? '';
+          return !(
+            item &&
+            (omits.anyDepth.includes(field) || (top && omits.topLevel.includes(field)))
+          );
+        })
+        .map(({ doc: fieldDoc, text }) => {
+          const match = /^(\w+)(\?)?: (.+);$/.exec(text);
+          if (!match) throw new Error(`${name}: cannot read the field \`${text}\``);
+          const [, field, optional, type] = match;
+          const fieldRefs = new Set();
+          const typed = renamed(jsonType(`${name}.${field}`, type, fieldRefs));
+          for (const ref of fieldRefs) refs.add(ref);
+          const lines = fieldDoc.length ? `${fieldDoc.join('\n')}\n` : '';
+          return `${lines}  ${field}: ${optional ? `${typed} | null` : typed};`;
+        });
+      rendered.set(key, `${doc}export type ${key} = {\n${fields.join('\n')}\n};\n`);
     } else if (found.kind === 'enum') {
       const names = found.body
         .map((line) => line.trim())
@@ -328,34 +431,46 @@ export function renderSchema(table, bindings) {
           if (!variant) throw new Error(`${name}: the variant \`${line}\` carries data`);
           return `'${variant[1][0].toLowerCase()}${variant[1].slice(1)}'`;
         });
-      rendered.set(name, `${doc}export type ${name} = ${names.join(' | ')};\n`);
+      rendered.set(key, `${doc}export type ${key} = ${names.join(' | ')};\n`);
     } else if (found.kind === 'alias' && found.body[0].trim() === '{}') {
       // An empty record is written on one line, `{};`, and is an object with no keys.
-      rendered.set(name, `${doc}export type ${name} = Record<string, never>;\n`);
+      rendered.set(key, `${doc}export type ${key} = Record<string, never>;\n`);
     } else if (found.kind === 'alias' && !/InstanceType/.test(found.body[0])) {
-      const written = jsonType(name, found.body[0], refs);
-      rendered.set(name, `export type ${name} = ${written};\n`);
+      const typed = renamed(jsonType(name, found.body[0], refs));
+      rendered.set(key, `export type ${key} = ${typed};\n`);
     } else if (
       found.kind === 'other' ||
       (found.kind === 'alias' && /InstanceType/.test(found.body[0]))
     ) {
-      rendered.set(name, `${doc}export type ${name} = ${dataEnumType(name, bindings)};\n`);
+      rendered.set(key, `${doc}export type ${key} = ${dataEnumType(name, bindings)};\n`);
     } else {
       throw new Error(
         `${name} is a data-carrying enum or an object, which the link does not yet say in JSON`
       );
     }
-    for (const ref of refs) include(ref);
+    for (const ref of refs) include(ref, item, false);
   }
 
   for (const method of table.methods) {
     include(method.params);
-    include(method.result);
+    include(method.result, Boolean(method.item), true);
   }
   include(FAREWELL_TYPE);
   const types = [...rendered.keys()].sort().map((name) => rendered.get(name));
+  const union = (/** @type {string[]} */ names) =>
+    names.length ? names.map((name) => `'${name}'`).join(' | ') : 'never';
   const methods = table.methods
-    .map((method) => `  '${method.name}': { params: ${method.params}; result: ${method.result} };`)
+    .map((method) => {
+      const item = method.item
+        ? `{ domain: '${method.item.domain}'; argument: '${method.item.argument}' }`
+        : 'null';
+      const hold = method.hold ? `'${method.hold}'` : 'null';
+      const result = keyOf(method.result, Boolean(method.item), true);
+      return (
+        `  '${method.name}': { params: ${method.params}; result: ${result}; ` +
+        `reads: ${union(method.reads ?? [])}; item: ${item}; clock: ${union(method.clock ?? [])}; hold: ${hold} };`
+      );
+    })
     .join('\n');
   return formatAsRepository(
     [
@@ -368,7 +483,7 @@ export function renderSchema(table, bindings) {
       'export type Base64 = string;',
       '',
       types.join('\n'),
-      '/** The name of each method a linked browser may ask, with what it sends and gets back. */',
+      '/** The name of each method a linked browser may ask, with what it sends and gets back, and for a read the domains it depends on, the item it is about, the arguments that name the present and whether a client keeps it. */',
       'export type Methods = {',
       methods,
       '};',
@@ -562,7 +677,7 @@ function unitlessUnder(path, schema, defs, out) {
 /**
  * The JSON Schema document for the method table, read off the rendered
  * TypeScript schema.
- * @param {{ protocol: number, minProtocol: number, methods: { name: string, doc: string, params: string, result: string, write: boolean }[] }} table
+ * @param {{ protocol: number, minProtocol: number, methods: TableRow[] }} table
  * @param {string} declarations the text `renderSchema` returned
  */
 export function renderJsonSchema(table, declarations) {
@@ -590,9 +705,15 @@ export function renderJsonSchema(table, declarations) {
     methods: table.methods.map((method) => ({
       name: method.name,
       write: method.write,
+      reads: method.reads ?? [],
+      item: method.item ?? null,
+      clock: method.clock ?? [],
+      hold: method.hold ?? null,
       description: method.doc,
       params: { $ref: `#/$defs/${method.params}` },
-      result: { $ref: `#/$defs/${method.result}` },
+      result: {
+        $ref: `#/$defs/${method.item && defs[itemName(method.result)] ? itemName(method.result) : method.result}`,
+      },
     })),
     $defs: Object.fromEntries(Object.entries(defs).sort(([a], [b]) => (a < b ? -1 : 1))),
     unitless: unitless.sort(),

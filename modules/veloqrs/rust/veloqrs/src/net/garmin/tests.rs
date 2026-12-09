@@ -544,3 +544,183 @@ fn an_account_with_no_id_anywhere_names_nobody_and_a_rejected_key_is_an_error() 
         Err(GarminError::KeyRejected)
     ));
 }
+
+const SUMMARIES_PATH: &str = "/usersummary-service/v2/dailysummaries";
+const SLEEP_SUMMARIES_PATH: &str = "/sleep-service/sleep/dailySleepSummariesByDate";
+
+fn token_server() -> MockServer {
+    let server = MockServer::start();
+    let token = token_expiring_in(day().num_seconds());
+    server.mock(|when, then| {
+        when.method(POST).path(TOKEN_PATH);
+        then.status(200).body(&token);
+    });
+    server
+}
+
+fn empty_wellness_paths(server: &MockServer, except: &[&str]) {
+    for path in [
+        SUMMARIES_PATH,
+        SLEEP_SUMMARIES_PATH,
+        "/hrv-service/hrv/daily/2026-03-01/2026-03-03",
+        "/weight-service/weight/range/2026-03-01/2026-03-03",
+        "/metrics-service/metrics/maxmet/daily/2026-03-01/2026-03-03",
+    ] {
+        if except.contains(&path) {
+            continue;
+        }
+        server.mock(|when, then| {
+            when.method(GET).path(path);
+            then.status(200).json_body(json!([]));
+        });
+    }
+}
+
+#[test]
+fn the_five_answers_fold_into_one_record_a_day_with_weight_in_kilograms() {
+    let server = token_server();
+    server.mock(|when, then| {
+        when.method(GET)
+            .path(SUMMARIES_PATH)
+            .query_param("startDate", "2026-03-01")
+            .query_param("endDate", "2026-03-03");
+        then.status(200).json_body(json!({"data": [
+            {"calendarDate": "2026-03-01", "heartRate": {"restingValue": 52.0},
+             "movement": {"steps": {"value": 8000.0}}, "extra": 1},
+            {"calendarDate": "2026-03-02", "movement": {"steps": {"value": 1200.0}}}
+        ]}));
+    });
+    server.mock(|when, then| {
+        when.method(GET)
+            .path("/hrv-service/hrv/daily/2026-03-01/2026-03-03");
+        then.status(200).json_body(json!({"hrvSummaries": [
+            {"calendarDate": "2026-03-01", "lastNightAvg": 61.0}]}));
+    });
+    server.mock(|when, then| {
+        when.method(GET).path(SLEEP_SUMMARIES_PATH);
+        then.status(200).json_body(json!([
+            {"calendarDate": "2026-03-01", "sleepTimeSeconds": 27000.0,
+             "sleepScores": {"overall": {"value": 80.0}}}]));
+    });
+    server.mock(|when, then| {
+        when.method(GET)
+            .path("/weight-service/weight/range/2026-03-01/2026-03-03")
+            .query_param("includeAll", "true");
+        then.status(200).json_body(json!({"dailyWeightSummaries": [
+            {"summaryDate": "2026-03-03", "latestWeight": {"weight": 71500.0, "bodyFat": 18.5}}]}));
+    });
+    server.mock(|when, then| {
+        when.method(GET).path("/metrics-service/metrics/maxmet/daily/2026-03-01/2026-03-03");
+        then.status(200).json_body(json!([
+            {"generic": {"calendarDate": "2026-03-01", "vo2MaxPreciseValue": 48.2}, "cycling": null}]));
+    });
+    let days = crate::runtime::block_on(client(&server).wellness_days(
+        "2026-03-01",
+        "2026-03-03",
+        dispatch(),
+    ))
+    .unwrap();
+    assert_eq!(days.len(), 3);
+    assert_eq!(days[0].date, "2026-03-01");
+    assert_eq!(days[0].resting_hr, Some(52.0));
+    assert_eq!(days[0].steps, Some(8000.0));
+    assert_eq!(days[0].hrv, Some(61.0));
+    assert_eq!(days[0].sleep_secs, Some(27000.0));
+    assert_eq!(days[0].sleep_score, Some(80.0));
+    assert_eq!(days[0].vo2max, Some(48.2));
+    assert_eq!(days[1].resting_hr, None);
+    assert_eq!(days[1].steps, Some(1200.0));
+    assert_eq!(days[2].weight_kg, Some(71.5));
+    assert_eq!(days[2].body_fat, Some(18.5));
+}
+
+#[test]
+fn a_bare_array_of_daily_summaries_reads_like_the_wrapped_one() {
+    let server = token_server();
+    server.mock(|when, then| {
+        when.method(GET).path(SUMMARIES_PATH);
+        then.status(200).json_body(
+            json!([{"calendarDate": "2026-03-01", "heartRate": {"restingValue": 50.0}}]),
+        );
+    });
+    empty_wellness_paths(&server, &[SUMMARIES_PATH]);
+    let days = crate::runtime::block_on(client(&server).wellness_days(
+        "2026-03-01",
+        "2026-03-03",
+        dispatch(),
+    ))
+    .unwrap();
+    assert_eq!(days.len(), 1);
+    assert_eq!(days[0].resting_hr, Some(50.0));
+}
+
+#[test]
+fn an_hrv_204_with_no_body_is_an_empty_answer() {
+    let server = token_server();
+    let hrv = server.mock(|when, then| {
+        when.method(GET)
+            .path("/hrv-service/hrv/daily/2026-03-01/2026-03-03");
+        then.status(204);
+    });
+    empty_wellness_paths(&server, &["/hrv-service/hrv/daily/2026-03-01/2026-03-03"]);
+    let days = crate::runtime::block_on(client(&server).wellness_days(
+        "2026-03-01",
+        "2026-03-03",
+        dispatch(),
+    ))
+    .unwrap();
+    hrv.assert_calls(1);
+    assert!(days.is_empty());
+}
+
+#[test]
+fn a_seventy_day_sleep_range_sends_three_requests_of_at_most_thirty_one_days() {
+    let pieces = endpoints::split_range("2026-01-01", "2026-03-11", endpoints::SLEEP_RANGE_DAYS);
+    assert_eq!(
+        pieces,
+        vec![
+            ("2026-01-01".to_string(), "2026-01-31".to_string()),
+            ("2026-02-01".to_string(), "2026-03-03".to_string()),
+            ("2026-03-04".to_string(), "2026-03-11".to_string()),
+        ]
+    );
+
+    let server = token_server();
+    let sleep = server.mock(|when, then| {
+        when.method(GET).path(SLEEP_SUMMARIES_PATH);
+        then.status(200).json_body(json!([]));
+    });
+    let t = Transport::credentialed(
+        server.base_url(),
+        AuthMethod::Bearer("t"),
+        client(&server).governor().clone(),
+        false,
+    )
+    .unwrap();
+    crate::runtime::block_on(endpoints::fetch_sleep(
+        &t,
+        "2026-01-01",
+        "2026-03-11",
+        dispatch(),
+    ))
+    .unwrap();
+    sleep.assert_calls(3);
+}
+
+#[test]
+fn a_range_inside_the_cap_is_one_piece_and_a_reversed_one_is_none() {
+    assert_eq!(
+        endpoints::split_range("2026-01-01", "2026-01-01", 31),
+        vec![("2026-01-01".to_string(), "2026-01-01".to_string())]
+    );
+    assert!(endpoints::split_range("2026-01-02", "2026-01-01", 31).is_empty());
+    let cap = endpoints::LONG_RANGE_DAYS;
+    assert_eq!(
+        endpoints::split_range("2025-01-01", "2026-01-01", cap).len(),
+        1
+    );
+    assert_eq!(
+        endpoints::split_range("2025-01-01", "2026-01-02", cap).len(),
+        2
+    );
+}

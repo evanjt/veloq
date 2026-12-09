@@ -79,9 +79,12 @@ function run(cwd: string, ...args: string[]) {
   });
 }
 
-/** The tree a Maestro run writes under its home when it does not resolve captures against the workspace. */
+/**
+ * The tree a Maestro run writes under its home when it does not resolve captures against the
+ * workspace: one directory per flow, then per command, then the flow's relative path.
+ */
 function maestroOutput(root: string, stamp: string) {
-  return join(root, '.maestro/tests', stamp, 'screenshots');
+  return join(root, '.maestro/tests', stamp, 'screen-compare/takeScreenshot/screenshots');
 }
 
 function moveCapturesToMaestroOutput(root: string, stamp = '2026-10-28_010203') {

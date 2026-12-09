@@ -7,8 +7,9 @@ const worker = require('../../../oauth-proxy/src/worker').default as {
  * Scenario: Expo refuses a push for a reason other than an unregistered
  * device, such as a missing platform credential, either on the ticket it
  * answers the send with or on the receipt it hands over later.
- * Expected behaviour: every refusal is logged with its code, message, platform
- * and legacy flag and never the token or the athlete; a sent ticket is kept so
+ * Expected behaviour: every refusal is reported as one JSON line with its
+ * code, stage, platform and legacy flag, never Expo's message, the token or the
+ * athlete; a sent ticket is kept so
  * a scheduled run reads its receipt; a receipt naming an unregistered device
  * prunes the token; a receipt fetch that fails leaves the tickets for the next
  * run.
@@ -84,11 +85,7 @@ function logged(spy: jest.SpyInstance): string {
 }
 
 function refusals(spy: jest.SpyInstance) {
-  return spy.mock.calls
-    .map((call) => call[0])
-    .filter(
-      (entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null
-    );
+  return spy.mock.calls.map((call) => JSON.parse(String(call[0])) as Record<string, unknown>);
 }
 
 const storedTokens = (env: ReturnType<typeof environment>) =>
@@ -103,8 +100,14 @@ describe('Expo push refusals', () => {
   let logs: jest.SpyInstance;
 
   beforeEach(() => {
-    errors = jest.spyOn(console, 'error').mockImplementation(() => {});
-    logs = jest.spyOn(console, 'log').mockImplementation(() => {});
+    errors = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {})
+      .mockClear();
+    logs = jest
+      .spyOn(console, 'log')
+      .mockImplementation(() => {})
+      .mockClear();
   });
 
   afterEach(() => {
@@ -133,12 +136,14 @@ describe('Expo push refusals', () => {
     expect(response.status).toBe(200);
     const [refusal] = refusals(errors);
     expect(refusal).toMatchObject({
+      kind: 'push_refused',
       stage: 'ticket',
-      error: 'InvalidCredentials',
+      code: 'InvalidCredentials',
       platform: 'android',
       legacy: false,
     });
-    expect(String(refusal.message)).toContain('FCM server key');
+    expect(refusal).not.toHaveProperty('message');
+    expect(logged(errors)).not.toContain('FCM server key');
     const everything = `${logged(errors)}\n${logged(logs)}`;
     expect(everything).not.toContain('quarryLantern77');
     expect(everything).not.toContain(ATHLETE);
@@ -161,7 +166,8 @@ describe('Expo push refusals', () => {
 
     await worker.fetch(delivery(), env);
 
-    expect(logged(errors)).toContain('VALIDATION_ERROR');
+    expect(refusals(errors)[0]).toMatchObject({ kind: 'push_failed', status: 400 });
+    expect(logged(errors)).not.toContain('VALIDATION_ERROR');
     expect(`${logged(errors)}\n${logged(logs)}`).not.toContain('quarryLantern77');
   });
 
@@ -236,13 +242,13 @@ describe('Expo push refusals', () => {
         expect.arrayContaining([
           expect.objectContaining({
             stage: 'receipt',
-            error: 'InvalidProviderToken',
+            code: 'InvalidProviderToken',
             platform: 'ios',
             legacy: false,
           }),
           expect.objectContaining({
             stage: 'receipt',
-            error: 'DeviceNotRegistered',
+            code: 'DeviceNotRegistered',
             platform: 'android',
           }),
         ])

@@ -12,6 +12,7 @@ import { render, within } from '@testing-library/react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { RoutePerformanceSection } from '@/features/routes/components/performance/RoutePerformanceSection';
+import { MapPreferencesProvider } from '@/features/settings/stores/MapPreferencesContext';
 import { PerformanceChartPanel } from '@/features/routes/components/section';
 import { colors, darkColors } from '@/theme';
 import { layoutViews } from '../__shared__/layoutViews';
@@ -38,6 +39,10 @@ jest.mock('@/features/settings', () => ({
     getStyleForActivity: () => 'light',
   }),
 }));
+
+const withPreferences = (node: React.ReactElement) => (
+  <MapPreferencesProvider>{node}</MapPreferencesProvider>
+);
 
 const attempt = (id: string, day: number, duration: number) => ({
   activityId: id,
@@ -103,7 +108,9 @@ jest.mock('@/features/routes/hooks/useRoutePerformances', () => ({
 
 it('draws the panel with its card on this activity', async () => {
   const view = await render(
-    <RoutePerformanceSection routeGroups={[]} activityId="mine" activityType="Ride" />
+    withPreferences(
+      <RoutePerformanceSection routeGroups={[]} activityId="mine" activityType="Ride" />
+    )
   );
   await layoutViews(view, 400, 220);
 
@@ -138,7 +145,9 @@ describe.each([
 
   it('draws the trophy in the gold of the active theme', async () => {
     const view = await render(
-      <RoutePerformanceSection routeGroups={[]} activityId="mine" activityType="Ride" />
+      withPreferences(
+        <RoutePerformanceSection routeGroups={[]} activityId="mine" activityType="Ride" />
+      )
     );
 
     const header = view.getByRole('button', { name: 'Tidal flats' });

@@ -1,0 +1,52 @@
+# Open one screen by deep link, wait for its content and for animations to end,
+# and capture it as screenshots/design-refs/THEME/NAME-1, the name the design
+# files read with their page number. PAGES above 1 swipes up and takes NAME-2, NAME-3, NAME-4.
+# Env: LINK, TARGET, READY, NAME, optional PAGES, and THEME from the pass that runs it.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "${LINK}"
+      TARGET: "${TARGET}"
+- extendedWaitUntil:
+    visible:
+      id: "${READY}"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "screenshots/design-refs/${THEME}/${NAME}-1"
+- evalScript: "${output.refPages = typeof PAGES === 'undefined' ? 1 : Number(PAGES)}"
+- runFlow:
+    when:
+      true: ${output.refPages >= 2}
+    commands:
+      - swipe:
+          start: 50%, 82%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - takeScreenshot: "screenshots/design-refs/${THEME}/${NAME}-2"
+- runFlow:
+    when:
+      true: ${output.refPages >= 3}
+    commands:
+      - swipe:
+          start: 50%, 82%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - takeScreenshot: "screenshots/design-refs/${THEME}/${NAME}-3"
+- runFlow:
+    when:
+      true: ${output.refPages >= 4}
+    commands:
+      - swipe:
+          start: 50%, 82%
+          end: 50%, 30%
+          duration: 400
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - takeScreenshot: "screenshots/design-refs/${THEME}/${NAME}-4"

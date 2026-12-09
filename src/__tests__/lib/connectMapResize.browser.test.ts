@@ -22,22 +22,36 @@ const describeWithChromium = chromium ? describe : describe.skip;
 
 const TIMEOUT_MS = 60_000;
 
-/** Keeps the page's own map and the box its first frame was asked to fit. */
+/**
+ * Keeps the page's own map and the box its first frame was asked to fit. The renderer is added
+ * with the first map, so the hook wraps the map class when the global is set.
+ */
 const HOOK = `(() => {
-  const Original = maplibregl.Map;
-  function Hooked(options) {
-    const map = new Original(options);
-    window.__map = map;
-    const fit = map.fitBounds.bind(map);
-    map.fitBounds = (bounds, ...rest) => {
-      window.__box = window.__box ?? bounds;
-      return fit(bounds, ...rest);
-    };
-    return map;
-  }
-  Hooked.prototype = Original.prototype;
-  Object.assign(Hooked, Original);
-  maplibregl.Map = Hooked;
+  const wrap = (renderer) => {
+    const Original = renderer.Map;
+    function Hooked(options) {
+      const map = new Original(options);
+      window.__map = map;
+      const fit = map.fitBounds.bind(map);
+      map.fitBounds = (bounds, ...rest) => {
+        window.__box = window.__box ?? bounds;
+        return fit(bounds, ...rest);
+      };
+      return map;
+    }
+    Hooked.prototype = Original.prototype;
+    Object.assign(Hooked, Original);
+    renderer.Map = Hooked;
+  };
+  let value;
+  Object.defineProperty(window, 'maplibregl', {
+    configurable: true,
+    get: () => value,
+    set: (renderer) => {
+      value = renderer;
+      wrap(renderer);
+    },
+  });
 })()`;
 
 const pause = (ms: number) => `new Promise((done) => setTimeout(done, ${ms}))`;

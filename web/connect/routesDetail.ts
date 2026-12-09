@@ -4,7 +4,9 @@
 // computes every figure; this only places and orders what it answered.
 
 import type { CurveBandPoint } from './charts/Chart';
+import { rangeDays } from './period';
 import type { FfiTrendBandPoint, Methods } from './schema';
+import { SECTION_PERIOD } from './sectionDetail';
 
 export type Performance = Methods['section.performance']['result'];
 export type ChartPoint = Performance['chartData']['points'][number];
@@ -27,6 +29,33 @@ export function performanceAsk(id: string, timeRangeDays: number) {
  */
 export function attemptsAsk(id: string, currentActivityId: string | null = null) {
   return { id, currentActivityId, sportTypeFilter: null };
+}
+
+/** The three asks a route's page reads its detail from, for a range of `timeRangeDays`. */
+export function routePageAsks(id: string, timeRangeDays: number) {
+  return {
+    detail: { id },
+    performance: performanceAsk(id, timeRangeDays),
+    attempts: attemptsAsk(id),
+  };
+}
+
+/**
+ * Every read the route page asks for one route as it opens, in the order the page asks them.
+ * The sync fills the copy with these, so a read the page adds to `routePageAsks` is kept
+ * without a second list.
+ */
+export function routeReads(
+  _queries: { speaks(version: number): boolean },
+  id: string,
+  today = new Date()
+): { method: keyof Methods; args: object }[] {
+  const asks = routePageAsks(id, rangeDays(SECTION_PERIOD, today));
+  return [
+    { method: 'route.detail', args: asks.detail },
+    { method: 'route.performance', args: asks.performance },
+    { method: 'route.attempts', args: asks.attempts },
+  ];
 }
 
 export type PlotPoint = { id: string; name: string; x: number; y: number; best: boolean };

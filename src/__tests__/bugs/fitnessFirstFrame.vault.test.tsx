@@ -65,7 +65,10 @@ jest.mock('@/shared/app/useRevealChart', () => ({
     onScrollBeginDrag: jest.fn(),
   }),
 }));
-jest.mock('@/features/wellness', () => ({ timeRangeToDays: () => 90 }));
+jest.mock('@/features/wellness', () => ({
+  timeRangeToDays: () => 90,
+  useHasWellnessSource: () => true,
+}));
 jest.mock('@/features/stats', () => {
   const { View } = require('react-native');
   return {

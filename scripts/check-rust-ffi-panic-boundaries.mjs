@@ -14,6 +14,10 @@ const macroExtern = /\bextern\s+(?:"[^"]*"\s*)?fn\s+[\w$]/g;
 const macroDefinition = /\bmacro_rules!\s*\w+\s*([({\[])/g;
 const refusal =
   /^(?:false|true|\(\)|-?\d+|std::ptr::null_mut\(\)|u8::from\(false\)|[A-Z][A-Z0-9_]*(?:::[A-Z][A-Z0-9_]*)*)$/;
+// The call is a closure or a bare function path: neither runs anything while
+// the arguments are evaluated, so all the work happens inside the catch.
+const closure = /^(?:move\s+)?\|\s*\|\s*\S/;
+const functionPath = /^(?:[a-z_][a-z0-9_]*::)*[a-z_][a-z0-9_]*$/;
 const label = /^(?:"(?:\\.|[^"\\])*"|[A-Z][A-Z0-9_]*(?:::[A-Z][A-Z0-9_]*)*)$/;
 
 // The default root is this repository's crate, read out of the index. A `--root`
@@ -148,7 +152,7 @@ function isWrapped(body) {
     args?.length === 3 &&
     label.test(args[0]) &&
     refusal.test(args[1]) &&
-    /^(?:move\s+)?\|\s*\|\s*\S/.test(args[2])
+    (closure.test(args[2]) || functionPath.test(args[2]))
   );
 }
 

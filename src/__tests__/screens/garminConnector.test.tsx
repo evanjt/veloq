@@ -16,7 +16,7 @@ import { GarminConnector } from '@/features/settings/components/GarminConnector'
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { GARMIN_KEY_STORAGE_KEY, secureStoreIo } from '@/shared/app/credentialKeychain';
 import * as engineKey from '@/shared/native/garminKey';
-import { GarminKeyStatus } from 'veloqrs';
+import { FfiSourceKind, FfiSourceScheme, GarminKeyStatus, settings } from 'veloqrs';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
 import { removeSetting, setSetting } from '@/shared/storage';
@@ -205,15 +205,28 @@ describe('the Garmin connector duplicate warning', () => {
   });
 });
 
+/** The library lists its Garmin source as connected, as a restore of a record that carried it does. */
+function restoredGarminSource() {
+  jest.mocked(settings.getLibrarySources).mockReturnValue([
+    {
+      kind: FfiSourceKind.Garmin,
+      scheme: FfiSourceScheme.PersonalKey,
+      enabled: true,
+      addedAt: 1_765_000_000,
+    },
+  ]);
+}
+
 describe('the Garmin connector after a restore', () => {
   beforeEach(() => {
     mockKeychain.clear();
     mockSettings.clear();
     jest.clearAllMocks();
+    jest.mocked(settings.getLibrarySources).mockReturnValue(undefined);
   });
 
   it('asks for the key again when the connector was on and the device holds no key', async () => {
-    mockSettings.set('__garmin_connector_enabled', 'true');
+    restoredGarminSource();
     const screen = await render(<GarminConnector />);
     await waitFor(() => expect(screen.getByTestId('garmin-key-needed')).toBeTruthy());
     expect(screen.getByTestId('garmin-key-input')).toBeTruthy();
@@ -221,7 +234,7 @@ describe('the Garmin connector after a restore', () => {
   });
 
   vaultIt('shows no request once a key is kept', async () => {
-    mockSettings.set('__garmin_connector_enabled', 'true');
+    restoredGarminSource();
     mockKeychain.set(GARMIN_KEY_STORAGE_KEY, 'kept-key');
     const screen = await render(<GarminConnector />);
     await waitFor(() => expect(screen.getByTestId('garmin-disconnect')).toBeTruthy());

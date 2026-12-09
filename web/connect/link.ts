@@ -16,7 +16,13 @@ export const INVITATION_TTL_SECS = 110;
  * an app one release behind keeps working. A phone outside the window is told
  * to update, or sent to an older build of the page that still speaks its version.
  */
-export const PAGE_PROTOCOL = 3;
+export const PAGE_PROTOCOL = 4;
+
+/** The first protocol version whose `activity.streams` answers a series packed when asked to. */
+export const PACKED_STREAMS_FROM = 4;
+
+/** The first protocol version whose phone keeps a change feed and answers `have`. */
+export const FEED_FROM = 4;
 
 /** The oldest protocol version this page speaks: the previous one. */
 export const PAGE_MIN_PROTOCOL = 2;
@@ -60,10 +66,56 @@ export const PAGE_NAME = 'veloq-connect';
  */
 export const STUN_SERVER = 'stun:stun.cloudflare.com:3478';
 
-/** The peer connection's configuration: the pinned certificate and the STUN server. */
-export function peerConfiguration(certificate: RTCCertificate) {
-  return { certificates: [certificate], iceServers: [{ urls: STUN_SERVER }] };
+/**
+ * The peer connection's configuration: the pinned certificate and the STUN
+ * server, which is the page's own `host:port` when it names one.
+ */
+export function peerConfiguration(certificate: RTCCertificate, stun?: string) {
+  const urls = stun ? `stun:${stun}` : STUN_SERVER;
+  return { certificates: [certificate], iceServers: [{ urls }] };
 }
+
+/**
+ * The configuration of a direct connection: the pinned certificate and no ICE
+ * server, so no request leaves the page for a STUN server either.
+ */
+export function directPeerConfiguration(certificate: RTCCertificate) {
+  return { certificates: [certificate], iceServers: [] };
+}
+
+/** Where the phone's direct listener answers: an address and a port. */
+export type PhoneAddress = { address: string; port: number };
+
+/**
+ * An address and port as the athlete types them, `192.0.2.10:29170` or
+ * `[2001:db8::7]:29170`, or null when the text is neither.
+ */
+export function parsePhoneAddress(text: string): PhoneAddress | null {
+  const match = /^(?:(\d{1,3}(?:\.\d{1,3}){3})|\[([0-9a-fA-F:.]+)\]):(\d{1,5})$/.exec(text.trim());
+  if (!match) return null;
+  const port = Number(match[3]);
+  if (port < 1 || port > 65535) return null;
+  const v4 = match[1];
+  if (v4) {
+    return v4.split('.').every((part) => Number(part) <= 255) ? { address: v4, port } : null;
+  }
+  const v6 = match[2];
+  if (v6 === undefined || !v6.includes(':') || (v6.match(/::/g) ?? []).length > 1 || v6.split(':').length > 8) {
+    return null;
+  }
+  return { address: v6, port };
+}
+
+/** The address as the settings field shows it, the inverse of `parsePhoneAddress`. */
+export function phoneAddressText({ address, port }: PhoneAddress): string {
+  return address.includes(':') ? `[${address}]:${port}` : `${address}:${port}`;
+}
+
+/** How long a direct connection has to open before the page counts the address as failed. */
+export const DIRECT_LIMIT_MS = 3_000;
+
+/** How long a pairing at the kept address waits after a failed dial before it dials again. */
+export const PAIRING_REDIAL_MS = 1_000;
 
 const FIRST_RETRY_MS = 2_000;
 const LAST_RETRY_MS = 30_000;
@@ -86,15 +138,15 @@ export function floatsOf(text: string): Float32Array<ArrayBuffer> {
 }
 
 export function base64url(bytes: Uint8Array): string {
-  let text = '';
-  for (const byte of bytes) text += String.fromCharCode(byte);
-  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
 }
 
+/** The bytes of unpadded base64url text: `atob` decodes base64 with its padding left off. */
 function base64urlBytes(text: string): Uint8Array {
-  const padded = text.replace(/-/g, '+').replace(/_/g, '/');
-  const raw = atob(padded + '='.repeat((4 - (padded.length % 4)) % 4));
-  return Uint8Array.from(raw, (char) => char.charCodeAt(0));
+  return bytesOf(text.replace(/-/g, '+').replace(/_/g, '/'));
 }
 
 /** The spelling pins are kept in: the hash in lower case, the hex in upper. */
@@ -123,17 +175,16 @@ export function withoutHiddenCandidates(sdp: string): string {
     .join('\r\n');
 }
 
+/** Each part's UTF-8 bytes behind their length, a big-endian 32-bit count. */
 function lengthPrefixed(...parts: string[]): Uint8Array<ArrayBuffer> {
-  const chunks = parts.map((part) => encoder.encode(part));
-  const out = new Uint8Array(chunks.reduce((sum, chunk) => sum + 4 + chunk.length, 0));
-  const view = new DataView(out.buffer);
-  let at = 0;
-  for (const chunk of chunks) {
-    view.setUint32(at, chunk.length);
-    out.set(chunk, at + 4);
-    at += 4 + chunk.length;
+  const out: number[] = [];
+  for (const part of parts) {
+    const bytes = encoder.encode(part);
+    // A typed array keeps each number modulo 256, so the shifts give the count's four bytes.
+    const size = bytes.length;
+    out.push(size >>> 24, size >>> 16, size >>> 8, size, ...bytes);
   }
-  return out;
+  return new Uint8Array(out);
 }
 
 /**
@@ -146,11 +197,29 @@ export async function roomFor(
   browser: string,
   phone: string
 ): Promise<string> {
-  const prefix = encoder.encode('veloq link room');
-  const body = lengthPrefixed(browser, phone);
-  const bytes = new Uint8Array(prefix.length + body.length);
-  bytes.set(prefix);
-  bytes.set(body, prefix.length);
+  return base64url(await directMac(secret, 'veloq link room', browser, phone));
+}
+
+/** The ICE username fragment and password of a direct link, in lower-case hex. */
+export type DirectCredentials = { ufrag: string; pwd: string };
+
+const hex = (bytes: Uint8Array) =>
+  Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+
+async function directMac(
+  secret: Uint8Array<ArrayBuffer>,
+  label: string,
+  browser: string,
+  phone: string
+): Promise<Uint8Array> {
+  return hmac(
+    secret,
+    new Uint8Array([...encoder.encode(label), ...lengthPrefixed(browser, phone)])
+  );
+}
+
+/** An HMAC-SHA-256 of `bytes` under `secret`. */
+async function hmac(secret: Uint8Array<ArrayBuffer>, bytes: Uint8Array<ArrayBuffer>) {
   const key = await crypto.subtle.importKey(
     'raw',
     secret,
@@ -158,7 +227,174 @@ export async function roomFor(
     false,
     ['sign']
   );
-  return base64url(new Uint8Array(await crypto.subtle.sign('HMAC', key, bytes)));
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, bytes));
+}
+
+/**
+ * The credentials a direct link checks connectivity under: an HMAC of both
+ * fingerprints under the pairing secret for each, behind a label of its own.
+ * The engine derives the same two from the same inputs.
+ */
+export async function directCredentials(
+  secret: Uint8Array<ArrayBuffer>,
+  browser: string,
+  phone: string
+): Promise<DirectCredentials> {
+  const [ufrag, pwd] = await Promise.all([
+    directMac(secret, 'veloq link direct ufrag', browser, phone),
+    directMac(secret, 'veloq link direct pwd', browser, phone),
+  ]);
+  return { ufrag: hex(ufrag.slice(0, 8)), pwd: hex(pwd) };
+}
+
+/**
+ * The credentials a first pairing checks connectivity under at the phone's
+ * listener: an HMAC of this browser's fingerprint alone under the invitation's
+ * secret, since the phone's own certificate is not known yet.
+ */
+export async function pairingCredentials(
+  secret: Uint8Array<ArrayBuffer>,
+  browser: string
+): Promise<DirectCredentials> {
+  const mac = (label: string) =>
+    hmac(secret, new Uint8Array([...encoder.encode(label), ...lengthPrefixed(browser)]));
+  const [ufrag, pwd] = await Promise.all([
+    mac('veloq link pairing ufrag'),
+    mac('veloq link pairing pwd'),
+  ]);
+  return { ufrag: hex(ufrag.slice(0, 8)), pwd: hex(pwd) };
+}
+
+const fromHex = (text: string) =>
+  new Uint8Array((text.match(/../g) ?? []).map((b) => parseInt(b, 16)));
+const ECDSA_SHA256 = fromHex('300a06082a8648ce3d040302');
+const P256_KEY = fromHex('301306072a8648ce3d020106082a8648ce3d030107');
+const NAME = new Uint8Array([...fromHex('3010310e300c06035504030c05'), ...encoder.encode('veloq')]);
+const VALIDITY = new Uint8Array([
+  ...fromHex('301e170d'),
+  ...encoder.encode('250101000000Z'),
+  ...fromHex('170d'),
+  ...encoder.encode('491231235959Z'),
+]);
+
+/** A DER element: its tag, its length and its contents. */
+function der(tag: number, ...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const contents = parts.flatMap((part) => [...part]);
+  const size = contents.length;
+  const length =
+    size < 0x80 ? [size] : size < 0x100 ? [0x81, size] : [0x82, size >> 8, size & 0xff];
+  return new Uint8Array([tag, ...length, ...contents]);
+}
+
+/** A non-negative big-endian number as a DER INTEGER, written in the fewest bytes. */
+function derUnsigned(number: Uint8Array): Uint8Array {
+  let first = 0;
+  while (first < number.length - 1 && number[first] === 0) first++;
+  const digits = number.slice(first);
+  return der(0x02, (digits[0] ?? 0) & 0x80 ? new Uint8Array([0]) : new Uint8Array(), digits);
+}
+
+/**
+ * The certificate body a pairing key signs, for the public point `x || y`. It is
+ * the engine's template: every field is fixed but the key and a serial taken
+ * from it, so the invitation carries the key and the signature and the phone
+ * writes the same certificate from them.
+ */
+export function pairingToBeSigned(point: Uint8Array): Uint8Array<ArrayBuffer> {
+  const serial = new Uint8Array([((point[0] ?? 0) & 0x3f) | 0x40, ...point.slice(1, 16)]);
+  const key = der(0x30, P256_KEY, der(0x03, new Uint8Array([0, 4]), point));
+  return der(
+    0x30,
+    fromHex('a003020102'),
+    der(0x02, serial),
+    ECDSA_SHA256,
+    NAME,
+    VALIDITY,
+    NAME,
+    key
+  );
+}
+
+/** The certificate for the point `x || y` and the signature `r || s`, as DER. */
+export function pairingCertificate(point: Uint8Array, signature: Uint8Array): Uint8Array {
+  const value = der(0x30, derUnsigned(signature.slice(0, 32)), derUnsigned(signature.slice(32)));
+  return der(0x30, pairingToBeSigned(point), ECDSA_SHA256, der(0x03, new Uint8Array([0]), value));
+}
+
+/** A certificate's SHA-256 fingerprint, in the spelling pins are kept in. */
+export async function certificateFingerprint(certificate: Uint8Array<ArrayBuffer>) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', certificate));
+  const pairs = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0'));
+  return normaliseFingerprint('sha-256', pairs.join(':'));
+}
+
+/**
+ * A key for the phone to present while this page pairs at its listener: the
+ * 160 bytes the invitation's `dtls` field carries (the private scalar, the
+ * point's two coordinates, the signature's `r` and `s`), and the fingerprint
+ * the page names for the phone. The key is as secret as the invitation's own
+ * secret, and travels beside it.
+ */
+export async function newPairingKey(): Promise<{ dtls: Uint8Array; fingerprint: string }> {
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+    'sign',
+    'verify',
+  ]);
+  const jwk = await crypto.subtle.exportKey('jwk', pair.privateKey);
+  const point = new Uint8Array([...base64urlBytes(jwk.x ?? ''), ...base64urlBytes(jwk.y ?? '')]);
+  const signature = new Uint8Array(
+    await crypto.subtle.sign(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      pair.privateKey,
+      pairingToBeSigned(point)
+    )
+  );
+  const certificate = pairingCertificate(point, signature) as Uint8Array<ArrayBuffer>;
+  return {
+    dtls: new Uint8Array([...base64urlBytes(jwk.d ?? ''), ...point, ...signature]),
+    fingerprint: await certificateFingerprint(certificate),
+  };
+}
+
+/**
+ * The remote description the page sets for a direct link: the phone as an
+ * ICE-lite agent at `address` and `port` under `credentials`, sending the
+ * first DTLS message. `mid` is the media id of the page's own offer.
+ */
+export function directDescription(
+  credentials: DirectCredentials,
+  phone: string,
+  address: string,
+  port: number,
+  mid: string
+): string {
+  const family = address.includes(':') ? 'IP6' : 'IP4';
+  return [
+    'v=0',
+    'o=- 1 2 IN IP4 127.0.0.1',
+    's=-',
+    't=0 0',
+    'a=ice-lite',
+    `a=group:BUNDLE ${mid}`,
+    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+    `c=IN ${family} ${address}`,
+    `a=mid:${mid}`,
+    `a=ice-ufrag:${credentials.ufrag}`,
+    `a=ice-pwd:${credentials.pwd}`,
+    `a=fingerprint:${phone}`,
+    'a=setup:active',
+    'a=sctp-port:5000',
+    'a=max-message-size:262144',
+    ['a=candidate:1 1 udp 2130706431', address, String(port), 'typ host'].join(' '),
+    'a=end-of-candidates',
+  ]
+    .map((line) => `${line}\r\n`)
+    .join('');
+}
+
+/** The media id of an offer's data section, `0` when it names none. */
+export function offerMid(sdp: string): string {
+  return /^a=mid:(\S+)\s*$/m.exec(sdp)?.[1] ?? '0';
 }
 
 /** One side's proof that it holds the secret, over its role and both fingerprints. */
@@ -168,15 +404,7 @@ export async function proof(
   browser: string,
   phone: string
 ): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    secret,
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const mac = await crypto.subtle.sign('HMAC', key, lengthPrefixed(role, browser, phone));
-  return base64url(new Uint8Array(mac));
+  return base64url(await hmac(secret, lengthPrefixed(role, browser, phone)));
 }
 
 export function proofsMatch(given: string, expected: string): boolean {
@@ -187,17 +415,28 @@ export function proofsMatch(given: string, expected: string): boolean {
   return differ === 0;
 }
 
-/** The text the QR code carries. */
+/**
+ * The text the QR code carries. `dtls` is the key of the certificate the phone
+ * presents while the page pairs at its listener, given only when it does.
+ */
 export function invitation({
   room,
   secret,
   fp,
   now,
+  dtls,
+  relay,
+  stun,
 }: {
   room: string;
   secret: Uint8Array;
   fp: string;
   now: number;
+  dtls?: Uint8Array;
+  /** The relay's rooms as a WebSocket address, when the page uses one of its own. */
+  relay?: string;
+  /** The STUN server as `host:port`, when the page uses one of its own. */
+  stun?: string;
 }): string {
   return JSON.stringify({
     v: 1,
@@ -205,6 +444,9 @@ export function invitation({
     secret: base64url(secret),
     fp,
     exp: now + INVITATION_TTL_SECS,
+    ...(dtls ? { dtls: base64url(dtls) } : {}),
+    ...(relay ? { relay } : {}),
+    ...(stun ? { stun } : {}),
   });
 }
 
@@ -213,10 +455,20 @@ export function retryDelay(attempt: number): number {
   return Math.min(FIRST_RETRY_MS * 2 ** Math.min(attempt, 10), LAST_RETRY_MS);
 }
 
-export type Invitation = { room: string; secret: Uint8Array<ArrayBuffer>; exp: number };
+export type Invitation = {
+  room: string;
+  secret: Uint8Array<ArrayBuffer>;
+  exp: number;
+  /**
+   * Set when the page pairs at the phone's kept address with no relay: the
+   * fingerprint of the certificate the invitation gave the phone to present.
+   */
+  presented?: string;
+};
 
 /** Why the phone said it was leaving, as the engine spells it. */
-export type Farewell = 'background' | 'switchedOff' | 'removed' | 'disconnected' | 'declined';
+export type Farewell =
+  'background' | 'switchedOff' | 'removed' | 'disconnected' | 'declined' | 'windowClosed';
 
 const FAREWELLS = new Set<string>([
   'background',
@@ -224,10 +476,28 @@ const FAREWELLS = new Set<string>([
   'removed',
   'disconnected',
   'declined',
+  'windowClosed',
 ]);
 
-/** Why the page is pairing afresh, shown beside the new code. */
-export type Notice = 'refused' | 'declined' | 'removed' | 'unreachable';
+/**
+ * Why the page is pairing afresh, shown beside the new code. `forgotten` is a
+ * browser that held a link and lost its keys, so the pairing renews that link.
+ */
+export type Notice = 'refused' | 'declined' | 'removed' | 'unreachable' | 'forgotten' | 'lapsed';
+
+/** Seconds a link lasts past its last connection; the phone lapses it by the same count. */
+export const LINK_LIFETIME_SECS = 30 * 24 * 60 * 60;
+
+/** Whether a link last renewed at `renewedAt` has ended by `now`, both in seconds since the epoch. */
+export function linkLapsed(renewedAt: number, now: number): boolean {
+  return now - renewedAt > LINK_LIFETIME_SECS;
+}
+
+/**
+ * How a linked page tries the phone's kept address: `first` goes on to the
+ * relay when the address fails, `only` never reaches the relay.
+ */
+export type DirectMode = 'first' | 'only';
 
 export type State =
   | { name: 'unpaired'; notice?: Notice }
@@ -243,8 +513,19 @@ export type State =
       unreachable?: true;
       /** The wait has run past the point where the page says the phone is not just slow. */
       long?: true;
+      /** The route that failed last, when it was the kept address. */
+      route?: 'direct';
+      /** The kept address failed and the relay is not to be tried: the page waits on the address alone. */
+      directOnly?: true;
     }
-  | { name: 'connecting'; phone: string; attempt: number; unreachable?: true }
+  | {
+      name: 'connecting';
+      phone: string;
+      attempt: number;
+      unreachable?: true;
+      /** Set while the kept address is tried, with whether the relay may follow it. */
+      direct?: DirectMode;
+    }
   | {
       name: 'connected';
       phone: string;
@@ -254,32 +535,50 @@ export type State =
       version: number | null;
       /** The name the phone gave itself in its hello; absent when it gave none. */
       device?: string;
+      /** Set when the connection was made at the kept address with no relay; absent when the relay set it up. */
+      setUp?: 'direct';
     }
-  | { name: 'update'; phone: string };
+  | { name: 'update'; phone: string }
+  /** The phone is newer than this page: the page reloads itself to fetch the build that matches. */
+  | { name: 'reload'; phone: string };
 
 export type Event =
-  | { type: 'start'; phone: string | null }
+  /** `lost` when the browser held a link whose keys are gone. */
+  | { type: 'start'; phone: string | null; lost?: boolean; direct?: DirectMode }
   | { type: 'invited'; invitation: Invitation }
   | { type: 'peer' }
   | { type: 'answered'; fingerprint: string | null }
   | { type: 'open' }
-  | { type: 'proved'; ok: boolean }
+  /** `phone` is the phone's own certificate, which a pairing at its listener learns from the proof's answer. */
+  | { type: 'proved'; ok: boolean; phone?: string }
   | { type: 'status'; value: string }
   | ({ type: 'hello'; methods: string[]; device?: string | null | undefined } & VersionRange)
   | { type: 'mismatch' }
+  /** The phone answered an ask as one from a page older than itself. */
+  | { type: 'stale' }
   | { type: 'drop'; cause?: 'unreachable' }
+  | { type: 'lapsed' }
   | { type: 'farewell'; reason: Farewell }
   | { type: 'stillWaiting' }
-  | { type: 'retry' }
+  | { type: 'retry'; direct?: DirectMode }
+  /** A wait has ended and the kept address is tried again. */
+  | { type: 'tryDirect'; direct: DirectMode }
+  /** The kept address did not open a channel in time, or was refused. */
+  | { type: 'directFailed' }
   | { type: 'bye' }
   | { type: 'relayOpened' }
   | { type: 'relayClosed' }
   | { type: 'expired' }
+  /** How the page reaches the phone changed while a code is on screen: a code for the new route replaces it. */
+  | { type: 'reinvite' }
   | { type: 'forget' };
 
 export type Effect =
   | { do: 'invite' }
   | { do: 'joinLinked'; phone: string }
+  | { do: 'offerDirect' }
+  /** Dial the phone's kept address for the pairing on screen, after `delay`. */
+  | { do: 'offerPairing'; delay: number }
   | { do: 'offer' }
   | { do: 'prove' }
   | { do: 'pollStatus' }
@@ -289,6 +588,8 @@ export type Effect =
   | { do: 'hello' }
   | { do: 'speak'; version: number }
   | { do: 'redirect'; protocol: number }
+  /** Fetch this page afresh and reload it, once per tab. */
+  | { do: 'reload' }
   | { do: 'hangUp' }
   | { do: 'signOut' }
   | { do: 'retry'; delay: number }
@@ -316,26 +617,39 @@ const afresh = (notice?: Notice): Step =>
     { do: 'invite' },
   ]);
 
+/** Forget the phone and start pairing again, saying why when there is a reason to give. */
+const forgotten = (notice?: Notice): Step =>
+  to(notice ? { name: 'unpaired', notice } : { name: 'unpaired' }, [
+    { do: 'hangUp' },
+    { do: 'signOut' },
+    { do: 'forget' },
+    { do: 'invite' },
+  ]);
+
 /**
  * One step of the page: the next state and what to do about it. Fetched
  * screen data is not here: the session keeps it per connection, keeps it through a drop and clears it on `signOut`.
  */
 export function step(state: State, event: Event): Step {
   if (event.type === 'start') {
-    if (event.phone === null) return to({ name: 'unpaired' }, [{ do: 'invite' }]);
+    if (event.phone === null) {
+      const unpaired: State = event.lost
+        ? { name: 'unpaired', notice: 'forgotten' }
+        : { name: 'unpaired' };
+      return to(unpaired, [{ do: 'invite' }]);
+    }
+    if (event.direct) return tryAddress(event.phone, 0, event.direct, []);
     return to({ name: 'waiting', phone: event.phone, attempt: 0 }, [
       { do: 'joinLinked', phone: event.phone },
     ]);
   }
   if (event.type === 'forget') {
-    return to({ name: 'unpaired' }, [
-      { do: 'hangUp' },
-      { do: 'signOut' },
-      { do: 'forget' },
-      { do: 'invite' },
-    ]);
+    return forgotten();
   }
-  if (event.type === 'retry') return retryNow(state);
+  if (event.type === 'lapsed') {
+    return forgotten('lapsed');
+  }
+  if (event.type === 'retry') return retryNow(state, event.direct);
   if (event.type === 'bye') {
     // The relay reports the phone leaving its room. Until the data channel opens
     // the room is the only route to the phone, so a bye there is a drop. After
@@ -349,6 +663,11 @@ export function step(state: State, event: Event): Step {
   if (event.type === 'mismatch' && 'phone' in state && state.name !== 'update') {
     return update(state.phone);
   }
+  // The phone said this page is older than itself, which only a newer build of
+  // the page can mend.
+  if (event.type === 'stale' && 'phone' in state && state.name !== 'reload') {
+    return reload(state.phone);
+  }
 
   switch (state.name) {
     case 'unpaired':
@@ -356,11 +675,34 @@ export function step(state: State, event: Event): Step {
         // The new code starts at once, so the reason the last one ended is
         // carried onto it to be read there.
         const inviting: State = { name: 'inviting', invitation: event.invitation, attempt: 0 };
-        return to(state.notice ? { ...inviting, notice: state.notice } : inviting);
+        const effects: Effect[] = event.invitation.presented
+          ? [{ do: 'offerPairing', delay: 0 }]
+          : [];
+        return to(state.notice ? { ...inviting, notice: state.notice } : inviting, effects);
       }
       return to(state);
 
     case 'inviting':
+      // A pairing at the kept address has no relay: the phone's listener stays
+      // silent until the code is scanned, so the address is dialled again until
+      // a channel opens or the code expires.
+      if (state.invitation.presented) {
+        if (event.type === 'directFailed' || event.type === 'drop') {
+          return to({ ...state, attempt: state.attempt + 1 }, [
+            { do: 'offerPairing', delay: PAIRING_REDIAL_MS },
+          ]);
+        }
+        if (event.type === 'open') {
+          return to(
+            { name: 'proving', invitation: state.invitation, phone: state.invitation.presented },
+            [{ do: 'prove' }]
+          );
+        }
+        if (event.type === 'expired') return afresh();
+        if (event.type === 'reinvite') return afresh(state.notice);
+        return to(state);
+      }
+      if (event.type === 'reinvite') return afresh(state.notice);
       if (event.type === 'peer') return to(state, [{ do: 'offer' }]);
       if (event.type === 'relayOpened') return to({ ...state, attempt: 0 });
       // The relay going away is not the phone going away: the code on screen
@@ -380,7 +722,9 @@ export function step(state: State, event: Event): Step {
       if (event.type === 'open') return to(state, [{ do: 'prove' }]);
       if (event.type === 'proved') {
         if (!event.ok) return afresh('refused');
-        return to({ ...state, name: 'confirming' }, [{ do: 'pollStatus' }]);
+        return to({ ...state, name: 'confirming', phone: event.phone ?? state.phone }, [
+          { do: 'pollStatus' },
+        ]);
       }
       if (event.type === 'drop')
         return afresh(event.cause === 'unreachable' ? 'unreachable' : undefined);
@@ -390,7 +734,7 @@ export function step(state: State, event: Event): Step {
     case 'confirming':
       if (event.type === 'status') {
         if (event.value === 'confirmed') {
-          return to(opened(state.phone), [
+          return to(opened(state.phone, state.invitation.presented ? 'direct' : undefined), [
             { do: 'leaveRelay' },
             { do: 'remember', phone: state.phone },
             { do: 'hello' },
@@ -404,7 +748,12 @@ export function step(state: State, event: Event): Step {
       return to(state);
 
     case 'waiting':
+      // A wake the helper server answered as gone arrives as the farewell the phone would have sent.
+      if (event.type === 'farewell') return left(state.phone, state.attempt, event.reason);
       if (event.type === 'stillWaiting') return to({ ...state, long: true });
+      if (event.type === 'tryDirect') {
+        return tryAddress(state.phone, state.attempt, event.direct, []);
+      }
       if (event.type === 'peer') {
         return to(
           {
@@ -423,7 +772,7 @@ export function step(state: State, event: Event): Step {
         ]);
       }
       if (event.type === 'drop') {
-        return to({ ...state, attempt: state.attempt + 1, ...flag(event, state) }, [
+        return to({ ...relayFailed(state), attempt: state.attempt + 1, ...flag(event, state) }, [
           { do: 'hangUp' },
           { do: 'retry', delay: retryDelay(state.attempt) },
         ]);
@@ -431,21 +780,24 @@ export function step(state: State, event: Event): Step {
       return to(state);
 
     case 'connecting':
+      // The kept address has no relay behind it, so a connection that fails
+      // before it opens, like one that is slow, is the address failing.
+      if (state.direct && (event.type === 'directFailed' || event.type === 'drop')) {
+        return addressFailed(state.phone, state.attempt, state.direct);
+      }
       if (event.type === 'answered') {
         if (event.fingerprint !== state.phone) {
-          return to({ name: 'unpaired', notice: 'refused' }, [
-            { do: 'hangUp' },
-            { do: 'signOut' },
-            { do: 'forget' },
-            { do: 'invite' },
-          ]);
+          return forgotten('refused');
         }
         return to(state);
       }
       if (event.type === 'open') {
         // The channel carries everything from here, so the relay room is left
         // and the phone's seat in it is free for another browser.
-        return to(opened(state.phone), [{ do: 'leaveRelay' }, { do: 'hello' }]);
+        return to(opened(state.phone, state.direct ? 'direct' : undefined), [
+          { do: 'leaveRelay' },
+          { do: 'hello' },
+        ]);
       }
       if (event.type === 'drop') {
         return dropped(
@@ -461,8 +813,10 @@ export function step(state: State, event: Event): Step {
         // Methods are additive within a protocol version, so a phone on the
         // same version that lacks one is older than this page, not different.
         const version = negotiate(event);
+        const max = event.maxProtocol ?? event.protocol;
         if (version === null) {
-          const max = event.maxProtocol ?? event.protocol;
+          // A phone whose oldest version is past this page's newest is newer than the page.
+          if ((event.minProtocol ?? event.protocol) > PAGE_PROTOCOL) return reload(state.phone);
           if (max >= PAGE_MIN_PROTOCOL) return update(state.phone);
           return to({ name: 'update', phone: state.phone }, [
             { do: 'hangUp' },
@@ -473,9 +827,14 @@ export function step(state: State, event: Event): Step {
         // nothing to show and is told to update.
         if (!event.methods.includes('feed.page')) return update(state.phone);
         const device = event.device?.trim();
-        return to({ ...state, methods: event.methods, version, ...(device ? { device } : {}) }, [
-          { do: 'speak', version },
-        ]);
+        // A phone that also speaks a version past this page's is answered in the
+        // one both hold, and the page reloads to fetch the build that speaks the newer.
+        const effects: Effect[] = [{ do: 'speak', version }];
+        if (max > PAGE_PROTOCOL) effects.push({ do: 'reload' });
+        return to(
+          { ...state, methods: event.methods, version, ...(device ? { device } : {}) },
+          effects
+        );
       }
       if (event.type === 'drop') return dropped(state.phone, state.attempt, false);
       if (event.type === 'farewell') return left(state.phone, state.attempt, event.reason);
@@ -491,7 +850,11 @@ export function step(state: State, event: Event): Step {
  * link still trying is torn down and joined at once, which also cancels the
  * retry that was waiting; a phone that needed an update is joined again.
  */
-function retryNow(state: State): Step {
+function retryNow(state: State, direct?: DirectMode): Step {
+  if (direct && (state.name === 'waiting' || state.name === 'connecting')) {
+    return tryAddress(state.phone, state.attempt, direct, [{ do: 'hangUp' }]);
+  }
+  if (direct && state.name === 'update') return tryAddress(state.phone, 0, direct, []);
   if (state.name === 'waiting' || state.name === 'connecting') {
     return to({ name: 'waiting', phone: state.phone, attempt: state.attempt }, [
       { do: 'hangUp' },
@@ -506,10 +869,44 @@ function retryNow(state: State): Step {
   return to(state);
 }
 
+/** Try the phone's kept address, after `before` has been done. */
+function tryAddress(phone: string, attempt: number, mode: DirectMode, before: Effect[]): Step {
+  return to({ name: 'connecting', phone, attempt, direct: mode }, [
+    ...before,
+    { do: 'offerDirect' },
+  ]);
+}
+
+/**
+ * The kept address did not connect. Where the relay may follow, it is joined
+ * at once; where it may not, the address is tried again when the wait ends.
+ */
+function addressFailed(phone: string, attempt: number, mode: DirectMode): Step {
+  if (mode === 'first') {
+    return to({ name: 'waiting', phone, attempt, route: 'direct' }, [
+      { do: 'hangUp' },
+      { do: 'joinLinked', phone },
+    ]);
+  }
+  return to({ name: 'waiting', phone, attempt: attempt + 1, route: 'direct', directOnly: true }, [
+    { do: 'hangUp' },
+    { do: 'retry', delay: retryDelay(attempt) },
+  ]);
+}
+
+/** A waiting state with no failed route remembered, for a failure on the relay. */
+function relayFailed(state: Extract<State, { name: 'waiting' }>) {
+  const next = { ...state };
+  delete next.route;
+  delete next.directOnly;
+  return next;
+}
+
 /** The data channel just opened: nothing is known of what the phone speaks. */
-const opened = (phone: string): State => ({
+const opened = (phone: string, setUp?: 'direct'): State => ({
   name: 'connected',
   phone,
+  ...(setUp ? { setUp } : {}),
   attempt: 0,
   methods: null,
   version: null,
@@ -525,24 +922,29 @@ function update(phone: string): Step {
 }
 
 /**
+ * The phone is newer than this page: the connection is closed and the page
+ * reloads itself. A reload that brought the same build back leaves the state
+ * on screen, which asks the athlete to reload.
+ */
+function reload(phone: string): Step {
+  return to({ name: 'reload', phone }, [{ do: 'hangUp' }, { do: 'reload' }]);
+}
+
+/**
  * The phone said why it is leaving before it hung up, so the page acts at
  * once rather than when the connection times out. A removal is final: the
  * phone no longer holds this browser, so it is forgotten and pairs afresh. A
  * disconnect or switch-off the athlete made on the phone signs the page out and
  * clears every fetched row; the phone going to the background keeps them, as
- * a drop does, until it answers again.
+ * a drop does, until it answers again. So does a woken phone whose window
+ * closed: the sync was cut short, and the page keeps its place.
  */
 function left(phone: string, attempt: number, reason: Farewell): Step {
   if (reason === 'removed') {
-    return to({ name: 'unpaired', notice: 'removed' }, [
-      { do: 'hangUp' },
-      { do: 'signOut' },
-      { do: 'forget' },
-      { do: 'invite' },
-    ]);
+    return forgotten('removed');
   }
   const effects: Effect[] = [{ do: 'hangUp' }];
-  if (reason !== 'background') effects.push({ do: 'signOut' });
+  if (reason !== 'background' && reason !== 'windowClosed') effects.push({ do: 'signOut' });
   effects.push({ do: 'retry', delay: retryDelay(attempt) });
   return to({ name: 'waiting', phone, attempt: attempt + 1, reason }, effects);
 }
@@ -561,9 +963,17 @@ export interface Reply {
   error?: unknown;
   event?: unknown;
   generation?: unknown;
+  /** The feed revision the next `sync.changes` settles at, on a changed event. */
+  revision?: unknown;
+  /** True when the result of the ask is the one its `have` named. */
+  same?: unknown;
   reason?: unknown;
   minProtocol?: unknown;
   maxProtocol?: unknown;
+  /** True when the phone answered the ask as one from a page older than itself. */
+  reload?: unknown;
+  /** The phone's build, on such an answer. */
+  app?: unknown;
 }
 
 /**
@@ -584,6 +994,33 @@ export function farewellOf(reply: Reply): Farewell | undefined {
  */
 export function isChanged(reply: Reply): boolean {
   return reply.id === 0 && reply.event === 'changed';
+}
+
+/** The revision a changed event carries, when it is one and names one. */
+export function changedRevision(reply: Reply): number | undefined {
+  return isChanged(reply) && typeof reply.revision === 'number' ? reply.revision : undefined;
+}
+
+/** Whether the phone answered an ask `same`: the result held is still right. */
+export function isSame(reply: Reply): boolean {
+  return reply.same === true;
+}
+
+/**
+ * What an ask that named a `have` resolves to when the phone answered `same`:
+ * the result the asker holds is the phone's own, and no result came.
+ */
+export const SAME: unique symbol = Symbol('same');
+
+/**
+ * The `have` a request carries: the lower-case hex SHA-256 of the UTF-8 text of
+ * the `result` as the reply carried it. Take it over the text received, before
+ * it is parsed, since the engine digests the text it sent. The engine's
+ * `result_digest` in the link crate is the same rule, and
+ * `examples/link/vectors.json` pins it.
+ */
+export async function resultDigest(resultText: string): Promise<string> {
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(resultText))));
 }
 
 /**
@@ -687,6 +1124,20 @@ export class VersionRefused extends Error {
 }
 
 /**
+ * Why an ask was rejected: the phone read it as one from a page older than
+ * itself, a field it no longer reads. It names the phone's build when it gave one.
+ */
+export class PageStale extends Error {
+  readonly app: string | null;
+
+  constructor(message: string, app: string | null) {
+    super(message);
+    this.name = 'PageStale';
+    this.app = app;
+  }
+}
+
+/**
  * The hello the page acts on when the phone refused the page's hello: the
  * phone's own range, and no methods, since the phone lists none. The state
  * machine reads it as any other hello, so a phone outside the page's range
@@ -710,6 +1161,18 @@ type Waiting = {
 };
 
 type Held = { next: number; gzip: boolean; raw: boolean; chunks: Uint8Array[] };
+
+/** The bytes each framed reply's result crossed the link as, kept while the result is. */
+const WIRES = new WeakMap<object, { body: Uint8Array; gzip: boolean }>();
+
+/**
+ * The reply a result came in, as it crossed the link: the joined frame bodies,
+ * gzipped when the frames said so. Undefined for a result that is not an
+ * object or did not come in frames.
+ */
+export function wireOf(result: unknown): { body: Uint8Array; gzip: boolean } | undefined {
+  return result !== null && typeof result === 'object' ? WIRES.get(result) : undefined;
+}
 
 async function inflate(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
@@ -814,7 +1277,11 @@ export class Replies {
       typeof reply.maxProtocol === 'number'
     ) {
       waiting.reject(new VersionRefused(reply.minProtocol, reply.maxProtocol));
+    } else if (reply.reload === true) {
+      const app = typeof reply.app === 'string' ? reply.app : null;
+      waiting.reject(new PageStale(String(reply.error), app));
     } else if (reply.error !== undefined) waiting.reject(new Error(String(reply.error)));
+    else if (isSame(reply)) waiting.resolve(SAME);
     else waiting.resolve(reply.result);
   }
 
@@ -944,6 +1411,10 @@ export class Replies {
       const raw = held.gzip ? await inflate(body) : body;
       const parsed: unknown = JSON.parse(new TextDecoder().decode(raw));
       if (!parsed || typeof parsed !== 'object') throw new Error('not an object');
+      const result = (parsed as { result?: unknown }).result;
+      if (result !== null && typeof result === 'object') {
+        WIRES.set(result, { body, gzip: held.gzip });
+      }
       return { ...(parsed as object), id };
     } catch {
       return { id, error: 'a reply could not be read' };
@@ -1014,6 +1485,7 @@ export function feedPageAsk(
     minMovingTime: filter.minMovingTime ?? null,
     maxMovingTime: filter.maxMovingTime ?? null,
     sort: sort ? { key: FEED_SORT_KEYS[sort.column], descending: sort.dir === 'desc' } : null,
+    filters: { figures: [], sports: [], devices: [], flags: [] },
     lean: false,
   };
 }
@@ -1086,13 +1558,23 @@ export function wallSeconds(nowMs: number, zoneOffsetMinutes: number): number {
 export const PHONE_LOCKED = 'phone locked';
 
 /**
+ * Whether a refused write is the phone being away rather than a failure: the
+ * app is not in front, so the phone holds the write back and takes it once it
+ * is. A transfer waits for it and goes on, where any other refusal ends it.
+ */
+export function phoneAway(error: unknown): boolean {
+  const text = error instanceof Error ? error.message : String(error);
+  return text === PHONE_LOCKED;
+}
+
+/**
  * The key of the notice to show for a refused ask, or nothing when the page
  * has no words of its own for the refusal and the engine's text stands. The
  * edit was not made, so the page changes nothing it holds.
  */
 export function writeNotice(error: unknown): ParseKeys | undefined {
+  if (phoneAway(error)) return 'connectPage.notice.phoneLocked';
   const text = error instanceof Error ? error.message : String(error);
-  if (text === PHONE_LOCKED) return 'connectPage.notice.phoneLocked';
   if (text === BAD_ID_ERROR) return 'connectPage.notice.badId';
   return undefined;
 }

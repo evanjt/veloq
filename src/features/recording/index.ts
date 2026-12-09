@@ -57,6 +57,7 @@ export { useRecordingScreenState } from './hooks/useRecordingScreenState';
 export { useReviewDraft } from './hooks/useReviewDraft';
 export { useReviewSave } from './hooks/useReviewSave';
 export { useStatusPulseAnimation } from './hooks/useStatusPulseAnimation';
+export { useSwitchToApiKey } from './hooks/useSwitchToApiKey';
 export { useClock, useTimer } from './hooks/useTimer';
 export { useWriteAccessMissing } from './hooks/useWriteAccessMissing';
 export { armSystemRecordingPath, canStartAfterScopeWarning } from './lib/armCountdown';
@@ -136,3 +137,4 @@ export type {
   ReviewDraft,
   DataFieldType,
 } from './types';
+export { reviewMapHeight } from './lib/reviewMapHeight';

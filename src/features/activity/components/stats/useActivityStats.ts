@@ -23,12 +23,14 @@ import {
 } from '@/shared/format/format';
 import { formZoneLabel } from '@/features/fitness';
 import { METRIC_PRESENTATION } from '@/shared/format/metricPresentation';
+import { figuresWorkedOutHere } from './figureOrigin';
 import { cadenceUnitLabel } from '@/features/activity/lib/cadenceUnit';
 import { toActivityType, type WellnessData } from '@/types';
 import {
   FfiMaxHrSource,
   type ActivityFitnessImpact,
   type FfiActivityHeldBack,
+  type FfiActivityProvenance,
   type ActivityRecord,
   type ActivitySummary,
 } from 'veloqrs';
@@ -82,6 +84,8 @@ interface UseActivityStatsOptions {
    * training load tile is then left out, never drawn as a zero or as not shared.
    */
   heldBack?: FfiActivityHeldBack | null | undefined;
+  /** Where the ride's data was filled from. A ride worked out on this phone says so. */
+  provenance?: FfiActivityProvenance | null | undefined;
 }
 
 interface UseActivityStatsResult {
@@ -98,11 +102,13 @@ export function useActivityStats({
   newGround,
   summary,
   heldBack,
+  provenance,
 }: UseActivityStatsOptions): UseActivityStatsResult {
   const { t } = useTranslation();
   // A Garmin-only library has Veloq's own load and no strain, heart rate
   // recovery or weather, which only intervals.icu supplies.
   const fromGarmin = useSource()?.id === 'garmin';
+  const workedOutHere = figuresWorkedOutHere(provenance, fromGarmin);
 
   // Build insightful stats (memoized to prevent rebuild on every render)
   const stats = useMemo(() => {
@@ -163,7 +169,7 @@ export function useActivityStats({
             ? undefined
             : t('activity.stats.intensityContext', { percent: formatPercent(intensity, 0) }),
         explanation: t(METRIC_EXPLANATION_KEYS['Training Load'] as never),
-        provenance: fromGarmin ? t('activity.provenance.veloqNumbers') : undefined,
+        provenance: workedOutHere ? t('activity.provenance.veloqNumbers') : undefined,
         details: [
           intensity == null
             ? null
@@ -537,6 +543,7 @@ export function useActivityStats({
     maxHR,
     maxHrSource,
     fromGarmin,
+    workedOutHere,
   ]);
 
   return { stats };

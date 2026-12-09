@@ -616,3 +616,24 @@ describe('a tree an earlier job used', () => {
     expect(count(npmLog())).toBe(2);
   });
 });
+
+describe('the typed routes of a tree an earlier job used', () => {
+  const ROUTES = '.expo/types/router.d.ts';
+
+  it('are removed, so tsc reads no route list another branch wrote', () => {
+    const { first } = fixture();
+    write(first, ROUTES, 'declare module "expo-router" { type Stale = `/old-route`; }\n');
+
+    const { status } = provision(first);
+
+    expect(status).toBe(0);
+    expect(existsSync(join(first, ROUTES))).toBe(false);
+  });
+
+  it('leave a tree with none as it was', () => {
+    const { first } = fixture();
+
+    expect(provision(first).status).toBe(0);
+    expect(existsSync(join(first, ROUTES))).toBe(false);
+  });
+});

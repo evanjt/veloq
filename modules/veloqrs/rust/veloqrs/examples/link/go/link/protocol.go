@@ -1,13 +1,15 @@
 package link
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 )
 
 // ProtocolVersion is the newest request and frame shape this client speaks.
-const ProtocolVersion = 3
+const ProtocolVersion = 4
 
 // MinProtocolVersion is the oldest version this client still speaks.
 const MinProtocolVersion = 2
@@ -70,23 +72,32 @@ func (e RemoteError) Error() string {
 	return fmt.Sprintf("the phone refused the read: %s", string(e))
 }
 
-// request is one ask as the text sent on the channel. An unversioned ask leaves protocol out.
+// request is one ask as the text sent on the channel. An unversioned ask leaves protocol out, and an ask
+// that holds no result leaves have out.
 type request struct {
 	ID       uint32 `json:"id"`
 	Method   string `json:"method"`
 	Params   any    `json:"params"`
 	Protocol uint32 `json:"protocol,omitempty"`
+	Have     string `json:"have,omitempty"`
 }
 
-// wireMessage is one reply or event: a reply carries an id and a result or an error, an event carries an event name.
+// wireMessage is one reply or event: a reply carries an id and a result, an error or same, an event carries an event name.
 type wireMessage struct {
 	ID          uint32          `json:"id"`
 	Result      json.RawMessage `json:"result"`
+	Same        bool            `json:"same"`
 	Error       string          `json:"error"`
 	Event       string          `json:"event"`
 	Reason      string          `json:"reason"`
 	MinProtocol uint32          `json:"minProtocol"`
 	MaxProtocol uint32          `json:"maxProtocol"`
+}
+
+// resultDigest is the `have` of a read: the lower-case hex SHA-256 of the UTF-8 text of its result, as the reply carried it.
+func resultDigest(result string) string {
+	digest := sha256.Sum256([]byte(result))
+	return hex.EncodeToString(digest[:])
 }
 
 // helloParams is what a computer client sends first, naming the range it speaks.

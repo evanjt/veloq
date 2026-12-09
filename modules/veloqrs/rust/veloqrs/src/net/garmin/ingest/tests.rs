@@ -696,6 +696,37 @@ fn a_garmin_original_of_an_imported_ride_links_to_the_file_row() {
     );
 }
 
+/// Scenario: Garmin's original of a ride linked into an imported file's row.
+///
+/// Expected behaviour: the library holds that Garmin id as complete, so a
+/// later pass over the same days does not download it again.
+#[test]
+fn a_garmin_ride_linked_into_a_file_row_is_held() {
+    let (_dir, mut engine) = engine();
+    let imported = outdoor_ride().to_fit();
+    let file_key = crate::persistence::origin::file_source_key(&imported);
+    settle(
+        &mut engine,
+        &file_key,
+        Kept::Table { source: "file" },
+        &imported,
+        prepare_file(&file_key, &imported),
+    )
+    .expect("imported");
+
+    let ingested = ingest_into(
+        &mut engine,
+        false,
+        &listed(GARMIN_ID),
+        &device_ride(5).to_fit(),
+    )
+    .expect("linked");
+
+    assert_eq!(ingested, Ingested::Linked { to: file_key });
+    let held = crate::net::garmin::pull::held_garmin_ids(&engine.db).unwrap();
+    assert!(held.contains(&GARMIN_ID));
+}
+
 /// Scenario: intervals.icu has already synced the ride, and Garmin serves its
 /// original with the same start.
 ///

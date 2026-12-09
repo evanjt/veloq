@@ -1,8 +1,9 @@
 /**
  * Scenario: a library with no stored athlete id is on the device and an
  * athlete signs in.
- * Expected behaviour: activities present means the athlete is asked, and
- * only "This is mine" keeps it.
+ * Expected behaviour: a library carrying its own id is adopted with nothing
+ * asked. One the device cannot identify, with activities present, asks the
+ * athlete, and only "This is mine" keeps it.
  */
 import { Alert } from 'react-native';
 
@@ -19,6 +20,7 @@ jest.mock('@/features/auth/lib/storedActivityCount', () => ({
 jest.mock('@/features/auth/lib/accountChange', () => ({
   ...jest.requireActual('@/features/auth/lib/accountChange'),
   getCachedAthleteId: jest.fn(),
+  getLibraryId: jest.fn(),
   settleBeforeNamingLibrary: jest.fn().mockResolvedValue(undefined),
 }));
 
@@ -38,6 +40,7 @@ beforeEach(() => {
   jest.restoreAllMocks();
   jest.mocked(accountChange.settleBeforeNamingLibrary).mockClear();
   jest.mocked(accountChange.getCachedAthleteId).mockResolvedValue(null);
+  jest.mocked(accountChange.getLibraryId).mockResolvedValue(null);
   jest.mocked(count.resolveStoredActivityCount).mockResolvedValue(40);
 });
 
@@ -63,6 +66,23 @@ it('signs in without a prompt over an unnamed empty library', async () => {
   const alert = jest.spyOn(Alert, 'alert');
   expect(await resolveLoginLibrary('i-b')).toBe('keep');
   expect(alert).not.toHaveBeenCalled();
+});
+
+it('adopts a library with its own id and no athlete id without a prompt', async () => {
+  jest.mocked(accountChange.getLibraryId).mockResolvedValue('library-1');
+  const alert = jest.spyOn(Alert, 'alert');
+  expect(await resolveLoginLibrary('i-b')).toBe('keep');
+  expect(alert).not.toHaveBeenCalled();
+  expect(accountChange.settleBeforeNamingLibrary).toHaveBeenCalled();
+});
+
+it('still asks before another athlete replaces a library that has its own id', async () => {
+  jest.mocked(accountChange.getLibraryId).mockResolvedValue('library-1');
+  jest.mocked(accountChange.getCachedAthleteId).mockResolvedValue('i-a');
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  void resolveLoginLibrary('i-b');
+  await new Promise(process.nextTick);
+  expect(alert).toHaveBeenCalled();
 });
 
 it('keeps the same account without a prompt', async () => {

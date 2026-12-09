@@ -1,0 +1,13 @@
+# A measurement, not a member of the engine's workspace: a stand-in for the
+# phone's side of a link that connects with no signalling server.
+[package]
+name = "direct-link-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+str0m = { version = "0.25", default-features = false, features = ["rust-crypto"] }
+veloq-link = { path = "../../modules/veloqrs/rust/veloq-link" }

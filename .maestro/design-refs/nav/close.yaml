@@ -1,0 +1,11 @@
+# Backs out of the sheet or card ID when it shows, before a link to the screen under it, which
+# would keep it open. Never runs on a root screen, so it cannot close the app.
+appId: ${APP_ID}
+---
+- runFlow:
+    when:
+      visible: { id: "${ID}" }
+    commands:
+      - back
+      - waitForAnimationToEnd:
+          timeout: 2000

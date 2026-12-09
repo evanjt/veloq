@@ -6,7 +6,7 @@
  * it among the others.
  */
 
-type LoginEntrySection = 'garmin';
+type LoginEntrySection = 'garmin' | 'apiKey';
 
 let pending: LoginEntrySection | null = null;
 

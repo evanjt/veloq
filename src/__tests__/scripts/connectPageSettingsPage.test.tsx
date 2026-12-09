@@ -95,6 +95,7 @@ const THRESHOLDS = {
       sport: 'Ride',
       hrZones: { upper: [120, 140, 155, 170, 185], source: 'sportSettings' },
       powerZones: [55, 75, 90, 105, 120, 150, 999],
+      powerZoneSource: 'sportSettings',
       figures: [
         { field: 'ftp', value: 240, source: 'file' },
         { field: 'thresholdHr', value: 165, source: 'sportSettings' },
@@ -105,6 +106,7 @@ const THRESHOLDS = {
       sport: 'Run',
       hrZones: { upper: [60, 70, 80, 90, 100], source: 'default' },
       powerZones: [],
+      powerZoneSource: 'default',
       figures: [
         { field: 'ftp', value: null, source: null },
         { field: 'thresholdHr', value: 170, source: 'file' },
@@ -253,7 +255,7 @@ describe('the settings page', () => {
       expect(phone.callsOf('settings.setThreshold')).toEqual([
         {
           method: 'settings.setThreshold',
-          params: { sport: 'Ride', field: 'ftp', value: 255 },
+          params: { sport: 'Ride', field: 'ftp', value: 255, effectiveFrom: '2026-06-17' },
         },
       ]);
 
@@ -262,6 +264,37 @@ describe('the settings page', () => {
       });
       await settle();
       expect(phone.callsOf('settings.setThreshold')).toHaveLength(1);
+      root.unmount();
+    });
+
+    it('sends settings.setZones for edited zone edges and refuses edges out of order', async () => {
+      const { phone, root } = await render('thresholds-settings');
+      const edit = async (id: string, text: string) => {
+        await act(async () => {
+          root.root.findByProps({ id }).props.onChange(text);
+        });
+        await act(async () => {
+          root.root.findByProps({ id }).props.onBlur();
+        });
+        await settle();
+      };
+      expect(root.root.findByProps({ id: 'zones-Ride-power' }).props.value).toBe('');
+
+      await edit('zones-Ride-heartRate', '150, 130');
+      expect(phone.callsOf('settings.setZones')).toHaveLength(0);
+      expect(
+        root.root
+          .findAllByProps({ id: 'zones-notice-Ride-heartRate' })
+          .some((n) => n.props.role === 'alert')
+      ).toBe(true);
+
+      await edit('zones-Ride-power', '50, 70, 85, 100, 115, 140');
+      expect(phone.callsOf('settings.setZones')).toEqual([
+        {
+          method: 'settings.setZones',
+          params: { sport: 'Ride', kind: 'power', upper: [50, 70, 85, 100, 115, 140] },
+        },
+      ]);
       root.unmount();
     });
 

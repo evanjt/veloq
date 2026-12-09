@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { remote, type FfiPairingAsk } from 'veloqrs';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
-import type { PairingAnswer } from '../components/PairingAskSheet';
+import type { PairingAnswer, PairingAsk } from '../components/PairingAskSheet';
 import { remoteLink } from '../lib/remoteLinkSession';
 
 /**
@@ -38,6 +38,9 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
     room.current = null;
   }, []);
 
+  // The code the athlete typed for the pairing in progress; null for a scan or a link.
+  const typed = useRef<string | null>(null);
+
   const scan = useCallback(() => setPhase('scanning'), []);
 
   const read = useCallback((qr: string) => {
@@ -47,11 +50,23 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
     } catch {
       return false;
     }
+    typed.current = null;
     room.current = opened;
     remoteLink.join(opened);
     setPhase('waiting');
     return true;
   }, []);
+
+  /** Pairs from a code the athlete typed: the engine reads it as it reads a scan. */
+  const readTyped = useCallback(
+    (text: string) => {
+      const code = text.trim();
+      if (code === '' || !read(code)) return false;
+      typed.current = code;
+      return true;
+    },
+    [read]
+  );
 
   // The opening link's invitation is read once, when the screen first mounts.
   const invited = useRef(false);
@@ -83,7 +98,10 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
   const ask = useCallback(
     async (asked: FfiPairingAsk) => {
       asking.current = true;
-      const result = await openSheet<FfiPairingAsk, PairingAnswer>('sheets/pairing-ask', asked);
+      const result = await openSheet<PairingAsk, PairingAnswer>(
+        'sheets/pairing-ask',
+        typed.current === null ? asked : { ...asked, code: typed.current }
+      );
       asking.current = false;
       answer(result.kind === 'selected' ? result.value : { accept: false });
     },
@@ -128,6 +146,7 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
     phase,
     scan,
     read,
+    readTyped,
     cancel,
   };
 }

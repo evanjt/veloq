@@ -2,8 +2,9 @@
  * Scenario: a landing's merge conflicts, so `scripts/land-resolve.sh` hands a brief to the
  * resolver model. The land gate type-checks and tests the merged batch afterwards, so a resolver
  * that also runs those checks pays for each conflict twice.
- * Expected behaviour: the brief names the conflicted file and sends the resolver no type-check,
- * build or test command.
+ * Expected behaviour: the brief names the conflicted file, the work item, the branch and the base
+ * from the `VELOQ_LAND_*` variables alone, and sends the resolver no type-check, build or test
+ * command.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -55,14 +56,6 @@ function fixture(): { root: string; briefFile: string } {
   return { root, briefFile };
 }
 
-/** The landing variables, named as the resolver reads them. */
-function landEnv(values: Record<string, string>): Record<string, string> {
-  const script = readFileSync(join(ROOT, 'scripts/land-resolve.sh'), 'utf8');
-  const prefix = /\$([A-Z]+_LAND_)FILES\b/.exec(script)?.[1];
-  if (!prefix) throw new Error('land-resolve.sh reads no landing variables');
-  return Object.fromEntries(Object.entries(values).map(([key, value]) => [prefix + key, value]));
-}
-
 function resolveWithStub(root: string): { status: number | null; output: string } {
   const run = spawnSync('sh', ['scripts/land-resolve.sh'], {
     cwd: root,
@@ -70,7 +63,10 @@ function resolveWithStub(root: string): { status: number | null; output: string 
       ...gitFreeEnv(),
       PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
       VELOQ_PROVISION_TIMEOUT: '2',
-      ...landEnv({ ITEM: 'B0', BRANCH: 'job', FILES: 'src/feature.ts', BASE: 'main' }),
+      VELOQ_LAND_ITEM: 'W1',
+      VELOQ_LAND_BRANCH: 'job',
+      VELOQ_LAND_FILES: 'src/feature.ts',
+      VELOQ_LAND_BASE: 'main',
     },
     encoding: 'utf8',
     timeout: 30_000,
@@ -86,6 +82,8 @@ describe('land resolver brief', () => {
     expect(status).toBe(0);
     const brief = readFileSync(briefFile, 'utf8');
     expect(brief).toContain('src/feature.ts');
+    expect(brief).toContain('work item W1, on branch job');
+    expect(brief).toContain('merged onto main at main');
     expect(brief).not.toMatch(/\b(tsc|cargo|jest|npx|npm)\b/);
     expect(brief).not.toMatch(/\btest/i);
   });

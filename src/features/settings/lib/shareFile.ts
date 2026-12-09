@@ -233,15 +233,18 @@ export async function shareExistingFile(
 }
 
 /**
- * The file another app last shared into this one, taken so it is handed over
- * once. Null when the share carried no file.
+ * Every file another app last shared into this one, taken so they are handed
+ * over once. Empty when the share carried no file.
  */
-export async function takeSharedFile(): Promise<{ uri: string; name: string | null } | null> {
+export async function takeSharedFiles(): Promise<{ uri: string; name: string | null }[]> {
   const Sharing = getSharing();
   try {
     const payloads = await Sharing.getResolvedSharedPayloadsAsync();
-    const file = payloads.find((payload) => payload.contentUri && payload.contentType === 'file');
-    return file?.contentUri ? { uri: file.contentUri, name: file.originalName } : null;
+    return payloads.flatMap((payload) =>
+      payload.contentUri && payload.contentType === 'file'
+        ? [{ uri: payload.contentUri, name: payload.originalName }]
+        : []
+    );
   } finally {
     Sharing.clearSharedPayloads();
   }

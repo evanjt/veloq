@@ -45,7 +45,8 @@ function PullStatus({ pull, locale }: { pull: FfiGarminPull; locale: string }) {
 export function GarminPane() {
   const { t, i18n } = useTranslation();
   const state = useRead('garmin.state', { unused: null });
-  const { run, pending } = useWrite();
+  const { run, pending, blocked } = useWrite();
+  const why = blocked ? t(blocked) : undefined;
   const [pasted, setPasted] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
@@ -106,6 +107,7 @@ export function GarminPane() {
           id="garmin-disconnect"
           variant="destructive"
           disabled={pending}
+          disabledReason={why}
           onClick={() => setConfirming(true)}
         >
           {t('connectPage.settings.garmin.disconnect')}
@@ -123,7 +125,12 @@ export function GarminPane() {
         />
       ) : null}
       {connected && !replacing ? (
-        <Button id="garmin-replace" variant="secondary" onClick={() => setReplacing(true)}>
+        <Button
+          id="garmin-replace"
+          variant="secondary"
+          disabledReason={why}
+          onClick={() => setReplacing(true)}
+        >
           {t('connectPage.settings.garmin.replaceKey')}
         </Button>
       ) : null}
@@ -149,6 +156,7 @@ export function GarminPane() {
             variant="primary"
             busy={waiting}
             disabled={!canSend(pasted) || pending}
+            disabledReason={why}
             onClick={() => void connect()}
           >
             {t('connectPage.settings.garmin.connect')}

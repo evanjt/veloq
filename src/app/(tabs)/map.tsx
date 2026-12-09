@@ -36,7 +36,7 @@ import {
   useEngineMapActivities,
   useHeatmapPreference,
 } from '@/features/maps';
-import { resolveFocusActivityId } from '@/features/maps/lib/linkedFocus';
+import { resolveFocusActivityId } from '@/features/maps';
 import {
   ComponentErrorBoundary,
   ErrorState,

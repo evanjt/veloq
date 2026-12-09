@@ -23,8 +23,13 @@
 // A class may name its own ratchet file with `baseline`, under `scripts/`, in place of the
 // shared `style-literal-baseline.json`.
 //
+// `--class size` also reads `scripts/style-size-geometry.json` (`--geometry` names another):
+// a file drawing geometry only it draws holds exactly the sizes listed there, each listing
+// with its reason. A size past the listing counts against the baseline as any other, and a
+// listing above what the file holds, or one with no reason, fails, so the list only shrinks.
+//
 // Usage: node scripts/lint-style-literals.mjs --class <name> [--root <dir>]
-//        [--baseline <file>] [--write | --lower] [--list]
+//        [--baseline <file>] [--geometry <file>] [--write | --lower] [--list]
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -63,6 +68,22 @@ const BASELINE_FILE = resolve(
   flag('--baseline') ?? join(HERE, cls.baseline ?? 'style-literal-baseline.json')
 );
 
+/** Per file, the sizes it draws that are its own geometry, and why. */
+let geometry = {};
+const geometryProblems = [];
+if (CLASS === 'size') {
+  const file = resolve(flag('--geometry') ?? join(HERE, 'style-size-geometry.json'));
+  try {
+    geometry = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    console.error(`style size guard: cannot read ${file}: ${error.message}`);
+    process.exit(1);
+  }
+  for (const [rel, listing] of Object.entries(geometry)) {
+    if (!listing?.reason?.trim()) geometryProblems.push(`${rel} is listed with no reason`);
+  }
+}
+
 const sources = treeSources(ROOT, ['src']);
 refuseEmptyListing(sources, `style ${CLASS} guard`);
 
@@ -82,7 +103,14 @@ for (const [rel, bytes] of sources) {
   if (!inScope && !offScaleScope) continue;
   const sf = parse(rel, bytes.toString('utf8'));
   if (inScope) {
-    const found = literalSites(sf, CLASS);
+    const all = literalSites(sf, CLASS);
+    const allowed = geometry[rel]?.sites ?? 0;
+    if (allowed > all.length) {
+      geometryProblems.push(
+        `${rel} holds ${all.length} sizes and is listed for ${allowed}: lower its listing`
+      );
+    }
+    const found = allowed > 0 ? all.slice(allowed) : all;
     if (found.length > 0) {
       counts[CLASS][rel] = found.length;
       sites[CLASS][rel] = found;
@@ -95,6 +123,15 @@ for (const [rel, bytes] of sources) {
       sites[OFF_SCALE][rel] = found;
     }
   }
+}
+
+for (const rel of Object.keys(geometry)) {
+  if (!sources.has(rel)) geometryProblems.push(`${rel} holds 0 sizes and is listed: remove it`);
+}
+if (geometryProblems.length > 0 && !LIST) {
+  console.error('The size geometry listing in scripts/style-size-geometry.json is off:\n');
+  for (const problem of geometryProblems) console.error(`  ${problem}`);
+  process.exit(1);
 }
 
 const sorted = (record) =>

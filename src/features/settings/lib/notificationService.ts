@@ -5,11 +5,15 @@ import { nativeColours } from '@/theme';
 import { debug } from '@/shared/debug/debug';
 import {
   isForSignedInAthlete,
+  linkWakeOf,
   pushDataAthleteId,
   tapTargetFromPushData,
 } from '@/features/insights/light';
 import { ensureCredentialsHydrated, getStoredCredentials } from '@/shared/app/AuthStore';
-import { requestNotificationPermissionOutcome } from '@/shared/app/permissions/notifications';
+import {
+  readNotificationPermission,
+  requestNotificationPermissionOutcome,
+} from '@/shared/app/permissions/notifications';
 import { i18n } from '@/i18n';
 import type { PermissionOutcome } from '@/shared/app/permissions';
 
@@ -24,6 +28,15 @@ const log = debug.create('Notification');
  */
 const CHANNEL_ID = 'veloq-activity';
 const RETIRED_CHANNEL_ID = 'veloq-insights';
+
+/** The channel a linked browser's fallback notification posts on, named in the app's language. */
+const LINK_CHANNEL_ID = 'veloq-link';
+
+/** One tray entry per link: a repeat wake replaces it under the same identifier. */
+const LINK_WAKE_PREFIX = 'link-wake-';
+
+/** The route a tap on a link wake opens, which joins every linked room as it comes to front. */
+const LINKED_DEVICES_ROUTE = '/linked-devices';
 
 /**
  * expo-notifications reads the Android channel from the trigger and nowhere
@@ -45,7 +58,21 @@ const afterSeconds = (channelId: string, seconds: number) => ({
 export function initialiseNotifications(): void {
   // Configure how notifications appear when app is in foreground
   Notifications.setNotificationHandler({
-    handleNotification: async () => {
+    handleNotification: async (notification) => {
+      // A wake that reaches the handler is one delivered while Veloq is in
+      // front: nothing is shown and the app rejoins the link's room.
+      const wake = linkWakeOf(notification.request.content.data);
+      if (wake) {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- the wake path loads the relay controller only when a wake arrives.
+        const { runLinkWake } = require('./linkWakeRuntime') as typeof import('./linkWakeRuntime');
+        void runLinkWake(wake);
+        return {
+          shouldShowBanner: false,
+          shouldShowList: false,
+          shouldPlaySound: false,
+          shouldSetBadge: false,
+        };
+      }
       return {
         shouldShowBanner: true,
         shouldShowList: true,
@@ -62,7 +89,25 @@ export function initialiseNotifications(): void {
     nameInsightsChannel();
     i18n.off('languageChanged', nameInsightsChannel);
     i18n.on('languageChanged', nameInsightsChannel);
+    nameLinkChannel();
+    i18n.off('languageChanged', nameLinkChannel);
+    i18n.on('languageChanged', nameLinkChannel);
   }
+}
+
+const LINK_CHANNEL_NAME_KEY = 'remoteLink.wakeChannelName';
+const LINK_CHANNEL_DESCRIPTION_KEY = 'remoteLink.wakeChannelDescription';
+
+/** Create the link channel, named in the app's language, as `nameInsightsChannel` does. */
+function nameLinkChannel(): void {
+  const name = i18n.t(LINK_CHANNEL_NAME_KEY);
+  if (!name || name === LINK_CHANNEL_NAME_KEY) return;
+  Notifications.setNotificationChannelAsync(LINK_CHANNEL_ID, {
+    name,
+    description: i18n.t(LINK_CHANNEL_DESCRIPTION_KEY),
+    importance: AndroidImportance.DEFAULT,
+    lightColor: nativeColours.notificationAccent,
+  }).catch((e: unknown) => log.warn('could not create the link channel', e));
 }
 
 const CHANNEL_NAME_KEY = 'notifications.channel.insightsName';
@@ -146,6 +191,47 @@ export async function presentActivityNotification(
 }
 
 /**
+ * Post the fallback notification for one link: a browser asked this phone to
+ * open Veloq and it was not in front. The identifier is fixed per link, so a
+ * repeat replaces the entry. Nothing is posted unless notifications are
+ * allowed, and the athlete is never asked from here: the ask is made when a
+ * browser is linked.
+ */
+export async function presentLinkWakeNotification(
+  room: string,
+  words: { title: string; body: string },
+  data: Record<string, unknown>
+): Promise<void> {
+  if ((await readNotificationPermission()) !== 'granted') return;
+  await Notifications.scheduleNotificationAsync({
+    identifier: `${LINK_WAKE_PREFIX}${room}`,
+    content: { title: words.title, body: words.body, data, priority: 'default' },
+    trigger: immediatelyOn(LINK_CHANNEL_ID),
+  });
+}
+
+/**
+ * Take the link wake entries out of the tray: one link's, or every link's when
+ * no room is named, which is what coming to front does. Other entries stay.
+ */
+export async function dismissLinkWakeNotifications(room?: string): Promise<void> {
+  try {
+    if (room !== undefined) {
+      await Notifications.dismissNotificationAsync(`${LINK_WAKE_PREFIX}${room}`);
+      return;
+    }
+    const presented = await Notifications.getPresentedNotificationsAsync();
+    await Promise.all(
+      presented
+        .filter((n) => n.request.identifier.startsWith(LINK_WAKE_PREFIX))
+        .map((n) => Notifications.dismissNotificationAsync(n.request.identifier))
+    );
+  } catch (error) {
+    log.warn('Could not take the link wake entries down:', error);
+  }
+}
+
+/**
  * Take every entry out of the tray and every one out of the schedule, the
  * server's pushes and the app's own alike.
  *
@@ -212,6 +298,14 @@ function deliveryKey(response: Notifications.NotificationResponse): string {
  * Exported so the four shapes can be tested against it.
  */
 export function routeFromNotificationData(data: unknown): void {
+  // A wake names no athlete and no activity: the tap only opens Linked
+  // devices, and coming to front joins every linked room.
+  if (linkWakeOf(data)) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- A background push only posts a notification and never loads navigation.
+    const { router } = require('expo-router') as typeof import('expo-router');
+    router.navigate(LINKED_DEVICES_ROUTE as never);
+    return;
+  }
   const target = tapTargetFromPushData(data);
   if (!target) return;
   const signedIn = getStoredCredentials().athleteId;

@@ -28,7 +28,18 @@ pub(crate) fn rides(install: u64, path: &Path, prepared: &Prepared) -> Result<Ri
     let mut closed = false;
     let done = import_rides(&conn, path, prepared, &mut |name, bytes| {
         let (stored, held) = (progress.stored, progress.already_stored);
-        if store_file(install, name, bytes, &mut progress, &mut batch).is_err() {
+        // A library export is restored rather than walked as a run, so the
+        // entry's record has nowhere to go.
+        let filed = store_file(
+            install,
+            0,
+            name.to_string(),
+            bytes,
+            None,
+            &mut progress,
+            &mut batch,
+        );
+        if filed.is_err() {
             closed = true;
             FitOutcome::Refused
         } else if progress.stored > stored {

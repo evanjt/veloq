@@ -14,6 +14,9 @@ type SavePicker = (options: {
   types: { description: string; accept: Record<string, string[]> }[];
 }) => Promise<{ createWritable(): Promise<WritableFile> }>;
 
+const ZIP_TYPE = { description: 'ZIP archive', accept: { 'application/zip': ['.zip'] } };
+const CSV_TYPE = { description: 'CSV table', accept: { 'text/csv': ['.csv'] } };
+
 /** Whether this browser can write a file as it arrives. */
 export function hasFilePicker(host: object = window): boolean {
   return typeof (host as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function';
@@ -56,7 +59,7 @@ export async function openSink(name: string, host: object = window): Promise<Arc
   const pick = (host as { showSaveFilePicker: SavePicker }).showSaveFilePicker.bind(host);
   const handle = await pick({
     suggestedName: name,
-    types: [{ description: 'ZIP archive', accept: { 'application/zip': ['.zip'] } }],
+    types: [name.endsWith('.csv') ? CSV_TYPE : ZIP_TYPE],
   });
   const file = await handle.createWritable();
   return {

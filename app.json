@@ -29,12 +29,17 @@
           "location",
           "bluetooth-central",
           "fetch",
+          "processing",
           "remote-notification"
         ],
         "BGTaskSchedulerPermittedIdentifiers": [
-          "$(PRODUCT_BUNDLE_IDENTIFIER).widget-refresh"
+          "$(PRODUCT_BUNDLE_IDENTIFIER).widget-refresh",
+          "$(PRODUCT_BUNDLE_IDENTIFIER).import"
         ],
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSBonjourServices": [
+          "_veloq._udp"
+        ]
       },
       "config": {
         "usesNonExemptEncryption": false
@@ -60,7 +65,14 @@
         "ACCESS_WIFI_STATE",
         "INTERNET",
         "POST_NOTIFICATIONS",
-        "VIBRATE"
+        "VIBRATE",
+        "android.permission.health.READ_EXERCISE",
+        "android.permission.health.READ_EXERCISE_ROUTES",
+        "android.permission.health.READ_HEART_RATE",
+        "android.permission.health.READ_POWER",
+        "android.permission.health.READ_SPEED",
+        "android.permission.health.READ_DISTANCE",
+        "android.permission.health.READ_ELEVATION_GAINED"
       ],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
@@ -87,6 +99,7 @@
       "./src/plugins/with-r8-config",
       "./src/plugins/with-android-backup",
       "./src/plugins/with-android-bluetooth",
+      "./src/plugins/with-android-health-connect",
       "./src/plugins/with-plain-http-transport",
       "./src/plugins/with-android-new-intent",
       "./src/plugins/with-backup-file-types",
@@ -94,17 +107,38 @@
         "expo-sharing",
         {
           "ios": {
-            "enabled": false
+            "enabled": true,
+            "appGroupId": "group.com.veloq.app",
+            "activationRule": {
+              "supportsFileWithMaxCount": 100
+            }
           },
           "android": {
             "enabled": true,
             "singleShareMimeTypes": [
+              "application/vnd.ant.fit",
+              "application/fit",
+              "application/gpx+xml",
+              "application/vnd.garmin.tcx+xml",
+              "application/gzip",
+              "application/x-gzip",
+              "application/zip",
+              "application/octet-stream"
+            ],
+            "multipleShareMimeTypes": [
+              "application/vnd.ant.fit",
+              "application/fit",
+              "application/gpx+xml",
+              "application/vnd.garmin.tcx+xml",
+              "application/gzip",
+              "application/x-gzip",
               "application/zip",
               "application/octet-stream"
             ]
           }
         }
       ],
+      "./src/plugins/with-ios-share-extension",
       "./src/plugins/with-android-restricted-resizability",
       [
         "react-native-cloud-storage",
@@ -113,6 +147,8 @@
         }
       ],
       "./src/plugins/with-app-groups",
+      "./src/plugins/with-ios-health",
+      "react-native-health-connect",
       "./src/plugins/with-android-widget",
       "./src/plugins/with-ios-widget",
       "./src/plugins/with-ios-push-extension",
@@ -181,7 +217,7 @@
         "expo-build-properties",
         {
           "android": {
-            "minSdkVersion": 24
+            "minSdkVersion": 26
           },
           "ios": {
             "deploymentTarget": "16.4",

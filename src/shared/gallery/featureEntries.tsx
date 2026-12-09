@@ -19,6 +19,7 @@ import { HeroNameRow, HeroStatsRow, HeroDateLine } from '@/shared/ui';
 import type { HeroStat } from '@/shared/ui';
 import type { Insight } from '@/features/insights/types';
 import type { GalleryEntry, GalleryVariant } from './types';
+import { ABSENT } from '@/shared/format/absent';
 import {
   demoDetailData,
   demoFeedCard,
@@ -109,7 +110,7 @@ function summaryProps(days: number, metrics: number, label: string): SummaryFixt
   ];
   return {
     heroMetric: 'form',
-    heroValue: last?.formText ?? last?.form ?? '-',
+    heroValue: last?.formText ?? last?.form ?? ABSENT,
     heroLabel: 'Form',
     showSparkline: days > 1,
     fitnessData: fitness,

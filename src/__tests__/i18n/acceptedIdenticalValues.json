@@ -220,7 +220,20 @@
     "connectPage.routes.statusLabel": "Danish word or phrase with the same spelling.",
     "backup.sectionStatus": "Danish word or phrase with the same spelling.",
     "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
-    "mapScreen.distanceUnder": "Danish word, spelled as in English, followed by a placeholder."
+    "mapScreen.distanceUnder": "Danish word, spelled as in English, followed by a placeholder.",
+    "connectPage.connector.button": "Product name, Python, spelled the same in the language.",
+    "connectPage.connector.script": "Established loanword with the same spelling.",
+    "connectPage.connector.notebook": "Established loanword with the same spelling.",
+    "connectPage.connector.pip": "Package installer command name, spelled the same in every language.",
+    "emptyState.tracksMissing.namesOne": "Placeholder only, no translatable words.",
+    "sources.kind.intervals": "intervals.icu is the product name, kept as written.",
+    "sources.kind.garmin": "Garmin is a brand name, kept as written.",
+    "sources.kind.healthConnect": "Health Connect is the Android platform's product name, kept as written.",
+    "sources.kind.appleHealth": "Apple Health is Apple's product name, kept as written.",
+    "thresholds.zoneHint": "Placeholders and a colon only, the same in this language.",
+    "connectPage.chart.downloadCsv": "CSV names the format and download is the same word in Danish.",
+    "importCollection.historyUnnamed": "The same word in this language.",
+    "layout.purposeData": "The same word in this language."
   },
   "de-CH": {
     "activity.stats.maxLabel": "Abbreviation of the German label with the same spelling.",
@@ -390,7 +403,17 @@
     "connectPage.selectionExport.details": "German word or phrase with the same spelling.",
     "connectPage.routes.statusLabel": "German word or phrase with the same spelling.",
     "backup.sectionStatus": "German word or phrase with the same spelling.",
-    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
+    "connectPage.connector.button": "Product name, Python, spelled the same in the language.",
+    "connectPage.connector.notebook": "Established loanword with the same spelling.",
+    "connectPage.connector.pip": "Package installer command name, spelled the same in every language.",
+    "emptyState.tracksMissing.namesOne": "Placeholder only, no translatable words.",
+    "sources.kind.intervals": "intervals.icu is the product name, kept as written.",
+    "sources.kind.garmin": "Garmin is a brand name, kept as written.",
+    "sources.kind.healthConnect": "Health Connect is the Android platform's product name, kept as written.",
+    "sources.kind.appleHealth": "Apple Health is Apple's product name, kept as written.",
+    "thresholds.zoneHint": "Placeholders and a colon only, the same in this language.",
+    "importCollection.historyUnnamed": "The same word in this language."
   },
   "de-DE": {
     "backup.entryAppVersion": "German word or phrase with the same spelling.",
@@ -587,7 +610,18 @@
     "connectPage.selectionExport.details": "German word or phrase with the same spelling.",
     "connectPage.routes.statusLabel": "German word or phrase with the same spelling.",
     "backup.sectionStatus": "German word or phrase with the same spelling.",
-    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
+    "connectPage.connector.button": "Product name, Python, spelled the same in the language.",
+    "connectPage.connector.notebook": "Established loanword with the same spelling.",
+    "connectPage.connector.pip": "Package installer command name, spelled the same in every language.",
+    "emptyState.tracksMissing.namesOne": "Placeholder only, no translatable words.",
+    "sources.kind.intervals": "intervals.icu is the product name, kept as written.",
+    "sources.kind.garmin": "Garmin is a brand name, kept as written.",
+    "sources.kind.healthConnect": "Health Connect is the Android platform's product name, kept as written.",
+    "sources.kind.appleHealth": "Apple Health is Apple's product name, kept as written.",
+    "thresholds.zoneHint": "Placeholders and a colon only, the same in this language.",
+    "importCollection.historyUnnamed": "The same word in this language.",
+    "layout.screenTitle.fitness": "The same word in this language."
   },
   "es-419": {
     "activity.stats.maxLabel": "Abbreviation of the Spanish label with the same spelling.",
@@ -699,7 +733,17 @@
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Spanish word or phrase with the same spelling.",
     "connectPage.table.colour": "Spanish word or phrase with the same spelling.",
-    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
+    "connectPage.connector.button": "Product name, Python, spelled the same in the language.",
+    "connectPage.connector.script": "Established loanword with the same spelling.",
+    "connectPage.connector.notebook": "Established loanword with the same spelling.",
+    "connectPage.connector.pip": "Package installer command name, spelled the same in every language.",
+    "emptyState.tracksMissing.namesOne": "Placeholder only, no translatable words.",
+    "sources.kind.intervals": "intervals.icu is the product name, kept as written.",
+    "sources.kind.garmin": "Garmin is a brand name, kept as written.",
+    "sources.kind.healthConnect": "Health Connect is the Android platform's product name, kept as written.",
+    "sources.kind.appleHealth": "Apple Health is Apple's product name, kept as written.",
+    "thresholds.zoneHint": "Placeholders and a colon only, the same in this language."
   },
   "es-ES": {
     "activity.stats.maxLabel": "Abbreviation of the Spanish label with the same spelling.",
@@ -816,7 +860,17 @@
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Spanish word or phrase with the same spelling.",
     "connectPage.table.colour": "Spanish word or phrase with the same spelling.",
-    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
+    "connectPage.connector.button": "Product name, Python, spelled the same in the language.",
+    "connectPage.connector.script": "Established loanword with the same spelling.",
+    "connectPage.connector.notebook": "Established loanword with the same spelling.",
+    "connectPage.connector.pip": "Package installer command name, spelled the same in every language.",
+    "emptyState.tracksMissing.namesOne": "Placeholder only, no translatable words.",
+    "sources.kind.intervals": "intervals.icu is the product name, kept as written.",
+    "sources.kind.garmin": "Garmin is a brand name, kept as written.",
+    "sources.kind.healthConnect": "Health Connect is the Android platform's product name, kept as written.",
+    "sources.kind.appleHealth": "Apple Health is Apple's product name, kept as written.",
+    "thresholds.zoneHint": "Placeholders and a colon only, the same in this language."
   },
   "es": {
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
@@ -925,7 +979,17 @@
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Spanish word or phrase with the same spelling.",
     "connectPage.table.colour": "Spanish word or phrase with the same spelling.",
-    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
+    "connectPage.connector.button": "Product name, Python, spelled the same in the language.",
+    "connectPage.connector.script": "Established loanword with the same spelling.",
+    "connectPage.connector.notebook": "Established loanword with the same spelling.",
+    "connectPage.connector.pip": "Package installer command name, spelled the same in every language.",
+    "emptyState.tracksMissing.namesOne": "Placeholder only, no translatable words.",
+    "sources.kind.intervals": "intervals.icu is the product name, kept as written.",
+    "sources.kind.garmin": "Garmin is a brand name, kept as written.",
+    "sources.kind.healthConnect": "Health Connect is the Android platform's product name, kept as written.",
+    "sources.kind.appleHealth": "Apple Health is Apple's product name, kept as written.",
+    "thresholds.zoneHint": "Placeholders and a colon only, the same in this language."
   },
   "fr": {
     "feed.filter.distance": "French word or phrase with the same spelling.",
@@ -1170,7 +1234,21 @@
     "connectPage.table.actionOnMatching": "French word or phrase with the same spelling.",
     "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
     "mapScreen.distanceFilter": "French word or phrase with the same spelling.",
-    "activityDetail.zones.title": "French word or phrase with the same spelling."
+    "activityDetail.zones.title": "French word or phrase with the same spelling.",
+    "connectPage.connector.button": "Product name, Python, spelled the same in the language.",
+    "connectPage.connector.script": "Established loanword with the same spelling.",
+    "connectPage.connector.notebook": "Established loanword with the same spelling.",
+    "connectPage.connector.pip": "Package installer command name, spelled the same in every language.",
+    "emptyState.tracksMissing.namesOne": "Placeholder only, no translatable words.",
+    "sources.kind.intervals": "intervals.icu is the product name, kept as written.",
+    "sources.kind.garmin": "Garmin is a brand name, kept as written.",
+    "sources.kind.healthConnect": "Health Connect is the Android platform's product name, kept as written.",
+    "sources.kind.appleHealth": "Apple Health is Apple's product name, kept as written.",
+    "activityDetail.edit.description": "The same word in this language.",
+    "importCollection.channelName": "The same word in this language.",
+    "layout.purposeEndurance": "The same word in this language.",
+    "layout.screenTitle.section": "The same word in this language.",
+    "sources.title": "The same word in this language."
   },
   "it": {
     "activity.stats.maxLabel": "Abbreviation of the Italian label with the same spelling.",
@@ -1371,7 +1449,17 @@
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Italian word or phrase with the same spelling.",
-    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
+    "connectPage.connector.button": "Product name, Python, spelled the same in the language.",
+    "connectPage.connector.script": "Established loanword with the same spelling.",
+    "connectPage.connector.notebook": "Established loanword with the same spelling.",
+    "connectPage.connector.pip": "Package installer command name, spelled the same in every language.",
+    "emptyState.tracksMissing.namesOne": "Placeholder only, no translatable words.",
+    "sources.kind.intervals": "intervals.icu is the product name, kept as written.",
+    "sources.kind.garmin": "Garmin is a brand name, kept as written.",
+    "sources.kind.healthConnect": "Health Connect is the Android platform's product name, kept as written.",
+    "sources.kind.appleHealth": "Apple Health is Apple's product name, kept as written.",
+    "thresholds.zoneHint": "Placeholders and a colon only, the same in this language."
   },
   "ja": {
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
@@ -1434,7 +1522,16 @@
     "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
-    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
+    "connectPage.connector.button": "Product name, Python, spelled the same in the language.",
+    "connectPage.connector.notebook": "Established loanword with the same spelling.",
+    "connectPage.connector.pip": "Package installer command name, spelled the same in every language.",
+    "emptyState.tracksMissing.namesOne": "Placeholder only, no translatable words.",
+    "sources.kind.intervals": "intervals.icu is the product name, kept as written.",
+    "sources.kind.garmin": "Garmin is a brand name, kept as written.",
+    "sources.kind.healthConnect": "Health Connect is the Android platform's product name, kept as written.",
+    "sources.kind.appleHealth": "Apple Health is Apple's product name, kept as written.",
+    "thresholds.zoneHint": "Placeholders and a colon only, the same in this language."
   },
   "nl": {
     "routes.filters": "Established Dutch loanword or technical term.",
@@ -1821,7 +1918,22 @@
     "connectPage.routes.statusLabel": "Dutch word or phrase with the same spelling.",
     "backup.sectionStatus": "Dutch word or phrase with the same spelling.",
     "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
-    "activityDetail.zones.title": "Dutch word or phrase with the same spelling."
+    "activityDetail.zones.title": "Dutch word or phrase with the same spelling.",
+    "connectPage.connector.button": "Product name, Python, spelled the same in the language.",
+    "connectPage.connector.script": "Established loanword with the same spelling.",
+    "connectPage.connector.notebook": "Established loanword with the same spelling.",
+    "connectPage.connector.pip": "Package installer command name, spelled the same in every language.",
+    "emptyState.tracksMissing.namesOne": "Placeholder only, no translatable words.",
+    "sources.kind.intervals": "intervals.icu is the product name, kept as written.",
+    "sources.kind.garmin": "Garmin is a brand name, kept as written.",
+    "sources.kind.healthConnect": "Health Connect is the Android platform's product name, kept as written.",
+    "sources.kind.appleHealth": "Apple Health is Apple's product name, kept as written.",
+    "thresholds.zoneHint": "Placeholders and a colon only, the same in this language.",
+    "importCollection.channelName": "The same word in this language.",
+    "importCollection.historyUnnamed": "The same word in this language.",
+    "layout.purposeData": "The same word in this language.",
+    "layout.screenTitle.route": "The same word in this language.",
+    "layout.screenTitle.fitness": "The same word in this language."
   },
   "pl": {
     "activity.stats.trimp": "Conventional training or recording abbreviation.",
@@ -1958,7 +2070,18 @@
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Polish word or phrase with the same spelling.",
     "connectPage.routes.statusLabel": "Polish word or phrase with the same spelling.",
-    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
+    "connectPage.connector.button": "Product name, Python, spelled the same in the language.",
+    "connectPage.connector.notebook": "Established loanword with the same spelling.",
+    "connectPage.connector.pip": "Package installer command name, spelled the same in every language.",
+    "emptyState.tracksMissing.namesOne": "Placeholder only, no translatable words.",
+    "sources.kind.intervals": "intervals.icu is the product name, kept as written.",
+    "sources.kind.garmin": "Garmin is a brand name, kept as written.",
+    "sources.kind.healthConnect": "Health Connect is the Android platform's product name, kept as written.",
+    "sources.kind.appleHealth": "Apple Health is Apple's product name, kept as written.",
+    "thresholds.zoneHint": "Placeholders and a colon only, the same in this language.",
+    "remoteLink.scopeWordImport": "The same word in this language.",
+    "importCollection.historyUnnamed": "The same word in this language."
   },
   "pt-BR": {
     "activity.stats.maxLabel": "Abbreviation of the Brazilian Portuguese label with the same spelling.",
@@ -2102,7 +2225,17 @@
     "connectPage.table.actionOnMatching": "Portuguese word or phrase with the same spelling.",
     "connectPage.routes.statusLabel": "Portuguese word or phrase with the same spelling.",
     "backup.sectionStatus": "Portuguese word or phrase with the same spelling.",
-    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
+    "connectPage.connector.button": "Product name, Python, spelled the same in the language.",
+    "connectPage.connector.script": "Established loanword with the same spelling.",
+    "connectPage.connector.notebook": "Established loanword with the same spelling.",
+    "connectPage.connector.pip": "Package installer command name, spelled the same in every language.",
+    "emptyState.tracksMissing.namesOne": "Placeholder only, no translatable words.",
+    "sources.kind.intervals": "intervals.icu is the product name, kept as written.",
+    "sources.kind.garmin": "Garmin is a brand name, kept as written.",
+    "sources.kind.healthConnect": "Health Connect is the Android platform's product name, kept as written.",
+    "sources.kind.appleHealth": "Apple Health is Apple's product name, kept as written.",
+    "thresholds.zoneHint": "Placeholders and a colon only, the same in this language."
   },
   "pt": {
     "activity.stats.maxLabel": "Abbreviation of the Portuguese label with the same spelling.",
@@ -2244,7 +2377,17 @@
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
     "connectPage.table.actionOnMatching": "Portuguese word or phrase with the same spelling.",
-    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
+    "connectPage.connector.button": "Product name, Python, spelled the same in the language.",
+    "connectPage.connector.script": "Established loanword with the same spelling.",
+    "connectPage.connector.notebook": "Established loanword with the same spelling.",
+    "connectPage.connector.pip": "Package installer command name, spelled the same in every language.",
+    "emptyState.tracksMissing.namesOne": "Placeholder only, no translatable words.",
+    "sources.kind.intervals": "intervals.icu is the product name, kept as written.",
+    "sources.kind.garmin": "Garmin is a brand name, kept as written.",
+    "sources.kind.healthConnect": "Health Connect is the Android platform's product name, kept as written.",
+    "sources.kind.appleHealth": "Apple Health is Apple's product name, kept as written.",
+    "thresholds.zoneHint": "Placeholders and a colon only, the same in this language."
   },
   "zh-Hans": {
     "backgroundJobs.progressPercent": "Numeric percentage template.",
@@ -2297,6 +2440,14 @@
     "connectPage.settings.preferences.metrics.hrv": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.ftp": "Conventional training or recording abbreviation.",
     "connectPage.settings.preferences.metrics.css": "Conventional training or recording abbreviation.",
-    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words."
+    "mapScreen.distanceBetween": "Placeholders and punctuation only, no translatable words.",
+    "connectPage.connector.button": "Product name, Python, spelled the same in the language.",
+    "connectPage.connector.notebook": "Established loanword with the same spelling.",
+    "connectPage.connector.pip": "Package installer command name, spelled the same in every language.",
+    "emptyState.tracksMissing.namesOne": "Placeholder only, no translatable words.",
+    "sources.kind.intervals": "intervals.icu is the product name, kept as written.",
+    "sources.kind.garmin": "Garmin is a brand name, kept as written.",
+    "sources.kind.healthConnect": "Health Connect is the Android platform's product name, kept as written.",
+    "sources.kind.appleHealth": "Apple Health is Apple's product name, kept as written."
   }
 }

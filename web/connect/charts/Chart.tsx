@@ -36,7 +36,8 @@ import {
 } from './scale';
 import { legendEntries, showsLegend } from './legend';
 import { Readout, Tooltip } from './Tooltip';
-import { ChartToolbar, useBrushHint } from './ChartToolbar';
+import { ChartTableView, ChartToolbar } from './ChartToolbar';
+import { chartTable } from './chartTable';
 import { useBrush } from './useBrush';
 import { useChartKeys } from './useChartKeys';
 import { useMeasure, useWidth } from './useSize';
@@ -50,6 +51,8 @@ export type Series = {
   name: string;
   /** A CSS colour, normally one of the page's variables. */
   colour: string;
+  /** The unit the values are in, written in the table's column header. */
+  unit?: string;
   /** One value per category; null is a gap. */
   values: (number | null)[];
 };
@@ -125,6 +128,8 @@ export type ChartProps = {
   onRange?: (range: IndexRange | null) => void;
   /** The reset button's text, which appears while zoomed. */
   resetLabel?: string;
+  /** The page and the period, which name the files the menu saves. Unset, the label does. */
+  exportAs?: readonly string[];
   /** The plot's height in pixels. */
   height?: number;
   /** Draws at this width rather than measuring one; for a drawing made without a browser. */
@@ -181,6 +186,7 @@ export function Chart(props: ChartProps) {
   const clip = useId().replace(/:/g, '');
   const [own, setOwn] = useState<number | null>(null);
   const [zoom, setZoom] = useState<[number, number] | null>(null);
+  const [tabled, setTabled] = useState(false);
   const shared = props.at !== undefined;
   const at = shared ? (props.at ?? null) : own;
   const setAt = (next: number | null) => {
@@ -218,9 +224,7 @@ export function Chart(props: ChartProps) {
   const xScale = linearX(domain, box.left, box.right);
   const x = (i: number) => (band ? xOfIndex(i, count, true, box) : xScale.position(xs[i] ?? NaN));
 
-  const [hint, dismissHint] = useBrushHint();
   const brush = useBrush(xScale, !band && count > 1, (next) => {
-    dismissHint();
     setZoom(next);
     props.onRange?.(indexRange(xs, next[0], next[1]));
   });
@@ -245,10 +249,47 @@ export function Chart(props: ChartProps) {
     ...(band
       ? {}
       : {
+          onZoomIn: () => zoomTo(zoomIn(domain)),
+          onZoomOut: () => zoomTo(zoomOut(domain, full)),
           onZoom: (r: IndexRange) => zoomTo([xs[r.from] ?? NaN, xs[r.to] ?? NaN]),
         }),
     ...(props.onPick ? { onPick: props.onPick } : {}),
   });
+
+  const table = chartTable(
+    [
+      props.xTitle ?? t('connectPage.chart.rowLabel'),
+      ...props.series.map((s) => (s.unit ? `${s.name} (${s.unit})` : s.name)),
+    ],
+    visible,
+    (i) => [
+      categories[i] ?? '',
+      ...props.series.map((s) => {
+        const v = s.values[i];
+        return v == null ? null : format(v);
+      }),
+    ]
+  );
+  const firstShown = visible[0];
+  const lastShown = visible[visible.length - 1];
+  const zoomedTo =
+    zoom !== null && firstShown !== undefined && lastShown !== undefined
+      ? `${categories[firstShown] ?? ''} ${categories[lastShown] ?? ''}`
+      : null;
+  const menu = {
+    table,
+    names: props.exportAs ?? [label],
+    zoomedTo,
+    frame: ref,
+    tabled,
+    onTabled: setTabled,
+    ...(band
+      ? {}
+      : {
+          onZoomIn: () => zoomTo(zoomIn(domain)),
+          onZoomOut: () => zoomTo(zoomOut(domain, full)),
+        }),
+  };
 
   if (count === 0 || values.length === 0)
     return <ChartEmpty title={empty} {...(props.emptyNote ? { note: props.emptyNote } : {})} />;
@@ -317,16 +358,12 @@ export function Chart(props: ChartProps) {
 
   return (
     <figure className="chart" ref={ref}>
-      {band || count < 2 ? null : (
-        <ChartToolbar
-          zoomed={zoom !== null}
-          hint={hint}
-          resetLabel={props.resetLabel}
-          onZoomIn={() => zoomTo(zoomIn(domain))}
-          onZoomOut={() => zoomTo(zoomOut(domain, full))}
-          onReset={reset}
-        />
-      )}
+      <ChartToolbar
+        zoomed={zoom !== null}
+        resetLabel={props.resetLabel}
+        onReset={reset}
+        data={menu}
+      />
       {showsLegend(entries, kind === 'stacked') ? (
         <ChipGroup label={t('connectPage.chart.legend')}>
           {entries.map((entry) => (
@@ -341,258 +378,266 @@ export function Chart(props: ChartProps) {
           ))}
         </ChipGroup>
       ) : null}
-      <svg
-        width={width}
-        height={height}
-        viewBox={`0 0 ${width} ${height}`}
-        fontSize={TEXT_PX}
-        role="group"
-        aria-label={label}
-        tabIndex={0}
-        onPointerDown={(event) => {
-          if (event.button !== 0 || band) return;
-          event.currentTarget.setPointerCapture?.(event.pointerId);
-          brush.start(pixelOf(event));
-        }}
-        onPointerMove={(event) => {
-          const px = pixelOf(event);
-          if (brush.drag) brush.move(px);
-          else setAt(indexAt(px));
-        }}
-        onPointerUp={(event) => {
-          const brushed = brush.end();
-          if (!brushed && kind === 'line' && props.onPick) {
-            const picked = indexAt(pixelOf(event));
-            if (picked !== null) props.onPick(picked);
-          }
-        }}
-        onPointerCancel={brush.cancel}
-        onPointerLeave={() => {
-          if (!brush.drag) setAt(null);
-        }}
-        onDoubleClick={reset}
-        onKeyDown={keys.onKeyDown}
-        onBlur={() => setAt(null)}
-      >
-        <defs>
-          <clipPath id={clip}>
-            <rect
-              x={box.left}
-              y={box.top}
-              width={box.right - box.left}
-              height={box.bottom - box.top}
+      {tabled ? (
+        <ChartTableView table={table} label={label} />
+      ) : (
+        <>
+          <svg
+            width={width}
+            height={height}
+            viewBox={`0 0 ${width} ${height}`}
+            fontSize={TEXT_PX}
+            role="group"
+            aria-label={label}
+            tabIndex={0}
+            onPointerDown={(event) => {
+              if (event.button !== 0 || band) return;
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+              brush.start(pixelOf(event));
+            }}
+            onPointerMove={(event) => {
+              const px = pixelOf(event);
+              if (brush.drag) brush.move(px);
+              else setAt(indexAt(px));
+            }}
+            onPointerUp={(event) => {
+              const brushed = brush.end();
+              if (!brushed && kind === 'line' && props.onPick) {
+                const picked = indexAt(pixelOf(event));
+                if (picked !== null) props.onPick(picked);
+              }
+            }}
+            onPointerCancel={brush.cancel}
+            onPointerLeave={() => {
+              if (!brush.drag) setAt(null);
+            }}
+            onDoubleClick={reset}
+            onKeyDown={keys.onKeyDown}
+            onBlur={() => setAt(null)}
+          >
+            <defs>
+              <clipPath id={clip}>
+                <rect
+                  x={box.left}
+                  y={box.top}
+                  width={box.right - box.left}
+                  height={box.bottom - box.top}
+                />
+              </clipPath>
+            </defs>
+            <ValueGrid
+              axis={axis}
+              box={box}
+              format={tickFormat}
+              title={props.yTitle}
+              width={width}
+              measure={measure}
             />
-          </clipPath>
-        </defs>
-        <ValueGrid
-          axis={axis}
-          box={box}
-          format={tickFormat}
-          title={props.yTitle}
-          width={width}
-          measure={measure}
-        />
-        <XAxisRow ticks={ticks} box={box} title={props.xTitle} measure={measure} />
-        <g clipPath={`url(#${clip})`}>
-          {bands.flatMap((b) => {
-            const top = yOf(Math.min(b.to, axis.high), axis, box);
-            const bottom = yOf(Math.max(b.from, axis.low), axis, box);
-            return bottom > top
-              ? [
-                  <rect
-                    key={b.name}
-                    className="form-band"
-                    data-band={b.name}
-                    x={box.left}
-                    width={box.right - box.left}
-                    y={top}
-                    height={bottom - top}
-                    fill={b.colour}
-                  />,
-                ]
-              : [];
-          })}
-          {trend ? (
-            <>
-              <path
-                className="trend-band"
-                d={`M${xScale.position(domain[0])} ${trendY(trend, domain[0], trend.spread)}L${xScale.position(domain[1])} ${trendY(trend, domain[1], trend.spread)}L${xScale.position(domain[1])} ${trendY(trend, domain[1], -trend.spread)}L${xScale.position(domain[0])} ${trendY(trend, domain[0], -trend.spread)}Z`}
-              />
-              <line
-                className="trend-line"
-                x1={xScale.position(domain[0])}
-                x2={xScale.position(domain[1])}
-                y1={trendY(trend, domain[0], 0)}
-                y2={trendY(trend, domain[1], 0)}
-              />
-            </>
-          ) : null}
-          {curvePoints.length > 0 ? (
-            <>
-              <path
-                className="curve-band"
-                d={bandSvgPath(
-                  curvePoints.map((p) => ({
-                    x: xScale.position(p.time),
-                    y: yOf(p.upper, axis, box),
-                  })),
-                  curvePoints.map((p) => ({
-                    x: xScale.position(p.time),
-                    y: yOf(p.lower, axis, box),
-                  }))
-                )}
-              />
-              <path
-                className="curve-line"
-                fill="none"
-                d={polylineSvgPath(
-                  curvePoints.map((p) => ({
-                    x: xScale.position(p.time),
-                    y: yOf(p.value, axis, box),
-                  }))
-                )}
-              />
-            </>
-          ) : null}
-          {steps && steps.points.length > 0 ? (
-            <path
-              className="mark-line mark-steps"
-              d={stepPath(steps.points, xScale, domain[1], axis, box)}
-              fill="none"
-              stroke={steps.colour}
-            />
-          ) : null}
-          {kind === 'area'
-            ? series.map((s) => {
-                const d = curveAreaSvg(points(s), baseline, 'monotone');
-                return d ? <path key={s.name} className="mark-area" d={d} fill={s.colour} /> : null;
-              })
-            : null}
-          {kind === 'line' || kind === 'area'
-            ? series.map((s) => {
-                const pts = points(s);
-                const d =
-                  pts.length > 40
-                    ? polylineSvgPath(pts)
-                    : (curveLineSvg(pts, 'monotone') ?? polylineSvgPath(pts));
-                return (
+            <XAxisRow ticks={ticks} box={box} title={props.xTitle} measure={measure} />
+            <g clipPath={`url(#${clip})`}>
+              {bands.flatMap((b) => {
+                const top = yOf(Math.min(b.to, axis.high), axis, box);
+                const bottom = yOf(Math.max(b.from, axis.low), axis, box);
+                return bottom > top
+                  ? [
+                      <rect
+                        key={b.name}
+                        className="form-band"
+                        data-band={b.name}
+                        x={box.left}
+                        width={box.right - box.left}
+                        y={top}
+                        height={bottom - top}
+                        fill={b.colour}
+                      />,
+                    ]
+                  : [];
+              })}
+              {trend ? (
+                <>
                   <path
-                    key={s.id ?? s.name}
-                    className="mark-line"
-                    data-series={s.id}
-                    d={d}
-                    fill="none"
-                    stroke={s.colour}
+                    className="trend-band"
+                    d={`M${xScale.position(domain[0])} ${trendY(trend, domain[0], trend.spread)}L${xScale.position(domain[1])} ${trendY(trend, domain[1], trend.spread)}L${xScale.position(domain[1])} ${trendY(trend, domain[1], -trend.spread)}L${xScale.position(domain[0])} ${trendY(trend, domain[0], -trend.spread)}Z`}
                   />
-                );
-              })
-            : null}
-          {kind === 'bar'
-            ? series.flatMap((s, n) =>
-                s.values.map((v, i) => {
-                  if (v === null) return null;
-                  const barWidth = bandWidth / series.length;
-                  const top = Math.min(yOf(v, axis, box), baseline);
-                  return (
-                    <rect
-                      key={`${s.name}-${i}`}
-                      className="mark-bar"
-                      x={x(i) - bandWidth / 2 + n * barWidth}
-                      y={top}
-                      width={Math.max(barWidth - 1, 1)}
-                      height={Math.abs(yOf(v, axis, box) - baseline)}
-                      fill={s.colour}
-                      onClick={() => props.onPick?.(i)}
-                    />
-                  );
-                })
-              )
-            : null}
-          {kind === 'stacked'
-            ? series.flatMap((s, n) =>
-                s.values.map((v, i) => {
-                  if (!v) return null;
-                  const below = stackedBase(i, n);
-                  return (
-                    <rect
-                      key={`${s.name}-${i}`}
-                      className="mark-bar"
-                      x={x(i) - bandWidth / 2}
-                      y={yOf(below + v, axis, box)}
-                      width={bandWidth}
-                      height={yOf(below, axis, box) - yOf(below + v, axis, box)}
-                      fill={s.colour}
-                      onClick={() => props.onPick?.(i)}
-                    />
-                  );
-                })
-              )
-            : null}
-          {kind === 'scatter'
-            ? series.flatMap((s) =>
-                visible.map((i) => {
-                  const v = s.values[i];
+                  <line
+                    className="trend-line"
+                    x1={xScale.position(domain[0])}
+                    x2={xScale.position(domain[1])}
+                    y1={trendY(trend, domain[0], 0)}
+                    y2={trendY(trend, domain[1], 0)}
+                  />
+                </>
+              ) : null}
+              {curvePoints.length > 0 ? (
+                <>
+                  <path
+                    className="curve-band"
+                    d={bandSvgPath(
+                      curvePoints.map((p) => ({
+                        x: xScale.position(p.time),
+                        y: yOf(p.upper, axis, box),
+                      })),
+                      curvePoints.map((p) => ({
+                        x: xScale.position(p.time),
+                        y: yOf(p.lower, axis, box),
+                      }))
+                    )}
+                  />
+                  <path
+                    className="curve-line"
+                    fill="none"
+                    d={polylineSvgPath(
+                      curvePoints.map((p) => ({
+                        x: xScale.position(p.time),
+                        y: yOf(p.value, axis, box),
+                      }))
+                    )}
+                  />
+                </>
+              ) : null}
+              {steps && steps.points.length > 0 ? (
+                <path
+                  className="mark-line mark-steps"
+                  d={stepPath(steps.points, xScale, domain[1], axis, box)}
+                  fill="none"
+                  stroke={steps.colour}
+                />
+              ) : null}
+              {kind === 'area'
+                ? series.map((s) => {
+                    const d = curveAreaSvg(points(s), baseline, 'monotone');
+                    return d ? (
+                      <path key={s.name} className="mark-area" d={d} fill={s.colour} />
+                    ) : null;
+                  })
+                : null}
+              {kind === 'line' || kind === 'area'
+                ? series.map((s) => {
+                    const pts = points(s);
+                    const d =
+                      pts.length > 40
+                        ? polylineSvgPath(pts)
+                        : (curveLineSvg(pts, 'monotone') ?? polylineSvgPath(pts));
+                    return (
+                      <path
+                        key={s.id ?? s.name}
+                        className="mark-line"
+                        data-series={s.id}
+                        d={d}
+                        fill="none"
+                        stroke={s.colour}
+                      />
+                    );
+                  })
+                : null}
+              {kind === 'bar'
+                ? series.flatMap((s, n) =>
+                    s.values.map((v, i) => {
+                      if (v === null) return null;
+                      const barWidth = bandWidth / series.length;
+                      const top = Math.min(yOf(v, axis, box), baseline);
+                      return (
+                        <rect
+                          key={`${s.name}-${i}`}
+                          className="mark-bar"
+                          x={x(i) - bandWidth / 2 + n * barWidth}
+                          y={top}
+                          width={Math.max(barWidth - 1, 1)}
+                          height={Math.abs(yOf(v, axis, box) - baseline)}
+                          fill={s.colour}
+                          onClick={() => props.onPick?.(i)}
+                        />
+                      );
+                    })
+                  )
+                : null}
+              {kind === 'stacked'
+                ? series.flatMap((s, n) =>
+                    s.values.map((v, i) => {
+                      if (!v) return null;
+                      const below = stackedBase(i, n);
+                      return (
+                        <rect
+                          key={`${s.name}-${i}`}
+                          className="mark-bar"
+                          x={x(i) - bandWidth / 2}
+                          y={yOf(below + v, axis, box)}
+                          width={bandWidth}
+                          height={yOf(below, axis, box) - yOf(below + v, axis, box)}
+                          fill={s.colour}
+                          onClick={() => props.onPick?.(i)}
+                        />
+                      );
+                    })
+                  )
+                : null}
+              {kind === 'scatter'
+                ? series.flatMap((s) =>
+                    visible.map((i) => {
+                      const v = s.values[i];
+                      return v == null ? null : (
+                        <circle
+                          key={`${s.name}-${i}`}
+                          className={i === props.picked ? 'mark-dot picked' : 'mark-dot'}
+                          cx={x(i)}
+                          cy={yOf(v, axis, box)}
+                          r={5}
+                          fill={s.colour}
+                          onClick={() => props.onPick?.(i)}
+                        />
+                      );
+                    })
+                  )
+                : null}
+            </g>
+            {at === null ? null : (
+              <line className="crosshair" x1={x(at)} x2={x(at)} y1={box.top} y2={box.bottom} />
+            )}
+            {at === null || band
+              ? null
+              : series.map((s) => {
+                  const v = s.values[at];
                   return v == null ? null : (
                     <circle
-                      key={`${s.name}-${i}`}
-                      className={i === props.picked ? 'mark-dot picked' : 'mark-dot'}
-                      cx={x(i)}
+                      key={s.name}
+                      className="crosshair-dot"
+                      cx={x(at)}
                       cy={yOf(v, axis, box)}
-                      r={5}
+                      r={4}
                       fill={s.colour}
-                      onClick={() => props.onPick?.(i)}
                     />
                   );
-                })
-              )
-            : null}
-        </g>
-        {at === null ? null : (
-          <line className="crosshair" x1={x(at)} x2={x(at)} y1={box.top} y2={box.bottom} />
-        )}
-        {at === null || band
-          ? null
-          : series.map((s) => {
-              const v = s.values[at];
-              return v == null ? null : (
-                <circle
-                  key={s.name}
-                  className="crosshair-dot"
-                  cx={x(at)}
-                  cy={yOf(v, axis, box)}
-                  r={4}
-                  fill={s.colour}
-                />
-              );
-            })}
-        {keys.range && !band ? (
-          <rect
-            className="brush"
-            x={x(keys.range.from)}
-            y={box.top}
-            width={x(keys.range.to) - x(keys.range.from)}
-            height={box.bottom - box.top}
+                })}
+            {keys.range && !band ? (
+              <rect
+                className="brush"
+                x={x(keys.range.from)}
+                y={box.top}
+                width={x(keys.range.to) - x(keys.range.from)}
+                height={box.bottom - box.top}
+              />
+            ) : null}
+            {brush.drag ? (
+              <rect
+                className="brush"
+                x={dragLeft}
+                y={box.top}
+                width={dragRight - dragLeft}
+                height={box.bottom - box.top}
+              />
+            ) : null}
+          </svg>
+          <Tooltip
+            lines={tipLines}
+            x={tipX}
+            left={box.left}
+            right={box.right}
+            top={box.top}
+            measure={measure}
           />
-        ) : null}
-        {brush.drag ? (
-          <rect
-            className="brush"
-            x={dragLeft}
-            y={box.top}
-            width={dragRight - dragLeft}
-            height={box.bottom - box.top}
-          />
-        ) : null}
-      </svg>
-      <Tooltip
-        lines={tipLines}
-        x={tipX}
-        left={box.left}
-        right={box.right}
-        top={box.top}
-        measure={measure}
-      />
-      <Readout text={readout} />
+          <Readout text={readout} />
+        </>
+      )}
     </figure>
   );
 }

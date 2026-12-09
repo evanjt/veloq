@@ -18,6 +18,11 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 
 let mockParams: Record<string, string | undefined> = { type: 'Ride' };
 
+jest.mock('@tanstack/react-query', () => {
+  const actual = jest.requireActual('@tanstack/react-query');
+  const queryClient = new actual.QueryClient();
+  return { ...actual, useQueryClient: () => queryClient };
+});
 jest.mock('@/shared/app/useAthlete', () => ({ useAthlete: () => ({ data: null }) }));
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),

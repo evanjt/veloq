@@ -24,7 +24,6 @@ import {
   Chip,
   ChipGroup,
   ContextMenu,
-  DateRangePicker,
   FilePicker,
   ExternalLink,
   LinkButton,
@@ -38,6 +37,7 @@ import {
   Switch,
   TextField,
 } from '../../../web/connect/ui';
+import { DateRangePicker } from '../../../web/connect/ui/DateRangePicker';
 import { renderConnect } from '../__shared__/connectMantine';
 
 const kit = (name: string) => document.querySelector(`.mantine-${name}`);

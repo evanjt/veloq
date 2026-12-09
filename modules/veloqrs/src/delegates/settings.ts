@@ -25,6 +25,11 @@ import type {
   FfiBackgroundJobsData,
   FfiThresholdField,
   FfiThresholdsScreenData,
+  FfiZoneKind,
+  FfiLibrarySourceEntry,
+  FfiWellnessSource,
+  FfiSourceKind,
+  FfiSourceScheme,
   SummaryPrefs,
 } from '../generated/veloqrs';
 
@@ -93,21 +98,76 @@ export function getThresholdsScreenData(host: DelegateHost): FfiThresholdsScreen
   return host.timed('getThresholdsScreenData', () => host.engine.settings().thresholdsScreenData());
 }
 
+/** Every source the library has had, connected ones first, or undefined while the engine is closed. */
+export function getLibrarySources(host: DelegateHost): FfiLibrarySourceEntry[] | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getLibrarySources', () => host.engine.settings().librarySources());
+}
+
+/** Whether a connected source serves wellness, and which, or undefined while the engine is closed. */
+export function getWellnessSource(host: DelegateHost): FfiWellnessSource | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getWellnessSource', () => host.engine.settings().wellnessSource());
+}
+
 /**
- * Set one threshold figure for a sport's family, or clear it with `null` so the
- * activity files answer again. Throws the engine's error for a value that is not
- * a positive number, and when the engine is not open.
+ * Connect a source to the library, or say again how it signs in. A removed one
+ * is connected again on the same row. Throws when the engine is not open.
+ */
+export function addLibrarySource(
+  host: DelegateHost,
+  kind: FfiSourceKind,
+  scheme: FfiSourceScheme | null,
+  accountRef: string | null
+): boolean {
+  if (!host.ready) throw new Error('The engine is not open');
+  return host.timed('addLibrarySource', () =>
+    host.engine.settings().addLibrarySource(kind, scheme ?? undefined, accountRef ?? undefined)
+  );
+}
+
+/** Disconnect a source; every row it brought stays. Throws when the engine is not open. */
+export function removeLibrarySource(host: DelegateHost, kind: FfiSourceKind): boolean {
+  if (!host.ready) throw new Error('The engine is not open');
+  return host.timed('removeLibrarySource', () => host.engine.settings().removeLibrarySource(kind));
+}
+
+/**
+ * Set one threshold figure for a sport's family from the day `effectiveFrom`
+ * (`YYYY-MM-DD`), or from the start of history with `null`, so rides before that
+ * day keep the figure in force on their own date. A `value` of `null` clears the
+ * figure set from that day. Throws the engine's error for a value that is not a
+ * positive number or a day that is not a date, and when the engine is not open.
  */
 export function setThresholdOverride(
   host: DelegateHost,
   sport: string,
   field: FfiThresholdField,
-  value: number | null
+  value: number | null,
+  effectiveFrom: string | null
 ): void {
   if (!host.ready) throw new Error('The engine is not open');
   host.timed('setThresholdOverride', () =>
-    host.engine.settings().setThresholdOverride(sport, field, value ?? undefined)
+    host.engine
+      .settings()
+      .setThresholdOverride(sport, field, value ?? undefined, effectiveFrom ?? undefined)
   );
+}
+
+/**
+ * Set a sport family's zone edges of one kind by hand, each a zone's upper edge
+ * in ascending order (percents of FTP for power, bpm for heart rate), or clear
+ * them with `null` so the sport settings or the defaults answer again. Throws
+ * when the engine refuses the list, and when the engine is not open.
+ */
+export function setZones(
+  host: DelegateHost,
+  sport: string,
+  kind: FfiZoneKind,
+  upper: number[] | null
+): void {
+  if (!host.ready) throw new Error('The engine is not open');
+  host.timed('setZones', () => host.engine.settings().setZones(sport, kind, upper ?? undefined));
 }
 
 /** How many activities widening the library's start from `from` to `to` (`YYYY-MM-DD`) would download. */

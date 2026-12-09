@@ -1,7 +1,8 @@
 /**
  * Scenario: a chart is driven from the keyboard alone.
  *
- * Expected behaviour: Shift with an arrow grows a range from the cursor, Enter
+ * Expected behaviour: + shows the middle half of the domain and - one step wider,
+ * Shift with an arrow grows a range from the cursor, Enter
  * zooms to the range or picks the sample under the cursor, 0 or Backspace
  * resets, Home, End, PageUp and PageDown move the cursor inside the samples,
  * Escape clears the range and then the cursor, and a chart with no samples
@@ -52,6 +53,15 @@ describe('chartKey', () => {
     expect(press(at(3), 'Backspace').effect).toBe('reset');
   });
 
+  it('steps the zoom on + and -, with or without a cursor', () => {
+    expect(press(at(3), '+')).toMatchObject({ effect: 'zoomIn', handled: true });
+    expect(press(at(3), '-')).toMatchObject({ effect: 'zoomOut', handled: true });
+    const idle = { at: null, anchor: null };
+    expect(press(idle, '+').effect).toBe('zoomIn');
+    expect(press(idle, '-').effect).toBe('zoomOut');
+    expect(press(at(3), '+').state).toEqual(at(3));
+  });
+
   it('Enter picks the cursor index on a chart with picking and no range', () => {
     expect(press(at(7), 'Enter', { pick: true }).effect).toEqual({ pick: 7 });
     expect(press(at(7), 'Enter').effect).toBeNull();
@@ -85,7 +95,7 @@ describe('chartKey', () => {
   });
 
   it('handles nothing on an empty chart', () => {
-    for (const key of ['ArrowRight', 'Home', 'End', 'PageUp', 'Enter', 'Escape'])
+    for (const key of ['ArrowRight', 'Home', 'End', 'PageUp', 'Enter', 'Escape', '+', '-'])
       expect(press({ at: null, anchor: null }, key, { count: 0, pick: true }).handled).toBe(false);
   });
 
@@ -109,5 +119,14 @@ describe('zoomIn and zoomOut', () => {
     expect(zoomOut([40, 60], [0, 100])).toEqual([30, 70]);
     expect(zoomOut([0, 20], [0, 100])).toEqual([0, 40]);
     expect(zoomIn([5, 5])).toEqual([5, 5]);
+  });
+
+  it('steps out of a zoom taken from the full range back to the full range, in log space too', () => {
+    const full: [number, number] = [Math.log(1), Math.log(3600)];
+    expect(zoomOut(zoomIn(full), full)).toBeNull();
+  });
+
+  it('keeps a zoom that is not yet the full range', () => {
+    expect(zoomOut([0, 40], [0, 100])).toEqual([0, 80]);
   });
 });

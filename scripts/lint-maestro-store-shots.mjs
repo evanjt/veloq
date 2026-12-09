@@ -31,8 +31,14 @@ if (text === undefined) {
   }
 }
 
-const stemOf = (step) => /store-capture\/([^"]+)$/.exec(step?.takeScreenshot ?? '')?.[1];
+const stemOf = (step) =>
+  /store-capture\/([^"]+)$/.exec(step?.takeScreenshot ?? '')?.[1] ??
+  (step?.runFlow?.file === 'helpers/store-shot.yaml' ? step.runFlow.env?.SHOT : undefined);
 const tapsId = (step, id) => step?.tapOn?.id === id;
+// One tap on a row only marks it on the map, so the card opens through the helper.
+const opensRowCard = (step, row) =>
+  step?.runFlow?.file === 'helpers/open-activity-section.yaml' &&
+  String(step.runFlow.env?.ROW) === String(row);
 const sees = (step, id) =>
   step?.extendedWaitUntil?.visible?.id === id || step?.assertVisible?.id === id;
 
@@ -48,12 +54,12 @@ const windowBefore = (stem) => {
 const checks = {
   '02-section': (steps) => {
     const repost = steps.findIndex((s) => tapsId(s, 'activity-regenerate-notification-delayed'));
-    const opened = steps.findIndex((s) => tapsId(s, 'section-inline-plot-0'));
+    const opened = steps.findIndex((s) => opensRowCard(s, 0));
     if (steps.some((s) => tapsId(s, 'section-row-0'))) {
       return 'opens the first row of the library-wide list, which need not be the notified section';
     }
-    if (repost === -1 || opened < repost) {
-      return 'does not open the ride section list entry after the notification is posted';
+    if (repost === -1 || opened === -1 || opened < repost) {
+      return 'does not open the card of the first ride section row after the notification is posted';
     }
     return null;
   },

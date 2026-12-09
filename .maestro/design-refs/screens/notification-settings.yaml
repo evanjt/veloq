@@ -1,0 +1,11 @@
+# One design reference screen, run on its own so a hang names it.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../../helpers/capture-design-ref.yaml
+    env:
+      LINK: "veloq://notification-settings"
+      TARGET: "notification-settings-screen"
+      READY: "notification-settings-screen"
+      NAME: "notification-settings"
+      PAGES: "1"

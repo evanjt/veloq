@@ -1,0 +1,11 @@
+# One design reference screen, run on its own so a hang names it.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../../helpers/capture-design-ref.yaml
+    env:
+      LINK: "veloq://insights?tab=routes"
+      TARGET: "routes-screen"
+      READY: "routes-list"
+      NAME: "tabs-insights-routes"
+      PAGES: "2"

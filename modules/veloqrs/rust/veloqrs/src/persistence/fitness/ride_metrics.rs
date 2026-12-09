@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::sport_settings::thresholds_for;
+use super::sport_settings::{SportSettings, thresholds_for};
+use super::zone_settings::{DEFAULT_POWER_ZONE_PERCENTS, ZoneKind, usable_bounds, zone_bounds};
 use crate::objects::start::FfiStartOutcome;
 use crate::persistence::origin::SOURCE_KEY_PREFIX;
 use crate::persistence::{PersistentEngine, with_persistent_engine_for};
@@ -22,7 +23,7 @@ pub(crate) struct Samples {
 }
 
 /// The figures a ride is judged against.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Judged {
     pub ftp: Option<f64>,
     pub threshold_hr: Option<f64>,
@@ -31,6 +32,13 @@ pub(crate) struct Judged {
     /// Threshold pace as a speed in metres per second. Set only for a sport
     /// that is scored by pace.
     pub threshold_pace: Option<f64>,
+    /// The upper edge of each power zone as a percent of FTP. Empty bins by
+    /// [`DEFAULT_POWER_ZONE_PERCENTS`].
+    pub power_zones: Vec<f64>,
+    /// The upper edge of each heart rate zone in bpm, the athlete's or the
+    /// sport settings'. Empty bins by [`HR_ZONE_PERCENT`] of threshold heart
+    /// rate.
+    pub hr_zone_bpm: Vec<f64>,
 }
 
 /// Which stream the load was worked out from.
@@ -63,11 +71,13 @@ const MAX_HOLD_SECONDS: f64 = 10.0;
 /// The window normalised power rolls its mean over, in seconds.
 const ROLLING_WINDOW: usize = 30;
 
-/// The upper edge of power zones 1 to 6 as a percent of FTP. Zone 7 has none.
-const POWER_ZONE_PERCENT: [f64; 6] = [55.0, 75.0, 90.0, 105.0, 120.0, 150.0];
+/// The zone slots a ride's zone times are stored in. A reading above more
+/// edges than that is counted in the last.
+const ZONE_SLOTS: usize = 7;
 
 /// The upper edge of heart rate zones 1 to 6 as a percent of threshold heart
-/// rate. Zone 7 has none.
+/// rate, used when neither the athlete nor the sport settings list heart rate
+/// zones in bpm. Zone 7 has none.
 const HR_ZONE_PERCENT: [f64; 6] = [80.0, 89.0, 93.0, 99.0, 102.0, 105.0];
 
 /// The steepness of the exponential weight a heart rate reserve fraction is
@@ -144,13 +154,17 @@ fn efficiency(seconds: &[Second], watts: &[f64]) -> Option<f64> {
     mean_heart_rate(seconds).map(|hr| np / hr)
 }
 
-fn zone_of(value: f64, bounds_percent: &[f64; 6], reference: f64) -> usize {
+/// The slot, from 0, that `value` falls in among edges given as percents of
+/// `reference`. An edge belongs to the zone below it, and a reading above every
+/// edge, or above the edges of more zones than there are slots, is the last.
+fn zone_of(value: f64, bounds_percent: &[f64], reference: f64) -> usize {
     // Compared as value times 100 against percent times the reference, so a
     // reading that lands on a bound is not split by rounding.
     bounds_percent
         .iter()
         .take_while(|percent| value * 100.0 > **percent * reference)
         .count()
+        .min(ZONE_SLOTS - 1)
 }
 
 /// The load a heart rate stream earns against a threshold: each second is
@@ -227,18 +241,29 @@ pub(crate) fn compute(samples: &Samples, judged: &Judged) -> RideMetrics {
         out.load_basis = Some(LoadBasis::Pace);
     }
     if let (true, Some(ftp)) = (has_power, ftp) {
-        let mut zones = [0u32; 7];
+        let bounds = if usable_bounds(&judged.power_zones) {
+            judged.power_zones.as_slice()
+        } else {
+            &DEFAULT_POWER_ZONE_PERCENTS[..]
+        };
+        let mut zones = [0u32; ZONE_SLOTS];
         for w in &watts {
-            zones[zone_of(*w, &POWER_ZONE_PERCENT, ftp)] += 1;
+            zones[zone_of(*w, bounds, ftp)] += 1;
         }
         out.power_zone_seconds = Some(zones);
     }
-    if let Some(threshold) = positive(judged.threshold_hr)
+    // Edges in bpm are percents of 100 bpm, so one comparison serves both.
+    let hr_bins = if usable_bounds(&judged.hr_zone_bpm) {
+        Some((judged.hr_zone_bpm.as_slice(), 100.0))
+    } else {
+        positive(judged.threshold_hr).map(|threshold| (&HR_ZONE_PERCENT[..], threshold))
+    };
+    if let Some((bounds, reference)) = hr_bins
         && seconds.iter().any(|s| s.heart_rate.is_some())
     {
-        let mut zones = [0u32; 7];
+        let mut zones = [0u32; ZONE_SLOTS];
         for hr in seconds.iter().filter_map(|s| s.heart_rate) {
-            zones[zone_of(hr, &HR_ZONE_PERCENT, threshold)] += 1;
+            zones[zone_of(hr, bounds, reference)] += 1;
         }
         out.hr_zone_seconds = Some(zones);
     }
@@ -281,11 +306,15 @@ pub(crate) const BODY_KEYS: [&str; 9] = [
     "metrics_source",
 ];
 
-/// The rows the backfill owes work: a stored source row that has power or
-/// heart rate streams and either no mark or a Veloq mark with no load, which a
-/// threshold set since may now give.
+/// The rows the backfill owes work: a stored source row that intervals.icu
+/// does not serve, has power or heart rate streams and carries either no mark
+/// or a Veloq mark with no load, which a threshold set since may now give.
 const OWED_FROM_WHERE: &str = "FROM activity_metrics m
      WHERE m.activity_id >= ?1 AND m.activity_id < 'src.'
+       AND NOT EXISTS (SELECT 1 FROM activities a
+                       WHERE a.id = m.activity_id AND a.intervals_id IS NOT NULL)
+       AND NOT EXISTS (SELECT 1 FROM activity_bodies b
+                       WHERE b.activity_id = m.activity_id AND b.intervals_id IS NOT NULL)
        AND (m.metrics_source IS NULL
             OR (m.metrics_source = 'veloq' AND m.training_load IS NULL))
        AND EXISTS (SELECT 1 FROM activity_streams s
@@ -299,9 +328,6 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// How many rows the backfill owes work.
 pub(crate) fn owed_count(conn: &Connection) -> SqlResult<u64> {
-    if !super::curves_local::is_garmin_only(conn)? {
-        return Ok(0);
-    }
     conn.query_row(
         &format!("SELECT COUNT(*) {OWED_FROM_WHERE}"),
         params![SOURCE_KEY_PREFIX],
@@ -370,26 +396,35 @@ pub fn start_backfill() -> FfiStartOutcome {
     FfiStartOutcome::Started
 }
 
-/// The series of one stored activity as [`Samples`]. The time axis is the
-/// activity's own `time` series when it was stored without a track, else the
-/// track's clock. A series that does not cover the same samples as the time
-/// axis is not used.
-fn samples_of(conn: &Connection, id: &str) -> Option<Samples> {
-    let streams = crate::persistence::streams::pooled::activity_streams(conn, id).ok()?;
-    let find = |kind: &str| streams.iter().find(|s| s.kind == kind).map(|s| &s.data);
-    let time: Vec<f64> = match find("time") {
-        Some(time) => time.iter().map(|t| t.unwrap_or(f64::NAN)).collect(),
+/// The sample clock of one stored activity: its own `time` series when it was
+/// stored without a track, else the track's clock. `None` when it has no clock
+/// or the clock has a gap.
+pub(crate) fn time_axis(
+    conn: &Connection,
+    id: &str,
+    streams: &[crate::net::types::StreamDto],
+) -> Option<Vec<f64>> {
+    let time: Vec<f64> = match streams.iter().find(|s| s.kind == "time") {
+        Some(time) => time.data.iter().map(|t| t.unwrap_or(f64::NAN)).collect(),
         None => crate::persistence::activities::pooled::time_stream(conn, id)?
             .into_iter()
             .map(f64::from)
             .collect(),
     };
-    if time.is_empty() || time.iter().any(|t| !t.is_finite()) {
-        return None;
-    }
+    (!time.is_empty() && time.iter().all(|t| t.is_finite())).then_some(time)
+}
+
+/// The series of one stored activity as [`Samples`]. A series that does not
+/// cover the same samples as the time axis is not used.
+fn samples_of(conn: &Connection, id: &str) -> Option<Samples> {
+    let streams = crate::persistence::streams::pooled::activity_streams(conn, id).ok()?;
+    let time = time_axis(conn, id, &streams)?;
     let covered = time.len();
     let aligned = |kind: &str| {
-        find(kind)
+        streams
+            .iter()
+            .find(|s| s.kind == kind)
+            .map(|s| &s.data)
             .filter(|data| data.len() == covered)
             .cloned()
             .unwrap_or_default()
@@ -561,16 +596,22 @@ impl PersistentEngine {
             return Ok(false);
         }
 
-        // A library that holds intervals.icu shows its numbers and none of ours.
-        if !super::curves_local::is_garmin_only(&self.db)? {
-            return Ok(false);
-        }
         let Some(samples) = samples_of(&self.db, id) else {
             return Ok(false);
         };
         let found = thresholds_for(&self.db, &sport, date);
         let value = |t: Option<super::sport_settings::Sourced>| t.map(|t| t.value);
+        let settings = SportSettings::read(&self.db);
+        let hr_zones = zone_bounds(&self.db, &settings, &sport, ZoneKind::HeartRate);
         let judged = Judged {
+            power_zones: zone_bounds(&self.db, &settings, &sport, ZoneKind::Power).upper,
+            // The default heart rate bands are percents, which this binning
+            // takes of threshold heart rate rather than of maximum.
+            hr_zone_bpm: if hr_zones.source == crate::FfiZoneSource::Default {
+                Vec::new()
+            } else {
+                hr_zones.upper
+            },
             ftp: value(found.ftp),
             threshold_hr: value(found.threshold_hr),
             max_hr: value(found.max_hr),
@@ -600,6 +641,7 @@ impl PersistentEngine {
                  WHERE activity_id = ?1",
                 params![id, scored],
             )?;
+            crate::persistence::body_check::stamp(&self.db, id)?;
             self.write_activity_metrics(&[&row], true)?;
             self.db.execute(
                 "UPDATE activity_metrics SET metrics_source = ? WHERE activity_id = ?",
@@ -614,7 +656,7 @@ impl PersistentEngine {
                 return Err(error);
             }
         }
-        self.activity_metrics.insert(id.to_owned(), row);
+        self.cache_metrics(row);
         self.invalidate_perf_cache();
         Ok(true)
     }
@@ -631,7 +673,7 @@ impl PersistentEngine {
             return Ok(());
         };
         if let Some(scored) = scored_laps(&raw, samples, judged) {
-            self.set_interval_body(id, &scored)?;
+            self.rewrite_interval_body(id, &scored)?;
         }
         Ok(())
     }

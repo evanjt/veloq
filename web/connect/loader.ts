@@ -22,14 +22,34 @@ export type LoaderEnv = {
 const MARK = 'veloq-connect-reloaded';
 
 /**
+ * The mark of a reload for a phone newer than the page. It is its own, since
+ * a load that worked clears the other, and a page that reloaded into the same
+ * build would otherwise reload for ever.
+ */
+const NEWER_PHONE_MARK = 'veloq-connect-reloaded-for-phone';
+
+/**
  * Fetch the page afresh and reload, unless this tab already tried.
  * Resolves true when it reloaded. A tab that cannot keep the mark never
  * reloads, since it could not tell a second failure from a first.
  */
-export async function healFailedLoad(env: LoaderEnv): Promise<boolean> {
+export function healFailedLoad(env: LoaderEnv): Promise<boolean> {
+  return reloadOnce(env, MARK);
+}
+
+/**
+ * Fetch the page afresh and reload for a phone newer than it, once per tab.
+ * Resolves true when it reloaded. When the server still holds the same build,
+ * the page stays and says the phone is newer.
+ */
+export function reloadForNewerPhone(env: LoaderEnv): Promise<boolean> {
+  return reloadOnce(env, NEWER_PHONE_MARK);
+}
+
+async function reloadOnce(env: LoaderEnv, mark: string): Promise<boolean> {
   try {
-    if (env.marks.get(MARK) !== null) return false;
-    env.marks.set(MARK, '1');
+    if (env.marks.get(mark) !== null) return false;
+    env.marks.set(mark, '1');
   } catch {
     return false;
   }

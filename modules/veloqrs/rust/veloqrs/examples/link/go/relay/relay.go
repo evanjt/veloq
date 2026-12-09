@@ -12,9 +12,6 @@ import (
 	"veloq-link-go/link"
 )
 
-// Address is the relay a room is a WebSocket path under.
-const Address = "wss://auth.veloq.fit/link/"
-
 // Server is a relay reached at Base, with a room id appended.
 type Server struct {
 	Base string

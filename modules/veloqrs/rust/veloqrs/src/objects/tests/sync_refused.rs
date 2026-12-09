@@ -290,6 +290,7 @@ fn read_every_screen(now: i64) -> Rows {
         crate::persistence::activities::pooled::feed_card_page(
             conn,
             &crate::FfiActivityBodiesQuery {
+                filters: Default::default(),
                 oldest_ts: None,
                 newest_ts: None,
                 needle: String::new(),

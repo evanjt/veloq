@@ -3,56 +3,54 @@ import {
   setSectionName,
 } from '../../../modules/veloqrs/src/delegates/sections/mutations';
 
-function readyHost(create: jest.Mock) {
+function readyHost(runSectionCreate: jest.Mock) {
   return {
     ready: true,
-    engine: { sections: () => ({ create }) },
-    timed: (_label: string, run: () => string) => run(),
+    engine: { sections: () => ({ runSectionCreate }) },
+    timedAsync: (_label: string, run: () => Promise<string>) => run(),
     notify: jest.fn(),
   } as unknown as Parameters<typeof createSectionFromIndices>[0];
 }
 
 describe('section creation', () => {
-  it('hands the engine the range and no points, and announces the new section', () => {
-    const create = jest.fn(() => 's1');
+  it('matches the library off the JS thread, through the async export, and announces the new section', async () => {
+    const create = jest.fn(async () => 's1');
     const host = readyHost(create);
 
-    expect(createSectionFromIndices(host, 'a1', 2, 5, 'Ride', 'Col')).toBe('s1');
+    await expect(createSectionFromIndices(host, 'a1', 2, 5, 'Ride', 'Col')).resolves.toBe('s1');
 
     expect(create).toHaveBeenCalledWith('Ride', 'Col', 'a1', 2, 5);
     expect(host.notify).toHaveBeenCalledWith('sections');
     expect(host.notify).toHaveBeenCalledWith('groups');
   });
 
-  it('sends an empty name as none', () => {
-    const create = jest.fn(() => 's1');
+  it('sends an empty name as none', async () => {
+    const create = jest.fn(async () => 's1');
 
-    createSectionFromIndices(readyHost(create), 'a1', 0, 1, 'Ride', '');
+    await createSectionFromIndices(readyHost(create), 'a1', 0, 1, 'Ride', '');
 
     expect(create).toHaveBeenCalledWith('Ride', undefined, 'a1', 0, 1);
   });
 
-  it('lets an engine refusal through and creates on the next call', () => {
+  it('lets an engine refusal through and creates on the next call', async () => {
     const create = jest
       .fn()
-      .mockImplementationOnce(() => {
-        throw new Error('Parse error: Section must have at least 2 points');
-      })
-      .mockImplementationOnce(() => 's2');
+      .mockRejectedValueOnce(new Error('Parse error: Section must have at least 2 points'))
+      .mockResolvedValueOnce('s2');
     const host = readyHost(create);
 
-    expect(() => createSectionFromIndices(host, 'a1', 3, 3, 'Ride', undefined)).toThrow(
+    await expect(createSectionFromIndices(host, 'a1', 3, 3, 'Ride', undefined)).rejects.toThrow(
       'at least 2 points'
     );
     expect(host.notify).not.toHaveBeenCalled();
-    expect(createSectionFromIndices(host, 'a1', 3, 4, 'Ride', undefined)).toBe('s2');
+    await expect(createSectionFromIndices(host, 'a1', 3, 4, 'Ride', undefined)).resolves.toBe('s2');
   });
 
-  it('does nothing before the engine is ready', () => {
+  it('does nothing before the engine is ready', async () => {
     const create = jest.fn();
     const host = { ...readyHost(create), ready: false } as ReturnType<typeof readyHost>;
 
-    expect(createSectionFromIndices(host, 'a1', 0, 1, 'Ride', undefined)).toBe('');
+    await expect(createSectionFromIndices(host, 'a1', 0, 1, 'Ride', undefined)).resolves.toBe('');
     expect(create).not.toHaveBeenCalled();
   });
 });

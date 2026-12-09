@@ -44,6 +44,7 @@ import { useTrackStage } from '@/shared/native/useSyncStatus';
 import { colors, darkColors, iconSize, spacing } from '@/theme';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { openExplainer } from '@/shared/app/explainer';
+import { useWellnessSource, wellnessSourceKind } from '@/features/wellness';
 
 type TabType = 'insights' | 'strength' | 'routes' | 'sections';
 
@@ -62,6 +63,7 @@ function InsightsScreenContent() {
   });
 
   const { t } = useTranslation();
+  const wellnessKind = wellnessSourceKind(useWellnessSource());
   const { isDark } = useTheme();
   const { tab, insightId, period } = useLocalSearchParams<{
     tab?: string;
@@ -500,7 +502,7 @@ function InsightsScreenContent() {
             onPress={() =>
               openExplainer({
                 title: t('insights.aboutTitle'),
-                body: aboutInsightsBody(t, activeTab),
+                body: aboutInsightsBody(t, activeTab, wellnessKind),
               })
             }
           >
@@ -513,7 +515,7 @@ function InsightsScreenContent() {
         </UiStack>
       ),
     }),
-    [isDark, t, activeTab]
+    [isDark, t, activeTab, wellnessKind]
   );
 
   // One page per tab, in the tabs' own order. The strip renders page N for

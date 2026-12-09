@@ -225,12 +225,46 @@ jobs:
       # The shared link crate and the example clients are not part of veloqrs, so
       # no partition above runs them. `vault` adds the digest known answers. The
       # engine's own tests drive the Rust example client against the phone's side.
+      # `discover` browses for a test responder on the loopback interface.
       - name: Run link crate and example client tests
         if: matrix.partition == 1
         working-directory: modules/veloqrs/rust
         run: |
-          cargo test -p veloq-link --features client,vault
+          cargo test -p veloq-link --features client,discover,vault
           cargo test -p veloq-link-example
+          cargo test -p veloq-cli --features vault
+
+      # The import crate is what a computer scans a collection with, so it has to
+      # build and pass with no engine behind it. `cargo test -p` builds only the
+      # package's own dependency tree, and the tree is read first so a dependency
+      # on the engine fails here by name rather than compiling it in quietly.
+      - name: Run import crate tests with no engine
+        if: matrix.partition == 1
+        working-directory: modules/veloqrs/rust
+        run: |
+          if cargo tree -p veloq-import -e normal,dev --prefix none | grep -q '^veloqrs '; then
+            echo "veloq-import depends on veloqrs" >&2
+            exit 1
+          fi
+          cargo test -p veloq-import --features vault
+
+      # The Python package is the link library compiled as a module, tested
+      # against the engine itself: an example of the engine crate serves the link
+      # on loopback and a script pairs, reads, imports and exports through it.
+      # VELOQ_REQUIRE_ENGINE turns the skip a missing engine gets locally into a
+      # failure here.
+      - name: Run Python package tests against the engine
+        if: matrix.partition == 1
+        working-directory: python/veloq-link
+        run: |
+          cargo build --manifest-path ../../modules/veloqrs/rust/Cargo.toml -p veloqrs --example link_test_engine
+          python3 -m venv /tmp/veloq-link-venv
+          /tmp/veloq-link-venv/bin/pip install --quiet 'maturin>=1.9.4,<2' 'pytest>=8'
+          VIRTUAL_ENV=/tmp/veloq-link-venv /tmp/veloq-link-venv/bin/maturin develop --quiet
+          /tmp/veloq-link-venv/bin/python -m pytest -q -p no:cacheprovider
+        env:
+          VELOQ_TEST_ENGINE: ${{ github.workspace }}/modules/veloqrs/rust/target/debug/examples/link_test_engine
+          VELOQ_REQUIRE_ENGINE: '1'
 
       - name: Upload test report
         if: always()
@@ -270,14 +304,14 @@ jobs:
 
       - name: Check formatting
         working-directory: modules/veloqrs/rust
-        run: cargo fmt -p veloqrs -p veloq-link -p veloq-link-example --check
+        run: cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-example -p veloq-cli -p veloq-python --check
 
       # Every target and feature, so a test, bench or example is linted too.
       # This is also the bench type-check: clippy over all targets compiles
       # every bench without linking it, which `cargo check --benches` did.
       - name: Clippy
         working-directory: modules/veloqrs/rust
-        run: cargo clippy -p veloqrs -p veloq-link -p veloq-link-example --all-targets --all-features -- -D warnings
+        run: cargo clippy -p veloqrs -p veloq-link -p veloq-import -p veloq-link-example -p veloq-cli -p veloq-python --all-targets --all-features -- -D warnings
 
   # Every check that needs only node_modules, behind one install. They were four
   # jobs across two workflows, each paying its own checkout and npm ci, and one

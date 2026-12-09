@@ -35,13 +35,10 @@ tags:
       id: "section-inline-plot-0"
     timeout: 90000
 
-- tapOn:
-    id: "section-inline-plot-0"
-
-- extendedWaitUntil:
-    visible:
-      id: "section-detail-screen"
-    timeout: 10000
+- runFlow:
+    file: helpers/open-activity-section.yaml
+    env:
+      ROW: 0
 
 - runFlow:
     file: helpers/sheet-scroll-to.yaml

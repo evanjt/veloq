@@ -29,6 +29,8 @@ jest.mock('expo-router', () => ({
   useSegments: () => ['(tabs)', 'map'],
 }));
 jest.mock('@/features/maps', () => ({
+  resolveFocusActivityId: jest.requireActual('@/features/maps/lib/linkedFocus')
+    .resolveFocusActivityId,
   ...jest.requireActual('@/features/maps/lib/mapDistanceBand'),
   DEFAULT_MAP_PERIOD: 'all',
   ...jest.requireActual('@/features/maps/lib/filterSheet'),

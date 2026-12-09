@@ -263,6 +263,12 @@ export const UNSUPPORTED_LISTING_CLAIMS: ListingClaim[] = [
     ],
   },
   {
+    claim: 'iCloud backup',
+    reason:
+      'the iOS build writes no backup to iCloud Drive; archives an earlier build left there are read for a restore only',
+    phrases: ['iCloud Drive', 'iCloud 云盘'],
+  },
+  {
     claim: 'paywall',
     reason: 'the app is free: no feature is unlocked by a purchase or a store install',
     phrases: [

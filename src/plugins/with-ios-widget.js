@@ -541,12 +541,17 @@ function compileExistingSource(proj, name, targetUuid) {
   proj.addToPbxSourcesBuildPhase(build);
 }
 
+/** The bundle id of the widget extension, derived from the app's. */
+function targetBundleId(appBundleId) {
+  return `${appBundleId}.${TARGET}`;
+}
+
 /** Create the extension target, its phases, its group and its build settings. */
 function createWidgetTarget(proj, { bundleId, version, buildNumber }) {
   // Before the target, not after: `addTarget` makes the app depend on it, and
   // that write is dropped when the two sections are absent.
   ensureTargetDependencySections(proj);
-  const target = proj.addTarget(TARGET, 'app_extension', TARGET, `${bundleId}.${TARGET}`);
+  const target = proj.addTarget(TARGET, 'app_extension', TARGET, targetBundleId(bundleId));
 
   proj.addBuildPhase([], 'PBXSourcesBuildPhase', 'Sources', target.uuid);
   proj.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', target.uuid);
@@ -667,6 +672,7 @@ module.exports = function withIosWidget(config) {
 };
 
 module.exports.applyWidgetBuildSettings = applyWidgetBuildSettings;
+module.exports.targetBundleId = targetBundleId;
 module.exports.writeWidgetBundles = writeWidgetBundles;
 module.exports.writeWidgetFiles = writeWidgetFiles;
 module.exports.writeWidgetStrings = writeWidgetStrings;

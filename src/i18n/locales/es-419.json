@@ -300,7 +300,7 @@
         "imperial": "Imperial"
       },
       "thresholds": {
-        "note": "Un valor que ingresas se guarda en el teléfono y se usa antes que el de intervals.icu o el de tus archivos de actividad.",
+        "note": "Un valor que ingresas se guarda en el teléfono y rige desde el día de al lado, hoy por defecto. Las actividades anteriores conservan el valor con el que se evaluaron, y se usa antes que el de intervals.icu o el de tus archivos de actividad.",
         "invalid": "Ingresa un número mayor que cero, o deja la celda en blanco para usar los archivos de actividad.",
         "sports": {
           "Run": "Carrera"

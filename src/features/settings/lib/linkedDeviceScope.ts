@@ -33,3 +33,15 @@ export function scopeSummary(scope: readonly string[], t: TFunction): string {
   if (rights.length === 1) return t('remoteLink.scopeReadOnly');
   return rights.map((right) => t(WORD_KEYS[right])).join(', ');
 }
+
+/** The rights the athlete may switch on a paired device's own page. Delete is never offered. */
+export const ADJUSTABLE_RIGHTS = ['edit', 'import'] as const;
+type AdjustableRight = (typeof ADJUSTABLE_RIGHTS)[number];
+
+/** The rights a device holds once `right` is switched `on` or off, every other right kept. */
+export function scopeWith(scope: readonly string[], right: AdjustableRight, on: boolean): string[] {
+  return RIGHTS.filter((each) => {
+    if (each === right) return on;
+    return each === 'read' || scope.includes(each);
+  });
+}

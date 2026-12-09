@@ -15,7 +15,11 @@ import {
   getTerrainPreviewCacheSize,
 } from '@/features/maps/lib/storage/terrainPreviewCache';
 import { clearCrashLog } from '@/shared/debug/crashLog';
-import { forgetCachedAthleteId, forgetStoredActivityCount } from './cachedAthleteId';
+import {
+  forgetCachedAthleteId,
+  forgetLibraryIdMirror,
+  forgetStoredActivityCount,
+} from './cachedAthleteId';
 import { deleteRecordTemporaries, platformRecordUri } from './platformRecord';
 import { clearImageDiskCache } from '@/shared/native/imageDiskCache';
 import { deleteCachedAthleteFiles } from './cacheFiles';
@@ -382,6 +386,7 @@ export async function wipeLibrary(): Promise<void> {
   const { deleteBackupFiles } = require('@/features/settings/lib/autobackup/backends/localBackend');
   const { deleteStagedRidePacks } = require('@/features/settings/lib/autobackup/ridePacks');
   const { discardHeldImport } = require('@/features/settings/lib/heldImport');
+  const { deleteOpenedActivityFiles } = require('@/features/settings/lib/openedBackup');
   const {
     useNotificationPreferences,
   } = require('@/features/settings/stores/NotificationPreferencesStore');
@@ -448,10 +453,12 @@ export async function wipeLibrary(): Promise<void> {
     ...LEGACY_LIBRARY_KEYS.map((key) => () => removeSetting(key)),
     () => forgetCachedAthleteId(),
     () => forgetStoredActivityCount(),
+    () => forgetLibraryIdMirror(),
     () => forgetInsightFingerprint(),
     () => deleteBackupFiles(),
     () => deleteStagedRidePacks(),
     () => discardHeldImport(),
+    () => deleteOpenedActivityFiles(),
     () => deleteCachedAthleteFiles(),
     () => clearWebdavConfig(),
     () => removeBackupKey(),

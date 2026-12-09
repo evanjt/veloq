@@ -1,0 +1,34 @@
+# One theme's pass over the design reference screens: demo mode in THEME, the screens a deep link
+# opens (screens/, one flow each so a hang names its screen), then the screens only tapping reaches.
+# design-refs.yaml runs one pass per theme. scripts/capture-design-refs-android.sh runs the same
+# units one command at a time.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: setup.yaml
+- runFlow: screens/tabs-feed.yaml
+- runFlow: screens/about.yaml
+- runFlow: screens/account.yaml
+- runFlow: screens/activity-id-not-found.yaml
+- runFlow: screens/activity-id-ride.yaml
+- runFlow: screens/activity-id-run.yaml
+- runFlow: screens/activity-id-strength.yaml
+- runFlow: screens/backup-settings.yaml
+- runFlow: screens/cache-settings.yaml
+- runFlow: screens/display-settings.yaml
+- runFlow: screens/notification-settings.yaml
+- runFlow: screens/record.yaml
+- runFlow: screens/recordings.yaml
+- runFlow: screens/recordings-id.yaml
+- runFlow: screens/summary-card-settings.yaml
+- runFlow: screens/tabs-fitness.yaml
+- runFlow: screens/tabs-fitness-week.yaml
+- runFlow: screens/tabs-insights-insights.yaml
+- runFlow: screens/tabs-insights-routes.yaml
+- runFlow: screens/tabs-insights-sections.yaml
+- runFlow: screens/tabs-insights-strength.yaml
+- runFlow: screens/tabs-map.yaml
+- runFlow: screens/tabs-map-activity.yaml
+- runFlow: screens/tabs-settings.yaml
+- runFlow:
+    file: navigation.yaml

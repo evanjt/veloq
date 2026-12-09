@@ -6,6 +6,7 @@ import { spacing } from '@/theme';
 import { Button } from '@/shared/ui/Button';
 import { InlineNotice } from '@/shared/ui/InlineNotice';
 import { GrantAccessButton } from './GrantAccessButton';
+import { UseApiKeyButton } from './UseApiKeyButton';
 
 interface SaveErrorBannerProps {
   /** Error text to display. If falsy, the banner renders nothing. */
@@ -18,6 +19,11 @@ interface SaveErrorBannerProps {
   isOAuthLoading: boolean;
   /** Invoked when the user taps "Grant Access" */
   onUpgradePermissions: () => void;
+  /**
+   * When provided beside the permission fix, offers signing out to sign in
+   * with an API key. Set when the sign-in service could not be reached.
+   */
+  onUseApiKey?: (() => void) | undefined;
   /**
    * When provided, shows a "Retry" button for a failure the same attempt can
    * get past. Omitted for a refusal, a missing file, and permission and network
@@ -51,6 +57,7 @@ export function SaveErrorBanner({
   showPermissionFix,
   isOAuthLoading,
   onUpgradePermissions,
+  onUseApiKey,
   onRetry,
   isRetrying = false,
   onOpenRecording,
@@ -73,6 +80,9 @@ export function SaveErrorBanner({
     >
       {showPermissionFix ? (
         <GrantAccessButton onPress={onUpgradePermissions} loading={isOAuthLoading} />
+      ) : null}
+      {showPermissionFix && onUseApiKey ? (
+        <UseApiKeyButton testID="save-error-use-api-key" onPress={onUseApiKey} />
       ) : null}
       {!showPermissionFix && onFreeSpace ? (
         <Button variant="secondary" label={t('common.freeUpSpace')} onPress={onFreeSpace} />

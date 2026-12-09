@@ -55,12 +55,12 @@ import {
   ContextMenu,
   DataTable,
   SearchField,
-  PeriodPicker,
   SegmentedControl,
   SplitPane,
   type Column,
 } from "../ui";
-import { listPaneWidths } from "../ui/listPane";
+import { PeriodPicker } from "../ui/PeriodPicker";
+import { LIST_PANE_PROPS } from "../ui/listPane";
 import { MapLayersPanel } from "./MapControls";
 import { MapPane } from "./MapPane";
 import { MapTimeline } from "./MapTimeline";
@@ -946,7 +946,7 @@ export function MapScreen({
       <SplitPane
         label={listLabel(state.list)}
         storageKey="connect.map.listWidth"
-        {...listPaneWidths()}
+        {...LIST_PANE_PROPS}
         fill
         stackBelow={1100}
         collapsed={!state.panel}

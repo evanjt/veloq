@@ -45,6 +45,8 @@ const none = {
   intents: 0,
   recordings: 0,
   routeNames: 0,
+  ridesCarried: 0,
+  ridesLost: 0,
 };
 
 let alertSpy: jest.SpyInstance;
@@ -97,6 +99,18 @@ describe('LibraryRebuiltNotice', () => {
     expect(lastAlert().body).toContain('engine.quarantine.kept.sections:14');
     expect(lastAlert().body).toContain('engine.quarantine.resyncing');
     expect(lastAlert().body).not.toContain('engine.quarantine.keptNothing');
+  });
+
+  it('names the rides carried and says which were lost and how to bring them back', async () => {
+    mockTake.mockReturnValue({ ...none, ridesCarried: 3, ridesLost: 2 });
+    captureQuarantineReport();
+    await render(<LibraryRebuiltNotice />);
+
+    expect(lastAlert().body).toBe(
+      'engine.quarantine.kept.lead(engine.quarantine.kept.ridesCarried:3)\n' +
+        'engine.quarantine.ridesLost:2\n' +
+        'engine.quarantine.resyncing'
+    );
   });
 
   it('speaks once however often it rerenders, and the engine is asked once per open', async () => {

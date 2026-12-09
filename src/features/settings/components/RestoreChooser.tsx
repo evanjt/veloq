@@ -1,10 +1,10 @@
 /**
  * The ways a library comes back, offered wherever a restore is: a file, a
  * WebDAV server entered inline, Veloq's own Google Drive folder on Android,
- * Veloq's own iCloud Drive folder on iPhone, and a line on the phone's own
- * backup, which the app can neither list nor fetch because the platform returns
- * it only while a new phone is set up. Signed out, a chosen backup is held for
- * the sign-in.
+ * the earlier backups in Veloq's iCloud Drive folder on iPhone, which are read
+ * and never written, and a line on the phone's own backup, which the app can
+ * neither list nor fetch because the platform returns it only while a new
+ * phone is set up. Signed out, a chosen backup is held for the sign-in.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -14,7 +14,7 @@ import { Button, Txt } from '@/shared/ui';
 import { spacing } from '@/theme';
 
 import { useImportDatabaseBackup } from '../hooks/useBackup';
-import { webdavBackend, type BackupBackend, type BackupEntry } from '../lib/autobackup/backends';
+import { webdavBackend, type BackupEntry, type RestoreSource } from '../lib/autobackup/backends';
 import {
   googleDriveBackend,
   isGoogleDriveSupported,
@@ -165,7 +165,7 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
   }, [t]);
 
   const handleRestore = useCallback(
-    async (backend: BackupBackend, entry: BackupEntry) => {
+    async (backend: RestoreSource, entry: BackupEntry) => {
       if (running.current) return;
       running.current = true;
       setRestoring(entry.id);

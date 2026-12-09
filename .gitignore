@@ -134,6 +134,7 @@ widget-captures/
 *.md
 # The one README the link examples are documented in.
 !modules/veloqrs/rust/veloqrs/examples/link/README.md
+!python/veloq-link/README.md
 
 # Private device databases and exports. Real training data never enters the repo.
 modules/veloqrs/rust/veloqrs/tests/fixtures/private/
@@ -169,3 +170,6 @@ connect-screenshots/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# The connect page the veloq command embeds, from npm run package:connect -- --dir connect-page
+connect-page/

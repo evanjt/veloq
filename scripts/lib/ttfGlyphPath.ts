@@ -108,7 +108,7 @@ function glyphContours(tables: Tables, index: number): Contour[] {
   for (const end of ends) {
     const contour: Contour = [];
     for (let i = from; i <= end; i++) {
-      contour.push({ x: xs[i], y: ys[i], on: (flags[i] & 1) === 1 });
+      contour.push({ x: xs[i] ?? 0, y: ys[i] ?? 0, on: ((flags[i] ?? 0) & 1) === 1 });
     }
     result.push(contour);
     from = end + 1;
@@ -160,14 +160,17 @@ function contourPath(contour: Contour, at: (p: Point) => string): string {
   });
   // Start on an on-curve point; with none, on the midpoint of the first two.
   let first = contour.findIndex((p) => p.on);
+  const last = contour[n - 1];
+  const head = contour[0];
+  if (last === undefined || head === undefined) return '';
   let start: Point;
   let rest: Point[];
   if (first >= 0) {
-    start = contour[first];
+    start = contour[first] ?? head;
     rest = [...contour.slice(first + 1), ...contour.slice(0, first)];
   } else {
     first = 0;
-    start = mid(contour[n - 1], contour[0]);
+    start = mid(last, head);
     rest = [...contour];
   }
   let d = `M${at(start)}`;

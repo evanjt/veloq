@@ -617,19 +617,19 @@
       "colorKey": "default",
       "id": "weekHours",
       "label": "Week",
-      "spoken": "Week 1 h 30 min, improved",
-      "trendDir": "up",
+      "spoken": "Week 1 h 30 min, steady",
+      "trendDir": "flat",
       "value": "1 h 30 min",
-      "verdict": "improved"
+      "verdict": "flat"
     },
     {
       "colorKey": "default",
       "id": "weekCount",
       "label": "#",
-      "spoken": "Activities 1, improved",
-      "trendDir": "up",
+      "spoken": "Activities 1, steady",
+      "trendDir": "flat",
       "value": "1",
-      "verdict": "improved"
+      "verdict": "flat"
     },
     {
       "colorKey": "default",

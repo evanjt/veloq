@@ -12,6 +12,11 @@ import { render, within } from '@testing-library/react-native';
 import RecordingSettingsScreen from '@/app/recording-settings';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
 
+jest.mock('@tanstack/react-query', () => {
+  const actual = jest.requireActual('@tanstack/react-query');
+  const queryClient = new actual.QueryClient();
+  return { ...actual, useQueryClient: () => queryClient };
+});
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysWithValues());
 jest.mock('@/shared/app', () => ({

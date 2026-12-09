@@ -722,7 +722,8 @@ export function tooltipLeft(x: number, width: number, min: number, max: number):
 export type KeyState = { at: number | null; anchor: number | null };
 
 /** What a key asks of the chart beyond moving the cursor. */
-export type KeyEffect = { zoom: IndexRange } | { pick: number } | 'reset' | null;
+export type KeyEffect =
+  { zoom: IndexRange } | { pick: number } | 'reset' | 'zoomIn' | 'zoomOut' | null;
 
 export type KeyResult = {
   state: KeyState;
@@ -741,8 +742,9 @@ const rangeOf = (state: KeyState): IndexRange | null =>
 /**
  * The keyboard map every chart shares. Arrows move the cursor, with Shift they
  * grow a range from where it was; Home, End, PageUp and PageDown jump it; Enter
- * zooms to the range or picks the sample under the cursor when `canPick`; 0 and
- * Backspace reset the zoom; Escape clears the range, then the cursor.
+ * zooms to the range or picks the sample under the cursor when `canPick`; + shows
+ * the middle half of the domain and - one step wider; 0 and Backspace reset the
+ * zoom; Escape clears the range, then the cursor.
  */
 export function chartKey(
   state: KeyState,
@@ -781,6 +783,11 @@ export function chartKey(
       return move((state.at ?? -1) + page, shift);
     case 'PageUp':
       return move((state.at ?? count) - page, shift);
+    case '+':
+    case '=':
+      return idle(true, 'zoomIn');
+    case '-':
+      return idle(true, 'zoomOut');
     case '0':
     case 'Backspace':
       return idle(true, 'reset');
@@ -811,7 +818,9 @@ export function zoomIn(domain: [number, number]): [number, number] {
 export function zoomOut(domain: [number, number], full: [number, number]): [number, number] | null {
   const width = (domain[1] - domain[0]) * 2;
   const span = full[1] - full[0];
-  if (width >= span) return null;
+  // Doubling a half taken from `full` can land a rounding error short of `full`, which would
+  // leave the ends out; that is the whole range.
+  if (width >= span * (1 - 1e-9)) return null;
   const middle = (domain[0] + domain[1]) / 2;
   const low = Math.min(full[1] - width, Math.max(full[0], middle - width / 2));
   return [low, low + width];

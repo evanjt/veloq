@@ -28,6 +28,7 @@ jest.mock('@/shared/native/engine', () => {
   return { getEngine, isEngineReady: () => getEngine() != null };
 });
 jest.mock('@/features/wellness', () => ({
+  useHasWellnessSource: () => true,
   useWellness: () => ({ data: [] }),
 }));
 jest.mock('@/features/insights/lib/computeInsightsData', () => ({

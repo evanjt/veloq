@@ -172,7 +172,7 @@ pub(crate) fn rebuild_signatures(
         let Some(blob) = codec::track_blob(conn, id)? else {
             continue;
         };
-        let codec::TrackRead::Present(points) = codec::TrackRead::from_blob(&blob) else {
+        let codec::TrackRead::Present(points) = codec::TrackRead::of_row(conn, id, &blob) else {
             continue;
         };
         if let Some(signature) = RouteSignature::from_points(id, &points, config) {
@@ -2233,7 +2233,7 @@ pub(crate) mod pooled {
         stmt.query_map(params.as_slice(), |row| {
             let id: String = row.get(0)?;
             let blob: Vec<u8> = row.get(1)?;
-            let points = crate::persistence::codec::TrackRead::from_blob(&blob)
+            let points = crate::persistence::codec::TrackRead::of_row(conn, &id, &blob)
                 .into_option("representative_track_previews", &id)
                 .filter(|points| points.len() > 1);
             Ok(points.map(|points| (id, crate::persistence::screens::preview_line(&points))))

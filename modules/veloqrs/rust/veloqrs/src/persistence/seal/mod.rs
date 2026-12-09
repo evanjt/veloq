@@ -502,4 +502,4 @@ pub fn open_with_dek(bytes: &[u8], dek: Dek) -> Result<Opened, SealError> {
 
 #[cfg(all(test, not(veloq_unseal)))]
 #[path = "tests.rs"]
-mod tests;
+pub(crate) mod tests;

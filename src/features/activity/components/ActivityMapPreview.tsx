@@ -1,4 +1,4 @@
-import { useDrawnMapStyle } from '@/features/maps/hooks/useDrawnMapStyle';
+import { useDrawnMapStyle } from '@/features/maps';
 import React, { useMemo, useState, useEffect } from 'react';
 import { View, Image, StyleSheet } from 'react-native';
 import { useIsFocused } from 'expo-router';

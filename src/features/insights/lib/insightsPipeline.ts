@@ -22,6 +22,7 @@ import type {
 } from 'veloqrs';
 
 import type { Insight, PeriodComparison, SectionRankingScores, SeriesPoint } from '../types';
+import type { WellnessSourceKind } from '@/features/wellness';
 import { generateInsights, recordConsolidation } from './generateInsights';
 import type { ConsolidationDrop } from './generateInsights';
 import { insightPairKeys, sectionPairKey } from './sectionIdentity';
@@ -81,6 +82,10 @@ function namedSectionChanges(
 interface InsightsEnv {
   /** Whether the athlete has route matching on; sections-derived cards need it. */
   routeMatchingOn: boolean;
+  /** Whether the library has a source that serves wellness; the HRV card needs one. */
+  wellnessOn?: boolean | undefined;
+  /** Which source serves the library's wellness; the HRV card names it. */
+  wellnessKind?: WellnessSourceKind | undefined;
   /** Whether the experimental aerobic efficiency trend is on. */
   efficiencyTrendsOn: boolean;
   /** A ledger row's `at` as an instant. */
@@ -369,7 +374,8 @@ export function computeInsightsFromData(
         weekAgainstChronic: toComparison(ffiData.weekAgainstChronic),
         efficiencyTrends,
         sectionChanges,
-        hrvTrend: ffiData.hrvTrend ?? null,
+        hrvTrend: env.wellnessOn !== false ? (ffiData.hrvTrend ?? null) : null,
+        hrvSource: env.wellnessKind ?? null,
         stalePrOpportunities: ffiData.stalePrOpportunities ?? [],
         routeInsights: routeMatchingOn ? (ffiData.routeInsights ?? []) : [],
         routeInsightCounts: {

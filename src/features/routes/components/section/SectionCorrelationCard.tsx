@@ -11,6 +11,14 @@ import { FfiCorrelation_Tags } from 'veloqrs';
 import type { FfiSectionCorrelation } from 'veloqrs';
 import { Badge, ChartCard, Stack, Switch, Txt } from '@/shared/ui';
 import { InfoButton } from '@/features/settings';
+import {
+  hrvLabel,
+  showsSelfReport,
+  useHasWellnessSource,
+  useWellnessSource,
+  wellnessSourceKind,
+  wellnessSourceLine,
+} from '@/features/wellness';
 import { correlationReading, type CorrelationStrength } from '../../lib/correlationReading';
 import { spacing } from '@/theme';
 import { formatDecimal } from '@/shared/format';
@@ -31,6 +39,9 @@ const VARIABLE_LABEL_KEYS: Record<string, string> = {
   mood: 'sections.correlationVarMood',
   motivation: 'sections.correlationVarMotivation',
 };
+
+/** The variables only an athlete's own daily report records. */
+const SELF_REPORT_VARIABLES = new Set(['soreness', 'fatigue', 'stress', 'mood', 'motivation']);
 
 const STRENGTH_LABEL_KEYS: Record<CorrelationStrength, string> = {
   none: 'sections.correlationNoClearLink',
@@ -83,11 +94,24 @@ export function SectionCorrelationCard({
 }: SectionCorrelationCardProps) {
   const { t } = useTranslation();
   const [showRaw, setShowRaw] = useState(false);
-  if (correlations.length === 0) return null;
+  const hasWellnessSource = useHasWellnessSource();
+  const source = useWellnessSource();
+  const sourceKind = wellnessSourceKind(source);
+  // A source that records no self-report leaves those rows out rather than reading them as empty.
+  const rows = showsSelfReport(source)
+    ? correlations
+    : correlations.filter((row) => !SELF_REPORT_VARIABLES.has(row.variable));
+  if (rows.length === 0 || !hasWellnessSource) return null;
+  const sourceLine = wellnessSourceLine(sourceKind, t);
 
   const renderRow = (row: FfiSectionCorrelation) => {
     const labelKey = VARIABLE_LABEL_KEYS[row.variable];
-    const label = labelKey ? t(labelKey as never) : row.variable;
+    const label =
+      row.variable === 'hrv'
+        ? hrvLabel(sourceKind, t)
+        : labelKey
+          ? t(labelKey as never)
+          : row.variable;
     const testID = `section-correlation-row-${row.direction}-${row.variable}`;
     const result = row.result;
 
@@ -148,9 +172,9 @@ export function SectionCorrelationCard({
     );
   };
 
-  const renderCollapsed = (direction: string, rows: FfiSectionCorrelation[]) => {
+  const renderCollapsed = (direction: string, group: FfiSectionCorrelation[]) => {
     const largest = Math.max(
-      ...rows.map((row) => (row.result as { inner: { n: number } }).inner.n)
+      ...group.map((row) => (row.result as { inner: { n: number } }).inner.n)
     );
     return (
       <Txt
@@ -197,25 +221,30 @@ export function SectionCorrelationCard({
         />
       </Stack>
 
-      {groupByDirection(correlations).map(([direction, rows]) => (
+      {groupByDirection(rows).map(([direction, group]) => (
         <View key={direction} style={styles.group}>
           <Txt role="label">
             {DIRECTION_LABEL_KEYS[direction]
               ? t(DIRECTION_LABEL_KEYS[direction] as never)
               : direction}
           </Txt>
-          {rows.some(hasCoefficient) ? (
+          {group.some(hasCoefficient) ? (
             <>
               <Txt {...MUTED} testID={`section-correlation-family-${direction}`}>
-                {t('sections.correlationFamily', { count: rows[0]?.familySize ?? 0 })}
+                {t('sections.correlationFamily', { count: group[0]?.familySize ?? 0 })}
               </Txt>
-              {rows.map(renderRow)}
+              {group.map(renderRow)}
             </>
           ) : (
-            renderCollapsed(direction, rows)
+            renderCollapsed(direction, group)
           )}
         </View>
       ))}
+      {sourceLine ? (
+        <Txt {...MUTED} testID="section-correlation-source">
+          {sourceLine}
+        </Txt>
+      ) : null}
     </ChartCard>
   );
 }

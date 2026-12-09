@@ -2,9 +2,9 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   flex-wrap: wrap;
-  margin-top: var(--space-lg);
+  margin-top: var(--web-space-lg);
   /* Every tab holds a toolbar of one height, so the panel below starts at the same place. */
   min-height: var(--web-size-control);
 }
@@ -12,14 +12,14 @@
 #fitness-page .grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
-  gap: var(--space-md);
+  gap: var(--web-space-md);
 }
 
 #fitness-page .panel {
   background: var(--card);
   border: var(--stroke-1) solid var(--border);
   border-radius: var(--web-radius-lg);
-  padding: var(--space-sm-plus) var(--space-md);
+  padding: var(--web-space-sm-plus) var(--web-space-md);
 }
 
 #fitness-page .panel.wide {
@@ -27,7 +27,7 @@
 }
 
 #fitness-page h3 {
-  margin: 0 0 var(--space-sm);
+  margin: 0 0 var(--web-space-sm);
 }
 
 #fitness-page figure {
@@ -54,7 +54,7 @@
 #fitness-page .readout {
   color: var(--text-muted);
   min-height: 1.4em;
-  margin: var(--space-xs) 0 0;
+  margin: var(--web-space-xs) 0 0;
 }
 
 #fitness-page .bars,
@@ -87,9 +87,9 @@
 #fitness-page .zones li {
   display: grid;
   grid-template-columns: 5.625rem minmax(0, 1fr) 6.875rem;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   align-items: center;
-  margin: var(--space-xs) 0;
+  margin: var(--web-space-xs) 0;
 }
 
 #fitness-page .zones span:nth-child(2) {
@@ -105,7 +105,7 @@
 
 :is(#fitness-page, #insights-page) .plain-table :is(th, td) {
   text-align: left;
-  padding: var(--space-xs) var(--space-sm);
+  padding: var(--web-space-xs) var(--web-space-sm);
   border-bottom: var(--stroke-1) solid var(--border);
 }
 
@@ -113,7 +113,7 @@
 #insights-page .columns {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   align-items: start;
 }
 
@@ -121,11 +121,11 @@
 #insights-page .column {
   display: flex;
   flex-direction: column;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   min-width: 0;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 56.25rem) {
   #fitness-page .columns,
   #insights-page .columns {
     grid-template-columns: minmax(0, 1fr);
@@ -144,19 +144,19 @@
 }
 
 #fitness-page .year h4 {
-  margin: var(--space-sm) 0 var(--space-xs);
+  margin: var(--web-space-sm) 0 var(--web-space-xs);
 }
 
 #fitness-page .weeks {
   display: flex;
-  gap: var(--space-xxs);
+  gap: var(--web-space-xxs);
   overflow-x: auto;
 }
 
 #fitness-page .week {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xxs);
+  gap: var(--web-space-xxs);
 }
 
 #fitness-page .day {
@@ -204,7 +204,7 @@
   background: var(--card);
   border: var(--stroke-1) solid var(--border);
   border-radius: var(--web-radius-lg);
-  padding: var(--space-sm-plus) var(--space-md);
+  padding: var(--web-space-sm-plus) var(--web-space-md);
 }
 
 #insights-page figure {
@@ -218,7 +218,7 @@
 
 #insights-page .readout {
   color: var(--text-muted);
-  margin: var(--space-xs) 0 0;
+  margin: var(--web-space-xs) 0 0;
 }
 
 #insights-page tbody tr {
@@ -231,32 +231,32 @@
 }
 
 .insight-cards article {
-  padding: var(--space-sm-plus) var(--space-md);
+  padding: var(--web-space-sm-plus) var(--web-space-md);
   border: var(--stroke-1) solid var(--border);
   border-radius: var(--web-radius-lg);
 }
 
 .insight-cards h3 {
-  margin: 0 0 var(--space-xs);
+  margin: 0 0 var(--web-space-xs);
 }
 
 .insight-cards .subtitle {
-  margin: 0 0 var(--space-sm);
+  margin: 0 0 var(--web-space-sm);
   color: var(--text-muted);
 }
 
 .insight-cards details {
-  margin-top: var(--space-sm);
+  margin-top: var(--web-space-sm);
 }
 
 /* The fitness dashboard: a strip of tiles, then cards on the page grid. */
 
 #fitness-tiles {
-  margin: var(--space-md) 0;
+  margin: var(--web-space-md) 0;
 }
 
 #insights-cards-anchor {
-  scroll-margin-top: var(--space-lg);
+  scroll-margin-top: var(--web-space-lg);
 }
 
 /* The insights page: links to the detail pages, a card grid beside a drawer, and the planned
@@ -267,7 +267,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
 }
 
 #insights-page .insight-cards .card-head a {
@@ -277,9 +277,9 @@
 #insights-page .cards-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   align-items: start;
-  margin-bottom: var(--space-md);
+  margin-bottom: var(--web-space-md);
 }
 
 #insights-page .cards-row.with-drawer {
@@ -293,7 +293,7 @@
 }
 
 #insights-page .insight-cards .category {
-  margin: 0 0 var(--space-xs);
+  margin: 0 0 var(--web-space-xs);
   color: var(--text-muted);
   font-size: var(--web-type-caption-size);
 }
@@ -304,8 +304,8 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(17.5rem, 22.5rem));
   justify-content: start;
-  gap: var(--space-sm-plus);
-  margin: 0 0 var(--space-md);
+  gap: var(--web-space-sm-plus);
+  margin: 0 0 var(--web-space-md);
   padding: 0;
   list-style: none;
 }
@@ -334,14 +334,14 @@
 }
 
 #insights-page .insight-cards article .line {
-  margin: 0 0 var(--space-sm);
+  margin: 0 0 var(--web-space-sm);
 }
 
 #insights-page #insight-drawer {
   position: sticky;
-  top: var(--space-md);
+  top: var(--web-space-md);
   min-width: 0;
-  padding: var(--space-sm-plus) var(--space-md);
+  padding: var(--web-space-sm-plus) var(--web-space-md);
   background: var(--card);
   border: var(--stroke-1) solid var(--border);
   border-radius: var(--web-radius-md);
@@ -351,18 +351,18 @@
   display: flex;
   justify-content: space-between;
   align-items: start;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
 }
 
 #insights-page #insight-drawer h3,
 #insights-page #insight-drawer h4 {
-  margin: 0 0 var(--space-xs);
+  margin: 0 0 var(--web-space-xs);
 }
 
 #insights-page .figures {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   margin: 0;
 }
 
@@ -377,7 +377,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 56.25rem) {
   #insights-page .cards-row.with-drawer {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -388,7 +388,7 @@
 #fitness-page .fitness-overview {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   align-items: start;
   max-width: 125rem;
 }
@@ -397,11 +397,11 @@
 #fitness-page .fitness-rail {
   display: flex;
   flex-direction: column;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   min-width: 0;
 }
 
-@media (min-width: 1200px) {
+@media (min-width: 75rem) {
   #fitness-page .fitness-overview {
     grid-template-columns: repeat(12, minmax(0, 1fr));
   }
@@ -420,17 +420,17 @@
 #fitness-page .fitness-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   align-items: start;
 }
 
-@media (min-width: 1200px) {
+@media (min-width: 75rem) {
   #fitness-page .fitness-layout[data-opened] {
     grid-template-columns: minmax(0, 1fr) 22rem;
   }
 
   #fitness-page .fitness-opened {
     position: sticky;
-    top: var(--space-md);
+    top: var(--web-space-md);
   }
 }

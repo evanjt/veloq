@@ -52,7 +52,7 @@ pub fn answer(request: &str) -> String {
             if let Some(platform) = params["platform"].as_str() {
                 record_hello(platform);
             }
-            let answer = hello_answer("", protocol);
+            let answer = hello_answer("", protocol, None);
             return json!({ "id": parsed["id"], "result": answer }).to_string();
         }
     }

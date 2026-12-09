@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
+import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
 import { useNotificationPermission } from '@/shared/app/permissions/notifications';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
@@ -31,6 +32,7 @@ export function NotificationSection() {
   const { t } = useTranslation();
   const authMethod = useAuthStore((s) => s.authMethod);
   const isDemoMode = useAuthStore((s) => s.isDemoMode);
+  const origin = useLibraryOrigin();
   const {
     enabled,
     privacyAccepted,
@@ -161,7 +163,11 @@ export function NotificationSection() {
             testID="settings-notifications-oauth-hint"
             style={[settingsStyles.hintText, isDark && settingsStyles.textSecondary]}
           >
-            {t('notifications.settings.requiresOAuth')}
+            {t(
+              origin.intervals
+                ? 'notifications.settings.requiresOAuth'
+                : 'notifications.settings.requiresIntervals'
+            )}
           </Text>
         ) : (
           // press-area: a link row

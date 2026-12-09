@@ -36,6 +36,14 @@ const request = jest.mocked(requestNotificationPermission);
 const prefs = () => useNotificationPreferences.getState();
 const answer = () => useWhatsNewStore.getState().tourOffer.answers.notifications;
 
+/** The text each node carries itself, skipping the wrappers that nest further elements. */
+function textOf(testID: string): string[] {
+  return screen
+    .getAllByTestId(testID)
+    .map((node) => node.props.children)
+    .filter((children): children is string => typeof children === 'string');
+}
+
 async function press(testID: string): Promise<void> {
   await act(async () => {
     fireEvent.press(screen.getByTestId(testID));
@@ -62,10 +70,11 @@ describe('the examples', () => {
     const examples = screen.getAllByTestId('tour-notification-example');
     expect(examples.length).toBeGreaterThanOrEqual(2);
 
-    const titles = screen.getAllByTestId('tour-notification-example-title');
-    const bodies = screen.getAllByTestId('tour-notification-example-body');
-    for (const node of [...titles, ...bodies]) {
-      const text = String(node.props.children);
+    const titles = textOf('tour-notification-example-title');
+    const bodies = textOf('tour-notification-example-body');
+    expect(titles).toHaveLength(examples.length);
+    expect(bodies).toHaveLength(examples.length);
+    for (const text of [...titles, ...bodies]) {
       expect(NOTIFICATION_TEMPLATE_KEYS.some((key) => text.startsWith(key))).toBe(true);
     }
   });

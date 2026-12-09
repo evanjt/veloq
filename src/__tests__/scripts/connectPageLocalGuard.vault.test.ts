@@ -90,7 +90,7 @@ describe('connect page local guard', () => {
 
   it('passes the policy the page is deployed with', () => {
     expect(DEPLOYED).toContain(
-      "connect-src 'self' wss://auth.veloq.fit https://tiles.openfreemap.org https://tiles.maps.eox.at https://s3.amazonaws.com/elevation-tiles-prod/;"
+      "connect-src 'self' wss://auth.veloq.fit https://auth.veloq.fit https://tiles.openfreemap.org https://tiles.maps.eox.at https://s3.amazonaws.com/elevation-tiles-prod/;"
     );
     expect(guard(fixture({ 'web/connect/index.html': withPolicy(DEPLOYED) }))).toMatchObject({
       status: 0,
@@ -140,7 +140,10 @@ describe('connect page local guard', () => {
     ],
     [
       'a host for workers',
-      DEPLOYED.replace('worker-src blob:', 'worker-src blob: https://cdn.example.com'),
+      DEPLOYED.replace(
+        "worker-src 'self' blob:",
+        "worker-src 'self' blob: https://cdn.example.com"
+      ),
       'worker-src allows https://cdn.example.com',
     ],
     [

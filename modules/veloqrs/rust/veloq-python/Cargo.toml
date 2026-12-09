@@ -1,0 +1,20 @@
+[package]
+name = "veloq-python"
+version = "0.5.0"
+edition = "2024"
+authors = ["Evan Thomas <evan@evanjt.com>"]
+license = "Apache-2.0"
+publish = false
+description = "Python bindings over the link library: pair, find, read, import and export"
+
+[lib]
+name = "_native"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["abi3-py311"] }
+serde_json = "1.0"
+veloq-link = { path = "../veloq-link", features = ["client", "discover"] }
+veloq-import = { path = "../veloq-import" }
+veloq-link-example = { path = "../veloqrs/examples/link/rust" }
+tempfile = "3.27"

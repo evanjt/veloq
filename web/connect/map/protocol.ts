@@ -27,6 +27,8 @@ export const GEO_KINDS: Record<string, { method: string; params: (key: string) =
   track: { method: 'geo.track', params: (key) => ({ id: key }) },
   'activity-overlay': { method: 'geo.activityOverlay', params: (key) => ({ id: key }) },
   'route-lines': { method: 'geo.routeLines', params: () => ({}) },
+  // The key is the URL-encoded JSON of the ask: the map's filters and how many lines to draw.
+  tracks: { method: 'geo.tracks', params: (key) => JSON.parse(key) as object },
   sections: { method: 'geo.sections', params: () => ({}) },
   route: { method: 'geo.route', params: (key) => ({ groupId: key }) },
   'route-attempts': { method: 'geo.routeAttempts', params: (key) => ({ groupId: key }) },
@@ -72,11 +74,15 @@ export function parse(url: string): Parsed {
     const [kind = '', ...rest] = path.split('/');
     const entry = GEO_KINDS[kind];
     if (!entry) return { kind: 'refused', reason: `no geo kind ${kind}` };
-    return {
-      kind: 'geo',
-      method: entry.method,
-      params: entry.params(decodeURIComponent(rest.join('/'))),
-    };
+    try {
+      return {
+        kind: 'geo',
+        method: entry.method,
+        params: entry.params(decodeURIComponent(rest.join('/'))),
+      };
+    } catch {
+      return { kind: 'refused', reason: `not a ${kind} key: ${rest.join('/')}` };
+    }
   }
   const base = /^heatmap-(.+)$/.exec(host)?.[1];
   if (base !== undefined) {

@@ -9,9 +9,13 @@
 //! already there, and the page sends the rest.
 //!
 //! `import.commit` checks the whole spool against the digest `begin` named and
-//! hands the file to the import job; a spool that does not match is deleted.
-//! A spool nobody commits is deleted by [`sweep`] when it has not been written
-//! to for a day.
+//! hands the file to a scan, which classes each entry and stores nothing; a
+//! spool that does not match is deleted. The page reads the scan's preview and
+//! stores what it found only when the athlete confirms it, through
+//! `import.confirm`. Each step answers under the import id `begin` gave, so the
+//! page asks after its own import and no other. A spool nobody commits, and an
+//! archive nobody confirms, is deleted by [`sweep`] when it has not been
+//! written to for a day.
 //!
 //! An inbound frame is `[u8 version, u8 flags, u32 import id, u32 seq, bytes]`,
 //! the numbers big-endian like a reply frame's, with at most [`MAX_PAYLOAD`]
@@ -35,17 +39,20 @@ use super::digest::Sha256Stream;
 pub const IMPORTS: &str = "imports";
 
 /// The most bytes of the archive one frame carries.
-pub const MAX_PAYLOAD: usize = 16 * 1024;
+pub const MAX_PAYLOAD: usize = veloq_link::frames::IMPORT_PAYLOAD_BYTES;
 
 /// The bytes before the payload.
-pub const HEADER_BYTES: usize = 10;
+pub const HEADER_BYTES: usize = veloq_link::frames::IMPORT_HEADER_BYTES;
 
 /// The frame layout this build reads.
-pub const FRAME_VERSION: u8 = 1;
+pub const FRAME_VERSION: u8 = veloq_link::frames::FRAME_VERSION;
 
-/// The largest archive a begin is accepted for. The measured collection of
-/// 1,600 rides is 91 MB zipped.
+/// The largest archive the phone sends back out.
 pub const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// The largest size a begin may name: the largest whole number a JSON number
+/// carries exactly. The free-space check bounds an archive well before this.
+pub const MAX_BEGIN_BYTES: u64 = (1 << 53) - 1;
 
 /// How long a spool may go unwritten before [`sweep`] deletes it.
 pub const STALE_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
@@ -56,6 +63,10 @@ pub const FREE_SPACE_MARGIN: u64 = 256 * 1024 * 1024;
 
 /// The longest name a begin carries.
 const MAX_NAME_BYTES: usize = 255;
+
+/// The committed imports kept by id. The oldest is forgotten past this, and its
+/// status then answers idle.
+const MAX_HANDED: usize = 64;
 
 /// What `import.begin` asks.
 #[derive(Debug, Clone, Deserialize)]
@@ -99,11 +110,35 @@ struct Import {
     file: File,
 }
 
+/// Where an import stands, by its id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stage {
+    /// Its bytes are still arriving.
+    Receiving,
+    /// Its archive is whole and the phone is scanning it.
+    Scanning,
+    /// The scan ended as run `run_id`, which the preview reads and a confirm
+    /// stores.
+    Scanned { run_id: i64, confirmed: bool },
+    /// The scan stopped before its end and left nothing.
+    Halted(crate::net::import::Halt),
+}
+
+/// An import whose archive is whole, from its commit on.
+struct Handed {
+    id: u32,
+    browser: String,
+    /// The archive as the scan reads it.
+    path: PathBuf,
+    stage: Stage,
+}
+
 /// The imports in progress and a count of the frames dropped.
 #[derive(Default)]
 pub struct Spools {
     last_id: u32,
     imports: Vec<Import>,
+    handed: std::collections::VecDeque<Handed>,
     dropped: u64,
 }
 
@@ -121,9 +156,17 @@ fn is_digest(text: &str) -> bool {
 /// The extension a name says its archive has, among those the walk reads.
 fn extension_of(name: &str) -> Option<&'static str> {
     let lower = name.to_ascii_lowercase();
-    [("zip", ".zip"), ("gz", ".gz"), ("fit", ".fit")]
-        .into_iter()
-        .find_map(|(extension, suffix)| lower.ends_with(suffix).then_some(extension))
+    [
+        ("zip", ".zip"),
+        ("gz", ".gz"),
+        ("tar", ".tar"),
+        ("tgz", ".tgz"),
+        ("fit", ".fit"),
+        ("gpx", ".gpx"),
+        ("tcx", ".tcx"),
+    ]
+    .into_iter()
+    .find_map(|(extension, suffix)| lower.ends_with(suffix).then_some(extension))
 }
 
 /// The bytes free to this process on the volume holding `root`, `None` where
@@ -165,7 +208,74 @@ impl Spools {
         Self {
             last_id: 0,
             imports: Vec::new(),
+            handed: std::collections::VecDeque::new(),
             dropped: 0,
+        }
+    }
+
+    /// Where import `id` stands, `None` for an id this registry does not hold.
+    pub fn stage(&self, id: u32) -> Option<Stage> {
+        if self.imports.iter().any(|import| import.id == id) {
+            return Some(Stage::Receiving);
+        }
+        self.handed
+            .iter()
+            .find(|handed| handed.id == id)
+            .map(|handed| handed.stage.clone())
+    }
+
+    /// Keep import `id` of `browser`, whose archive at `path` a scan is about
+    /// to read.
+    pub fn hand(&mut self, browser: &str, id: u32, path: PathBuf) {
+        if self.handed.len() >= MAX_HANDED {
+            self.handed.pop_front();
+        }
+        self.handed.push_back(Handed {
+            id,
+            browser: browser.to_owned(),
+            path,
+            stage: Stage::Scanning,
+        });
+    }
+
+    /// Record how the scan of import `id` ended: as run `run_id`, or halted.
+    /// An import cancelled while it scanned is no longer held and stays gone,
+    /// and the answer is then false.
+    pub fn scanned(&mut self, id: u32, ended: Result<i64, crate::net::import::Halt>) -> bool {
+        let Some(handed) = self.handed.iter_mut().find(|handed| handed.id == id) else {
+            return false;
+        };
+        handed.stage = match ended {
+            Ok(run_id) => Stage::Scanned {
+                run_id,
+                confirmed: false,
+            },
+            Err(halt) => Stage::Halted(halt),
+        };
+        true
+    }
+
+    /// The scanned run of `browser`'s import `id`, for its confirm.
+    pub fn run_to_confirm(&self, browser: &str, id: u32) -> Result<i64, String> {
+        let handed = self
+            .handed
+            .iter()
+            .find(|handed| handed.id == id && handed.browser == browser)
+            .ok_or("no such import")?;
+        match handed.stage {
+            Stage::Scanned { run_id, .. } => Ok(run_id),
+            Stage::Scanning | Stage::Receiving => Err("the import is still being scanned".into()),
+            Stage::Halted(_) => Err("the scan of this import stopped before its end".into()),
+        }
+    }
+
+    /// Mark import `id` confirmed, so a cancel no longer deletes what the job
+    /// reads.
+    pub fn confirmed(&mut self, id: u32) {
+        if let Some(handed) = self.handed.iter_mut().find(|handed| handed.id == id)
+            && let Stage::Scanned { confirmed, .. } = &mut handed.stage
+        {
+            *confirmed = true;
         }
     }
 
@@ -198,14 +308,14 @@ impl Spools {
         if !is_digest(&ask.sha256) {
             return Err("sha256 is not 64 lowercase hex digits".into());
         }
-        if ask.size == 0 || ask.size > MAX_BYTES {
-            return Err(format!("size must be 1 to {MAX_BYTES} bytes"));
+        if ask.size == 0 || ask.size > MAX_BEGIN_BYTES {
+            return Err(format!("size must be 1 to {MAX_BEGIN_BYTES} bytes"));
         }
         if ask.name.len() > MAX_NAME_BYTES {
             return Err("name is too long".into());
         }
-        let extension =
-            extension_of(&ask.name).ok_or("only a zip, a FIT or a gzipped FIT can be imported")?;
+        let extension = extension_of(&ask.name)
+            .ok_or("only a zip, a tar, a FIT, a gzipped FIT, a GPX or a TCX can be imported")?;
 
         if self
             .imports
@@ -346,8 +456,8 @@ impl Spools {
         }
     }
 
-    /// Forget the imports `browser` began, deleting their spools. Imports of
-    /// other browsers stay.
+    /// Forget the imports `browser` began, deleting their spools and every
+    /// archive not confirmed. Imports of other browsers stay.
     pub fn forget(&mut self, browser: &str) {
         let (gone, kept): (Vec<Import>, Vec<Import>) = std::mem::take(&mut self.imports)
             .into_iter()
@@ -356,14 +466,70 @@ impl Spools {
         for import in gone {
             let _ = std::fs::remove_file(&import.part);
         }
+        self.handed.retain(|handed| {
+            if handed.browser != browser {
+                return true;
+            }
+            if !matches!(
+                handed.stage,
+                Stage::Scanned {
+                    confirmed: true,
+                    ..
+                }
+            ) {
+                let _ = std::fs::remove_file(&handed.path);
+            }
+            false
+        });
     }
 
-    /// Delete the spool of import `id`.
-    pub fn cancel(&mut self, browser: &str, id: u32) -> Result<(), String> {
-        let at = self.position(browser, id)?;
-        let import = self.imports.remove(at);
-        std::fs::remove_file(&import.part).map_err(|error| error.to_string())
+    /// Discard import `id`: delete its spool, or the archive it scanned and
+    /// nothing was stored from. An import the athlete confirmed is stopped
+    /// with `import.stop`, not cancelled. Answers whether it was scanning, so
+    /// the caller stops the scan.
+    pub fn cancel(&mut self, browser: &str, id: u32) -> Result<Cancelled, String> {
+        if let Ok(at) = self.position(browser, id) {
+            let import = self.imports.remove(at);
+            std::fs::remove_file(&import.part).map_err(|error| error.to_string())?;
+            return Ok(Cancelled::Spool);
+        }
+        let at = self
+            .handed
+            .iter()
+            .position(|handed| handed.id == id && handed.browser == browser)
+            .ok_or("no such import")?;
+        if matches!(
+            self.handed[at].stage,
+            Stage::Scanned {
+                confirmed: true,
+                ..
+            }
+        ) {
+            return Err("the import was confirmed: stop it instead".into());
+        }
+        let handed = self.handed.remove(at).ok_or("no such import")?;
+        match std::fs::remove_file(&handed.path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.to_string()),
+        }
+        Ok(if handed.stage == Stage::Scanning {
+            Cancelled::Scan
+        } else {
+            Cancelled::Archive
+        })
     }
+}
+
+/// What a cancel discarded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cancelled {
+    /// The bytes received so far.
+    Spool,
+    /// An archive a scan was still reading.
+    Scan,
+    /// An archive scanned and not confirmed.
+    Archive,
 }
 
 /// The commit of an import already taken out of the registry: hash its spool,
@@ -468,7 +634,10 @@ fn with_spools<R>(work: impl FnOnce(&mut Spools) -> R) -> R {
 /// at `db_path`, as a wipe of the library does. A database with no directory
 /// of its own, such as an in-memory one, has no spools.
 pub fn forget_all_beside(db_path: &str) {
-    with_spools(|spools| spools.imports.clear());
+    with_spools(|spools| {
+        spools.imports.clear();
+        spools.handed.clear();
+    });
     let Some(dir) = Path::new(db_path)
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())
@@ -496,12 +665,14 @@ pub fn files_root() -> Result<PathBuf, String> {
 
 /// `import.begin` for `browser`.
 pub fn begin(browser: &str, ask: &Begin) -> Result<Begun, String> {
+    super::service::touch_transfer();
     let root = files_root()?;
     with_spools(|spools| spools.begin(&root, browser, ask))
 }
 
 /// One inbound binary frame from `browser`.
 pub fn frame(browser: &str, bytes: &[u8]) -> Frame {
+    super::service::touch_transfer();
     let outcome = with_spools(|spools| spools.frame(browser, bytes));
     if let Frame::Dropped(reason) = outcome {
         log::debug!("remote link: an import frame was dropped: {reason}");
@@ -509,17 +680,41 @@ pub fn frame(browser: &str, bytes: &[u8]) -> Frame {
     outcome
 }
 
-/// `import.commit` for `browser`: the archive goes to the import job.
+/// `import.commit` for `browser`: the whole archive goes to a scan on a thread
+/// of its own, which stores nothing. Its status reads `scanning` until the scan
+/// ends.
 pub fn commit(browser: &str, id: u32) -> Result<(), String> {
     let install = crate::persistence::engine_install();
-    commit_shared(&SPOOLS, browser, id, digest_of, |path| {
-        if crate::net::import::start(install, path.to_path_buf()) {
-            Ok(())
-        } else {
-            Err("an import or a Garmin pull is already running".to_owned())
+    let path = commit_shared(&SPOOLS, browser, id, digest_of, |_| Ok(()))?;
+    with_spools(|spools| spools.hand(browser, id, path.clone()));
+    crate::threads::spawn_named("veloq-link-scan", move || {
+        let scanned =
+            crate::net::import::scan_collection(install, &path, crate::net::import::Origin::Link);
+        let ended = scanned.map(|scanned| scanned.scan.run_id);
+        let halted = ended.is_err();
+        let held = with_spools(|spools| spools.scanned(id, ended));
+        if halted || !held {
+            let _ = std::fs::remove_file(&path);
         }
-    })
-    .map(drop)
+    });
+    Ok(())
+}
+
+/// `import.confirm` for `browser`: store what the scan of import `id` classed
+/// new or enhances, on the import job's thread.
+pub fn confirm(browser: &str, id: u32) -> Result<(), String> {
+    let run_id = with_spools(|spools| spools.run_to_confirm(browser, id))?;
+    if !crate::net::import::confirm(crate::persistence::engine_install(), run_id) {
+        return Err("an import or a Garmin pull is already running".to_owned());
+    }
+    with_spools(|spools| spools.confirmed(id));
+    Ok(())
+}
+
+/// Where import `id` stands in this process, `None` for an id it never gave
+/// or has forgotten.
+pub fn stage(id: u32) -> Option<Stage> {
+    with_spools(|spools| spools.stage(id))
 }
 
 /// Forget every import in progress that `browser` began, as an unlink does.
@@ -529,7 +724,10 @@ pub fn forget_browser(browser: &str) {
 
 /// `import.cancel` for `browser`.
 pub fn cancel(browser: &str, id: u32) -> Result<(), String> {
-    with_spools(|spools| spools.cancel(browser, id))
+    if with_spools(|spools| spools.cancel(browser, id))? == Cancelled::Scan {
+        crate::net::import::cancel_scan();
+    }
+    Ok(())
 }
 
 /// Delete the spools nobody finished, which the link does as it starts.

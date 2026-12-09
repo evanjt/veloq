@@ -67,6 +67,7 @@ fn neighbours_agree_with_the_feed_page_row_for_row() {
     ]);
     let page = engine
         .feed_cards(&crate::FfiActivityBodiesQuery {
+            filters: Default::default(),
             oldest_ts: None,
             newest_ts: None,
             needle: String::new(),

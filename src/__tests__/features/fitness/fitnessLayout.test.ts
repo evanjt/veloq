@@ -7,7 +7,11 @@
  */
 import type { FfiLayoutBlock } from 'veloqrs';
 
-import { fitnessBlocksOnPage, hiddenFitnessBlocks } from '@/features/fitness/lib/fitnessLayout';
+import {
+  editableFitnessBlocks,
+  fitnessBlocksOnPage,
+  hiddenFitnessBlocks,
+} from '@/features/fitness/lib/fitnessLayout';
 import { LAYOUT_BLOCK_LABEL_KEYS } from '@/shared/app/layoutBlockLabels';
 
 const block = (id: string, shown = true, anchor = false): FfiLayoutBlock => ({ id, shown, anchor });
@@ -71,5 +75,29 @@ describe('fitness layout', () => {
     expect(Object.keys(LAYOUT_BLOCK_LABEL_KEYS.fitness).sort()).toEqual(
       DEFAULT.map((b) => b.id).sort()
     );
+  });
+
+  it('leaves the wellness card out of a library with no wellness source, and counts it hidden by nobody', () => {
+    expect(fitnessBlocksOnPage(DEFAULT, 'fitness', { wellness: false })).toEqual([
+      'chart',
+      'definitions',
+    ]);
+    expect(fitnessBlocksOnPage(DEFAULT, 'fitness', { wellness: true })).toEqual([
+      'chart',
+      'wellness',
+      'definitions',
+    ]);
+    expect(fitnessBlocksOnPage(DEFAULT, 'calendar', { wellness: false })).toEqual([
+      'week',
+      'calendar',
+      'season',
+    ]);
+  });
+
+  it('offers the layout editor no wellness card in a library with no wellness source', () => {
+    expect(editableFitnessBlocks(DEFAULT, { wellness: false }).map((b) => b.id)).not.toContain(
+      'wellness'
+    );
+    expect(editableFitnessBlocks(DEFAULT, { wellness: true })).toEqual(DEFAULT);
   });
 });

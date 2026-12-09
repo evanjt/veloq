@@ -54,6 +54,7 @@ jest.mock('@/shared/storage', () => ({
   clearAuthOnly: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock('@/features/auth/lib/accountChange', () => ({
+  getLibraryId: jest.fn(async () => null),
   getCachedAthleteId: jest.fn().mockResolvedValue('i-first'),
   accountChangeAction: jest.fn().mockReturnValue('wipe'),
   confirmAccountChange: jest.fn().mockResolvedValue(true),

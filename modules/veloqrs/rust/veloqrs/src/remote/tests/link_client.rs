@@ -7,15 +7,18 @@
 
 use super::*;
 use crate::persistence::PersistentEngine;
+use crate::remote::direct::{DirectLink, DirectLinks, Listener};
 use crate::remote::pairing::{Invitation, Pairing, Stage};
 use crate::remote::protocol::answer;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use veloq_link::client::Error;
-use veloq_link::pairing::room_for;
+use veloq_link::endpoints::Endpoints;
+use veloq_link::pairing::{direct_credentials, room_for};
 use veloq_link::request::Farewell;
 use veloq_link_example::flow::{Settings, pair, read_library, reconnect};
 use veloq_link_example::relay::Relay;
+use veloq_link_example::saved::Saved;
 
 const FEED: &str = r#"{"limit":5}"#;
 const NOW_WALL: i64 = 1_737_100_000;
@@ -27,6 +30,11 @@ struct Phone {
     pairing: Mutex<Option<Pairing>>,
     spent: Mutex<HashSet<[u8; 32]>>,
     pinned: Mutex<Vec<String>>,
+    /// The address the phone's hello names as its direct listener, when set.
+    hello_direct: Mutex<Option<SocketAddr>>,
+    /// The phone's certificate fingerprint and the secret each linked client
+    /// derives its direct credentials from, once the pairing has been kept.
+    direct: Mutex<Option<(String, [u8; 32])>>,
 }
 
 impl Phone {
@@ -51,6 +59,8 @@ impl Phone {
             pairing: Mutex::new(None),
             spent: Mutex::new(HashSet::new()),
             pinned: Mutex::new(Vec::new()),
+            hello_direct: Mutex::new(None),
+            direct: Mutex::new(None),
         })
     }
 
@@ -87,6 +97,15 @@ impl Gate for Phone {
     fn answer(&self, presented: &str, local: &str, request: &str) -> String {
         let parsed: Value = serde_json::from_str(request).unwrap();
         let method = parsed["method"].as_str().unwrap_or_default();
+        if method == "link.hello"
+            && let Some(address) = *self.hello_direct.lock().unwrap()
+        {
+            let mut reply: Value =
+                serde_json::from_str(&answer(&self.engine.lock().unwrap().db, request)).unwrap();
+            reply["result"]["direct"] =
+                json!({ "address": address.ip().to_string(), "port": address.port() });
+            return reply.to_string();
+        }
         if !method.starts_with("pair.") {
             return answer(&self.engine.lock().unwrap().db, request);
         }
@@ -118,6 +137,57 @@ impl Gate for Phone {
     fn changed(&self) -> Option<u64> {
         None
     }
+}
+
+impl DirectLinks for Phone {
+    fn live(&self) -> Vec<DirectLink> {
+        let pending = self
+            .pairing
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|pairing| pairing.direct_link(now_utc()));
+        let Some((phone, secret)) = self.direct.lock().unwrap().clone() else {
+            return pending.into_iter().collect();
+        };
+        self.pinned
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|client| DirectLink {
+                client: client.clone(),
+                credentials: direct_credentials(&secret, client, &phone),
+                presented: None,
+            })
+            .chain(pending)
+            .collect()
+    }
+}
+
+/// A relay that fails every exchange and counts the calls.
+struct Down {
+    calls: usize,
+}
+
+impl Relay for Down {
+    fn exchange(&mut self, _: &str, _: &str, _: Duration) -> Result<String, Error> {
+        self.calls += 1;
+        Err(Error::TimedOut)
+    }
+}
+
+/// The phone's listener, open on loopback for the pairing `saved` holds, under
+/// the certificate the relay's phone presented.
+fn listener_for(phone: &Arc<Phone>, relay: &InProcess, saved: &Saved) -> Listener {
+    *phone.direct.lock().unwrap() = Some((saved.phone.clone(), saved.secret));
+    Listener::open(
+        loopback(),
+        relay.certificate.clone(),
+        phone.clone(),
+        phone.clone(),
+        Duration::from_secs(15),
+    )
+    .expect("the listener binds")
 }
 
 /// The relay's job done in process: the offer goes straight to the phone.
@@ -161,6 +231,9 @@ fn settings() -> Settings {
         wait: Duration::from_secs(10),
         name: "Example client".into(),
         version: "test".into(),
+        phone_address: None,
+        direct_only: false,
+        endpoints: Endpoints::default(),
     }
 }
 
@@ -203,6 +276,42 @@ fn the_example_client_pairs_and_reads_the_page_the_engine_answers() {
 }
 
 #[test]
+fn a_client_keeping_a_read_sends_have_and_reads_same_until_it_moves() {
+    let (phone, mut relay, saved) = paired();
+    relay
+        .peers
+        .drain(..)
+        .for_each(|p| p.stop(DisconnectReason::Disconnected));
+    let (mut connection, _) = reconnect(&mut relay, &settings(), &saved).unwrap();
+    let feed: Value = serde_json::from_str(FEED).unwrap();
+    let wait = Duration::from_secs(10);
+
+    let first = connection.ask_held("feed.page", &feed, wait).unwrap();
+    assert_eq!(connection.same_answers(), 0);
+    let second = connection.ask_held("feed.page", &feed, wait).unwrap();
+    assert_eq!(connection.same_answers(), 1);
+    assert_eq!(second, first);
+
+    phone
+        .engine
+        .lock()
+        .unwrap()
+        .upsert_activity_bodies(&[(
+            "i3".into(),
+            1_737_140_000,
+            r#"{"id":"i3","type":"Ride","name":"Late loop","moving_time":900}"#.into(),
+        )])
+        .unwrap();
+    let third = connection.ask_held("feed.page", &feed, wait).unwrap();
+    assert_eq!(connection.same_answers(), 1);
+    assert_eq!(third["matchedCount"], 3);
+    relay
+        .peers
+        .drain(..)
+        .for_each(|p| p.stop(DisconnectReason::Disconnected));
+}
+
+#[test]
 fn a_paired_client_reconnects_in_the_room_its_secret_names_with_no_invitation() {
     let (phone, mut relay, saved) = paired();
     let invitation_room = relay.rooms[0].clone();
@@ -229,6 +338,203 @@ fn a_paired_client_reconnects_in_the_room_its_secret_names_with_no_invitation() 
         .peers
         .drain(..)
         .for_each(|p| p.stop(DisconnectReason::Disconnected));
+}
+
+#[test]
+fn a_client_holding_the_listeners_address_reconnects_with_a_relay_that_fails_and_reads() {
+    let (phone, mut relay, mut saved) = paired();
+    relay
+        .peers
+        .drain(..)
+        .for_each(|p| p.stop(DisconnectReason::Disconnected));
+    let listener = listener_for(&phone, &relay, &saved);
+    saved.phone_address = Some(listener.address());
+    let mut down = Down { calls: 0 };
+
+    let (mut connection, hello) =
+        reconnect(&mut down, &settings(), &saved).expect("the client reaches the listener");
+
+    assert_eq!(down.calls, 0);
+    assert!(hello.methods.iter().any(|name| name == "feed.page"));
+    let feed: Value = serde_json::from_str(FEED).unwrap();
+    let page = connection
+        .ask("feed.page", &feed, Duration::from_secs(10))
+        .unwrap();
+    let expected = phone.engine_reply(&format!(
+        r#"{{"id":1,"method":"feed.page","params":{FEED}}}"#
+    ));
+    assert_eq!(page, expected["result"]);
+    listener.close(DisconnectReason::Disconnected);
+}
+
+/// Scenario: a client that was never paired is given the address of the
+/// phone's listener, shows its invitation, and the relay is down.
+/// Expected behaviour: the first pairing completes over the listener with no
+/// relay call, keeps the certificate the phone presented, and the client reads
+/// the page the engine answers.
+#[test]
+fn a_fresh_client_given_the_listeners_address_pairs_with_the_relay_down_and_reads() {
+    let phone = Phone::new();
+    let certificate = certificate();
+    let listener = Listener::open(
+        loopback(),
+        certificate.clone(),
+        phone.clone(),
+        phone.clone(),
+        Duration::from_secs(15),
+    )
+    .expect("the listener binds");
+    let mut down = Down { calls: 0 };
+    let direct = Settings {
+        phone_address: Some(listener.address()),
+        ..settings()
+    };
+
+    let (saved, mut connection, hello) = pair(&mut down, &direct, now_utc(), |qr| phone.scan(qr))
+        .expect("the client pairs over the listener");
+
+    assert_eq!(down.calls, 0);
+    assert_eq!(
+        saved.phone,
+        veloq_link::pairing::fingerprint_of(&certificate.certificate)
+    );
+    assert_eq!(
+        phone.pinned.lock().unwrap().as_slice(),
+        [saved.identity.fingerprint()]
+    );
+    assert!(hello.methods.iter().any(|name| name == "feed.page"));
+    let feed: Value = serde_json::from_str(FEED).unwrap();
+    let page = connection
+        .ask("feed.page", &feed, Duration::from_secs(10))
+        .unwrap();
+    let expected = phone.engine_reply(&format!(
+        r#"{{"id":1,"method":"feed.page","params":{FEED}}}"#
+    ));
+    assert_eq!(page, expected["result"]);
+    listener.close(DisconnectReason::Disconnected);
+}
+
+/// Scenario: a never-paired client is set to connect directly only and has no
+/// address for the phone.
+/// Expected behaviour: the pairing fails at once, saying an address is needed,
+/// and the relay is never called.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_direct_only_pairing_with_no_address_fails_before_the_relay() {
+    let phone = Phone::new();
+    let mut down = Down { calls: 0 };
+    let only = Settings {
+        direct_only: true,
+        ..settings()
+    };
+    let mut shown = false;
+
+    let failure = pair(&mut down, &only, now_utc(), |_| shown = true)
+        .err()
+        .expect("no address is known");
+
+    assert!(matches!(failure, Error::Setup(_)), "{failure}");
+    assert!(!shown, "no invitation is shown that cannot be answered");
+    assert_eq!(down.calls, 0);
+    drop(phone);
+}
+
+#[test]
+fn direct_only_with_no_listener_open_fails_naming_the_address_and_never_calls_the_relay() {
+    let (_phone, mut relay, mut saved) = paired();
+    relay
+        .peers
+        .drain(..)
+        .for_each(|p| p.stop(DisconnectReason::Disconnected));
+    let silent = std::net::UdpSocket::bind(loopback().to_string() + ":0").unwrap();
+    let address = silent.local_addr().unwrap();
+    saved.phone_address = Some(address);
+    let mut down = Down { calls: 0 };
+    let only = Settings {
+        direct_only: true,
+        ..settings()
+    };
+
+    let failure = reconnect(&mut down, &only, &saved)
+        .err()
+        .expect("no phone answers");
+
+    assert_eq!(failure, Error::Unreachable(address));
+    assert!(failure.to_string().contains(&address.to_string()));
+    assert_eq!(down.calls, 0);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_address_a_hello_names_is_kept_in_the_pairing() {
+    let phone = Phone::new();
+    let address: SocketAddr = "192.0.2.9:29170".parse().unwrap();
+    *phone.hello_direct.lock().unwrap() = Some(address);
+    let mut relay = in_process(&phone);
+    let (mut saved, connection, hello) =
+        pair(&mut relay, &settings(), now_utc(), |qr| phone.scan(qr)).expect("the client pairs");
+    assert_eq!(hello.direct, Some(address));
+    assert_eq!(saved.phone_address, Some(address));
+    drop(connection);
+
+    let other: SocketAddr = "192.0.2.20:29171".parse().unwrap();
+    let mut named = hello.clone();
+    named.direct = Some(other);
+    assert!(saved.keep(&named));
+    assert_eq!(saved.phone_address, Some(other));
+    assert!(!saved.keep(&named));
+    named.direct = None;
+    assert!(
+        !saved.keep(&named),
+        "a hello naming none keeps what was kept"
+    );
+    assert_eq!(saved.phone_address, Some(other));
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_kept_address_that_no_longer_answers_falls_back_to_the_relay() {
+    let (_phone, mut relay, mut saved) = paired();
+    relay
+        .peers
+        .drain(..)
+        .for_each(|p| p.stop(DisconnectReason::Disconnected));
+    let silent = std::net::UdpSocket::bind(loopback().to_string() + ":0").unwrap();
+    saved.phone_address = Some(silent.local_addr().unwrap());
+
+    let (_, hello) = reconnect(&mut relay, &settings(), &saved).expect("the relay answers");
+
+    assert!(hello.methods.iter().any(|name| name == "feed.page"));
+    assert_eq!(relay.rooms.len(), 2);
+    relay
+        .peers
+        .drain(..)
+        .for_each(|p| p.stop(DisconnectReason::Disconnected));
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_configured_phone_address_overrides_the_kept_one() {
+    let (phone, mut relay, mut saved) = paired();
+    relay
+        .peers
+        .drain(..)
+        .for_each(|p| p.stop(DisconnectReason::Disconnected));
+    let listener = listener_for(&phone, &relay, &saved);
+    let silent = std::net::UdpSocket::bind(loopback().to_string() + ":0").unwrap();
+    saved.phone_address = Some(silent.local_addr().unwrap());
+    let set = Settings {
+        phone_address: Some(listener.address()),
+        direct_only: true,
+        ..settings()
+    };
+    let mut down = Down { calls: 0 };
+
+    let (_, hello) = reconnect(&mut down, &set, &saved).expect("the configured address answers");
+
+    assert!(hello.methods.iter().any(|name| name == "feed.page"));
+    assert_eq!(down.calls, 0);
+    listener.close(DisconnectReason::Disconnected);
 }
 
 #[test]
@@ -272,4 +578,97 @@ fn a_phone_that_ends_the_connection_tells_the_client_why() {
     let lost = connection.ask("feed.filterBounds", &json!({}), Duration::from_secs(10));
 
     assert_eq!(lost, Err(Error::Lost(Some(Farewell::Background))));
+}
+
+/// The phone's side of a relay it was told about: it joins the room the
+/// invitation names at the relay the invitation names, answers the offer that
+/// arrives and keeps the connection open.
+fn phone_at_invited_relay(phone: &Arc<Phone>, qr: &str) -> std::thread::JoinHandle<Peer> {
+    let invitation = Invitation::parse(qr, now_utc()).expect("a readable invitation");
+    let relay = invitation.relay.expect("the invitation names a relay");
+    let url = format!("{relay}{}", invitation.room);
+    let phone = phone.clone();
+    std::thread::spawn(move || {
+        let (mut socket, _) = tungstenite::connect(url).expect("the phone reaches the relay");
+        loop {
+            let text = socket
+                .read()
+                .expect("the relay stays open")
+                .into_text()
+                .unwrap();
+            let message: Value = serde_json::from_str(text.as_str()).unwrap();
+            if message["type"] != "offer" {
+                continue;
+            }
+            let (answer, peer) = accept(
+                text.as_str(),
+                certificate(),
+                loopback(),
+                phone.clone(),
+                None,
+            )
+            .expect("the phone answers");
+            socket.send(tungstenite::Message::text(answer)).unwrap();
+            return peer;
+        }
+    })
+}
+
+/// Scenario: an athlete runs a relay of their own on loopback and the client
+/// names it. The invitation carries its address to the phone.
+/// Expected behaviour: the phone joins that relay, not the default, and the
+/// client pairs and reads the page the engine answers.
+#[test]
+fn a_client_and_a_phone_link_through_a_relay_the_invitation_names() {
+    let relay = veloq_link::relay::serve(std::net::TcpListener::bind("127.0.0.1:0").unwrap())
+        .expect("the relay serves");
+    let base = format!("ws://{}{}", relay.address, veloq_link::relay::PATH);
+    let endpoints = Endpoints::checked(Some(&base), None).unwrap();
+    let phone = Phone::new();
+    let joined = Mutex::new(None);
+    let mut route = veloq_link_example::ws::WsRelay {
+        base: endpoints.relay_base().to_owned(),
+    };
+    let settings = Settings {
+        endpoints: endpoints.clone(),
+        ..settings()
+    };
+
+    let (_, mut connection, _) = pair(&mut route, &settings, now_utc(), |qr| {
+        let parsed: Value = serde_json::from_str(qr).unwrap();
+        assert_eq!(parsed["v"], 3);
+        assert_eq!(parsed["relay"], base.as_str());
+        phone.scan(qr);
+        *joined.lock().unwrap() = Some(phone_at_invited_relay(&phone, qr));
+    })
+    .expect("the client pairs through its own relay");
+
+    let feed: Value = serde_json::from_str(FEED).unwrap();
+    let library = read_library(&mut connection, &feed, NOW_WALL, Duration::from_secs(10))
+        .expect("the library reads");
+    let expected = phone.engine_reply(&format!(
+        r#"{{"id":1,"method":"feed.page","params":{FEED}}}"#
+    ));
+    assert_eq!(library.page, expected["result"]);
+    joined
+        .lock()
+        .unwrap()
+        .take()
+        .unwrap()
+        .join()
+        .unwrap()
+        .stop(DisconnectReason::Disconnected);
+}
+
+#[test]
+fn an_invitation_naming_no_endpoints_is_the_second_version_and_names_neither() {
+    let identity = veloq_link::client::Identity::generate().unwrap();
+    let text = veloq_link::client::invite(&identity, now_utc(), &["read"])
+        .unwrap()
+        .text;
+    let parsed: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(parsed["v"], 2);
+    assert!(parsed.get("relay").is_none() && parsed.get("stun").is_none());
+    let invitation = Invitation::parse(&text, now_utc()).unwrap();
+    assert_eq!((invitation.relay, invitation.stun), (None, None));
 }

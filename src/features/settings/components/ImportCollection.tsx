@@ -1,22 +1,33 @@
 /**
- * The collection import screen: choose files, an archive or (on Android) a folder, then follow the
- * job's counts, the entry in hand and, at the end, each file that failed and why. A cancel keeps
- * what is stored.
+ * The collection import screen: choose files, an archive or a folder, read what the
+ * pick holds in a preview (the totals by class, a page of each class, Import and Discard), then
+ * follow the job's total, counts, the entry in hand and, at the end, each file that failed and
+ * why. A cancel keeps what is stored.
  */
 
 import React from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { FfiImportHalt_Tags, FfiImportPhase, type FfiImportProgress } from 'veloqrs';
+import {
+  FfiImportClass,
+  FfiImportHalt_Tags,
+  FfiImportPhase,
+  FfiImportRunState,
+  type FfiImportHistoryRun,
+  type FfiImportProgress,
+} from 'veloqrs';
 
-import { Button, Row } from '@/shared/ui';
+import { formatFullDate } from '@/shared/format/format';
+import { Button, PressTarget, Row } from '@/shared/ui';
 import { colors, darkColors, spacing, typography } from '@/theme';
 
-import { useImportCollection } from '../hooks/useImportCollection';
+import { useImportCollection, type ImportPreview } from '../hooks/useImportCollection';
 
 interface ImportCollectionProps {
   isDark: boolean;
+  /** The run an opened file left for the preview, when the screen is opened on one. */
+  runId?: number | undefined;
 }
 
 function titleKey(progress: FfiImportProgress) {
@@ -30,19 +41,42 @@ function titleKey(progress: FfiImportProgress) {
   }
 }
 
-export function ImportCollection({ isDark }: ImportCollectionProps) {
+const CLASS_LABELS = [
+  [FfiImportClass.New, 'importCollection.classNew', 'new'],
+  [FfiImportClass.Enhances, 'importCollection.classEnhances', 'enhances'],
+  [FfiImportClass.Held, 'importCollection.alreadyStored', 'held'],
+  [FfiImportClass.NotActivity, 'importCollection.classNotActivity', 'notActivity'],
+  [FfiImportClass.Unsupported, 'importCollection.classUnsupported', 'unsupported'],
+  [FfiImportClass.Unreadable, 'importCollection.classUnreadable', 'unreadable'],
+] as const;
+
+function shortDate(unix: number): string {
+  return formatFullDate(new Date(unix * 1000)); // true-instant: a scanned file's start is stored as UTC
+}
+
+export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
   const { t } = useTranslation();
   const {
     progress,
     running,
+    scanning,
     refused,
+    lowSpace,
     failure,
     recordPlaced,
+    preview,
+    history,
     pickFiles,
     pickArchive,
     pickFolder,
+    showClass,
+    morePreview,
+    confirm,
+    dismiss,
+    dropRun,
     cancel,
-  } = useImportCollection();
+  } = useImportCollection(runId);
+  const busy = running || scanning || preview !== undefined;
   const text = isDark ? styles.textLight : undefined;
   const secondary = isDark ? styles.textSecondaryDark : styles.textSecondary;
 
@@ -54,7 +88,27 @@ export function ImportCollection({ isDark }: ImportCollectionProps) {
         {
           name: 'alreadyStored',
           label: t('importCollection.alreadyStored'),
-          value: progress.alreadyStored,
+          value: progress.alreadyStored - progress.linked,
+        },
+        {
+          name: 'linked',
+          label: t('importCollection.classEnhances'),
+          value: progress.linked,
+        },
+        {
+          name: 'ambiguous',
+          label: t('importCollection.ambiguous'),
+          value: progress.ambiguous,
+        },
+        {
+          name: 'notActivity',
+          label: t('importCollection.classNotActivity'),
+          value: progress.notActivity,
+        },
+        {
+          name: 'skipped',
+          label: t('importCollection.classUnsupported'),
+          value: progress.skipped,
         },
         {
           name: 'failed',
@@ -85,25 +139,44 @@ export function ImportCollection({ isDark }: ImportCollectionProps) {
           testID="import-collection-files"
           label={t('importCollection.chooseFiles')}
           onPress={pickFiles}
-          disabled={running}
+          disabled={busy}
         />
         <Button
           testID="import-collection-archive"
           label={t('importCollection.chooseArchive')}
           onPress={pickArchive}
-          disabled={running}
+          disabled={busy}
           variant="secondary"
         />
-        {Platform.OS === 'android' ? (
-          <Button
-            testID="import-collection-folder"
-            label={t('importCollection.chooseFolder')}
-            onPress={pickFolder}
-            disabled={running}
-            variant="secondary"
-          />
-        ) : null}
+        <Button
+          testID="import-collection-folder"
+          label={t('importCollection.chooseFolder')}
+          onPress={pickFolder}
+          disabled={busy}
+          variant="secondary"
+        />
       </View>
+      {lowSpace ? (
+        <Text testID="import-collection-low-space" style={[styles.line, secondary]}>
+          {t('importCollection.lowSpace')}
+        </Text>
+      ) : null}
+      {scanning ? (
+        <Text testID="import-collection-scanning" style={[styles.line, secondary]}>
+          {t('importCollection.scanning')}
+        </Text>
+      ) : null}
+      {preview ? (
+        <PreviewPanel
+          preview={preview}
+          secondary={secondary}
+          text={text}
+          showClass={showClass}
+          more={morePreview}
+          confirm={confirm}
+          dismiss={dismiss}
+        />
+      ) : null}
       {refused ? (
         <Text testID="import-collection-refused" style={[styles.line, secondary]}>
           {t('importCollection.refused')}
@@ -121,7 +194,15 @@ export function ImportCollection({ isDark }: ImportCollectionProps) {
           </Row>
           <Row testID="import-collection-summary">
             <Text style={[styles.label, text]}>
-              {t('importCollection.storedOfSeen', { stored: progress.stored, seen: progress.seen })}
+              {progress.total !== undefined
+                ? t('importCollection.storedOfTotal', {
+                    stored: progress.stored,
+                    total: progress.total,
+                  })
+                : t('importCollection.storedOfSeen', {
+                    stored: progress.stored,
+                    seen: progress.seen,
+                  })}
             </Text>
           </Row>
           {counts.map(({ name, label, value }) => (
@@ -168,6 +249,152 @@ export function ImportCollection({ isDark }: ImportCollectionProps) {
           ) : null}
         </View>
       ) : null}
+      <HistoryList
+        runs={history.filter((run) => run.runId !== preview?.runId)}
+        secondary={secondary}
+        text={text}
+        drop={dropRun}
+      />
+    </View>
+  );
+}
+
+interface HistoryListProps {
+  runs: FfiImportHistoryRun[];
+  secondary: object;
+  text: object | undefined;
+  drop: (runId: number) => void;
+}
+
+/** Past runs, newest first: when, what was stored or, for a scan never confirmed, that nothing was. */
+function HistoryList({ runs, secondary, text, drop }: HistoryListProps) {
+  const { t } = useTranslation();
+  if (runs.length === 0) return null;
+  return (
+    <View testID="import-collection-history">
+      <Text style={[styles.title, text]}>{t('importCollection.historyTitle')}</Text>
+      {runs.map((run) => {
+        const seen = Object.values(run.outcomes).reduce((sum, n) => sum + n, 0);
+        return (
+          <View key={run.runId} testID={`import-collection-history-${run.runId}`}>
+            <Row>
+              <Text style={[styles.label, text]}>
+                {run.label ?? t('importCollection.historyUnnamed')}
+              </Text>
+              <Text style={[styles.value, secondary]}>{shortDate(run.startedAt)}</Text>
+            </Row>
+            <Text style={[styles.line, secondary]}>
+              {run.confirmed
+                ? t('importCollection.storedOfSeen', {
+                    stored: run.outcomes.stored + run.outcomes.ambiguous,
+                    seen,
+                  })
+                : t('importCollection.historyNotImported')}
+            </Text>
+            {!run.confirmed && run.state === FfiImportRunState.Previewed ? (
+              <Button
+                testID={`import-collection-history-drop-${run.runId}`}
+                label={t('importCollection.discard')}
+                onPress={() => drop(run.runId)}
+                variant="ghost"
+              />
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+interface PreviewPanelProps {
+  preview: ImportPreview;
+  secondary: object;
+  text: object | undefined;
+  showClass: (kind: FfiImportClass) => void;
+  more: () => void;
+  confirm: () => void;
+  dismiss: () => void;
+}
+
+function PreviewPanel({
+  preview,
+  secondary,
+  text,
+  showClass,
+  more,
+  confirm,
+  dismiss,
+}: PreviewPanelProps) {
+  const { t } = useTranslation();
+  const storable = preview.totals.new + preview.totals.enhances;
+  return (
+    <View testID="import-collection-preview">
+      <Text style={[styles.title, text]}>{t('importCollection.previewTitle')}</Text>
+      {CLASS_LABELS.map(([kind, label, field]) => {
+        const count = preview.totals[field];
+        if (count === 0) return null;
+        return (
+          // press-area: a tally line that picks which class the preview lists
+          <PressTarget
+            key={field}
+            testID={`import-collection-class-${field}`}
+            accessibilityRole="button"
+            onPress={() => showClass(kind)}
+          >
+            <Row>
+              <Text style={[styles.label, kind === preview.kind ? text : secondary]}>
+                {t(label)}
+              </Text>
+              <Text style={[styles.value, text]}>{count}</Text>
+            </Row>
+          </PressTarget>
+        );
+      })}
+      {preview.firstStart !== undefined && preview.lastStart !== undefined ? (
+        <Text testID="import-collection-range" style={[styles.line, secondary]}>
+          {t('importCollection.range', {
+            first: shortDate(preview.firstStart),
+            last: shortDate(preview.lastStart),
+          })}
+        </Text>
+      ) : null}
+      {preview.sports.length > 0 ? (
+        <Text testID="import-collection-sports" style={[styles.line, secondary]}>
+          {t('importCollection.sports', {
+            sports: preview.sports.map((s) => `${s.sport} ${s.count}`).join(', '),
+          })}
+        </Text>
+      ) : null}
+      <View testID="import-collection-entries">
+        {preview.entries.map((entry) => (
+          <Text key={entry.index} style={[styles.line, secondary]}>
+            {entry.name}
+            {entry.sport ? `, ${entry.sport}` : ''}
+          </Text>
+        ))}
+      </View>
+      {preview.hasMore ? (
+        <Button
+          testID="import-collection-more"
+          label={t('importCollection.showMore')}
+          onPress={more}
+          variant="ghost"
+        />
+      ) : null}
+      <View style={styles.buttons}>
+        <Button
+          testID="import-collection-confirm"
+          label={t('importCollection.importAction')}
+          onPress={confirm}
+          disabled={storable === 0}
+        />
+        <Button
+          testID="import-collection-discard"
+          label={t('importCollection.discard')}
+          onPress={dismiss}
+          variant="secondary"
+        />
+      </View>
     </View>
   );
 }

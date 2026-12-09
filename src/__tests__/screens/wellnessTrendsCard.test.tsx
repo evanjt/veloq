@@ -40,6 +40,7 @@ jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => 'MaterialCommunityI
 jest.mock('@/features/wellness', () => {
   const { View } = require('react-native');
   return {
+    useWellnessSource: () => undefined,
     WellnessTrendsChart: ({ smoothingWindow }: { smoothingWindow: unknown }) => {
       mockChartWindows.push(smoothingWindow);
       return <View testID="wellness-chart-canvas" />;

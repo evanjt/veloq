@@ -1,0 +1,130 @@
+/**
+ * Apple Health as a library source. The row in the engine's sources list holds
+ * the authorised state, and the read runs only while that row is enabled: when
+ * the library opens and when the athlete pulls.
+ *
+ * The platform and the engine's store calls are ports a native build registers,
+ * so nothing here holds a native import. Without a registered reader the source
+ * reads nothing.
+ */
+import { FfiSourceKind, settings } from 'veloqrs';
+
+import { appleHealthAnchorStore } from './appleHealthAnchor';
+import { syncAppleWellness } from './appleHealthWellness';
+import type { AppleWellnessEngine, AppleWellnessPlatform } from './appleHealthWellness';
+import {
+  appleWellnessEngine,
+  nativeAppleWellness,
+  requestAppleWellnessAccess,
+} from './appleHealthWellnessNative';
+import { appleWellnessStore } from './appleHealthWellnessState';
+import { syncAppleHealth, type AppleHealthPlatform } from './appleHealthSync';
+import type { HealthEngine } from './healthConnectSync';
+
+interface AppleHealthReader {
+  platform: AppleHealthPlatform;
+  engine: HealthEngine;
+}
+
+interface AppleWellnessReader {
+  platform: AppleWellnessPlatform;
+  engine: AppleWellnessEngine;
+}
+
+let reader: AppleHealthReader | null = null;
+let wellnessReader: AppleWellnessReader | null = nativeAppleWellness
+  ? { platform: nativeAppleWellness, engine: appleWellnessEngine }
+  : null;
+
+export function registerAppleHealthReader(next: AppleHealthReader | null): void {
+  reader = next;
+}
+
+export function registerAppleWellnessReader(next: AppleWellnessReader | null): void {
+  wellnessReader = next;
+}
+
+/** Connect the source once the athlete has granted the read. False when it already was. */
+export function authoriseAppleHealth(): boolean {
+  return settings.addLibrarySource(FfiSourceKind.AppleHealth, null, null);
+}
+
+function isEnabled(): boolean {
+  try {
+    return (settings.getLibrarySources() ?? []).some(
+      (s) => s.kind === FfiSourceKind.AppleHealth && s.enabled
+    );
+  } catch {
+    // empty-on-error: an engine that cannot answer holds no source to read.
+    return false;
+  }
+}
+
+/**
+ * Turn wellness on for the source: show the sheet for the wellness types, and
+ * keep the switch only when it was answered. False when it was not.
+ */
+export async function enableAppleWellness(): Promise<boolean> {
+  if (!(await requestAppleWellnessAccess())) return false;
+  await appleWellnessStore.setEnabled(true);
+  return true;
+}
+
+/** Turn wellness off; the days already stored stay, and a later read starts at the watermark. */
+export async function disableAppleWellness(): Promise<void> {
+  await appleWellnessStore.setEnabled(false);
+}
+
+function localToday(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** Whether the workout read ran to its end. */
+async function readWorkouts(): Promise<boolean> {
+  if (!reader) return false;
+  try {
+    await syncAppleHealth(reader.platform, reader.engine, appleHealthAnchorStore);
+    return true;
+  } catch {
+    // The anchor holds the last good page, so open or pull tries again.
+    return false;
+  }
+}
+
+/** The wellness read, run only while the athlete has wellness on for the source. */
+async function readWellness(): Promise<void> {
+  if (!wellnessReader) return;
+  try {
+    if (!(await appleWellnessStore.isEnabled())) return;
+    await syncAppleWellness(
+      wellnessReader.platform,
+      wellnessReader.engine,
+      appleWellnessStore,
+      localToday()
+    );
+  } catch {
+    // The watermark holds the last good day, so open or pull tries again.
+  }
+}
+
+/**
+ * Run the read when the source is connected: the workouts, then the wellness
+ * while it is on. Resolves true when the workout read ran to its end, and false
+ * when none ran or it failed; the anchor stays at the last stored page, so the
+ * next read resumes. A failed read of either kind never stops the other.
+ */
+export async function readAppleHealthIfEnabled(): Promise<boolean> {
+  if (!isEnabled()) return false;
+  const read = await readWorkouts();
+  await readWellness();
+  return read;
+}
+
+/** Disconnect the source and forget the anchor, so a re-add reads the whole history. */
+export async function removeAppleHealth(): Promise<void> {
+  settings.removeLibrarySource(FfiSourceKind.AppleHealth);
+  await appleHealthAnchorStore.clear();
+  await appleWellnessStore.clear();
+}

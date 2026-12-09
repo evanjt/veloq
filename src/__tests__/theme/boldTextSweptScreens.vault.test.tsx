@@ -104,9 +104,7 @@ async function drawnTexts(isDark: boolean) {
       />
     </PaperProvider>
   );
-  for (const year of tree.queryAllByRole('button', { name: /2025/ })) {
-    await fireEvent.press(year);
-  }
+  await fireEvent.press(tree.getByTestId('calendar-year-2025'));
   return (tree.UNSAFE_getAllByType(Text) as unknown as TextNode[]).map((node) => ({
     text: typeof node.props.children === 'string' ? node.props.children : '',
     family: resolved(node, 'fontFamily'),

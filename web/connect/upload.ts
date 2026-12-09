@@ -174,6 +174,8 @@ export interface SendArchive {
   channel: UploadChannel;
   /** Called with the bytes of the archive the phone holds, after each frame. */
   onProgress: (bytesSent: number, size: number) => void;
+  /** Called with the import id once `import.begin` answers, before any byte is sent. */
+  onBegun?: (importId: number) => void;
   signal?: AbortSignal;
 }
 
@@ -208,6 +210,7 @@ export async function sendArchive(args: SendArchive): Promise<number> {
   if (!Number.isInteger(begun.offset) || begun.offset < 0 || begun.offset > file.size) {
     throw new Error('the phone holds more of the archive than it has');
   }
+  args.onBegun?.(begun.importId);
   channel.bufferedAmountLowThreshold = LOW_WATER;
   let sent = begun.offset;
   args.onProgress(sent, file.size);
@@ -223,4 +226,25 @@ export async function sendArchive(args: SendArchive): Promise<number> {
     args.onProgress(sent, file.size);
   }
   return begun.importId;
+}
+
+/** The most digests one `import.check` takes. */
+export const CHECK_BATCH = 1000;
+
+/**
+ * The digests among `digests` the phone already holds, asked before any byte
+ * is sent so a file it has read never crosses the link.
+ */
+export async function heldDigests(
+  digests: readonly string[],
+  ask: (method: string, params: object) => Promise<unknown>
+): Promise<Set<string>> {
+  const held = new Set<string>();
+  for (let at = 0; at < digests.length; at += CHECK_BATCH) {
+    const answer = (await ask('import.check', {
+      sha256s: digests.slice(at, at + CHECK_BATCH),
+    })) as { files: { sha256: string; held: boolean }[] };
+    for (const file of answer.files) if (file.held) held.add(file.sha256);
+  }
+  return held;
 }

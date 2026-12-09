@@ -18,6 +18,7 @@ import {
   layout,
   loupeChrome,
   stroke,
+  sizes,
 } from '@/theme';
 import { useTheme } from '@/shared/app';
 
@@ -503,8 +504,8 @@ const styles = StyleSheet.create({
     left: 0,
   },
   loupeCrosshair: {
-    width: 6,
-    height: 6,
+    width: sizes.dotSm,
+    height: sizes.dotSm,
     borderRadius: layout.borderRadiusFull,
     backgroundColor: loupeChrome.crosshairDot,
     borderWidth: stroke.one,

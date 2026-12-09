@@ -1,0 +1,3 @@
+/* The date range field's calendar, which the page draws only in the custom period dialog, so its
+   rules are added with the field's chunk rather than carried by the first open. */
+@import '@mantine/dates/styles.layer.css';

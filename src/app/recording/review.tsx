@@ -1,3 +1,4 @@
+import { useRecordingOwner } from '@/shared/app/recordingOwner';
 import React, { useState, useCallback, useEffect } from 'react';
 import {
   KeyboardAvoidingView,
@@ -46,6 +47,7 @@ import {
   SaveErrorBanner,
   recordingBackAction,
   movingSecondsAtIndex,
+  reviewMapHeight,
 } from '@/features/recording';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
@@ -53,7 +55,6 @@ import type { ActivityTypeSheetInput } from '@/app/sheets/activity-type';
 import type { ActivityType } from '@/types';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { confirmAction } from '@/shared/ui/dialog';
-import { reviewMapHeight } from '@/features/recording/lib/reviewMapHeight';
 
 /** The effort a manual entry carries in, or null when it carries none on the 1 to 10 scale. */
 function parseRpe(raw: string | undefined): number | null {
@@ -89,7 +90,7 @@ function ReviewScreenContent() {
   const recordingStatus = useRecordingStore((s) => s.status);
   const recordingMode = useRecordingStore((s) => s.mode);
   const recordingAthleteId = useRecordingStore((s) => s.athleteId);
-  const signedInAthleteId = useAuthStore((s) => s.athleteId);
+  const signedInAthleteId = useRecordingOwner();
   const authenticated = useAuthStore((s) => s.isAuthenticated);
   const ownedReview =
     authenticated &&
@@ -216,6 +217,8 @@ function ReviewScreenContent() {
     showPermissionFix,
     isOAuthLoading,
     handleUpgradeToOAuth,
+    offersApiKey,
+    switchToApiKey,
     canRetry,
     keptRecording,
     shareKeptRecording,
@@ -434,6 +437,7 @@ function ReviewScreenContent() {
             showPermissionFix={showPermissionFix}
             isOAuthLoading={isOAuthLoading}
             onUpgradePermissions={handleUpgradeToOAuth}
+            onUseApiKey={offersApiKey ? switchToApiKey : undefined}
             onRetry={canRetry ? handleSave : undefined}
             isRetrying={isUploading}
             onOpenRecording={

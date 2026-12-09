@@ -1,0 +1,50 @@
+import type { FfiActivityDetailData, FfiCadenceUnit, FfiMaxHrSource } from 'veloqrs';
+
+type Overrides = { [K in keyof FfiActivityDetailData]?: FfiActivityDetailData[K] | undefined };
+
+// The first members of the generated enums, written as numbers so that a test which replaces the
+// binding module still builds the record.
+const ACTIVITY_ZONES = 0 as FfiMaxHrSource;
+const RPM = 0 as FfiCadenceUnit;
+
+/**
+ * The engine's detail read of one activity, with every field the generated record holds. A case
+ * names only the fields it is about. A field added to the record fails the type check here, once,
+ * rather than crashing the suites whose literal lacks it.
+ */
+export function ffiActivityDetailData(overrides: Overrides = {}): FfiActivityDetailData {
+  const complete: FfiActivityDetailData = {
+    exerciseGroups: [],
+    activityCount: 1,
+    hasGpsTrack: false,
+    hasSamples: false,
+    sectionCount: 0,
+    routeGroups: [],
+    representativeSignature: new ArrayBuffer(0),
+    matchedSections: [],
+    customSections: [],
+    encounters: [],
+    memberships: [],
+    highlights: { indicators: [], routeHighlights: [], newGround: [], strengthCards: [] },
+    sectionTraces: [],
+    prSectionIds: [],
+    maxHr: 0,
+    maxHrSource: ACTIVITY_ZONES,
+    hrZones: [],
+    summary: { cadenceUnit: RPM },
+    powerZones: [],
+    ledgerChanges: [],
+    lostTrack: false,
+    originalUnreadable: false,
+    lostSeries: [],
+    provenance: 0 as FfiActivityDetailData['provenance'],
+    heatmapHidden: false,
+    edits: { edited: {}, source: {} },
+    blocks: [],
+  };
+  const merged: Record<string, unknown> = { ...complete };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value !== undefined) merged[key] = value;
+  }
+  return merged as unknown as FfiActivityDetailData;
+}

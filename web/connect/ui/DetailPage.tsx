@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
 /** The row of controls above a detail page's chart. */
 export function ChartControls(props: { children: ReactNode }) {
   return (
-    <Group gap="var(--space-sm)" data-kit="detail-chart-controls">
+    <Group gap="var(--web-space-sm)" data-kit="detail-chart-controls">
       {props.children}
     </Group>
   );

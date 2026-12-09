@@ -1,22 +1,26 @@
 // What the page shows while it is not connected: the pairing code, the banner
-// over the page while the link waits for the phone, the prompt to update it,
-// and the note a screen shows when the phone lacks its method.
+// over the page while the link waits for the phone, the prompt to update it or
+// to reload the page, and the note a screen shows when the phone lacks its method.
 
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
-import { STATUS, waitingKey, type PairView } from '../connection';
+import { NOT_CONNECTED, STATUS, waitingKey, type PairView } from '../connection';
 import type { Notice, State } from '../link';
 import { ReadError, type ReadState } from '../query';
 import { toQR } from '../qr';
-import { Alert, Button, EmptyState, ErrorState, Skeleton, type SkeletonShape } from '../ui';
+import { Alert } from '../ui/Alert';
+import { Button } from '../ui/Button';
+import { EmptyState, ErrorState, Skeleton, type SkeletonShape } from '../ui/States';
 
 const NOTICE: Record<Notice, ParseKeys> = {
   refused: 'connectPage.notice.refused',
   declined: 'connectPage.notice.declined',
   removed: 'connectPage.notice.removed',
   unreachable: 'connectPage.notice.unreachable',
+  forgotten: 'connectPage.notice.forgotten',
+  lapsed: 'connectPage.notice.lapsed',
 };
 
 /** The step the phone is on once the code is scanned, named where the code was. */
@@ -29,10 +33,13 @@ export function PairPane({
   state,
   code,
   view,
+  settings,
 }: {
   state: State;
   code: string | null;
   view: Exclude<PairView, 'failed'>;
+  /** How this page reaches the phone, set here so a first pairing can go to the phone's address. */
+  settings?: ReactNode;
 }) {
   const { t } = useTranslation();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -80,6 +87,7 @@ export function PairPane({
             {step ? <li aria-current="step">{t(step)}</li> : null}
           </ol>
           <p className="pair-data">{t('connectPage.footer')}</p>
+          {settings}
         </div>
       </div>
     </section>
@@ -172,13 +180,17 @@ export function ReadNotice({
       </div>
     );
   }
+  // A read with no phone to ask is not a failure of the phone: it needs the phone, and says so.
+  const away = error.message === NOT_CONNECTED;
   return (
-    <div data-read-error={error.kind}>
+    <div data-read-error={away ? 'needsPhone' : error.kind}>
       <ErrorState
         role="status"
-        title={t('connectPage.read.failedSubject', { subject })}
-        detail={t(READ_FAILURE[error.kind])}
-        retryLabel={t('connectPage.read.retry')}
+        title={
+          away ? t('connectPage.sync.needsPhone') : t('connectPage.read.failedSubject', { subject })
+        }
+        detail={away ? subject : t(READ_FAILURE[error.kind])}
+        retryLabel={away ? t('connectPage.sync.tryAgain') : t('connectPage.read.retry')}
         onRetry={onRetry}
       />
     </div>
@@ -271,6 +283,20 @@ export function UpdatePane({ onRetry }: { onRetry: () => void }) {
       <p>{t('connectPage.update.body')}</p>
       <Button id="update-retry" variant="secondary" size="sm" onClick={onRetry}>
         {t('connectPage.link.retry')}
+      </Button>
+    </section>
+  );
+}
+
+/** The phone is newer than this page, and a reload did not bring the matching build. */
+export function ReloadPane({ onReload }: { onReload: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <section id="reload">
+      <h2>{t('connectPage.reload.heading')}</h2>
+      <p>{t('connectPage.reload.body')}</p>
+      <Button id="reload-page" variant="secondary" size="sm" onClick={onReload}>
+        {t('connectPage.reload.action')}
       </Button>
     </section>
   );

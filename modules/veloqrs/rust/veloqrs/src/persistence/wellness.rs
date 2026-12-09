@@ -45,6 +45,71 @@ pub struct WellnessRow {
     pub raw: Option<String>,
 }
 
+/// One day a health platform measured: the fields it can give, and how its
+/// HRV was measured. A platform writes no load, score or self-report.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiHealthPlatformDay")]
+pub struct HealthPlatformDay {
+    /// ISO-8601 YYYY-MM-DD
+    pub date: String,
+    pub hrv: Option<f64>,
+    /// `rmssd` or `sdnn`; anything else is stored as unknown.
+    pub hrv_method: Option<String>,
+    pub resting_hr: Option<f64>,
+    pub weight: Option<f64>,
+    pub sleep_secs: Option<crate::WholeNumber>,
+}
+
+/// The HRV methods a day can be stored under. RMSSD and SDNN are on different
+/// scales, so a trend never mixes them.
+fn known_hrv_method(method: Option<&str>) -> Option<&'static str> {
+    match method?.trim().to_ascii_lowercase().as_str() {
+        "rmssd" => Some("rmssd"),
+        "sdnn" => Some("sdnn"),
+        _ => None,
+    }
+}
+
+/// Blanks the HRV of every day not measured by the method most days carry.
+/// `methods` runs parallel to `days`. A day with no HRV votes for nothing, a
+/// tie goes to the method of the newest day, and a day of unknown method is a
+/// method of its own: it compares with the others of its kind only.
+///
+/// The one place a reader of `hrv` decides which days compare.
+fn keep_main_hrv_method<T>(
+    days: &mut [T],
+    methods: &[Option<String>],
+    hrv: impl Fn(&mut T) -> &mut Option<f64>,
+) {
+    let mut tally: Vec<(Option<&str>, usize, usize)> = Vec::new();
+    for (i, (day, method)) in days.iter_mut().zip(methods).enumerate() {
+        if hrv(day).is_none() {
+            continue;
+        }
+        let method = method.as_deref();
+        match tally.iter_mut().find(|(m, _, _)| *m == method) {
+            Some(entry) => {
+                entry.1 += 1;
+                entry.2 = i;
+            }
+            None => tally.push((method, 1, i)),
+        }
+    }
+    let Some(main) = tally
+        .iter()
+        .max_by_key(|(_, count, last)| (*count, *last))
+        .map(|(m, _, _)| m.map(str::to_string))
+    else {
+        return;
+    };
+    for (day, method) in days.iter_mut().zip(methods) {
+        if *method != main {
+            *hrv(day) = None;
+        }
+    }
+}
+
 /// Whether the athlete reads form as a share of fitness, from the stored
 /// profile; absent reads as absolute TSB.
 pub(crate) fn reads_form_as_percent(conn: &rusqlite::Connection) -> bool {
@@ -103,6 +168,85 @@ fn sport_load(raw: &str) -> Vec<crate::FfiSportLoad> {
         .collect()
 }
 
+/// The mark a wellness day carries in `vitals_source` when a Garmin key served
+/// its vitals.
+pub(crate) const VITALS_GARMIN: &str = "garmin";
+
+/// Write Garmin's vitals for each day intervals.icu did not serve.
+fn write_garmin_vitals(
+    conn: &rusqlite::Connection,
+    days: &[crate::net::garmin::wellness::GarminDay],
+) -> SqlResult<usize> {
+    use rusqlite::OptionalExtension;
+    let mut body_of = conn.prepare_cached("SELECT raw FROM wellness WHERE date = ?1")?;
+    let mut upsert = conn.prepare_cached(
+        "INSERT INTO wellness (
+            date, hrv, resting_hr, weight, sleep_secs, sleep_score, raw,
+            vitals_source, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, strftime('%s', 'now'))
+         ON CONFLICT(date) DO UPDATE SET
+            hrv = excluded.hrv,
+            resting_hr = excluded.resting_hr,
+            weight = excluded.weight,
+            sleep_secs = excluded.sleep_secs,
+            sleep_score = excluded.sleep_score,
+            raw = excluded.raw,
+            vitals_source = excluded.vitals_source,
+            updated_at = excluded.updated_at",
+    )?;
+    let mut written = 0;
+    for day in days {
+        if super::fitness::curves_local::day_is_from_server(conn, &day.date)? {
+            continue;
+        }
+        let stored: Option<String> = body_of
+            .query_row([&day.date], |row| row.get(0))
+            .optional()?
+            .flatten();
+        upsert.execute(params![
+            day.date,
+            finite(day.hrv),
+            finite(day.resting_hr),
+            finite(day.weight_kg),
+            // The column is whole seconds; SQLite stores a whole REAL as one.
+            finite(day.sleep_secs).map(f64::round),
+            finite(day.sleep_score),
+            vitals_body(stored.as_deref(), day),
+            VITALS_GARMIN,
+        ])?;
+        written += 1;
+    }
+    Ok(written)
+}
+
+/// A day's stored body with Garmin's steps, VO2max and body fat set under the
+/// intervals.icu body's names, and any it no longer gives removed. Every other
+/// key stays. A body that does not read as an object is kept as it is.
+fn vitals_body(
+    stored: Option<&str>,
+    day: &crate::net::garmin::wellness::GarminDay,
+) -> Option<String> {
+    use serde_json::{Map, Number, Value};
+    let mut body = match stored {
+        None => Map::new(),
+        Some(raw) => match serde_json::from_str::<Value>(raw) {
+            Ok(Value::Object(map)) => map,
+            _ => return Some(raw.to_string()),
+        },
+    };
+    for (key, value) in [
+        ("steps", day.steps),
+        ("vo2max", day.vo2max),
+        ("bodyFat", day.body_fat),
+    ] {
+        match finite(value).and_then(Number::from_f64) {
+            Some(n) => body.insert(key.to_string(), Value::Number(n)),
+            None => body.remove(key),
+        };
+    }
+    (!body.is_empty()).then(|| Value::Object(body).to_string())
+}
+
 impl PersistentEngine {
     /// Upsert a batch of wellness rows in one transaction. Idempotent on
     /// `date`: re-syncing overwrites prior values.
@@ -123,6 +267,8 @@ impl PersistentEngine {
                     atl = excluded.atl,
                     ramp_rate = excluded.ramp_rate,
                     hrv = excluded.hrv,
+                    -- intervals.icu does not say how it measured HRV.
+                    hrv_method = NULL,
                     resting_hr = excluded.resting_hr,
                     weight = excluded.weight,
                     sleep_secs = excluded.sleep_secs,
@@ -135,8 +281,10 @@ impl PersistentEngine {
                     -- A caller that only has typed values must not erase a
                     -- body a previous sync stored.
                     raw = COALESCE(excluded.raw, wellness.raw),
-                    -- What intervals.icu served is never marked as Veloq's.
+                    -- What intervals.icu served is never marked as Veloq's,
+                    -- nor its vitals as another source's.
                     source = NULL,
+                    vitals_source = NULL,
                     updated_at = excluded.updated_at",
             )?;
             for row in rows {
@@ -164,10 +312,69 @@ impl PersistentEngine {
         // Veloq's figures, as one that holds an intervals.icu activity.
         let rewritten = self.drop_veloq_figures()?;
         for metric in rewritten {
-            self.activity_metrics
-                .insert(metric.activity_id.clone(), metric);
+            self.cache_metrics(metric);
         }
         Ok(())
+    }
+
+    /// Store the vitals a Garmin key served, a day at a time: resting heart
+    /// rate, HRV, weight and sleep into their columns, and steps, VO2max and
+    /// body fat into the day's stored body under the names an intervals.icu
+    /// body gives them, each day marked as Garmin's. Fitness, fatigue, ramp
+    /// rate, their mark and the self-report stay as they are. A day
+    /// intervals.icu served is left whole. Returns the days written.
+    pub fn store_garmin_vitals(
+        &mut self,
+        days: &[crate::net::garmin::wellness::GarminDay],
+    ) -> SqlResult<usize> {
+        if days.is_empty() {
+            return Ok(0);
+        }
+        let tx = self.db.transaction()?;
+        let written = write_garmin_vitals(&tx, days)?;
+        tx.commit()?;
+        Ok(written)
+    }
+
+    /// Store the days a health platform measured. Each field fills a day only
+    /// where the day holds none: a value intervals.icu served, or an earlier
+    /// platform write, is never replaced, and what the platform cannot give
+    /// (load, scores, self-report) stays empty. The HRV's method is stored
+    /// with the HRV it describes.
+    pub fn upsert_health_platform_wellness(&mut self, days: &[HealthPlatformDay]) -> SqlResult<()> {
+        if days.is_empty() {
+            return Ok(());
+        }
+        let tx = self.db.transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO wellness (
+                    date, hrv, hrv_method, resting_hr, weight, sleep_secs, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, strftime('%s', 'now'))
+                 ON CONFLICT(date) DO UPDATE SET
+                    hrv_method = CASE WHEN wellness.hrv IS NULL
+                                      THEN excluded.hrv_method
+                                      ELSE wellness.hrv_method END,
+                    hrv = COALESCE(wellness.hrv, excluded.hrv),
+                    resting_hr = COALESCE(wellness.resting_hr, excluded.resting_hr),
+                    weight = COALESCE(wellness.weight, excluded.weight),
+                    sleep_secs = COALESCE(wellness.sleep_secs, excluded.sleep_secs),
+                    updated_at = excluded.updated_at",
+            )?;
+            for day in days {
+                let hrv = finite(day.hrv);
+                let method = hrv.and(known_hrv_method(day.hrv_method.as_deref()));
+                stmt.execute(params![
+                    day.date,
+                    hrv,
+                    method,
+                    finite(day.resting_hr),
+                    finite(day.weight),
+                    day.sleep_secs,
+                ])?;
+            }
+        }
+        tx.commit()
     }
 
     /// Trailing N-day wellness rows ending on `today`, oldest first. `days`
@@ -422,6 +629,7 @@ pub(crate) mod pooled {
     use rusqlite::{Connection, Result as SqlResult, params};
 
     use crate::form::{FORM_ZONE_EDGES, form_reading, form_text, form_zone, load_text};
+    use crate::persistence::fitness::fitness_series::UnservedShare;
 
     use super::{
         WellnessRow, finite, forward_fill, forward_fill_round, iso_days_after, iso_days_before,
@@ -471,7 +679,8 @@ pub(crate) mod pooled {
     }
 
     /// Stored wellness days over an inclusive date window, oldest first, with
-    /// the per-sport loads lifted out of each stored body.
+    /// the per-sport loads lifted out of each stored body, and the share of
+    /// the rides intervals.icu does not serve added to its figures.
     pub(crate) fn wellness_days(
         conn: &Connection,
         oldest: &str,
@@ -506,7 +715,38 @@ pub(crate) mod pooled {
                 source: r.get(15)?,
             })
         })?;
-        rows.collect::<SqlResult<Vec<_>>>()
+        let mut days = rows.collect::<SqlResult<Vec<_>>>()?;
+        if let Some(share) = UnservedShare::read(conn, newest)? {
+            for day in &mut days {
+                share.add(
+                    &day.date,
+                    day.source.as_deref(),
+                    &mut day.ctl,
+                    &mut day.atl,
+                    &mut day.ramp_rate,
+                );
+            }
+        }
+        Ok(days)
+    }
+
+    /// The stored days of a window with the HRV of one method only, for the
+    /// readers that compare HRV across days rather than draw it.
+    pub(crate) fn wellness_days_of_one_hrv_method(
+        conn: &Connection,
+        oldest: &str,
+        newest: &str,
+    ) -> SqlResult<Vec<crate::FfiWellnessDay>> {
+        let mut days = wellness_days(conn, oldest, newest)?;
+        let mut stmt = conn.prepare(
+            "SELECT hrv_method FROM wellness
+             WHERE date >= ? AND date <= ? ORDER BY date ASC",
+        )?;
+        let methods = stmt
+            .query_map(params![oldest, newest], |r| r.get::<_, Option<String>>(0))?
+            .collect::<SqlResult<Vec<_>>>()?;
+        super::keep_main_hrv_method(&mut days, &methods, |d| &mut d.hrv);
+        Ok(days)
     }
 
     /// HRV trend over the trailing window ending on `today`. Compares the
@@ -521,7 +761,10 @@ pub(crate) mod pooled {
         days: u32,
         today: &str,
     ) -> SqlResult<Option<crate::FfiHrvTrend>> {
-        let window = window_to(conn, days, today)?;
+        let window: Vec<WellnessRow> = stored_window_to(conn, days, today)?
+            .into_iter()
+            .map(|(row, _)| row)
+            .collect();
         // A decline is two days running, so the pair the flag reads has to be
         // two days running. Rows either side of a gap are adjacent in the
         // array and days apart on the calendar.
@@ -722,8 +965,9 @@ pub(crate) mod pooled {
         crate::trend_table::glyph(name, current, baseline)
     }
 
-    /// Fitness and fatigue, as the newest day in the window
-    /// has them, or `None` when the window holds no day at all.
+    /// Fitness and fatigue, as the newest day in the window has them with the
+    /// share of the rides intervals.icu does not serve, or `None` when the
+    /// window holds no day at all.
     ///
     /// The newest day is the reading whether or not it carries figures: a day
     /// logged without an upstream fitness number reads as zero, which is what
@@ -736,7 +980,7 @@ pub(crate) mod pooled {
     ) -> Option<crate::FfiInsightForm> {
         let mut stmt = conn
             .prepare(
-                "SELECT date, ctl, atl FROM wellness
+                "SELECT date, ctl, atl, source FROM wellness
                  WHERE date >= ?1 AND date <= ?2
                  ORDER BY date DESC LIMIT 1",
             )
@@ -747,12 +991,18 @@ pub(crate) mod pooled {
                     r.get::<_, String>(0)?,
                     r.get::<_, Option<f64>>(1)?,
                     r.get::<_, Option<f64>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
                 ))
             })
             .ok()?;
 
-        let ctl = row.1.unwrap_or(0.0);
-        let atl = row.2.unwrap_or(0.0);
+        let mut ctl = Some(row.1.unwrap_or(0.0));
+        let mut atl = Some(row.2.unwrap_or(0.0));
+        if let Some(share) = UnservedShare::read_or_none(conn, &row.0) {
+            share.add(&row.0, row.3.as_deref(), &mut ctl, &mut atl, &mut None);
+        }
+        let ctl = ctl.unwrap_or(0.0);
+        let atl = atl.unwrap_or(0.0);
         let form_as_percent = super::reads_form_as_percent(conn);
         let reading = form_reading(Some(ctl), Some(atl), form_as_percent);
         Some(crate::FfiInsightForm {
@@ -766,16 +1016,17 @@ pub(crate) mod pooled {
         })
     }
 
-    /// Every stored row, newest first, which is the order the baselines walk.
+    /// Every stored row, newest first, which is the order the baselines walk,
+    /// with the share of the rides intervals.icu does not serve added.
     fn newest_first(conn: &Connection) -> Vec<WellnessRow> {
         let Ok(mut stmt) = conn.prepare(
-            "SELECT date, ctl, atl, ramp_rate, hrv, resting_hr, weight
+            "SELECT date, ctl, atl, ramp_rate, hrv, resting_hr, weight, source, hrv_method
              FROM wellness ORDER BY date DESC",
         ) else {
             return Vec::new();
         };
         let rows = stmt.query_map([], |r| {
-            Ok(WellnessRow {
+            let row = WellnessRow {
                 date: r.get(0)?,
                 ctl: r.get(1)?,
                 atl: r.get(2)?,
@@ -791,10 +1042,42 @@ pub(crate) mod pooled {
                 mood: None,
                 motivation: None,
                 raw: None,
-            })
+            };
+            Ok((
+                (row, r.get::<_, Option<String>>(7)?),
+                r.get::<_, Option<String>>(8)?,
+            ))
         });
-        rows.map(|iter| iter.flatten().collect())
-            .unwrap_or_default()
+        let (mut rows, methods): (Vec<_>, Vec<_>) =
+            rows.map(|iter| iter.flatten().unzip()).unwrap_or_default();
+        // The rows run newest first, so a tie reads the newest day's method
+        // from the front: reverse for the tally and back again.
+        rows.reverse();
+        let methods: Vec<_> = methods.into_iter().rev().collect();
+        super::keep_main_hrv_method(&mut rows, &methods, |r| &mut r.0.hrv);
+        rows.reverse();
+        composed(conn, rows)
+    }
+
+    /// The rows with the share of the rides intervals.icu does not serve added
+    /// to each, read through the newest of them.
+    fn composed(conn: &Connection, rows: Vec<(WellnessRow, Option<String>)>) -> Vec<WellnessRow> {
+        let newest = rows.iter().map(|(row, _)| row.date.as_str()).max();
+        let share = newest.and_then(|newest| UnservedShare::read_or_none(conn, newest));
+        rows.into_iter()
+            .map(|(mut row, source)| {
+                if let Some(share) = &share {
+                    share.add(
+                        &row.date,
+                        source.as_deref(),
+                        &mut row.ctl,
+                        &mut row.atl,
+                        &mut row.ramp_rate,
+                    );
+                }
+                row
+            })
+            .collect()
     }
 
     /// The newest row carrying `field` inside the window one lookback before
@@ -815,7 +1098,8 @@ pub(crate) mod pooled {
     /// The days intervals.icu served inside an inclusive `YYYY-MM-DD` window,
     /// ascending. A date with a row is a day the sync has stored, whatever
     /// the row holds; a day Veloq folded itself is not one, because adopting
-    /// an intervals.icu account removes it.
+    /// an intervals.icu account removes it, and nor is a day whose vitals a
+    /// Garmin key served, which intervals.icu is asked for and takes over.
     pub(crate) fn dates_between(
         conn: &Connection,
         oldest: &str,
@@ -823,7 +1107,9 @@ pub(crate) mod pooled {
     ) -> SqlResult<Vec<String>> {
         let mut stmt = conn.prepare(
             "SELECT date FROM wellness
-                  WHERE date BETWEEN ?1 AND ?2 AND source IS NOT ?3 ORDER BY date",
+                  WHERE date BETWEEN ?1 AND ?2 AND source IS NOT ?3
+                    AND vitals_source IS NULL
+                  ORDER BY date",
         )?;
         let rows = stmt.query_map(
             params![
@@ -892,23 +1178,34 @@ pub(crate) mod pooled {
         Ok(latest_date(conn)?.filter(|newest| *newest < oldest))
     }
 
-    /// The rows inside a `days`-long window ending on `today`.
+    /// The rows inside a `days`-long window ending on `today`, with the share
+    /// of the rides intervals.icu does not serve added to their figures.
     pub(crate) fn window_to(
         conn: &Connection,
         days: u32,
         today: &str,
     ) -> SqlResult<Vec<WellnessRow>> {
+        Ok(composed(conn, stored_window_to(conn, days, today)?))
+    }
+
+    /// The rows inside a `days`-long window ending on `today` as stored, each
+    /// with its source.
+    fn stored_window_to(
+        conn: &Connection,
+        days: u32,
+        today: &str,
+    ) -> SqlResult<Vec<(WellnessRow, Option<String>)>> {
         let oldest = iso_days_before(today, days.saturating_sub(1));
         let mut stmt = conn.prepare(
             "SELECT date, ctl, atl, ramp_rate, hrv, resting_hr, weight,
                     sleep_secs, sleep_score, soreness, fatigue, stress,
-                    mood, motivation, raw
+                    mood, motivation, raw, source, hrv_method
              FROM wellness
              WHERE date >= ? AND date <= ?
              ORDER BY date ASC",
         )?;
         let rows = stmt.query_map(params![oldest, today], |r| {
-            Ok(WellnessRow {
+            let row = WellnessRow {
                 date: r.get(0)?,
                 ctl: r.get(1)?,
                 atl: r.get(2)?,
@@ -924,50 +1221,71 @@ pub(crate) mod pooled {
                 mood: r.get(12)?,
                 motivation: r.get(13)?,
                 raw: r.get(14)?,
-            })
+            };
+            Ok((
+                (row, r.get::<_, Option<String>>(15)?),
+                r.get::<_, Option<String>>(16)?,
+            ))
         })?;
-        rows.collect::<SqlResult<Vec<_>>>()
+        let (mut rows, methods): (Vec<_>, Vec<_>) =
+            rows.collect::<SqlResult<Vec<_>>>()?.into_iter().unzip();
+        super::keep_main_hrv_method(&mut rows, &methods, |r| &mut r.0.hrv);
+        Ok(rows)
     }
 
     /// The window with a row for every calendar day it spans, starting at the
-    /// athlete's first row inside it. A day with no row of its own carries no
-    /// values, so the forward fill stands in for it.
+    /// athlete's first row inside it. A day with no fitness, fatigue or ramp
+    /// rate of its own carries the last one stored before it, the figure the
+    /// server stood at, and every day then takes the share of the rides
+    /// intervals.icu does not serve, so a day it has not served yet still
+    /// counts a ride on that day.
     fn daily_window(conn: &Connection, days: u32, today: &str) -> SqlResult<Vec<WellnessRow>> {
-        let rows = window_to(conn, days, today)?;
-        let Some(first) = rows.first().map(|r| r.date.clone()) else {
+        let rows = stored_window_to(conn, days, today)?;
+        let Some(first) = rows.first().map(|(r, _)| r.date.clone()) else {
             return Ok(Vec::new());
         };
-        let mut by_date: std::collections::HashMap<String, WellnessRow> =
-            rows.into_iter().map(|r| (r.date.clone(), r)).collect();
+        let mut by_date: std::collections::HashMap<String, (WellnessRow, Option<String>)> =
+            rows.into_iter().map(|r| (r.0.date.clone(), r)).collect();
 
         let mut out = Vec::new();
+        let (mut ctl, mut atl, mut ramp_rate, mut source) = (None, None, None, None);
         let mut date = first;
         while date.as_str() <= today {
             let next = iso_days_after(&date, 1);
-            let filled = by_date.remove(&date).unwrap_or_else(|| WellnessRow {
-                date: date.clone(),
-                ctl: None,
-                atl: None,
-                ramp_rate: None,
-                hrv: None,
-                resting_hr: None,
-                weight: None,
-                sleep_secs: None,
-                sleep_score: None,
-                soreness: None,
-                fatigue: None,
-                stress: None,
-                mood: None,
-                motivation: None,
-                raw: None,
+            let (mut filled, own_source) = by_date.remove(&date).unwrap_or_else(|| {
+                let empty = WellnessRow {
+                    date: date.clone(),
+                    ctl: None,
+                    atl: None,
+                    ramp_rate: None,
+                    hrv: None,
+                    resting_hr: None,
+                    weight: None,
+                    sleep_secs: None,
+                    sleep_score: None,
+                    soreness: None,
+                    fatigue: None,
+                    stress: None,
+                    mood: None,
+                    motivation: None,
+                    raw: None,
+                };
+                (empty, source.clone())
             });
-            out.push(filled);
+            ctl = filled.ctl.or(ctl);
+            atl = filled.atl.or(atl);
+            ramp_rate = filled.ramp_rate.or(ramp_rate);
+            source = own_source;
+            filled.ctl = ctl;
+            filled.atl = atl;
+            filled.ramp_rate = ramp_rate;
+            out.push((filled, source.clone()));
             if next == date {
                 break;
             }
             date = next;
         }
-        Ok(out)
+        Ok(composed(conn, out))
     }
 
     /// The sparklines ending on `today`, which the tests pin.
@@ -1038,8 +1356,16 @@ pub(crate) mod pooled {
 }
 
 #[cfg(test)]
+#[path = "tests/hrv_method.rs"]
+mod hrv_method_tests;
+
+#[cfg(test)]
 #[path = "tests/form_unit.rs"]
 mod form_unit_tests;
+
+#[cfg(test)]
+#[path = "tests/wellness_vitals.rs"]
+mod vitals_tests;
 
 #[cfg(test)]
 mod tests {

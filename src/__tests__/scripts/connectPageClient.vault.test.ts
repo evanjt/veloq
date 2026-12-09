@@ -71,6 +71,7 @@ describe('connect page protocol client', () => {
       minMovingTime: null,
       maxMovingTime: null,
       sort: null,
+      filters: { figures: [], sports: [], devices: [], flags: [] },
       lean: false,
     });
     const second = client.askPairing('pair.status');
@@ -89,6 +90,7 @@ describe('connect page protocol client', () => {
         minMovingTime: null,
         maxMovingTime: null,
         sort: null,
+        filters: { figures: [], sports: [], devices: [], flags: [] },
         lean: false,
       },
     });
@@ -183,6 +185,7 @@ describe('connect page protocol client', () => {
         minMovingTime: null,
         maxMovingTime: null,
         sort: null,
+        filters: { figures: [], sports: [], devices: [], flags: [] },
         lean: false,
       }),
       client.askPairing('pair.status'),
@@ -214,6 +217,7 @@ describe('connect page protocol client', () => {
         minMovingTime: null,
         maxMovingTime: null,
         sort: null,
+        filters: { figures: [], sports: [], devices: [], flags: [] },
         lean: false,
       })
     ).rejects.toThrow(NOT_CONNECTED);
@@ -238,6 +242,7 @@ describe('connect page protocol client', () => {
           minMovingTime: null,
           maxMovingTime: null,
           sort: null,
+          filters: { figures: [], sports: [], devices: [], flags: [] },
           lean: false,
         })
       ).rejects.toThrow(NOT_CONNECTED);
@@ -270,6 +275,7 @@ describe('connect page protocol client', () => {
       minMovingTime: null,
       maxMovingTime: null,
       sort: null,
+      filters: { figures: [], sports: [], devices: [], flags: [] },
       lean: false,
     });
     const whole = text({ id: 1, result: { cards: [{ id: 'a1' }] } });
@@ -294,6 +300,7 @@ describe('connect page protocol client', () => {
       minMovingTime: null,
       maxMovingTime: null,
       sort: null,
+      filters: { figures: [], sports: [], devices: [], flags: [] },
       lean: false,
     });
     const cards = Array.from({ length: 500 }, (_, k) => ({ id: `a${k}` }));
@@ -421,6 +428,7 @@ describe('connect page against a phone on each supported version', () => {
         minMovingTime: null,
         maxMovingTime: null,
         sort: null,
+        filters: { figures: [], sports: [], devices: [], flags: [] },
         lean: false,
       });
       expect(sent[1].protocol).toBe(version);

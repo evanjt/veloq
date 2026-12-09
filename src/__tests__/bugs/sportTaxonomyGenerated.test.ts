@@ -73,6 +73,7 @@ pub const RUNNING: &[&str] = &[
 pub const WALKING: &[&str] = &["Walk"];
 pub const SWIMMING: &[&str] = &["Swim"];
 pub const POWER: &[&str] = &["Ride", "Rowing"];
+pub const STRIDE_CADENCE: &[&str] = &["Run"];
 const NOT_PUB: &[&str] = &["Ignored"];
 `;
 
@@ -82,6 +83,7 @@ const NOT_PUB: &[&str] = &["Ignored"];
       walking: ['Walk'],
       swimming: ['Swim'],
       power: ['Ride', 'Rowing'],
+      strideCadence: ['Run'],
     });
   });
 

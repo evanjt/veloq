@@ -20,7 +20,7 @@ import { sortByDateId } from '@/shared/activity/activityUtils';
 import { formatShortDate } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { ComponentErrorBoundary, ChartReadout, EmptyState, Txt } from '@/shared/ui';
-import { useSource } from '@/shared/app/source/useSource';
+import { useLibraryOrigin, type LibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import {
   ChartCanvas,
   ChartCrosshair,
@@ -114,6 +114,12 @@ function markerIndicesOf(chartData: { date: string }[], markers: EftpChange[]): 
   return indices;
 }
 
+/** What the empty chart blames: intervals.icu when the library holds that account, else Veloq's own load. */
+function noDataCauseKey(origin: LibraryOrigin) {
+  if (origin.intervals) return 'fitness.noDataCause';
+  return 'fitness.noDataCauseOwnLoad';
+}
+
 export const FitnessChart = React.memo(function FitnessChart({
   data,
   markers = [],
@@ -128,7 +134,7 @@ export const FitnessChart = React.memo(function FitnessChart({
   onAxisWidth,
 }: FitnessChartProps) {
   const { t } = useTranslation();
-  const fromGarmin = useSource()?.id === 'garmin';
+  const origin = useLibraryOrigin();
   const { isDark } = useTheme();
   const styles = themedStyles(makeStyles, isDark);
   const largeText = useLargeText();
@@ -287,7 +293,7 @@ export const FitnessChart = React.memo(function FitnessChart({
           <EmptyState
             variant="inline"
             title={t('fitness.noData')}
-            description={t(fromGarmin ? 'fitness.noDataCauseGarmin' : 'fitness.noDataCause')}
+            description={t(noDataCauseKey(origin))}
           />
         )}
       </View>

@@ -5,6 +5,8 @@
  * that a track brings.
  */
 
+import { activityDetailBundle, activityDetailRead } from '../__shared__/activityDetailBundle';
+import type { useActivityDetailData } from '@/features/activity/hooks/useActivityDetailData';
 import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 
@@ -60,7 +62,7 @@ jest.mock('@/features/activity/hooks', () => ({
   useActivitySectionHighlights: () => ({ routes: new Map(), newGround: new Map() }),
 }));
 
-let mockDetailRead: { data: unknown; error: unknown; refresh: jest.Mock };
+let mockDetailRead: ReturnType<typeof useActivityDetailData>;
 jest.mock('@/features/activity/hooks/useActivityDetailData', () => ({
   useActivityDetailData: () => mockDetailRead,
 }));
@@ -118,7 +120,7 @@ function PlainActivityScreen() {
 describe('a failed detail read on an activity with no GPS track', () => {
   beforeEach(() => {
     mockTrack = [];
-    mockDetailRead = { data: null, error: new Error('lock timed out'), refresh: jest.fn() };
+    mockDetailRead = activityDetailRead({ error: new Error('lock timed out') });
   });
 
   it('shows the read failure with a retry that re-reads the bundle', async () => {
@@ -132,7 +134,7 @@ describe('a failed detail read on an activity with no GPS track', () => {
   });
 
   it('shows no read failure once the bundle reads', async () => {
-    mockDetailRead = { data: {}, error: undefined, refresh: jest.fn() };
+    mockDetailRead = activityDetailRead({ data: activityDetailBundle() });
 
     const view = await render(<PlainActivityScreen />);
     await act(async () => {});

@@ -4,7 +4,8 @@
 // which items were opened last. Pure, so a test drives it without a browser.
 
 import { NAV, type NavKey } from './pages';
-import { FEED, inField, write, type Press, type Route } from './router';
+import { FEED, inField, parse, write, type Press, type Route } from './router';
+import { carryScope } from './scope';
 import { fold, withFilterText } from './ui/filterText';
 
 export type PaletteKeyPress = {
@@ -50,10 +51,10 @@ export function chordTarget(letter: string): NavKey | null {
 }
 
 /** The address of a sidebar page. */
-export function pageHref(key: NavKey): string {
+export function pageHref(key: NavKey, from?: Route): string {
   for (const group of NAV) {
     const entry = group.entries.find((candidate) => candidate.key === key);
-    if (entry) return entry.href;
+    if (entry) return from ? write(carryScope(from, parse(entry.href))) : entry.href;
   }
   return write(FEED);
 }

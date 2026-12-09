@@ -10,7 +10,7 @@
  */
 
 import React from 'react';
-import { act, fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render, renderHook } from '@testing-library/react-native';
 
 import { NotificationsCard } from '@/features/settings/components/NotificationsCard';
 import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
@@ -20,6 +20,7 @@ import {
 } from '@/features/settings/stores/NotificationPromptStore';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { useLaunchSurfaces } from '@/features/settings/hooks/useLaunchSurfaces';
 import { openLaunchSession } from '../../__shared__/launchSession';
 
 const mockRows = new Map<string, string>();
@@ -125,8 +126,16 @@ describe('NotificationsCard', () => {
   });
 
   vaultIt('is absent on the first launch', async () => {
-    useWhatsNewStore.setState({ launches: 1 });
-    const tree = await render(<NotificationsCard />);
-    expect(tree.queryByTestId('notifications-card')).toBeNull();
+    const askedWith = async (launches: number) => {
+      openLaunchSession();
+      useWhatsNewStore.setState({ launches, eligibleAsks: ['notifications'] });
+      const { result, unmount } = await renderHook(() => useLaunchSurfaces());
+      const { ask } = result.current;
+      await unmount();
+      return ask;
+    };
+
+    expect(await askedWith(2)).toBe('notifications');
+    expect(await askedWith(1)).toBeNull();
   });
 });

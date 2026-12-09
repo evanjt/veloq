@@ -2556,10 +2556,27 @@ fn athlete_sex(conn: &rusqlite::Connection) -> Option<String> {
     crate::persistence::settings::athlete_profile(conn)?.sex
 }
 
+/// The library's snapshot data: `data_from`, less every wellness figure when
+/// no connected source serves wellness, so a files-only library draws the
+/// empty-library state and not figures it never brought. A sample library is
+/// composed from `data_from` directly and keeps its wellness.
+fn library_data_from(conn: &rusqlite::Connection, clock: Clock) -> FfiWidgetSnapshotData {
+    let mut data = data_from(conn, clock);
+    let serves_wellness = crate::persistence::library_sources::wellness_source(conn)
+        .map(|source| source.available)
+        .unwrap_or(false);
+    if !serves_wellness {
+        data.sparklines = None;
+        data.summary.wellness = WidgetWellnessSummary::default();
+        data.ramp_rate = None;
+    }
+    data
+}
+
 /// The snapshot as the file holds it.
 pub fn snapshot_json(conn: &rusqlite::Connection, ctx: &FfiWidgetContext, clock: Clock) -> String {
     let ctx = with_stored_card_choice(conn, ctx);
-    serialise(&compose(&data_from(conn, clock), &ctx, clock))
+    serialise(&compose(&library_data_from(conn, clock), &ctx, clock))
 }
 
 /// `ctx` with the summary card the athlete stored in place of the copy the
@@ -2588,7 +2605,7 @@ pub fn snapshot_json_as_of_last_sync(
     clock: Clock,
 ) -> String {
     let ctx = with_stored_card_choice(conn, ctx);
-    let mut snapshot = compose(&data_from(conn, clock), &ctx, clock);
+    let mut snapshot = compose(&library_data_from(conn, clock), &ctx, clock);
     snapshot.data_as_of = last_sync_seconds(conn);
     snapshot.display.data_as_of_label = Some(translate(&ctx, "time.asOfLastSync").to_string());
     serialise(&snapshot)

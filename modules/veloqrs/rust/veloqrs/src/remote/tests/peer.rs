@@ -358,7 +358,7 @@ fn stop_ends_a_read_that_would_otherwise_never_return() {
         reason: Arc::new(Mutex::new(None)),
         up: Arc::new(AtomicBool::new(false)),
         thread: Some(thread),
-        wake,
+        wake: Wake::Socket(wake),
     }
     .stop(DisconnectReason::Disconnected);
 }
@@ -832,7 +832,7 @@ fn the_outbox_reports_each_reply_it_drops_unwritten() {
     let mut outbox = Outbox::default();
     outbox.push_answer(channel, &Answer::Text(echo_reply(1)), 3);
     outbox.push_answer(channel, &Answer::Text(echo_reply(2)), 3);
-    outbox.push(channel, &announcement(7));
+    outbox.push(channel, &announcement(7, None));
     outbox.drop_reply(1);
     assert_eq!(outbox.take_released(), 1);
     assert_eq!(outbox.take_released(), 0);
@@ -916,7 +916,7 @@ fn echo_reply(id: u64) -> String {
 fn a_cancel_for_id_zero_drops_no_event() {
     let channel = some_channel();
     let mut outbox = Outbox::default();
-    outbox.push(channel, &announcement(7));
+    outbox.push(channel, &announcement(7, None));
     outbox.drop_reply(0);
     assert_eq!(outbox.frames.len(), 1);
     assert_eq!(outbox.take_released(), 0);
@@ -1044,6 +1044,7 @@ fn a_stopped_peer_says_why_before_it_hangs_up() {
         (DisconnectReason::Removed, "removed"),
         (DisconnectReason::Disconnected, "disconnected"),
         (DisconnectReason::Declined, "declined"),
+        (DisconnectReason::WindowClosed, "windowClosed"),
     ] {
         let (mut browser, offer) = Browser::new();
         let gate = TestGate::pinning(Some(&browser.fingerprint));
@@ -1150,4 +1151,42 @@ fn a_pinned_offer_runs_the_preparation_once() {
     });
     assert_eq!(refused.err(), Some(Refusal::Network("stop here".into())));
     assert_eq!(prepared.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn a_lapsed_browsers_offer_is_refused_as_not_pinned() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("lapsed_offer.db");
+    assert!(
+        crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+            path.to_str().unwrap().to_string()
+        )
+    );
+    let (browser, offer) = Browser::new();
+    let now = crate::remote::service::now();
+    crate::objects::error::with_engine(|engine| {
+        crate::persistence::linked_devices::add(
+            &engine.db,
+            "Laptop",
+            &browser.fingerprint,
+            Some(b"secret"),
+            now - veloq_link::pairing::LINK_TTL_SECS - 1,
+        )
+        .unwrap();
+    })
+    .unwrap();
+
+    let refused = crate::remote::service::accept_offer(&offer);
+
+    assert_eq!(refused.err(), Some(Refusal::NotPinned));
+}
+
+#[test]
+fn the_changed_event_carries_the_feed_revision_beside_the_generation() {
+    let event: serde_json::Value = serde_json::from_str(&announcement(7, Some(12))).unwrap();
+    assert_eq!(event["generation"], 7);
+    assert_eq!(event["revision"], 12);
+    let bare: serde_json::Value = serde_json::from_str(&announcement(7, None)).unwrap();
+    assert!(bare.get("revision").is_none());
 }

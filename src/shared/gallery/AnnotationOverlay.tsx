@@ -2,7 +2,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { Txt } from '@/shared/ui';
 import { useTheme, type Theme } from '@/shared/app';
-import { colors, colorWithOpacity, opacity, typography } from '@/theme';
+import { colors, colorWithOpacity, opacity } from '@/theme';
 import type { Annotation, AnnotationKind } from './annotations';
 
 /** One tint per kind, so a band reads as padding, gap, radius or text before its label does. */
@@ -46,15 +46,7 @@ export function AnnotationOverlay({ annotations }: { annotations: readonly Annot
             overflow: 'hidden',
           }}
         >
-          <Txt
-            style={{
-              fontSize: typography.micro.fontSize,
-              lineHeight: typography.micro.lineHeight,
-            }}
-            numberOfLines={1}
-          >
-            {a.label}
-          </Txt>
+          <Txt role="micro">{a.label}</Txt>
         </View>
       ))}
     </View>

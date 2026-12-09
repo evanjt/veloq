@@ -73,6 +73,12 @@ pub const TREND_METRICS: &[TrendMetric] = &[
         deadband: 1.0,
         polarity: Polarity::Higher,
     },
+    // Metres climbed, which moves with no judgement of better or worse.
+    TrendMetric {
+        name: "weekClimb",
+        deadband: 10.0,
+        polarity: Polarity::None,
+    },
     // Load is fatigue's number, so it moves with no judgement, as fatigue does.
     TrendMetric {
         name: "weekTss",

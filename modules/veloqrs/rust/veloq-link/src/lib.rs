@@ -4,22 +4,31 @@
 //! derive and read: the pairing proof, the room a linked pair meets in, the
 //! certificate fingerprint, the reply frames and the STUN binding request. With
 //! the `client` feature it also holds a WebRTC client, which pairs, reconnects
-//! and asks the phone for reads, so a program in Rust speaks the link without
-//! the engine.
+//! and asks the phone for reads, and sends and reads archives, so a program in
+//! Rust speaks the link, imports and exports without the engine.
 //!
 //! Clients in other languages repeat the derivations and check them against
 //! `examples/link/vectors.json`, which the engine writes from this crate.
 
 pub mod digest;
+pub mod discovery;
+pub mod endpoints;
 pub mod frames;
 pub mod invite;
 pub mod pairing;
+pub mod pairing_certificate;
 pub mod request;
 pub mod stun;
 pub mod window;
 
 #[cfg(feature = "client")]
 pub mod client;
+#[cfg(feature = "client")]
+pub mod driver;
+#[cfg(feature = "relay")]
+pub mod relay;
+#[cfg(feature = "client")]
+pub mod transfer;
 
 /// An opaque id two peers meet under at the relay: 22 to 128 characters of
 /// URL-safe base64, the rule the relay itself holds.
@@ -30,5 +39,6 @@ pub fn is_room_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// The relay's address: a room is a WebSocket at this path plus its id.
+/// The default relay's address: a room is a WebSocket at this path plus its id.
+/// [`endpoints::Endpoints`] overrides it.
 pub const RELAY: &str = "wss://auth.veloq.fit/link/";

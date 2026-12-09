@@ -1,0 +1,31 @@
+# Open the card of the section in row ROW of a ride's section list.
+#
+# A row on a card over a map shows its section on the map at the first tap and
+# lowers the sheet to its lowest stop, which takes the row off screen. A tap on
+# the handle raises the sheet a stop, back to the list, and a tap on the marked
+# row opens its card. A row already marked opens at the first tap, so the raise
+# runs only while the card is still closed.
+# Env: ROW.
+appId: ${APP_ID}
+---
+- tapOn:
+    id: "section-inline-plot-${ROW}"
+- runFlow:
+    when:
+      notVisible:
+        id: "section-detail-screen"
+    commands:
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - tapOn:
+          id: "map-sheet-handle"
+      - extendedWaitUntil:
+          visible:
+            id: "section-inline-plot-${ROW}"
+          timeout: 10000
+      - tapOn:
+          id: "section-inline-plot-${ROW}"
+- extendedWaitUntil:
+    visible:
+      id: "section-detail-screen"
+    timeout: 15000

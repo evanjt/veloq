@@ -1037,3 +1037,26 @@ fn imports_the_server_figures_leave_out_are_counted() {
         "recordings and demo rows are not imports"
     );
 }
+
+#[test]
+fn an_import_scored_on_the_phone_is_counted_as_held_by_fitness() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    insert_row(&engine, "i100", Some("i100"));
+    insert_row(&engine, "src-file-a", None);
+    insert_row(&engine, "src-file-b", None);
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                                           elapsed_time, elevation_gain, sport_type,
+                                           training_load, metrics_source)
+             VALUES ('src-file-a', 'a', 1700000000, 0, 0, 0, 0, 'Ride', 60.0, 'veloq')",
+            [],
+        )
+        .unwrap();
+
+    let data = read(&engine.db, &windows()).unwrap();
+
+    assert_eq!(data.counted_imports, 1);
+    assert_eq!(data.uncounted_imports, 1);
+}

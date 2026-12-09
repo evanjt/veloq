@@ -174,7 +174,7 @@ function SetField(props: {
 
 export function WorkoutsPage({ route }: { route: Route }) {
   const { t } = useTranslation();
-  const { run: sendWrite } = useWrite();
+  const { run: sendWrite, blocked } = useWrite();
   const queries = useQueries();
   const batch = useBatch(queries, t('connectPage.workouts.failed'), WORKOUT_READS);
   const labels = useTableLabels();
@@ -458,9 +458,9 @@ export function WorkoutsPage({ route }: { route: Route }) {
       <SplitPane
         label={t('connectPage.workouts.heading')}
         storageKey="workouts-split"
-        defaultWidth={340}
-        minWidth={260}
-        maxWidth={560}
+        defaultRem={21.25}
+        minRem={16.25}
+        maxRem={35}
         first={
           <div className="workouts-library">
             <div className="workouts-heading">
@@ -493,6 +493,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
                 bulkActions={[
                   {
                     key: 'delete',
+                    disabledReason: blocked ? t(blocked) : undefined,
                     label: t('connectPage.workouts.delete'),
                     run: (rows) => setDeleting(rows),
                   },
@@ -525,6 +526,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
                   variant="primary"
                   busy={saving}
                   disabled={saving}
+                  disabledReason={blocked ? t(blocked) : undefined}
                   onClick={() => void save()}
                 >
                   {t('connectPage.workouts.save')}
@@ -536,6 +538,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
                     items={[
                       {
                         id: 'delete',
+                        ...(blocked ? { disabled: true, hint: t(blocked) } : {}),
                         label: t('connectPage.workouts.delete'),
                         onSelect: () => setDeleting([savedRow]),
                       },

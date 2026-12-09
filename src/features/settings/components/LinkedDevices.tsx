@@ -2,18 +2,39 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
+import * as Clipboard from 'expo-clipboard';
 import { remote, type FfiLinkedDevice, type FfiLinkedDevicesScreen } from 'veloqrs';
 import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { getEngine } from '@/shared/native/engine';
+import { engineErrorMessage } from '@/shared/native/engineError';
 import { useEngineReady } from '@/shared/native/useEngineReady';
-import { Button, EmptyState, Icon, Row, RowGroup, Spinner } from '@/shared/ui';
+import {
+  Button,
+  EmptyState,
+  Icon,
+  PermissionNotice,
+  Row,
+  RowGroup,
+  Spinner,
+  SwitchRow,
+  TextField,
+} from '@/shared/ui';
+import { confirmAction } from '@/shared/ui/dialog';
+import {
+  readNotificationPermission,
+  requestNotificationPermissionOutcome,
+  useNotificationPermission,
+} from '@/shared/app/permissions/notifications';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import { FullWindowModal } from '@/shared/ui/FullWindowModal';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { useDevicePairing } from '../hooks/useDevicePairing';
+import { useLinkAnnouncement } from '../hooks/useLinkAnnouncement';
+import { linkDirectOn, setLinkDirect } from '../lib/linkDirect';
 import { linkedDeviceState } from '../lib/linkedDeviceState';
 import { scopeSummary } from '../lib/linkedDeviceScope';
+import { askForWakeNotifications } from '../lib/linkWake';
 import { remoteLink } from '../lib/remoteLinkSession';
 import { QrScanner } from './QrScanner';
 import { SettingsCard } from './SettingsCard';
@@ -33,6 +54,20 @@ const HOW_KEYS = [
   'remoteLink.howAccess',
 ] as const;
 
+/** How often the shown address is read again while the setting is on. */
+const ADDRESS_POLL_MS = 2_000;
+
+function readAddress(): string | null {
+  const bound = remote.directAddress();
+  return bound ? `${bound.address}:${bound.port}` : null;
+}
+
+/** A blank address means the default, which the engine reads as unset. */
+function blankAsUnset(value: string): string | undefined {
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
+}
+
 function readScreen(): FfiLinkedDevicesScreen {
   return remote.linkedDevicesScreen(CHANGES_LISTED, CONNECTIONS_LISTED);
 }
@@ -46,12 +81,56 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
   const [screen, setScreen] = useState<FfiLinkedDevicesScreen>(readScreen);
   const { browsers, refusedToday } = screen;
   const [explaining, setExplaining] = useState(false);
+  const [code, setCode] = useState('');
+  const [codeRefused, setCodeRefused] = useState(false);
+  const [relay, setRelay] = useState(screen.relay ?? '');
+  const [stun, setStun] = useState(screen.stun ?? '');
+  const [endpointsRefused, setEndpointsRefused] = useState<string | null>(null);
+
+  const [direct, setDirect] = useState(linkDirectOn);
+  const [address, setAddress] = useState<string | null>(() =>
+    linkDirectOn() ? readAddress() : null
+  );
+
+  useEffect(() => {
+    if (!direct) return undefined;
+    const timer = setInterval(() => setAddress(readAddress()), ADDRESS_POLL_MS);
+    return () => clearInterval(timer);
+  }, [direct]);
+
+  const changeDirect = (value: boolean) => {
+    setLinkDirect(value);
+    setDirect(value);
+    remoteLink.refresh();
+    setAddress(value ? readAddress() : null);
+  };
 
   const reload = useCallback(() => {
     setScreen(readScreen());
     remoteLink.refresh();
   }, []);
-  const pairing = useDevicePairing(reload, inviteCode);
+  const { outcome, request } = useNotificationPermission();
+  const linked = useCallback(() => {
+    reload();
+    void askForWakeNotifications({
+      read: readNotificationPermission,
+      confirm: () =>
+        new Promise<boolean>((resolve) =>
+          confirmAction({
+            title: t('remoteLink.notifyAskTitle'),
+            message: t('remoteLink.notifyAsk'),
+            confirmLabel: t('common.allow'),
+            cancelLabel: t('common.cancel'),
+            required: true,
+            onConfirm: () => resolve(true),
+            onCancel: () => resolve(false),
+          })
+        ),
+      request: requestNotificationPermissionOutcome,
+    });
+  }, [reload, t]);
+  const pairing = useDevicePairing(linked, inviteCode);
+  useLinkAnnouncement();
 
   useEffect(() => {
     const engine = getEngine();
@@ -59,11 +138,87 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
     return engine.subscribe('remoteWrote', () => setScreen(readScreen()));
   }, [ready]);
 
+  const saveEndpoints = () => {
+    try {
+      const saved = remote.setLinkEndpoints(blankAsUnset(relay), blankAsUnset(stun));
+      setRelay(saved.relay ?? '');
+      setStun(saved.stun ?? '');
+      setEndpointsRefused(null);
+      remoteLink.refresh();
+    } catch (error) {
+      setEndpointsRefused(engineErrorMessage(error) || t('engine.failure.database'));
+    }
+  };
+
+  const submitCode = () => {
+    if (code.trim() === '') return;
+    const accepted = pairing.readTyped(code);
+    setCodeRefused(!accepted);
+    if (accepted) setCode('');
+  };
+
   const state = (device: FfiLinkedDevice) => linkedDeviceState(device, t);
 
   return (
     <View style={styles.page}>
       <Text style={[styles.intro, { color: palette.textSecondary }]}>{t('remoteLink.intro')}</Text>
+      <SwitchRow
+        title={t('remoteLink.directTitle')}
+        description={t('remoteLink.directDescription')}
+        value={direct}
+        onValueChange={changeDirect}
+        testID="remote-link-direct"
+      />
+      {direct && address !== null ? (
+        <View style={styles.actions} testID="remote-link-direct-address">
+          <Text style={[styles.detail, { color: palette.textSecondary }]}>
+            {t('remoteLink.directAddressHint')}
+          </Text>
+          <Text selectable style={[styles.name, { color: palette.textPrimary }]}>
+            {address}
+          </Text>
+          <Button
+            label={t('remoteLink.directAddressCopy')}
+            onPress={() => void Clipboard.setStringAsync(address)}
+            variant="ghost"
+            testID="remote-link-direct-copy"
+          />
+        </View>
+      ) : null}
+      <View style={styles.actions}>
+        <TextField
+          label={t('remoteLink.relayLabel')}
+          hint={t('remoteLink.relayHint')}
+          value={relay}
+          onChangeText={(text) => {
+            setRelay(text);
+            setEndpointsRefused(null);
+          }}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          testID="remote-link-relay"
+        />
+        <TextField
+          label={t('remoteLink.stunLabel')}
+          hint={t('remoteLink.stunHint')}
+          error={endpointsRefused}
+          value={stun}
+          onChangeText={(text) => {
+            setStun(text);
+            setEndpointsRefused(null);
+          }}
+          autoCapitalize="none"
+          autoCorrect={false}
+          testID="remote-link-stun"
+        />
+        <Button
+          label={t('remoteLink.endpointsSave')}
+          onPress={saveEndpoints}
+          variant="ghost"
+          testID="remote-link-endpoints-save"
+        />
+      </View>
       {refusedToday > 0 ? (
         <Text
           style={[styles.intro, { color: palette.textSecondary }]}
@@ -122,6 +277,16 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
         <EmptyState variant="inline" testID="linked-devices-empty" title={t('remoteLink.empty')} />
       )}
 
+      {browsers.length > 0 && outcome !== null && outcome !== 'granted' ? (
+        <PermissionNotice
+          testID="linked-devices-notifications-off"
+          outcome={outcome}
+          icon="bell-off-outline"
+          reason={t('remoteLink.notificationsOff')}
+          onAllow={() => void request()}
+        />
+      ) : null}
+
       {pairing.phase === 'waiting' ? (
         <View style={styles.waiting} testID="remote-link-waiting">
           <Spinner label={t('remoteLink.waiting')} />
@@ -138,6 +303,27 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
             </Text>
           ) : null}
           <Button label={t('remoteLink.link')} onPress={pairing.scan} testID="remote-link-link" />
+          <TextField
+            label={t('remoteLink.codeLabel')}
+            hint={t('remoteLink.codeHint')}
+            error={codeRefused ? t('remoteLink.invalidCode') : null}
+            value={code}
+            onChangeText={(text) => {
+              setCode(text);
+              setCodeRefused(false);
+            }}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="go"
+            onSubmitEditing={submitCode}
+            testID="remote-link-code"
+          />
+          <Button
+            label={t('remoteLink.codeLink')}
+            onPress={submitCode}
+            variant="ghost"
+            testID="remote-link-code-submit"
+          />
         </View>
       )}
 

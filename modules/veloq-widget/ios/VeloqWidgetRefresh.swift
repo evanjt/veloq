@@ -101,7 +101,7 @@ enum VeloqWidgetRefreshTask {
   /// at suspension ends the app. Left alone when the athlete has opened the app
   /// meanwhile. The state is read and the background reported on the main
   /// thread, where the foreground resume also runs, so the two cannot cross.
-  private static func quietEngineIfInBackground(deadlineMs: UInt32) {
+  static func quietEngineIfInBackground(deadlineMs: UInt32) {
     let reportBackground = {
       guard UIApplication.shared.applicationState == .background else { return false }
       veloq_engine_entered_background()

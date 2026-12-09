@@ -1,0 +1,195 @@
+/**
+ * Scenario: Apple Health is a library source the athlete authorises, and its
+ * read runs when the library opens and when the athlete pulls.
+ *
+ * Expected behaviour: authorising adds the row once; open and pull read only
+ * while the row is enabled and a reader is registered; removing the row clears
+ * the stored anchor so a re-add reads the whole history.
+ */
+import { FfiSourceKind, settings, type FfiLibrarySourceEntry } from 'veloqrs';
+
+import {
+  authoriseAppleHealth,
+  disableAppleWellness,
+  enableAppleWellness,
+  readAppleHealthIfEnabled,
+  registerAppleHealthReader,
+  registerAppleWellnessReader,
+  removeAppleHealth,
+} from '../lib/appleHealthSource';
+
+jest.mock('veloqrs', () => require('../../../__tests__/__shared__/veloqrsStub').withOverrides({}));
+
+const mockStore = { load: jest.fn(), save: jest.fn(), clear: jest.fn() };
+jest.mock('../lib/appleHealthAnchor', () => ({
+  appleHealthAnchorStore: {
+    load: (...a: unknown[]) => mockStore.load(...a),
+    save: (...a: unknown[]) => mockStore.save(...a),
+    clear: (...a: unknown[]) => mockStore.clear(...a),
+  },
+}));
+
+const mockWellnessStore = {
+  load: jest.fn(),
+  save: jest.fn(),
+  isEnabled: jest.fn(),
+  setEnabled: jest.fn(),
+  clear: jest.fn(),
+};
+const mockAccess = jest.fn();
+jest.mock('../lib/appleHealthWellnessNative', () => ({
+  appleWellnessEngine: {},
+  nativeAppleWellness: null,
+  requestAppleWellnessAccess: (...a: unknown[]) => mockAccess(...a),
+}));
+jest.mock('../lib/appleHealthWellnessState', () => ({
+  appleWellnessStore: {
+    load: (...a: unknown[]) => mockWellnessStore.load(...a),
+    save: (...a: unknown[]) => mockWellnessStore.save(...a),
+    isEnabled: (...a: unknown[]) => mockWellnessStore.isEnabled(...a),
+    setEnabled: (...a: unknown[]) => mockWellnessStore.setEnabled(...a),
+    clear: (...a: unknown[]) => mockWellnessStore.clear(...a),
+  },
+}));
+
+let rows: FfiLibrarySourceEntry[];
+
+const platform = {
+  routeGranted: jest.fn(async () => false),
+  readPage: jest.fn(async () => ({
+    added: [],
+    deletedUuids: [],
+    nextAnchor: 'a1',
+    hasMore: false,
+  })),
+};
+const wellnessPlatform = {
+  wellnessGranted: jest.fn(async () => true),
+  readWellness: jest.fn(async () => ({
+    restingHr: [{ unix: 1_773_100_800, value: 50, utcOffsetSecs: 0 }],
+    sdnn: [],
+    bodyMass: [],
+    sleep: [],
+  })),
+};
+const wellnessEngine = { upsertHealthPlatformWellness: jest.fn() };
+const engine = { storeHealthSession: jest.fn(), removeHealthSession: jest.fn() };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  rows = [];
+  mockStore.load.mockResolvedValue(null);
+  jest.mocked(settings.getLibrarySources).mockImplementation(() => rows.map((r) => ({ ...r })));
+  jest.mocked(settings.addLibrarySource).mockImplementation((kind) => {
+    const held = rows.find((r) => r.kind === kind);
+    if (held?.enabled) return false;
+    if (held) held.enabled = true;
+    else rows.push({ kind, enabled: true, addedAt: 1_765_000_000 });
+    return true;
+  });
+  jest.mocked(settings.removeLibrarySource).mockImplementation((kind) => {
+    const held = rows.find((r) => r.kind === kind && r.enabled);
+    if (!held) return false;
+    held.enabled = false;
+    return true;
+  });
+  registerAppleHealthReader({ platform, engine });
+  registerAppleWellnessReader({ platform: wellnessPlatform, engine: wellnessEngine });
+  mockWellnessStore.load.mockResolvedValue(null);
+  mockWellnessStore.isEnabled.mockResolvedValue(true);
+});
+
+describe('Apple Health as a library source', () => {
+  it('adds the row once when the athlete authorises', () => {
+    expect(authoriseAppleHealth()).toBe(true);
+    expect(authoriseAppleHealth()).toBe(false);
+    expect(rows.filter((r) => r.kind === FfiSourceKind.AppleHealth)).toHaveLength(1);
+  });
+
+  it('reads on open and pull while the row is enabled', async () => {
+    authoriseAppleHealth();
+    expect(await readAppleHealthIfEnabled()).toBe(true);
+    expect(await readAppleHealthIfEnabled()).toBe(true);
+    expect(platform.readPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads nothing without a row, after removal, or without a reader', async () => {
+    expect(await readAppleHealthIfEnabled()).toBe(false);
+    authoriseAppleHealth();
+    await removeAppleHealth();
+    expect(await readAppleHealthIfEnabled()).toBe(false);
+    authoriseAppleHealth();
+    registerAppleHealthReader(null);
+    expect(await readAppleHealthIfEnabled()).toBe(false);
+    expect(platform.readPage).not.toHaveBeenCalled();
+  });
+
+  it('clears the anchor when the row is removed', async () => {
+    authoriseAppleHealth();
+    await removeAppleHealth();
+    expect(settings.removeLibrarySource).toHaveBeenCalledWith(FfiSourceKind.AppleHealth);
+    expect(mockStore.clear).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not reject open or pull when the read fails', async () => {
+    authoriseAppleHealth();
+    platform.readPage.mockRejectedValueOnce(new Error('disk full'));
+    expect(await readAppleHealthIfEnabled()).toBe(false);
+  });
+
+  describe('wellness', () => {
+    it('reads wellness after the workouts on open and pull while it is on', async () => {
+      authoriseAppleHealth();
+      await readAppleHealthIfEnabled();
+      await readAppleHealthIfEnabled();
+      expect(wellnessPlatform.readWellness).toHaveBeenCalledTimes(2);
+      expect(wellnessEngine.upsertHealthPlatformWellness).toHaveBeenCalledTimes(2);
+      const workoutOrder = platform.readPage.mock.invocationCallOrder[0];
+      const wellnessOrder = wellnessPlatform.readWellness.mock.invocationCallOrder[0];
+      expect(wellnessOrder).toBeGreaterThan(workoutOrder);
+    });
+
+    it('reads no wellness while the athlete has it off', async () => {
+      mockWellnessStore.isEnabled.mockResolvedValue(false);
+      authoriseAppleHealth();
+      await readAppleHealthIfEnabled();
+      expect(platform.readPage).toHaveBeenCalledTimes(1);
+      expect(wellnessPlatform.wellnessGranted).not.toHaveBeenCalled();
+      expect(wellnessPlatform.readWellness).not.toHaveBeenCalled();
+    });
+
+    it('reads no wellness without the source row or without a wellness reader', async () => {
+      await readAppleHealthIfEnabled();
+      authoriseAppleHealth();
+      registerAppleWellnessReader(null);
+      await readAppleHealthIfEnabled();
+      expect(wellnessPlatform.readWellness).not.toHaveBeenCalled();
+    });
+
+    it('reads wellness when the workout read fails, and a wellness failure leaves the workout result', async () => {
+      authoriseAppleHealth();
+      platform.readPage.mockRejectedValueOnce(new Error('disk full'));
+      expect(await readAppleHealthIfEnabled()).toBe(false);
+      expect(wellnessPlatform.readWellness).toHaveBeenCalledTimes(1);
+      wellnessPlatform.readWellness.mockRejectedValueOnce(new Error('store locked'));
+      expect(await readAppleHealthIfEnabled()).toBe(true);
+    });
+
+    it('forgets the wellness watermark when the row is removed', async () => {
+      authoriseAppleHealth();
+      await removeAppleHealth();
+      expect(mockWellnessStore.clear).toHaveBeenCalledTimes(1);
+    });
+
+    it('turns wellness on only once the sheet was answered', async () => {
+      mockAccess.mockResolvedValueOnce(false);
+      expect(await enableAppleWellness()).toBe(false);
+      expect(mockWellnessStore.setEnabled).not.toHaveBeenCalled();
+      mockAccess.mockResolvedValueOnce(true);
+      expect(await enableAppleWellness()).toBe(true);
+      expect(mockWellnessStore.setEnabled).toHaveBeenCalledWith(true);
+      await disableAppleWellness();
+      expect(mockWellnessStore.setEnabled).toHaveBeenLastCalledWith(false);
+    });
+  });
+});

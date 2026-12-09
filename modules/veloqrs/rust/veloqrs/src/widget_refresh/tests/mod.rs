@@ -28,6 +28,21 @@ fn store_context() {
         .expect("the write");
 }
 
+/// The connected intervals.icu account a library holds wellness through.
+fn connect_intervals() {
+    crate::persistence::with_persistent_engine(|engine| {
+        crate::persistence::library_sources::add(
+            &engine.db,
+            crate::persistence::library_sources::FfiSourceKind::Intervals,
+            Some(crate::persistence::library_sources::FfiSourceScheme::ApiKey),
+            Some("i4242"),
+            100,
+        )
+        .expect("the source");
+    })
+    .expect("the engine");
+}
+
 /// The wellness row a foreground sync left behind: three days old.
 fn store_stale_wellness() {
     crate::persistence::with_persistent_engine(|engine| {
@@ -95,6 +110,7 @@ fn refresh(deadline: Duration) -> Option<WidgetRefresh> {
 fn the_snapshot_carries_the_rows_the_refresh_pulled() {
     let _guard = serial_global_state();
     let _tmp = crate::test_globals::init_global_engine("widget_refresh_pull.db");
+    connect_intervals();
     let _creds = test_credentials();
     store_context();
     store_stale_wellness();
@@ -127,6 +143,7 @@ fn the_snapshot_carries_the_rows_the_refresh_pulled() {
 fn an_expired_credential_composes_from_the_stored_rows_and_says_so() {
     let _guard = serial_global_state();
     let _tmp = crate::test_globals::init_global_engine("widget_refresh_expired.db");
+    connect_intervals();
     let _creds = test_credentials();
     store_context();
     store_stale_wellness();
@@ -148,6 +165,7 @@ fn an_expired_credential_composes_from_the_stored_rows_and_says_so() {
 fn a_server_failure_composes_from_the_stored_rows_and_says_it_failed() {
     let _guard = serial_global_state();
     let _tmp = crate::test_globals::init_global_engine("widget_refresh_failed.db");
+    connect_intervals();
     let _creds = test_credentials();
     store_context();
     store_stale_wellness();
@@ -174,6 +192,7 @@ fn a_server_failure_composes_from_the_stored_rows_and_says_it_failed() {
 fn a_pull_that_outlasts_the_deadline_composes_from_the_stored_rows() {
     let _guard = serial_global_state();
     let _tmp = crate::test_globals::init_global_engine("widget_refresh_slow.db");
+    connect_intervals();
     let _creds = test_credentials();
     store_context();
     store_stale_wellness();
@@ -201,6 +220,7 @@ fn a_pull_that_outlasts_the_deadline_composes_from_the_stored_rows() {
 fn with_no_credential_nothing_is_requested_and_the_stored_rows_are_composed() {
     let _guard = serial_global_state();
     let _tmp = crate::test_globals::init_global_engine("widget_refresh_no_credential.db");
+    connect_intervals();
     store_context();
     store_stale_wellness();
     let server = MockServer::start();
@@ -259,6 +279,7 @@ fn with_the_engine_closed_there_is_nothing_to_write() {
 fn a_cold_refresh_opens_the_engine_at_the_path_it_was_given() {
     let _guard = serial_global_state();
     let tmp = crate::test_globals::init_global_engine("widget_refresh_cold.db");
+    connect_intervals();
     store_context();
     store_stale_wellness();
     crate::persistence::clear_persistent_engine();

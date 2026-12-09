@@ -5,12 +5,16 @@
 
 import type {
   DisconnectReason,
+  FfiLinkAnnouncement,
+  FfiLinkDirect,
+  FfiLinkEndpoints,
   FfiLinkGarminAnswer,
   FfiPhoneAsk,
   FfiLinkedDevice,
   FfiLinkedDevicesScreen,
   FfiPairingAsk,
   FfiRemoteWrite,
+  LinkWakePlatform,
 } from '../generated/veloqrs';
 import type { DelegateHost } from './host';
 
@@ -67,6 +71,18 @@ export function renameLinkedDevice(host: DelegateHost, id: string, name: string)
 }
 
 /**
+ * Replace the rights a linked device holds with `scope`; read is always kept.
+ * A device that loses a right is disconnected at once. False when none had
+ * that id; throws for a word that is not a scope.
+ */
+export function setLinkedDeviceScope(host: DelegateHost, id: string, scope: string[]): boolean {
+  if (!host.ready) throw new Error('Engine not initialised');
+  return host.timed('setLinkedDeviceScope', () =>
+    host.engine.remote().setLinkedDeviceScope(id, scope)
+  );
+}
+
+/**
  * Answer a linked browser's connection offer. Throws when the browser is not
  * linked or the offer does not parse.
  */
@@ -81,6 +97,62 @@ export function linkedRooms(host: DelegateHost): string[] {
   return host.timed('linkedRooms', () => host.engine.remote().linkedRooms());
 }
 
+/**
+ * The relay a room is joined on, the address its room id is appended to: the
+ * one its invitation named, else the one its link was made at, else the
+ * phone's own setting, else Veloq's.
+ */
+export function relayForRoom(host: DelegateHost, room: string): string {
+  if (!host.ready) throw new Error('Engine not initialised');
+  return host.timed('relayForRoom', () => host.engine.remote().relayForRoom(room));
+}
+
+/**
+ * Set the relay and STUN server the phone's links use, a blank one meaning
+ * Veloq's own. Throws for an address of the wrong shape, and changes nothing.
+ */
+export function setLinkEndpoints(
+  host: DelegateHost,
+  relay: string | undefined,
+  stun: string | undefined
+): FfiLinkEndpoints {
+  if (!host.ready) throw new Error('Engine not initialised');
+  return host.timed('setLinkEndpoints', () => host.engine.remote().setLinkEndpoints(relay, stun));
+}
+
+/**
+ * The relay room of the live link a wake id belongs to, none when no live link
+ * derives it, and none while the engine is not ready.
+ */
+export function wakeRoom(host: DelegateHost, id: string): string | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('wakeRoom', () => host.engine.remote().wakeRoom(id));
+}
+
+/**
+ * The name of the linked browser a wake id belongs to, none when no live link
+ * derives it, and none while the engine is not ready.
+ */
+export function wakeName(host: DelegateHost, id: string): string | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('wakeName', () => host.engine.remote().wakeName(id));
+}
+
+/**
+ * Hand over the push token a linked browser's wake is sent to, or none when
+ * the link is switched off or no token can be had. The engine registers each
+ * live link's wake with the relay, or removes every registration, on its own
+ * thread.
+ */
+export function setWakeToken(
+  host: DelegateHost,
+  token: string | undefined,
+  platform: LinkWakePlatform
+): void {
+  if (!host.ready) return;
+  host.timed('setWakeToken', () => host.engine.remote().setWakeToken(token, platform));
+}
+
 /** End every linked browser's connection, telling each why first. */
 export function disconnectAll(host: DelegateHost, reason: DisconnectReason): void {
   if (!host.ready) return;
@@ -93,6 +165,33 @@ export function setInFront(host: DelegateHost, inFront: boolean): void {
   host.timed('setInFront', () => host.engine.remote().setInFront(inFront));
 }
 
+/**
+ * Open or close the direct listener a linked client on the same network
+ * connects to, and answer where it is bound, none once closed.
+ */
+export function directListen(
+  host: DelegateHost,
+  open: boolean
+): Promise<FfiLinkDirect | undefined> {
+  if (!host.ready) return Promise.resolve(undefined);
+  return host.timedAsync('directListen', () => host.engine.remote().directListen(open));
+}
+
+/** Where the direct listener is bound now, none while it is closed. */
+export function directAddress(host: DelegateHost): FfiLinkDirect | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('directAddress', () => host.engine.remote().directAddress());
+}
+
+/**
+ * The DNS-SD service the phone announces while the direct listener is open,
+ * none while it is closed.
+ */
+export function directAnnouncement(host: DelegateHost): FfiLinkAnnouncement | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('directAnnouncement', () => host.engine.remote().directAnnouncement());
+}
+
 /** Set the name this phone gives a linked browser in its hello; blank sends none. */
 export function setDeviceName(host: DelegateHost, name: string): void {
   if (!host.ready) return;
@@ -103,6 +202,12 @@ export function setDeviceName(host: DelegateHost, name: string): void {
 export function connectedCount(host: DelegateHost): number {
   if (!host.ready) return 0;
   return host.timed('connectedCount', () => host.engine.remote().connectedCount());
+}
+
+/** Whether a linked device's import or export is under way, kept after its link drops. */
+export function transferUnderWay(host: DelegateHost): boolean {
+  if (!host.ready) return false;
+  return host.timed('transferUnderWay', () => host.engine.remote().transferUnderWay());
 }
 
 /** Open a pairing from a browser's QR code. Returns the room it waits in. */

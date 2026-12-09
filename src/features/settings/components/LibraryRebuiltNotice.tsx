@@ -7,7 +7,9 @@
  * a first install for however long the resync takes. Their sections, the
  * ledger, the pins and the suppressions all came across, and until this card
  * nothing said so. When nothing could be carried across, the card still says
- * the library was rebuilt, without a kept list.
+ * the library was rebuilt, without a kept list. Rides read from a file that
+ * could not be kept are named on a line of their own, with the way back:
+ * importing their files again.
  *
  * An engine open captures the one-shot report, including an open after this
  * notice mounted on the login screen. The notice is the platform alert, raised
@@ -20,7 +22,11 @@ import { useTranslation } from 'react-i18next';
 
 import { useEngineStatus } from '@/features/routes';
 
-import { quarantineNoticeParts, type QuarantineNoticeKey } from '../lib/quarantineNotice';
+import {
+  quarantineNoticeParts,
+  quarantineRidesLost,
+  type QuarantineNoticeKey,
+} from '../lib/quarantineNotice';
 import { clearQuarantineReport } from '../lib/quarantineReport';
 import { useLaunchSurfaces } from '../hooks/useLaunchSurfaces';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
@@ -32,6 +38,7 @@ import { inform } from '@/shared/ui/dialog';
  * exemption is what stops the guard noticing when one of these is dropped.
  */
 const KEPT_KEY = {
+  ridesCarried: 'engine.quarantine.kept.ridesCarried',
   recordings: 'engine.quarantine.kept.recordings',
   routeNames: 'engine.quarantine.kept.routeNames',
   sections: 'engine.quarantine.kept.sections',
@@ -64,9 +71,16 @@ export function LibraryRebuiltNotice() {
         ? t('engine.quarantine.kept.lead', { kept })
         : t('engine.quarantine.keptNothing');
 
+    const ridesLost = quarantineRidesLost(report);
+    const lines = [
+      keptLine,
+      ...(ridesLost > 0 ? [t('engine.quarantine.ridesLost', { count: ridesLost })] : []),
+      t('engine.quarantine.resyncing'),
+    ];
+
     inform({
       title: t('engine.quarantine.title'),
-      message: `${keptLine}\n${t('engine.quarantine.resyncing')}`,
+      message: lines.join('\n'),
       dismissLabel: t('engine.quarantine.dismiss'),
       onDismiss: clearQuarantineReport,
     });

@@ -88,10 +88,10 @@ tags:
       id: "settings-version-text"
     direction: DOWN
 - scroll
-- tapOn:
-    id: "settings-version-text"
-    repeat: 5
-    delay: 100
+- runFlow:
+    file: helpers/unlock-debug.yaml
+    env:
+      STORE_SHOT_PORT: ${STORE_SHOT_PORT}
 - scrollUntilVisible:
     element:
       id: "settings-debug-switch"
@@ -135,7 +135,11 @@ tags:
     id: "routes-sync-banner"
 - runFlow:
     file: helpers/assert-debug-ui-absent.yaml
-- takeScreenshot: "screenshots/store-capture/01-feed"
+- runFlow:
+    file: helpers/store-shot.yaml
+    env:
+      SHOT: "01-feed"
+      STORE_SHOT_PORT: ${STORE_SHOT_PORT}
 - assertNotVisible: "Open debugger to view warnings"
 
 # 02 section page, with the notification the engine writes for the ride up on
@@ -151,10 +155,10 @@ tags:
       id: "settings-version-text"
     direction: DOWN
 - scroll
-- tapOn:
-    id: "settings-version-text"
-    repeat: 5
-    delay: 100
+- runFlow:
+    file: helpers/unlock-debug.yaml
+    env:
+      STORE_SHOT_PORT: ${STORE_SHOT_PORT}
 # The switch sits below the fold once revealed, and a run that died after turning
 # it on leaves it on, so it is only tapped when it is off. A scroll stops with
 # the row ten percent in view, behind the tab bar, so the page is taken to its
@@ -219,16 +223,18 @@ tags:
     env:
       LINK: "veloq://activity/demo-test-3?tab=sections"
       TARGET: "activity-detail-screen"
+# A link to an activity already open lands on its Charts tab, so the list is opened here.
+- tapOn:
+    id: "tab-sections"
+    optional: true
 - extendedWaitUntil:
     visible:
       id: "section-inline-plot-0"
     timeout: 60000
-- tapOn:
-    id: "section-inline-plot-0"
-- extendedWaitUntil:
-    visible:
-      id: "section-detail-screen"
-    timeout: 15000
+- runFlow:
+    file: helpers/open-activity-section.yaml
+    env:
+      ROW: 0
 - waitForAnimationToEnd:
     timeout: 3000
 - assertNotVisible:
@@ -248,8 +254,14 @@ tags:
     id: "routes-sync-banner"
 - runFlow:
     file: helpers/assert-debug-ui-absent.yaml
-- takeScreenshot: "screenshots/store-capture/02-section"
+- runFlow:
+    file: helpers/store-shot.yaml
+    env:
+      SHOT: "02-section"
+      STORE_SHOT_PORT: ${STORE_SHOT_PORT}
 - assertNotVisible: "Open debugger to view warnings"
+- runFlow:
+    file: helpers/go-back.yaml
 - runFlow:
     file: helpers/open-link.yaml
     env:
@@ -271,11 +283,11 @@ tags:
     commands:
       - tapOn:
           id: "settings-debug-switch"
-# The switch must read off here. A miss above is not silent: the run stops, rather
+# Turning debug mode off locks the switch away again, so it must be gone here. A
+# miss above is not silent: the switch stays on screen and the run stops, rather
 # than carrying debug mode into the shots that follow.
-- assertVisible:
+- assertNotVisible:
     id: "settings-debug-switch"
-    checked: false
 
 # 03 regional map: satellite style, 3D terrain and the heatmap, framed on a
 # demo ride in the Valais, with nothing over the map. The style and terrain are the athlete's own map
@@ -357,7 +369,11 @@ tags:
     id: "routes-sync-banner"
 - runFlow:
     file: helpers/assert-debug-ui-absent.yaml
-- takeScreenshot: "screenshots/store-capture/03-map"
+- runFlow:
+    file: helpers/store-shot.yaml
+    env:
+      SHOT: "03-map"
+      STORE_SHOT_PORT: ${STORE_SHOT_PORT}
 - assertNotVisible: "Open debugger to view warnings"
 
 # 04 activity detail
@@ -376,7 +392,11 @@ tags:
     id: "routes-sync-banner"
 - runFlow:
     file: helpers/assert-debug-ui-absent.yaml
-- takeScreenshot: "screenshots/store-capture/04-activity"
+- runFlow:
+    file: helpers/store-shot.yaml
+    env:
+      SHOT: "04-activity"
+      STORE_SHOT_PORT: ${STORE_SHOT_PORT}
 - assertNotVisible: "Open debugger to view warnings"
 
 # 05 fitness
@@ -392,7 +412,11 @@ tags:
     id: "routes-sync-banner"
 - runFlow:
     file: helpers/assert-debug-ui-absent.yaml
-- takeScreenshot: "screenshots/store-capture/05-fitness"
+- runFlow:
+    file: helpers/store-shot.yaml
+    env:
+      SHOT: "05-fitness"
+      STORE_SHOT_PORT: ${STORE_SHOT_PORT}
 - assertNotVisible: "Open debugger to view warnings"
 
 # 06 insights. A listed library can still carry the regroup its load owed, and
@@ -421,24 +445,34 @@ tags:
     visible:
       id: "insight-detail-sheet"
     timeout: 10000
-- swipe:
-    start: 50%, 85%
-    end: 50%, 45%
-    duration: 300
-- waitForAnimationToEnd:
-    timeout: 3000
+# The first swipe lifts a half-height sheet to full height and only later ones
+# scroll its body, so swipe until the folded method is on screen.
+- repeat:
+    while:
+      notVisible:
+        id: "methodology-toggle"
+    times: 8
+    commands:
+      - swipe:
+          start: 50%, 85%
+          end: 50%, 45%
+          duration: 300
+      - waitForAnimationToEnd:
+          timeout: 3000
+# The toggle reports expanded, not checked, so Maestro cannot assert the state.
 - tapOn:
     id: "methodology-toggle"
-- assertVisible:
-    id: "methodology-toggle"
-    checked: true
 - waitForAnimationToEnd:
     timeout: 3000
 - assertNotVisible:
     id: "routes-sync-banner"
 - runFlow:
     file: helpers/assert-debug-ui-absent.yaml
-- takeScreenshot: "screenshots/store-capture/06-insights"
+- runFlow:
+    file: helpers/store-shot.yaml
+    env:
+      SHOT: "06-insights"
+      STORE_SHOT_PORT: ${STORE_SHOT_PORT}
 - assertNotVisible: "Open debugger to view warnings"
 
 # 07 strength, the body diagram with a muscle selected. The point is inside the
@@ -461,7 +495,11 @@ tags:
     id: "routes-sync-banner"
 - runFlow:
     file: helpers/assert-debug-ui-absent.yaml
-- takeScreenshot: "screenshots/store-capture/07-strength"
+- runFlow:
+    file: helpers/store-shot.yaml
+    env:
+      SHOT: "07-strength"
+      STORE_SHOT_PORT: ${STORE_SHOT_PORT}
 - assertNotVisible: "Open debugger to view warnings"
 
 # 08 recording, a ride in progress. The session is taken to review and
@@ -500,7 +538,11 @@ tags:
     id: "routes-sync-banner"
 - runFlow:
     file: helpers/assert-debug-ui-absent.yaml
-- takeScreenshot: "screenshots/store-capture/08-recording"
+- runFlow:
+    file: helpers/store-shot.yaml
+    env:
+      SHOT: "08-recording"
+      STORE_SHOT_PORT: ${STORE_SHOT_PORT}
 - assertNotVisible: "Open debugger to view warnings"
 - runFlow:
     file: helpers/unlock-recording.yaml

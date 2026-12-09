@@ -917,10 +917,10 @@
         "colorKey": "default",
         "id": "weekHours",
         "label": "Semaine",
-        "spoken": "Semaine 183 h 19 min, verbessert",
-        "trendDir": "up",
+        "spoken": "Semaine 183 h 19 min, gleichbleibend",
+        "trendDir": "flat",
         "value": "183 h 19 min",
-        "verdict": "improved"
+        "verdict": "flat"
       }
     ],
     "hero": {
@@ -994,19 +994,19 @@
       "colorKey": "default",
       "id": "weekHours",
       "label": "Semaine",
-      "spoken": "Semaine 183 h 19 min, verbessert",
-      "trendDir": "up",
+      "spoken": "Semaine 183 h 19 min, gleichbleibend",
+      "trendDir": "flat",
       "value": "183 h 19 min",
-      "verdict": "improved"
+      "verdict": "flat"
     },
     {
       "colorKey": "default",
       "id": "weekCount",
       "label": "#",
-      "spoken": "Activiteiten 2, verbessert",
-      "trendDir": "up",
+      "spoken": "Activiteiten 2, gleichbleibend",
+      "trendDir": "flat",
       "value": "2",
-      "verdict": "improved"
+      "verdict": "flat"
     },
     {
       "colorKey": "default",

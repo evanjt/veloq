@@ -1,0 +1,65 @@
+# Screenshots NAME into screenshots/design-refs/THEME, only when the element ID (or the text TEXT)
+# shows, so a wrong screen leaves no file. PAGES above 1 swipes up and takes NAME-2, NAME-3.
+appId: ${APP_ID}
+---
+- waitForAnimationToEnd:
+    timeout: 4000
+- evalScript: "${output.shotPages = typeof PAGES === 'undefined' ? 1 : Number(PAGES)}"
+- evalScript: "${output.shotById = typeof ID !== 'undefined'}"
+- runFlow:
+    when:
+      true: ${output.shotById}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: ${ID}
+          timeout: 8000
+          optional: true
+      - evalScript: "${output.shotOn = true}"
+      - runFlow:
+          when:
+            notVisible:
+              id: ${ID}
+          commands:
+            - evalScript: "${output.shotOn = false}"
+- runFlow:
+    when:
+      true: ${!output.shotById}
+    commands:
+      - extendedWaitUntil:
+          visible: ${TEXT}
+          timeout: 8000
+          optional: true
+      - evalScript: "${output.shotOn = true}"
+      - runFlow:
+          when:
+            notVisible: ${TEXT}
+          commands:
+            - evalScript: "${output.shotOn = false}"
+- runFlow:
+    when:
+      true: ${output.shotOn}
+    commands:
+      - takeScreenshot: screenshots/design-refs/${THEME}/${NAME}-1
+      - runFlow:
+          when:
+            true: ${output.shotPages >= 2}
+          commands:
+            - swipe:
+                start: 50%, 82%
+                end: 50%, 30%
+                duration: 400
+            - waitForAnimationToEnd:
+                timeout: 3000
+            - takeScreenshot: screenshots/design-refs/${THEME}/${NAME}-2
+      - runFlow:
+          when:
+            true: ${output.shotPages >= 3}
+          commands:
+            - swipe:
+                start: 50%, 82%
+                end: 50%, 30%
+                duration: 400
+            - waitForAnimationToEnd:
+                timeout: 3000
+            - takeScreenshot: screenshots/design-refs/${THEME}/${NAME}-3

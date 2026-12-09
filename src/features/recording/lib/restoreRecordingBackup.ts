@@ -1,3 +1,4 @@
+import { recordingOwnerId } from '@/shared/app/recordingOwner';
 import { useRecordingStore, streamTotals } from '../stores/RecordingStore';
 import { useRecordingLiveStore } from '../stores/RecordingLiveStore';
 import { clearRecordingBackup, loadRecordingBackup } from './storage/recordingBackup';
@@ -5,7 +6,6 @@ import { holdsRecordingStartingIn } from './storage/recordingLibrary';
 import { sessionReturnRoute } from './sessionReturnRoute';
 import { readWorkoutFollow } from './planFollow';
 import type { RecordingBackup } from '@/types';
-import { useAuthStore } from '@/shared/app/AuthStore';
 
 /**
  * Restore the whole ride in one `setState`, so the session listener's first
@@ -115,9 +115,9 @@ export async function settleSavedBackup(backup: RecordingBackup): Promise<boolea
 export async function resumeRecordingBackup(): Promise<string | null> {
   const backup = await loadRecordingBackup();
   if (!backup) return null;
-  if (backup.athleteId !== (useAuthStore.getState().athleteId ?? undefined)) return null;
+  if (backup.athleteId !== (recordingOwnerId() ?? undefined)) return null;
   if (await settleSavedBackup(backup)) return null;
-  if (backup.athleteId !== (useAuthStore.getState().athleteId ?? undefined)) return null;
+  if (backup.athleteId !== (recordingOwnerId() ?? undefined)) return null;
   if (useRecordingStore.getState().status !== 'idle') return null;
   return restoreRecordingBackup(backup);
 }

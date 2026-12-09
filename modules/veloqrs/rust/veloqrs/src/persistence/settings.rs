@@ -94,6 +94,14 @@ pub mod settings_keys {
     /// so a clear takes it with the library.
     pub const ATHLETE_ID: &str = "__athlete_id";
 
+    /// The library's own identity, a UUID minted at its first open. Unlike
+    /// the athlete id it names no source, so a library filled from files has
+    /// one, and a source signed in later adopts the library rather than
+    /// meeting a stranger's. A clear ends the library and mints another; a
+    /// record backup leaves it out, so a restore keeps the id of the library
+    /// it lands in.
+    pub const LIBRARY_ID: &str = "__library_id";
+
     /// This library wrote the device-backup record zip, or the athlete has
     /// answered its offer. It describes the library, so a clear takes it.
     pub const PLATFORM_RECORD_ANSWERED: &str = "__platform_record_answered";
@@ -124,18 +132,19 @@ pub mod settings_keys {
     /// holds, so a clear takes it and a backup leaves it: the files are read
     /// again.
     pub const FILE_THRESHOLDS: &str = "__file_thresholds";
-    /// The thresholds and profile figures the athlete set by hand, by sport.
-    /// They are the athlete's choice, so a backup carries them.
+    /// The thresholds and profile figures the athlete set by hand, by sport,
+    /// as an earlier version kept them: undated. The open and a restore move
+    /// them into the `athlete_thresholds` table and remove the key.
     pub const THRESHOLD_OVERRIDES: &str = "__threshold_overrides";
 
     pub const EXPORT_HOME_LAT: &str = "__export_home_lat";
     pub const EXPORT_HOME_LNG: &str = "__export_home_lng";
     pub const EXPORT_PRIVACY_RADIUS_M: &str = "__export_privacy_radius_m";
 
-    /// Whether a Garmin Personal key was connected on this athlete's library,
-    /// set true when a key is kept and false when it is disconnected. It holds
-    /// no key, so it carries no secret: a record backup takes it, and a restore
-    /// onto a device without the key reads "Key needed" rather than "off".
+    /// Whether a Garmin Personal key was connected, as earlier builds kept it.
+    /// The Garmin row of `library_sources` holds it now: the migration moved
+    /// it there, and a restore of a record backup those builds wrote turns it
+    /// into that row, so a device without the key reads "Key needed".
     pub const GARMIN_CONNECTOR_ENABLED: &str = "__garmin_connector_enabled";
 
     /// The athlete's fitness model events as intervals.icu answers them, the
@@ -399,6 +408,36 @@ pub(crate) fn detection_switched_off() -> bool {
         crate::objects::error::with_reader(detection_enabled_from),
         Ok(false)
     )
+}
+
+/// Give the library on `conn` its own id when it has none, and leave one it
+/// has. Every open calls it, so a library is named from its first open,
+/// including one a build before this left behind.
+pub(crate) fn mint_library_id(conn: &rusqlite::Connection) -> SqlResult<()> {
+    let bytes: Vec<u8> = conn.query_row("SELECT randomblob(16)", [], |row| row.get(0))?;
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, strftime('%s', 'now'))
+         ON CONFLICT(key) DO NOTHING",
+        params![settings_keys::LIBRARY_ID, uuid_v4(&bytes)],
+    )?;
+    Ok(())
+}
+
+/// A version 4 UUID from 16 random bytes, in its lower-case hyphenated form.
+fn uuid_v4(random: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&random[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let mut id = String::with_capacity(36);
+    for (index, byte) in bytes.iter().enumerate() {
+        if matches!(index, 4 | 6 | 8 | 10) {
+            id.push('-');
+        }
+        let _ = write!(id, "{byte:02x}");
+    }
+    id
 }
 
 /// Upsert several settings in one transaction on `conn`, skipping each pair

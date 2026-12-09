@@ -20,6 +20,7 @@ import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { setSetting } from '@/shared/storage';
+import { FeedOffers } from '@/features/home/components/FeedOffers';
 import { openLaunchSession } from '../../__shared__/launchSession';
 
 jest.mock('react-i18next', () => require('../../__shared__/i18nMock').keysWithValues());
@@ -169,7 +170,7 @@ vaultIt(
   'offers the tour after the quiet period and opens the whole tour on Take the tour',
   async () => {
     mockAthlete.data = { garminSyncsActivities: true };
-    await render(<TourOfferCard />);
+    await render(<FeedOffers />);
     expect(screen.getByText('whatsNew.tourOfferTitle')).toBeTruthy();
     await press('tour-offer-open');
     expect(useWhatsNewStore.getState().tourState).toMatchObject({

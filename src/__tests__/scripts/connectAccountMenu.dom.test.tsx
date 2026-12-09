@@ -30,7 +30,11 @@ beforeAll(async () => {
     });
 });
 
-function openMenu(device: string | null, onUnlink: (() => void) | null) {
+function openMenu(
+  device: string | null,
+  onUnlink: (() => void) | null,
+  copy: { on: boolean | null; set: (on: boolean) => void } = { on: true, set: jest.fn() }
+) {
   renderConnect(
     <AccountMenu
       phone={device ?? 'Your phone'}
@@ -41,6 +45,8 @@ function openMenu(device: string | null, onUnlink: (() => void) | null) {
       shortcuts
       onShortcuts={jest.fn()}
       onRetry={null}
+      keepCopy={copy.on}
+      onKeepCopy={copy.set}
       onUnlink={onUnlink}
     />
   );
@@ -95,5 +101,22 @@ describe('the account menu unlink', () => {
   it('draws no unlink while there is nothing to unlink', () => {
     openMenu(PHONE, null);
     expect(document.querySelector('#account-menu #forget')).toBeNull();
+  });
+});
+
+describe('the keep-a-copy switch in the account menu', () => {
+  it('is on by default, says what is kept, and reports a change', () => {
+    const set = jest.fn();
+    openMenu('Pixel', jest.fn(), { on: true, set });
+    const box = screen.getByLabelText('Keep a copy on this computer') as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(screen.getByText(/keeps a sealed copy of your library on this computer/)).toBeTruthy();
+    fireEvent.click(box);
+    expect(set).toHaveBeenCalledWith(false);
+  });
+
+  it('is absent while there is no link', () => {
+    openMenu(null, null, { on: null, set: jest.fn() });
+    expect(screen.queryByLabelText('Keep a copy on this computer')).toBeNull();
   });
 });

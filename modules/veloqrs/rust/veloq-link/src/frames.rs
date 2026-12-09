@@ -4,6 +4,9 @@
 //! [`FRAME_BYTES`], each a [`FRAME_HEADER_BYTES`] header and a slice of the
 //! reply, gzipped first when its text is over [`GZIP_OVER`]. [`Reassembler`] is
 //! the reading half, for a client.
+//!
+//! The one binary message a client sends is an inbound frame, a slice of an
+//! archive on its way to the phone after `import.begin` ([`import_frame`]).
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -87,6 +90,27 @@ pub fn frames(reply: &str) -> Vec<Vec<u8>> {
 /// never compressed.
 pub fn raw_frames(id: u32, bytes: &[u8]) -> Vec<Vec<u8>> {
     cut(id, FRAME_RAW, bytes)
+}
+
+/// The most bytes of an archive one inbound frame carries after `import.begin`.
+pub const IMPORT_PAYLOAD_BYTES: usize = 16 * 1024;
+
+/// The header of an inbound frame, laid out as a reply frame's: a `u8` version
+/// ([`FRAME_VERSION`]), a `u8` of flags, none defined, the `u32` import id
+/// `import.begin` answered and the `u32` place of the frame since that begin,
+/// from 0, all big-endian.
+pub const IMPORT_HEADER_BYTES: usize = FRAME_HEADER_BYTES;
+
+/// One inbound frame carrying `payload`, at most [`IMPORT_PAYLOAD_BYTES`], as
+/// frame `seq` of import `import_id`.
+pub fn import_frame(import_id: u32, seq: u32, payload: &[u8]) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(IMPORT_HEADER_BYTES + payload.len());
+    frame.push(FRAME_VERSION);
+    frame.push(0);
+    frame.extend_from_slice(&import_id.to_be_bytes());
+    frame.extend_from_slice(&seq.to_be_bytes());
+    frame.extend_from_slice(payload);
+    frame
 }
 
 fn cut(id: u32, flags: u8, body: &[u8]) -> Vec<Vec<u8>> {

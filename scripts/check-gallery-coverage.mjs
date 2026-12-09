@@ -2,9 +2,9 @@
 // Fails when a component exported from src/shared/ui/index.ts has no gallery entry and no
 // exemption. An entry's id is the export's name in kebab-case.
 
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { coverageProblems } from './lib/galleryCoverage.mjs';
+import { requiredTrackedText } from './lib/indexedSources.mjs';
 
 /** Exports that are drawn only inside something else or need a running app, with the reason. */
 export const EXEMPTIONS = {
@@ -43,9 +43,9 @@ export const EXEMPTIONS = {
 };
 
 function main() {
-  const root = new URL('..', import.meta.url);
-  const index = readFileSync(new URL('src/shared/ui/index.ts', root), 'utf8');
-  const registry = readFileSync(new URL('src/shared/gallery/registry.tsx', root), 'utf8');
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const index = requiredTrackedText(root, 'src/shared/ui/index.ts');
+  const registry = requiredTrackedText(root, 'src/shared/gallery/registry.tsx');
   const problems = coverageProblems(index, registry, EXEMPTIONS);
   if (problems.length > 0) {
     console.error(`check-gallery-coverage: ${problems.length} problem(s)`);

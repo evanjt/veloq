@@ -442,7 +442,6 @@ export const CLIENT_UNREACHED_ALLOWED: Record<string, string> = {
   // handed, which the scan does not count because delegates are not callers.
   timed: 'a DelegateHost member, called by every delegate on the client it is handed',
   timedAsync: 'a DelegateHost member, called by the async delegates on the client',
-  notify: 'a DelegateHost member, called by the write delegates to announce a change',
   notifyAll: 'a DelegateHost member, called by the write delegates to announce several changes',
 
   // Read by tests, which are not callers, and by nothing in the app.

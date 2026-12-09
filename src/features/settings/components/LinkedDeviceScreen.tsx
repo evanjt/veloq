@@ -68,6 +68,10 @@ export function LinkedDeviceScreen({ id }: { id: string }) {
           remote.renameLinkedDevice(device.id, name);
           reload();
         }}
+        onSetScope={(scope) => {
+          remote.setLinkedDeviceScope(device.id, scope);
+          reload();
+        }}
         onDisconnect={() => {
           remote.disconnectLinkedDevice(device.id);
           reload();

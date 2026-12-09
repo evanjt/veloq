@@ -25,3 +25,9 @@ fail-fast = false
 
 [profile.ci.junit]
 path = "junit.xml"
+
+# The Rust Coverage measure reads its failures from this file, to tell a vault
+# test that fails, which the Vault workflow reads, from a core test, which fails
+# the nightly. The profile inherits everything else from default.
+[profile.coverage.junit]
+path = "junit.xml"

@@ -17,6 +17,7 @@ import {
 } from '@/features/settings/lib/backupSeal';
 import { platformKey } from '@/features/settings/lib/platformKey';
 import { backupKey } from '@/features/settings/lib/backupKey';
+import type { UnreadableOriginal } from '@/features/settings/lib/unreadableOriginals';
 import { libraryExportFileName } from '@/features/settings/lib/autobackup/backends/backupName';
 import { initialiseSportPreference } from '@/features/fitness';
 import { initialiseDashboardPreferences } from '../stores/summaryCardPreferences';
@@ -69,6 +70,14 @@ interface PendingRecordExport {
 
 let pendingExport: PendingRecordExport | null = null;
 
+/** The rides the last library export left an original out for. */
+let unreadableOfLastExport: readonly UnreadableOriginal[] = [];
+
+/** The rides the last library export left an original out for, because it failed its check. */
+export function unreadableOriginalsOfLastExport(): readonly UnreadableOriginal[] {
+  return unreadableOfLastExport;
+}
+
 export type RecordExportOutcome = 'complete' | 'still-running' | 'nothing-pending';
 
 /**
@@ -87,7 +96,9 @@ async function writeLibraryArchive(
   if (read === SEAL_WITHHELD) throw new RecoveryKeyNotSavedError();
   const uri = await exportFileUri(libraryExportFileName(new Date().toISOString(), encrypted));
   const path = uri.startsWith('file://') ? uri.slice(7) : uri;
-  await engine.runLibraryExport(path, form, read);
+  unreadableOfLastExport = [];
+  const written = await engine.runLibraryExport(path, form, read);
+  unreadableOfLastExport = written?.unreadableOriginals ?? [];
   return uri;
 }
 

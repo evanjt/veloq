@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::persistence::PersistentEngine;
+use crate::persistence::library_export::{MAX_NARROWING_KEYS, RideNarrowing};
 use serde_json::{Value, json};
 
 fn engine_with_rides() -> PersistentEngine {
@@ -45,6 +46,7 @@ fn the_feed_page_is_the_feed_read_itself() {
     );
 
     let query = crate::FfiActivityBodiesQuery {
+        filters: Default::default(),
         oldest_ts: None,
         newest_ts: None,
         needle: String::new(),
@@ -128,12 +130,24 @@ fn the_feed_page_sorts_the_whole_match_before_it_is_cut() {
     assert_eq!(
         fields,
         [
+            "averageSpeed",
+            "cadence",
+            "cadenceUnit",
+            "deviceName",
             "distance",
+            "effort",
+            "elapsedTime",
             "elevationGain",
+            "feel",
             "hasTrack",
             "id",
+            "intensity",
+            "maxHr",
+            "maxPower",
+            "maxSpeed",
             "movingTime",
             "name",
+            "normalisedPower",
             "sportType",
             "startDateLocal",
             "trainingLoad"
@@ -246,6 +260,85 @@ fn the_summary_is_the_detail_read_summary() {
     assert_eq!(got["result"]["movingTime"], 3600.0);
 }
 
+/// Scenario: a page asks where the import stands.
+///
+/// Expected behaviour: the answer names the rows that were stored and the rows
+/// stored beside a candidate, with the count of the second, so a page can open
+/// them.
+#[test]
+fn the_import_status_names_the_rows_it_stored() {
+    let engine = engine_with_rides();
+    let got = reply(
+        &engine,
+        r#"{"id":4,"method":"import.status","params":{"importId":4000000000}}"#,
+    );
+    let status = &got["result"];
+    assert!(status["ambiguous"].is_u64(), "{got}");
+    assert!(status["storedKeys"].is_array(), "{got}");
+    assert!(status["ambiguousKeys"].is_array(), "{got}");
+}
+
+/// Scenario: a page asks where an import stands without naming which.
+///
+/// Expected behaviour: the status is keyed by the import id `import.begin`
+/// answered, so an ask without one is refused rather than answered with
+/// whatever the phone last ran.
+#[test]
+fn the_import_status_needs_an_import_id() {
+    let engine = engine_with_rides();
+    let got = reply(&engine, r#"{"id":4,"method":"import.status","params":{}}"#);
+    assert!(got["error"].is_string(), "{got}");
+}
+
+/// Scenario: a page stops the import job the phone is running.
+///
+/// Expected behaviour: the stop is a spool method the phone answers as done,
+/// and it needs the import scope like the other import methods.
+#[test]
+fn the_import_stop_is_answered_and_needs_no_engine() {
+    assert!(is_spool("import.stop"));
+    let got: Value = serde_json::from_str(&answer_spool(
+        "sha-256 AA:BB:CC",
+        r#"{"id":5,"method":"import.stop","params":{}}"#,
+    ))
+    .expect("json");
+    assert_eq!(got["result"]["ok"], true, "{got}");
+}
+
+/// Scenario: a page about to send three files asks which the phone holds.
+///
+/// Expected behaviour: the digest of the file a ride was read from is held and
+/// names that ride, the other two are unknown, and the answer keeps the order
+/// of the ask.
+#[test]
+fn the_import_check_names_the_files_the_library_holds() {
+    let engine = engine_with_rides();
+    let held = "a".repeat(64);
+    let other = "b".repeat(64);
+    let unread = "c".repeat(64);
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        "i1",
+        crate::persistence::ride_sources::FILE,
+        &held,
+        1_736_940_000,
+    )
+    .expect("record the source");
+    let request = serde_json::json!({
+        "id": 5,
+        "method": "import.check",
+        "params": {"sha256s": [other, held, unread]},
+    });
+    let got = reply(&engine, &request.to_string());
+    let files = got["result"]["files"].as_array().expect("files");
+    assert_eq!(files.len(), 3, "{got}");
+    assert_eq!(files[0]["held"], false, "{got}");
+    assert_eq!(files[1]["held"], true, "{got}");
+    assert_eq!(files[1]["sha256"], held, "{got}");
+    assert_eq!(files[1]["activityId"], "i1", "{got}");
+    assert_eq!(files[2]["held"], false, "{got}");
+}
+
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_unknown_method_is_an_error_not_a_panic() {
@@ -287,8 +380,14 @@ fn engine_with_a_section() -> PersistentEngine {
             )
             .expect("insert the section");
     }
-    crate::persistence::linked_devices::add(&engine.db, "Laptop", BROWSER, None, 1_700_000_000)
-        .expect("link the browser");
+    crate::persistence::linked_devices::add(
+        &engine.db,
+        "Laptop",
+        BROWSER,
+        None,
+        crate::remote::service::now(),
+    )
+    .expect("link the browser");
     engine
 }
 
@@ -372,9 +471,11 @@ fn rename_request(id: u32, section: &str, name: &str) -> String {
 }
 
 fn logged(engine: &PersistentEngine) -> Vec<crate::persistence::linked_devices::RemoteWrite> {
-    let device = crate::persistence::linked_devices::list(&engine.db, &[]).expect("devices")[0]
-        .id
-        .clone();
+    let device =
+        crate::persistence::linked_devices::list(&engine.db, &[], crate::remote::service::now())
+            .expect("devices")[0]
+            .id
+            .clone();
     crate::persistence::linked_devices::recent_writes(&engine.db, &device, 500).expect("writes")
 }
 
@@ -385,7 +486,7 @@ fn engine_linked_with(scope: &[&str]) -> PersistentEngine {
         "Laptop",
         BROWSER,
         None,
-        1_700_000_000,
+        crate::remote::service::now(),
         "computer",
         crate::remote::scope::Scopes::parse(scope.iter().copied()).expect("scope words"),
     )
@@ -426,6 +527,97 @@ fn a_device_with_edit_may_rename_but_not_delete() {
     assert_eq!(writes_logged(&engine), 1);
 }
 
+fn remove_name_request(id: u32, intent: &str) -> String {
+    format!(r#"{{"id":{id},"method":"section.removeName","params":{{"intentId":"{intent}"}}}}"#)
+}
+
+fn named_intent(engine: &PersistentEngine) -> String {
+    engine.get_named_corridors().remove(0).intent_id
+}
+
+#[test]
+fn the_names_list_answers_each_name_with_the_section_showing_it() {
+    let mut engine = engine_with_a_section();
+    written(&mut engine, &rename_request(1, "s_a", "Col"));
+    let got = result_of(&engine, "sections.names", "{}");
+    let names = got["names"].as_array().expect("a list of names");
+    assert_eq!(names.len(), 1);
+    assert_eq!(names[0]["name"], "Col");
+    assert_eq!(names[0]["sectionId"], "s_a");
+    assert_eq!(names[0]["intentId"], named_intent(&engine));
+}
+
+#[test]
+fn a_name_outlives_the_section_it_showed_with_no_section_id() {
+    let mut engine = engine_with_a_section();
+    written(&mut engine, &rename_request(1, "s_a", "Col"));
+    engine
+        .db
+        .execute("DELETE FROM sections", [])
+        .expect("no section is left on the ground");
+    let got = result_of(&engine, "sections.names", "{}");
+    assert_eq!(got["names"][0]["name"], "Col");
+    assert!(got["names"][0]["sectionId"].is_null());
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_empty_library_lists_no_names() {
+    let engine = engine_with_a_section();
+    assert_eq!(
+        result_of(&engine, "sections.names", "{}"),
+        json!({ "names": [] })
+    );
+}
+
+#[test]
+fn section_remove_name_takes_the_name_back() {
+    let mut engine = engine_with_a_section();
+    written(&mut engine, &rename_request(1, "s_a", "Col"));
+    let intent = named_intent(&engine);
+    let got = written(&mut engine, &remove_name_request(2, &intent));
+    assert_eq!(got["result"], json!({ "ok": true }));
+    assert_eq!(
+        result_of(&engine, "sections.names", "{}"),
+        json!({ "names": [] })
+    );
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_name_that_is_not_there_is_refused_and_nothing_is_logged() {
+    let mut engine = engine_linked_with(&["read", "edit", "delete"]);
+    written(&mut engine, &rename_request(1, "s_a", "Col"));
+    let intent = named_intent(&engine);
+    written(&mut engine, &remove_name_request(2, &intent));
+    let logged_before = writes_logged(&engine);
+
+    let second = written(&mut engine, &remove_name_request(3, &intent));
+    assert_eq!(second["error"], format!("Name not found: {intent}"));
+    let unknown = written(&mut engine, &remove_name_request(4, "ni_never"));
+    assert_eq!(unknown["error"], "Name not found: ni_never");
+    assert_eq!(writes_logged(&engine), logged_before);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_read_only_device_is_refused_a_name_removal() {
+    let mut engine = engine_linked_with(&["read"]);
+    engine
+        .set_section_name("s_a", Some("Col"))
+        .expect("the name is set");
+    let intent = named_intent(&engine);
+    let got = written(&mut engine, &remove_name_request(1, &intent));
+    assert_eq!(
+        got["error"],
+        "not permitted: this device has no delete scope"
+    );
+    assert_eq!(
+        result_of(&engine, "sections.names", "{}")["names"][0]["name"],
+        "Col"
+    );
+}
+
 #[test]
 fn a_device_linked_with_the_plain_add_keeps_every_right() {
     let mut engine = engine_with_a_section();
@@ -447,9 +639,11 @@ fn a_rename_over_the_link_is_logged_under_the_browser_that_made_it() {
 
     let rows = logged(&engine);
     assert_eq!(rows.len(), 1);
-    let device = crate::persistence::linked_devices::list(&engine.db, &[]).unwrap()[0]
-        .id
-        .clone();
+    let device =
+        crate::persistence::linked_devices::list(&engine.db, &[], crate::remote::service::now())
+            .unwrap()[0]
+            .id
+            .clone();
     assert_eq!(rows[0].device_id, device);
     assert_eq!(rows[0].method, "section.rename");
     assert_eq!(rows[0].target_id, "s_a");
@@ -498,9 +692,11 @@ fn the_log_keeps_the_last_two_hundred_writes() {
 fn unlinking_a_browser_removes_its_log() {
     let mut engine = engine_with_a_section();
     written(&mut engine, &rename_request(1, "s_a", "Col"));
-    let device = crate::persistence::linked_devices::list(&engine.db, &[]).unwrap()[0]
-        .id
-        .clone();
+    let device =
+        crate::persistence::linked_devices::list(&engine.db, &[], crate::remote::service::now())
+            .unwrap()[0]
+            .id
+            .clone();
     crate::persistence::linked_devices::remove(&engine.db, &device).unwrap();
     let left: i64 = engine
         .db
@@ -572,6 +768,7 @@ fn the_write_table_is_exactly_these_methods() {
         writes,
         [
             "section.rename",
+            "section.removeName",
             "section.setLift",
             "section.accept",
             "section.acceptMany",
@@ -596,11 +793,17 @@ fn the_write_table_is_exactly_these_methods() {
             "route.resetReference",
             "heatmap.setHidden",
             "heatmap.setHiddenMany",
+            "activity.readyMany",
+            "activity.stopReadyMany",
             "detection.setEnabled",
             "detection.setStrictness",
             "detection.setSectionConfig",
+            "detection.previewStart",
+            "detection.previewCancel",
             "settings.set",
+            "calendar.fetchWindow",
             "settings.setThreshold",
+            "settings.setZones",
             "strength.saveWorkout",
             "strength.renameWorkout",
             "strength.deleteWorkout",
@@ -608,9 +811,15 @@ fn the_write_table_is_exactly_these_methods() {
             "strength.liveEdit",
             "strength.correctSets",
             "strength.revertSets",
+            "views.save",
+            "views.rename",
+            "views.reorder",
+            "views.remove",
             "import.begin",
             "import.commit",
+            "import.confirm",
             "import.cancel",
+            "import.stop",
             "export.begin",
             "export.status",
             "export.read",
@@ -633,6 +842,7 @@ fn sample_params(method: &str) -> &'static str {
         "feed.summary" => r#"{"nowWallSeconds":1737050000}"#,
         "feed.sparklines" => r#"{"days":30}"#,
         "feed.highlights" => r#"{"ids":["i1"]}"#,
+        "feed.totals" => r#"{"ids":["i1"]}"#,
         "feed.filterBounds" => "{}",
         "activity.summary"
         | "activity.detail"
@@ -640,23 +850,33 @@ fn sample_params(method: &str) -> &'static str {
         | "activity.neighbours"
         | "activity.intervals"
         | "activity.sections"
-        | "activity.exerciseSets" => r#"{"id":"i1"}"#,
+        | "activity.exerciseSets"
+        | "section.extensionTrack" => r#"{"id":"i1"}"#,
         "activity.streams" => r#"{"id":"i1","types":["time","watts"]}"#,
+        "activity.range" => r#"{"id":"i1","from":0,"to":10}"#,
         "insights.data" => {
             r#"{"currentStart":0,"currentEnd":1737050000,"prevStart":0,"prevEnd":0,"chronicStart":0,"todayStart":1737000000,"includeSections":true,"rankedLimit":50,"historyLimit":20,"activeWindowDays":90,"efficiencyPerSport":5,"efficiencyMinHrChangeBpm":1,"efficiencyLimit":2,"efficiencyMinEfforts":1,"efficiencyDecliningMinEfforts":3,"strengthMonth":{"startTs":1734630000,"endTs":1737050000},"strengthWeeks":[],"wellnessOldest":"2025-01-01","wellnessNewest":"2025-01-31","hrvWindowDays":7,"sectionChangeWindowDays":14,"staleThresholdDays":30,"staleMinGainPercent":3.0,"staleMaxOpportunities":3,"staleMinTraversals":1,"recentPrWindowDays":7,"recentPrMinOutings":3}"#
         }
         "insights.plannedEvents" => r#"{"oldestTs":0,"newestTs":86400}"#,
         "insights.workoutSections" => r#"{"sportType":"Ride","limit":5}"#,
+        "calendar.fetchWindow" => r#"{"oldest":"2026-06-01","newest":"2026-06-30"}"#,
+        "calendar.screen" => {
+            r#"{"oldest":"2026-06-01","newest":"2026-06-30","nowWallSeconds":1780000000,"grain":"days"}"#
+        }
         "settings.get" => r#"{"keys":["veloq-unit-preference"]}"#,
         "settings.set" => r#"{"key":"veloq-theme-preference","value":"dark"}"#,
         "settings.setThreshold" => r#"{"sport":"Ride","field":"ftp","value":250.0}"#,
+        "settings.setZones" => r#"{"sport":"Ride","kind":"power","upper":[55.0,75.0,999.0]}"#,
         "settings.profile"
         | "settings.preferences"
         | "settings.thresholds"
+        | "settings.thresholdHistory"
         | "status.backgroundJobs"
         | "status.cache"
+        | "status.library"
         | "status.backup"
         | "status.linkedDevices"
+        | "status.connections"
         | "status.coverage"
         | "status.sync" => "{}",
         "section.rename" => r#"{"id":"s_a","name":"Col"}"#,
@@ -682,19 +902,37 @@ fn sample_params(method: &str) -> &'static str {
         "route.excludeActivity" | "route.includeActivity" => r#"{"id":"g1","activityId":"r1"}"#,
         "heatmap.setHidden" => r#"{"activityId":"r1","hidden":true}"#,
         "heatmap.setHiddenMany" => r#"{"activityIds":["r1","r2"],"hidden":true}"#,
+        "activity.readyMany" => r#"{"activityIds":["r1","r2"]}"#,
+        "activity.stopReadyMany" => "{}",
         "detection.settings" => "{}",
         "detection.setEnabled" => r#"{"enabled":false}"#,
         "detection.setStrictness" => r#"{"minMatchPct":60.0,"endpointThreshold":200.0}"#,
         "detection.setSectionConfig" => {
             r#"{"proximityThreshold":200.0,"minSectionLength":150.0,"maxSectionLength":200000.0,"minActivities":2,"divergenceThreshold":0.15}"#
         }
+        "detection.previewAreas" => r#"{"limit":3}"#,
+        "detection.previewCurrent" => r#"{"lat":46.2,"lng":7.35}"#,
+        "detection.previewStart" => {
+            r#"{"lat":46.2,"lng":7.35,"config":{"proximityThreshold":200.0,"minSectionLength":150.0,"maxSectionLength":200000.0,"minActivities":2,"divergenceThreshold":0.15}}"#
+        }
+        "detection.previewProgress" | "detection.previewTake" | "detection.previewCancel" => "{}",
+        "detection.groupingPreview" => {
+            r#"{"strictness":{"minMatchPct":60.0,"endpointThreshold":200.0}}"#
+        }
         "map.screen" => {
             r#"{"startDate":0,"endDate":2000000000,"sportTypes":["Ride"],"distanceBand":"all"}"#
         }
-        "geo.routeLines" | "geo.sections" | "heatmap.progress" | "import.status" => "{}",
+        "geo.tracks" => {
+            r#"{"startDate":0,"endDate":2000000000,"sportTypes":["Ride"],"distanceBand":"all","limit":50}"#
+        }
+        "geo.routeLines" | "geo.sections" | "heatmap.progress" => "{}",
+        "import.status" => r#"{"importId":1}"#,
+        "import.preview" => r#"{"importId":1,"kind":"new","offset":0,"limit":10}"#,
+        "import.check" => r#"{"sha256s":[]}"#,
         "geo.track" | "geo.activityOverlay" | "export.activityGpx" | "export.activityFit" => {
             r#"{"id":"i1"}"#
         }
+        "export.estimate" => r#"{"form":"decrypted"}"#,
         "export.routeGpx" | "export.routeFit" => r#"{"id":"g1","sport":"Ride"}"#,
         "export.sectionGpx" | "export.sectionFit" => r#"{"id":"s1","sport":"Ride"}"#,
         "geo.route" | "geo.routeLatest" | "geo.routeAttempts" => r#"{"groupId":"g1"}"#,
@@ -708,17 +946,29 @@ fn sample_params(method: &str) -> &'static str {
         }
         "fitness.wellness" => r#"{"oldest":"2026-01-01","newest":"2026-01-31"}"#,
         "fitness.loads" => r#"{"startTs":0,"endTs":86400}"#,
+        "fitness.periods" => {
+            r#"{"current":{"startTs":86400,"endTs":172800},"previous":{"startTs":0,"endTs":86399},"sportFamilies":[]}"#
+        }
         "fitness.zones" => r#"{"sportType":"Ride","zoneType":"power","startTs":0,"endTs":86400}"#,
+        "fitness.zoneSeries" => {
+            r#"{"sportType":"Ride","zoneType":"power","startTs":0,"endTs":86400,"bucket":"week"}"#
+        }
+        "fitness.activities" => r#"{"startTs":0,"endTs":86400,"sportFamilies":[],"pair":null}"#,
+        "fitness.totals" => r#"{"startTs":0,"endTs":86400,"bucket":"week","sportFamilies":[]}"#,
         "fitness.powerCurve" => r#"{"sport":"Ride","days":42}"#,
         "fitness.paceCurve" => r#"{"sport":"Run","days":42,"gap":false}"#,
+        "fitness.hrCurve" => r#"{"sport":"Ride","days":42}"#,
+        "fitness.curveSet" => r#"{"kind":"power","sport":"Ride","windows":[{"days":42}]}"#,
         "fitness.bestEfforts" => r#"{"days":42}"#,
+        "compare.series" => r#"{"ids":["i1","i2"],"axis":"time","types":["watts"]}"#,
+        "compare.curves" => r#"{"ids":["i1","i2"],"kind":"power"}"#,
         "strength.screen" => r#"{"nowWallSeconds":1737050000,"periodDays":30}"#,
         "strength.exercise" => r#"{"exerciseCategory":7}"#,
         "strength.muscle" => r#"{"activityId":"s1","muscleSlug":"chest"}"#,
         "strength.picker" => r#"{"query":"press","nowWallSeconds":1737050000}"#,
         "strength.lastTime" => r#"{"category":7,"nowWallSeconds":1737050000}"#,
         "strength.groups" => r#"{"nowWallSeconds":1737050000}"#,
-        "strength.workouts" => "{}",
+        "strength.workouts" | "strength.exercises" => "{}",
         "strength.workout" => r#"{"id":"saved-1"}"#,
         "strength.saveWorkout" => {
             r#"{"name":"Push","exercises":[{"category":7,"sets":[{"reps":8,"weight":20.0}]}],"groups":[]}"#
@@ -732,13 +982,23 @@ fn sample_params(method: &str) -> &'static str {
             r#"{"activityId":"watch-1","setOrders":[0],"category":28,"name":3}"#
         }
         "strength.revertSets" => r#"{"activityId":"watch-1","setOrders":[0]}"#,
+        "sync.changes" => r#"{"epoch":"","revision":0}"#,
+        "views.list" => "{}",
+        "views.save" => r##"{"name":"Season","address":"#/fitness"}"##,
+        "views.rename" => r#"{"id":"view-1","name":"Year"}"#,
+        "views.reorder" => r#"{"ids":["view-1"]}"#,
+        "views.remove" => r#"{"id":"view-1"}"#,
         "recordings.list" => "{}",
         "recordings.get" => r#"{"id":"b1"}"#,
-        "routes.screen" | "sections.retired" => "{}",
+        "routes.screen" | "sections.retired" | "sections.names" => "{}",
         "route.detail" | "route.attempts" => r#"{"id":"g1"}"#,
         "route.performance" => r#"{"id":"g1","timeRangeDays":365}"#,
+        "route.series" => {
+            r#"{"id":"g1","laps":[{"activityId":"r1","startIndex":0}],"series":["speed","heartRate"]}"#
+        }
         "section.detail" | "section.history" | "section.excluded" => r#"{"id":"s1"}"#,
         "section.performance" => r#"{"id":"s1","timeRangeDays":365}"#,
+        "section.series" => r#"{"id":"s1","laps":[],"series":["power","cadence"]}"#,
         "section.standing" => r#"{"id":"s1","timeRangeDays":365}"#,
         "route.standing" => r#"{"id":"g1","timeRangeDays":365}"#,
         "activity.preview" => r#"{"id":"r1"}"#,
@@ -771,18 +1031,35 @@ fn hello_names_the_protocol_the_app_and_every_method() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn hello_carries_the_phones_name_only_when_it_has_one() {
-    let named = serde_json::to_value(hello_answer("  Pixel 8 ", PROTOCOL_VERSION)).expect("json");
+    let named =
+        serde_json::to_value(hello_answer("  Pixel 8 ", PROTOCOL_VERSION, None)).expect("json");
     assert_eq!(named["device"], "Pixel 8");
     for blank in ["", "   "] {
-        let unnamed = serde_json::to_value(hello_answer(blank, PROTOCOL_VERSION)).expect("json");
+        let unnamed =
+            serde_json::to_value(hello_answer(blank, PROTOCOL_VERSION, None)).expect("json");
         assert!(unnamed.get("device").is_none(), "{unnamed}");
     }
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn hello_names_the_direct_listener_only_while_one_is_open() {
+    let open = serde_json::to_value(hello_answer(
+        "",
+        PROTOCOL_VERSION,
+        Some("192.0.2.7:29171".parse().unwrap()),
+    ))
+    .expect("json");
+    assert_eq!(open["direct"]["address"], "192.0.2.7");
+    assert_eq!(open["direct"]["port"], 29171);
+    let closed = serde_json::to_value(hello_answer("", PROTOCOL_VERSION, None)).expect("json");
+    assert!(closed.get("direct").is_none(), "{closed}");
+}
+
+#[test]
 fn hello_from_a_page_on_a_newer_protocol_alone_is_refused_with_the_phones_range() {
     let got =
-        refused(r#"{"id":1,"method":"link.hello","params":{"protocol":4,"page":"newer page"}}"#);
+        refused(r#"{"id":1,"method":"link.hello","params":{"protocol":5,"page":"newer page"}}"#);
     assert_eq!(got["error"], VERSION);
     assert_eq!(got["minProtocol"], MIN_PROTOCOL_VERSION);
     assert_eq!(got["maxProtocol"], PROTOCOL_VERSION);
@@ -794,9 +1071,9 @@ fn hello_from_a_page_that_speaks_a_range_answers_the_highest_common_version() {
     let engine = engine_with_rides();
     let got = reply(
         &engine,
-        r#"{"id":1,"method":"link.hello","params":{"protocol":3,"minProtocol":2,"page":"p"}}"#,
+        r#"{"id":1,"method":"link.hello","params":{"protocol":4,"minProtocol":2,"page":"p"}}"#,
     );
-    assert_eq!(got["result"]["protocol"], 3);
+    assert_eq!(got["result"]["protocol"], 4);
     assert_eq!(got["result"]["minProtocol"], MIN_PROTOCOL_VERSION);
     assert_eq!(got["result"]["maxProtocol"], PROTOCOL_VERSION);
 }
@@ -868,7 +1145,7 @@ fn a_hello_whose_minimum_is_above_its_maximum_is_refused() {
 
 #[test]
 fn an_ask_naming_a_version_outside_the_window_is_refused() {
-    for version in [0, 1, 4, 9] {
+    for version in [0, 1, 5, 9] {
         let got = refused(&format!(
             r#"{{"id":5,"method":"feed.page","protocol":{version}}}"#
         ));
@@ -937,6 +1214,12 @@ fn the_current_version_gets_binary_frames() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn every_listed_method_answers_a_well_formed_ask() {
     let mut engine = engine_with_a_route_and_a_section();
+    crate::persistence::linked_devices::add(&engine.db, "Laptop", BROWSER, None, 1_700_000_000)
+        .expect("link the browser that reads");
+    let reader = Caller {
+        browser: BROWSER,
+        ..Caller::default()
+    };
     let cut = create_a_section(&mut engine, 5, 30);
     let mut sections = engine_with_a_route_and_a_section();
     add_a_second_section(&engine);
@@ -944,8 +1227,14 @@ fn every_listed_method_answers_a_well_formed_ask() {
     sections.reload_groups_from_db();
     let retired = retire_a_section(&mut sections);
     let made = create_a_section(&mut sections, 5, 30);
-    crate::persistence::linked_devices::add(&sections.db, "Laptop", BROWSER, None, 1_700_000_000)
-        .expect("link the browser");
+    crate::persistence::linked_devices::add(
+        &sections.db,
+        "Laptop",
+        BROWSER,
+        None,
+        crate::remote::service::now(),
+    )
+    .expect("link the browser");
     sections
         .save_strength_draft(None, "Seed", Vec::new(), Vec::new(), 1)
         .expect("a saved workout for the rename and delete asks");
@@ -958,6 +1247,14 @@ fn every_listed_method_answers_a_well_formed_ask() {
     sections
         .store_exercise_sets("watch-1", &[a_set(0, 40.0)])
         .expect("a watch session for the correction asks");
+    sections
+        .set_section_name("s1", Some("Col"))
+        .expect("a name for the remove-name ask");
+    let named = named_intent(&sections);
+    let kept_view = crate::persistence::saved_views::save(&sections.db, "Seed", "#/seed", 1)
+        .expect("a saved view for the rename, reorder and remove asks")
+        .view
+        .id;
     for method in METHODS {
         if phone_kind(method.name).is_some() {
             // Held for the app, which answers it; `phone_ask` tests drive them.
@@ -967,12 +1264,46 @@ fn every_listed_method_answers_a_well_formed_ask() {
             // Answered without the engine; `service.rs` drives them through the gate.
             continue;
         }
+        if method.name == "detection.groupingPreview" {
+            // Runs over the process-wide engine; `detection_preview` drives it.
+            continue;
+        }
+        if method.name == "activity.readyMany" {
+            // Fetching starts a job on the process-wide session, which this library has none of:
+            // it is refused for want of an account, as a well-formed ask must be.
+            let request = format!(
+                r#"{{"id":5,"method":"{}","params":{}}}"#,
+                method.name,
+                sample_params(method.name)
+            );
+            let got = written(&mut sections, &request);
+            assert_eq!(got["error"], "no account is signed in", "{got}");
+            assert_eq!(got["id"], 5);
+            continue;
+        }
         let params = if method.name == "section.restore" {
             format!(r#"{{"id":"{retired}"}}"#)
+        } else if method.name == "section.removeName" {
+            format!(r#"{{"intentId":"{named}"}}"#)
         } else if method.name == "section.delete" {
             format!(r#"{{"id":"{made}"}}"#)
         } else if method.name == "section.extensionTrack" {
             format!(r#"{{"id":"{cut}"}}"#)
+        } else if method.name == "views.rename" || method.name == "views.remove" {
+            let name = r#","name":"Year""#;
+            let name = if method.name == "views.rename" {
+                name
+            } else {
+                ""
+            };
+            format!(r#"{{"id":"{kept_view}"{name}}}"#)
+        } else if method.name == "views.reorder" {
+            let ids: Vec<String> = crate::persistence::saved_views::list(&sections.db)
+                .expect("the views")
+                .into_iter()
+                .map(|view| view.id)
+                .collect();
+            json!({ "ids": ids }).to_string()
         } else {
             sample_params(method.name).to_owned()
         };
@@ -980,7 +1311,7 @@ fn every_listed_method_answers_a_well_formed_ask() {
         let got = if method.is_write() {
             written(&mut sections, &request)
         } else {
-            reply(&engine, &request)
+            reply_from(&engine, &reader, &request)
         };
         assert!(
             got.get("result").is_some(),
@@ -1043,10 +1374,20 @@ fn every_method_has_its_own_doc_string() {
 /// The wire format each protocol version was cut for, oldest first. Append a
 /// pin when the wire format changes and `PROTOCOL_VERSION` bumps with it; a pin
 /// already written is never edited.
-const WIRE_PINS: &[(u32, &str)] = &[(
-    3,
-    "e6b07a998045c0d6dd008df12fac3bfc8f3d79862ae455194b8202cb0746edd9",
-)];
+const WIRE_PINS: &[(u32, &str)] = &[
+    (
+        3,
+        "e6b07a998045c0d6dd008df12fac3bfc8f3d79862ae455194b8202cb0746edd9",
+    ),
+    (
+        4,
+        "e6b07a998045c0d6dd008df12fac3bfc8f3d79862ae455194b8202cb0746edd9",
+    ),
+];
+
+/// Columns of the table that describe a read to a client and are never sent in a
+/// reply, so adding one leaves the wire format where it was.
+const CATALOGUE_COLUMNS: &[&str] = &["doc", "reads", "item", "clock", "hold"];
 
 /// The wire format as a fingerprint: every constant a page reads from a reply
 /// frame, and the columns of each row of the method table. The version is not
@@ -1059,7 +1400,7 @@ fn wire_fingerprint() -> String {
         .expect("a row of the table")
         .keys()
         .map(String::as_str)
-        .filter(|column| *column != "doc")
+        .filter(|column| !CATALOGUE_COLUMNS.contains(column))
         .collect();
     columns.sort_unstable();
     let text = format!(
@@ -1292,6 +1633,30 @@ fn highlights_for_more_ids_than_a_page_are_cut_to_a_page() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_totals_answer_the_totals_read_for_the_ids_and_refuse_too_many() {
+    let engine = engine_with_rides();
+    let got = reply(
+        &engine,
+        r#"{"id":16,"method":"feed.totals","params":{"ids":["i1","i2"]}}"#,
+    );
+    let ids = vec!["i1".to_string(), "i2".to_string()];
+    let totals = crate::persistence::activities::pooled::feed_totals(
+        &engine.db,
+        crate::persistence::activities::pooled::TotalsOf::Ids(&ids),
+    )
+    .unwrap();
+    assert_eq!(got["result"], serde_json::to_value(totals).unwrap());
+
+    let many: Vec<String> = (0..=MAX_TOTAL_IDS).map(|n| format!("x{n}")).collect();
+    let refused = reply(
+        &engine,
+        &json!({"id":17,"method":"feed.totals","params":{"ids":many}}).to_string(),
+    );
+    assert!(refused.get("error").is_some(), "{refused}");
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_routes_screen_answers_the_routes_read_for_the_same_query() {
     let engine = engine_with_a_section();
     let got = reply(
@@ -1328,7 +1693,7 @@ fn a_section_detail_is_the_section_detail_read_with_its_history_and_versions() {
         r#"{"id":4,"method":"section.detail","params":{"id":"s_a"}}"#,
     );
     let read = crate::persistence::screens::pooled::section_detail_data(&engine.db, "s_a");
-    assert_eq!(got["result"], serde_json::to_value(&read).unwrap());
+    assert_eq!(got["result"], as_link_answer(&read));
     assert!(got["result"].get("history").is_some());
     assert!(got["result"].get("geometryVersions").is_some());
 }
@@ -1342,7 +1707,7 @@ fn a_route_detail_is_the_route_detail_read() {
         r#"{"id":5,"method":"route.detail","params":{"id":"g1"}}"#,
     );
     let read = crate::persistence::screens::pooled::route_detail_data(&engine.db, "g1");
-    assert_eq!(got["result"], serde_json::to_value(&read).unwrap());
+    assert_eq!(got["result"], as_link_answer(&read));
 }
 
 /// `scripts/generate-link-schema.mjs` writes these enums by hand, as serde
@@ -1515,8 +1880,13 @@ fn the_power_curve_is_the_stored_curve_and_null_when_never_fetched() {
         "fitness.powerCurve",
         r#"{"sport":"Ride","days":42}"#,
     );
-    let (_, curve) =
-        crate::persistence::curves::pooled::power_curve(&engine.db, "Ride", 42).expect("curve");
+    let (_, curve) = crate::persistence::curves::pooled::power_curve_with_unserved(
+        &engine.db,
+        "Ride",
+        42,
+        crate::widget_snapshot::Clock::now(),
+    )
+    .expect("curve");
     assert_eq!(got["curve"], serde_json::to_value(&curve).unwrap());
     assert_eq!(got["curve"]["watts"], json!([900.0, 420.0, 310.0]));
 
@@ -1672,6 +2042,70 @@ fn loads_and_zones_are_their_reads() {
         2_000_000_000,
     );
     assert_eq!(zones, serde_json::to_value(&read).unwrap());
+
+    let series = result_of(
+        &engine,
+        "fitness.zoneSeries",
+        r#"{"sportType":"Ride","zoneType":"power","startTs":0,"endTs":1209600,"bucket":"week"}"#,
+    );
+    let read = crate::persistence::fitness::derivations::pooled::zone_series(
+        &engine.db,
+        "Ride",
+        "power",
+        0,
+        1_209_600,
+        crate::persistence::fitness::derivations::pooled::ZoneBucket::Week,
+    )
+    .unwrap();
+    assert_eq!(series, serde_json::to_value(&read).unwrap());
+    assert!(!series["buckets"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn activities_answer_through_the_dispatcher_and_an_unknown_column_is_refused() {
+    let engine = engine_with_fitness();
+    let got = result_of(
+        &engine,
+        "fitness.activities",
+        r#"{"startTs":0,"endTs":4102444800,"sportFamilies":[],"pair":{"x":"distance","y":"load"}}"#,
+    );
+    let ids = got["ids"].as_array().expect("ids");
+    assert!(got["distance"].is_string(), "{got}");
+    assert_eq!(got["matchedCount"].as_u64(), Some(ids.len() as u64));
+
+    let refusal = error_of(
+        &engine,
+        "fitness.activities",
+        r#"{"startTs":0,"endTs":86400,"sportFamilies":[],"pair":{"x":"distance","y":"mood"}}"#,
+    );
+    assert!(refusal.starts_with("bad params"), "{refusal}");
+}
+
+#[test]
+fn totals_answer_through_the_dispatcher_and_a_window_ending_before_it_starts_is_refused() {
+    let engine = engine_with_fitness();
+    let got = result_of(
+        &engine,
+        "fitness.totals",
+        r#"{"startTs":1735689600,"endTs":1738281600,"bucket":"month","sportFamilies":["ride"]}"#,
+    );
+    let months = got["buckets"].as_array().expect("buckets");
+    assert_eq!(months[0]["startDay"], "2025-01-01");
+    assert!(got["coverage"].is_string(), "{got}");
+    assert!(got["cumulative"].is_array());
+
+    let refusal = error_of(
+        &engine,
+        "fitness.totals",
+        r#"{"startTs":100,"endTs":50,"bucket":"week","sportFamilies":[]}"#,
+    );
+    assert!(refusal.starts_with("bad params"), "{refusal}");
+    let too_many = error_of(
+        &engine,
+        "fitness.totals",
+        r#"{"startTs":0,"endTs":2000000000,"bucket":"week","sportFamilies":[]}"#,
+    );
+    assert!(too_many.starts_with("bad params"), "{too_many}");
 }
 
 #[test]
@@ -1755,11 +2189,31 @@ fn a_range_the_phone_would_not_ask_for_is_bad_params() {
         ),
         ("fitness.loads", r#"{"startTs":100,"endTs":50}"#),
         (
+            "fitness.periods",
+            r#"{"current":{"startTs":100,"endTs":50},"previous":{"startTs":0,"endTs":10}}"#,
+        ),
+        (
             "fitness.zones",
             r#"{"sportType":"Ride","zoneType":"power","startTs":100,"endTs":50}"#,
         ),
+        (
+            "fitness.zoneSeries",
+            r#"{"sportType":"Ride","zoneType":"power","startTs":0,"endTs":50,"bucket":"year"}"#,
+        ),
+        (
+            "fitness.zoneSeries",
+            r#"{"sportType":"Ride","zoneType":"power","startTs":0,"endTs":2000000000,"bucket":"week"}"#,
+        ),
         ("fitness.powerCurve", r#"{"sport":"Ride","days":-1}"#),
         ("fitness.bestEfforts", r#"{"days":-5}"#),
+        (
+            "calendar.screen",
+            r#"{"oldest":"2026-01-01","newest":"2027-02-05","nowWallSeconds":0,"grain":"weeks"}"#,
+        ),
+        (
+            "calendar.screen",
+            r#"{"oldest":"2026-02-01","newest":"2026-01-01","nowWallSeconds":0,"grain":"days"}"#,
+        ),
     ] {
         let got = reply(
             &engine,
@@ -2196,6 +2650,11 @@ fn each_status_is_the_read_the_phone_screen_makes() {
         status("status.cache"),
         serde_json::to_value(&cache).unwrap()
     );
+    let library = crate::persistence::screens::library_status(&engine.db).unwrap();
+    assert_eq!(
+        status("status.library"),
+        serde_json::to_value(&library).unwrap()
+    );
     let backup = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
     assert_eq!(
         status("status.backup"),
@@ -2213,8 +2672,22 @@ fn each_status_is_the_read_the_phone_screen_makes() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_linked_devices_mark_the_browser_that_asked() {
     let engine = engine_with_rides();
-    crate::persistence::linked_devices::add(&engine.db, "Laptop", "sha-256 AA", None, 10).unwrap();
-    crate::persistence::linked_devices::add(&engine.db, "Desk", "sha-256 BB", None, 20).unwrap();
+    crate::persistence::linked_devices::add(
+        &engine.db,
+        "Laptop",
+        "sha-256 AA",
+        None,
+        crate::remote::service::now(),
+    )
+    .unwrap();
+    crate::persistence::linked_devices::add(
+        &engine.db,
+        "Desk",
+        "sha-256 BB",
+        None,
+        crate::remote::service::now(),
+    )
+    .unwrap();
     let connections = vec![("sha-256 BB".to_string(), 30)];
     let caller = Caller {
         browser: "sha-256 BB",
@@ -2245,6 +2718,79 @@ fn the_linked_devices_mark_the_browser_that_asked() {
         r#"{"id":2,"method":"status.linkedDevices","params":{}}"#,
     );
     assert_eq!(got["result"]["thisBrowser"], Value::Null);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_connections_answer_the_asking_browsers_own_history_newest_first() {
+    let engine = engine_with_rides();
+    let laptop =
+        crate::persistence::linked_devices::add(&engine.db, "Laptop", "sha-256 AA", None, 10)
+            .unwrap();
+    crate::persistence::linked_devices::add(&engine.db, "Desk", "sha-256 BB", None, 20).unwrap();
+    let address: std::net::IpAddr = "203.0.113.7".parse().unwrap();
+    for at in [100, 200] {
+        crate::persistence::linked_devices::open_connection(
+            &engine.db,
+            "sha-256 AA",
+            address,
+            None,
+            at,
+        )
+        .unwrap();
+    }
+    for at in [150, 250] {
+        crate::persistence::linked_devices::open_connection(
+            &engine.db,
+            "sha-256 BB",
+            address,
+            None,
+            at,
+        )
+        .unwrap();
+    }
+
+    let asker = Caller {
+        browser: "sha-256 AA",
+        ..Caller::default()
+    };
+    let got = reply_from(
+        &engine,
+        &asker,
+        r#"{"id":1,"method":"status.connections","params":{}}"#,
+    );
+    let rows = got["result"]["connections"].as_array().unwrap();
+    let started: Vec<f64> = rows
+        .iter()
+        .map(|row| row["startedAt"].as_f64().unwrap())
+        .collect();
+    assert_eq!(started, vec![200.0, 100.0]);
+    assert!(
+        rows.iter()
+            .all(|row| row["deviceId"].as_str() == Some(laptop.as_str())),
+        "another browser's rows crossed: {got}"
+    );
+
+    let limited = reply_from(
+        &engine,
+        &asker,
+        r#"{"id":2,"method":"status.connections","params":{"limit":1}}"#,
+    );
+    assert_eq!(
+        limited["result"]["connections"].as_array().unwrap().len(),
+        1
+    );
+
+    let stranger = Caller {
+        browser: "sha-256 CC",
+        ..Caller::default()
+    };
+    let got = reply_from(
+        &engine,
+        &stranger,
+        r#"{"id":3,"method":"status.connections","params":{}}"#,
+    );
+    assert_eq!(got["error"], "not linked");
 }
 
 const WATTS_BODY: &str =
@@ -2308,7 +2854,7 @@ fn the_detail_is_the_detail_read_itself() {
     let engine = engine_with_a_whole_ride();
     let got = result_of(&engine, "activity.detail", r#"{"id":"r1"}"#);
     let read = crate::persistence::screens::pooled::activity_detail_data(&engine.db, "r1", 1);
-    assert_eq!(got, serde_json::to_value(&read).unwrap());
+    assert_eq!(got, as_link_answer(&read));
     assert_eq!(got["customSections"][0]["id"], "c1");
 }
 
@@ -2352,6 +2898,39 @@ fn the_streams_are_the_chart_series_with_bytes_as_base64() {
     assert_eq!(got, serde_json::to_value(&read).unwrap());
     let watts = got["watts"].as_str().expect("a base64 string");
     assert!(!watts.is_empty());
+}
+
+/// Scenario: the page asks `activity.streams` packed.
+///
+/// Expected behaviour: each series decodes to the samples the float answer of
+/// the same ask carries, and the answer is smaller than the float one.
+#[test]
+fn a_packed_streams_ask_decodes_to_the_float_answer() {
+    let engine = engine_with_a_whole_ride();
+    let ask = |packed: bool| format!(r#"{{"id":"r1","types":["watts","time"],"packed":{packed}}}"#);
+    let as_floats = result_of(&engine, "activity.streams", &ask(false));
+    let packed = result_of(&engine, "activity.streams", &ask(true));
+    let bytes = |answer: &Value, field: &str| {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD
+            .decode(answer[field].as_str().unwrap())
+            .unwrap()
+    };
+    for field in ["watts", "time"] {
+        let wide = bytes(&as_floats, field);
+        let narrow = bytes(&packed, field);
+        let decoded = crate::persistence::codec::decode_series(&narrow).expect("stored form");
+        assert_eq!(decoded.len() * 8, wide.len(), "{field}");
+        for (at, sample) in decoded.iter().enumerate() {
+            let float = f64::from_le_bytes(wide[at * 8..at * 8 + 8].try_into().unwrap());
+            match sample {
+                Some(value) => assert!((value - float).abs() < 0.5, "{field} {at}"),
+                None => assert!(float.is_nan(), "{field} {at}"),
+            }
+        }
+        assert!(narrow.len() < wide.len(), "{field}");
+    }
+    assert_eq!(packed["latlng"], as_floats["latlng"]);
 }
 
 #[test]
@@ -2450,6 +3029,157 @@ fn the_map_screen_is_the_map_read_without_its_layers() {
         got["result"]["screen"]["activityCount"],
         read.activity_count
     );
+}
+
+/// A library of `rides` rides and `runs` runs, each with a short track and a
+/// metrics row, the newest id last: `x0` is the oldest.
+fn engine_with_mapped_activities(rides: usize, runs: usize) -> PersistentEngine {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let mut stored = Vec::new();
+    let mut metrics = Vec::new();
+    for at in 0..rides + runs {
+        let sport = if at < rides { "Ride" } else { "Run" };
+        let id = format!("x{at}");
+        let track = (0..4)
+            .map(|i| crate::GpsPoint {
+                latitude: 46.0 + f64::from(i) * 0.001,
+                longitude: 7.0 + at as f64 * 0.0001,
+                elevation: None,
+            })
+            .collect();
+        stored.push((id.clone(), track, sport.to_string()));
+        metrics.push(crate::types::ActivityMetrics {
+            activity_id: id.clone(),
+            name: format!("Out {id}"),
+            date: 1_700_000_000 + at as i64 * 86_400,
+            distance: 1000.0,
+            moving_time: 300,
+            elapsed_time: 300,
+            elevation_gain: 0.0,
+            avg_hr: None,
+            avg_power: None,
+            sport_type: sport.to_string(),
+            training_load: None,
+            ftp: None,
+            power_zone_times: None,
+            hr_zone_times: None,
+        });
+    }
+    engine.add_activities_batch(stored).expect("activities");
+    engine.set_activity_metrics(metrics).expect("metrics");
+    engine
+}
+
+fn tracks_ask(sports: &str, limit: u32) -> String {
+    format!(
+        r#"{{"id":4,"method":"geo.tracks","params":{{"startDate":0,"endDate":2000000000,"sportTypes":{sports},"distanceBand":"all","isMetric":true,"nameNeedle":"","limit":{limit}}}}}"#
+    )
+}
+
+fn drawn_ids(got: &Value) -> Vec<String> {
+    let layer: Value =
+        serde_json::from_str(got["result"]["text"].as_str().expect("text")).expect("GeoJSON");
+    layer["features"]
+        .as_array()
+        .expect("features")
+        .iter()
+        .map(|feature| {
+            feature["properties"]["id"]
+                .as_str()
+                .expect("id")
+                .to_string()
+        })
+        .collect()
+}
+
+/// Scenario: the map asked for its lines under a sport filter.
+///
+/// Expected behaviour: the lines are exactly the activities `map.screen` lists
+/// under the same ask, in its order, each carrying its sport and date.
+#[test]
+fn the_tracks_layer_draws_the_activities_the_map_screen_lists_in_its_order() {
+    let engine = engine_with_mapped_activities(5, 3);
+
+    let screen = reply(
+        &engine,
+        r#"{"id":3,"method":"map.screen","params":{"startDate":0,"endDate":2000000000,"sportTypes":["Run"],"distanceBand":"all","isMetric":true,"nameNeedle":""}}"#,
+    );
+    let listed: Vec<String> = screen["result"]["screen"]["activities"]
+        .as_array()
+        .expect("activities")
+        .iter()
+        .map(|a| a["activityId"].as_str().expect("id").to_string())
+        .collect();
+    let got = reply(&engine, &tracks_ask(r#"["Run"]"#, 100));
+
+    assert_eq!(listed, ["x7", "x6", "x5"]);
+    assert_eq!(drawn_ids(&got), listed);
+    assert_eq!(got["result"]["count"], 3);
+    assert_eq!(got["result"]["drawn"], 3);
+    let layer: Value = serde_json::from_str(got["result"]["text"].as_str().unwrap()).unwrap();
+    let first = &layer["features"][0];
+    assert_eq!(first["properties"]["sport"], "Run");
+    assert_eq!(first["properties"]["date"], 1_700_000_000 + 7 * 86_400);
+    assert_eq!(first["geometry"]["type"], "LineString");
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_listed_tracks_ask_is_a_well_formed_ask() {
+    let engine = engine_with_a_route_and_a_section();
+    let params = sample_params("geo.tracks");
+
+    let got = reply(
+        &engine,
+        &format!(r#"{{"id":5,"method":"geo.tracks","params":{params}}}"#),
+    );
+
+    assert_eq!(got["result"]["count"], 2);
+    assert_eq!(got["result"]["drawn"], 2);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_tracks_layer_under_a_limit_draws_the_newest() {
+    let engine = engine_with_mapped_activities(30, 0);
+
+    let got = reply(&engine, &tracks_ask("[]", 10));
+
+    let newest: Vec<String> = (20..30).rev().map(|at| format!("x{at}")).collect();
+    assert_eq!(drawn_ids(&got), newest);
+    assert_eq!(got["result"]["count"], 30);
+    assert_eq!(got["result"]["drawn"], 10);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_filter_keeping_more_than_the_ceiling_draws_nothing_and_says_how_many_it_kept() {
+    let engine = engine_with_mapped_activities(2_001, 0);
+
+    let got = reply(&engine, &tracks_ask("[]", 5_000));
+
+    assert_eq!(got["result"]["count"], 2_001);
+    assert_eq!(got["result"]["drawn"], 0);
+    assert!(drawn_ids(&got).is_empty());
+    let at_ceiling = engine_with_mapped_activities(2_000, 0);
+    let got = reply(&at_ceiling, &tracks_ask("[]", 5_000));
+    assert_eq!(got["result"]["drawn"], 2_000);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_activity_with_no_line_yet_is_counted_and_not_drawn() {
+    let engine = engine_with_mapped_activities(3, 0);
+    engine
+        .db
+        .execute("DELETE FROM activity_lines WHERE activity_id = 'x1'", [])
+        .unwrap();
+
+    let got = reply(&engine, &tracks_ask("[]", 10));
+
+    assert_eq!(drawn_ids(&got), ["x2", "x0"]);
+    assert_eq!(got["result"]["count"], 3);
+    assert_eq!(got["result"]["drawn"], 2);
 }
 
 #[test]
@@ -2839,6 +3569,56 @@ fn a_routes_page_larger_than_the_cap_is_cut_to_it() {
     assert_eq!(got, as_json(&read));
 }
 
+/// The figures read off the whole library: a count of it at the top of the
+/// answer, a rank among all its sections wherever a section sits. A nested
+/// `activityCount` is a section's own and stays.
+fn library_figures_in(value: &Value, path: &str, found: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            for (key, inner) in map {
+                let here = format!("{path}.{key}");
+                let top_count =
+                    path.is_empty() && matches!(key.as_str(), "activityCount" | "sectionCount");
+                if top_count || matches!(key.as_str(), "rankScore" | "sportRankScore") {
+                    found.push(here.clone());
+                }
+                library_figures_in(inner, &here, found);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                library_figures_in(item, path, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What the link answers for a read about one item, from the phone's record.
+fn as_link_answer<T: Serialize>(value: &T) -> Value {
+    let mut answer = serde_json::to_value(value).expect("serialises");
+    super::drop_library_figures(&mut answer);
+    answer
+}
+
+#[test]
+fn a_per_item_answer_carries_no_figure_read_off_the_whole_library() {
+    let engine = engine_with_a_route_and_a_section();
+    for (method, params) in [
+        ("route.detail", r#"{"id":"g1"}"#),
+        ("section.detail", r#"{"id":"s1"}"#),
+        ("activity.detail", r#"{"id":"r1"}"#),
+        ("activity.detail", r#"{"id":"r2"}"#),
+    ] {
+        let answer = result_of(&engine, method, params);
+        let mut found = Vec::new();
+        library_figures_in(&answer, "", &mut found);
+        assert!(found.is_empty(), "{method} {params} carries {found:?}");
+    }
+    let section = result_of(&engine, "section.detail", r#"{"id":"s1"}"#);
+    assert_eq!(section["section"]["id"], "s1");
+}
+
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn route_reads_are_the_phones_reads() {
@@ -2847,7 +3627,7 @@ fn route_reads_are_the_phones_reads() {
     let detail = result_of(&engine, "route.detail", r#"{"id":"g1"}"#);
     assert_eq!(
         detail,
-        as_json(&crate::persistence::screens::pooled::route_detail_data(
+        as_link_answer(&crate::persistence::screens::pooled::route_detail_data(
             &engine.db, "g1"
         ))
     );
@@ -2900,7 +3680,7 @@ fn section_reads_are_the_phones_reads() {
     let detail = result_of(&engine, "section.detail", r#"{"id":"s1"}"#);
     assert_eq!(
         detail,
-        as_json(&crate::persistence::screens::pooled::section_detail_data(
+        as_link_answer(&crate::persistence::screens::pooled::section_detail_data(
             &engine.db, "s1"
         ))
     );
@@ -2971,6 +3751,16 @@ fn an_unknown_route_or_section_is_an_error_naming_it() {
             "nope",
         ),
         ("route.attempts", r#"{"id":"nope"}"#, "nope"),
+        (
+            "route.series",
+            r#"{"id":"nope","laps":[],"series":[]}"#,
+            "nope",
+        ),
+        (
+            "section.series",
+            r#"{"id":"ghost","laps":[],"series":[]}"#,
+            "ghost",
+        ),
         ("section.detail", r#"{"id":"ghost"}"#, "ghost"),
         (
             "section.performance",
@@ -3891,8 +4681,14 @@ fn the_extension_track_is_the_references_track_with_the_lines_range_on_it() {
 /// second named route, and one route attempt under the first route.
 fn engine_for_edits() -> PersistentEngine {
     let engine = engine_with_a_route_and_a_section();
-    crate::persistence::linked_devices::add(&engine.db, "Laptop", BROWSER, None, 1_700_000_000)
-        .expect("link the browser");
+    crate::persistence::linked_devices::add(
+        &engine.db,
+        "Laptop",
+        BROWSER,
+        None,
+        crate::remote::service::now(),
+    )
+    .expect("link the browser");
     engine
         .db
         .execute(
@@ -4471,8 +5267,14 @@ fn each_edit_announces_the_channel_a_screen_re_reads() {
 /// owed and a section config can change.
 fn engine_with_no_catalogue() -> PersistentEngine {
     let engine = PersistentEngine::in_memory().expect("engine");
-    crate::persistence::linked_devices::add(&engine.db, "Laptop", BROWSER, None, 1_700_000_000)
-        .expect("link the browser");
+    crate::persistence::linked_devices::add(
+        &engine.db,
+        "Laptop",
+        BROWSER,
+        None,
+        crate::remote::service::now(),
+    )
+    .expect("link the browser");
     engine
 }
 
@@ -4647,8 +5449,14 @@ fn a_detection_write_announces_the_settings_channel() {
 
 fn linked_strength_engine() -> PersistentEngine {
     let engine = engine_with_strength();
-    crate::persistence::linked_devices::add(&engine.db, "Laptop", BROWSER, None, 1_700_000_000)
-        .expect("link the browser");
+    crate::persistence::linked_devices::add(
+        &engine.db,
+        "Laptop",
+        BROWSER,
+        None,
+        crate::remote::service::now(),
+    )
+    .expect("link the browser");
     engine
 }
 
@@ -5214,6 +6022,99 @@ fn a_revert_over_the_link_puts_the_watch_exercise_back() {
     assert_eq!(logged(&engine)[0].method, "strength.revertSets");
 }
 
+#[test]
+fn saved_views_are_kept_arranged_and_removed_over_the_link() {
+    let mut engine = linked_strength_engine();
+    let saved = written(
+        &mut engine,
+        &write_request(
+            "views.save",
+            r##"{"name":"Season","address":"#/fitness?period=season"}"##,
+        ),
+    );
+    assert!(saved.get("error").is_none(), "{saved}");
+    assert_eq!(saved["result"]["replaced"], false);
+    let first = saved["result"]["view"]["id"].as_str().unwrap().to_owned();
+    let second = written(
+        &mut engine,
+        &write_request(
+            "views.save",
+            r##"{"name":"Rides","address":"#/activities"}"##,
+        ),
+    )["result"]["view"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let again = written(
+        &mut engine,
+        &write_request("views.save", r##"{"name":"season","address":"#/compare"}"##),
+    );
+    assert_eq!(again["result"]["replaced"], true);
+    assert_eq!(again["result"]["view"]["id"], first.as_str());
+
+    let taken = written(
+        &mut engine,
+        &write_request(
+            "views.rename",
+            &format!(r#"{{"id":"{second}","name":"SEASON"}}"#),
+        ),
+    );
+    assert!(taken.get("error").is_some(), "{taken}");
+    let renamed = written(
+        &mut engine,
+        &write_request(
+            "views.rename",
+            &format!(r#"{{"id":"{second}","name":"Everything"}}"#),
+        ),
+    );
+    assert_eq!(renamed["result"]["name"], "Everything");
+
+    let order = written(
+        &mut engine,
+        &write_request(
+            "views.reorder",
+            &format!(r#"{{"ids":["{second}","{first}"]}}"#),
+        ),
+    );
+    assert!(order.get("error").is_none(), "{order}");
+    let listed = result_of(&engine, "views.list", "{}");
+    let names: Vec<&str> = listed["views"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|view| view["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Everything", "Season"]);
+    assert_eq!(listed["views"][1]["address"], "#/compare");
+
+    let removed = written(
+        &mut engine,
+        &write_request("views.remove", &format!(r#"{{"id":"{first}"}}"#)),
+    );
+    assert!(removed.get("error").is_none(), "{removed}");
+    let methods: Vec<String> = logged(&engine).into_iter().map(|w| w.method).collect();
+    assert!(methods.contains(&"views.remove".to_string()), "{methods:?}");
+    assert_eq!(
+        result_of(&engine, "views.list", "{}")["views"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_view_with_an_address_that_is_not_a_page_is_refused_over_the_link() {
+    let mut engine = linked_strength_engine();
+    let got = written(
+        &mut engine,
+        &write_request("views.save", r#"{"name":"Elsewhere","address":"/fitness"}"#),
+    );
+    assert!(got.get("error").is_some(), "{got}");
+    assert_eq!(result_of(&engine, "views.list", "{}")["views"], json!([]));
+}
+
 fn add_a_second_section(engine: &PersistentEngine) {
     engine
         .db
@@ -5270,8 +6171,14 @@ fn retire_a_section(engine: &mut PersistentEngine) -> String {
 #[test]
 fn a_custom_section_is_cut_from_the_range_of_a_ride() {
     let mut engine = engine_with_a_route_and_a_section();
-    crate::persistence::linked_devices::add(&engine.db, "Laptop", BROWSER, None, 1_700_000_000)
-        .expect("link the browser");
+    crate::persistence::linked_devices::add(
+        &engine.db,
+        "Laptop",
+        BROWSER,
+        None,
+        crate::remote::service::now(),
+    )
+    .expect("link the browser");
     let id = create_a_section(&mut engine, 5, 20);
     let line = polyline_of(&engine, &id);
     assert_eq!(line.len(), 16 * 2);
@@ -5609,8 +6516,14 @@ fn retirement_row_exists(engine: &PersistentEngine, id: &str) -> bool {
 #[test]
 fn a_made_section_is_deleted_as_the_phone_does_and_a_detected_one_is_refused() {
     let mut engine = engine_with_a_route_and_a_section();
-    crate::persistence::linked_devices::add(&engine.db, "Laptop", BROWSER, None, 1_700_000_000)
-        .expect("link the browser");
+    crate::persistence::linked_devices::add(
+        &engine.db,
+        "Laptop",
+        BROWSER,
+        None,
+        crate::remote::service::now(),
+    )
+    .expect("link the browser");
     assert!(is_write("section.delete"));
     let delete = |engine: &mut PersistentEngine, id: &str| {
         written(
@@ -5665,8 +6578,14 @@ fn representative_of(engine: &PersistentEngine, route: &str) -> String {
 fn a_route_reference_is_set_and_reset_as_the_phone_does() {
     let mut engine = engine_with_a_route_and_a_section();
     engine.reload_groups_from_db();
-    crate::persistence::linked_devices::add(&engine.db, "Laptop", BROWSER, None, 1_700_000_000)
-        .expect("link the browser");
+    crate::persistence::linked_devices::add(
+        &engine.db,
+        "Laptop",
+        BROWSER,
+        None,
+        crate::remote::service::now(),
+    )
+    .expect("link the browser");
     let got = written(
         &mut engine,
         r#"{"id":1,"method":"route.setReference","params":{"id":"g1","activityId":"r2"}}"#,
@@ -5795,6 +6714,75 @@ fn a_threshold_the_engine_refuses_is_refused_and_changes_nothing() {
         Value::Null
     );
     assert!(logged(&engine).is_empty());
+}
+
+/// Scenario: a browser sets cycling's power zones over the link, then clears
+/// them, and asks for zones the phone would refuse.
+///
+/// Expected behaviour: the thresholds read names the athlete's bounds as the
+/// athlete's until cleared, the write is logged, and a refused list changes
+/// nothing.
+#[test]
+fn zones_written_over_the_link_are_the_athletes_until_cleared() {
+    let mut engine = engine_with_no_catalogue();
+    let power = |read: &Value| {
+        let ride = read["sports"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["sport"] == "Ride")
+            .unwrap()
+            .clone();
+        (ride["powerZones"].clone(), ride["powerZoneSource"].clone())
+    };
+    assert_eq!(
+        power(&result_of(&engine, "settings.thresholds", "{}")).1,
+        "default"
+    );
+
+    let got = written(
+        &mut engine,
+        &write_request(
+            "settings.setZones",
+            r#"{"sport":"Ride","kind":"power","upper":[50,70,85,100,115,140]}"#,
+        ),
+    );
+    assert_eq!(got["result"]["ok"], true);
+    assert_eq!(
+        power(&result_of(&engine, "settings.thresholds", "{}")),
+        (
+            serde_json::json!([50.0, 70.0, 85.0, 100.0, 115.0, 140.0]),
+            Value::from("athlete")
+        )
+    );
+    assert_eq!(logged(&engine)[0].method, "settings.setZones");
+
+    for refused in [
+        r#"{"sport":"Ride","kind":"power","upper":[90,80]}"#,
+        r#"{"sport":"Ride","kind":"power","upper":[]}"#,
+        r#"{"sport":"Swim","kind":"power","upper":[50,90]}"#,
+        r#"{"sport":"Ride","kind":"cadence","upper":[50,90]}"#,
+        r#"{"sport":"Ride","kind":"power"}"#,
+    ] {
+        let got = written(&mut engine, &write_request("settings.setZones", refused));
+        assert!(got.get("error").is_some(), "{refused} answered {got}");
+    }
+    assert_eq!(
+        power(&result_of(&engine, "settings.thresholds", "{}")).1,
+        "athlete"
+    );
+
+    written(
+        &mut engine,
+        &write_request(
+            "settings.setZones",
+            r#"{"sport":"Ride","kind":"power","upper":null}"#,
+        ),
+    );
+    assert_eq!(
+        power(&result_of(&engine, "settings.thresholds", "{}")).1,
+        "default"
+    );
 }
 
 #[test]
@@ -6280,17 +7268,56 @@ fn export_read_is_a_spool_write_and_the_other_export_methods_are_too() {
 #[test]
 fn export_begin_maps_its_form_to_the_one_writer() {
     use crate::persistence::library_export::LibraryExportForm;
-    let encrypted = export_options(json!({"since": 12.0, "form": "encrypted"})).unwrap();
+    let encrypted = export_options(json!({"since": 12.0, "form": "encrypted"}))
+        .unwrap()
+        .0;
     assert_eq!(encrypted.form, LibraryExportForm::Encrypted);
     assert_eq!(encrypted.since, Some(12.0));
-    let decrypted = export_options(json!({"since": null, "form": "decrypted"})).unwrap();
+    let decrypted = export_options(json!({"since": null, "form": "decrypted"}))
+        .unwrap()
+        .0;
     assert_eq!(decrypted.form, LibraryExportForm::Decrypted);
     assert_eq!(decrypted.since, None);
     assert_eq!(decrypted.until, None);
-    let bounded =
-        export_options(json!({"since": 12.0, "until": 20.0, "form": "encrypted"})).unwrap();
+    let bounded = export_options(json!({"since": 12.0, "until": 20.0, "form": "encrypted"}))
+        .unwrap()
+        .0;
     assert_eq!(bounded.until, Some(20.0));
     assert!(export_options(json!({"until": "soon", "form": "encrypted"})).is_err());
+}
+
+#[test]
+fn export_begin_carries_the_sport_and_key_lists_and_refuses_what_it_cannot_take() {
+    let (_, none) = export_options(json!({"form": "decrypted"})).unwrap();
+    assert_eq!(none, RideNarrowing::default());
+    let (_, empty) =
+        export_options(json!({"form": "decrypted", "sports": [], "keys": null})).unwrap();
+    assert_eq!(empty, RideNarrowing::default());
+    let (_, named) =
+        export_options(json!({"form": "decrypted", "sports": ["Run"], "keys": ["a", "b"]}))
+            .unwrap();
+    assert_eq!(named.sports, vec!["Run".to_string()]);
+    assert_eq!(named.keys, vec!["a".to_string(), "b".to_string()]);
+
+    let unknown = export_options(json!({"form": "decrypted", "sports": ["Jogging"]})).unwrap_err();
+    assert!(unknown.contains("Jogging"), "{unknown}");
+    let keys: Vec<String> = (0..=MAX_NARROWING_KEYS).map(|i| format!("k{i}")).collect();
+    let long = export_options(json!({"form": "decrypted", "keys": keys})).unwrap_err();
+    assert!(long.contains(&MAX_NARROWING_KEYS.to_string()), "{long}");
+    let exact: Vec<String> = (0..MAX_NARROWING_KEYS).map(|i| format!("k{i}")).collect();
+    assert!(export_options(json!({"form": "decrypted", "keys": exact})).is_ok());
+}
+
+#[test]
+fn export_estimate_is_a_read_and_answers_the_rides_and_bytes() {
+    assert!(!is_write("export.estimate"));
+    let engine = PersistentEngine::in_memory().unwrap();
+    let conn = &engine.db;
+    let answer = export_estimate(conn, json!({"form": "decrypted"})).unwrap();
+    assert_eq!(answer["rides"], 0);
+    assert_eq!(answer["bytes"], 0.0);
+    let refused = export_estimate(conn, json!({"form": "plain"})).unwrap_err();
+    assert!(refused.contains("plain"), "{refused}");
 }
 
 #[test]
@@ -6301,6 +7328,41 @@ fn export_begin_refuses_a_missing_form_an_unknown_form_and_the_retired_originals
         export_options(json!({"since": null, "form": "encrypted", "originals": true})).unwrap_err();
     assert!(error.contains("originals"), "{error}");
     assert!(export_options(json!({"since": "soon", "form": "encrypted"})).is_err());
+}
+
+/// Scenario: a Connect page built before the phone retired a params field asks
+/// with it, on the same protocol version the phone speaks. Expected behaviour:
+/// the phone answers that the page is older than itself and names its own
+/// build, rather than a serde error about an unknown field.
+#[test]
+fn an_export_begin_carrying_the_retired_originals_field_gets_the_reload_answer() {
+    let old_page = json!({
+        "id": 7, "method": "export.begin", "protocol": PROTOCOL_VERSION,
+        "params": {"since": null, "originals": true},
+    })
+    .to_string();
+    let reply: Value = serde_json::from_str(&stale_page(&old_page).expect("a reload answer"))
+        .expect("a JSON reply");
+    assert_eq!(reply["id"], 7);
+    assert_eq!(reply["reload"], true);
+    assert_eq!(reply["app"], env!("CARGO_PKG_VERSION"));
+    let error = reply["error"].as_str().expect("an error text");
+    assert!(error.contains("reload"), "{error}");
+    assert!(error.contains(env!("CARGO_PKG_VERSION")), "{error}");
+    assert!(!error.contains("bad params"), "{error}");
+
+    let current = json!({
+        "id": 8, "method": "export.begin", "protocol": PROTOCOL_VERSION,
+        "params": {"since": null, "form": "encrypted"},
+    })
+    .to_string();
+    assert_eq!(stale_page(&current), None);
+    let other_method = json!({
+        "id": 9, "method": "feed.page", "params": {"originals": true},
+    })
+    .to_string();
+    assert_eq!(stale_page(&other_method), None);
+    assert_eq!(stale_page("not json"), None);
 }
 
 fn a_pound_athlete(engine: &PersistentEngine) {
@@ -6348,6 +7410,14 @@ fn the_exercise_detail_gives_weights_in_the_athletes_unit_with_its_symbol() {
                 .expect("an estimate")
         )
     );
+    assert_eq!(session["volume"], pounds(read.sessions[0].volume_kg));
+    assert_eq!(session["setCount"], read.sessions[0].set_count);
+    let first = &read.sessions[0].sets[0];
+    assert_eq!(
+        session["sets"][0]["weight"],
+        pounds(first.weight_kg.expect("a weight"))
+    );
+    assert_eq!(session["setBestSetRecord"], true);
     assert_eq!(
         result["records"]["oneRepMax"]["value"],
         pounds(read.records.one_rep_max.as_ref().expect("a record").value)
@@ -6471,7 +7541,7 @@ fn a_watch_reads_the_hello_and_a_section_line() {
     let hello = reply_from(
         &engine,
         &watch_caller(),
-        r#"{"id":1,"method":"link.hello","params":{"protocol":3,"minProtocol":2,"page":"watch"}}"#,
+        r#"{"id":1,"method":"link.hello","params":{"protocol":4,"minProtocol":2,"page":"watch"}}"#,
     );
     assert_eq!(hello["result"]["protocol"], PROTOCOL_VERSION);
     let line = reply_from(
@@ -6520,4 +7590,980 @@ fn the_watch_scope_names_only_methods_the_table_holds() {
     for name in WATCH_METHODS {
         assert!(method(name).is_some(), "{name} is not a method");
     }
+}
+
+#[test]
+fn the_curve_set_answers_through_the_dispatcher_and_refuses_seven_windows() {
+    let engine = engine_with_fitness();
+    let window = r#"{"days":30,"endTs":1000}"#;
+    let ask = |count: usize| {
+        let windows = vec![window; count].join(",");
+        reply(
+            &engine,
+            &format!(
+                r#"{{"id":1,"method":"fitness.curveSet","params":{{"kind":"power","sport":"Ride","windows":[{windows}]}}}}"#
+            ),
+        )
+    };
+
+    let six = ask(6);
+    assert_eq!(
+        six["result"]["curves"].as_array().unwrap().len(),
+        6,
+        "{six}"
+    );
+    assert_eq!(
+        six["result"]["checkpoints"][0]["windows"]
+            .as_array()
+            .unwrap()
+            .len(),
+        6
+    );
+    for count in [0, 7] {
+        let got = ask(count);
+        let error = got["error"].as_str().unwrap_or_default();
+        assert!(
+            error.starts_with("bad params"),
+            "{count} windows answered {got}"
+        );
+    }
+}
+
+#[test]
+fn the_heart_rate_curve_answers_through_the_dispatcher_with_nothing_owed_in_an_empty_window() {
+    let engine = engine_with_fitness();
+    let got = reply(
+        &engine,
+        r#"{"id":1,"method":"fitness.hrCurve","params":{"sport":"Ride","days":30,"endTs":1000}}"#,
+    );
+
+    let curve = &got["result"]["curve"];
+    assert_eq!(curve["sport"], "Ride", "{got}");
+    assert_eq!(curve["secs"].as_array().map(Vec::len), Some(0), "{got}");
+    assert_eq!(curve["owed"], 0);
+    assert_eq!(curve["source"], "veloq");
+
+    let negative = reply(
+        &engine,
+        r#"{"id":2,"method":"fitness.hrCurve","params":{"sport":"Ride","days":-1}}"#,
+    );
+    assert!(
+        negative["error"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("bad params"),
+        "{negative}"
+    );
+}
+
+#[test]
+fn export_begin_maps_the_gpx_fit_and_table_forms() {
+    use crate::persistence::library_export::LibraryExportForm;
+    for (wire, form) in [
+        ("gpx", LibraryExportForm::Gpx),
+        ("fit", LibraryExportForm::Fit),
+        ("table", LibraryExportForm::Table),
+    ] {
+        let options = export_options(json!({"form": wire})).unwrap().0;
+        assert_eq!(options.form, form, "{wire}");
+    }
+}
+
+#[test]
+fn the_exercise_index_row_carries_the_detail_records_in_the_athletes_unit() {
+    let engine = engine_with_strength();
+    a_pound_athlete(&engine);
+    let got = reply(
+        &engine,
+        r#"{"id":31,"method":"strength.exercises","params":{}}"#,
+    );
+    let read = crate::persistence::screens::exercise_detail_data(&engine.db, CATEGORY)
+        .expect("the exercise read");
+    let result = &got["result"];
+    assert_eq!(result["weightSymbol"], "lb");
+    let row = result["exercises"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .find(|row| row["exerciseCategory"] == CATEGORY)
+        .expect("the exercise's row");
+    assert_eq!(row["sessions"], read.sessions.len());
+    assert_eq!(
+        row["oneRepMax"]["value"],
+        pounds(read.records.one_rep_max.as_ref().expect("a record").value)
+    );
+    assert_eq!(
+        row["bestSet"]["bestSet"]["weight"],
+        pounds(
+            read.records
+                .best_set
+                .as_ref()
+                .and_then(|s| s.best_set.weight_kg)
+                .expect("a weight")
+        )
+    );
+}
+
+#[test]
+fn the_comparison_reads_answer_through_the_dispatcher_and_refuse_the_wrong_counts() {
+    let engine = engine_with_rides();
+    let ids = |count: usize| {
+        (0..count)
+            .map(|at| format!(r#""i{at}""#))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    for method in ["compare.series", "compare.curves"] {
+        let ask = |count: usize, points: u32| {
+            let rest = if method == "compare.series" {
+                format!(r#""axis":"time","types":["watts"],"points":{points}"#)
+            } else {
+                r#""kind":"power""#.to_owned()
+            };
+            reply(
+                &engine,
+                &format!(
+                    r#"{{"id":1,"method":"{method}","params":{{"ids":[{}],{rest}}}}}"#,
+                    ids(count)
+                ),
+            )
+        };
+        for count in [2, 10] {
+            let got = ask(count, 100);
+            assert!(
+                got.get("error").is_none(),
+                "{method} {count} answered {got}"
+            );
+        }
+        for count in [0, 1, 11] {
+            let got = ask(count, 100);
+            let error = got["error"].as_str().unwrap_or_default();
+            assert!(
+                error.starts_with("bad params"),
+                "{method} {count} answered {got}"
+            );
+        }
+    }
+    let got = reply(
+        &engine,
+        r#"{"id":1,"method":"compare.series","params":{"ids":["i1","i2"],"axis":"time","types":["watts"],"points":2001}}"#,
+    );
+    assert!(
+        got["error"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("bad params"),
+        "{got}"
+    );
+    let got = reply(
+        &engine,
+        r#"{"id":1,"method":"compare.series","params":{"ids":["i1","i2"],"axis":"time","types":[]}}"#,
+    );
+    assert!(
+        got["error"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("bad params"),
+        "{got}"
+    );
+}
+
+mod detection_preview {
+    use super::*;
+    use crate::objects::error::with_reader;
+    use crate::persistence::with_persistent_engine;
+    use crate::test_globals::{init_global_engine, seeded_global_engine, serial_global_state};
+
+    fn read(method: &str, params: &str) -> Value {
+        let request = format!(r#"{{"id":9,"method":"{method}","params":{params}}}"#);
+        let text = with_reader(|conn| answer_from(conn, &Caller::default(), &request))
+            .expect("engine open");
+        serde_json::from_str(&text).expect("json")
+    }
+
+    fn spool(method: &str, params: &str) -> Value {
+        let request = format!(r#"{{"id":9,"method":"{method}","params":{params}}}"#);
+        serde_json::from_str(&answer_spool(BROWSER, &request)).expect("json")
+    }
+
+    fn config() -> &'static str {
+        r#"{"proximityThreshold":200.0,"minSectionLength":150.0,"maxSectionLength":200000.0,"minActivities":2,"divergenceThreshold":0.15}"#
+    }
+
+    fn start_at(lat: f64, lng: f64) -> Value {
+        spool(
+            "detection.previewStart",
+            &format!(r#"{{"lat":{lat},"lng":{lng},"config":{}}}"#, config()),
+        )
+    }
+
+    fn wait_for_end() -> Value {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        loop {
+            let got = read("detection.previewProgress", "{}");
+            if got["result"]["state"] != "running" {
+                return got;
+            }
+            assert!(std::time::Instant::now() < deadline, "preview never ended");
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+    }
+
+    fn stored() -> (String, String) {
+        let settings = read("detection.settings", "{}")["result"].to_string();
+        let catalogue = with_persistent_engine(|engine| {
+            engine
+                .db
+                .query_row(
+                    "SELECT COUNT(*) || ':' || COALESCE(SUM(LENGTH(id)), 0) FROM sections",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .expect("catalogue")
+        })
+        .expect("engine");
+        (settings, catalogue)
+    }
+
+    fn clear_slot() {
+        use crate::poison::Recover;
+        *crate::persistence::sections::preview::SECTION_PREVIEW_HANDLE.lock_recover() = None;
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn an_empty_library_has_no_areas_and_a_seeded_one_has_its_area() {
+        let _guard = serial_global_state();
+        let _tmp = init_global_engine("empty.db");
+        let got = read("detection.previewAreas", r#"{"limit":5}"#);
+        assert_eq!(got["result"]["areas"], json!([]), "{got}");
+        drop(_tmp);
+
+        let _tmp = seeded_global_engine();
+        let got = read("detection.previewAreas", r#"{"limit":5}"#);
+        let areas = got["result"]["areas"].as_array().expect("areas");
+        assert!(!areas.is_empty(), "{got}");
+        assert!(areas[0]["lat"].is_number() && areas[0]["binKey"].is_string());
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_live_catalogue_of_an_uncovered_point_is_none() {
+        let _guard = serial_global_state();
+        let _tmp = seeded_global_engine();
+        let got = read("detection.previewCurrent", r#"{"lat":0.0,"lng":0.0}"#);
+        assert!(got["result"]["sections"].is_null(), "{got}");
+        let area = read("detection.previewAreas", r#"{"limit":1}"#)["result"]["areas"][0].clone();
+        let got = read(
+            "detection.previewCurrent",
+            &format!(r#"{{"lat":{},"lng":{}}}"#, area["lat"], area["lng"]),
+        );
+        assert!(got["result"]["sections"].is_array(), "{got}");
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_preview_runs_to_a_payload_taken_once_and_stores_nothing() {
+        let _guard = serial_global_state();
+        let _tmp = seeded_global_engine();
+        clear_slot();
+        let area = read("detection.previewAreas", r#"{"limit":1}"#)["result"]["areas"][0].clone();
+        let before = stored();
+
+        let started = start_at(area["lat"].as_f64().unwrap(), area["lng"].as_f64().unwrap());
+        assert_eq!(started["result"]["outcome"], "started", "{started}");
+
+        let second = start_at(area["lat"].as_f64().unwrap(), area["lng"].as_f64().unwrap());
+        assert_eq!(second["result"]["outcome"], "busy", "{second}");
+
+        let ended = wait_for_end();
+        assert_eq!(ended["result"]["state"], "complete", "{ended}");
+
+        let taken = read("detection.previewTake", "{}");
+        let payload = &taken["result"]["payload"];
+        assert!(payload["counts"]["proposed"].is_number(), "{taken}");
+        for section in payload["sections"].as_array().expect("sections") {
+            assert!(section["packedLine"].is_array(), "{section}");
+        }
+        let again = read("detection.previewTake", "{}");
+        assert!(again["result"]["payload"].is_null(), "{again}");
+
+        assert_eq!(stored(), before, "a preview writes nothing");
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_start_where_no_activity_is_covers_is_not_owed_and_cancel_reports_the_slot() {
+        let _guard = serial_global_state();
+        let _tmp = seeded_global_engine();
+        clear_slot();
+        let got = start_at(0.0, 0.0);
+        assert_eq!(got["result"]["outcome"], "notOwed", "{got}");
+        let cancelled = spool("detection.previewCancel", "{}");
+        assert_eq!(cancelled["result"]["cancelled"], false, "{cancelled}");
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_start_with_a_config_the_phone_refuses_is_an_error() {
+        let _guard = serial_global_state();
+        let _tmp = seeded_global_engine();
+        clear_slot();
+        let got = spool(
+            "detection.previewStart",
+            r#"{"lat":46.2,"lng":7.35,"config":{"proximityThreshold":-1.0,"minSectionLength":150.0,"maxSectionLength":200000.0,"minActivities":2,"divergenceThreshold":0.15}}"#,
+        );
+        assert!(got["error"].is_string(), "{got}");
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_grouping_preview_answers_its_groups_and_stores_nothing() {
+        let _guard = serial_global_state();
+        let _tmp = seeded_global_engine();
+        let before = stored();
+        let got = read(
+            "detection.groupingPreview",
+            r#"{"strictness":{"minMatchPct":60.0,"endpointThreshold":200.0}}"#,
+        );
+        let outcome = got["result"]["outcome"].as_str().expect("outcome");
+        assert!(["grouped", "refused"].contains(&outcome), "{got}");
+        assert!(got["result"]["groups"].is_array(), "{got}");
+        let bad = read(
+            "detection.groupingPreview",
+            r#"{"strictness":{"minMatchPct":160.0,"endpointThreshold":200.0}}"#,
+        );
+        assert!(bad["error"].is_string(), "{bad}");
+        assert_eq!(stored(), before);
+    }
+
+    #[test]
+    fn a_read_only_device_is_refused_the_start_and_the_cancel() {
+        let held = crate::remote::scope::Scopes::READ_ONLY;
+        for method in ["detection.previewStart", "detection.previewCancel"] {
+            assert_eq!(
+                crate::remote::scope::refusal(Some(held), method).as_deref(),
+                Some("not permitted: this device has no edit scope"),
+                "{method}"
+            );
+        }
+        for method in [
+            "detection.previewAreas",
+            "detection.previewCurrent",
+            "detection.previewProgress",
+            "detection.previewTake",
+            "detection.groupingPreview",
+        ] {
+            assert_eq!(crate::remote::scope::refusal(Some(held), method), None);
+        }
+    }
+}
+
+const NEVER_KEPT: &[&str] = &[
+    "link.hello",
+    "activity.preview",
+    "section.boundsPreview",
+    "section.mergePreview",
+    "strength.live",
+    "recordings.list",
+    "recordings.get",
+    "nearby.places",
+    "heatmap.tile",
+    "heatmap.progress",
+    "heatmap.underPoint",
+    "status.backgroundJobs",
+    "status.cache",
+    "status.library",
+    "status.backup",
+    "status.linkedDevices",
+    "status.connections",
+    "status.coverage",
+    "status.sync",
+    "detection.previewAreas",
+    "detection.previewCurrent",
+    "detection.previewProgress",
+    "detection.previewTake",
+    "detection.groupingPreview",
+    "garmin.state",
+    "export.estimate",
+    "import.status",
+    "import.preview",
+    "import.check",
+    "sync.changes",
+];
+
+fn declared(name: &str) -> Reading {
+    method(name)
+        .unwrap_or_else(|| panic!("{name} is not a method"))
+        .read
+        .unwrap_or_else(|| panic!("{name} declares no read"))
+}
+
+#[test]
+fn every_read_declares_what_it_depends_on_and_a_write_declares_none() {
+    for method in METHODS {
+        let live = NEVER_KEPT.contains(&method.name);
+        match (method.is_write() || is_spool(method.name), method.read) {
+            (true, None) => {}
+            (true, Some(_)) => panic!("{} is a write and declares a read", method.name),
+            (false, None) => panic!("{} is a read and declares nothing", method.name),
+            (false, Some(read)) => {
+                assert_eq!(
+                    read.hold == Hold::Live,
+                    live,
+                    "{}: the list of reads a client never keeps is pinned",
+                    method.name
+                );
+                if live {
+                    assert!(read.reads.is_empty() && read.item.is_none() && read.clock.is_empty());
+                } else {
+                    assert!(
+                        !read.reads.is_empty(),
+                        "{} is kept and reads no domain",
+                        method.name
+                    );
+                }
+                if let Some((domain, _)) = read.item {
+                    assert!(
+                        read.reads.contains(&domain)
+                            || read.hold == Hold::Stored
+                            || domain == Domain::Series,
+                        "{} is about an item of a domain it does not read",
+                        method.name
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_item_read_answers_with_no_figure_read_off_the_library() {
+    let mut engine = engine_with_every_domain();
+    let cut = create_a_section(&mut engine, 5, 30);
+    let reader = Caller {
+        browser: BROWSER,
+        ..Caller::default()
+    };
+    let answered = every_read_answered(&engine, &reader, &cut);
+    let mut carried = Vec::new();
+    for (name, answer) in &answered {
+        if declared(name).item.is_none() {
+            continue;
+        }
+        let mut found = Vec::new();
+        library_figures_in(&answer["result"], "", &mut found);
+        if !found.is_empty() {
+            carried.push(format!("{name} carries {found:?}"));
+        }
+    }
+    assert!(carried.is_empty(), "{carried:#?}");
+    for name in [
+        "activity.detail",
+        "activity.sections",
+        "route.detail",
+        "section.detail",
+    ] {
+        let answer = &answered
+            .iter()
+            .find(|(read, _)| *read == name)
+            .expect("a read in the table")
+            .1;
+        assert!(
+            answer.get("result").is_some(),
+            "{name} is not answered in the fixture: {answer}"
+        );
+    }
+}
+
+#[test]
+fn a_detail_read_names_its_domains_and_its_item_and_a_summary_its_clock() {
+    let detail = declared("activity.detail");
+    for domain in [Domain::Activities, Domain::Sections, Domain::Routes] {
+        assert!(detail.reads.contains(&domain), "{domain:?}");
+    }
+    assert_eq!(detail.item, Some((Domain::Activities, "id")));
+    assert_eq!(detail.hold, Hold::Held);
+    assert_eq!(declared("feed.summary").clock, ["nowWallSeconds"]);
+    assert_eq!(declared("activity.streams").hold, Hold::Stored);
+}
+
+#[test]
+fn the_catalogue_carries_the_four_fields_on_every_row() {
+    let table: Value = serde_json::from_str(&methods_json()).expect("the table is JSON");
+    for row in table["methods"].as_array().expect("rows") {
+        for column in ["reads", "item", "clock", "hold"] {
+            assert!(row.get(column).is_some(), "{} has no {column}", row["name"]);
+        }
+    }
+    let detail = table["methods"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["name"] == "activity.detail"))
+        .expect("activity.detail");
+    assert_eq!(
+        detail["item"],
+        json!({ "domain": "activities", "argument": "id" })
+    );
+    assert_eq!(detail["hold"], "held");
+}
+
+/// A library with something in every domain a read can depend on: two rides
+/// with tracks and streams, a route and a section, wellness days, a strength
+/// session and a saved workout, a planned event and a setting.
+fn engine_with_every_domain() -> PersistentEngine {
+    let mut engine = engine_with_a_route_and_a_section();
+    engine
+        .upsert_wellness(&[crate::persistence::wellness::WellnessRow {
+            date: "2026-01-10".into(),
+            ctl: Some(40.0),
+            atl: Some(35.0),
+            ramp_rate: None,
+            hrv: None,
+            resting_hr: None,
+            weight: None,
+            sleep_secs: None,
+            sleep_score: None,
+            soreness: None,
+            fatigue: None,
+            stress: None,
+            mood: None,
+            motivation: None,
+            raw: None,
+        }])
+        .expect("wellness");
+    engine
+        .store_exercise_sets("watch-1", &[a_set(0, 40.0)])
+        .expect("a strength session");
+    engine
+        .save_strength_draft(None, "Seed", Vec::new(), Vec::new(), 1)
+        .expect("a saved workout");
+    let day = 1_767_312_000i64;
+    engine
+        .replace_calendar_events(
+            day,
+            day + 86_399,
+            &[(
+                "7001".into(),
+                day,
+                json!({
+                    "id": 7001, "name": "Hill repeats", "category": "WORKOUT",
+                    "start_date_local": "2026-01-02T00:00:00", "type": "Ride",
+                    "moving_time": 840
+                })
+                .to_string(),
+            )],
+        )
+        .expect("a planned event");
+    store_streams(&engine, "i1");
+    engine
+        .set_interval_body(
+            "i1",
+            r#"{"icu_intervals":[
+                {"id":1,"type":"WORK","start_time":0,"end_time":2,"start_index":0,"end_index":2}]}"#,
+        )
+        .expect("laps");
+    for id in ["r1", "r2"] {
+        let blob = crate::persistence::codec::serialize(&vec![300.0_f32; 61]).expect("a curve");
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_curves (activity_id, kind, points) VALUES (?1, 'power', ?2)",
+                rusqlite::params![id, blob],
+            )
+            .expect("an activity curve");
+    }
+    add_powered_ride(&engine, "p1", 1_700_000_000 - 10 * 86_400, 280.0, 1300);
+    engine
+        .set_section_name("s1", Some("Col"))
+        .expect("a section name");
+    engine
+        .db
+        .execute(
+            "INSERT INTO athlete_profile (id, data, updated_at)
+             VALUES ('current', '{\"id\":\"a1\",\"name\":\"Test Athlete\",\"weight\":70.0}', 1)",
+            [],
+        )
+        .expect("a profile");
+    crate::persistence::saved_views::save(&engine.db, "Season", "#/fitness", 1)
+        .expect("a saved view");
+    engine
+}
+
+fn store_streams(engine: &PersistentEngine, id: &str) {
+    engine
+        .set_stream_body(id, "time,watts", WATTS_BODY)
+        .expect("streams");
+}
+
+/// Every read of the table answered with fixed arguments.
+fn every_read_answered(
+    engine: &PersistentEngine,
+    caller: &Caller,
+    cut: &str,
+) -> Vec<(&'static str, Value)> {
+    METHODS
+        .iter()
+        .filter(|method| !method.is_write() && phone_kind(method.name).is_none())
+        .filter(|method| method.name != "detection.groupingPreview")
+        .map(|method| {
+            let params = match method.name {
+                "section.extensionTrack" => format!(r#"{{"id":"{cut}"}}"#),
+                "activity.sections" => r#"{"id":"r1"}"#.to_owned(),
+                "activity.exerciseSets" => r#"{"id":"watch-1"}"#.to_owned(),
+                "fitness.powerCurve" => {
+                    r#"{"sport":"Ride","days":42,"endTs":1700000000}"#.to_owned()
+                }
+                "compare.curves" => r#"{"ids":["r1","r2"],"kind":"power"}"#.to_owned(),
+                "feed.sparklines" => r#"{"days":100000}"#.to_owned(),
+                "insights.plannedEvents" => r#"{"oldestTs":0,"newestTs":2000000000}"#.to_owned(),
+                "fitness.loads" => r#"{"startTs":0,"endTs":2000000000}"#.to_owned(),
+                "fitness.activities" => {
+                    r#"{"startTs":0,"endTs":2000000000,"sportFamilies":[],"pair":null}"#.to_owned()
+                }
+                "fitness.zones" => {
+                    r#"{"sportType":"Ride","zoneType":"power","startTs":0,"endTs":2000000000}"#
+                        .to_owned()
+                }
+                other => sample_params(other).to_owned(),
+            };
+            let request = format!(r#"{{"id":5,"method":"{}","params":{params}}}"#, method.name);
+            (method.name, reply_from(engine, caller, &request))
+        })
+        .collect()
+}
+
+/// Whether an answer carries anything: a non-empty string, a non-zero number or a
+/// true flag somewhere in it.
+fn carries_something(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(flag) => *flag,
+        Value::Number(number) => number.as_f64().is_some_and(|n| n != 0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => items.iter().any(carries_something),
+        Value::Object(fields) => fields.values().any(carries_something),
+    }
+}
+
+/// Reads the fixture leaves with nothing in them: they answer from derived figures (best
+/// efforts, zone times, a stored pace curve) that no write a test can make here fills.
+const EMPTY_IN_THE_FIXTURE: &[&str] = &["feed.highlights", "fitness.zones", "fitness.paceCurve"];
+
+/// Reads whose answer carries the instant it was made, a timestamp in an exported file or a
+/// computed-at field, with no argument naming it. Two answers a second apart differ whatever
+/// was written between them, so the domain check leaves them out.
+const READS_THE_WALL_CLOCK: &[&str] = &[
+    "export.activityGpx",
+    "export.activityFit",
+    "export.routeGpx",
+    "export.routeFit",
+    "export.sectionGpx",
+    "export.sectionFit",
+    "fitness.hrCurve",
+    "fitness.powerCurve",
+    "fitness.paceCurve",
+    "fitness.curveSet",
+];
+
+/// A write one domain's rows take, run against the engine.
+type Write = (Domain, Box<dyn Fn(&mut PersistentEngine)>);
+
+#[test]
+fn a_write_moves_only_the_answers_that_declare_its_domain() {
+    let mut engine = engine_with_every_domain();
+    let cut = create_a_section(&mut engine, 5, 30);
+    crate::persistence::linked_devices::add(&engine.db, "Laptop", BROWSER, None, 1_700_000_000)
+        .expect("link the browser that reads");
+    let reader = Caller {
+        browser: BROWSER,
+        ..Caller::default()
+    };
+    let steps: Vec<Write> = vec![
+        (
+            Domain::Activities,
+            Box::new(|engine| {
+                engine
+                    .upsert_activity_bodies(&[(
+                        "i3".into(),
+                        1_737_100_000,
+                        r#"{"id":"i3","type":"Swim","name":"Lake lengths","moving_time":900}"#
+                            .into(),
+                    )])
+                    .expect("an activity");
+            }),
+        ),
+        (
+            Domain::Series,
+            Box::new(|engine| store_streams(engine, "i2")),
+        ),
+        (
+            Domain::Sections,
+            Box::new(|engine| {
+                create_a_section(engine, 5, 30);
+            }),
+        ),
+        (
+            Domain::Routes,
+            Box::new(|engine| {
+                written(
+                    engine,
+                    r#"{"id":1,"method":"route.rename","params":{"id":"g1","name":"Valley loop"}}"#,
+                );
+            }),
+        ),
+        (
+            Domain::Wellness,
+            Box::new(|engine| {
+                engine
+                    .upsert_wellness(&[crate::persistence::wellness::WellnessRow {
+                        date: "2026-01-11".into(),
+                        ctl: Some(41.5),
+                        atl: Some(38.0),
+                        ramp_rate: None,
+                        hrv: None,
+                        resting_hr: None,
+                        weight: None,
+                        sleep_secs: None,
+                        sleep_score: None,
+                        soreness: None,
+                        fatigue: None,
+                        stress: None,
+                        mood: None,
+                        motivation: None,
+                        raw: None,
+                    }])
+                    .expect("a wellness day");
+            }),
+        ),
+        (
+            Domain::Strength,
+            Box::new(|engine| {
+                engine
+                    .store_exercise_sets("watch-2", &[a_set(0, 55.0)])
+                    .expect("a strength set");
+            }),
+        ),
+        (
+            Domain::Calendar,
+            Box::new(|engine| {
+                let day = 1_767_312_000i64;
+                engine
+                    .replace_calendar_events(
+                        day,
+                        day + 86_399,
+                        &[(
+                            "7002".into(),
+                            day,
+                            json!({
+                                "id": 7002, "name": "Tempo", "category": "WORKOUT",
+                                "start_date_local": "2026-01-02T00:00:00", "type": "Ride",
+                                "moving_time": 1800
+                            })
+                            .to_string(),
+                        )],
+                    )
+                    .expect("a planned event");
+            }),
+        ),
+        (
+            Domain::Settings,
+            Box::new(|engine| {
+                written(
+                    engine,
+                    r#"{"id":1,"method":"settings.set","params":{"key":"veloq-unit-preference","value":"imperial"}}"#,
+                );
+            }),
+        ),
+    ];
+
+    let mut empty = Vec::new();
+    for (name, answer) in every_read_answered(&engine, &reader, &cut) {
+        if declared(name).hold == Hold::Live {
+            continue;
+        }
+        assert!(answer.get("result").is_some(), "{name} answered {answer}");
+        if !carries_something(&answer["result"]) {
+            empty.push(name);
+        }
+    }
+    assert_eq!(
+        empty, EMPTY_IN_THE_FIXTURE,
+        "the reads the fixture leaves empty are pinned"
+    );
+
+    let mut wrong = Vec::new();
+    for (domain, write) in &steps {
+        let before = every_read_answered(&engine, &reader, &cut);
+        write(&mut engine);
+        let after = every_read_answered(&engine, &reader, &cut);
+        for ((name, was), (_, is)) in before.iter().zip(&after) {
+            if was == is {
+                continue;
+            }
+            let read = declared(name);
+            if read.hold == Hold::Live || READS_THE_WALL_CLOCK.contains(name) {
+                continue;
+            }
+            if read.hold == Hold::Stored {
+                wrong.push(format!("{name} is stored and moved on {domain:?}"));
+            } else if !read.reads.contains(domain) {
+                wrong.push(format!(
+                    "{name} moved on {domain:?} and does not declare it"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The text of a reply's `result`, as the reply carried it.
+fn result_text(reply: &str) -> String {
+    let fields: std::collections::HashMap<&str, &serde_json::value::RawValue> =
+        serde_json::from_str(reply).expect("a JSON reply");
+    fields["result"].get().to_owned()
+}
+
+fn ask_have(engine: &PersistentEngine, method: &str, params: &str, have: Option<&str>) -> String {
+    let mut request = json!({ "id": 5, "method": method, "params": serde_json::from_str::<Value>(params).unwrap() });
+    if let Some(have) = have {
+        request["have"] = json!(have);
+    }
+    answer_from(&engine.db, &Caller::default(), &request.to_string())
+}
+
+const FEED_ASK: &str = r#"{"limit":5}"#;
+
+#[test]
+fn a_read_asked_with_the_digest_of_its_own_result_answers_same_and_no_result() {
+    let engine = engine_with_rides();
+    let whole = ask_have(&engine, "feed.page", FEED_ASK, None);
+    let digest = veloq_link::digest::result_digest(&result_text(&whole));
+
+    let got: Value =
+        serde_json::from_str(&ask_have(&engine, "feed.page", FEED_ASK, Some(&digest))).unwrap();
+    assert_eq!(got, json!({ "id": 5, "same": true }));
+}
+
+#[test]
+fn a_read_whose_answer_moved_is_answered_whole_with_the_digest_held_before() {
+    let mut engine = engine_with_rides();
+    let before = ask_have(&engine, "feed.page", FEED_ASK, None);
+    let digest = veloq_link::digest::result_digest(&result_text(&before));
+    engine
+        .upsert_activity_bodies(&[(
+            "i3".into(),
+            1_737_140_000,
+            r#"{"id":"i3","type":"Ride","name":"Late loop","moving_time":900}"#.into(),
+        )])
+        .expect("bodies");
+
+    let after = ask_have(&engine, "feed.page", FEED_ASK, Some(&digest));
+    let got: Value = serde_json::from_str(&after).unwrap();
+    assert!(got.get("same").is_none());
+    assert_eq!(got["result"]["matchedCount"], 3);
+}
+
+#[test]
+fn a_wrong_or_malformed_digest_is_answered_whole() {
+    let engine = engine_with_rides();
+    let whole = ask_have(&engine, "feed.page", FEED_ASK, None);
+    for have in ["0".repeat(64), String::new(), "not a digest".to_owned()] {
+        let got = ask_have(&engine, "feed.page", FEED_ASK, Some(&have));
+        assert_eq!(got, whole);
+    }
+}
+
+#[test]
+fn have_on_a_write_changes_nothing() {
+    let engine = engine_with_rides();
+    let got: Value = serde_json::from_str(&ask_have(
+        &engine,
+        "feed.page",
+        FEED_ASK,
+        Some(&veloq_link::digest::result_digest("null")),
+    ))
+    .unwrap();
+    assert!(got.get("same").is_none());
+    let write = method("views.save").expect("a write");
+    assert!(write.is_write());
+    // A pooled connection never runs a write, with or without `have`.
+    let request = json!({"id":5,"method":"views.save","params":{},"have":"0".repeat(64)});
+    let got: Value = serde_json::from_str(&answer_from(
+        &engine.db,
+        &Caller::default(),
+        &request.to_string(),
+    ))
+    .unwrap();
+    assert!(got.get("same").is_none());
+    assert!(got["error"].is_string());
+}
+
+#[test]
+fn one_read_asked_twice_gives_identical_result_text_for_every_held_read() {
+    let engine = engine_with_rides();
+    let mut checked = 0;
+    for method in METHODS {
+        let Some(read) = method.read else { continue };
+        if read.hold != Hold::Held || method.is_write() {
+            continue;
+        }
+        let first = ask_have(&engine, method.name, sample_params(method.name), None);
+        let second = ask_have(&engine, method.name, sample_params(method.name), None);
+        assert_eq!(first, second, "{} answered two texts", method.name);
+        checked += 1;
+    }
+    assert!(checked > 10);
+}
+
+#[test]
+fn sync_changes_names_what_moved_since_a_revision_and_resets_another_epoch() {
+    let mut engine = engine_with_rides();
+    let start = reply(
+        &engine,
+        r#"{"id":1,"method":"sync.changes","params":{"epoch":"","revision":0}}"#,
+    );
+    assert_eq!(start["result"]["reset"], true);
+    let epoch = start["result"]["epoch"].as_str().unwrap().to_owned();
+    let revision = start["result"]["revision"].as_u64().unwrap();
+
+    let ask = |engine: &PersistentEngine, epoch: &str, revision: u64| {
+        reply(
+            engine,
+            &json!({"id":2,"method":"sync.changes","params":{"epoch":epoch,"revision":revision}})
+                .to_string(),
+        )
+    };
+    let settled = ask(&engine, &epoch, revision);
+    let revision = settled["result"]["revision"].as_u64().unwrap();
+    let quiet = ask(&engine, &epoch, revision);
+    assert_eq!(quiet["result"]["reset"], false);
+    assert_eq!(quiet["result"]["domains"], json!([]));
+    assert_eq!(quiet["result"]["changed"], json!({}));
+
+    engine
+        .upsert_activity_bodies(&[(
+            "i3".into(),
+            1_737_140_000,
+            r#"{"id":"i3","type":"Ride","name":"Late loop","moving_time":900}"#.into(),
+        )])
+        .expect("bodies");
+    let moved = ask(&engine, &epoch, revision);
+    assert_eq!(moved["result"]["reset"], false);
+    assert!(
+        moved["result"]["domains"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("activities"))
+    );
+    assert!(
+        moved["result"]["changed"]["activities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("i3"))
+    );
+    assert!(moved["result"]["revision"].as_u64().unwrap() > revision);
+
+    let other = ask(&engine, "another-epoch", revision);
+    assert_eq!(other["result"]["reset"], true);
+    assert_eq!(other["result"]["epoch"], json!(epoch));
 }

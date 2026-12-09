@@ -161,6 +161,7 @@ pub(crate) fn listed_from(garmin_id: i64, record: &ActivityRecord) -> ListedActi
         start_time_local: None,
         start_time_gmt: None,
         activity_name: record.name.clone().filter(|n| !n.trim().is_empty()),
+        description: None,
         activity_type: None,
         duration: record.moving_time.map(|s| s as f64),
         elapsed_duration: record.elapsed_time.map(|s| s as f64),

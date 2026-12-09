@@ -5,6 +5,7 @@ import {
   normaliseStrengthProgression,
   normaliseStrengthSummary,
 } from '@/features/strength';
+import { hasWellnessSourceNow, wellnessSourceKind, wellnessSourceNow } from '@/features/wellness';
 import { debug } from '@/shared/debug/debug';
 
 import { fitness, type InsightsData } from 'veloqrs';
@@ -49,6 +50,8 @@ export function computeInsightsFromData(
 ): InsightsComputation {
   return computeFromBundle(ffiData, t, isMetric, {
     routeMatchingOn: isRouteMatchingEnabled(),
+    wellnessOn: hasWellnessSourceNow(),
+    wellnessKind: wellnessSourceKind(wellnessSourceNow()),
     efficiencyTrendsOn: experimentalOn('efficiencyTrends'),
     ledgerDate,
     log: devLog,

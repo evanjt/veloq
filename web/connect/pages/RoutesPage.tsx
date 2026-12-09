@@ -51,7 +51,7 @@ import { SelectionCard } from '../SelectionCard';
 import { RoutePage } from './RouteDetail';
 import { Refused } from './routePanes';
 
-import { listPaneWidths } from '../ui/listPane';
+import { LIST_PANE_PROPS } from '../ui/listPane';
 
 type Screen = Methods['routes.screen']['result'];
 
@@ -369,7 +369,7 @@ function RoutesList({ route }: { route: Route }) {
       <SplitPane
         label={t('connectPage.routes.routes')}
         storageKey="connect.routes.listWidth"
-        {...listPaneWidths()}
+        {...LIST_PANE_PROPS}
         fill
         stackBelow={900}
         first={

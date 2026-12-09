@@ -20,7 +20,7 @@
 
 import { computeInsightsFromData } from '@/features/insights/lib/computeInsightsData';
 import * as sectionDisplayNames from '@/features/routes/lib/sectionDisplayNames';
-import { FfiLoadMetric } from 'veloqrs';
+import { FfiLoadMetric, settings } from 'veloqrs';
 import type { FfiImprovementBasis, InsightsData } from 'veloqrs';
 import { getEngine } from '@/shared/native/engine';
 import { isRouteMatchingEnabled } from '@/features/routes/stores/RouteSettingsStore';
@@ -573,5 +573,19 @@ describe('Tier 0.6 contract: computeInsightsFromData', () => {
 
     expect(insights.some((i) => i.category === hidden)).toBe(false);
     expect(insights.length).toBeGreaterThan(0);
+  });
+
+  it('draws the HRV card only for a library with a wellness source', () => {
+    const source = jest.mocked(settings.getWellnessSource);
+    source.mockReturnValue({ available: true, kind: 1, selfReport: true });
+    expect(
+      computeInsightsFromData(buildFfiData(), t).insights.some((i) => i.id === 'hrv_trend')
+    ).toBe(true);
+
+    source.mockReturnValue({ available: false, selfReport: false });
+    expect(
+      computeInsightsFromData(buildFfiData(), t).insights.some((i) => i.id === 'hrv_trend')
+    ).toBe(false);
+    source.mockReset();
   });
 });

@@ -66,7 +66,10 @@ jest.mock('@/shared/ui/withScreenBoundary', () => ({
 jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false, colors: {} }),
 }));
-jest.mock('@/features/wellness', () => ({ timeRangeToDays: () => 90 }));
+jest.mock('@/features/wellness', () => ({
+  timeRangeToDays: () => 90,
+  useHasWellnessSource: () => true,
+}));
 jest.mock('@/features/stats', () => {
   const { View } = require('react-native');
   return {

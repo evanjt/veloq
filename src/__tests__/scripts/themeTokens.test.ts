@@ -52,7 +52,7 @@ const FILE: FlatTokenFile = {
   },
   focus: list(),
   themed: { tokens: [] },
-  web: { type: [], size: [], radius: [], layout: [] },
+  web: { type: [], size: [], radius: [], space: [], layout: [], breakpoint: [] },
 };
 
 describe('the theme token table', () => {

@@ -1,32 +1,60 @@
-// The import pane: choose a `.zip`, `.fit` or `.fit.gz` file, watch it go to the phone as bytes
-// sent against its size, and read what the phone's import job made of it. A link that dropped
-// mid-send reads as resumed, because the session carries on from the phone's byte count.
+// The import pane: choose or drop files and folders of the types the phone reads, watch them go to
+// the phone as bytes sent against their size, read what the phone's scan found in every class, and
+// import only on the athlete's confirmation, then read what the import job made of it. Several
+// files go as one stored zip, so the phone sees one import. A link that dropped mid-send reads as
+// resumed, because the session carries on from the phone's byte count.
 
 import type { ParseKeys } from 'i18next';
-import { useState, type DragEvent } from 'react';
+import { Fragment, useState, type DragEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { Upload } from './session';
-import { FilePicker } from './ui';
+import { AWAY_KEY } from './connection';
+import {
+  READABLE_ACCEPT,
+  importableFrom,
+  isReadableName,
+  pickedEntries,
+  readDropped,
+  type DroppedEntry,
+} from './importFiles';
+import type { ImportPreview, Upload } from './session';
+import { Button, FilePicker } from './ui';
 
 const PHASE_KEY = {
   hashing: 'connectPage.import.hashing',
   sending: 'connectPage.import.sending',
   waiting: 'connectPage.import.waiting',
+  scanning: 'connectPage.import.scanning',
+  previewed: 'connectPage.import.previewed',
   importing: 'connectPage.import.importing',
   finished: 'connectPage.import.finished',
+  cancelled: 'connectPage.import.cancelled',
   failed: 'connectPage.import.failed',
 } as const satisfies Record<Upload['phase'], ParseKeys>;
 
 const TRANSFER_PHASES: readonly Upload['phase'][] = ['hashing', 'sending', 'waiting'];
 
-const ACCEPTED_EXTENSIONS = ['.zip', '.fit', '.fit.gz'];
-
-const ACCEPTED_FILES = ACCEPTED_EXTENSIONS.join(',');
-
 /** Whether a file name ends in one of the types the pane takes, however it got there. */
-export const isAcceptedFile = (name: string) =>
-  ACCEPTED_EXTENSIONS.some((extension) => name.toLowerCase().endsWith(extension));
+export const isAcceptedFile = isReadableName;
+
+const STOPPABLE_PHASES: readonly Upload['phase'][] = [
+  'hashing',
+  'sending',
+  'waiting',
+  'scanning',
+  'previewed',
+  'importing',
+];
+
+/** Each class the phone's scan counts, in the order the preview lists them. */
+const PREVIEW_CLASSES = [
+  ['new', 'connectPage.import.classNew'],
+  ['enhances', 'connectPage.import.classEnhances'],
+  ['held', 'connectPage.import.classHeld'],
+  ['notActivity', 'connectPage.import.classNotActivity'],
+  ['unsupported', 'connectPage.import.classUnsupported'],
+  ['unreadable', 'connectPage.import.classUnreadable'],
+] as const satisfies readonly (readonly [keyof ImportPreview['totals'], ParseKeys])[];
 
 const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
@@ -34,24 +62,33 @@ export function ImportPane({
   upload,
   notice,
   importArchive,
+  stopImport,
+  confirmImport,
 }: {
   upload: Upload | null;
   notice: ParseKeys | null;
   importArchive: (file: File) => Promise<void>;
+  stopImport: () => void;
+  confirmImport: () => void;
 }) {
   const { t } = useTranslation();
   const job = upload?.job ?? null;
+  const preview = upload?.phase === 'previewed' ? (upload.preview ?? null) : null;
   const [refused, setRefused] = useState(false);
-  const pick = (file: File) => {
+  const send = async (entries: DroppedEntry[]) => {
+    const file = await importableFrom(entries).catch(() => null);
+    if (!file) {
+      setRefused(true);
+      return;
+    }
     setRefused(false);
     void importArchive(file);
   };
   const onDrop = (event: DragEvent) => {
     event.preventDefault();
-    const file = event.dataTransfer.files[0];
-    if (!file) return;
-    if (isAcceptedFile(file.name)) pick(file);
-    else setRefused(true);
+    void readDropped(event.dataTransfer)
+      .then(send)
+      .catch(() => setRefused(true));
   };
   return (
     <section id="import" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
@@ -60,8 +97,16 @@ export function ImportPane({
       <FilePicker
         id="import-file"
         label={t('connectPage.import.choose')}
-        accept={ACCEPTED_FILES}
-        onPick={pick}
+        accept={READABLE_ACCEPT}
+        multiple
+        onPickMany={(files) => void send(pickedEntries(files))}
+      />
+      <FilePicker
+        id="import-folder"
+        label={t('connectPage.import.chooseFolder')}
+        accept={READABLE_ACCEPT}
+        directory
+        onPickMany={(files) => void send(pickedEntries(files))}
       />
       {refused ? (
         <p id="import-notice" className="notice" role="status">
@@ -77,13 +122,33 @@ export function ImportPane({
         <div id="import-upload">
           <p id="import-name">{upload.name}</p>
           <p id="import-status" role="status">
-            {t(PHASE_KEY[upload.phase], {
+            {t(upload.phase === 'waiting' && upload.away ? AWAY_KEY : PHASE_KEY[upload.phase], {
               done: megabytes(upload.done),
               size: megabytes(upload.size),
             })}
           </p>
           {TRANSFER_PHASES.includes(upload.phase) ? (
             <progress id="import-progress" value={upload.done} max={upload.size} />
+          ) : null}
+          {preview ? (
+            <dl id="import-preview">
+              {PREVIEW_CLASSES.map(([kind, label]) => (
+                <Fragment key={kind}>
+                  <dt>{t(label)}</dt>
+                  <dd id={`import-preview-${kind}`}>{preview.totals[kind]}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          ) : null}
+          {preview ? (
+            <Button id="import-confirm" onClick={confirmImport}>
+              {t('connectPage.import.confirm')}
+            </Button>
+          ) : null}
+          {STOPPABLE_PHASES.includes(upload.phase) ? (
+            <Button id="import-cancel" variant="secondary" onClick={stopImport}>
+              {t('connectPage.import.cancel')}
+            </Button>
           ) : null}
           {job ? (
             <dl id="import-counts">

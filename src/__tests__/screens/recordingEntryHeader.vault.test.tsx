@@ -71,6 +71,14 @@ jest.mock('@/features/recording/components/DataFieldGrid', () => ({
   DataFieldGrid: () => null,
 }));
 
+function renderScreen() {
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RecordingScreen />
+    </QueryClientProvider>
+  );
+}
+
 function lastOptions(): Record<string, unknown> {
   expect(mockStackScreen).toHaveBeenCalled();
   return mockStackScreen.mock.calls[mockStackScreen.mock.calls.length - 1][0];
@@ -116,7 +124,7 @@ it.each([
   ],
 ])('gives %s the native header titled with the sport', async (_label, params, title, testID) => {
   mockParams = params;
-  await render(<RecordingScreen />);
+  await renderScreen();
 
   if (testID) expect(screen.getByTestId(testID)).toBeTruthy();
   expect(lastOptions()).toMatchObject({ headerShown: true, title });
@@ -125,12 +133,7 @@ it.each([
 
 it('gives the live recorder no header', async () => {
   mockParams = { type: 'Ride' };
-  const client = new QueryClient();
-  await render(
-    <QueryClientProvider client={client}>
-      <RecordingScreen />
-    </QueryClientProvider>
-  );
+  await renderScreen();
 
   expect(screen.getByTestId('recording-unlock-slot')).toBeTruthy();
   expect(lastOptions()).toMatchObject({ headerShown: false });

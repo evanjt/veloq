@@ -37,6 +37,11 @@ fn upgrade_from(version: u32) {
             ("i1", START, r#"{"type":"Ride"}"#),
             ("src-file-aa", START + 7_200, r#"{"type":"Run"}"#),
             ("odd", START + 9_000, "not json"),
+            (
+                "zoned",
+                START + 3_600,
+                r#"{"type":"Ride","start_date":"2026-03-14T09:03:20Z"}"#,
+            ),
         ] {
             conn.execute(
                 "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, ?2, ?3)",
@@ -51,8 +56,16 @@ fn upgrade_from(version: u32) {
 
     let conn = Connection::open(&path).unwrap();
     assert_eq!(user_version(&conn), latest_version());
-    assert_eq!(row_count(&conn, "activity_bodies"), Some(3));
-    assert_eq!(row_count(&conn, "ride_identity"), Some(3));
+    assert_eq!(row_count(&conn, "activity_bodies"), Some(4));
+    assert_eq!(row_count(&conn, "ride_identity"), Some(4));
+    let utc: Option<i64> = conn
+        .query_row(
+            "SELECT start_utc FROM ride_identity WHERE activity_id = 'zoned'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(utc, Some(START));
     assert_eq!(identity_of(&conn, "i1"), Some((START, Some("Ride".into()))));
     assert_eq!(
         identity_of(&conn, "src-file-aa"),
@@ -64,6 +77,7 @@ fn upgrade_from(version: u32) {
         device_serial: None,
         created_unix: None,
         start_local: start,
+        start_utc: None,
         sport: sport.into(),
     };
     assert_eq!(
@@ -87,7 +101,7 @@ fn upgrade_from(version: u32) {
     conn.execute("DELETE FROM activity_bodies WHERE activity_id = 'i1'", [])
         .unwrap();
     assert_eq!(identity_of(&conn, "i1"), None);
-    assert_eq!(row_count(&conn, "ride_identity"), Some(2));
+    assert_eq!(row_count(&conn, "ride_identity"), Some(3));
 }
 
 #[test]

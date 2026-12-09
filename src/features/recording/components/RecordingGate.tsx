@@ -8,6 +8,7 @@ import { navigateTo } from '@/shared/app/navigation';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 
 import { GrantAccessButton } from './GrantAccessButton';
+import { UseApiKeyButton } from './UseApiKeyButton';
 import { Button } from '@/shared/ui/Button';
 import { SectionTitle } from '@/shared/ui/SectionTitle';
 import { Icon } from '@/shared/ui/Icon';
@@ -16,6 +17,11 @@ interface RecordingGateProps {
   /** Why recording is blocked. `ok` never reaches here. */
   reason: 'no_permission' | 'not_signed_in';
   onGrantAccess: () => void;
+  /**
+   * Signs out to use an API key beside Grant Access. Set when the sign-in
+   * service could not be reached, the only case where Grant Access cannot finish.
+   */
+  onUseApiKey?: (() => void) | undefined;
   /**
    * Record anyway, keeping the ride on the device. Missing scope only: absent
    * while the scope answer is still on its way, where there is nothing to warn
@@ -42,6 +48,7 @@ interface RecordingGateProps {
 export function RecordingGate({
   reason,
   onGrantAccess,
+  onUseApiKey,
   onContinue,
   isUpgrading,
   error,
@@ -81,6 +88,9 @@ export function RecordingGate({
             onPress={onGrantAccess}
             loading={isUpgrading === true}
           />
+          {onUseApiKey ? (
+            <UseApiKeyButton testID="record-use-api-key" onPress={onUseApiKey} />
+          ) : null}
           {onContinue ? (
             <Button
               testID="recording-gate-continue"

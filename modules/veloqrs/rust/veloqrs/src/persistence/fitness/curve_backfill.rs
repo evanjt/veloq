@@ -13,6 +13,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::curves_local::{curve_kinds_for, is_garmin_only, summarise_streamed};
+use super::hr_curve;
 use crate::objects::start::FfiStartOutcome;
 use crate::persistence::{PersistentEngine, with_persistent_engine_for};
 
@@ -22,19 +23,20 @@ const PAGE: usize = 25;
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// The activities that hold the streams a curve is made from and have no
-/// figures for it, newest first. A Garmin-only library is left to the refresh
-/// that works its curves out.
+/// figures for it, newest first. A Garmin-only library's power and pace are
+/// left to the refresh that works its curves out, so only its heart-rate
+/// figures are owed here.
 pub(crate) fn owed_ids(conn: &Connection) -> SqlResult<Vec<String>> {
-    if is_garmin_only(conn)? {
-        return Ok(Vec::new());
-    }
+    let server = !is_garmin_only(conn)?;
     let mut stmt = conn.prepare(
         "SELECT a.id, COALESCE(am.sport_type, a.sport_type),
                 EXISTS (SELECT 1 FROM activity_streams s
                          WHERE s.activity_id = a.id AND s.kind = 'watts'),
                 EXISTS (SELECT 1 FROM activity_streams s
                          WHERE s.activity_id = a.id
-                           AND s.kind IN ('distance', 'velocity_smooth'))
+                           AND s.kind IN ('distance', 'velocity_smooth')),
+                EXISTS (SELECT 1 FROM activity_streams s
+                         WHERE s.activity_id = a.id AND s.kind = 'heartrate')
            FROM activities a LEFT JOIN activity_metrics am ON am.activity_id = a.id
           ORDER BY a.start_date DESC",
     )?;
@@ -45,18 +47,27 @@ pub(crate) fn owed_ids(conn: &Connection) -> SqlResult<Vec<String>> {
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, bool>(2)?,
                 row.get::<_, bool>(3)?,
+                row.get::<_, bool>(4)?,
             ))
         })?
         .collect::<SqlResult<Vec<_>>>()?;
-    let mut held = conn.prepare("SELECT 1 FROM activity_curves WHERE activity_id = ?1 LIMIT 1")?;
+    let mut held = conn.prepare(
+        "SELECT 1 FROM activity_curves
+          WHERE activity_id = ?1 AND kind IN ('power', 'pace') LIMIT 1",
+    )?;
+    let mut held_heart_rate =
+        conn.prepare("SELECT 1 FROM activity_curves WHERE activity_id = ?1 AND kind = ?2 LIMIT 1")?;
     let mut owed = Vec::new();
-    for (id, sport, watts, pace) in rows {
+    for (id, sport, watts, pace, heart_rate) in rows {
         let Some(sport) = sport else { continue };
-        let has_streams = curve_kinds_for(&sport).iter().any(|kind| match *kind {
-            "power" => watts,
-            _ => pace,
-        });
-        if has_streams && !held.exists([&id])? {
+        let has_streams = server
+            && curve_kinds_for(&sport).iter().any(|kind| match *kind {
+                "power" => watts,
+                _ => pace,
+            });
+        let power_or_pace_owed = has_streams && !held.exists([&id])?;
+        let heart_rate_owed = heart_rate && !held_heart_rate.exists([&id, hr_curve::KIND])?;
+        if power_or_pace_owed || heart_rate_owed {
             owed.push(id);
         }
     }

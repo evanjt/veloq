@@ -10,6 +10,7 @@
  */
 
 import {
+  IMPORT_EXPORT_SCREEN,
   DISPLAY_NOTE,
   ON_THE_PHONE,
   PANE_NOTE,
@@ -126,9 +127,10 @@ describe('settings pane controls', () => {
   });
 
   vaultIt('shows a setting the phone has not set as unset, not as a made-up value', () => {
-    const [control] = paneControls('display-settings', read({ 'veloq-primary-sport': null }));
+    const controls = paneControls('display-settings', read({ 'veloq-primary-sport': null }));
+    const sport = controls.find((control) => control.key === 'veloq-primary-sport');
 
-    expect(control.value).toBeNull();
+    expect(sport).toMatchObject({ value: null, isDefault: true });
   });
 
   vaultIt('draws no stored object as a text control', () => {
@@ -189,9 +191,11 @@ describe('settings pane controls', () => {
     expect(unitSystem(null, undefined)).toBe('metric');
   });
 
-  vaultIt('reads every readable row, so no pane says it is not read', () => {
+  vaultIt('reads every readable row but the import pane, which draws its own', () => {
     for (const group of SETTINGS_GROUPS) {
-      for (const row of group.rows) expect(readsScreen(row.screen)).toBe(true);
+      for (const row of group.rows) {
+        expect(readsScreen(row.screen)).toBe(row.screen !== IMPORT_EXPORT_SCREEN);
+      }
     }
   });
 });

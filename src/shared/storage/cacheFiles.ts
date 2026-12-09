@@ -73,6 +73,18 @@ export async function readBackCopyUri(filename: string): Promise<string> {
   return `${dir}${filename}`;
 }
 
+/**
+ * Whether the engine path `path` is a copy the app made for an import, a pick gathered into the
+ * staging directory or the document picker's own copy, and so the app's to delete once its
+ * import ends.
+ */
+export function isImportCopyPath(path: string): boolean {
+  const cacheDir = FileSystem.cacheDirectory;
+  if (!cacheDir) return false;
+  const root = decodeURIComponent(cacheDir.replace(/^file:\/\//, ''));
+  return [IMPORT_STAGING_DIR, PICKER_DIR].some((dir) => path.startsWith(`${root}${dir}`));
+}
+
 /** Whether `uri` is the document picker's own copy, and so the app's to delete. */
 export function isPickerCopy(uri: string): boolean {
   const cacheDir = FileSystem.cacheDirectory;

@@ -7,13 +7,16 @@
  * took the record, the manifest last. An object a carrier did not take is owed
  * to it and sent alone on a later trigger, from the staged file, which stays
  * until no carrier owes it. The engine counts an object staged once it is
- * written, so nothing is staged again for a carrier that missed it.
+ * written, so nothing is staged again for a carrier that missed it. A month's
+ * pack is marked carried once every carrier the run reached holds it, because
+ * the backup status counts a month only when a destination has it.
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
 import { settings, type FfiSeal } from 'veloqrs';
 import { debug } from '@/shared/debug/debug';
 import { errorMessage } from '@/shared/format/errorMessage';
+import { getEngine } from '@/shared/native/engine';
 import type { BackupBackend } from './backends/types';
 
 const log = debug.create('RidePacks');
@@ -202,6 +205,7 @@ async function carry(
       done += 1;
       setProgress({ done, total: allPacks.length });
     }
+    markTakenPacks(allPacks, recipients, remaining);
     for (const carrier of recipients) {
       const plan = plans.get(carrier.id);
       const left = remaining.get(carrier.id);
@@ -229,6 +233,29 @@ async function carry(
   }
   writeOwed(next);
   await deleteUnowed(dir, [...allPacks, ...[...plans.values()].map((p) => p.manifest)], next);
+}
+
+/**
+ * Mark each pack object every reached carrier took, so the backup status counts
+ * its month as carried. A run that reached no carrier marks nothing.
+ */
+function markTakenPacks(
+  names: string[],
+  recipients: BackupBackend[],
+  remaining: Map<string, OwedObjects>
+): void {
+  if (recipients.length === 0) return;
+  const engine = getEngine();
+  if (!engine) return;
+  for (const name of names) {
+    const takenByAll = recipients.every((c) => !remaining.get(c.id)?.packs.includes(name));
+    if (!takenByAll) continue;
+    try {
+      engine.markPackCarried(name);
+    } catch (error) {
+      log.warn(`Marking ${name} carried failed:`, errorMessage(error));
+    }
+  }
 }
 
 /** Delete each staged file that no carrier is owed any longer. */

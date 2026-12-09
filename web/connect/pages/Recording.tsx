@@ -5,7 +5,8 @@ import type { ParseKeys } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { chartDataOf, DETAIL_STREAM_TYPES } from '../activity';
+import { chartDataOf, streamsAsk } from '../activity';
+import { PACKED_STREAMS_FROM } from '../link';
 import { activityExportItems } from '../activityExportItems';
 import { useSingleExport } from '../useSingleExport';
 import { ActivityLanes, withPace, type Position } from '../charts/ActivityLanes';
@@ -192,13 +193,14 @@ function RecordingLanes(props: {
 }) {
   const { recording } = props;
   const key = recording.engineActivityId ?? null;
-  const streams = useRead(
-    'activity.streams',
-    key === null ? null : { id: key, types: DETAIL_STREAM_TYPES }
-  );
+  const queries = useQueries();
+  const streams = useRead('activity.streams', key === null ? null : streamsAsk(queries, key));
   const summary = useRead('activity.summary', key === null ? null : { id: key });
   if (key === null) return null;
-  const data = withPace(chartDataOf(streams.data), recording.activityType);
+  const data = withPace(
+    chartDataOf(streams.data, queries.speaks(PACKED_STREAMS_FROM)),
+    recording.activityType
+  );
   return (
     <div id="recording-lanes">
       <ActivityLanes

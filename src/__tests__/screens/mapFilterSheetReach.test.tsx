@@ -39,6 +39,8 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: INSET_TOP, bottom: 34, left: 0, right: 0 }),
 }));
 jest.mock('@/features/maps', () => ({
+  resolveFocusActivityId: jest.requireActual('@/features/maps/lib/linkedFocus')
+    .resolveFocusActivityId,
   ...jest.requireActual('@/features/maps/lib/mapDistanceBand'),
   ATTRIBUTION_CLEARANCE: 0,
   AttributionOverlay: () => null,

@@ -20,17 +20,21 @@ function grantedRights(ask: FfiPairingAsk, off: ReadonlySet<NarrowableRight>): s
 /** The athlete's answer to a pairing ask, with the rights an accept grants. */
 export type PairingAnswer = { accept: true; granted: string[] } | { accept: false };
 
+/** The ask the engine reports, with the code the athlete typed when one was typed. */
+export type PairingAsk = FfiPairingAsk & { code?: string };
+
 /**
  * What a proved client asks before it is linked: its name, its kind and the
  * rights it wants, the body of the pairing ask sheet route. Read is always
  * given; edit and import are switches the athlete may turn off, on again each
- * time the sheet opens.
+ * time the sheet opens. A client that lost its link and is linking again is
+ * asked as a renewal of the device it replaces, named as it is listed.
  */
 export function PairingAskSheet({
   ask,
   onAnswer,
 }: {
-  ask: FfiPairingAsk;
+  ask: PairingAsk;
   onAnswer: (answer: PairingAnswer) => void;
 }) {
   const { t } = useTranslation();
@@ -50,12 +54,21 @@ export function PairingAskSheet({
   return (
     <View style={styles.sheet} testID="pairing-ask">
       <SheetHeader
-        title={t('remoteLink.confirmTitle', { name: ask.name })}
+        title={
+          ask.renews
+            ? t('remoteLink.renewTitle', { name: ask.renews })
+            : t('remoteLink.confirmTitle', { name: ask.name })
+        }
         subtitle={t(
           ask.kind === 'computer' ? 'remoteLink.askKindComputer' : 'remoteLink.askKindBrowser'
         )}
       />
       <View style={styles.body}>
+        {ask.code ? (
+          <Text style={muted} testID="pairing-ask-code">
+            {ask.code}
+          </Text>
+        ) : null}
         <Text style={[styles.text, { color: palette.textPrimary }]}>
           {t('remoteLink.scopeRead')}
         </Text>
@@ -70,7 +83,17 @@ export function PairingAskSheet({
             testID={`pairing-allow-${right}`}
           />
         ))}
+        {ask.renews ? (
+          <Text style={muted} testID="pairing-ask-renews">
+            {t('remoteLink.renewMessage', { name: ask.renews })}
+          </Text>
+        ) : null}
         <Text style={muted}>{t('remoteLink.confirmMessage')}</Text>
+        {ask.kind === 'browser' ? (
+          <Text style={muted} testID="pairing-ask-copy">
+            {t('remoteLink.copyConfirm')}
+          </Text>
+        ) : null}
         <Button
           label={t('remoteLink.confirm')}
           onPress={() => onAnswer({ accept: true, granted: grantedRights(ask, off) })}

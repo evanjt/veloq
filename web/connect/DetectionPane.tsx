@@ -3,7 +3,7 @@
 // write and reads `detection.settings` again, so the pane shows what the
 // phone holds; a refusal shows the engine's own message.
 
-import { Alert, Skeleton, Switch, TextField } from './ui';
+import { Alert, Skeleton, Switch, TextField, WriteReason } from './ui';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ParseKeys } from 'i18next';
@@ -19,7 +19,7 @@ type Notice = { key: ParseKeys } | null;
 export function DetectionPane() {
   const { t } = useTranslation();
   const read = useRead('detection.settings', {} as never);
-  const { save, refusal, clearRefusal } = useSavedWrite(['detection.settings']);
+  const { save, refusal, clearRefusal, blocked } = useSavedWrite(['detection.settings']);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<Notice>(null);
   // The field the last refused edit came from, or null for the switch.
@@ -71,11 +71,13 @@ export function DetectionPane() {
 
   return (
     <div id="detection-pane">
+      <WriteReason reason={blocked ? t(blocked) : undefined} />
       <div className="settings-row">
         <Switch
           id="detection-enabled"
           label={t('settings.routeMatching')}
           checked={held.enabled}
+          disabled={blocked !== null}
           onChange={(checked) => {
             setNoticeAt(null);
             void send(enabledWrite(checked), enabledWrite(held.enabled));
@@ -115,6 +117,7 @@ export function DetectionPane() {
                   label={t(field.label)}
                   beside
                   inputMode="decimal"
+                  disabled={blocked !== null}
                   value={draft}
                   onChange={(next) => setDrafts((current) => ({ ...current, [field.key]: next }))}
                   onBlur={commit}

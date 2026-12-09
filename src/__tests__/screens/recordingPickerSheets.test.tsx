@@ -21,6 +21,11 @@ const mockPush = jest.fn();
 let mockOpenRoutePicker: () => void = () => {};
 const mockParams: Record<string, string | undefined> = { type: 'Ride' };
 
+jest.mock('@tanstack/react-query', () => {
+  const actual = jest.requireActual('@tanstack/react-query');
+  const queryClient = new actual.QueryClient();
+  return { ...actual, useQueryClient: () => queryClient };
+});
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   Stack: { Screen: () => null },

@@ -33,9 +33,16 @@ import {
   FfiRemoteSearchStatus,
   type FfiImportProgress,
   FfiImportPhase,
+  type FfiImportClass,
+  type FfiImportOrigin,
+  type FfiImportHistoryRun,
+  type FfiImportPreview,
+  type FfiImportScan,
+  FfiImportHalt,
 } from '../generated/veloqrs';
 import type { DelegateHost } from './host';
 import { hasStarted, startResult } from './start';
+import { NO_FEED_FILTERS } from './activities';
 
 /** Auth scheme passed to `setSyncCredentials` (matches Rust `AuthKind::parse`). */
 export type SyncAuthMethod = 'oauth' | 'api_key';
@@ -116,6 +123,68 @@ export function startImport(host: DelegateHost, path: string): boolean {
   return host.timed('startImport', () => host.engine.sync().startImport(path));
 }
 
+/** Scan the file, directory or zip at `path`, storing nothing, for the preview to read. A
+ *  single opened or shared file that scans as new is stored straight away. Unstorable while
+ *  the engine is closed. */
+export async function scanImport(
+  host: DelegateHost,
+  path: string,
+  origin: FfiImportOrigin
+): Promise<FfiImportScan> {
+  if (!host.ready) {
+    return {
+      halt: new FfiImportHalt.Unstorable(),
+      totals: { new: 0, enhances: 0, held: 0, notActivity: 0, unsupported: 0, unreadable: 0 },
+      imported: false,
+    };
+  }
+  return host.timedAsync('scanImport', () => host.engine.sync().scanImport(path, origin));
+}
+
+/** A scanned import's totals and one page of one class, with its span and sports. Nothing
+ *  while the engine is closed or when there is no such import. */
+export function importPreview(
+  host: DelegateHost,
+  runId: number,
+  kind: FfiImportClass,
+  offset: number,
+  limit: number
+): FfiImportPreview | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('importPreview', () =>
+    host.engine.sync().importPreview(runId, kind, offset, limit)
+  );
+}
+
+/** The import runs started last, newest first, with what each scanned and did and whether it was
+ *  confirmed. Empty while the engine is closed. */
+export function importHistory(host: DelegateHost, limit: number): FfiImportHistoryRun[] {
+  if (!host.ready) return [];
+  return host.timed('importHistory', () => host.engine.sync().importHistory(limit));
+}
+
+/** Drop a scanned import the athlete dismissed, with its entries. False when the engine is
+ *  closed or the run is confirmed, still scanning or unknown. */
+export function dropImportScan(host: DelegateHost, runId: number): boolean {
+  if (!host.ready) return false;
+  return host.timed('dropImportScan', () => host.engine.sync().dropImportScan(runId));
+}
+
+/** Store what a scanned import classed new or enhances. False when the engine is not open or
+ *  another import or the Garmin pass is running. */
+export function confirmImport(host: DelegateHost, runId: number): boolean {
+  if (!host.ready) return false;
+  return host.timed('confirmImport', () => host.engine.sync().confirmImport(runId));
+}
+
+/** Go on with an import a kill left running, with nothing picked: a confirmed scan stores what it
+ *  has not stored yet, any other import walks on from its next entry. Answers
+ *  where its collection sits when a job started; null when none did or the engine is closed. */
+export function resumeImport(host: DelegateHost): string | null {
+  if (!host.ready) return null;
+  return host.timed('resumeImport', () => host.engine.sync().resumeImport()) ?? null;
+}
+
 /** Whether the import reads a file of this name. False while the engine is closed. */
 export function importReadsName(host: DelegateHost, name: string): boolean {
   if (!host.ready) return false;
@@ -136,7 +205,10 @@ export function importProgress(host: DelegateHost): FfiImportProgress {
       seen: 0,
       stored: 0,
       alreadyStored: 0,
+      linked: 0,
+      ambiguous: 0,
       failed: 0,
+      notActivity: 0,
       otherFormat: 0,
       skipped: 0,
       failures: [],
@@ -364,7 +436,7 @@ export async function searchRemoteActivities(
   if (!host.ready) return { status: FfiRemoteSearchStatus.Unavailable, ...none };
   try {
     return await host.timedAsync('searchRemoteActivities', () =>
-      host.engine.sync().searchRemoteActivities({ ...query, offset: 0 })
+      host.engine.sync().searchRemoteActivities({ ...query, offset: 0, filters: NO_FEED_FILTERS })
     );
   } catch {
     return { status: FfiRemoteSearchStatus.Failed, ...none };

@@ -8,6 +8,7 @@
 use crate::persistence::fitness::sport_settings::{
     POWER_ZONE_OPEN_TOP_PERCENT, SportSettings, SportSettingsEntry,
 };
+use crate::persistence::fitness::zone_settings::usable_bounds as usable_zone_bounds;
 use log::warn;
 
 /// The fixed facts on backup settings, read from one SQLite snapshot.
@@ -143,9 +144,102 @@ pub fn cache_screen_data(
     })
 }
 
+/// The library by year and source: how many activities hold a track, streams
+/// or a kept original, and the bytes the last two take. The totals are summed
+/// here so no page adds anything up.
+pub fn library_status(
+    conn: &rusqlite::Connection,
+) -> Result<crate::FfiLibraryStatus, crate::objects::error::VeloqError> {
+    use crate::persistence::origin::library_source_of;
+    use chrono::Datelike;
+    use std::collections::BTreeMap;
+    let database =
+        |error: rusqlite::Error| crate::objects::error::VeloqError::database(error.to_string());
+    let mut stmt = conn
+        .prepare(
+            "SELECT m.activity_id, m.date,
+                    EXISTS (SELECT 1 FROM gps_tracks g WHERE g.activity_id = m.activity_id),
+                    (SELECT COUNT(*) FROM activity_streams s WHERE s.activity_id = m.activity_id),
+                    (SELECT COALESCE(SUM(LENGTH(s.data)), 0) FROM activity_streams s
+                      WHERE s.activity_id = m.activity_id),
+                    (SELECT COALESCE(SUM(LENGTH(o.body)), 0) FROM ride_originals o
+                      WHERE o.activity_id = m.activity_id),
+                    EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = m.activity_id)
+             FROM activity_metrics m",
+        )
+        .map_err(database)?;
+    let mut rows = stmt.query([]).map_err(database)?;
+    let blank = |year, source| crate::FfiLibraryRow {
+        year,
+        source,
+        activities: 0,
+        with_track: 0,
+        with_streams: 0,
+        with_original: 0,
+        stream_bytes: 0.0,
+        original_bytes: 0.0,
+        first_start: 0.0,
+        last_start: 0.0,
+    };
+    let mut cells: BTreeMap<(u32, u8), crate::FfiLibraryRow> = BTreeMap::new();
+    let mut by_year: BTreeMap<u32, crate::FfiLibraryRow> = BTreeMap::new();
+    let mut by_source: BTreeMap<u8, crate::FfiLibraryRow> = BTreeMap::new();
+    let mut total = blank(None, None);
+    while let Some(row) = rows.next().map_err(database)? {
+        let key: String = row.get(0).map_err(database)?;
+        let start: i64 = row.get(1).map_err(database)?;
+        let has_track: bool = row.get(2).map_err(database)?;
+        let streams: i64 = row.get(3).map_err(database)?;
+        let stream_bytes: i64 = row.get(4).map_err(database)?;
+        let original_bytes: i64 = row.get(5).map_err(database)?;
+        let has_original: bool = row.get(6).map_err(database)?;
+        let year = chrono::DateTime::from_timestamp(start, 0)
+            .map(|at| at.year().max(0) as u32)
+            .unwrap_or(0);
+        let source = library_source_of(&key);
+        let rank = source as u8;
+        let add = |target: &mut crate::FfiLibraryRow| {
+            if target.activities == 0 {
+                target.first_start = start as f64;
+                target.last_start = start as f64;
+            } else {
+                target.first_start = target.first_start.min(start as f64);
+                target.last_start = target.last_start.max(start as f64);
+            }
+            target.activities += 1;
+            target.with_track += u32::from(has_track);
+            target.with_streams += u32::from(streams > 0);
+            target.with_original += u32::from(has_original);
+            target.stream_bytes += stream_bytes as f64;
+            target.original_bytes += original_bytes as f64;
+        };
+        add(cells
+            .entry((year, rank))
+            .or_insert_with(|| blank(Some(year), Some(source))));
+        add(by_year
+            .entry(year)
+            .or_insert_with(|| blank(Some(year), None)));
+        add(by_source
+            .entry(rank)
+            .or_insert_with(|| blank(None, Some(source))));
+        add(&mut total);
+    }
+    Ok(crate::FfiLibraryStatus {
+        rows: cells.into_values().collect(),
+        by_year: by_year.into_values().collect(),
+        by_source: by_source.into_values().collect(),
+        total,
+        check: crate::persistence::library_check::last_check(conn).map_err(database)?,
+    })
+}
+
 /// The sport families the thresholds screen offers, by the sport type that
 /// keys their figures.
 pub(crate) const THRESHOLD_SPORTS: [&str; 2] = ["Ride", "Run"];
+
+/// The offered sports scored by pace when a ride has no power or heart rate,
+/// which the thresholds screen also offers a threshold pace for.
+const PACE_THRESHOLD_SPORTS: [&str; 1] = ["Run"];
 
 /// The thresholds screen's read: each offered sport's figures as they stand now.
 pub fn thresholds_screen_data(conn: &rusqlite::Connection) -> crate::FfiThresholdsScreenData {
@@ -158,6 +252,7 @@ pub(crate) fn thresholds_screen_at(
     at: i64,
 ) -> crate::FfiThresholdsScreenData {
     use crate::persistence::fitness::sport_settings::{ThresholdField, thresholds_for};
+    use crate::persistence::fitness::zone_settings::{ZoneKind, default_bounds, zone_bounds};
     let fields = [
         (crate::FfiThresholdField::Ftp, ThresholdField::Ftp),
         (
@@ -165,6 +260,15 @@ pub(crate) fn thresholds_screen_at(
             ThresholdField::ThresholdHr,
         ),
         (crate::FfiThresholdField::MaxHr, ThresholdField::MaxHr),
+    ];
+    let pace_fields = [
+        fields[0],
+        fields[1],
+        fields[2],
+        (
+            crate::FfiThresholdField::ThresholdPace,
+            ThresholdField::ThresholdPace,
+        ),
     ];
     let profile_fields = [
         (
@@ -182,6 +286,10 @@ pub(crate) fn thresholds_screen_at(
                     field: *ffi,
                     value: sourced.map(|s| s.value),
                     source: sourced.map(|s| s.source.into()),
+                    effective_from: sourced
+                        .and_then(|s| s.from)
+                        .and_then(|from| chrono::DateTime::from_timestamp(from, 0))
+                        .map(|from| from.date_naive().to_string()),
                 }
             })
             .collect::<Vec<_>>()
@@ -191,16 +299,28 @@ pub(crate) fn thresholds_screen_at(
         .iter()
         .map(|sport| {
             let found = thresholds_for(conn, sport, at);
-            let entry = settings.entry_for(sport);
-            let power_zones = entry
-                .filter(|e| usable_zone_bounds(&e.power_zones))
-                .map(|e| e.power_zones.clone())
-                .unwrap_or_default();
+            let power = zone_bounds(conn, &settings, sport, ZoneKind::Power);
+            let ftp = found
+                .get(ThresholdField::Ftp)
+                .map(|s| s.value)
+                .filter(|ftp| *ftp > 0.0);
+            let hr_zones = zone_bounds(conn, &settings, sport, ZoneKind::HeartRate);
+            let max_hr = found.get(ThresholdField::MaxHr).map(|s| s.value);
             crate::FfiSportThresholds {
-                hr_zones: sport_hr_zone_bounds(entry),
-                power_zones,
+                power_zone_watts: power_zone_watts(&power.upper, ftp),
+                hr_zone_bpm: hr_zone_bpm(&hr_zones, max_hr),
+                hr_zones,
+                pace_zones: PACE_THRESHOLD_SPORTS
+                    .contains(sport)
+                    .then(|| zone_bounds(conn, &settings, sport, ZoneKind::Pace)),
+                power_zones: power.upper,
+                power_zone_source: power.source,
                 sport: (*sport).to_string(),
-                figures: figures(&found, &fields),
+                figures: if PACE_THRESHOLD_SPORTS.contains(sport) {
+                    figures(&found, &pace_fields)
+                } else {
+                    figures(&found, &fields)
+                },
             }
         })
         .collect();
@@ -211,36 +331,40 @@ pub(crate) fn thresholds_screen_at(
     crate::FfiThresholdsScreenData {
         sports,
         profile,
-        hr_zone_default_percents: default_hr_zone_percents(),
+        hr_zone_default_percents: default_bounds(ZoneKind::HeartRate),
     }
 }
 
-/// [`DEFAULT_HR_ZONE_UPPER_FRACTIONS`] as percents of maximum heart rate.
-fn default_hr_zone_percents() -> Vec<f64> {
-    DEFAULT_HR_ZONE_UPPER_FRACTIONS
+/// Each power zone's upper edge in watts at `ftp`, the open top as `None`.
+/// Empty with no FTP, since a percent of nothing is not an edge.
+fn power_zone_watts(percents: &[f64], ftp: Option<f64>) -> Vec<Option<f64>> {
+    let Some(ftp) = ftp else {
+        return Vec::new();
+    };
+    percents
         .iter()
-        .map(|f| (f * 100.0).round())
+        .map(|p| (*p < POWER_ZONE_OPEN_TOP_PERCENT).then(|| (p * ftp / 100.0).round()))
         .collect()
 }
 
-/// The sport's own heart rate zone edges in bpm, or the default percents when
-/// its entry lists none that [`hr_zone_bounds`] would use.
-fn sport_hr_zone_bounds(entry: Option<&SportSettingsEntry>) -> crate::FfiZoneBounds {
-    match entry.filter(|e| usable_zone_bounds(&e.hr_zones)) {
-        Some(e) => crate::FfiZoneBounds {
-            upper: e.hr_zones.clone(),
-            source: crate::FfiZoneSource::SportSettings,
-        },
-        None => crate::FfiZoneBounds {
-            upper: default_hr_zone_percents(),
-            source: crate::FfiZoneSource::Default,
+/// Each heart rate zone's upper edge in bpm: the athlete's or the sport's own
+/// edges as listed, else the default percents of `max_hr`, empty when none is
+/// known.
+fn hr_zone_bpm(
+    zones: &crate::persistence::fitness::zone_settings::ZoneBounds,
+    max_hr: Option<f64>,
+) -> Vec<f64> {
+    match zones.source {
+        crate::FfiZoneSource::Athlete | crate::FfiZoneSource::SportSettings => zones.upper.clone(),
+        crate::FfiZoneSource::Default => match max_hr.filter(|m| *m > 0.0) {
+            Some(max) => zones
+                .upper
+                .iter()
+                .map(|p| (p * max / 100.0).round())
+                .collect(),
+            None => Vec::new(),
         },
     }
-}
-
-/// Whether a list of zone edges is one to use: it has edges and every one is positive.
-fn usable_zone_bounds(bounds: &[f64]) -> bool {
-    !bounds.is_empty() && bounds.iter().all(|b| *b > 0.0)
 }
 
 /// Most sections each feature's walk reads in full, busiest first. A full
@@ -490,7 +614,8 @@ fn activity_year_counts(
         .collect())
 }
 
-/// The best stored set in each session for one exercise category.
+/// Each session of one exercise category: its working sets in order, its best set, its volume,
+/// and which records it set when it happened.
 pub fn exercise_detail_data(
     conn: &rusqlite::Connection,
     exercise_category: u16,
@@ -498,59 +623,220 @@ pub fn exercise_detail_data(
     use crate::objects::error::VeloqError;
     let rows = crate::persistence::strength::pooled::exercise_history(conn, exercise_category)
         .map_err(|error| VeloqError::database(error.to_string()))?;
+    Ok(exercise_detail_from_rows(exercise_category, rows))
+}
+
+type HistoryRow = (String, String, i64, crate::fit::FitExerciseSet);
+
+fn exercise_detail_from_rows(
+    exercise_category: u16,
+    rows: Vec<HistoryRow>,
+) -> crate::FfiExerciseDetailData {
     let mut sessions: Vec<crate::FfiExerciseHistorySession> = Vec::new();
     let mut exercise_name = String::new();
     let mut volumes: Vec<crate::FfiExerciseRecord> = Vec::new();
+    let mut held = (0.0_f64, 0.0_f64, 0.0_f64);
     for (activity_id, activity_name, date, set) in rows {
-        let ffi = crate::objects::strength::sets_to_ffi(&activity_id, &[set]);
-        let Some(set) = ffi.into_iter().next() else {
+        let Some(set) = crate::objects::strength::sets_to_ffi(&activity_id, &[set])
+            .into_iter()
+            .next()
+        else {
             continue;
         };
         if exercise_name.is_empty() {
             exercise_name = set.display_name.clone();
         }
-        let Some(weight) = set.weight_kg.filter(|weight| weight.is_finite()) else {
-            continue;
+        let listed = crate::FfiExerciseSessionSet {
+            set_order: set.set_order,
+            repetitions: set.repetitions,
+            weight_kg: set.weight_kg,
+            duration_secs: set.duration_secs,
+            estimated_one_rep_max_kg: estimated_one_rep_max(&set),
         };
-        let set_volume = f64::from(set.repetitions.unwrap_or(0)) * weight;
-        match volumes.last_mut().filter(|v| v.activity_id == activity_id) {
-            Some(volume) => volume.value += set_volume,
-            None => volumes.push(crate::FfiExerciseRecord {
-                activity_id: activity_id.clone(),
-                date: date as f64,
-                value: set_volume,
-            }),
-        }
-        let current = sessions
-            .last_mut()
-            .filter(|session| session.activity_id == activity_id);
-        if let Some(session) = current {
-            let best_weight = session.best_set.weight_kg.unwrap_or(0.0);
-            if weight < best_weight
-                || (weight == best_weight
-                    && set.repetitions.unwrap_or(0) <= session.best_set.repetitions.unwrap_or(0))
-            {
-                continue;
-            }
-            session.best_set = set.clone();
-            session.estimated_one_rep_max_kg = estimated_one_rep_max(&set);
-        } else {
+        let weight = set.weight_kg.filter(|weight| weight.is_finite());
+        let set_volume = weight.map_or(0.0, |weight| {
+            f64::from(set.repetitions.unwrap_or(0)) * weight
+        });
+        if sessions
+            .last()
+            .is_none_or(|session| session.activity_id != activity_id)
+        {
+            seal_records(sessions.last_mut(), &mut held);
             sessions.push(crate::FfiExerciseHistorySession {
-                activity_id,
+                activity_id: activity_id.clone(),
                 activity_name,
                 date: date as f64,
                 estimated_one_rep_max_kg: estimated_one_rep_max(&set),
-                best_set: set,
+                best_set: set.clone(),
+                sets: Vec::new(),
+                volume_kg: 0.0,
+                set_count: 0,
+                set_best_set_record: false,
+                set_one_rep_record: false,
+                set_volume_record: false,
             });
         }
+        let Some(session) = sessions.last_mut() else {
+            continue;
+        };
+        session.sets.push(listed);
+        session.set_count += 1;
+        session.volume_kg += set_volume;
+        let Some(weight) = weight else {
+            continue;
+        };
+        let best_weight = session.best_set.weight_kg.filter(|w| w.is_finite());
+        let best_reps = session.best_set.repetitions.unwrap_or(0);
+        let beats = match best_weight {
+            None => true,
+            Some(best) => {
+                weight > best || (weight == best && set.repetitions.unwrap_or(0) > best_reps)
+            }
+        };
+        if beats {
+            session.estimated_one_rep_max_kg = estimated_one_rep_max(&set);
+            session.best_set = set;
+        }
+    }
+    seal_records(sessions.last_mut(), &mut held);
+    sessions.retain(|session| {
+        session
+            .best_set
+            .weight_kg
+            .is_some_and(|weight| weight.is_finite())
+    });
+    for session in &sessions {
+        volumes.push(crate::FfiExerciseRecord {
+            activity_id: session.activity_id.clone(),
+            date: session.date,
+            value: session.volume_kg,
+        });
     }
     let records = exercise_records(&sessions, volumes);
-    Ok(crate::FfiExerciseDetailData {
+    crate::FfiExerciseDetailData {
         exercise_category,
         exercise_name,
         sessions,
         records,
-    })
+    }
+}
+
+/// How many of an exercise's latest one-rep estimates its index row carries.
+const INDEX_RECENT_SESSIONS: usize = 8;
+
+/// One exercise of the index, at the identity its detail opens: the category.
+#[derive(Debug, Clone)]
+pub struct ExerciseIndexRow {
+    pub category: u16,
+    pub name: String,
+    pub primary_muscles: Vec<String>,
+    pub secondary_muscles: Vec<String>,
+    /// Sessions with an active set of the category.
+    pub sessions: u32,
+    /// Epoch seconds of the first and the latest of them.
+    pub first_done: i64,
+    pub last_done: i64,
+    /// The sessions and records `exercise_detail_data` gives the same category.
+    pub detail: crate::FfiExerciseDetailData,
+    /// The one-rep estimates of the latest sessions that have one, oldest first.
+    pub recent_one_rep_max: Vec<crate::FfiExerciseRecord>,
+}
+
+/// Every exercise the athlete has done, latest first, from one read of the active sets.
+pub fn exercise_index_data(
+    conn: &rusqlite::Connection,
+) -> Result<Vec<ExerciseIndexRow>, crate::objects::error::VeloqError> {
+    let rows = crate::persistence::strength::pooled::all_exercise_history(conn)
+        .map_err(|error| crate::objects::error::VeloqError::database(error.to_string()))?;
+    let mut by_category: std::collections::BTreeMap<u16, Vec<HistoryRow>> = Default::default();
+    for row in rows {
+        by_category
+            .entry(row.3.exercise_category)
+            .or_default()
+            .push(row);
+    }
+    let mut index: Vec<ExerciseIndexRow> = by_category
+        .into_iter()
+        .map(|(category, rows)| {
+            let mut activities = std::collections::BTreeSet::new();
+            let (mut first_done, mut last_done) = (i64::MAX, i64::MIN);
+            for (activity_id, _, date, _) in &rows {
+                activities.insert(activity_id.clone());
+                first_done = first_done.min(*date);
+                last_done = last_done.max(*date);
+            }
+            let detail = exercise_detail_from_rows(category, rows);
+            let estimates: Vec<_> = detail
+                .sessions
+                .iter()
+                .filter_map(|session| {
+                    Some(crate::FfiExerciseRecord {
+                        activity_id: session.activity_id.clone(),
+                        date: session.date,
+                        value: session.estimated_one_rep_max_kg?,
+                    })
+                })
+                .collect();
+            let recent_one_rep_max =
+                estimates[estimates.len().saturating_sub(INDEX_RECENT_SESSIONS)..].to_vec();
+            let (mut primary_muscles, mut secondary_muscles) = (Vec::new(), Vec::new());
+            for muscle in crate::fit::exercise_muscle_groups(category) {
+                let slug = muscle.slug.to_string();
+                if muscle.intensity == 2 {
+                    primary_muscles.push(slug);
+                } else {
+                    secondary_muscles.push(slug);
+                }
+            }
+            ExerciseIndexRow {
+                category,
+                name: detail.exercise_name.clone(),
+                primary_muscles,
+                secondary_muscles,
+                sessions: activities.len() as u32,
+                first_done,
+                last_done,
+                detail,
+                recent_one_rep_max,
+            }
+        })
+        .collect();
+    index.sort_by(|a, b| {
+        b.last_done
+            .cmp(&a.last_done)
+            .then(a.category.cmp(&b.category))
+    });
+    Ok(index)
+}
+
+/// Flags a finished session against the best of every earlier one, which `held` carries as
+/// (heaviest weight, one-rep estimate, volume). Only a strictly higher value sets a record.
+fn seal_records(
+    session: Option<&mut crate::FfiExerciseHistorySession>,
+    held: &mut (f64, f64, f64),
+) {
+    let Some(session) = session else {
+        return;
+    };
+    let Some(weight) = session
+        .best_set
+        .weight_kg
+        .filter(|weight| weight.is_finite())
+    else {
+        return;
+    };
+    if weight > held.0 {
+        session.set_best_set_record = true;
+        held.0 = weight;
+    }
+    if let Some(estimate) = session.estimated_one_rep_max_kg.filter(|e| *e > held.1) {
+        session.set_one_rep_record = true;
+        held.1 = estimate;
+    }
+    if session.volume_kg > held.2 {
+        session.set_volume_record = true;
+        held.2 = session.volume_kg;
+    }
 }
 
 /// Later sessions win ties, so a record is dated when it was last matched.
@@ -712,6 +998,8 @@ pub(crate) fn background_jobs_data_under(
         pass_recount_running: conn
             .path()
             .is_some_and(crate::persistence::sections::pass_rule::pass_recount_running),
+        ready_many: Some(crate::objects::ready_many::READY_MANY.progress())
+            .filter(|progress| *progress != Default::default()),
         staged_history: crate::persistence::cutover::pooled::staged_history(conn).map(
             |(done, total)| crate::FfiStagedHistory {
                 done,
@@ -1058,7 +1346,7 @@ fn activity_load_impact(
 
 /// The upper edge of each percentage band of max HR, used when a sport lists no
 /// zones of its own.
-const DEFAULT_HR_ZONE_UPPER_FRACTIONS: [f64; 5] = [0.6, 0.7, 0.8, 0.9, 1.0];
+pub(crate) const DEFAULT_HR_ZONE_UPPER_FRACTIONS: [f64; 5] = [0.6, 0.7, 0.8, 0.9, 1.0];
 
 /// The heart rate zone, numbered from 1, that `bpm` falls in for `sport_type`.
 ///
@@ -1070,34 +1358,49 @@ const DEFAULT_HR_ZONE_UPPER_FRACTIONS: [f64; 5] = [0.6, 0.7, 0.8, 0.9, 1.0];
 /// when it carries no max HR either, since no figure is assumed for the
 /// athlete. A reading at or above the top bound is the top zone, and a reading
 /// that is not a positive number has none.
+#[cfg(test)]
 fn hr_zone_number(sport_settings: Option<&str>, sport_type: &str, bpm: f64) -> Option<u32> {
-    hr_zone_in(&SportSettings::parse(sport_settings), sport_type, bpm)
+    hr_zone_in(&SportSettings::parse(sport_settings), &[], sport_type, bpm)
 }
 
 /// [`hr_zone_number`] over sport settings already parsed.
-pub(crate) fn hr_zone_in(settings: &SportSettings, sport_type: &str, bpm: f64) -> Option<u32> {
+///
+/// `athlete` is the bpm edges the athlete set by hand for the sport, empty when
+/// none; they are read before the sport settings entry.
+pub(crate) fn hr_zone_in(
+    settings: &SportSettings,
+    athlete: &[f64],
+    sport_type: &str,
+    bpm: f64,
+) -> Option<u32> {
     let entry = settings.entry_for(sport_type);
-    let has_zones = entry.is_some_and(|e| usable_zone_bounds(&e.hr_zones));
+    let has_zones =
+        usable_zone_bounds(athlete) || entry.is_some_and(|e| usable_zone_bounds(&e.hr_zones));
     let max_hr = match positive(entry.and_then(|e| e.max_hr)) {
         Some(max_hr) => max_hr,
         None if has_zones => DEFAULT_MAX_HR,
         None => return None,
     };
-    hr_zone_index(&hr_zone_bounds(&[], entry, max_hr), bpm)
+    hr_zone_index(&hr_zone_bounds(&[], athlete, entry, max_hr), bpm)
 }
 
 /// The upper bpm edge of each heart rate zone, from the first source that has
-/// any: the activity's own zones, the sport settings entry's `hr_zones`, then
+/// any: the activity's own zones, the athlete's hand-set zones, the sport
+/// settings entry's `hr_zones`, then
 /// [`DEFAULT_HR_ZONE_UPPER_FRACTIONS`] of `max_hr`. A source holding a
 /// non-positive or non-numeric bound is skipped whole. Live recording and the
 /// saved activity chart both read their bands here.
 fn hr_zone_bounds(
     own_zones: &[f64],
+    athlete_zones: &[f64],
     sport_entry: Option<&SportSettingsEntry>,
     max_hr: f64,
 ) -> Vec<f64> {
     if usable_zone_bounds(own_zones) {
         return own_zones.to_vec();
+    }
+    if usable_zone_bounds(athlete_zones) {
+        return athlete_zones.to_vec();
     }
     let sport_zones = sport_entry.map_or(&[][..], |e| e.hr_zones.as_slice());
     if usable_zone_bounds(sport_zones) {
@@ -1126,8 +1429,9 @@ pub(crate) fn hr_zone_for_sport(
     sport_type: &str,
     bpm: f64,
 ) -> Option<u32> {
-    let sport_settings = crate::persistence::fitness::sport_settings_from(conn);
-    hr_zone_number(sport_settings.as_deref(), sport_type, bpm)
+    let settings = SportSettings::read(conn);
+    let athlete = crate::persistence::fitness::zone_settings::athlete_hr_bounds(conn, sport_type);
+    hr_zone_in(&settings, &athlete, sport_type, bpm)
 }
 
 /// The max HR for one activity and where it came from, from the two places it
@@ -1191,6 +1495,7 @@ const HR_ZONE_MAX_SAMPLE_GAP_SECS: f64 = 60.0;
 fn activity_hr_zones(
     body: Option<&str>,
     sport_settings: Option<&str>,
+    athlete_zones: &[f64],
     heartrate: Option<&[Option<f64>]>,
     times: Option<&[u32]>,
 ) -> Option<Vec<crate::FfiHrZoneBand>> {
@@ -1209,7 +1514,7 @@ fn activity_hr_zones(
     let settings = SportSettings::parse(sport_settings);
     let entry = sport_type.and_then(|t| settings.entry_for(t));
     let (max_hr, _) = max_hr_for(body_json.as_ref(), &settings);
-    let bounds = hr_zone_bounds(&numbers("icu_hr_zones"), entry, max_hr);
+    let bounds = hr_zone_bounds(&numbers("icu_hr_zones"), athlete_zones, entry, max_hr);
 
     let own_times = numbers("icu_hr_zone_times");
     let mut seconds = vec![0.0; bounds.len()];
@@ -1266,6 +1571,13 @@ fn activity_hr_zones_from(
         .ok()
         .flatten();
     let sport_settings = crate::persistence::fitness::sport_settings_from(conn);
+    let sport_type = body
+        .as_deref()
+        .and_then(|b| serde_json::from_str::<serde_json::Value>(b).ok())
+        .and_then(|b| b.get("type")?.as_str().map(str::to_owned));
+    let athlete_zones = sport_type
+        .map(|t| crate::persistence::fitness::zone_settings::athlete_hr_bounds(conn, &t))
+        .unwrap_or_default();
     let heartrate = conn
         .query_row(
             "SELECT data FROM activity_streams WHERE activity_id = ? AND kind = 'heartrate'",
@@ -1273,7 +1585,9 @@ fn activity_hr_zones_from(
             |row| row.get::<_, Vec<u8>>(0),
         )
         .ok()
-        .and_then(|blob| crate::persistence::codec::decode_series(&blob));
+        .and_then(|blob| {
+            crate::persistence::codec::decode_stored_series(conn, activity_id, "heartrate", &blob)
+        });
     let times = conn
         .query_row(
             "SELECT times FROM time_streams WHERE activity_id = ?",
@@ -1293,6 +1607,7 @@ fn activity_hr_zones_from(
     activity_hr_zones(
         body.as_deref(),
         sport_settings.as_deref(),
+        &athlete_zones,
         heartrate.as_deref(),
         times.as_deref(),
     )
@@ -1739,12 +2054,12 @@ impl super::PersistentEngine {
 const BEST_EFFORT_SPORTS: [&str; 3] = ["Ride", "Run", "Swim"];
 
 /// The power checkpoints, in seconds.
-const POWER_CHECKPOINTS_S: [f64; 11] = [
+pub(crate) const POWER_CHECKPOINTS_S: [f64; 11] = [
     5.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1200.0, 1800.0, 3600.0, 7200.0,
 ];
 
 /// The run checkpoints, in metres, with what each measures.
-const RUN_CHECKPOINTS: [(f64, crate::FfiBestEffortKind); 8] = [
+pub(crate) const RUN_CHECKPOINTS: [(f64, crate::FfiBestEffortKind); 8] = [
     (400.0, crate::FfiBestEffortKind::Distance),
     (800.0, crate::FfiBestEffortKind::Distance),
     (1000.0, crate::FfiBestEffortKind::Distance),
@@ -1756,7 +2071,7 @@ const RUN_CHECKPOINTS: [(f64, crate::FfiBestEffortKind); 8] = [
 ];
 
 /// The swim checkpoints, in metres.
-const SWIM_CHECKPOINTS: [(f64, crate::FfiBestEffortKind); 5] = [
+pub(crate) const SWIM_CHECKPOINTS: [(f64, crate::FfiBestEffortKind); 5] = [
     (100.0, crate::FfiBestEffortKind::Distance),
     (200.0, crate::FfiBestEffortKind::Distance),
     (400.0, crate::FfiBestEffortKind::Distance),
@@ -1798,7 +2113,7 @@ fn nearest_within(points: &[f64], target: f64, tolerance: f64) -> Option<usize> 
     best.map(|(i, _)| i)
 }
 
-fn power_bests(
+pub(crate) fn power_bests(
     curve: Option<&crate::persistence::curves::FfiPowerCurve>,
 ) -> Vec<crate::FfiBestEffort> {
     POWER_CHECKPOINTS_S
@@ -1827,7 +2142,7 @@ fn power_bests(
         .collect()
 }
 
-fn pace_bests(
+pub(crate) fn pace_bests(
     curve: Option<&crate::persistence::curves::FfiPaceCurve>,
     sport: &str,
     checkpoints: &[(f64, crate::FfiBestEffortKind)],
@@ -2404,7 +2719,7 @@ pub(crate) fn week_trends(
 /// rounds to zero, so an arrow is never drawn beside "0%". The move is judged through the trend
 /// table on the values as printed, `(current, previous)`, so the arrow never
 /// disagrees with the two numbers, and sized from the raw totals.
-fn stat_trend(
+pub(crate) fn stat_trend(
     metric: &str,
     printed: (f64, f64),
     current: f64,
@@ -2831,6 +3146,7 @@ pub mod pooled {
                 three_months: three_months?,
                 six_months: six_months?,
             },
+            counted_imports: crate::persistence::fitness::fitness_series::rides_in_share(conn)?,
             uncounted_imports:
                 crate::persistence::fitness::curves_local::imports_outside_server_figures(conn)?,
         })
@@ -3046,36 +3362,12 @@ pub mod pooled {
             .iter()
             .map(|(day, load)| ((*day - origin).num_days() as f64, *load))
             .collect();
-        let n = xy.len() as f64;
-        if xy.len() < 2 {
-            return None;
-        }
-        let mean_x = xy.iter().map(|(x, _)| x).sum::<f64>() / n;
-        let mean_y = xy.iter().map(|(_, y)| y).sum::<f64>() / n;
-        let sxx: f64 = xy.iter().map(|(x, _)| (x - mean_x).powi(2)).sum();
-        if sxx == 0.0 {
-            return None;
-        }
-        let slope = xy
-            .iter()
-            .map(|(x, y)| (x - mean_x) * (y - mean_y))
-            .sum::<f64>()
-            / sxx;
-        let intercept = mean_y - slope * mean_x;
-        let residual: f64 = xy
-            .iter()
-            .map(|(x, y)| (y - (intercept + slope * x)).powi(2))
-            .sum();
-        let spread = if xy.len() > 2 {
-            (residual / (n - 2.0)).sqrt()
-        } else {
-            0.0
-        };
+        let line = crate::persistence::fitness::activity_columns::fit_line(&xy)?;
         Some(crate::FfiLoadTrend {
             origin_day: origin.to_string(),
-            slope_per_day: slope,
-            intercept,
-            spread,
+            slope_per_day: line.slope,
+            intercept: line.intercept,
+            spread: line.spread,
         })
     }
 
@@ -3392,8 +3684,10 @@ pub mod pooled {
             crate::FfiPerformanceSubject::Section,
             highlight_activity_id,
             |oldest, newest| {
-                crate::persistence::wellness::pooled::wellness_days(conn, oldest, newest)
-                    .unwrap_or_default()
+                crate::persistence::wellness::pooled::wellness_days_of_one_hrv_method(
+                    conn, oldest, newest,
+                )
+                .unwrap_or_default()
             },
             |sport| {
                 crate::persistence::sections::lap_curves::pooled::cached_lap_curves(
@@ -3751,8 +4045,10 @@ pub mod pooled {
             crate::FfiPerformanceSubject::Route,
             highlight_activity_id,
             |oldest, newest| {
-                crate::persistence::wellness::pooled::wellness_days(conn, oldest, newest)
-                    .unwrap_or_default()
+                crate::persistence::wellness::pooled::wellness_days_of_one_hrv_method(
+                    conn, oldest, newest,
+                )
+                .unwrap_or_default()
             },
             |sport| {
                 crate::persistence::sections::lap_curves::pooled::cached_route_lap_curves(
@@ -3886,6 +4182,8 @@ pub mod pooled {
         let ids = [activity_id.to_string()];
         let (max_hr, max_hr_source) = super::activity_max_hr(conn, activity_id);
         let body = activities::activity_body(conn, activity_id).ok().flatten();
+        let lost = crate::persistence::part_repairs::unreadable_parts(conn, activity_id)
+            .unwrap_or_default();
         crate::FfiActivityDetailData {
             exercise_groups: crate::persistence::strength::pooled::exercise_sets(conn, activity_id)
                 .map(|sets| {
@@ -3956,8 +4254,23 @@ pub mod pooled {
                 .unwrap_or_default(),
             held_back: crate::persistence::activity_held_back::of(conn, activity_id)
                 .unwrap_or_default(),
-            provenance: crate::persistence::origin::provenance_of(activity_id),
+            lost_track: lost.contains(&crate::persistence::part_repairs::Part::Track),
+            original_unreadable: crate::persistence::originals::original_unreadable(
+                conn,
+                activity_id,
+            ),
+            lost_series: lost
+                .iter()
+                .filter_map(|part| match part {
+                    crate::persistence::part_repairs::Part::Series(kind) => Some(kind.clone()),
+                    crate::persistence::part_repairs::Part::Track
+                    | crate::persistence::part_repairs::Part::Body
+                    | crate::persistence::part_repairs::Part::Original => None,
+                })
+                .collect(),
+            provenance: crate::persistence::origin::provenance_in(conn, activity_id),
             heatmap_hidden: crate::persistence::tiles::is_heatmap_hidden(conn, activity_id),
+            edits: crate::persistence::activity_edits::of(conn, activity_id).unwrap_or_default(),
             imagery_sharp: activities::imagery_sharp(conn, activity_id),
             blocks: crate::persistence::screen_layout::read(
                 conn,
@@ -4765,7 +5078,7 @@ pub mod pooled {
     /// does not pull the shortest to zero. Every field is `None` on an empty
     /// library, and on a library with no positive distance or time.
     pub fn feed_filter_bounds(conn: &Connection) -> rusqlite::Result<crate::FfiFeedFilterBounds> {
-        conn.query_row(
+        let mut bounds = conn.query_row(
             "SELECT MIN(date), MAX(date),
                     MIN(CASE WHEN distance > 0 THEN distance END),
                     MAX(CASE WHEN distance > 0 THEN distance END),
@@ -4781,9 +5094,65 @@ pub mod pooled {
                     max_distance: row.get(3)?,
                     min_moving_time: row.get(4)?,
                     max_moving_time: row.get(5)?,
+                    ..Default::default()
                 })
             },
-        )
+        )?;
+        let value = |figure: crate::FfiFeedFigure| {
+            let keys: Vec<String> = figure
+                .body_keys()
+                .iter()
+                .map(|key| format!("json_extract(raw, '$.{key}')"))
+                .collect();
+            match keys.as_slice() {
+                [only] => format!("CAST({only} AS REAL)"),
+                _ => format!("CAST(COALESCE({}) AS REAL)", keys.join(", ")),
+            }
+        };
+        let extremes: Vec<String> = crate::FfiFeedFigure::ALL
+            .iter()
+            .map(|figure| format!("MIN({v}), MAX({v})", v = value(*figure)))
+            .collect();
+        let held = conn.query_row(
+            &format!(
+                "SELECT {} FROM activity_bodies WHERE json_valid(raw)",
+                extremes.join(", ")
+            ),
+            [],
+            |row| {
+                let mut held = Vec::new();
+                for (at, figure) in crate::FfiFeedFigure::ALL.iter().enumerate() {
+                    let min: Option<f64> = row.get(at * 2)?;
+                    let max: Option<f64> = row.get(at * 2 + 1)?;
+                    if let (Some(min), Some(max)) = (min, max) {
+                        held.push(crate::FfiFeedFigureBounds {
+                            figure: *figure,
+                            min,
+                            max,
+                        });
+                    }
+                }
+                Ok(held)
+            },
+        )?;
+        bounds.figures = held;
+        let facets = |key: &str| -> rusqlite::Result<Vec<crate::FfiFeedFacet>> {
+            conn.prepare(&format!(
+                "SELECT json_extract(raw, '$.{key}') AS v, COUNT(*) FROM activity_bodies
+                 WHERE json_valid(raw) AND typeof(v) = 'text' AND v <> ''
+                 GROUP BY v ORDER BY COUNT(*) DESC, v"
+            ))?
+            .query_map([], |row| {
+                Ok(crate::FfiFeedFacet {
+                    value: row.get(0)?,
+                    count: row.get(1)?,
+                })
+            })?
+            .collect()
+        };
+        bounds.sports = facets("type")?;
+        bounds.devices = facets("device_name")?;
+        Ok(bounds)
     }
 
     /// The week against the week before it, plus the three trends beside them.
@@ -4891,6 +5260,58 @@ pub mod pooled {
         (Some(track), rebuilt)
     }
 
+    /// What the map's chips, distance band and search keep of an activity.
+    ///
+    /// The one judge of which activities the map shows: the screen read, the
+    /// start marks and every layer drawn for the filtered activities go through
+    /// it, so no two of them can disagree about what is kept.
+    pub(crate) struct MapFilter {
+        selected: std::collections::HashSet<String>,
+        distance_band: crate::MapDistanceBand,
+        is_metric: bool,
+        needle: String,
+    }
+
+    impl MapFilter {
+        /// An empty `sport_types` keeps every sport; an empty search keeps every name.
+        pub(crate) fn new(
+            sport_types: Vec<String>,
+            distance_band: crate::MapDistanceBand,
+            is_metric: bool,
+            name_needle: &str,
+        ) -> Self {
+            Self {
+                selected: sport_types.into_iter().collect(),
+                distance_band,
+                is_metric,
+                needle: name_needle.trim().to_lowercase(),
+            }
+        }
+
+        pub(crate) fn keeps(&self, sport_type: &str, distance: f64, name: &str) -> bool {
+            (self.selected.is_empty() || self.selected.contains(sport_type))
+                && map_distance_matches(distance, self.distance_band, self.is_metric)
+                && (self.needle.is_empty() || name.to_lowercase().contains(&self.needle))
+        }
+    }
+
+    /// The activities with a track the map keeps in the window, newest first,
+    /// the order `map_screen_data` lists them in.
+    pub(crate) fn map_kept_activities(
+        conn: &Connection,
+        start_date: i64,
+        end_date: i64,
+        filter: &MapFilter,
+    ) -> rusqlite::Result<Vec<crate::persistence::MapActivityComplete>> {
+        Ok(map_window(conn, start_date, end_date)?
+            .drawn
+            .into_iter()
+            .filter(|activity| {
+                filter.keeps(&activity.sport_type, activity.distance, &activity.name)
+            })
+            .collect())
+    }
+
     /// The two layers a map read may carry. `None` leaves a layer out; `Some`
     /// asks for it, holding the stamp of the copy the caller already has, if
     /// any.
@@ -4939,22 +5360,18 @@ pub mod pooled {
                     .count() as u32,
             })
             .collect();
-        let selected: std::collections::HashSet<String> = sport_types.into_iter().collect();
         // The chip counts above are of the window alone, so a search does not
         // empty the chips that would widen it again.
-        let needle = name_needle.trim().to_lowercase();
-        let kept = |sport_type: &str, distance: f64, name: &str| {
-            (selected.is_empty() || selected.contains(sport_type))
-                && map_distance_matches(distance, distance_band, is_metric)
-                && (needle.is_empty() || name.to_lowercase().contains(&needle))
-        };
+        let filter = MapFilter::new(sport_types, distance_band, is_metric, &name_needle);
         let activities = window
             .into_iter()
-            .filter(|activity| kept(&activity.sport_type, activity.distance, &activity.name))
+            .filter(|activity| {
+                filter.keeps(&activity.sport_type, activity.distance, &activity.name)
+            })
             .collect::<Vec<_>>();
         let unmapped = trackless
             .iter()
-            .filter(|row| kept(&row.sport_type, row.distance, &row.name))
+            .filter(|row| filter.keeps(&row.sport_type, row.distance, &row.name))
             .fold(crate::FfiMapUnmapped::default(), |mut counts, row| {
                 if row.owed {
                     counts.downloading += 1;
@@ -5263,11 +5680,226 @@ pub mod pooled {
         }
         Ok(window)
     }
+
+    /// The most days one calendar read answers.
+    pub const CALENDAR_MAX_DAYS: i64 = 400;
+
+    /// Why a calendar read answered nothing.
+    #[derive(Debug)]
+    pub enum CalendarScreenError {
+        /// The ask's window is not one the read answers.
+        BadWindow(&'static str),
+        Database(rusqlite::Error),
+    }
+
+    impl From<rusqlite::Error> for CalendarScreenError {
+        fn from(error: rusqlite::Error) -> Self {
+            Self::Database(error)
+        }
+    }
+
+    impl std::fmt::Display for CalendarScreenError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::BadWindow(reason) => f.write_str(reason),
+                Self::Database(error) => error.fmt(f),
+            }
+        }
+    }
+
+    /// The day a week starts on, 1 for Monday: the cut `weekly_totals` and
+    /// every other week of the engine are made on.
+    const FIRST_WEEKDAY: u32 = 1;
+
+    /// The calendar page's one read: each day of a window with its activities,
+    /// load and planned events, and each week the window touches with what was
+    /// done, what was planned and how the week stands against the one before.
+    ///
+    /// A week is read whole whatever part of it the window covers, so its totals
+    /// are the ones `insights_data` reads for that week. The week still running
+    /// is judged against the same part of the week before, as the weekly card
+    /// judges it. The weeks grain leaves each day's activities and events out.
+    pub fn calendar_screen_data(
+        conn: &Connection,
+        ask: &crate::FfiCalendarScreenAsk,
+    ) -> Result<crate::FfiCalendarScreen, CalendarScreenError> {
+        use chrono::{Datelike, Duration, NaiveDate};
+        use std::collections::HashMap;
+
+        const DAY: i64 = 86_400;
+        let parse = |text: &str| {
+            NaiveDate::parse_from_str(text, "%Y-%m-%d")
+                .map_err(|_| CalendarScreenError::BadWindow("a window edge is not a day"))
+        };
+        let (oldest, newest) = (parse(&ask.oldest)?, parse(&ask.newest)?);
+        if newest < oldest {
+            return Err(CalendarScreenError::BadWindow(
+                "the window ends before it starts",
+            ));
+        }
+        if (newest - oldest).num_days() + 1 > CALENDAR_MAX_DAYS {
+            return Err(CalendarScreenError::BadWindow(
+                "the window is longer than 400 days",
+            ));
+        }
+        if !ask.now_wall_seconds.is_finite() {
+            return Err(CalendarScreenError::BadWindow("the clock is not a number"));
+        }
+        let now = crate::ffi_types::int_from_wire(ask.now_wall_seconds);
+        let midnight =
+            |date: NaiveDate| date.and_time(chrono::NaiveTime::MIN).and_utc().timestamp();
+        let iso = |date: NaiveDate| date.format("%Y-%m-%d").to_string();
+        let today = chrono::DateTime::from_timestamp(now, 0).map_or(oldest, |at| at.date_naive());
+        let first_week =
+            oldest - Duration::days(i64::from(oldest.weekday().num_days_from_monday()));
+        let last_week = newest - Duration::days(i64::from(newest.weekday().num_days_from_monday()));
+        let (window_start, window_end) = (midnight(oldest), midnight(newest) + DAY - 1);
+        let (span_start, span_end) = (midnight(first_week), midnight(last_week) + 7 * DAY - 1);
+
+        let with_activities = ask.grain == crate::FfiCalendarGrain::Days;
+        let loads: HashMap<String, crate::FfiDayLoad> =
+            crate::persistence::fitness::derivations::pooled::daily_activity_loads(
+                conn,
+                window_start,
+                window_end,
+            )
+            .into_iter()
+            .map(|load| (load.date.clone(), load))
+            .collect();
+        let events =
+            crate::persistence::calendar::pooled::planned_events(conn, span_start, span_end)?;
+        let paired: HashMap<&str, f64> = events
+            .iter()
+            .filter_map(|event| Some((event.paired_activity_id.as_deref()?, event.id)))
+            .collect();
+        let mut activities: HashMap<String, Vec<crate::FfiCalendarActivity>> = HashMap::new();
+        if with_activities {
+            let mut stmt = conn.prepare(
+                "SELECT m.activity_id, m.name, m.sport_type, m.date, m.moving_time, m.distance,
+                        m.training_load,
+                        EXISTS (SELECT 1 FROM gps_tracks g WHERE g.activity_id = m.activity_id)
+                 FROM activity_metrics m WHERE m.date BETWEEN ?1 AND ?2
+                 ORDER BY m.date, m.activity_id",
+            )?;
+            let rows = stmt.query_map(rusqlite::params![window_start, window_end], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, f64>(4)?,
+                    row.get::<_, f64>(5)?,
+                    row.get::<_, Option<f64>>(6)?,
+                    row.get::<_, bool>(7)?,
+                ))
+            })?;
+            for row in rows {
+                let (id, name, sport_type, date, moving_time, distance, training_load, has_track) =
+                    row?;
+                let Some(start) = chrono::DateTime::from_timestamp(date, 0) else {
+                    continue;
+                };
+                activities
+                    .entry(start.format("%Y-%m-%d").to_string())
+                    .or_default()
+                    .push(crate::FfiCalendarActivity {
+                        planned_event_id: paired.get(id.as_str()).copied(),
+                        family: crate::sport::sport_family(&sport_type).to_string(),
+                        start_date_local: start.format("%Y-%m-%dT%H:%M:%S").to_string(),
+                        id,
+                        name,
+                        sport_type,
+                        moving_time,
+                        distance,
+                        training_load,
+                        has_track,
+                    });
+            }
+        }
+
+        let mut days = Vec::new();
+        let mut date = oldest;
+        while date <= newest {
+            let key = iso(date);
+            days.push(crate::FfiCalendarDay {
+                load: loads.get(&key).cloned().unwrap_or_else(|| {
+                    crate::persistence::fitness::derivations::day_load(&key, &[])
+                }),
+                activities: activities.remove(&key).unwrap_or_default(),
+                events: if with_activities {
+                    events.iter().filter(|e| e.day == key).cloned().collect()
+                } else {
+                    Vec::new()
+                },
+                date: key,
+            });
+            date += Duration::days(1);
+        }
+
+        let mut weeks = Vec::new();
+        let mut monday = first_week;
+        while monday <= last_week {
+            let sunday = monday + Duration::days(6);
+            let (start, end) = (midnight(monday), midnight(sunday) + DAY - 1);
+            let partial = now < end;
+            // A running week is read to now and the week before to the same
+            // point. A week that has not begun reads as an empty window against
+            // an empty one, and so is compared with nothing.
+            let through = if partial { now.max(start - 1) } else { end };
+            let previous_through = through - 7 * DAY;
+            let comparison = super::summary_comparison(
+                conn,
+                (start, through, start - 7 * DAY, previous_through),
+            )?;
+            let planned = events.iter().filter(|event| {
+                matches!(
+                    event.category,
+                    crate::persistence::calendar::FfiPlannedCategory::Workout
+                        | crate::persistence::calendar::FfiPlannedCategory::Race
+                ) && event.day.as_str() >= iso(monday).as_str()
+                    && event.day.as_str() <= iso(sunday).as_str()
+            });
+            let (planned_duration, planned_load) =
+                planned.fold((0.0, 0.0), |(time, load), event| {
+                    (
+                        time + event.moving_time.unwrap_or(0.0),
+                        load + event.training_load.unwrap_or(0.0),
+                    )
+                });
+            weeks.push(crate::FfiCalendarWeek {
+                start: iso(monday),
+                end: iso(sunday),
+                partial,
+                planned_duration,
+                planned_load,
+                comparison,
+            });
+            monday += Duration::days(7);
+        }
+
+        let planned_window = crate::persistence::calendar::pooled::stored_span(conn)?
+            .map(|(oldest, newest)| crate::FfiCalendarCoverage { oldest, newest });
+        Ok(crate::FfiCalendarScreen {
+            today: iso(today),
+            first_weekday: FIRST_WEEKDAY,
+            planned_window,
+            days,
+            weeks,
+        })
+    }
 }
+
+#[cfg(test)]
+#[path = "tests/calendar_screen.rs"]
+mod calendar_screen_tests;
 
 #[cfg(test)]
 #[path = "tests/week_trends_coverage.rs"]
 mod week_trends_coverage_tests;
+
+#[cfg(test)]
+#[path = "tests/library_status.rs"]
+mod library_status_tests;
 
 #[cfg(test)]
 #[path = "tests/cache_screen_originals.rs"]
@@ -5695,7 +6327,31 @@ mod tests {
             hr: &[Option<f64>],
             times: &[u32],
         ) -> Option<Vec<crate::FfiHrZoneBand>> {
-            activity_hr_zones(Some(body), settings, Some(hr), Some(times))
+            activity_hr_zones(Some(body), settings, &[], Some(hr), Some(times))
+        }
+
+        #[test]
+        fn the_athletes_zones_band_a_ride_after_its_own_and_before_the_sport_settings() {
+            let hr = [None, Some(150.0), Some(150.0)];
+            let times = [0, 1, 2];
+            let athlete = [110.0, 130.0, 150.0, 165.0, 180.0];
+            let edges = |body: &str, athlete: &[f64]| -> Vec<u32> {
+                activity_hr_zones(Some(body), Some(SETTINGS), athlete, Some(&hr), Some(&times))
+                    .expect("zones")
+                    .iter()
+                    .map(|band| band.max_bpm)
+                    .collect()
+            };
+            assert_eq!(edges(RIDE, &athlete), [110, 130, 150, 165, 180]);
+            assert_eq!(edges(RIDE, &[]), [140, 155, 170, 185, 200]);
+            assert_eq!(
+                edges(
+                    r#"{"type":"Ride","icu_hr_zones":[100,120,140,160,175]}"#,
+                    &athlete
+                ),
+                [100, 120, 140, 160, 175],
+                "the activity's own zones stay first"
+            );
         }
 
         #[test]
@@ -5741,7 +6397,8 @@ mod tests {
         #[test]
         fn the_activitys_zone_times_are_used_without_a_stream() {
             let body = r#"{"type":"Ride","icu_hr_zone_times":[60,30,0,0,0]}"#;
-            let bands = activity_hr_zones(Some(body), Some(SETTINGS), None, None).expect("zones");
+            let bands =
+                activity_hr_zones(Some(body), Some(SETTINGS), &[], None, None).expect("zones");
             assert_eq!(bands[0].seconds, 60.0);
             assert!((bands[1].percent - 100.0 / 3.0).abs() < 1e-9);
             let shares: Vec<u32> = bands.iter().map(|b| b.share).collect();
@@ -5751,7 +6408,8 @@ mod tests {
         #[test]
         fn heart_rate_shares_total_one_hundred_where_each_rounded_alone_would_not() {
             let body = r#"{"type":"Ride","icu_hr_zone_times":[60,60,60,0,0]}"#;
-            let bands = activity_hr_zones(Some(body), Some(SETTINGS), None, None).expect("zones");
+            let bands =
+                activity_hr_zones(Some(body), Some(SETTINGS), &[], None, None).expect("zones");
             let shares: Vec<u32> = bands.iter().map(|b| b.share).collect();
             assert_eq!(shares, vec![34, 33, 33, 0, 0]);
         }
@@ -5773,7 +6431,7 @@ mod tests {
         fn nothing_to_show_is_none() {
             assert!(zones(RIDE, Some(SETTINGS), &[Some(150.0)], &[0]).is_none());
             assert!(zones(RIDE, Some(SETTINGS), &[None, None], &[0, 1]).is_none());
-            assert!(activity_hr_zones(Some(RIDE), Some(SETTINGS), None, None).is_none());
+            assert!(activity_hr_zones(Some(RIDE), Some(SETTINGS), &[], None, None).is_none());
         }
 
         #[test]
@@ -9582,6 +10240,7 @@ mod tests {
         let page = crate::persistence::activities::pooled::feed_card_page(
             &engine.db,
             &crate::FfiActivityBodiesQuery {
+                filters: Default::default(),
                 oldest_ts: None,
                 newest_ts: None,
                 needle: String::new(),

@@ -28,7 +28,7 @@ Notifications
 Une notification avec le nom du parcours et vos records éventuels à l'arrivée d'une nouvelle activité. Désactivée tant que vous ne l'activez pas.
 
 Sauvegardes
-Sauvegarde automatique de vos réglages et de vos modifications de sections sur iCloud Drive, dans un dossier ou sur un serveur WebDAV.
+Sauvegarde automatique de vos réglages et de vos modifications de sections dans un dossier de votre choix ou sur un serveur WebDAV.
 
 Confidentialité
 Vos données d'entraînement restent sur votre appareil. Pas de mesure d'audience, pas de pistage. Les notifications push facultatives stockent votre identifiant d'athlète intervals.icu et un jeton d'appareil sur notre serveur, supprimés automatiquement après 30 jours. Open source sous licence Apache 2.0.

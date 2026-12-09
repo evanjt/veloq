@@ -6,9 +6,13 @@
  */
 
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { render as renderTree } from '@testing-library/react-native';
+import { MapPreferencesProvider } from '@/features/settings/stores/MapPreferencesContext';
 import { PreviewMapView } from '@/features/routes/components/preview/PreviewMapView';
 import type { PreviewResult, PreviewSection } from '../../../modules/veloqrs/src/delegates/preview';
+
+// The app mounts every map under the map preferences provider at its root.
+const render = (ui: React.ReactElement) => renderTree(ui, { wrapper: MapPreferencesProvider });
 
 const capturedSources: Record<string, { data: GeoJSON.FeatureCollection }>[] = [];
 

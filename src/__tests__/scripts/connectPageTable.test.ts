@@ -215,6 +215,24 @@ describe('columnsForWidth', () => {
   });
 });
 
+describe('columnsForWidth at another root size', () => {
+  it('measures the window in rem, so a larger text size shows fewer columns', () => {
+    expect(columnsForWidth(1600, 20)).toHaveLength(7);
+    expect(columnsForWidth(1600, 20)).toEqual(columnsForWidth(1280, 16));
+    expect(columnsForWidth(1599, 20)).toEqual([
+      'date',
+      'name',
+      'sport',
+      'distance',
+      'time',
+      'load',
+    ]);
+    expect(columnsForWidth(1999, 20)).toHaveLength(7);
+    expect(columnsForWidth(2000, 20)).toEqual(COLUMNS.map((c) => c.key));
+    expect(columnsForWidth(1600, 12)).toEqual(COLUMNS.map((c) => c.key));
+  });
+});
+
 describe('boundsOf off the UTC clock', () => {
   const utc = (y: number, m: number, d: number, h = 0, min = 0, s = 0) =>
     Date.UTC(y, m, d, h, min, s) / 1000;

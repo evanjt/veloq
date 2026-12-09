@@ -22,6 +22,7 @@ import {
   screenshotErrors,
   storeFloors,
   textFieldErrors,
+  unsupportedClaimsIn,
   validateMetadata,
 } from '../../../scripts/validate-store-metadata';
 import { uniqueStoreLocales } from '../../../scripts/store-locales';
@@ -344,6 +345,32 @@ describe('listingFloorErrors', () => {
       ).toThrow('99');
     }
   );
+});
+
+describe('unsupportedClaimsIn', () => {
+  vaultIt('refuses a listing that names iCloud Drive as a place a backup goes', () => {
+    expect(
+      unsupportedClaimsIn(
+        'Automatic backups of your settings and section edits to iCloud Drive, a folder or a WebDAV server.'
+      )
+    ).toEqual(['iCloud backup']);
+    expect(
+      unsupportedClaimsIn(
+        '設定を、iCloud Drive、フォルダ、WebDAVサーバーに自動でバックアップします。'
+      )
+    ).toEqual(['iCloud backup']);
+    expect(unsupportedClaimsIn('自动把设置备份到 iCloud 云盘、文件夹或 WebDAV 服务器。')).toEqual([
+      'iCloud backup',
+    ]);
+  });
+
+  vaultIt('passes a backup line that names a folder you pick and a WebDAV server', () => {
+    expect(
+      unsupportedClaimsIn(
+        'Automatic backups of your settings and section edits to a folder you pick or a WebDAV server.'
+      )
+    ).toEqual([]);
+  });
 });
 
 describe('the repository listings', () => {

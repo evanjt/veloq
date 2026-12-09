@@ -29,6 +29,7 @@ function newestRemoteWrite(): { browser: string; write: FfiRemoteWrite } | null 
 export function RemoteLinkBanner() {
   const { t } = useTranslation();
   const connected = useRemoteLinkStatus((state) => state.connected);
+  const transferUnderWay = useRemoteLinkStatus((state) => state.transferUnderWay);
   const ready = useEngineReady();
   const [named, setNamed] = useState<string | null>(null);
 
@@ -49,14 +50,19 @@ export function RemoteLinkBanner() {
     };
   }, [ready, t]);
 
-  if (connected === 0) return null;
+  if (connected === 0 && !transferUnderWay) return null;
 
   return (
     <NoticeBanner
       slot="remoteLink"
       tone="info"
       icon="laptop"
-      title={named ?? t('remoteLink.connected', { count: connected })}
+      title={
+        named ??
+        (connected === 0
+          ? t('remoteLink.transferUnderWay')
+          : t('remoteLink.connected', { count: connected }))
+      }
       actions={[
         {
           label: t('remoteLink.disconnect'),

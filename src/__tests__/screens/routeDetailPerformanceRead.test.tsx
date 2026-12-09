@@ -216,6 +216,7 @@ const mockEngine = {
     performanceRead(mockSportCounts, sport)
   ),
   getRoutePerformances: jest.fn(),
+  getWellnessSource: jest.fn(() => undefined),
   getAllMapSignatures: jest.fn(() => []),
   getAllRouteNames: jest.fn(() => ({})),
   excludeActivityFromRoute: jest.fn(),
@@ -528,8 +529,8 @@ describe('route page below the chart', () => {
     const screen = await render(<RouteCalendarCard id="grp-heath" />);
 
     expect(screen.getByTestId('section-calendar')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'stats.year 2026' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'stats.year 2025' })).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'stats.year 2026' })).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'stats.year 2025' })).toBeTruthy();
     expect(screen.getByTestId('section-correlation-card')).toBeTruthy();
     expect(screen.getByTestId('section-correlation-collapsed-same')).toBeTruthy();
   });
@@ -537,7 +538,7 @@ describe('route page below the chart', () => {
   it('offers no reference button on the calendar, the selected attempt sets it', async () => {
     const screen = await render(<RouteCalendarCard id="grp-heath" />);
 
-    await fireEvent.press(screen.getByRole('button', { name: 'stats.year 2026' }));
+    await fireEvent.press(screen.getByRole('header', { name: 'stats.year 2026' }));
 
     expect(screen.queryAllByTestId('calendar-reference-button')).toHaveLength(0);
   });

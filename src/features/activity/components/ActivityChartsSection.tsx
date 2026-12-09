@@ -82,6 +82,7 @@ import {
   opacity,
   spacing,
   typography,
+  sizes,
 } from '@/theme';
 import { ABSENT } from '@/shared/format/absent';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
@@ -521,6 +522,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                   newGround={newGround}
                   summary={summary}
                   heldBack={heldBack}
+                  provenance={provenance}
                 />
               </ComponentErrorBoundary>
             ) : null}
@@ -842,8 +844,8 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   zoneDot: {
-    width: 6,
-    height: 6,
+    width: sizes.dotSm,
+    height: sizes.dotSm,
     borderRadius: layout.borderRadiusFull,
   },
   deviceAttributionContainer: {

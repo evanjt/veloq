@@ -4,6 +4,7 @@
  * Expected behaviour: one engine bundle read serves both, at open and again on each body landing.
  */
 
+import { ffiActivityDetailData } from '../../__shared__/ffiActivityDetailData';
 import React, { useMemo } from 'react';
 import { act, render } from '@testing-library/react-native';
 
@@ -129,20 +130,7 @@ jest.mock('@/features/maps/components/ActivityMapView', () => ({
   ActivityMapView: () => null,
 }));
 
-const mockBundle = {
-  matchedSections: [],
-  sectionCount: 0,
-  sectionTraces: [],
-  prSectionIds: [],
-  customSections: [],
-  encounters: [],
-  memberships: [],
-  highlights: { indicators: [], routeHighlights: [], newGround: [], strengthCards: [] },
-  routeGroups: [],
-  activityCount: 1,
-  hasGpsTrack: true,
-  representativeSignature: new ArrayBuffer(0),
-};
+const mockBundle = ffiActivityDetailData({ hasGpsTrack: true });
 const mockListeners: Record<string, ((payload: unknown) => void)[]> = {};
 const mockRead = jest.fn(() => mockBundle);
 jest.mock('@/shared/native/engine', () => ({

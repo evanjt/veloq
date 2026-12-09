@@ -112,6 +112,16 @@ describe('which suites a merge runs', () => {
     expect(targets.rustLib).toBe(true);
   });
 
+  it('runs the crate unit tests when a crate it compiles in changes', () => {
+    for (const path of [
+      'modules/veloqrs/rust/veloq-import/src/walk.rs',
+      'modules/veloqrs/rust/veloq-import/Cargo.toml',
+      'modules/veloqrs/rust/veloq-link/src/frames.rs',
+    ]) {
+      expect(mergeTestTargets([path]).rustLib).toBe(true);
+    }
+  });
+
   vaultIt('runs manifest readers and unit tests when the crate manifest changes', () => {
     const targets = mergeTestTargets([`${CRATE}/Cargo.toml`]);
 

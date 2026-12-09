@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"time"
@@ -68,7 +69,20 @@ func statePath(flagged string) (string, error) {
 func run(path string) error {
 	host, _ := os.Hostname()
 	settings := link.Settings{Name: tool + " on " + host, Version: version, Wait: 20 * time.Second}
-	server := relay.Server{Base: relay.Address}
+	endpoints, err := link.EndpointsFromEnvironment(os.Getenv)
+	if err != nil {
+		return err
+	}
+	settings.Endpoints = endpoints
+	server := relay.Server{Base: endpoints.RelayBase()}
+	if given := os.Getenv("VELOQ_LINK_PHONE"); given != "" {
+		address, err := netip.ParseAddrPort(given)
+		if err != nil {
+			return fmt.Errorf("VELOQ_LINK_PHONE is not an address and port: %s", given)
+		}
+		settings.PhoneAddress = address
+	}
+	settings.DirectOnly = os.Getenv("VELOQ_LINK_DIRECT_ONLY") == "1"
 
 	saved, err := link.Load(path)
 	if err != nil {
@@ -93,6 +107,11 @@ func run(path string) error {
 		}
 	}
 	defer conn.Close()
+	if saved != nil && saved.WithHello(hello) {
+		if err := saved.Save(path); err != nil {
+			return err
+		}
+	}
 	fmt.Fprintf(os.Stderr, "Connected to %s (Veloq %s).\n", hello.Device, hello.App)
 
 	reads, err := link.ReadLibrary(conn, link.WallSeconds(time.Now()), readWait)

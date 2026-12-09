@@ -1,0 +1,43 @@
+# Demo mode and the theme THEME names, for the design reference captures. Reuses the app's own
+# helpers. From a signed-out app it enters demo mode; from demo mode it keeps the library as it is.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../helpers/setup-demo-mode.yaml
+- setLocation:
+    latitude: -33.90587
+    longitude: 18.420593
+# The store build may sit beside the dev build; send veloq:// links to Dev for good.
+- runFlow:
+    file: ../helpers/open-link.yaml
+    env:
+      LINK: "veloq://about"
+      TARGET: "about-screen"
+- runFlow:
+    when:
+      visible: "Open with"
+    commands:
+      - tapOn: "Veloq Dev"
+      - tapOn: "Always"
+- runFlow:
+    file: ../helpers/open-link.yaml
+    env:
+      LINK: "veloq://display-settings"
+      TARGET: "display-settings-screen"
+- extendedWaitUntil:
+    visible:
+      id: "settings-theme-toggle"
+    timeout: 10000
+- tapOn:
+    id: "theme-button-${THEME}"
+# Metric, as an Australian athlete's phone shows it; the emulator's own locale is US.
+- scrollUntilVisible:
+    element:
+      id: "settings-unit-toggle"
+    direction: DOWN
+    timeout: 10000
+    optional: true
+- tapOn:
+    text: "Metric"
+- waitForAnimationToEnd:
+    timeout: 3000

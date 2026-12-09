@@ -1,12 +1,15 @@
 //! Pairing once, reconnecting without a QR, and reading the library.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use veloq_link::client::{Connection, Error, Hello, Identity, invite};
+use veloq_link::client::{Connection, Error, Hello, Identity, invite_at, new_code, spelled_code};
+use veloq_link::driver::Connector;
+use veloq_link::endpoints::Endpoints;
 use veloq_link::pairing::{
-    PAIRING_TTL_SECS, Role, decode_unpadded, encode_proof, proof, proofs_match, room_for,
+    PAIRING_TTL_SECS, Role, code_room, code_secret, decode_unpadded, encode_proof, proof,
+    proofs_match, room_for,
 };
 use veloq_link::request::Farewell;
 use veloq_link::stun::Stun;
@@ -28,44 +31,148 @@ pub struct Settings {
     pub name: String,
     /// The version this client reports.
     pub version: String,
+    /// An address the athlete gave for the phone's direct listener. It is tried
+    /// in place of the one kept in the pairing.
+    pub phone_address: Option<SocketAddr>,
+    /// Never use the relay: a reconnect that cannot reach the phone's address
+    /// fails there.
+    pub direct_only: bool,
+    /// The relay and STUN server this client chose, which the invitation carries
+    /// to the phone. The caller points its relay and `stun` at the same ones.
+    pub endpoints: Endpoints,
 }
 
 const CHANNEL_WAIT: Duration = Duration::from_secs(15);
 const RECONNECT_WAIT: Duration = Duration::from_secs(20);
+/// How long a direct attempt gets to open and say hello before the relay is
+/// tried.
+const DIRECT_WAIT: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_millis(500);
 
-/// Link this computer to the phone. `show` is handed the invitation text to
-/// print as a QR code; the athlete scans it with Veloq and accepts the prompt.
-/// Returns what to keep for reconnecting, and the open connection.
+/// Link this computer to the phone, asking only to read. `show` is handed the
+/// invitation text to print as a QR code; the athlete scans it with Veloq and
+/// accepts the prompt. Returns what to keep for reconnecting, and the open
+/// connection.
 pub fn pair(
     relay: &mut dyn Relay,
     settings: &Settings,
     now: i64,
     show: impl FnOnce(&str),
 ) -> Result<(Saved, Connection, Hello), Error> {
-    let identity = Identity::generate()?;
-    let invitation = invite(&identity, now, &["read"])?;
-    show(&invitation.text);
-    let (mut connection, offer) = Connection::offer(&identity, settings.bind, settings.stun)?;
-    let wait = Duration::from_secs(PAIRING_TTL_SECS as u64);
-    let answer = relay.exchange(&invitation.room, &offer, wait)?;
-    let phone = connection.accept_answer(&answer, None)?;
-    connection.open(CHANNEL_WAIT)?;
+    pair_asking(relay, settings, now, &["read"], show)
+}
 
-    let mine = proof(
-        &invitation.secret,
-        Role::Browser,
-        &identity.fingerprint(),
-        &phone,
-    );
+/// [`pair`] asking `scope`, such as `["read", "import"]` for a client that
+/// sends collections. The athlete may grant less than is asked.
+///
+/// With an address for the phone, set by the athlete, the pairing goes to the
+/// phone's direct listener with no relay: once the athlete scans the code the
+/// listener admits this client, so the client tries it until the invitation
+/// expires, and [`Error::Unreachable`] names the address when it never answered.
+/// With none, the relay carries the setup, unless `direct_only` is set, which
+/// fails at once.
+pub fn pair_asking(
+    relay: &mut dyn Relay,
+    settings: &Settings,
+    now: i64,
+    scope: &[&str],
+    show: impl FnOnce(&str),
+) -> Result<(Saved, Connection, Hello), Error> {
+    let identity = Identity::generate()?;
+    let invitation = invite_at(&identity, now, scope, &settings.endpoints)?;
+    let wait = Duration::from_secs(PAIRING_TTL_SECS as u64);
+    let connection = match settings.phone_address {
+        Some(address) => {
+            show(&invitation.text);
+            pair_direct(settings, &identity, &invitation.secret, address, wait)?
+        }
+        None if settings.direct_only => {
+            return Err(Error::Setup(
+                "direct connection only, and no phone address is known: give the address \
+                 Link a device shows on the phone"
+                    .into(),
+            ));
+        }
+        None => {
+            show(&invitation.text);
+            let (mut connection, offer) =
+                Connection::offer(&identity, settings.bind, settings.stun)?;
+            let answer = relay.exchange(&invitation.room, &offer, wait)?;
+            connection.accept_answer(&answer, None)?;
+            connection.open(CHANNEL_WAIT)?;
+            connection
+        }
+    };
+    prove(connection, identity, invitation.secret, settings, wait)
+}
+
+/// Link this computer by a typed code: `show` is handed the code, spelled in
+/// groups of four, for the athlete to type in Veloq, Linked devices. A code
+/// always pairs through the relay, since the phone cannot know this client's
+/// certificate before it proves; the phone grants a code pairing its default
+/// rights.
+pub fn pair_by_code(
+    relay: &mut dyn Relay,
+    settings: &Settings,
+    show: impl FnOnce(&str),
+) -> Result<(Saved, Connection, Hello), Error> {
+    if settings.direct_only {
+        return Err(Error::Setup(
+            "direct connection only: a typed code pairs through the relay, pair by QR code \
+             with the phone's address instead"
+                .into(),
+        ));
+    }
+    let identity = Identity::generate()?;
+    let code = new_code()?;
+    let wait = Duration::from_secs(PAIRING_TTL_SECS as u64);
+    show(&spelled_code(&code));
+    let (mut connection, offer) = Connection::offer(&identity, settings.bind, settings.stun)?;
+    let answer = relay.exchange(&code_room(&code), &offer, wait)?;
+    connection.accept_answer(&answer, None)?;
+    connection.open(CHANNEL_WAIT)?;
+    prove(connection, identity, code_secret(&code), settings, wait)
+}
+
+/// Try the phone's direct listener at `address` until it admits this client
+/// under the invitation's credentials, which it does from the moment the
+/// athlete scans the code, or until `wait` has passed.
+fn pair_direct(
+    settings: &Settings,
+    identity: &Identity,
+    secret: &[u8],
+    address: SocketAddr,
+    wait: Duration,
+) -> Result<Connection, Error> {
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        let mut connection = Connection::direct_pairing(identity, secret, address, settings.bind)?;
+        if connection.open(DIRECT_WAIT).is_ok() {
+            return Ok(connection);
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(Error::Unreachable(address));
+        }
+    }
+}
+
+/// Prove the invitation's secret over an open connection, check the phone's
+/// proof over the certificate it presented, and wait for the athlete's answer.
+fn prove(
+    mut connection: Connection,
+    identity: Identity,
+    secret: [u8; 32],
+    settings: &Settings,
+    wait: Duration,
+) -> Result<(Saved, Connection, Hello), Error> {
+    let phone = connection
+        .phone()
+        .ok_or_else(|| Error::Answer("no fingerprint".into()))?
+        .to_owned();
+    let mine = proof(&secret, Role::Browser, &identity.fingerprint(), &phone);
     let prove = json!({ "proof": encode_proof(&mine), "name": settings.name });
     let reply = connection.ask_pairing("pair.prove", &prove, settings.wait)?;
-    let theirs = proof(
-        &invitation.secret,
-        Role::Phone,
-        &identity.fingerprint(),
-        &phone,
-    );
+    let theirs = proof(&secret, Role::Phone, &identity.fingerprint(), &phone);
     let given = reply["phoneProof"].as_str().and_then(decode_unpadded);
     if !given.is_some_and(|given| proofs_match(&theirs, &given)) {
         return Err(Error::Answer("the phone could not prove the secret".into()));
@@ -85,25 +192,82 @@ pub fn pair(
     let hello = connection.hello(TOOL, &settings.version, settings.wait)?;
     let saved = Saved {
         identity,
-        secret: invitation.secret,
+        secret,
         phone,
+        phone_address: hello.direct,
     };
     Ok((saved, connection, hello))
 }
 
-/// Connect to the phone paired earlier, with no QR. A phone that is not in the
-/// foreground does not join its room, so the wait ends in [`Error::TimedOut`].
+/// Connect to the phone paired earlier, with no QR. An address the athlete set,
+/// else the one the pairing kept, is tried first with no relay. When it does not
+/// open within [`DIRECT_WAIT`] the relay is used, unless `direct_only` is set,
+/// which fails with [`Error::Unreachable`]. A phone that is not in the
+/// foreground does not join its room, so a relayed wait ends in
+/// [`Error::TimedOut`].
 pub fn reconnect(
     relay: &mut dyn Relay,
     settings: &Settings,
     saved: &Saved,
 ) -> Result<(Connection, Hello), Error> {
+    match settings.phone_address.or(saved.phone_address) {
+        Some(address) => match reconnect_direct(settings, saved, address) {
+            Ok(opened) => return Ok(opened),
+            Err(_) if settings.direct_only => return Err(Error::Unreachable(address)),
+            Err(_) => {}
+        },
+        None if settings.direct_only => {
+            return Err(Error::Setup(
+                "direct connection only, and no phone address is known: set VELOQ_LINK_PHONE \
+                 or connect once through the relay"
+                    .into(),
+            ));
+        }
+        None => {}
+    }
     let room = room_for(&saved.secret, &saved.identity.fingerprint(), &saved.phone);
     let (mut connection, offer) = Connection::offer(&saved.identity, settings.bind, settings.stun)?;
     let answer = relay.exchange(&room, &offer, RECONNECT_WAIT)?;
     connection.accept_answer(&answer, Some(&saved.phone))?;
     connection.open(CHANNEL_WAIT)?;
     let hello = connection.hello(TOOL, &settings.version, settings.wait)?;
+    Ok((connection, hello))
+}
+
+/// A [`Connector`] that reaches the phone paired earlier by [`reconnect`], so
+/// a transfer driver carries an import or an export across the phone leaving
+/// the front. The first connection it hands out is one already open, when it
+/// was given one.
+pub struct Reconnect<R: Relay> {
+    pub relay: R,
+    pub settings: Settings,
+    pub saved: Saved,
+    pub open: Option<Connection>,
+}
+
+impl<R: Relay> Connector for Reconnect<R> {
+    fn connect(&mut self) -> Result<Connection, Error> {
+        if let Some(connection) = self.open.take() {
+            return Ok(connection);
+        }
+        reconnect(&mut self.relay, &self.settings, &self.saved).map(|(connection, _)| connection)
+    }
+}
+
+fn reconnect_direct(
+    settings: &Settings,
+    saved: &Saved,
+    address: SocketAddr,
+) -> Result<(Connection, Hello), Error> {
+    let mut connection = Connection::direct(
+        &saved.identity,
+        &saved.secret,
+        &saved.phone,
+        address,
+        settings.bind,
+    )?;
+    connection.open(DIRECT_WAIT)?;
+    let hello = connection.hello(TOOL, &settings.version, DIRECT_WAIT)?;
     Ok((connection, hello))
 }
 

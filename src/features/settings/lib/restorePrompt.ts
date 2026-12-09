@@ -18,7 +18,7 @@ import {
   icloudBackend,
   isIcloudSupported,
   webdavBackend,
-  type BackupBackend,
+  type RestoreSource,
   type BackupEntry,
 } from './autobackup/backends';
 import { checkRecordBackup } from './backup';
@@ -38,7 +38,7 @@ export type BackupSource = 'device' | 'webdav' | 'googleDrive' | 'icloud';
 export interface FoundBackup {
   source: BackupSource;
   entry: BackupEntry;
-  backend: BackupBackend | null;
+  backend: RestoreSource | null;
   /**
    * The time it ranks by when the entry carries none of its own, its
    * `timestamp` then empty. See `findNewestBackup`.
@@ -95,7 +95,7 @@ async function deviceRecord(): Promise<FoundBackup | null> {
 
 async function newestListed(
   source: BackupSource,
-  backend: BackupBackend
+  backend: RestoreSource
 ): Promise<FoundBackup | null> {
   const entries = await backend.listBackups();
   const newest = entries.reduce<BackupEntry | null>(
@@ -133,8 +133,7 @@ export async function findNewestBackup(): Promise<FoundBackup | null> {
       (await googleDriveBackend.isAvailable())
         ? newestListed('googleDrive', googleDriveBackend)
         : null,
-    // Listed whatever the switch says: a reinstall has forgotten it, and the
-    // folder still holds what the earlier install wrote.
+    // Read only: the folder still holds what an earlier build wrote.
     async () => (isIcloudSupported() ? newestListed('icloud', icloudBackend) : null),
   ];
   let newest: FoundBackup | null = null;

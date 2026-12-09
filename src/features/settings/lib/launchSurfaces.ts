@@ -15,7 +15,8 @@
  * which holds until a sync has finished clean on this install and the athlete
  * has used the app on a second local day, so a relaunch or a kill during the
  * first download does not end it. While it holds only the restore offer asks,
- * because that answer decides what the library is, then the notice that the
+ * because that answer decides what the library is, then the notice that
+ * automatic backups moved off iCloud Drive and the notice that the
  * sections were re-cut, which is about the athlete's own data and is met on the
  * first day, and then the tour offer, whose tour leaves the notification ask for
  * after it. After it, a session (one
@@ -32,6 +33,7 @@ export type LaunchModal = 'libraryRebuilt';
 
 export type LaunchAsk =
   | 'restore'
+  | 'backupMoved'
   | 'sectionsChanged'
   | 'seriesConsent'
   | 'tourOffer'
@@ -42,6 +44,7 @@ export type LaunchAsk =
 /** The order a session after the quiet period picks its one ask in. */
 const ASK_ORDER: readonly LaunchAsk[] = [
   'restore',
+  'backupMoved',
   'sectionsChanged',
   'seriesConsent',
   'tourOffer',
@@ -53,6 +56,7 @@ const ASK_ORDER: readonly LaunchAsk[] = [
 /** The asks the quiet period lets through, in `ASK_ORDER`. */
 const QUIET_PERIOD_ASKS: readonly LaunchAsk[] = [
   'restore',
+  'backupMoved',
   'sectionsChanged',
   'tourOffer',
   'notifications',

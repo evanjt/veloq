@@ -29,7 +29,8 @@ import {
   type ValueAxis,
 } from './scale';
 import { Readout, Tooltip } from './Tooltip';
-import { ChartToolbar, useBrushHint } from './ChartToolbar';
+import { ChartTableView, ChartToolbar } from './ChartToolbar';
+import { chartTable } from './chartTable';
 import { useBrush } from './useBrush';
 import { useChartKeys } from './useChartKeys';
 import { useMeasure, useWidth } from './useSize';
@@ -74,6 +75,8 @@ export type LanesProps = {
   /** Written in the readout for a lane with no value at the sample. */
   none: string;
   resetLabel?: string;
+  /** The page and the period, which name the files the menu saves. Unset, the label does. */
+  exportAs?: readonly string[];
   /** Draws at this width rather than measuring one; for a drawing made without a browser. */
   width?: number;
   /** The most samples a lane draws; a longer range is thinned evenly. */
@@ -133,6 +136,7 @@ export function Lanes(props: LanesProps) {
   const measure = useMeasure(ref);
   const clip = useId().replace(/:/g, '');
   const [zoom, setZoom] = useState<[number, number] | null>(null);
+  const [tabled, setTabled] = useState(false);
   const [own, setOwn] = useState<number | null>(null);
   const shared = props.at !== undefined;
   const at = shared ? (props.at ?? null) : own;
@@ -172,9 +176,7 @@ export function Lanes(props: LanesProps) {
   });
   const edge: Box | undefined = stack.lanes[0]?.box;
   const xScale = linearX(domain, edge?.left ?? 0, edge?.right ?? width);
-  const [hint, dismissHint] = useBrushHint();
   const brush = useBrush(xScale, xs.length > 1, (next) => {
-    dismissHint();
     setZoom(next);
     props.onRange?.(indexRange(xs, next[0], next[1]));
   });
@@ -196,8 +198,39 @@ export function Lanes(props: LanesProps) {
     setAt,
     count: xs.length,
     onReset: reset,
+    onZoomIn: () => zoomTo(zoomIn(domain)),
+    onZoomOut: () => zoomTo(zoomOut(domain, full)),
     onZoom: (r) => zoomTo([xs[r.from] ?? NaN, xs[r.to] ?? NaN]),
   });
+
+  const inRange = xs.flatMap((x, i) => (x >= domain[0] && x <= domain[1] ? [i] : []));
+  const table = chartTable(
+    [props.xTitle, ...lanes.map((lane) => `${lane.name} (${lane.unit})`)],
+    inRange,
+    (i) => [
+      props.xFormat(xs[i] ?? NaN),
+      ...lanes.map((lane, n) => {
+        const v = lane.values[i];
+        return v !== undefined && Number.isFinite(v) ? (formats[n] ?? plain)(v) : null;
+      }),
+    ]
+  );
+  const firstShown = inRange[0];
+  const lastShown = inRange[inRange.length - 1];
+  const isZoomed = zoom !== null || focused !== null;
+  const menu = {
+    table,
+    names: props.exportAs ?? [props.label],
+    zoomedTo:
+      isZoomed && firstShown !== undefined && lastShown !== undefined
+        ? `${props.xFormat(xs[firstShown] ?? NaN)} ${props.xFormat(xs[lastShown] ?? NaN)}`
+        : null,
+    frame: ref,
+    tabled,
+    onTabled: setTabled,
+    onZoomIn: () => zoomTo(zoomIn(domain)),
+    onZoomOut: () => zoomTo(zoomOut(domain, full)),
+  };
 
   const lastBox = stack.lanes[stack.lanes.length - 1]?.box;
   if (xs.length === 0 || lanes.length === 0 || !edge || !lastBox) return null;
@@ -235,143 +268,143 @@ export function Lanes(props: LanesProps) {
 
   return (
     <figure className="chart lanes" ref={ref}>
-      {xs.length < 2 ? null : (
-        <ChartToolbar
-          zoomed={zoom !== null || focused !== null}
-          hint={hint}
-          resetLabel={props.resetLabel}
-          onZoomIn={() => zoomTo(zoomIn(domain))}
-          onZoomOut={() => zoomTo(zoomOut(domain, full))}
-          onReset={reset}
-        />
-      )}
-      <svg
-        width={width}
-        height={stack.height}
-        viewBox={`0 0 ${width} ${stack.height}`}
-        fontSize={TEXT_PX}
-        role="group"
-        aria-label={props.label}
-        tabIndex={0}
-        onPointerDown={(event) => {
-          if (event.button !== 0) return;
-          event.currentTarget.setPointerCapture?.(event.pointerId);
-          brush.start(pixelOf(event));
-        }}
-        onPointerMove={(event) => {
-          const px = pixelOf(event);
-          if (brush.drag) brush.move(px);
-          else {
-            const index = nearestIndex(xs, xScale.value(px));
-            setAt(index < 0 ? null : index);
-          }
-        }}
-        onPointerUp={() => {
-          brush.end();
-        }}
-        onPointerCancel={brush.cancel}
-        onPointerLeave={() => {
-          if (!brush.drag) setAt(null);
-        }}
-        onDoubleClick={reset}
-        onKeyDown={keys.onKeyDown}
-        onBlur={() => setAt(null)}
-      >
-        <defs>
-          <clipPath id={clip}>
-            <rect x={edge.left} y={top} width={edge.right - edge.left} height={bottom - top} />
-          </clipPath>
-        </defs>
-        {lanes.map((lane, n) => {
-          const box = stack.lanes[n]?.box;
-          const axis = axes[n];
-          if (!box || !axis) return null;
-          const points = picks.map((i) => {
-            const v = lane.values[i];
-            return v !== undefined && Number.isFinite(v)
-              ? { x: xScale.position(xs[i] ?? NaN), y: yOf(v, axis, box) }
-              : null;
-          });
-          const drawn = runs(points);
-          const baseline = yOf(Math.max(axis.low, 0), axis, box);
-          const dot = at === null ? undefined : lane.values[at];
-          return (
-            <g key={lane.key} className="lane" data-lane={lane.key}>
-              {n > 0 ? (
-                <line
-                  className="divider"
-                  x1={0}
-                  x2={width}
-                  y1={box.top - LANE_GAP / 2}
-                  y2={box.top - LANE_GAP / 2}
-                />
-              ) : null}
-              <ValueGrid
-                axis={axis}
-                box={box}
-                format={tickFormats[n] ?? plain}
-                title={`${lane.name} (${lane.unit})`}
-                inline
-                width={width}
-                measure={measure}
+      <ChartToolbar zoomed={isZoomed} resetLabel={props.resetLabel} onReset={reset} data={menu} />
+      {tabled ? (
+        <ChartTableView table={table} label={props.label} />
+      ) : (
+        <>
+          <svg
+            width={width}
+            height={stack.height}
+            viewBox={`0 0 ${width} ${stack.height}`}
+            fontSize={TEXT_PX}
+            role="group"
+            aria-label={props.label}
+            tabIndex={0}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+              brush.start(pixelOf(event));
+            }}
+            onPointerMove={(event) => {
+              const px = pixelOf(event);
+              if (brush.drag) brush.move(px);
+              else {
+                const index = nearestIndex(xs, xScale.value(px));
+                setAt(index < 0 ? null : index);
+              }
+            }}
+            onPointerUp={() => {
+              brush.end();
+            }}
+            onPointerCancel={brush.cancel}
+            onPointerLeave={() => {
+              if (!brush.drag) setAt(null);
+            }}
+            onDoubleClick={reset}
+            onKeyDown={keys.onKeyDown}
+            onBlur={() => setAt(null)}
+          >
+            <defs>
+              <clipPath id={clip}>
+                <rect x={edge.left} y={top} width={edge.right - edge.left} height={bottom - top} />
+              </clipPath>
+            </defs>
+            {lanes.map((lane, n) => {
+              const box = stack.lanes[n]?.box;
+              const axis = axes[n];
+              if (!box || !axis) return null;
+              const points = picks.map((i) => {
+                const v = lane.values[i];
+                return v !== undefined && Number.isFinite(v)
+                  ? { x: xScale.position(xs[i] ?? NaN), y: yOf(v, axis, box) }
+                  : null;
+              });
+              const drawn = runs(points);
+              const baseline = yOf(Math.max(axis.low, 0), axis, box);
+              const dot = at === null ? undefined : lane.values[at];
+              return (
+                <g key={lane.key} className="lane" data-lane={lane.key}>
+                  {n > 0 ? (
+                    <line
+                      className="divider"
+                      x1={0}
+                      x2={width}
+                      y1={box.top - LANE_GAP / 2}
+                      y2={box.top - LANE_GAP / 2}
+                    />
+                  ) : null}
+                  <ValueGrid
+                    axis={axis}
+                    box={box}
+                    format={tickFormats[n] ?? plain}
+                    title={`${lane.name} (${lane.unit})`}
+                    inline
+                    width={width}
+                    measure={measure}
+                  />
+                  <g clipPath={`url(#${clip})`}>
+                    {lane.fill
+                      ? drawn.runs.map((group, g) => (
+                          <path
+                            key={g}
+                            className="mark-area"
+                            d={areaPath(group, baseline)}
+                            fill={lane.colour}
+                          />
+                        ))
+                      : null}
+                    <path className="mark-line" d={drawn.line} fill="none" stroke={lane.colour} />
+                  </g>
+                  {dot !== undefined && Number.isFinite(dot) && atX !== null ? (
+                    <circle
+                      className="crosshair-dot"
+                      cx={atX}
+                      cy={yOf(dot, axis, box)}
+                      r={4}
+                      fill={lane.colour}
+                    />
+                  ) : null}
+                </g>
+              );
+            })}
+            <XAxisRow ticks={ticks} box={lastBox} title={props.xTitle} measure={measure} />
+            {atX === null ? null : (
+              <line className="crosshair" x1={atX} x2={atX} y1={top} y2={bottom} />
+            )}
+            {keys.range ? (
+              <rect
+                className="brush"
+                x={xScale.position(xs[keys.range.from] ?? NaN)}
+                y={top}
+                width={
+                  xScale.position(xs[keys.range.to] ?? NaN) -
+                  xScale.position(xs[keys.range.from] ?? NaN)
+                }
+                height={bottom - top}
               />
-              <g clipPath={`url(#${clip})`}>
-                {lane.fill
-                  ? drawn.runs.map((group, g) => (
-                      <path
-                        key={g}
-                        className="mark-area"
-                        d={areaPath(group, baseline)}
-                        fill={lane.colour}
-                      />
-                    ))
-                  : null}
-                <path className="mark-line" d={drawn.line} fill="none" stroke={lane.colour} />
-              </g>
-              {dot !== undefined && Number.isFinite(dot) && atX !== null ? (
-                <circle
-                  className="crosshair-dot"
-                  cx={atX}
-                  cy={yOf(dot, axis, box)}
-                  r={4}
-                  fill={lane.colour}
-                />
-              ) : null}
-            </g>
-          );
-        })}
-        <XAxisRow ticks={ticks} box={lastBox} title={props.xTitle} measure={measure} />
-        {atX === null ? null : (
-          <line className="crosshair" x1={atX} x2={atX} y1={top} y2={bottom} />
-        )}
-        {keys.range ? (
-          <rect
-            className="brush"
-            x={xScale.position(xs[keys.range.from] ?? NaN)}
-            y={top}
-            width={xScale.position(xs[keys.range.to] ?? NaN) - xScale.position(xs[keys.range.from] ?? NaN)}
-            height={bottom - top}
+            ) : null}
+            {brush.drag ? (
+              <rect
+                className="brush"
+                x={dragLeft}
+                y={top}
+                width={dragRight - dragLeft}
+                height={bottom - top}
+              />
+            ) : null}
+          </svg>
+          <Tooltip
+            lines={atX === null ? [] : tipLines}
+            x={atX ?? 0}
+            left={edge.left}
+            right={edge.right}
+            top={edge.top}
+            measure={measure}
           />
-        ) : null}
-        {brush.drag ? (
-          <rect
-            className="brush"
-            x={dragLeft}
-            y={top}
-            width={dragRight - dragLeft}
-            height={bottom - top}
-          />
-        ) : null}
-      </svg>
-      <Tooltip
-        lines={atX === null ? [] : tipLines}
-        x={atX ?? 0}
-        left={edge.left}
-        right={edge.right}
-        top={edge.top}
-        measure={measure}
-      />
-      <Readout text={readout} />
+          <Readout text={readout} />
+        </>
+      )}
     </figure>
   );
 }

@@ -94,6 +94,9 @@ jobs:
       # The wrapper leaves tracematch uninstrumented: the floors count only
       # veloqrs, and counters in the detector's loops ran the lifecycle
       # scenarios past the per-test timeout.
+      # The vault tests run here, because the floors count the lines they
+      # reach. `--ignore-run-fail` writes the report over a failing vault test,
+      # so the floors still report; the two steps below judge the failures.
       - name: Measure
         id: measure
         if: steps.measured.outputs.cache-matched-key == ''
@@ -102,12 +105,30 @@ jobs:
           RUSTC_WORKSPACE_WRAPPER: ${{ github.workspace }}/modules/veloqrs/scripts/coverage-rustc.sh
         run: >
           cargo llvm-cov nextest -p veloqrs --features synthetic,vault
+          --profile coverage --ignore-run-fail
           --json --output-path coverage.json
           -E 'not test(name_follows_ground_through_recut)'
 
+      # The tests the per-push build runs, the ones without the vault feature.
+      # A failure in one of these is a core failure; a failure in a test this
+      # list does not carry is a vault test.
+      - name: List the per-push tests
+        if: ${{ steps.measure.outcome == 'success' }}
+        working-directory: modules/veloqrs/rust
+        run: cargo nextest list -p veloqrs --features synthetic --message-format json > "$RUNNER_TEMP/per-push-tests.json"
+
+      - name: Hold the test outcome
+        id: tests
+        if: ${{ steps.measure.outcome == 'success' }}
+        run: >
+          node scripts/check-rust-coverage-tests.mjs
+          --junit modules/veloqrs/rust/target/nextest/coverage/junit.xml
+          --list "$RUNNER_TEMP/per-push-tests.json"
+
+      # Runs after a failed core test too, so both results are reported.
       - name: Hold the floors
         id: floors
-        if: steps.measured.outputs.cache-matched-key == ''
+        if: ${{ !cancelled() && steps.measure.outcome == 'success' }}
         run: node scripts/check-rust-coverage.mjs --report modules/veloqrs/rust/coverage.json
 
       - name: Upload report
@@ -120,13 +141,15 @@ jobs:
 
       # Once the measurement has run, pass or fail, the sha has its result and
       # the next night reports it without measuring. A setup failure is
-      # retried. The outcome is green only when both the tests and the floors
-      # passed. The record is written from main only, like every other cache.
+      # retried. The outcome is green when the core tests and the floors
+      # passed; a failing vault test is not part of it, since the Vault
+      # workflow on main reads that. The record is written from main only, like
+      # every other cache.
       - name: Record the outcome
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.measure.outcome == 'success' || steps.measure.outcome == 'failure') }}
         run: |
           mkdir -p .coverage-measured
-          echo "${{ (steps.measure.outcome == 'success' && steps.floors.outcome == 'success') && 'success' || 'failure' }}" > .coverage-measured/outcome
+          echo "${{ (steps.measure.outcome == 'success' && steps.tests.outcome == 'success' && steps.floors.outcome == 'success') && 'success' || 'failure' }}" > .coverage-measured/outcome
 
       - name: Save the record
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.measure.outcome == 'success' || steps.measure.outcome == 'failure') }}

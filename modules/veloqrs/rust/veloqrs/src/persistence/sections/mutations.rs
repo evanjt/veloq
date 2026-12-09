@@ -14,6 +14,11 @@ use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tracematch::matching::calculate_route_distance;
 use tracematch::sections::shares_ground;
+
+/// Rides read and matched together when a new section meets the library: a
+/// few per core keeps the pool busy, and holding no more bounds the tracks in
+/// memory on a library of thousands.
+const MATCH_CHUNK: usize = 32;
 use tracematch::{GpsPoint, SectionPortion};
 
 /// The athlete's decisions on a section's junction rows, read before a
@@ -1648,20 +1653,31 @@ impl PersistentEngine {
         );
 
         let mut match_count: u32 = 0;
+        let Some(line) = tracematch::PreparedLine::new(polyline, &self.section_config) else {
+            return Ok(0);
+        };
 
-        // One track at a time. Holding every candidate's points at once is a
-        // whole second copy of the library in memory for no gain: each is read
-        // once and used once.
-        let line = tracematch::PreparedLine::new(polyline, &self.section_config);
-        for aid in &activity_ids {
-            let Some(track) = self.get_gps_track(aid) else {
-                continue;
+        // Matching a ride that travels a long line is nearly all the cost, and
+        // each ride's match is independent, so a chunk of rides is matched
+        // across the pool. Chunks bound the tracks held at once, and the rows
+        // are written in candidate order, as one ride at a time would.
+        for chunk in activity_ids.chunks(MATCH_CHUNK) {
+            let tracks: Vec<(&String, Vec<GpsPoint>)> = chunk
+                .iter()
+                .filter_map(|aid| self.get_gps_track(aid).map(|track| (aid, track)))
+                .collect();
+            let matched: Vec<(&String, Vec<SectionPortion>)> = {
+                use rayon::prelude::*;
+                tracks
+                    .par_iter()
+                    .map(|(aid, track)| (*aid, line.portions(aid, track)))
+                    .collect()
             };
-            let portions = line
-                .as_ref()
-                .map(|l| l.portions(aid, &track))
-                .unwrap_or_default();
-            if !portions.is_empty() {
+            drop(tracks);
+            for (aid, portions) in matched {
+                if portions.is_empty() {
+                    continue;
+                }
                 let heartrate = self.load_heartrate_series(aid);
                 let power = self.load_power_series(aid);
                 for portion in &portions {

@@ -43,7 +43,7 @@ const TYPES = {
   '.map': 'application/json',
   '.json': 'application/json',
   '.png': 'image/png',
-  '.ttf': 'font/ttf',
+  '.woff2': 'font/woff2',
 } as const;
 
 const typeOfExtension = (extension: string): string =>

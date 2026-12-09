@@ -15,6 +15,7 @@ import type { ReactTestInstance } from 'react-test-renderer';
 import ChartDataSheet from '@/app/sheets/chart-data';
 import { initialiseI18n } from '@/i18n';
 import { SkylineBar } from '@/features/activity/components/SkylineBar';
+import { ZONE_STRIP_HEIGHT } from '@/features/activity/lib/cardLayout';
 import { skylineSegmentHeight } from '@/features/activity/lib/skylineIntensity';
 
 const mockPush = jest.fn();
@@ -105,12 +106,12 @@ describe('the zone skyline', () => {
     expect(Math.min(...heights)).toBeGreaterThan(0);
   });
 
-  vaultIt('stands the feed strip 16 high', async () => {
+  vaultIt('stands the feed strip at the card layout strip height', async () => {
     const { getByLabelText } = await render(
       <SkylineBar skylineBytes={skyline([600, 300], [2, 4])} isDark={false} />
     );
 
-    expect(heightOf(getByLabelText(/^Time in power zones/))).toBe(16);
+    expect(heightOf(getByLabelText(/^Time in power zones/))).toBe(ZONE_STRIP_HEIGHT);
   });
 
   it('opens its zone times as a table from an action, with no second button inside the card', async () => {

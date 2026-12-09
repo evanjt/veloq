@@ -237,9 +237,9 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
           <SplitPane
             label={t('connectPage.live.divider')}
             storageKey="live-split"
-            defaultWidth={760}
-            minWidth={480}
-            maxWidth={1400}
+            defaultRem={47.5}
+            minRem={30}
+            maxRem={87.5}
             first={
               <div id="live-sets">
                 <DataTable

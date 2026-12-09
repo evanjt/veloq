@@ -28,6 +28,7 @@ fn seed_body() {
 fn window(oldest_ts: i64, newest_ts: i64) -> crate::FfiFeedCardsPage {
     ActivityManager::new()
         .get_feed_cards(crate::FfiActivityBodiesQuery {
+            filters: Default::default(),
             oldest_ts: Some(oldest_ts as f64),
             newest_ts: Some(newest_ts as f64),
             needle: String::new(),
@@ -249,7 +250,8 @@ fn test_detail_track_returns_while_engine_writer_holds() {
 /// Scenario: a stored track is read for the bridge.
 ///
 /// Expected behaviour: the bytes that cross are the stream the store holds,
-/// less its frame, rather than the track decoded and written again in a second
+/// less its frame (a five-byte header and a four-byte CRC-32 trailer the
+/// reader verifies and does not forward), rather than the track decoded and written again in a second
 /// codec at a precision the store never had.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
@@ -279,7 +281,7 @@ fn test_stored_track_crosses_in_the_stored_stream() {
     .unwrap();
     assert_eq!(
         ActivityManager::new().get_gps_track("a1".into()).unwrap(),
-        stored[5..]
+        stored[5..stored.len() - 4]
     );
 }
 
@@ -378,6 +380,7 @@ fn search(
 ) -> crate::FfiFeedCardsPage {
     ActivityManager::new()
         .get_feed_cards(crate::FfiActivityBodiesQuery {
+            filters: Default::default(),
             oldest_ts: None,
             newest_ts: None,
             needle: needle.into(),
@@ -396,6 +399,7 @@ fn search(
 fn named_sort(descending: bool, offset: u32, limit: u32) -> crate::FfiFeedCardsPage {
     ActivityManager::new()
         .get_feed_cards(crate::FfiActivityBodiesQuery {
+            filters: Default::default(),
             oldest_ts: None,
             newest_ts: None,
             needle: String::new(),
@@ -456,6 +460,7 @@ fn test_feed_search_reaches_activities_past_the_loaded_windows() {
 
     let cycling_and_foot = ActivityManager::new()
         .get_feed_cards(crate::FfiActivityBodiesQuery {
+            filters: Default::default(),
             oldest_ts: None,
             newest_ts: None,
             needle: String::new(),
@@ -540,6 +545,7 @@ fn test_feed_window_read_is_bounded_and_unpaged() {
 
     let year_of_clubs = ActivityManager::new()
         .get_feed_cards(crate::FfiActivityBodiesQuery {
+            filters: Default::default(),
             oldest_ts: Some(NOW - 550.0 * DAY),
             newest_ts: Some(NOW),
             needle: "club".into(),

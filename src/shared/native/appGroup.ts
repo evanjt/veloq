@@ -10,6 +10,26 @@ interface VeloqAppGroupModule {
   beginBackgroundTask?(name: string): number | null;
   endBackgroundTask?(id: number): void;
   prepareEngineForSuspension?(deadlineMs: number): Promise<boolean>;
+  resumeEngineForWake?(): boolean;
+  addListener?(
+    event: 'onBackgroundTaskExpired',
+    listener: (event: { id: number }) => void
+  ): { remove(): void };
+}
+
+/** What to do when the system ends a task's time, by the task's id. */
+const onExpiry = new Map<number, () => void>();
+let expiryHeard = false;
+
+/** Listen once for the system ending a task's time, which the native side reports. */
+function hearExpiry(mod: VeloqAppGroupModule): void {
+  if (expiryHeard || !mod.addListener) return;
+  expiryHeard = true;
+  mod.addListener('onBackgroundTaskExpired', ({ id }) => {
+    const expired = onExpiry.get(id);
+    onExpiry.delete(id);
+    expired?.();
+  });
 }
 
 function appGroupModule(): VeloqAppGroupModule | null {
@@ -39,14 +59,18 @@ export function appGroupPath(): string | null {
 /**
  * Ask iOS to keep the process running while `name` finishes, and answer the
  * task's id for `endBackgroundTask`. Null where there is no such thing: on
- * Android, without the native module, or when the system grants no time. The
- * native side ends the task itself if the system's time runs out first.
+ * Android, without the native module, or when the system grants no time. If
+ * the system's time runs out first, the native side stops the engine and ends
+ * the task itself, and `expired` is called.
  */
-export function beginBackgroundTask(name: string): number | null {
+export function beginBackgroundTask(name: string, expired?: () => void): number | null {
   const mod = appGroupModule();
   if (!mod?.beginBackgroundTask) return null;
   try {
-    return mod.beginBackgroundTask(name) ?? null;
+    if (expired) hearExpiry(mod);
+    const id = mod.beginBackgroundTask(name) ?? null;
+    if (id !== null && expired) onExpiry.set(id, expired);
+    return id;
   } catch (e) {
     log.warn('could not begin a background task:', e);
     return null;
@@ -56,6 +80,7 @@ export function beginBackgroundTask(name: string): number | null {
 /** End a task `beginBackgroundTask` began. Null and an id already ended are no-ops. */
 export function endBackgroundTask(id: number | null): void {
   if (id === null) return;
+  onExpiry.delete(id);
   const mod = appGroupModule();
   try {
     mod?.endBackgroundTask?.(id);
@@ -74,4 +99,21 @@ export async function prepareEngineForSuspension(deadlineMs: number): Promise<bo
   const mod = appGroupModule();
   if (!mod?.prepareEngineForSuspension) return null;
   return mod.prepareEngineForSuspension(deadlineMs);
+}
+
+/**
+ * Open a suspended engine for a wake out of front, leaving the app marked as
+ * in the background so the next `prepareEngineForSuspension` stops it again.
+ * Answers whether the engine is open; false where there is no native module,
+ * which on iOS means the wake cannot read the library.
+ */
+export function resumeEngineForWake(): boolean {
+  const mod = appGroupModule();
+  if (!mod?.resumeEngineForWake) return false;
+  try {
+    return mod.resumeEngineForWake();
+  } catch (e) {
+    log.warn('could not open the engine for a wake:', e);
+    return false;
+  }
 }

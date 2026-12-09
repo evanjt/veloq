@@ -1,6 +1,7 @@
 import { i18n } from '@/i18n';
 import { navigateTo } from '@/shared/app/navigation';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { recordingOwnerId } from '@/shared/app/recordingOwner';
 import { formatDateTime, formatDuration } from '@/shared/format/format';
 import { movingMsAt, useRecordingStore } from '../stores/RecordingStore';
 import type { RecordingBackup } from '../types';
@@ -45,7 +46,7 @@ function canOpenBackup(backup: RecordingBackup): boolean {
   return (
     auth.isAuthenticated &&
     !!backup.athleteId &&
-    backup.athleteId === auth.athleteId &&
+    backup.athleteId === recordingOwnerId() &&
     useRecordingStore.getState().status === 'idle'
   );
 }

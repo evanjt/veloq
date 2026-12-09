@@ -543,7 +543,10 @@ fn a_stored_signature_is_written_in_the_quantised_container() {
     // measured against what the blob actually carries.
     let blob = s.signature_blob("a1");
     let stored = veloqrs::persistence::codec::deserialize_points(&blob).expect("decode");
-    assert_eq!(blob[0], 0xC0, "the signature blob is not the polyline tag");
+    assert_eq!(
+        blob[0], 0xC2,
+        "the signature blob is not the checked polyline tag"
+    );
     assert!(!stored.is_empty(), "the fixture stored no signature points");
     let postcard = veloqrs::persistence::codec::serialize_points(&stored).expect("postcard");
     assert!(

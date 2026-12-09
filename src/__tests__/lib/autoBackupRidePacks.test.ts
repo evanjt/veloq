@@ -5,7 +5,8 @@
  * carrier that refuses a pack keeps the record's stamp and owes that object
  * and the manifest; the next trigger sends only what is owed; an unchanged
  * library puts the manifest alone; with no key the engine's pack call is never
- * made.
+ * made; a pack holding a damaged part is fetched and handed to the engine
+ * before the months are sealed again.
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
@@ -27,6 +28,12 @@ const mockRunRecordBackup = jest.fn(async (_path: string) => {
   mockCalls.push('record');
 });
 const mockRunPackBackup = jest.fn();
+const mockMarkPackCarried = jest.fn();
+const mockPacksOwedRepair = jest.fn((): string[] => []);
+const mockRepairFromPack = jest.fn(async (_path: string, _seal: unknown) => {
+  mockCalls.push('repair');
+  return 1;
+});
 const mockCarriers: BackupBackend[] = [];
 
 jest.mock('veloqrs', () =>
@@ -45,6 +52,9 @@ jest.mock('@/shared/native/engine', () => ({
     setSetting: (key: string, value: string) => mockSettings.set(key, value),
     runRecordBackup: (path: string) => mockRunRecordBackup(path),
     runPackBackup: (dir: string, seal: unknown) => mockRunPackBackup(dir, seal),
+    markPackCarried: (name: string) => mockMarkPackCarried(name),
+    packsOwedRepair: () => mockPacksOwedRepair(),
+    repairFromPack: (path: string, seal: unknown) => mockRepairFromPack(path, seal),
   }),
 }));
 
@@ -111,7 +121,9 @@ function carrier(
       return putObject(name, path);
     },
     listObjects: async () => [],
-    fetchObject: async () => {},
+    fetchObject: async (name) => {
+      mockCalls.push(`${id}:fetch:${name}`);
+    },
   };
 }
 
@@ -132,6 +144,7 @@ beforeEach(() => {
   betaPut = jest.fn(okPut);
   mockCarriers.length = 0;
   mockCarriers.push(carrier('alpha', alphaPut), carrier('beta', betaPut));
+  mockPacksOwedRepair.mockReturnValue([]);
   mockRunPackBackup.mockImplementation(async () => {
     mockCalls.push('packs');
     return staged('2025-01.pack', '2025-02.pack', 'manifest.bin');
@@ -159,6 +172,38 @@ describe('carrying the month packs', () => {
       ]);
       expect(put.mock.calls[0][1]).toBe(`${STAGING}2025-01.pack`);
     }
+  });
+
+  it('restores a damaged part from the carried pack before the months are sealed again', async () => {
+    mockPacksOwedRepair.mockReturnValue(['2025-01.pack']);
+
+    await performBackup(true);
+
+    expect(mockRepairFromPack).toHaveBeenCalledTimes(1);
+    expect(mockRepairFromPack.mock.calls[0][1]).toBe(SEAL);
+    const fetched = mockCalls.indexOf('alpha:fetch:2025-01.pack');
+    expect(fetched).toBeGreaterThan(mockCalls.indexOf('alpha:record'));
+    expect(fetched).toBeLessThan(mockCalls.indexOf('repair'));
+    expect(mockCalls.indexOf('repair')).toBeLessThan(mockCalls.indexOf('packs'));
+    expect(mockCalls).not.toContain('beta:fetch:2025-01.pack');
+  });
+
+  it('marks each month carried once, when every carrier took its pack', async () => {
+    await performBackup(true);
+
+    expect(mockMarkPackCarried.mock.calls).toEqual([['2025-01.pack'], ['2025-02.pack']]);
+  });
+
+  it('does not mark a month a carrier refused, while the other carrier took it', async () => {
+    alphaPut.mockImplementation(async (name: string) => {
+      if (name === '2025-02.pack') {
+        throw new BackupTransferError('Upload', 'transport', 'dropped');
+      }
+    });
+
+    await performBackup(true);
+
+    expect(mockMarkPackCarried.mock.calls).toEqual([['2025-01.pack']]);
   });
 
   it('removes a staged object once every carrier holds it', async () => {

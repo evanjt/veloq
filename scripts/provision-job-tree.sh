@@ -216,6 +216,14 @@ if [ -f "$TREE/tsconfig.generated.json" ] && [ -x "$TREE/node_modules/.bin/tsc" 
   fi
 fi
 
+# The typed routes are written when Expo starts and git ignores them, so a tree
+# an earlier job used keeps the routes of that job's branch. `tsc` reads that
+# file in place of the plain string routes a tree without it has, and rejects
+# every route literal the file does not list, among them the placeholder paths
+# the tests pass to a router. The main checkout holds none, so a job tree holds
+# none either, and its `tsc` gate reads what the main checkout's reads.
+rm -f "$TREE/.expo/types/router.d.ts"
+
 # Not fatal: the bindings check builds what is missing, under the same lock.
 if ! "$TREE/modules/veloqrs/scripts/host-library.sh" >/dev/null; then
   say "could not fill the engine library cache; the bindings check will build the engine."

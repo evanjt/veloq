@@ -49,6 +49,17 @@ impl Default for Sha256Stream {
     }
 }
 
+/// The digest a client sends as `have` and the phone compares: the lower-case
+/// hex SHA-256 of the UTF-8 text of a read's `result`, exactly as the reply
+/// carried it. The page, the Rust client and the examples all take it from
+/// this rule, and `examples/link/vectors.json` pins it.
+pub fn result_digest(result: &str) -> String {
+    sha256(&[result.as_bytes()])
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 /// HMAC-SHA256 under `key` over the parts, fed in order as one message.
 pub fn hmac_sha256(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
     imp::hmac_sha256(key, parts)

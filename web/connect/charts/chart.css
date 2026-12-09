@@ -144,9 +144,9 @@ figure.chart .mark-dot.picked {
 figure.chart .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-xs) var(--space-md);
+  gap: var(--web-space-xs) var(--web-space-md);
   list-style: none;
-  margin: var(--space-xs) 0 0;
+  margin: var(--web-space-xs) 0 0;
   padding: 0;
   color: var(--text-muted);
 }
@@ -155,7 +155,7 @@ figure.chart .swatch {
   display: inline-block;
   width: 0.625rem;
   height: 0.625rem;
-  margin-right: var(--space-xs-plus);
+  margin-right: var(--web-space-xs-plus);
   border-radius: var(--web-radius-sm);
 }
 
@@ -175,7 +175,7 @@ figure.chart .readout {
 figure.chart .chart-tooltip {
   position: absolute;
   box-sizing: border-box;
-  padding: var(--space-xs) var(--space-sm);
+  padding: var(--web-space-xs) var(--web-space-sm);
   pointer-events: none;
   white-space: nowrap;
   overflow: hidden;
@@ -194,10 +194,6 @@ figure.chart .chart-toolbar {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
 }
 
-figure.chart .chart-hint {
-  margin-right: auto;
-  color: var(--text-muted);
-}

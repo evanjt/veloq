@@ -24,6 +24,15 @@ import { demoScript } from '../__shared__/connectDemoLibrary';
 import { answerAsk } from '../__shared__/connectPhoneShim';
 import { fakePhone } from '../__shared__/connectPhone';
 
+jest.mock('react-i18next', () => ({
+  ...jest.requireActual('react-i18next'),
+  useTranslation: () => ({
+    t: (key: string, values?: { count?: number }) =>
+      values?.count === undefined ? key : `${key}:${values.count}`,
+    i18n: { language: 'en' },
+  }),
+}));
+
 jest.mock('@mantine/core', () => require('../__shared__/connectKitModal').withInlineModal());
 
 jest.mock('@mantine/notifications', () => ({
@@ -131,8 +140,7 @@ function fakeSession(
         };
       case 'route.detail':
         return {
-          activityCount: 4,
-          group: { customName: 'Loop' },
+          group: { customName: 'Loop', activityIds: ['p1', 'p2', 'p3', 'p4'] },
           distanceMeters: 1000,
           elevationGainMeters: 10,
           excludedAttempts: [
@@ -634,7 +642,7 @@ describe('the words on the route header', () => {
   it('counts the route in activities and names the menu for a route', async () => {
     const root = await mount(demoPage(session()));
     const header = headerOf(root);
-    expect(textContent(header)).toContain('maps.activitiesCount');
+    expect(textContent(header)).toContain('maps.activitiesCount:4');
     expect(textContent(header)).not.toContain('connectPage.routes.sortActivities');
     const labels = header
       .findAll((node) => node.props['aria-label'] !== undefined)

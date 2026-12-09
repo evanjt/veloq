@@ -36,6 +36,7 @@ fn four_rows() -> Vec<RemoteActivitySummary> {
 
 fn named(needle: &str) -> FfiActivityBodiesQuery {
     FfiActivityBodiesQuery {
+        filters: Default::default(),
         oldest_ts: None,
         newest_ts: None,
         needle: needle.into(),
@@ -91,6 +92,7 @@ fn a_name_asks_the_name_search_at_its_cap_on_the_interactive_lane() {
 fn a_date_range_alone_lists_the_window_by_its_local_days() {
     let source = RecordingSource::new();
     let query = FfiActivityBodiesQuery {
+        filters: Default::default(),
         oldest_ts: Some(1_709_251_200.0),
         newest_ts: Some(1_711_929_599.0),
         ..named("")
@@ -112,6 +114,7 @@ fn a_date_range_alone_lists_the_window_by_its_local_days() {
 fn neither_a_name_nor_a_full_date_range_asks_nothing() {
     let source = RecordingSource::new();
     let half_open = FfiActivityBodiesQuery {
+        filters: Default::default(),
         oldest_ts: Some(1_709_251_200.0),
         ..named("   ")
     };
@@ -146,6 +149,7 @@ fn a_minimum_distance_drops_the_shorter_rows() {
     let mut source = RecordingSource::new();
     source.remote = Some(four_rows());
     let query = FfiActivityBodiesQuery {
+        filters: Default::default(),
         min_distance: Some(10_000.0),
         ..named("outing")
     };
@@ -163,6 +167,7 @@ fn a_sport_family_and_a_moving_time_bound_narrow_on_the_device() {
     let mut source = RecordingSource::new();
     source.remote = Some(four_rows());
     let query = FfiActivityBodiesQuery {
+        filters: Default::default(),
         sport_families: vec![FfiSportFamily::Ride],
         max_moving_time: Some(6_000),
         ..named("outing")
@@ -181,6 +186,7 @@ fn a_date_range_keeps_the_rows_inside_its_inclusive_days_on_a_name_search_too() 
     let mut source = RecordingSource::new();
     source.remote = Some(four_rows());
     let query = FfiActivityBodiesQuery {
+        filters: Default::default(),
         oldest_ts: Some(1_704_067_200.0),
         newest_ts: Some(1_709_423_999.0),
         ..named("outing")
@@ -201,6 +207,7 @@ fn a_row_with_no_distance_fails_a_distance_bound() {
     bare.distance = None;
     source.remote = Some(vec![bare]);
     let query = FfiActivityBodiesQuery {
+        filters: Default::default(),
         min_distance: Some(1.0),
         ..named("outing")
     };

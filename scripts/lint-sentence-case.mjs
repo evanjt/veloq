@@ -40,6 +40,8 @@ const PROPER_PHRASES = [
   'Bluetooth LE',
   'Garmin Connect',
   'Veloq Connect',
+  'Health Connect',
+  'Apple Health',
   "Garmin's",
 ];
 const PROPER_WORDS = new Set([

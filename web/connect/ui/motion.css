@@ -1,0 +1,64 @@
+/* Motion has one owner, this block. Each kind of change maps to a duration and an easing from the
+   token scale, as a property the shared components read: a state change (hover, press, selection,
+   focus) reads `--motion-state`, an overlay opening `--motion-open`, one closing `--motion-close`.
+   The kit's overlays take the same values through the theme's component defaults (`theme.ts`).
+   No other stylesheet names a duration or an easing, and `scripts/lint-connect-css.mjs` refuses
+   one that does. A page change and data arriving in a pane do not animate.
+
+   With reduced motion the loops and the pulse stop. Overlays keep their fade, which changes
+   opacity and moves nothing, and a state change is a colour change that moves nothing either. */
+
+:root {
+  --motion-state: var(--duration-quick) var(--easing-standard);
+  --motion-open: var(--duration-quick) var(--easing-enter);
+  --motion-close: var(--duration-instant) var(--easing-exit);
+  --motion-pulse-duration: var(--duration-pulse);
+  --motion-pulse-easing: var(--easing-pulse);
+  --motion-loop-duration: var(--duration-loop);
+  --motion-loop-easing: var(--easing-standard);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-pulse-duration: 0s;
+    --motion-loop-duration: 0s;
+  }
+
+  [data-kit='skeleton'] > * {
+    animation: none;
+  }
+
+  .reading-progress:indeterminate {
+    animation: none;
+    background-size: 100% 100%;
+    background-image: linear-gradient(90deg, var(--colour-brand-blue), var(--colour-brand-blue));
+  }
+}
+
+/* The shared components that change state on hover, press, selection or focus. */
+:is(
+  [data-kit='button'],
+  .mantine-Button-root,
+  [data-kit='chip'],
+  [data-kit='tabs'] [role='tab'],
+  [data-kit='table'] tbody tr,
+  [data-kit='table'] [data-kit='sort'],
+  [data-kit='table'] td[data-primary] a,
+  [data-kit='table'] td[data-more] button,
+  [data-kit='split-divider'],
+  [data-kit='col-resize'],
+  .mantine-NavLink-root,
+  .mantine-Menu-item,
+  .mantine-Input-input,
+  #rail a,
+  #breadcrumb a,
+  #topbar-search,
+  #topbar-live
+) {
+  transition:
+    background-color var(--motion-state),
+    border-color var(--motion-state),
+    color var(--motion-state),
+    box-shadow var(--motion-state),
+    opacity var(--motion-state);
+}

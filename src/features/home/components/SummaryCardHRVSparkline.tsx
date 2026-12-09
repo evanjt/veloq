@@ -203,6 +203,6 @@ const styles = StyleSheet.create({
   rangeLabel: {
     position: 'absolute',
     bottom: '100%',
-    right: 2,
+    right: spacing.xxs,
   },
 });

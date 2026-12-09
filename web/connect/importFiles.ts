@@ -1,0 +1,180 @@
+// What the import pane sends: the files an athlete drops or picks, folders included, read into
+// entries with their paths, and bundled as one stored-mode zip so the phone sees one import. A
+// single file goes as it is. Stored mode copies the bytes, so the bundle is a list of blob parts
+// and nothing is held in memory beyond the headers.
+
+/** One file to import and the path it was found under. */
+export type DroppedEntry = { path: string; file: File };
+
+const READABLE_SUFFIXES = ['.zip', '.gz', '.fit', '.gpx', '.tcx'];
+
+/** Whether the phone's import reads a file of this name: a zip, a gzip, a FIT, GPX or TCX file. */
+export const isReadableName = (name: string) => {
+  const lower = name.toLowerCase();
+  return READABLE_SUFFIXES.some((suffix) => lower.endsWith(suffix));
+};
+
+/** The `accept` list of the file picker. */
+export const READABLE_ACCEPT = READABLE_SUFFIXES.join(',');
+
+// The slice of the browser's file system entry API the walk uses.
+type Entry = {
+  isFile: boolean;
+  isDirectory: boolean;
+  name: string;
+  file?: (done: (file: File) => void, fail?: (error: unknown) => void) => void;
+  createReader?: () => {
+    readEntries: (done: (entries: Entry[]) => void, fail?: (error: unknown) => void) => void;
+  };
+};
+
+type Dropped = {
+  files?: ArrayLike<File>;
+  items?: ArrayLike<{ kind?: string; webkitGetAsEntry?: () => Entry | null }>;
+};
+
+const fileOf = (entry: Entry) =>
+  new Promise<File>((resolve, reject) => entry.file?.(resolve, reject));
+
+/** A directory reader hands entries over in batches and ends with an empty one. */
+async function childrenOf(entry: Entry): Promise<Entry[]> {
+  const reader = entry.createReader?.();
+  if (!reader) return [];
+  const all: Entry[] = [];
+  for (;;) {
+    const batch = await new Promise<Entry[]>((resolve, reject) =>
+      reader.readEntries(resolve, reject)
+    );
+    if (batch.length === 0) return all;
+    all.push(...batch);
+  }
+}
+
+async function walk(entry: Entry, parent: string, into: DroppedEntry[]): Promise<void> {
+  const path = parent === '' ? entry.name : `${parent}/${entry.name}`;
+  if (entry.isFile) {
+    into.push({ path, file: await fileOf(entry) });
+    return;
+  }
+  if (!entry.isDirectory) return;
+  for (const child of await childrenOf(entry)) await walk(child, path, into);
+}
+
+/**
+ * Every file of a drop, folders read to the bottom. The entries are taken before anything is
+ * awaited, since the browser empties a drop once its handler returns. A browser that lists no
+ * entries gives the dropped file list as it is.
+ */
+export async function readDropped(dropped: Dropped): Promise<DroppedEntry[]> {
+  const entries: Entry[] = [];
+  for (const item of Array.from(dropped.items ?? [])) {
+    const entry = item.kind === 'file' ? item.webkitGetAsEntry?.() : null;
+    if (entry) entries.push(entry);
+  }
+  if (entries.length === 0) {
+    return Array.from(dropped.files ?? [], (file) => ({ path: file.name, file }));
+  }
+  const found: DroppedEntry[] = [];
+  for (const entry of entries) await walk(entry, '', found);
+  return found;
+}
+
+/** The files a picker chose, each under its folder path where a folder was picked. */
+export const pickedEntries = (files: ArrayLike<File>): DroppedEntry[] =>
+  Array.from(files, (file) => ({ path: file.webkitRelativePath || file.name, file }));
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+const CRC_CHUNK = 1024 * 1024;
+
+async function crc32(file: Blob): Promise<number> {
+  let crc = 0xffffffff;
+  for (let at = 0; at < file.size; at += CRC_CHUNK) {
+    const bytes = new Uint8Array(await file.slice(at, at + CRC_CHUNK).arrayBuffer());
+    for (const byte of bytes) crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+const MAX_ENTRIES = 0xffff;
+const MAX_ZIP32 = 0xffffffff;
+const UTF8_NAME = 0x0800;
+
+/** The name the bundle is sent under. */
+export const BUNDLE_NAME = 'import.zip';
+
+/** Raised when a collection does not fit a zip's 32-bit sizes or its 65,535 entries. */
+export class BundleTooLarge extends Error {}
+
+function header(size: number, write: (view: DataView) => void): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(new ArrayBuffer(size));
+  write(new DataView(bytes.buffer));
+  return bytes;
+}
+
+/** `entries` as one stored-mode zip named [`BUNDLE_NAME`], each entry under its path. */
+export async function bundleEntries(entries: readonly DroppedEntry[]): Promise<File> {
+  if (entries.length > MAX_ENTRIES) throw new BundleTooLarge('too many entries');
+  const encoder = new TextEncoder();
+  const parts: BlobPart[] = [];
+  const central: Uint8Array<ArrayBuffer>[] = [];
+  let offset = 0;
+  for (const { path, file } of entries) {
+    const name = encoder.encode(path);
+    const crc = await crc32(file);
+    const local = header(30 + name.length, (view) => {
+      view.setUint32(0, 0x04034b50, true);
+      view.setUint16(4, 20, true);
+      view.setUint16(6, UTF8_NAME, true);
+      view.setUint32(14, crc, true);
+      view.setUint32(18, file.size, true);
+      view.setUint32(22, file.size, true);
+      view.setUint16(26, name.length, true);
+    });
+    local.set(name, 30);
+    const entry = header(46 + name.length, (view) => {
+      view.setUint32(0, 0x02014b50, true);
+      view.setUint16(4, 20, true);
+      view.setUint16(6, 20, true);
+      view.setUint16(8, UTF8_NAME, true);
+      view.setUint32(16, crc, true);
+      view.setUint32(20, file.size, true);
+      view.setUint32(24, file.size, true);
+      view.setUint16(28, name.length, true);
+      view.setUint32(42, offset, true);
+    });
+    entry.set(name, 46);
+    central.push(entry);
+    parts.push(local, file);
+    offset += local.length + file.size;
+    if (offset > MAX_ZIP32) throw new BundleTooLarge('over 4 GiB');
+  }
+  const directorySize = central.reduce((sum, entry) => sum + entry.length, 0);
+  const end = header(22, (view) => {
+    view.setUint32(0, 0x06054b50, true);
+    view.setUint16(8, entries.length, true);
+    view.setUint16(10, entries.length, true);
+    view.setUint32(12, directorySize, true);
+    view.setUint32(16, offset, true);
+  });
+  return new File([...parts, ...central, end], BUNDLE_NAME, { type: 'application/zip' });
+}
+
+/**
+ * What one drop or pick sends: its single readable file as it is, or the readable files bundled.
+ * Null when nothing in it is readable.
+ */
+export async function importableFrom(entries: readonly DroppedEntry[]): Promise<File | null> {
+  const readable = entries.filter((entry) => isReadableName(entry.file.name));
+  if (readable.length === 0) return null;
+  const [only] = readable;
+  return readable.length === 1 && only ? only.file : bundleEntries(readable);
+}

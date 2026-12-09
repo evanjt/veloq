@@ -279,6 +279,13 @@ module.exports = [
     languageOptions: { sourceType: 'module' },
   },
   {
+    // Measurement scripts run outside the app bundle, against the real API or a
+    // device, and their result is the console output.
+    files: ['measure/**'],
+    languageOptions: { globals: { ...globals.node }, sourceType: 'module' },
+    rules: { 'no-console': 'off' },
+  },
+  {
     // The connect page runs in a browser, outside the app bundle.
     files: ['web/**/*.{ts,tsx}'],
     languageOptions: { globals: { ...globals.browser }, sourceType: 'module' },
@@ -573,15 +580,20 @@ module.exports = [
     rules: { 'no-console': 'off' },
   },
   {
-    // A Cloudflare Worker. `console.log` is its log stream, there is no
-    // `__DEV__` to guard on and no bundle to keep the lines out of.
+    // The auth worker reports faults through `faults.ts` alone, which takes a
+    // kind and a code and no free text.
     files: ['oauth-proxy/**'],
+    rules: { 'no-console': 'error' },
+  },
+  {
+    // The fault module is the worker's one console: its lines are the log
+    // stream, with no `__DEV__` to guard on and no bundle to keep them out of.
+    files: ['oauth-proxy/src/faults.ts'],
     rules: { 'no-console': 'off' },
   },
   {
-    // The link relay keeps no records, so `no-console` stays on here. The
-    // Workers runtime provides `cloudflare:` modules, which no install holds.
-    files: ['link-relay/**'],
+    // The Workers runtime provides `cloudflare:` modules, which no install holds.
+    files: ['oauth-proxy/**'],
     rules: { 'import/no-unresolved': ['error', { ignore: ['^cloudflare:'] }] },
   },
   {

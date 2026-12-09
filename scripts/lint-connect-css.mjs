@@ -5,8 +5,10 @@
 // into any other stylesheet under `web/connect/` is a second copy of a token and
 // drifts from the app. Read the variable instead. The page's type, density and layout come
 // from the `web` scale (`--web-*`), never the phone's `--type-*`, `--radius-*` or `--size-*` roles, a pixel length in any property, and every `var()` names
-// a custom property the generated file or a stylesheet defines. A `z-index` is a rung of the
-// layer scale in `src/theme/tokens.json`, read as `var(--layer-*)`, never a number.
+// a custom property the generated file or a stylesheet defines. A media or container query breaks
+// at a breakpoint token's rem width. A `z-index` is a rung of the
+// layer scale in `src/theme/tokens.json`, read as `var(--layer-*)`, never a number. A `font-weight`
+// names a weight a loaded face declares, since the browser draws any other at the nearest face.
 
 import { indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
 
@@ -51,17 +53,29 @@ const CSS_VALUE_COLOUR = (value) =>
     .replace(/var\([^)]*\)/g, '')
     .split(/[\s,]+/)
     .some((word) => NAMED_COLOURS.has(word.toLowerCase()));
-const PHONE_ROLE = /^--(radius|size)(-|$)/;
+const PHONE_ROLE = /^--(radius|size|space|screen-padding|card-padding|card-margin)(-|$)/;
 // A length is rem so it follows the reader's text size and zoom. A hairline stays one pixel, and
-// a media or container query condition measures the viewport and is read by the browser as is.
+// a media or container query condition is checked against the breakpoint tokens below.
 const PIXELS = /(?<![\w.])-?\d*\.?\d+px\b/g;
 const isHairline = (length) => /^-?1px$/.test(length);
 const hasPixelLength = (value) => (value.match(PIXELS) ?? []).some((px) => !isHairline(px));
 const AT_QUERY = /^\s*@(media|container|supports)\b/;
+// A media or container query breaks at a `--web-breakpoint-*` width, written in rem because a
+// query cannot read a custom property. A pixel width stays put when the reader raises the text
+// size, so the layout breaks at a width the text no longer fits.
+const SIZE_QUERY = /^\s*@(media|container)\b/;
+const QUERY_LENGTH = /(?<![\w.-])(\d*\.?\d+)(px|r?em)\b/g;
 // A duration, an easing and a shadow are rungs of the motion and elevation scales in
-// `src/theme/tokens.json`, read as `var(--duration-*)`, `var(--easing-*)` and `var(--shadow-*)`.
+// `src/theme/tokens.json`, read as `var(--duration-*)`, `var(--easing-*)` and `var(--shadow-*)`;
+// a duration and an easing are read only by the motion block below.
 // An inset edge (a zone strip, a ring drawn from the stroke scale) is not elevation.
 const MOTION_PROPERTY = /^(transition|animation)(-duration|-delay|-timing-function)?$/;
+// The motion block is the one stylesheet that reads the scale: it maps each kind of change to a
+// `--motion-*` property, and every other stylesheet's transition or animation reads only those.
+const MOTION_BLOCK = 'web/connect/ui/motion.css';
+const MOTION_READ = /var\(\s*(--[A-Za-z0-9_-]+)/g;
+const outsideMotionBlock = (value) =>
+  [...value.matchAll(MOTION_READ)].some((read) => !read[1].startsWith('--motion-'));
 const MOTION_LITERAL =
   /(?<![\w.-])-?\d*\.?\d+m?s\b|\bcubic-bezier\(|\bsteps\(|\b(?:ease|ease-in|ease-out|ease-in-out|linear)\b/;
 const isShadowLiteral = (value) => {
@@ -69,6 +83,11 @@ const isShadowLiteral = (value) => {
   return !/^(none|var)(\s*,\s*var)*$/.test(bare) && !/^inset\b/.test(bare) && bare !== '';
 };
 const LAYER_READ = /^var\(\s*--layer-[A-Za-z0-9_-]+\s*\)$/;
+// The kit's palette shades, `--mantine-color-<colour>-<shade>` and the white and black pair. The
+// provider writes them at run time from the colour ramps in `web/connect/ui/theme.ts`, which read
+// the generated tokens, so no stylesheet under `web/connect` declares them. The provider test
+// `connectWebFoundations.test.tsx` checks that each one a page reads is set.
+const KIT_PALETTE = /^--mantine-color-/;
 
 const sources = indexedSources(root, ['web/connect']);
 refuseEmptyListing(sources, 'Connect page stylesheet guard');
@@ -81,11 +100,72 @@ for (const [, bytes] of stylesheets) {
     defined.add(match[1]);
 }
 
+const breakpoints = new Set();
+for (const [, bytes] of stylesheets) {
+  for (const match of bytes
+    .toString('utf8')
+    .matchAll(/--web-breakpoint-[A-Za-z0-9_-]+\s*:\s*([0-9.]+rem)\s*;/g))
+    breakpoints.add(match[1]);
+}
+
+// A size set from script follows the root font size too: a numeric `width` or `height` prop on a
+// component is a pixel length, and a window width compared with a literal puts a breakpoint in
+// pixels. A bitmap's own resolution (a `canvas`) is not a length and stays.
+const PIXEL_PROP = /\b(?:width|height|minWidth|maxWidth|defaultWidth)=\{\s*-?\d*\.?\d+\s*\}/;
+const WIDTH_LITERAL =
+  /\b(?:innerWidth|width)\s*[<>]=?\s*\d{3,}|\b\d{3,}\s*[<>]=?\s*(?:window\.)?(?:innerWidth|width)\b/;
+const CANVAS_TAG = /<canvas\b/;
+
+// A `--web-*` property is the web scale, and the generated file is its only owner: a page that
+// defines one of its own is a second copy of a token.
+const generatedText = sources.get(GENERATED)?.toString('utf8');
+const webTokens = new Set(
+  generatedText === undefined
+    ? []
+    : [...generatedText.matchAll(/(--web-[A-Za-z0-9_-]+)\s*:/g)].map((match) => match[1])
+);
+const unknownWebToken = (name) =>
+  generatedText !== undefined && name.startsWith('--web-') && !webTokens.has(name);
+
+// The weights the generated file's `@font-face` rules load. A weight the page asks for that no
+// face declares is drawn at the nearest face the browser has.
+const loadedWeights = new Set(
+  generatedText === undefined
+    ? []
+    : [...generatedText.matchAll(/@font-face\s*\{[^}]*?font-weight:\s*(\d+)/g)].map((match) =>
+        Number(match[1])
+      )
+);
+const FONT_WEIGHT_KEYWORDS = new Map([
+  ['normal', 400],
+  ['bold', 700],
+]);
+const CSS_WIDE_KEYWORD = /^(inherit|initial|unset|revert|revert-layer)$/;
+// A `var()` is read by the token contract test, which checks the value it resolves to; a fallback
+// inside it is checked here.
+function fontWeightLoaded(value) {
+  const text = value.replace(/\s*!important\s*$/, '').trim();
+  if (CSS_WIDE_KEYWORD.test(text)) return true;
+  if (text.startsWith('var(')) {
+    const fallback = /^var\(\s*--[A-Za-z0-9_-]+\s*,\s*(.+)\)$/.exec(text);
+    return fallback === null || fontWeightLoaded(fallback[1]);
+  }
+  const weight = FONT_WEIGHT_KEYWORDS.get(text) ?? Number(text);
+  return loadedWeights.has(weight);
+}
+
 const failures = [];
 for (const [file, bytes] of stylesheets) {
   if (file === GENERATED) continue;
   const lines = bytes.toString('utf8').split('\n');
   lines.forEach((line, index) => {
+    if (SIZE_QUERY.test(line)) {
+      for (const [length, , unit] of line.matchAll(QUERY_LENGTH)) {
+        if (unit === 'px') failures.push(`${file}:${index + 1} a pixel breakpoint ${length}`);
+        else if (!breakpoints.has(length))
+          failures.push(`${file}:${index + 1} a breakpoint ${length} that is no token`);
+      }
+    }
     if (AT_QUERY.test(line)) return;
     for (const read of line.matchAll(/var\(\s*(--[A-Za-z0-9_-]+)/g)) {
       const name = read[1];
@@ -93,7 +173,9 @@ for (const [file, bytes] of stylesheets) {
         failures.push(`${file}:${index + 1} reads the phone type role ${name}`);
       else if (PHONE_ROLE.test(name))
         failures.push(`${file}:${index + 1} reads the phone role ${name}`);
-      else if (!defined.has(name))
+      else if (unknownWebToken(name))
+        failures.push(`${file}:${index + 1} reads ${name}, which the token file does not define`);
+      else if (!defined.has(name) && !KIT_PALETTE.test(name))
         failures.push(`${file}:${index + 1} reads ${name}, which nothing defines`);
     }
     // Every declaration on the line, not only the first.
@@ -108,8 +190,22 @@ for (const [file, bytes] of stylesheets) {
         MOTION_LITERAL.test(declaration[2].replace(/var\([^)]*\)/g, ''))
       ) {
         failures.push(`${file}:${index + 1} a motion literal in ${declaration[1]}`);
+      } else if (
+        MOTION_PROPERTY.test(declaration[1]) &&
+        file !== MOTION_BLOCK &&
+        outsideMotionBlock(declaration[2])
+      ) {
+        failures.push(`${file}:${index + 1} a motion value outside the motion block`);
       } else if (declaration[1] === 'box-shadow' && isShadowLiteral(declaration[2])) {
         failures.push(`${file}:${index + 1} a shadow literal`);
+      } else if (
+        declaration[1] === 'font-weight' &&
+        generatedText !== undefined &&
+        !fontWeightLoaded(declaration[2])
+      ) {
+        failures.push(
+          `${file}:${index + 1} a font weight ${declaration[2].trim()} that no loaded face declares`
+        );
       } else if (CSS_VALUE_COLOUR(declaration[2])) {
         failures.push(`${file}:${index + 1} a colour literal`);
       } else if (hasPixelLength(declaration[2])) {
@@ -125,22 +221,38 @@ const generated = sources.get(GENERATED);
 if (generated)
   for (const match of generated.toString('utf8').matchAll(/(--colour-[A-Za-z0-9_-]+)\s*:/g))
     tokenNames.add(match[1]);
+// True when the line sits inside an opening `<canvas` tag: a bitmap's resolution, not a length.
+function inCanvasTag(lines, index) {
+  for (let at = index; at >= 0 && index - at < 8; at -= 1) {
+    if (CANVAS_TAG.test(lines[at])) return true;
+    if (/>\s*$/.test(lines[at]) && at !== index) return false;
+  }
+  return false;
+}
+
 for (const [file, bytes] of scripts) {
-  bytes
-    .toString('utf8')
-    .split('\n')
-    .forEach((line, index) => {
-      if (/^\s*(\/\/|\*|\/\*)/.test(line)) return;
-      const code = line.replace(/\s\/\/ .*$/, '');
-      if (hasColourLiteral(code) && !/^\s*import /.test(code))
-        failures.push(`${file}:${index + 1} a colour literal`);
-      else if (namedColourProperty(code)) failures.push(`${file}:${index + 1} a named colour`);
-      for (const read of code.matchAll(/['"`](--colour-[A-Za-z0-9_-]+)['"`]/g))
-        if (generated && !tokenNames.has(read[1]))
-          failures.push(
-            `${file}:${index + 1} reads ${read[1]}, which the token file does not define`
-          );
-    });
+  const lines = bytes.toString('utf8').split('\n');
+  lines.forEach((line, index) => {
+    if (/^\s*(\/\/|\*|\/\*)/.test(line)) return;
+    const code = line.replace(/\s\/\/ .*$/, '');
+    if (PIXEL_PROP.test(code) && !inCanvasTag(lines, index))
+      failures.push(`${file}:${index + 1} a pixel size prop`);
+    if (WIDTH_LITERAL.test(code))
+      failures.push(`${file}:${index + 1} a window width compared with a literal`);
+    if (hasColourLiteral(code) && !/^\s*import /.test(code))
+      failures.push(`${file}:${index + 1} a colour literal`);
+    else if (namedColourProperty(code)) failures.push(`${file}:${index + 1} a named colour`);
+    for (const read of code.matchAll(/(--web-[A-Za-z0-9_-]+)/g))
+      if (unknownWebToken(read[1]))
+        failures.push(
+          `${file}:${index + 1} reads ${read[1]}, which the token file does not define`
+        );
+    for (const read of code.matchAll(/['"`](--colour-[A-Za-z0-9_-]+)['"`]/g))
+      if (generated && !tokenNames.has(read[1]))
+        failures.push(
+          `${file}:${index + 1} reads ${read[1]}, which the token file does not define`
+        );
+  });
 }
 
 if (failures.length > 0) {
@@ -148,7 +260,13 @@ if (failures.length > 0) {
   for (const f of failures) console.error(`  ${f}`);
   console.error('\nRead a custom property from web/connect/tokens.generated.css, or add the');
   console.error('token to src/theme/tokens.json and run: npm run gen:colour-tokens');
+  console.error(
+    'A size set from script is rem: a Sparkline reads SPARK_HEIGHT, a SplitPane takes *Rem props,'
+  );
+  console.error('and a window width is divided by the root font size before it is compared.');
   console.error('A z-index reads a layer rung, as var(--layer-sticky) or var(--layer-overlay).');
+  console.error('A media or container query breaks at a --web-breakpoint-* width, in rem.');
+  console.error('A font weight is one a loaded @font-face declares, as var(--web-type-*-weight).');
   process.exit(1);
 }
 

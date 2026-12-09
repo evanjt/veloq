@@ -55,7 +55,7 @@ import { useOpenHistoryRangeFromLink } from '@/shared/app/historyRange';
 import { SCREEN_HEADERS, headerTitleOf } from '@/shared/app/screenHeaders';
 import { formatFileSize, formatFullDate } from '@/shared/format/format';
 import { getAppStorageSize } from '@/shared/storage/gpsStorage';
-import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, layout, spacing, typography, sizes } from '@/theme';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { NameText } from '@/shared/ui/NameText';
 
@@ -412,8 +412,8 @@ function SettingsScreenContent() {
 
 const styles = StyleSheet.create({
   accountPhoto: {
-    width: 36,
-    height: 36,
+    width: sizes.avatar,
+    height: sizes.avatar,
     borderRadius: layout.borderRadiusFull,
     backgroundColor: colors.surfacePage,
     justifyContent: 'center',

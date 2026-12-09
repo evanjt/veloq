@@ -7,7 +7,7 @@
  * both lists' states and both selections.
  */
 
-import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { RoutesMap } from '../../../web/connect/map/RoutesMap';
 import { RoutesPage } from '../../../web/connect/pages/RoutesPage';
@@ -46,7 +46,19 @@ const LIST = {
   ],
   filteredGroupCount: 2,
   hasMoreGroups: false,
-  sections: [{ id: 's1', name: 'Col', distanceMeters: 1000, visitCount: 3, sportTypes: ['Ride'] }],
+  sections: [
+    {
+      id: 's1',
+      name: 'Col',
+      distanceMeters: 1000,
+      visitCount: 3,
+      sportTypes: ['Ride'],
+      avgGradePercent: null,
+      trend: null,
+      bestTimeSecs: null,
+      lastAttempt: null,
+    },
+  ],
   filteredSectionCount: 1,
   hasMoreSections: false,
 };
@@ -95,6 +107,34 @@ describe('the routes and sections pages', () => {
       sectionFilters: { hideAuto: true, hideDisabled: true },
     });
     root.unmount();
+  });
+});
+
+describe('the Sort menu', () => {
+  const textOf = (node: ReactTestInstance | string): string =>
+    typeof node === 'string' ? node : node.children.map(textOf).join('');
+  const sortMenus = (root: ReactTestRenderer) =>
+    root.root.findAll(
+      (node) => node.type === 'button' && textOf(node) === 'connectPage.routes.sort'
+    );
+
+  it('is drawn on the sections list only, for the order that has no column', async () => {
+    const session = fakeSession();
+    let sections!: ReactTestRenderer;
+    await act(async () => {
+      sections = create(session.wrap(<SectionsPage route={parse('#/sections')} />));
+    });
+    await settle();
+    expect(sortMenus(sections)).toHaveLength(1);
+    sections.unmount();
+
+    let routes!: ReactTestRenderer;
+    await act(async () => {
+      routes = create(session.wrap(<RoutesPage route={parse('#/routes')} />));
+    });
+    await settle();
+    expect(sortMenus(routes)).toHaveLength(0);
+    routes.unmount();
   });
 });
 

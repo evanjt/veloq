@@ -2,17 +2,22 @@
 //!
 //! The athlete hands over a directory, a FIT, a gzipped FIT, a zip, or a zip
 //! of zips, and each FIT in it becomes a row keyed by its bytes
-//! (`origin::file_source_key`), with the file itself kept as the ride's
+//! (`origin::file_source_key_of_digest`), with the file itself kept as the ride's
 //! original. The same bytes arriving twice are one row, and so is the same
 //! ride arriving as a different file (`ride_identity`): a file whose ride the
 //! library already holds under another row is not stored, and is kept as that
 //! row's original when it is the fuller one.
 //!
 //! The job runs on a thread of its own and holds the engine for one file at a
-//! time. After each entry it writes the entry's number and the collection's
-//! identity to settings rows, so a kill, or a cancel, resumes at the next entry
-//! of the same collection and a different collection starts at its first. The
-//! rows are device state and never travel in a backup.
+//! time. Each import is a run (`persistence::import_runs`) of the collection's
+//! identity, and after each entry the job records that entry, the file it read
+//! by its digest, the outcome's count and the run's next entry in one
+//! transaction. So a kill or a cancel leaves the run where it stood with its
+//! counts, the same collection resumes at its next entry, and a different
+//! collection starts a run of its own at its first. The run keeps where its
+//! collection sits, so a run a kill left running is taken up by the next
+//! launch with nothing picked. The rows belong to this library and never
+//! travel in a backup.
 //!
 //! What the stored rides owe the library (their scores, the curves, the
 //! fitness series) is worked out once per hundred files and once at the end,
@@ -20,32 +25,33 @@
 //! does not decode is recorded against its key and the job goes on.
 
 pub(crate) mod archive;
-mod gpx;
-mod tcx;
-mod walk;
-mod xml_ride;
+mod c;
+#[cfg(target_os = "android")]
+mod jni;
+pub(crate) mod rebuild;
+pub(crate) mod repair;
+mod scan;
 
 use crate::net::garmin::ingest::{
     IngestError, Ingested, Kept, Prepared, finish_batch_for, link_to_row, prepare_activity,
-    prepare_file, same_ride, settle,
+    prepare_file_listed, same_ride, settle,
 };
+use crate::net::garmin::wire::ListedActivity;
 use crate::persistence::archive_import::{self, ArchiveForm};
-use crate::persistence::origin::file_source_key;
+use crate::persistence::import_runs::{self, EntryRecord, FileFacts, Outcome, RunState};
+use crate::persistence::origin::{file_digest, file_source_key_of_digest};
 use crate::persistence::ride_identity::Existing;
 use crate::poison::Recover;
+use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use walk::Entry;
+use veloq_import::sidecar;
+use veloq_import::walk::{self, Entry, WalkError};
 
-/// The collection the checkpoint belongs to.
-pub(crate) const CHECKPOINT_COLLECTION: &str = "veloq-import-collection";
-/// The number of the next entry to read in that collection.
-pub(crate) const CHECKPOINT_NEXT: &str = "veloq-import-next";
-
-/// The settings rows a job keeps, which a record backup leaves out.
-pub(crate) const SETTING_KEYS: [&str; 2] = [CHECKPOINT_COLLECTION, CHECKPOINT_NEXT];
+pub use crate::persistence::import_runs::{Class, ClassCounts, Origin};
+pub use scan::Scan;
 
 /// What the originals table calls a ride that came from a file.
 const ORIGIN: &str = "file";
@@ -55,6 +61,10 @@ const FILES_PER_BATCH: usize = 100;
 
 /// Failures kept by name for the screen. The count is exact past this.
 const MAX_LISTED_FAILURES: usize = 200;
+
+/// Keys kept by name for the screen, for stored rows and for rows stored beside
+/// a candidate each. The counts are exact past this.
+const MAX_LISTED_KEYS: usize = 500;
 
 /// A file that did not become a ride, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,21 +77,30 @@ pub struct Failure {
     pub reason: String,
 }
 
-/// What a job has walked.
+/// What a job has walked. A job counts what it read itself; read back from
+/// its run, the counts are the run's over every job that walked it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Progress {
-    /// Entries read by this job.
+    /// The run the job walks, once it has one.
+    pub run_id: Option<i64>,
+    /// Entries in the collection, once a walk has reached its end.
+    pub total: Option<u32>,
+    /// Entries read.
     pub seen: u32,
-    /// New rows.
+    /// New rows, those stored beside a candidate among them.
     pub stored: u32,
     /// Files whose ride the library already holds, by the same bytes or as a
     /// row under another key.
     pub already_stored: u32,
+    /// Of those, the files whose ride is a row under another key.
+    pub linked: u32,
     /// Files stored as a row of their own although more than one row could be
     /// their ride, so none was chosen.
     pub ambiguous: u32,
     /// Files that did not decode or store, or could not be read.
     pub failed: u32,
+    /// Of those, files of a format the import reads that hold no activity.
+    pub not_activity: u32,
     /// Always zero: a GPX or TCX is decoded and counted as stored, already
     /// stored or failed like a FIT. The field stays for the binding.
     pub other_format: u32,
@@ -91,6 +110,11 @@ pub struct Progress {
     pub current: Option<String>,
     /// The first [`MAX_LISTED_FAILURES`] failures.
     pub failures: Vec<Failure>,
+    /// The keys of the first [`MAX_LISTED_KEYS`] rows stored.
+    pub stored_keys: Vec<String>,
+    /// The keys of the first [`MAX_LISTED_KEYS`] rows stored although more than
+    /// one row could be their ride.
+    pub ambiguous_keys: Vec<String>,
 }
 
 /// Why a job ended before the collection did.
@@ -124,6 +148,7 @@ pub struct Snapshot {
 static SNAPSHOT: Mutex<Option<Snapshot>> = Mutex::new(None);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
+static CANCEL_SCAN: AtomicBool = AtomicBool::new(false);
 
 fn publish(snapshot: Snapshot) {
     *SNAPSHOT.lock_recover() = Some(snapshot);
@@ -138,9 +163,106 @@ fn write<R>(
     crate::persistence::with_persistent_engine_for(install, work)
 }
 
-/// The job's progress in this process.
+/// The job's progress in this process: its state, with the counts, the entry
+/// and the lists read from its run while the library is open.
 pub fn progress_now() -> Snapshot {
-    SNAPSHOT.lock_recover().clone().unwrap_or_default()
+    let Some(mut snapshot) = SNAPSHOT.lock_recover().clone() else {
+        return Snapshot::default();
+    };
+    if let Some(run_id) = snapshot.progress.run_id {
+        let read = crate::objects::error::with_reader(|conn| progress_of_run(conn, run_id));
+        if let Ok(Ok(Some(progress))) = read {
+            snapshot.progress = progress;
+        }
+    }
+    snapshot
+}
+
+/// The job as the Android service's notification reads it, one JSON object:
+/// `phase` (`idle`, `running`, `done`, `cancelled` or `stopped`), the entries
+/// `seen`, the `total` once the walk has reached the end (else null), and the
+/// rides `stored`, the files `held` already and those `failed`. The service
+/// runs with no JavaScript, so the counts reach it in one read.
+pub(crate) fn notice_json(snapshot: &Snapshot) -> String {
+    let phase = match &snapshot.state {
+        State::Idle => "idle",
+        State::Running => "running",
+        State::Done => "done",
+        State::Stopped(Halt::Cancelled) => "cancelled",
+        State::Stopped(_) => "stopped",
+    };
+    let progress = &snapshot.progress;
+    serde_json::json!({
+        "phase": phase,
+        "seen": progress.seen,
+        "total": progress.total,
+        "stored": progress.stored,
+        "held": progress.already_stored,
+        "failed": progress.failed,
+    })
+    .to_string()
+}
+
+/// What run `run_id` has walked, as its rows hold it.
+pub(crate) fn progress_of_run(
+    conn: &rusqlite::Connection,
+    run_id: i64,
+) -> rusqlite::Result<Option<Progress>> {
+    let Some(run) = import_runs::run(conn, run_id)? else {
+        return Ok(None);
+    };
+    let counts = run.counts;
+    let key_of =
+        |entry: &import_runs::ListedEntry| entry.sha256.as_deref().map(file_source_key_of_digest);
+    let failures = import_runs::entries_with(
+        conn,
+        run_id,
+        &[Outcome::Unreadable, Outcome::NotActivity],
+        MAX_LISTED_FAILURES,
+    )?
+    .into_iter()
+    .map(|entry| Failure {
+        key: key_of(&entry),
+        name: entry.path,
+        reason: entry.reason.unwrap_or_default(),
+    })
+    .collect();
+    let keys = |outcomes: &[Outcome]| -> rusqlite::Result<Vec<String>> {
+        Ok(
+            import_runs::entries_with(conn, run_id, outcomes, MAX_LISTED_KEYS)?
+                .iter()
+                .filter_map(key_of)
+                .collect(),
+        )
+    };
+    Ok(Some(Progress {
+        run_id: Some(run_id),
+        total: run.total_entries,
+        seen: counts.seen(),
+        stored: counts.stored + counts.ambiguous,
+        already_stored: counts.held + counts.linked,
+        linked: counts.linked,
+        ambiguous: counts.ambiguous,
+        failed: counts.unreadable + counts.not_activity,
+        not_activity: counts.not_activity,
+        other_format: 0,
+        skipped: counts.unsupported,
+        current: import_runs::last_entry(conn, run_id)?.map(|entry| entry.path),
+        failures,
+        stored_keys: keys(&[Outcome::Stored, Outcome::Ambiguous])?,
+        ambiguous_keys: keys(&[Outcome::Ambiguous])?,
+    }))
+}
+
+/// How the job of run `run_id` ended in this process, `None` while it runs or
+/// when this process ran no job of it.
+pub fn halt_of_run(run_id: i64) -> Option<Halt> {
+    let snapshot = SNAPSHOT.lock_recover();
+    let snapshot = snapshot.as_ref()?;
+    match &snapshot.state {
+        State::Stopped(halt) if snapshot.progress.run_id == Some(run_id) => Some(halt.clone()),
+        _ => None,
+    }
 }
 
 /// The right to run the one importer, released when dropped.
@@ -161,9 +283,71 @@ fn claim() -> Option<Claim> {
     (!ACTIVE.swap(true, Ordering::SeqCst)).then_some(Claim)
 }
 
-/// Start importing the collection at `path` into the library open at
-/// `install`, on a thread of its own. Returns whether a job started.
-pub fn start(install: u64, path: PathBuf) -> bool {
+/// Start importing the collection at `path`, handed over through `origin`,
+/// into the library open at `install`, on a thread of its own. Returns whether
+/// a job started.
+pub fn start(install: u64, path: PathBuf, origin: Origin) -> bool {
+    begin(install, path, origin, None)
+}
+
+/// A run taken up with nothing picked: the job walks it only while its
+/// collection is still the one it began.
+#[derive(Debug, Clone)]
+pub(crate) struct TakenUp {
+    run_id: i64,
+    digest: Option<String>,
+}
+
+/// Go on with the run a job was walking when the process ended, on a thread of
+/// its own, as a launch does once the library is open. A scanned run stores
+/// what its scan classed and has not stored yet, as its confirm did; any other
+/// run walks its collection from its next entry. Returns where its collection
+/// sits when a job started.
+///
+/// A run whose collection is gone is stopped here, and one whose collection
+/// has changed is stopped by its job before any entry is read (a scanned run
+/// fails each entry whose bytes are not the ones scanned, as a confirm does),
+/// so a launch takes up a run once. Nothing starts while an import or the
+/// Garmin pull runs, and the run is then left for the next launch.
+pub fn resume_left_running(install: u64) -> Option<PathBuf> {
+    let left = write(install, |e| import_runs::left_running(&e.db))?;
+    let (run, origin) = match left {
+        Ok(Some(left)) => left,
+        Ok(None) => return None,
+        Err(e) => {
+            log::warn!("veloqrs: [import] the run left running was not read: {e}");
+            return None;
+        }
+    };
+    if ACTIVE.load(Ordering::SeqCst) {
+        return None;
+    }
+    let path = PathBuf::from(run.path.as_deref()?);
+    if !path.exists() {
+        stop_run(install, run.id, "files gone");
+        return None;
+    }
+    if run.scanned {
+        return confirm(install, run.id).then_some(path);
+    }
+    let taken = TakenUp {
+        run_id: run.id,
+        digest: run.collection_digest,
+    };
+    begin(install, path.clone(), origin, Some(taken)).then_some(path)
+}
+
+/// Mark run `run_id` stopped for `reason`, with no entry read.
+fn stop_run(install: u64, run_id: i64, reason: &str) {
+    let written = write(install, |e| {
+        import_runs::end_run(&e.db, run_id, RunState::Stopped, Some(reason), now())
+    });
+    if let Some(Err(e)) = written {
+        log::warn!("veloqrs: [import] the run's stop was not written: {e}");
+    }
+}
+
+fn begin(install: u64, path: PathBuf, origin: Origin, taken: Option<TakenUp>) -> bool {
     let Some(claim) = claim() else {
         return false;
     };
@@ -177,19 +361,27 @@ pub fn start(install: u64, path: PathBuf) -> bool {
         let last = Mutex::new(Progress::default());
         let outcome = match archive_import::archive_form(&path) {
             ArchiveForm::Decrypted | ArchiveForm::Encrypted => import_library_archive(&path),
-            ArchiveForm::Files | ArchiveForm::Record => {
-                import_with(install, &path, &CANCEL, |progress| {
+            ArchiveForm::Files | ArchiveForm::Record => import_as(
+                install,
+                &path,
+                origin,
+                taken.as_ref(),
+                &CANCEL,
+                |progress| {
                     *last.lock_recover() = progress.clone();
                     publish(Snapshot {
                         state: State::Running,
                         progress: progress.clone(),
                     });
-                })
-            }
+                },
+            ),
         };
         let (state, progress) = match outcome {
             Ok(progress) => (State::Done, progress),
-            Err((halt, progress)) => (State::Stopped(halt), progress),
+            Err(stopped) => {
+                let (halt, progress) = *stopped;
+                (State::Stopped(halt), progress)
+            }
         };
         publish(Snapshot { state, progress });
     });
@@ -198,8 +390,8 @@ pub fn start(install: u64, path: PathBuf) -> bool {
 
 /// Import a library export: its record, then its rides. The job holds no key,
 /// so an encrypted export is refused with the message that asks for one.
-fn import_library_archive(path: &Path) -> Result<Progress, (Halt, Progress)> {
-    let unreadable = |reason: String| (Halt::Unreadable(reason), Progress::default());
+fn import_library_archive(path: &Path) -> Result<Progress, Box<(Halt, Progress)>> {
+    let unreadable = |reason: String| Box::new((Halt::Unreadable(reason), Progress::default()));
     let prepared =
         archive_import::prepare(path, archive_import::ArchiveKey::None).map_err(unreadable)?;
     let report = crate::runtime::ASYNC_RUNTIME
@@ -211,47 +403,353 @@ fn import_library_archive(path: &Path) -> Result<Progress, (Halt, Progress)> {
     Ok(archive::progress_of(report.rides()))
 }
 
-/// Whether the walk would decode a file of this name. A file only its bytes
+/// Whether the walk would read a file of this name: a ride it decodes, or an
+/// index file that names the rides of an export. A file only its bytes
 /// identify is not named here, since watches name their files by extension.
 pub fn reads_name(name: &str) -> bool {
-    walk::reads_name(name)
+    walk::reads_name(name) || sidecar::is_index_name(name)
 }
 
-/// Stop the job at its next entry. What is stored stays, and the checkpoint
-/// with it.
+/// Stop the job at its next entry, and a scan at its next entry. What is
+/// stored stays, and the checkpoint with it; a stopped scan leaves nothing.
 pub fn cancel() {
     CANCEL.store(true, Ordering::SeqCst);
+    CANCEL_SCAN.store(true, Ordering::SeqCst);
 }
 
-/// Import the collection at `path`, calling `after_file` with the progress
-/// after each entry. Stops when `cancel` is set, before the next entry.
+/// Stop a scan at its next entry, leaving nothing. The job, if one runs, goes
+/// on.
+pub fn cancel_scan() {
+    CANCEL_SCAN.store(true, Ordering::SeqCst);
+}
+
+/// What scanning a collection came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scanned {
+    pub scan: Scan,
+    /// Whether the scan's one new file was stored straight away.
+    pub imported: bool,
+}
+
+/// Scan the collection at `path`, handed over through `origin`, into the
+/// library open at `install`, storing nothing, on the calling thread.
 ///
-/// The error carries the progress made before it, since a cancel has stored
-/// rides.
+/// A single file another app opened or shared with this one, scanned as new,
+/// is stored at once: one ride needs no preview. Anything else waits for
+/// [`confirm`].
+pub fn scan_collection(install: u64, path: &Path, origin: Origin) -> Result<Scanned, Halt> {
+    CANCEL_SCAN.store(false, Ordering::SeqCst);
+    let scan = scan::scan(install, path, origin, &CANCEL_SCAN)?;
+    let single_new = scan.counts.total() == 1 && scan.counts.new == 1;
+    let imported = matches!(origin, Origin::Opened | Origin::Share)
+        && single_new
+        && claim().is_some_and(|claim| {
+            let _claim = claim;
+            CANCEL.store(false, Ordering::SeqCst);
+            let ended = confirm_as(install, scan.run_id, &CANCEL, |_| {});
+            let stored = ended.as_ref().is_ok_and(|progress| progress.stored == 1);
+            publish(snapshot_of(ended));
+            stored
+        });
+    Ok(Scanned { scan, imported })
+}
+
+/// Store what scanned run `run_id` classed new or enhances, on a thread of its
+/// own, from where an earlier confirm of it stopped. Returns whether a job
+/// started; it does not while another import or the Garmin pass runs.
+pub fn confirm(install: u64, run_id: i64) -> bool {
+    let Some(claim) = claim() else {
+        return false;
+    };
+    CANCEL.store(false, Ordering::SeqCst);
+    publish(Snapshot {
+        state: State::Running,
+        progress: Progress {
+            run_id: Some(run_id),
+            ..Progress::default()
+        },
+    });
+    crate::threads::spawn_named("veloq-import", move || {
+        let _claim = claim;
+        let ended = confirm_as(install, run_id, &CANCEL, |progress| {
+            publish(Snapshot {
+                state: State::Running,
+                progress: progress.clone(),
+            });
+        });
+        publish(snapshot_of(ended));
+    });
+    true
+}
+
+/// The snapshot a job that ended this way leaves.
+fn snapshot_of(ended: Result<Progress, Box<(Halt, Progress)>>) -> Snapshot {
+    match ended {
+        Ok(progress) => Snapshot {
+            state: State::Done,
+            progress,
+        },
+        Err(stopped) => {
+            let (halt, progress) = *stopped;
+            Snapshot {
+                state: State::Stopped(halt),
+                progress,
+            }
+        }
+    }
+}
+
+/// Store what scanned run `run_id` classed new or enhances, calling
+/// `after_file` after each. Every other entry is recorded with its class as
+/// its outcome and read no further, and an entry already stored by an earlier
+/// confirm is passed. An entry whose bytes are not the ones scanned is failed:
+/// the collection changed since its scan.
+pub(crate) fn confirm_as(
+    install: u64,
+    run_id: i64,
+    cancel: &AtomicBool,
+    mut after_file: impl FnMut(&Progress),
+) -> Result<Progress, Box<(Halt, Progress)>> {
+    let progress = Progress {
+        run_id: Some(run_id),
+        ..Progress::default()
+    };
+    let fail = |halt: Halt, progress: &Progress| Box::new((halt, progress.clone()));
+    let confirmed = write(install, |e| -> rusqlite::Result<_> {
+        // The confirm reads the run before it writes it. Taken deferred, the
+        // read's snapshot cannot become a write once another connection has
+        // written, and SQLite answers busy at once rather than waiting.
+        let tx =
+            rusqlite::Transaction::new_unchecked(&e.db, rusqlite::TransactionBehavior::Immediate)?;
+        let confirmed = import_runs::confirm_run(&tx, run_id, now())?;
+        tx.commit()?;
+        Ok(confirmed)
+    });
+    let confirmed = match confirmed {
+        Some(Ok(Some(confirmed))) => confirmed,
+        Some(Ok(None)) => {
+            return Err(fail(
+                Halt::Unreadable("no scanned import has that id".to_string()),
+                &progress,
+            ));
+        }
+        Some(Err(e)) => {
+            log::warn!("veloqrs: [import] the run was not confirmed: {e}");
+            return Err(fail(Halt::Unstorable, &progress));
+        }
+        None => return Err(fail(Halt::Unstorable, &progress)),
+    };
+    let pending: HashMap<u64, Option<String>> = confirmed.pending.into_iter().collect();
+    let resume_at = pending.keys().min().copied().unwrap_or(u64::MAX);
+    let path = PathBuf::from(&confirmed.path);
+    let ended = if pending.is_empty() {
+        Ok(progress)
+    } else {
+        store_walked(
+            install,
+            run_id,
+            progress,
+            cancel,
+            &mut after_file,
+            |visit| walk::walk_only(&path, resume_at, &|idx| pending.contains_key(&idx), visit),
+            Collection {
+                expected: &|idx| pending.get(&idx).cloned().flatten(),
+                index: read_index(&path),
+            },
+        )
+    };
+    end_run(install, run_id, &ended);
+    let whole_run = |progress: Progress| {
+        crate::objects::error::with_reader(|conn| progress_of_run(conn, run_id))
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+            .unwrap_or(progress)
+    };
+    match ended {
+        Ok(progress) => Ok(whole_run(progress)),
+        Err(stopped) => {
+            let (halt, progress) = *stopped;
+            Err(Box::new((halt, whole_run(progress))))
+        }
+    }
+}
+
+/// The scanned entries of run `run_id` of one class, for the preview.
+pub fn preview(
+    conn: &rusqlite::Connection,
+    run_id: i64,
+    class: Class,
+    offset: u32,
+    limit: u32,
+) -> rusqlite::Result<Option<Preview>> {
+    let Some(run) = import_runs::run(conn, run_id)? else {
+        return Ok(None);
+    };
+    Ok(Some(Preview {
+        run,
+        counts: import_runs::class_counts(conn, run_id)?,
+        span: import_runs::class_span(conn, run_id, class)?,
+        entries: import_runs::scanned_page(conn, run_id, class, offset, limit)?,
+    }))
+}
+
+/// A scanned run's totals by class, and one page of one class with its span.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Preview {
+    pub run: import_runs::Run,
+    pub counts: ClassCounts,
+    /// Where the class's starts fall, and its sports.
+    pub span: import_runs::ClassSpan,
+    pub entries: Vec<import_runs::ScannedEntry>,
+}
+
+/// [`import_as`] for a collection picked in the app.
+#[cfg(test)]
 pub(crate) fn import_with(
     install: u64,
     path: &Path,
     cancel: &AtomicBool,
+    after_file: impl FnMut(&Progress),
+) -> Result<Progress, Box<(Halt, Progress)>> {
+    import_as(install, path, Origin::Picker, None, cancel, after_file)
+}
+
+fn now() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+
+/// Import the collection at `path`, handed over through `origin`, calling
+/// `after_file` with the progress after each entry. Stops when `cancel` is
+/// set, before the next entry. The import is the run of the collection that
+/// has not finished, from its next entry, or else a new run. A run `taken` up
+/// at launch is walked only while the collection is the one it began; else it
+/// is stopped and nothing is read.
+///
+/// The error carries the progress made before it, since a cancel has stored
+/// rides.
+pub(crate) fn import_as(
+    install: u64,
+    path: &Path,
+    origin: Origin,
+    taken: Option<&TakenUp>,
+    cancel: &AtomicBool,
     mut after_file: impl FnMut(&Progress),
-) -> Result<Progress, (Halt, Progress)> {
+) -> Result<Progress, Box<(Halt, Progress)>> {
     let mut progress = Progress::default();
-    let fail = |halt: Halt, progress: &Progress| (halt, progress.clone());
+    let fail = |halt: Halt, progress: &Progress| Box::new((halt, progress.clone()));
     let collection = match walk::identity(path) {
         Ok(collection) => collection,
         Err(e) => return Err(fail(Halt::Unreadable(e.0), &progress)),
     };
-    let resume_at =
-        checkpoint(install, &collection).ok_or_else(|| fail(Halt::Unstorable, &progress))?;
+    if let Some(taken) = taken
+        && taken.digest.as_deref() != Some(collection.as_str())
+    {
+        stop_run(install, taken.run_id, "files changed");
+        let why = "the files changed since the import began".to_string();
+        return Err(fail(Halt::Unreadable(why), &progress));
+    }
+    let source = path.to_string_lossy();
+    let label = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
+    let opened = write(install, |e| {
+        import_runs::open_run(&e.db, origin, label.as_deref(), &collection, &source, now())
+    });
+    let (run_id, resume_at) = match opened {
+        Some(Ok(opened)) => opened,
+        Some(Err(e)) => {
+            log::warn!("veloqrs: [import] the run did not open: {e}");
+            return Err(fail(Halt::Unstorable, &progress));
+        }
+        None => return Err(fail(Halt::Unstorable, &progress)),
+    };
+    progress.run_id = Some(run_id);
+    let ended = store_walked(
+        install,
+        run_id,
+        progress,
+        cancel,
+        &mut after_file,
+        |visit| walk::walk(path, resume_at, visit),
+        Collection {
+            expected: &|_| None,
+            index: read_index(path),
+        },
+    );
+    end_run(install, run_id, &ended);
+    ended
+}
 
-    let mut batch = Batch::default();
+/// The names the index files of the collection at `root` give its rides. An
+/// index the walk stopped reading keeps what it read before.
+fn read_index(root: &Path) -> sidecar::Index {
+    let (index, unread) = sidecar::read(root);
+    if let Some(e) = unread {
+        log::warn!("veloqrs: [import] the index files were not read: {}", e.0);
+    }
+    index
+}
+
+/// What an index says of a ride, as the list entry a stored ride takes its
+/// name and description from.
+fn listed(listing: &sidecar::Listing) -> ListedActivity {
+    ListedActivity {
+        activity_id: 0,
+        start_time_local: None,
+        start_time_gmt: None,
+        activity_name: listing.name.clone(),
+        description: listing.description.clone(),
+        activity_type: None,
+        duration: None,
+        elapsed_duration: None,
+        distance: None,
+        manual_activity: None,
+    }
+}
+
+/// What is known of a collection before its entries are read.
+struct Collection<'a> {
+    /// The digest an entry's bytes must have, when a scan read them.
+    expected: &'a dyn Fn(u64) -> Option<String>,
+    /// The names its index files give its rides.
+    index: sidecar::Index,
+}
+
+/// Store each entry `walk` hands over on run `run_id`, settling the stored
+/// rows a batch at a time.
+fn store_walked(
+    install: u64,
+    run_id: i64,
+    mut progress: Progress,
+    cancel: &AtomicBool,
+    after_file: &mut dyn FnMut(&Progress),
+    walk: impl FnOnce(
+        &mut dyn FnMut(u64, Entry) -> ControlFlow<()>,
+    ) -> Result<ControlFlow<()>, WalkError>,
+    collection: Collection<'_>,
+) -> Result<Progress, Box<(Halt, Progress)>> {
+    let mut batch = Batch {
+        index: collection.index,
+        ..Batch::default()
+    };
     let mut halt = None;
-    let walked = walk::walk(path, resume_at, &mut |index, entry| {
+    let walked = walk(&mut |index, entry| {
         if cancel.load(Ordering::SeqCst) {
             halt = Some(Halt::Cancelled);
             return ControlFlow::Break(());
         }
         progress.seen += 1;
-        match settle_entry(install, entry, &mut progress, &mut batch, index + 1) {
+        let digest = (collection.expected)(index);
+        match settle_entry(
+            install,
+            run_id,
+            index,
+            entry,
+            digest.as_deref(),
+            &mut progress,
+            &mut batch,
+        ) {
             Ok(()) => {}
             Err(stop) => {
                 halt = Some(stop);
@@ -268,12 +766,28 @@ pub(crate) fn import_with(
     batch.condition(install);
 
     match (walked, halt) {
-        (Err(e), _) => Err(fail(Halt::Unreadable(e.0), &progress)),
-        (Ok(_), Some(halt)) => Err((halt, progress)),
-        (Ok(_), None) => {
-            forget_checkpoint(install);
-            Ok(progress)
-        }
+        (Err(e), _) => Err(Box::new((Halt::Unreadable(e.0), progress))),
+        (Ok(_), Some(halt)) => Err(Box::new((halt, progress))),
+        (Ok(_), None) => Ok(progress),
+    }
+}
+
+/// Write how the job ended onto its run. A library that has closed keeps the
+/// run as the last entry left it, running, which is what a kill leaves too.
+fn end_run(install: u64, run_id: i64, ended: &Result<Progress, Box<(Halt, Progress)>>) {
+    let (state, reason) = match ended {
+        Ok(_) => (RunState::Done, None),
+        Err(stopped) => match &stopped.0 {
+            Halt::Cancelled => (RunState::Stopped, Some("cancelled".to_string())),
+            Halt::Unreadable(why) => (RunState::Failed, Some(format!("unreadable: {why}"))),
+            Halt::Unstorable => (RunState::Failed, Some("unstorable".to_string())),
+        },
+    };
+    let written = write(install, |e| {
+        import_runs::end_run(&e.db, run_id, state, reason.as_deref(), now())
+    });
+    if let Some(Err(e)) = written {
+        log::warn!("veloqrs: [import] the run's end was not written: {e}");
     }
 }
 
@@ -282,9 +796,12 @@ pub(crate) fn import_with(
 struct Batch {
     keys: Vec<String>,
     tracked: u32,
+    /// The names the collection's index files give its rides.
+    index: sidecar::Index,
 }
 
 impl Batch {
+    /// Settle the stored rows and tell the feed they are there.
     fn finish(&mut self, install: u64) {
         if self.keys.is_empty() {
             return;
@@ -292,7 +809,9 @@ impl Batch {
         let keys = std::mem::take(&mut self.keys);
         if !finish_batch_for(install, &keys) {
             log::warn!("veloqrs: [import] a batch was not settled: the engine closed");
+            return;
         }
+        crate::objects::observer::notify(crate::objects::observer::Announcement::ActivitiesStored);
     }
 
     /// Note the tracked rows once for section detection and let it run.
@@ -304,38 +823,6 @@ impl Batch {
         conditioning::note_stored_for(install, std::mem::take(&mut self.tracked));
         conditioning::condition_pending();
     }
-}
-
-/// The entry to resume at: where the checkpoint stands when it belongs to this
-/// collection, else the start, with the checkpoint reset to this collection.
-/// `None` when the library is closed.
-fn checkpoint(install: u64, collection: &str) -> Option<u64> {
-    write(install, |e| {
-        let same = e
-            .get_setting(CHECKPOINT_COLLECTION)
-            .ok()
-            .flatten()
-            .as_deref()
-            == Some(collection);
-        let next = same
-            .then(|| e.get_setting(CHECKPOINT_NEXT).ok().flatten())
-            .flatten()
-            .and_then(|n| n.parse().ok())
-            .unwrap_or(0);
-        if !same {
-            let _ = e.set_setting(CHECKPOINT_COLLECTION, collection);
-            let _ = e.set_setting(CHECKPOINT_NEXT, "0");
-        }
-        next
-    })
-}
-
-fn forget_checkpoint(install: u64) {
-    let _ = write(install, |e| {
-        for key in SETTING_KEYS {
-            let _ = e.delete_setting(key);
-        }
-    });
 }
 
 /// Whether the library holds a row under `key`, read off the engine's lock.
@@ -352,6 +839,26 @@ fn holds(key: &str) -> bool {
     .unwrap_or(false)
 }
 
+/// Whether the library holds a ride read from a file of this digest, under
+/// whichever row took it.
+fn holds_source(digest: &str) -> bool {
+    crate::objects::error::with_reader(|conn| {
+        crate::persistence::ride_sources::file_is_settled(conn, digest).unwrap_or(false)
+    })
+    .unwrap_or(false)
+}
+
+/// The row `import_seen` keeps for a file of this digest that was refused as
+/// not an activity, read off the engine's lock. The file's type is a function
+/// of its bytes, so a repeat takes the refusal from that row, as a held ride is
+/// taken by its digest.
+fn refused_before(digest: &str) -> Option<import_runs::Seen> {
+    crate::objects::error::with_reader(|conn| import_runs::seen(conn, digest).ok().flatten())
+        .ok()
+        .flatten()
+        .filter(|seen| seen.outcome == Outcome::NotActivity.token())
+}
+
 fn note_failure(progress: &mut Progress, name: &str, key: Option<String>, reason: String) {
     progress.failed += 1;
     if progress.failures.len() < MAX_LISTED_FAILURES {
@@ -363,81 +870,173 @@ fn note_failure(progress: &mut Progress, name: &str, key: Option<String>, reason
     }
 }
 
-/// Count one entry and store what it is, then move the checkpoint past it.
+/// An entry's record with no bytes behind it.
+fn unread(idx: u64, name: String, outcome: Outcome, reason: Option<String>) -> EntryRecord {
+    EntryRecord {
+        idx,
+        path: name,
+        size: None,
+        sha256: None,
+        outcome,
+        activity_id: None,
+        reason,
+        facts: FileFacts::default(),
+    }
+}
+
+/// Count entry `idx` and store what it is, then record it on run `run_id`,
+/// which moves the run past it. A file whose digest is not `expected`, when
+/// that is given, is failed unread.
 fn settle_entry(
     install: u64,
+    run_id: i64,
+    idx: u64,
     entry: Entry,
+    expected: Option<&str>,
     progress: &mut Progress,
     batch: &mut Batch,
-    next: u64,
 ) -> Result<(), Halt> {
-    match entry {
+    let record = match entry {
         Entry::Skipped { name } => {
             progress.skipped += 1;
-            progress.current = Some(name);
+            unread(idx, name, Outcome::Unsupported, None)
         }
-        Entry::OtherFormat { name, bytes } => {
-            progress.current = Some(name.clone());
-            match bytes {
-                Err(reason) => note_failure(progress, &name, None, reason),
-                Ok(bytes) => store_file(install, &name, &bytes, progress, batch)?,
+        Entry::Fit { name, bytes } | Entry::OtherFormat { name, bytes } => match bytes {
+            Err(reason) => {
+                note_failure(progress, &name, None, reason.clone());
+                unread(idx, name, Outcome::Unreadable, Some(reason))
             }
-        }
-        Entry::Fit { name, bytes } => {
-            progress.current = Some(name.clone());
-            match bytes {
-                Err(reason) => note_failure(progress, &name, None, reason),
-                Ok(bytes) => store_file(install, &name, &bytes, progress, batch)?,
-            }
-        }
-    }
-    let written = write(install, |e| {
-        e.set_setting(CHECKPOINT_NEXT, &next.to_string())
+            Ok(bytes) => store_file(install, idx, name, &bytes, expected, progress, batch)?,
+        },
+    };
+    progress.current = Some(record.path.clone());
+    let now = now();
+    let written = write(install, |e| -> rusqlite::Result<()> {
+        let tx = e.db.unchecked_transaction()?;
+        import_runs::record_entry(&tx, run_id, &record, now)?;
+        tx.commit()
     });
-    if written.is_none() {
-        return Err(Halt::Unstorable);
+    match written {
+        None => Err(Halt::Unstorable),
+        Some(Err(e)) => {
+            // The ride is stored either way. Unrecorded, the entry is read
+            // again by a resume and found held by its key.
+            log::warn!("veloqrs: [import] {} was not recorded: {e}", record.path);
+            Ok(())
+        }
+        Some(Ok(())) => Ok(()),
     }
-    Ok(())
 }
 
 /// Decode `bytes` as the format they are: a GPX or TCX by the root element at
 /// their head, else a FIT.
-fn prepare_any(key: &str, bytes: &[u8]) -> Result<Prepared, IngestError> {
-    if !walk::has_xml_ride_root(bytes) {
-        return prepare_file(key, bytes);
-    }
-    let head = &bytes[..bytes.len().min(2048)];
-    let is_gpx = head.windows(4).any(|w| w == b"<gpx");
-    let (decoded, format) = if is_gpx {
-        (gpx::parse(bytes), "gpx")
-    } else {
-        (tcx::parse(bytes), "tcx")
-    };
-    let activity = decoded.map_err(|reason| {
-        IngestError::Storage(format!("the {format} file did not decode: {reason}"))
-    })?;
-    prepare_activity(key.to_string(), &activity, None, format)
-}
-
-fn store_file(
-    install: u64,
+///
+/// `name` is the entry's name in the collection, which an index may list.
+fn prepare_any(
+    key: &str,
     name: &str,
     bytes: &[u8],
+    index: &sidecar::Index,
+) -> Result<Prepared, IngestError> {
+    let Some(text) = veloq_import::read_text_ride(bytes) else {
+        let listing = index.for_file(name).or_else(|| {
+            let start = crate::fit::peek(bytes).ok()?.start_unix?;
+            index.for_start(start)
+        });
+        return prepare_file_listed(key, bytes, listing.map(listed).as_ref());
+    };
+    let (activity, format) = text.map_err(IngestError::Storage)?;
+    let listing = index
+        .for_file(name)
+        .or_else(|| index.for_start(activity.start_unix));
+    prepare_activity(
+        key.to_string(),
+        &activity,
+        listing.map(listed).as_ref(),
+        format,
+    )
+}
+
+/// What a decoded file says about its ride.
+fn facts_of(prepared: &Prepared) -> FileFacts {
+    let elapsed_s = serde_json::from_str::<serde_json::Value>(&prepared.body.raw)
+        .ok()
+        .and_then(|raw| raw.get("elapsed_time").and_then(serde_json::Value::as_i64));
+    FileFacts {
+        file_type: Some(prepared.format.to_string()),
+        start_utc: Some(prepared.start_unix),
+        start_local: Some(prepared.identity.start_local),
+        sport: Some(prepared.sport.clone()),
+        elapsed_s,
+        device_serial: prepared.identity.device_serial,
+        created_unix: prepared.identity.created_unix,
+    }
+}
+
+/// Store the file `name` holds, entry `idx` of the walk, and say what became
+/// of it. A file whose digest is not `expected`, when that is given, is failed
+/// and not stored.
+fn store_file(
+    install: u64,
+    idx: u64,
+    name: String,
+    bytes: &[u8],
+    expected: Option<&str>,
     progress: &mut Progress,
     batch: &mut Batch,
-) -> Result<(), Halt> {
-    let key = file_source_key(bytes);
-    if holds(&key) {
+) -> Result<EntryRecord, Halt> {
+    let digest = file_digest(bytes);
+    if expected.is_some_and(|expected| expected != digest) {
+        let reason = "the file changed since the import was scanned".to_string();
+        note_failure(progress, &name, None, reason.clone());
+        return Ok(unread(idx, name, Outcome::Unreadable, Some(reason)));
+    }
+    let key = file_source_key_of_digest(&digest);
+    let mut record = EntryRecord {
+        idx,
+        path: name,
+        size: u64::try_from(bytes.len()).ok(),
+        sha256: Some(digest.clone()),
+        outcome: Outcome::Held,
+        activity_id: Some(key.clone()),
+        reason: None,
+        facts: FileFacts::default(),
+    };
+    if holds(&key) || holds_source(&digest) {
         progress.already_stored += 1;
-        return Ok(());
+        return Ok(record);
+    }
+    if let Some(refused) = refused_before(&digest) {
+        progress.not_activity += 1;
+        record.outcome = Outcome::NotActivity;
+        record.activity_id = None;
+        record.reason = refused.reason;
+        record.facts = refused.facts;
+        return Ok(record);
+    }
+    if let Some(kind) =
+        crate::fit::file_type(bytes).filter(|kind| *kind != crate::fit::FILE_TYPE_ACTIVITY)
+    {
+        progress.not_activity += 1;
+        record.outcome = Outcome::NotActivity;
+        record.activity_id = None;
+        record.reason = Some("the file is not an activity".to_string());
+        record.facts.file_type = Some(crate::fit::file_type_name(kind));
+        return Ok(record);
     }
     // The decode runs before the engine is taken, so the lock is held for the
     // writes alone.
-    let prepared = prepare_any(&key, bytes);
+    let prepared = prepare_any(&key, &record.path, bytes, &batch.index);
+    if let Ok(prepared) = &prepared {
+        record.facts = facts_of(prepared);
+    }
     let mut ambiguous = false;
     let stored = write(install, |e| {
         match same_ride(e, &prepared) {
-            Existing::One(row) => return link_to_row(e, &row, ORIGIN, bytes, &prepared),
+            Existing::One(row) => {
+                let known_as = (crate::persistence::ride_sources::FILE, digest.as_str());
+                return link_to_row(e, &row, ORIGIN, bytes, &prepared, known_as);
+            }
             Existing::Ambiguous(_) => ambiguous = true,
             Existing::Nothing => {}
         }
@@ -448,17 +1047,37 @@ fn store_file(
         Ok(Ingested::Stored { tracked }) => {
             progress.stored += 1;
             progress.ambiguous += u32::from(ambiguous);
+            if progress.stored_keys.len() < MAX_LISTED_KEYS {
+                progress.stored_keys.push(key.clone());
+            }
+            if ambiguous && progress.ambiguous_keys.len() < MAX_LISTED_KEYS {
+                progress.ambiguous_keys.push(key.clone());
+            }
             batch.keys.push(key);
             batch.tracked += u32::from(tracked);
+            record.outcome = if ambiguous {
+                Outcome::Ambiguous
+            } else {
+                Outcome::Stored
+            };
         }
-        Ok(Ingested::AlreadyStored | Ingested::Linked { .. }) => progress.already_stored += 1,
+        Ok(Ingested::AlreadyStored) => progress.already_stored += 1,
+        Ok(Ingested::Linked { to }) => {
+            progress.already_stored += 1;
+            progress.linked += 1;
+            record.outcome = Outcome::Linked;
+            record.activity_id = Some(to);
+        }
         Err(IngestError::EngineClosed) => return Err(Halt::Unstorable),
         Err(e) => {
-            log::warn!("veloqrs: [import] {name} did not store: {e}");
-            note_failure(progress, name, Some(key), e.to_string());
+            log::warn!("veloqrs: [import] {} did not store: {e}", record.path);
+            note_failure(progress, &record.path, Some(key), e.to_string());
+            record.outcome = Outcome::Unreadable;
+            record.activity_id = None;
+            record.reason = Some(e.to_string());
         }
     }
-    Ok(())
+    Ok(record)
 }
 
 /// A fixture's take of the write lock, for the tests that read what a job

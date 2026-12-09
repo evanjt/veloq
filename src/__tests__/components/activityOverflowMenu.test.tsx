@@ -1,6 +1,6 @@
 /**
- * Scenario: the activity's header menu holds what the charts tab used to scatter as buttons: the
- * export sheet, Create section, the heatmap choice and the link to intervals.icu.
+ * Scenario: the activity's header menu holds the edit sheet and what the charts tab used to scatter
+ * as buttons: the export sheet, Create section, the heatmap choice and the link to intervals.icu.
  *
  * Expected behaviour: each row appears only when the activity can use it, names the next action
  * the press takes, and hands the press on. An activity with no track offers no heatmap row and no
@@ -25,6 +25,7 @@ describe('ActivityOverflowMenu', () => {
 
   async function openMenu(over: Partial<React.ComponentProps<typeof ActivityOverflowMenu>> = {}) {
     const handlers = {
+      onEdit: jest.fn(),
       onExport: jest.fn(),
       onCreateSection: jest.fn(),
       onToggleHeatmapHidden: jest.fn(),
@@ -56,9 +57,10 @@ describe('ActivityOverflowMenu', () => {
     return screen.getAllByRole('menuitem').map((row) => row.props.accessibilityLabel as string);
   }
 
-  it('holds export, create section, the heatmap choice and the intervals.icu link, in that order', async () => {
+  it('holds edit, export, create section, the heatmap choice and the intervals.icu link, in that order', async () => {
     const handlers = await openMenu();
     expect(rows()).toEqual([
+      'activityDetail.edit.menu',
       'export.title',
       'routes.createSection',
       'activityDetail.hideFromHeatmap',
@@ -67,6 +69,17 @@ describe('ActivityOverflowMenu', () => {
 
     await fireEvent.press(screen.getByRole('menuitem', { name: 'export.title' }));
     expect(handlers.onExport).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands Edit on', async () => {
+    const handlers = await openMenu();
+    await fireEvent.press(screen.getByRole('menuitem', { name: 'activityDetail.edit.menu' }));
+    expect(handlers.onEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws no Edit row before the edit can be read', async () => {
+    await openMenu({ onEdit: undefined });
+    expect(rows()).not.toContain('activityDetail.edit.menu');
   });
 
   it('hands Create section on', async () => {
@@ -90,14 +103,18 @@ describe('ActivityOverflowMenu', () => {
     expect(handlers.onOpenOnIntervals).toHaveBeenCalledTimes(1);
   });
 
-  it('offers no heatmap row and no Create section without a track', async () => {
+  it('offers no heatmap row and no Create section without a track, and still offers Edit', async () => {
     await openMenu({ hasTrack: false });
-    expect(rows()).toEqual(['export.title', 'activity.viewInIntervalsICU']);
+    expect(rows()).toEqual([
+      'activityDetail.edit.menu',
+      'export.title',
+      'activity.viewInIntervalsICU',
+    ]);
   });
 
   it('leaves the export row out when nothing can be exported', async () => {
     await openMenu({ canExport: false, hasTrack: false });
-    expect(rows()).toEqual(['activity.viewInIntervalsICU']);
+    expect(rows()).toEqual(['activityDetail.edit.menu', 'activity.viewInIntervalsICU']);
   });
 
   it('leaves the intervals.icu row out when there is no page to open', async () => {

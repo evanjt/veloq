@@ -764,6 +764,16 @@ class EngineClient implements DelegateHost {
   }
 
   /**
+   * Mark the month a staged pack object carried, once every carrier the run
+   * reached holds it. `name` is the object's name as the run staged it, and
+   * marks nothing when the state holds no pack under that name.
+   */
+  markPackCarried(name: string): void {
+    if (!this.ready) throw new Error('Engine not initialised');
+    this.engine.markPackCarried(name);
+  }
+
+  /**
    * Ask one bulk export, record backup or detector cutover to stop, by the id
    * its screen read names. Whether that run was still going.
    */
@@ -854,6 +864,27 @@ class EngineClient implements DelegateHost {
     const result = await this.engine.importPack(path, seal);
     if (result.stored > 0) this.notifyAll('activities', 'groups', 'sections', 'sync');
     return result;
+  }
+
+  /**
+   * The sealed packs that would restore a ride's damaged or lost track or
+   * series, newest month first, for a backup run to fetch. Empty when nothing is owed.
+   */
+  packsOwedRepair(): string[] {
+    if (!this.ready) return [];
+    return this.timed('packsOwedRepair', () => this.engine.packsOwedRepair());
+  }
+
+  /**
+   * Restore the damaged or lost tracks and series of the rides the sealed pack
+   * at `path` holds, resolving to the parts written back. Rejects for a pack
+   * that does not authenticate, writing nothing.
+   */
+  async repairFromPack(path: string, seal: FfiSeal): Promise<number> {
+    if (!this.ready) throw new Error('Engine not initialised');
+    const restored = await this.engine.repairFromPack(path, seal);
+    if (restored > 0) this.notifyAll('activities');
+    return restored;
   }
 
   /** The id of the data key a sealed file is sealed under, or undefined for a file that is not sealed. */

@@ -29,6 +29,27 @@ import ts from 'typescript';
  *   `scripts/`, when it is not the shared `style-literal-baseline.json`
  */
 
+/**
+ * The keys that size or place an element by a length: its extent, its least and most extent, and
+ * its offsets. A shared size (an icon tile, an avatar, a dot, a handle) is a token; a size only
+ * one component draws is listed in `scripts/style-size-geometry.json` with its reason.
+ */
+const SIZE_KEYS = new Set([
+  'width',
+  'height',
+  'minWidth',
+  'maxWidth',
+  'minHeight',
+  'maxHeight',
+  'top',
+  'right',
+  'bottom',
+  'left',
+  'start',
+  'end',
+  'inset',
+]);
+
 const BORDER_COLOUR_SIDES = ['Top', 'Bottom', 'Left', 'Right', 'Start', 'End'];
 const BORDER_WIDTH_KEYS = new Set([
   'borderWidth',
@@ -218,6 +239,14 @@ export const STYLE_CLASSES = [
     instead: 'duration.<rung>, motionPresets.<pair> or cameraMove.<move> from src/theme',
   },
   {
+    name: 'size',
+    keys: [...SIZE_KEYS],
+    owner: ['sizes', 'iconSize', 'controlHeight', 'layout', 'spacing'],
+    guard: 'lint:style-size',
+    instead:
+      'a sizes.*, iconSize.*, controlHeight.* or layout.* token from src/theme, a spacing.* step for an offset, or a listing with its reason in scripts/style-size-geometry.json for geometry only one component draws',
+  },
+  {
     name: 'container',
     keys: [],
     owner: [],
@@ -252,7 +281,8 @@ export const STYLE_CLASSES = [
 
 /**
  * Keys that place or shape one element rather than draw the design language:
- * flex layout, position, geometry, text alignment and casing. They have no
+ * flex layout, position, proportion, text alignment and casing. A length that sizes or offsets an
+ * element is the `size` class. They have no
  * scale to draw from, so no token owns them, and the completeness check lets
  * them pass. A key missing from here and from every class fails that check.
  */
@@ -262,39 +292,26 @@ export const STRUCTURAL_KEYS = [
   'alignSelf',
   'aspectRatio',
   'backfaceVisibility',
-  'bottom',
   'direction',
   'display',
-  'end',
   'flex',
   'flexBasis',
   'flexDirection',
   'flexGrow',
   'flexShrink',
   'flexWrap',
-  'height',
   'includeFontPadding',
-  'inset',
   'justifyContent',
-  'left',
-  'maxHeight',
-  'maxWidth',
-  'minHeight',
-  'minWidth',
   'overflow',
   'pointerEvents',
   'position',
   'resizeMode',
-  'right',
-  'start',
   'textAlign',
   'textAlignVertical',
   'textDecorationLine',
   'textTransform',
-  'top',
   'transform',
   'transformOrigin',
-  'width',
   'writingDirection',
 ];
 
@@ -915,9 +932,16 @@ export function literalSites(sf, className) {
         const objects = key === 'shadowOffset' || key === 'shadowColor';
         // `elevation` is also the climb of a ride, in data objects everywhere;
         // only a style's elevation is a shadow.
-        const counted = className !== 'motion' && (key !== 'elevation' || inStyle(node, sf));
+        // A length is a size only in a style: the same keys name a hit slop, a chart's padding
+        // and a data object's bounds. A zero and a one point hairline choose no size.
+        const counted =
+          className !== 'motion' &&
+          (key !== 'elevation' || inStyle(node, sf)) &&
+          (className !== 'size' || inStyle(node, sf));
+        const skip = className === 'size' ? { skipOne: true } : { skipOne, objects };
         if (counted) {
-          for (const v of literals(node.initializer, { skipOne, objects })) {
+          for (const v of literals(node.initializer, skip)) {
+            if (className === 'size' && v === '-1') continue;
             if (accepts(className, v, objects)) at(node, `${key}: ${v}`);
           }
         }
@@ -926,6 +950,7 @@ export function literalSites(sf, className) {
         ts.isJsxAttribute(node) &&
         keys.has(keyName(node.name)) &&
         className !== 'motion' &&
+        className !== 'size' &&
         className !== 'border-width' &&
         className !== 'colour'
       ) {

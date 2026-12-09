@@ -121,7 +121,9 @@ async function mountSelectedAll() {
   });
   await settle();
   await act(async () => {
-    buttonNamed(root, 'connectPage.table.selectAll').props.onClick();
+    root.root
+      .findByProps({ 'aria-label': 'connectPage.table.selectAll' })
+      .props.onChange({ nativeEvent: {} });
   });
   await settle();
   return { root, stand };

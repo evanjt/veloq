@@ -29,6 +29,7 @@ final class NotificationService: UNNotificationServiceExtension {
   /// while the widget snapshot is written, so an expiry in that window posts it.
   private var enrichedContent: UNNotificationContent?
   private var activityId: String?
+  private var isLinkWake = false
   private let once = NSLock()
 
   override func didReceive(
@@ -37,6 +38,20 @@ final class NotificationService: UNNotificationServiceExtension {
   ) {
     deliver = contentHandler
     original = request.content
+
+    // A visible link wake is not an activity and not a refusal: the server's
+    // generic line is rewritten from this bundle's catalogue, in the device's
+    // language, and nothing is recorded.
+    if let wakeId = VeloqPushPayload.visibleLinkWakeId(userInfo: request.content.userInfo) {
+      isLinkWake = true
+      // Off the main thread, as the activity path is: opening the engine and
+      // reading the link's name block. Any refusal on the way keeps the
+      // general title.
+      DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        self?.post(Self.linkWake(request.content, name: Self.linkName(wakeId: wakeId)))
+      }
+      return
+    }
 
     guard let push = VeloqPushPayload(userInfo: request.content.userInfo) else {
       post(request.content)
@@ -80,6 +95,10 @@ final class NotificationService: UNNotificationServiceExtension {
     once.lock()
     let answered = enrichedContent
     once.unlock()
+    if isLinkWake {
+      post(original.map { Self.linkWake($0, name: nil) } ?? UNMutableNotificationContent())
+      return
+    }
     post(answered ?? original.map(Self.fallback) ?? UNMutableNotificationContent())
     if answered == nil, let database = WidgetSnapshotFile.databasePath {
       VeloqPushEngine.recordRefusal(
@@ -130,6 +149,39 @@ final class NotificationService: UNNotificationServiceExtension {
     }
     rewritten.title = String(localized: "Activity Recorded")
     rewritten.body = ""
+    return rewritten
+  }
+
+  /// The name of the linked browser a wake id belongs to, from the engine
+  /// opened over the App Group database. Nil for every refusal on the way:
+  /// no library, no credentials, an engine that would not open, an id no live
+  /// link derives.
+  private static func linkName(wakeId: String) -> String? {
+    guard
+      let database = WidgetSnapshotFile.databasePath,
+      let credentials = VeloqCredentials.read(),
+      VeloqPushEngine.prepare(databasePath: database, credentials: credentials).ready
+    else { return nil }
+    let name = VeloqPushEngine.wakeName(wakeId: wakeId)?.trimmingCharacters(
+      in: .whitespacesAndNewlines)
+    return name?.isEmpty == false ? name : nil
+  }
+
+  /// The server's generic line for a wake, rewritten from the catalogue: the
+  /// title naming the browser when the engine named one, else the general one.
+  private static func linkWake(
+    _ content: UNNotificationContent, name: String?
+  ) -> UNNotificationContent {
+    guard let rewritten = content.mutableCopy() as? UNMutableNotificationContent else {
+      return content
+    }
+    if let name {
+      rewritten.title = String(localized: "Open Veloq to update {{name}}")
+        .replacingOccurrences(of: "{{name}}", with: name)
+    } else {
+      rewritten.title = String(localized: "Open Veloq to update a linked browser")
+    }
+    rewritten.body = String(localized: "It has not been able to update for a day.")
     return rewritten
   }
 

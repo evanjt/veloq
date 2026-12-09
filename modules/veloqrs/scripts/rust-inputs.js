@@ -14,8 +14,15 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-// veloq-unseal is a workspace member the app library never builds or links.
-const SKIPPED_DIRECTORIES = new Set(['target', '.git', 'node_modules', 'veloq-unseal']);
+// veloq-unseal is a workspace member the app library never builds or links, and
+// veloq-cli is one only the library's tests build.
+const SKIPPED_DIRECTORIES = new Set([
+  'target',
+  '.git',
+  'node_modules',
+  'veloq-unseal',
+  'veloq-cli',
+]);
 const MANIFESTS = new Set(['Cargo.toml', 'Cargo.lock']);
 
 const INCLUDE = /\b(include_str|include_bytes|include)!\s*\(/g;

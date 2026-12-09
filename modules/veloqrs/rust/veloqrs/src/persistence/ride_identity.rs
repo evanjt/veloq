@@ -16,6 +16,12 @@
 //! as `activity_bodies.date` holds it, since an intervals.icu body carries no
 //! other.
 //!
+//! Two starts are compared as UTC instants when both rows have one, since a
+//! file in UTC and a synced row in the athlete's zone hold different wall
+//! clocks for one ride, and as wall clocks otherwise. A sport of `Other`, which
+//! is what a file with no sport reads as, matches any sport; a row of sport
+//! `Other` is found by any. An exact sport is tried first.
+//!
 //! More than one candidate links nothing: the caller stores the file as a row
 //! of its own and counts the ambiguity, as the Garmin link does.
 
@@ -35,6 +41,8 @@ pub struct RideIdentity {
     pub created_unix: Option<i64>,
     /// The start on the athlete's wall clock, in seconds.
     pub start_local: i64,
+    /// The start as a UTC instant, in Unix seconds, when the source gives one.
+    pub start_utc: Option<i64>,
     pub sport: String,
 }
 
@@ -88,18 +96,38 @@ pub fn existing_ride_for(conn: &Connection, identity: &RideIdentity) -> SqlResul
             return Ok(Existing::of(by_device));
         }
     }
-    let by_start = keys_of(
-        conn,
-        "SELECT i.activity_id FROM ride_identity i
-         JOIN activity_bodies b ON b.activity_id = i.activity_id
-         WHERE i.start_local BETWEEN ?1 AND ?2 AND i.sport = ?3",
-        params![
-            identity.start_local - START_TOLERANCE_SECS,
-            identity.start_local + START_TOLERANCE_SECS,
-            identity.sport
-        ],
-    )?;
-    Ok(Existing::of(by_start))
+    let start_utc = identity.start_utc;
+    // Per candidate, UTC starts are compared when both sides have one and the
+    // wall clocks otherwise.
+    let by_start = |sport_clause: &str| {
+        keys_of(
+            conn,
+            &format!(
+                "SELECT i.activity_id FROM ride_identity i
+                 JOIN activity_bodies b ON b.activity_id = i.activity_id
+                 WHERE CASE WHEN ?4 IS NOT NULL AND i.start_utc IS NOT NULL
+                            THEN i.start_utc BETWEEN ?4 - ?5 AND ?4 + ?5
+                            ELSE i.start_local BETWEEN ?1 AND ?2 END
+                   AND {sport_clause}"
+            ),
+            params![
+                identity.start_local - START_TOLERANCE_SECS,
+                identity.start_local + START_TOLERANCE_SECS,
+                identity.sport,
+                start_utc,
+                START_TOLERANCE_SECS
+            ],
+        )
+    };
+    let exact = by_start("i.sport = ?3")?;
+    if !exact.is_empty() {
+        return Ok(Existing::of(exact));
+    }
+    // A sport the file could not name matches any, and a row stored without
+    // one is found by any.
+    Ok(Existing::of(by_start(
+        "(?3 = 'Other' OR i.sport = 'Other')",
+    )?))
 }
 
 /// Note the device figures of the file the row `key` was made from. The start
@@ -107,16 +135,19 @@ pub fn existing_ride_for(conn: &Connection, identity: &RideIdentity) -> SqlResul
 /// body yet is given them here.
 pub fn record(conn: &Connection, key: &str, identity: &RideIdentity) -> SqlResult<()> {
     conn.prepare_cached(
-        "INSERT INTO ride_identity (activity_id, device_serial, created_unix, start_local, sport)
-         VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO ride_identity
+             (activity_id, device_serial, created_unix, start_local, start_utc, sport)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(activity_id) DO UPDATE SET
-             device_serial = excluded.device_serial, created_unix = excluded.created_unix",
+             device_serial = excluded.device_serial, created_unix = excluded.created_unix,
+             start_utc = COALESCE(excluded.start_utc, start_utc)",
     )?
     .execute(params![
         key,
         identity.device_serial.map(|n| n as i64),
         identity.created_unix,
         identity.start_local,
+        identity.start_utc,
         identity.sport
     ])
     .map(|_| ())

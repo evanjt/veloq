@@ -79,21 +79,13 @@ function fixture(provisionBody: string, claudeBody: string): { root: string; pid
   return { root, pidFile };
 }
 
-// The merge variables the landing tool sets, named as the script reads them.
-function landVars(root: string): Record<string, string> {
-  const text = readFileSync(join(root, 'scripts/land-resolve.sh'), 'utf8');
-  const values: Record<string, string> = {
-    ITEM: 'B0',
-    BRANCH: 'job',
-    FILES: 'src/feature.ts',
-    BASE: 'main',
-  };
-  const vars: Record<string, string> = {};
-  for (const [, name, part] of text.matchAll(/\$([A-Z]+_LAND_(ITEM|BRANCH|FILES|BASE))\b/g)) {
-    vars[name] = values[part];
-  }
-  return vars;
-}
+// The merge variables the landing sets.
+const LAND_VARS = {
+  VELOQ_LAND_ITEM: 'W1',
+  VELOQ_LAND_BRANCH: 'job',
+  VELOQ_LAND_FILES: 'src/feature.ts',
+  VELOQ_LAND_BASE: 'main',
+};
 
 function resolver(root: string): { status: number | null; signal: string | null; output: string } {
   const run = spawnSync('sh', ['scripts/land-resolve.sh'], {
@@ -102,7 +94,7 @@ function resolver(root: string): { status: number | null; signal: string | null;
       ...gitFreeEnv(),
       PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
       VELOQ_PROVISION_TIMEOUT: '2',
-      ...landVars(root),
+      ...LAND_VARS,
     },
     encoding: 'utf8',
     timeout: 30_000,

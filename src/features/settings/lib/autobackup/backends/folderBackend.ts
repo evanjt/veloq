@@ -36,14 +36,12 @@ import {
   writeToBookmarkedFolder,
   writeToSharedFolder,
 } from '@/shared/native/backupFolder';
+import { pickDirectory } from '@/shared/native/pickDirectory';
 import { backupFileName, backupMimeType, backupNameTimestamp } from './backupName';
 import { BackupTransferError } from './errors';
 import type { BackupBackend, BackupEntry, BackupObject } from './types';
 
 export { forgetBackupFolder, isSharedBackupFolder, stopBackupFolder };
-
-/** The codes each platform's picker rejects with when the athlete dismisses it. */
-const PICKER_DISMISSED = new Set(['ERR_PICKER_CANCELLED', 'ERR_FILE_PICKING_CANCELLED']);
 
 function folderUnavailable(operation: string, cause: unknown): BackupTransferError {
   const detail = errorMessage(cause);
@@ -100,14 +98,8 @@ function treeFiles(operation: string): File[] {
  * the folder held before stays as it was.
  */
 export async function pickBackupFolder(): Promise<string | null> {
-  let picked: Directory;
-  try {
-    picked = await Directory.pickDirectoryAsync();
-  } catch (e) {
-    const code = (e as { code?: unknown } | null)?.code;
-    if (typeof code === 'string' && PICKER_DISMISSED.has(code)) return null;
-    throw e;
-  }
+  const picked = await pickDirectory();
+  if (!picked) return null;
   holdBackupFolder(picked.uri, picked.name);
   return picked.name;
 }

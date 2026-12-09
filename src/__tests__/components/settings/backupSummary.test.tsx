@@ -7,6 +7,7 @@
  * export, import or history control is drawn on the screen itself.
  */
 
+import { exportRecordBackupResult as mockExportRecordBackupResult } from '../../__shared__/exportRecordBackupResult';
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
@@ -46,7 +47,7 @@ jest.mock('@/shared/native/useEngineSubscription', () => ({
   useEngineSubscription: () => 0,
 }));
 jest.mock('@/features/settings/hooks/exportIndex', () => ({
-  useExportRecordBackup: () => ({ exportRecordBackup: jest.fn(), exporting: false }),
+  useExportRecordBackup: () => mockExportRecordBackupResult(),
   useImportDatabaseBackup: () => ({ importDatabaseBackup: jest.fn(), importing: false }),
 }));
 jest.mock('@/features/settings/lib/autobackup', () => ({
@@ -54,6 +55,7 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
   setAutoBackupEnabled: jest.fn(),
   turnOnAutoBackup: jest.fn(),
   pruneStaleDestinationStamps: jest.fn(),
+  hasEarlierIcloudBackups: () => false,
   getUnplacedBackupRecords: async () => [],
   getBackupFailures: () => ({}),
   getBackupFolderName: () => null,
@@ -65,9 +67,6 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
   performBackup: jest.fn(),
   getWebdavConfig: () => null,
   isIcloudSupported: () => false,
-  isIcloudBackupOn: () => false,
-  setIcloudBackupOn: jest.fn(),
-  icloudBackupState: async () => 'unsupported',
 }));
 jest.mock('@/features/settings/components/ExportPrivacyRow', () => ({
   ExportPrivacyRow: () => null,

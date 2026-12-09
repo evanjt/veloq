@@ -1,0 +1,105 @@
+# Insights: an insight's sheet, the strength balance note, named corridors, and a section's and a
+# route's sheet opened full with the rename sheet.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://insights?tab=insights", TARGET: "insights-panel" }
+- extendedWaitUntil:
+    visible: { id: "insight-card-.*" }
+    timeout: 20000
+    optional: true
+- tapOn: { id: "insight-card-.*", index: 0, optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-insight", ID: "insight-detail-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "insight-detail-sheet" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://insights?tab=strength", TARGET: "strength-tab" }
+- scrollUntilVisible:
+    element: { id: "strength-volume-split" }
+    direction: DOWN
+    timeout: 20000
+    optional: true
+- tapOn: { text: "Balance method", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-strength-pairs-info", ID: "strength-pairs-info-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "strength-pairs-info-sheet" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://insights?tab=sections", TARGET: "routes-screen" }
+- extendedWaitUntil:
+    visible: { id: "section-row-.*" }
+    timeout: 60000
+    optional: true
+- scrollUntilVisible:
+    element: { id: "sections-named-corridors-link" }
+    direction: DOWN
+    timeout: 60000
+    speed: 90
+    optional: true
+- tapOn: { id: "sections-named-corridors-link", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "named-corridors", ID: "named-corridors-.*" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://insights?tab=sections", TARGET: "routes-screen" }
+# The list keeps its scroll from an earlier visit, so back to its top.
+- repeat:
+    while:
+      notVisible: { id: "section-row-0" }
+    times: 12
+    commands:
+      - swipe:
+          start: 50%, 45%
+          end: 50%, 90%
+          duration: 300
+- tapOn: { id: "section-row-0", optional: true }
+- extendedWaitUntil:
+    visible: { id: "section-detail-screen" }
+    timeout: 20000
+    optional: true
+- swipe:
+    start: 50%, 54%
+    end: 50%, 8%
+    duration: 900
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "section-id-sheet", ID: "section-detail-screen" }
+- tapOn: { id: "section-rename-button", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-rename", ID: "rename-sheet" }
+- runFlow:
+    file: close.yaml
+    env: { ID: "rename-sheet" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://insights?tab=routes", TARGET: "routes-screen" }
+- extendedWaitUntil:
+    visible: { id: "route-row-0" }
+    timeout: 60000
+    optional: true
+- tapOn: { id: "route-row-0", optional: true }
+- extendedWaitUntil:
+    visible: { id: "route-detail-screen" }
+    timeout: 20000
+    optional: true
+- swipe:
+    start: 50%, 54%
+    end: 50%, 8%
+    duration: 900
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "route-id-sheet", ID: "route-detail-screen" }

@@ -49,7 +49,7 @@ export function TopSafeAreaProvider({
   const { lastError, retryAtMs } = useSyncHealth();
   const syncPaused = (retryAtMs ?? null) !== null;
   const engineInitFailed = useEngineStatus((s) => s.initFailed);
-  const remoteConnected = useRemoteLinkStatus((s) => s.connected > 0);
+  const remoteConnected = useRemoteLinkStatus((s) => s.connected > 0 || s.transferUnderWay);
   const value = useMemo(() => {
     const activeBanner = pickTopBanner({
       startupErrorShown,

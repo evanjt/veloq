@@ -299,6 +299,42 @@ describeWithChromium('the connect page in a headless Chromium', () => {
     TIMEOUT_MS
   );
 
+  it(
+    'loads the Manrope faces as WOFF2, with the regular and semibold preloaded ahead of the stylesheet',
+    async () => {
+      const connect = await visit(await scriptFor({ invite: null, linked: null }));
+      await connect.until(`${text('#status')} === 'Waiting for the code to be scanned'`);
+      const loaded = await connect.evaluate<{
+        preloads: (string | null)[];
+        faces: string[];
+        requested: string[];
+      }>(`(async () => {
+        await Promise.all([400, 600, 700].map((weight) => document.fonts.load(weight + ' 16px Manrope')));
+        const names = performance
+          .getEntriesByType('resource')
+          .map((entry) => entry.name)
+          .filter((name) => /Manrope/.test(name))
+          .map((name) => name.split('/').pop());
+        return {
+          preloads: [...document.querySelectorAll('link[rel="preload"][as="font"]')].map((link) =>
+            link.getAttribute('type')
+          ),
+          faces: [...document.fonts]
+            .filter((face) => face.family === 'Manrope')
+            .map((face) => face.weight + ':' + face.status)
+            .sort(),
+          requested: [...new Set(names)],
+        };
+      })()`);
+
+      expect(loaded.preloads).toEqual(['font/woff2', 'font/woff2']);
+      expect(loaded.faces).toEqual(['400:loaded', '600:loaded', '700:loaded']);
+      expect(loaded.requested).toHaveLength(3);
+      expect(loaded.requested.every((name) => name?.endsWith('.woff2'))).toBe(true);
+    },
+    TIMEOUT_MS
+  );
+
   vaultIt.each([
     ['fr', 'fr', 'Associer ce navigateur'],
     ['ja', 'ja', 'このブラウザーをリンク'],
@@ -586,6 +622,9 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       await press('j');
       await connect.until(
         `location.hash === ${JSON.stringify(`#/activity/${encodeURIComponent(older.id)}`)}`
+      );
+      await connect.until(
+        `${hrefs}[1] === ${JSON.stringify(`#/activity/${encodeURIComponent(middle.id)}`)}`
       );
       await press('k');
       await connect.until(

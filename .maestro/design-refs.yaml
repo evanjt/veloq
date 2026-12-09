@@ -1,0 +1,23 @@
+# Design reference captures: the screens the design files are drawn and scored
+# against, in demo mode, one PNG a page under screenshots/design-refs/THEME/. Each
+# theme is one pass of design-refs/theme-pass.yaml, and a screen is added to that
+# pass. Run it through scripts/capture-design-refs-android.sh, which pins the
+# status bar.
+#
+# The flows live here so lint-maestro-ids.mjs and check-maestro-flows.mjs read
+# them: a renamed or removed testID fails the guard instead of silently emptying
+# the references.
+
+appId: ${APP_ID}
+tags:
+  - tier5
+  - design-refs
+---
+- runFlow:
+    file: design-refs/theme-pass.yaml
+    env:
+      THEME: light
+- runFlow:
+    file: design-refs/theme-pass.yaml
+    env:
+      THEME: dark

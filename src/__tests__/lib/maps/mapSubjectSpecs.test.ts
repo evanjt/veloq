@@ -63,7 +63,11 @@ describe('routeMapSpecs', () => {
     const ids = layerIds(specs.layers);
     expect(ids.indexOf('faded-traces-line')).toBeLessThan(ids.indexOf('route-line'));
     expect(ids.indexOf('route-line')).toBeLessThan(ids.indexOf('highlighted-line'));
-    expect(specs.images.map((image) => image.id)).toEqual(['section-start', 'section-end']);
+    expect(specs.images.map((image) => image.id)).toEqual([
+      'section-start',
+      'section-end',
+      'direction-chevron',
+    ]);
     // 0.02 of longitude and 0.04 of latitude span, with a tenth of each either side.
     expect(specs.bounds?.sw[0]).toBeCloseTo(5.996, 6);
     expect(specs.bounds?.sw[1]).toBeCloseTo(44.998, 6);

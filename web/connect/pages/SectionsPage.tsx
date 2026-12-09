@@ -46,7 +46,7 @@ import {
   SplitPane,
   type Column,
 } from '../ui';
-import { listPaneWidths } from '../ui/listPane';
+import { LIST_PANE_PROPS } from '../ui/listPane';
 import { useBatch } from '../useBatch';
 import { useQueries, useRead } from '../useRead';
 import { useEdit } from '../useEdit';
@@ -102,7 +102,11 @@ function Sections({ view }: { view: SectionsView }) {
           title={t('connectPage.routes.sections')}
           actions={
             view.retired ? null : (
-              <Button size="sm" onClick={() => setPicking(!picking)}>
+              <Button
+                size="sm"
+                disabledReason={batch.blocked ? t(batch.blocked) : undefined}
+                onClick={() => setPicking(!picking)}
+              >
                 {t('connectPage.sections.newSection')}
               </Button>
             )
@@ -112,6 +116,7 @@ function Sections({ view }: { view: SectionsView }) {
         {toReview > 0 && !view.retired ? (
           <ReviewNotice
             count={toReview}
+            blockedReason={batch.blocked ? t(batch.blocked) : undefined}
             showing={view.chips.includes('review')}
             onShow={() =>
               change({
@@ -139,6 +144,7 @@ function Sections({ view }: { view: SectionsView }) {
             {(data) => (
               <RetiredTable
                 rows={retiredRows(data)}
+                blockedReason={batch.blocked ? t(batch.blocked) : undefined}
                 onRestore={(row) =>
                   void batch.run(
                     [{ method: 'section.restore', params: { id: row.id } }],
@@ -229,7 +235,7 @@ function Sections({ view }: { view: SectionsView }) {
         <SplitPane
           label={t('connectPage.routes.sections')}
           storageKey="connect.sections.listWidth"
-          {...listPaneWidths()}
+          {...LIST_PANE_PROPS}
           fill
           stackBelow={1100}
           first={listPane}
@@ -246,8 +252,10 @@ function ReviewNotice({
   showing,
   onShow,
   onAcceptAll,
+  blockedReason,
 }: {
   count: number;
+  blockedReason: string | undefined;
   showing: boolean;
   onShow: () => void;
   onAcceptAll: () => void;
@@ -261,7 +269,7 @@ function ReviewNotice({
           {t('connectPage.sections.showThem')}
         </Button>
       )}
-      <Button size="sm" onClick={onAcceptAll}>
+      <Button size="sm" disabledReason={blockedReason} onClick={onAcceptAll}>
         {t('connectPage.sections.acceptAll')}
       </Button>
     </div>
@@ -378,6 +386,7 @@ function SectionTable({
   const { t } = useTranslation();
   const labels = useTableLabels();
   const editor = useEdit();
+  const blockedReason = editor.blocked ? t(editor.blocked) : undefined;
   const exports = useSelectionExport<ListRow>('section', (row) => ({
     id: row.id,
     label: row.name ?? t(NO_NAME),
@@ -504,12 +513,14 @@ function SectionTable({
           }),
           {
             key: 'accept',
+            disabledReason: blockedReason,
             label: t('connectPage.sections.acceptSelected'),
             run: (chosen) =>
               void editor.run({ kind: 'acceptMany', ids: chosen.map((row) => row.id) }),
           },
           {
             key: 'hide',
+            disabledReason: blockedReason,
             label: t('connectPage.sections.hideFromMap'),
             run: (chosen) =>
               void editor.run({
@@ -520,6 +531,7 @@ function SectionTable({
           },
           {
             key: 'show',
+            disabledReason: blockedReason,
             label: t('connectPage.sections.showOnMap'),
             run: (chosen) =>
               void editor.run({
@@ -540,9 +552,11 @@ function SectionTable({
 /** The sections that left the list and the sections that took their ground. */
 function RetiredTable({
   rows,
+  blockedReason,
   onRestore,
 }: {
   rows: RetiredRow[];
+  blockedReason: string | undefined;
   onRestore: (row: RetiredRow) => void;
 }) {
   const { t } = useTranslation();
@@ -594,7 +608,7 @@ function RetiredTable({
       label: t('connectPage.sections.restore'),
       cell: (row) =>
         row.restorable ? (
-          <Button size="sm" onClick={() => onRestore(row)}>
+          <Button size="sm" disabledReason={blockedReason} onClick={() => onRestore(row)}>
             {t('connectPage.sections.restore')}
           </Button>
         ) : null,

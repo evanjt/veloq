@@ -12,6 +12,7 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import * as ScreenOrientation from 'expo-screen-orientation';
+import type { ReactTestInstance } from 'react-test-renderer';
 
 import { ActivityChartsSection } from '@/features/activity/components/ActivityChartsSection';
 import type { ActivityStreams } from '@/types';
@@ -195,7 +196,10 @@ vaultIt('places the close button from the full-screen window insets', async () =
   await render(section());
   await openFullscreen();
 
-  const style = StyleSheet.flatten(screen.getByLabelText('common.close').props.style);
+  // The button hands its style to the pressable it wraps, so the host node carries none.
+  let node: ReactTestInstance | null = screen.getByLabelText('common.close');
+  while (node && node.props.style === undefined) node = node.parent;
+  const style = StyleSheet.flatten(node?.props.style);
   expect(style.left).toBe(MODAL_INSETS.left);
   expect(style.top).toBe(16);
 });

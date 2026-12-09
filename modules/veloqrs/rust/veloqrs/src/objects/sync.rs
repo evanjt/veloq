@@ -958,6 +958,8 @@ impl SyncService {
         success: bool,
     ) {
         let stamp;
+        let failed_install;
+        let failed_with;
         let mut retry_at = None;
         let resume = {
             let mut inner = self.inner.lock_recover();
@@ -967,6 +969,7 @@ impl SyncService {
             }
             inner.run_token = 0;
             let install = inner.install.take();
+            failed_install = install;
             let resume = inner.resume.take();
             // A park outlives whatever was running when it landed. Without
             // this the interrupted run's own tail wrote `Idle` over it and
@@ -1019,6 +1022,7 @@ impl SyncService {
                 inner.completed = inner.total;
             }
             inner.last_error_reason = failure.as_ref().map(|f| f.reason);
+            failed_with = failure.as_ref().map(|f| f.message.clone());
             inner.last_error = failure.map(|f| f.message);
             // A parked credential starts nothing, so a waiting restart goes
             // with it.
@@ -1028,6 +1032,9 @@ impl SyncService {
         // and before the settle is announced so a read on it sees the time.
         if let Some(install) = stamp {
             stamp_last_success(install);
+        }
+        if let (Some(install), Some(message)) = (failed_install, failed_with) {
+            stamp_source_error(install, &message);
         }
         observer::notify(Announcement::SyncSettled);
         if let Some(resume) = resume
@@ -1436,10 +1443,27 @@ fn stamp_last_success(install: u64) {
         engine.set_setting(
             crate::persistence::settings_keys::SYNC_LAST_SUCCESS_AT,
             &now,
+        )?;
+        crate::persistence::library_sources::stamp_success(
+            &engine.db,
+            crate::persistence::library_sources::FfiSourceKind::Intervals,
+            chrono::Utc::now().timestamp(),
         )
     });
     if let Some(Err(e)) = written {
         log::warn!("veloqrs: [Sync] could not record the last clean sync: {e}");
+    }
+}
+
+/// Record on the intervals.icu source what the run failed with, against the
+/// install it began on.
+fn stamp_source_error(install: u64, message: &str) {
+    use crate::persistence::library_sources::{FfiSourceKind, stamp_error};
+    let written = crate::persistence::with_persistent_engine_for(install, |engine| {
+        stamp_error(&engine.db, FfiSourceKind::Intervals, message)
+    });
+    if let Some(Err(e)) = written {
+        log::warn!("veloqrs: [Sync] could not record the source's error: {e}");
     }
 }
 
@@ -4174,12 +4198,136 @@ fn day_start_timestamp(day: &str) -> Option<i64> {
     start_date_to_timestamp(Some(&format!("{}T00:00:00", day)))
 }
 
+/// The routine sync's calendar window: a fortnight back, so a pairing or an
+/// edit the source writes after the day reaches the phone, to a fortnight on.
 fn calendar_window() -> (String, String) {
     let today = chrono::Local::now().date_naive();
     (
-        today.to_string(),
+        (today - chrono::Duration::days(14)).to_string(),
         (today + chrono::Duration::days(14)).to_string(),
     )
+}
+
+/// The most days, both ends counted, one calendar fetch asks for.
+pub(crate) const MAX_CALENDAR_FETCH_DAYS: i64 = 400;
+
+/// A window of local days a calendar fetch may ask for, or the refusal.
+pub(crate) fn validate_calendar_window(oldest: &str, newest: &str) -> Result<(), String> {
+    let day = |text: &str| {
+        chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d")
+            .map_err(|_| format!("{text} is not a YYYY-MM-DD day"))
+    };
+    let (first, last) = (day(oldest)?, day(newest)?);
+    if last < first {
+        return Err("the newest day is before the oldest".into());
+    }
+    if (last - first).num_days() + 1 > MAX_CALENDAR_FETCH_DAYS {
+        return Err(format!(
+            "a window of more than {MAX_CALENDAR_FETCH_DAYS} days is not fetched"
+        ));
+    }
+    Ok(())
+}
+
+/// One calendar fetch in progress, which a second ask for the same window
+/// waits on instead of fetching again.
+pub(crate) struct CalendarFlight {
+    done: std::sync::Mutex<Option<Result<(), String>>>,
+    finished: std::sync::Condvar,
+}
+
+impl CalendarFlight {
+    /// Block until the fetch ends, and answer what it answered.
+    pub(crate) fn wait(&self) -> Result<(), String> {
+        let mut done = self.done.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if let Some(result) = done.clone() {
+                return result;
+            }
+            done = self.finished.wait(done).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
+
+pub(crate) struct CalendarFlights;
+
+static CALENDAR_FLIGHTS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<(String, String), std::sync::Arc<CalendarFlight>>>,
+> = std::sync::LazyLock::new(Default::default);
+
+impl CalendarFlights {
+    /// The fetch for `key`, and whether this caller is the one to run it.
+    pub(crate) fn join(key: &(String, String)) -> (std::sync::Arc<CalendarFlight>, bool) {
+        let mut flights = CALENDAR_FLIGHTS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(flight) = flights.get(key) {
+            return (flight.clone(), false);
+        }
+        let flight = std::sync::Arc::new(CalendarFlight {
+            done: std::sync::Mutex::new(None),
+            finished: std::sync::Condvar::new(),
+        });
+        flights.insert(key.clone(), flight.clone());
+        (flight, true)
+    }
+
+    /// End the fetch for `key` with `result`, waking every ask that joined it.
+    pub(crate) fn finish(
+        key: &(String, String),
+        flight: &CalendarFlight,
+        result: Result<(), String>,
+    ) {
+        CALENDAR_FLIGHTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(key);
+        *flight.done.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
+        flight.finished.notify_all();
+    }
+}
+
+/// Fetch and store the calendar events of a window of local days from
+/// `source`, replacing what the window held, and answer the window stored.
+/// The source is asked before anything is written, so a failure leaves the
+/// stored window as it was.
+pub(crate) async fn fetch_calendar_window_from(
+    install: u64,
+    source: &impl Source,
+    oldest: &str,
+    newest: &str,
+) -> Result<(String, String), String> {
+    validate_calendar_window(oldest, newest)?;
+    fetch_and_store_calendar(install, source, oldest, newest, Lane::Interactive.into())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok((oldest.to_owned(), newest.to_owned()))
+}
+
+/// Fetch a calendar window with the signed-in credential and answer when it
+/// is stored. Blocks the calling thread, so it is called from a link worker
+/// and never from the JS thread. An ask for a window already being fetched
+/// answers with that fetch.
+pub(crate) fn fetch_calendar_window(
+    oldest: &str,
+    newest: &str,
+) -> Result<(String, String), String> {
+    validate_calendar_window(oldest, newest)?;
+    let key = (oldest.to_owned(), newest.to_owned());
+    let (flight, leads) = CalendarFlights::join(&key);
+    if !leads {
+        flight.wait()?;
+        return Ok(key);
+    }
+    let result = match SYNC_SERVICE.build_session() {
+        Err(e) => Err(e.message),
+        Ok(session) => crate::runtime::block_on(fetch_calendar_window_from(
+            crate::persistence::engine_install(),
+            &session,
+            oldest,
+            newest,
+        )),
+    };
+    CalendarFlights::finish(&key, &flight, result.clone().map(|_| ()));
+    result
 }
 
 async fn fetch_and_store_calendar(
@@ -5319,7 +5467,125 @@ impl SyncManager {
         crate::net::import::start(
             crate::persistence::engine_install(),
             std::path::PathBuf::from(path),
+            crate::net::import::Origin::Picker,
         )
+    }
+
+    /// Scan the collection at `path`, handed over through `origin`, off the JS
+    /// thread, storing nothing: each entry is classed new, enhances, held, not
+    /// an activity, unsupported or unreadable, for the preview to read and
+    /// `confirm_import` to store. A single file opened or shared from another
+    /// app that scans as new is stored straight away.
+    async fn scan_import(
+        &self,
+        path: String,
+        origin: crate::ffi_types::FfiImportOrigin,
+    ) -> crate::ffi_types::FfiImportScan {
+        use crate::ffi_types::{FfiImportHalt, FfiImportScan};
+        use crate::net::import::Halt;
+        let install = crate::persistence::engine_install();
+        let scanned = crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                crate::net::import::scan_collection(
+                    install,
+                    std::path::Path::new(&path),
+                    origin.into(),
+                )
+            })
+            .await
+            .unwrap_or_else(|e| Err(Halt::Unreadable(e.to_string())));
+        match scanned {
+            Ok(scanned) => {
+                if scanned.imported {
+                    crate::objects::observer::notify(
+                        crate::objects::observer::Announcement::ActivitiesStored,
+                    );
+                }
+                FfiImportScan {
+                    run_id: u32::try_from(scanned.scan.run_id).ok(),
+                    halt: None,
+                    totals: scanned.scan.counts.into(),
+                    imported: scanned.imported,
+                }
+            }
+            Err(halt) => FfiImportScan {
+                run_id: None,
+                halt: Some(match halt {
+                    Halt::Cancelled => FfiImportHalt::Cancelled,
+                    Halt::Unreadable(reason) => FfiImportHalt::Unreadable { reason },
+                    Halt::Unstorable => FfiImportHalt::Unstorable,
+                }),
+                totals: crate::ffi_types::FfiImportTotals::default(),
+                imported: false,
+            },
+        }
+    }
+
+    /// The scanned import `run_id`'s totals by class, and the `limit` entries
+    /// of class `kind` from the `offset`th with the span of their starts and
+    /// their sports. `None` when there is no such import.
+    fn import_preview(
+        &self,
+        run_id: u32,
+        kind: crate::ffi_types::FfiImportClass,
+        offset: u32,
+        limit: u32,
+    ) -> Option<crate::ffi_types::FfiImportPreview> {
+        crate::objects::error::with_reader(|conn| {
+            crate::ffi_types::FfiImportPreview::read(conn, i64::from(run_id), kind, offset, limit)
+        })
+        .ok()?
+    }
+
+    /// The `limit` import runs started last, newest first, with what each
+    /// scanned, what it did with each entry and whether it was confirmed.
+    fn import_history(&self, limit: u32) -> Vec<crate::ffi_types::FfiImportHistoryRun> {
+        const MAX_RUNS: u32 = 200;
+        crate::objects::error::with_reader(|conn| {
+            crate::persistence::import_runs::history(conn, limit.min(MAX_RUNS))
+        })
+        .ok()
+        .and_then(|read| {
+            read.map_err(|e| log::warn!("veloqrs: [import] the history was not read: {e}"))
+                .ok()
+        })
+        .map(|runs| runs.into_iter().map(Into::into).collect())
+        .unwrap_or_default()
+    }
+
+    /// Drop the scanned import `run_id` the athlete dismissed, with its
+    /// entries. Returns whether one was dropped: a confirmed run, one still
+    /// scanning and an unknown one stay.
+    fn drop_import_scan(&self, run_id: u32) -> bool {
+        crate::objects::error::with_engine(|engine| {
+            crate::persistence::import_runs::drop_scan(&engine.db, i64::from(run_id))
+        })
+        .ok()
+        .and_then(|dropped| {
+            dropped
+                .map_err(|e| log::warn!("veloqrs: [import] the scan was not dropped: {e}"))
+                .ok()
+        })
+        .unwrap_or(false)
+    }
+
+    /// Store what the scanned import `run_id` classed new or enhances, on a
+    /// thread of its own, from where an earlier confirm of it stopped. Returns
+    /// whether a job started; it does not while another import or the Garmin
+    /// pass runs.
+    fn confirm_import(&self, run_id: u32) -> bool {
+        crate::net::import::confirm(crate::persistence::engine_install(), i64::from(run_id))
+    }
+
+    /// Go on with an import a kill left running, with nothing picked, as launch
+    /// asks once the library is open: a confirmed scan stores what it has not
+    /// stored yet, any other import walks on from its next entry. Returns where
+    /// its collection sits when a job started, so the caller can follow it and
+    /// remove a copy it staged once the job ends. A collection that is gone or
+    /// has changed stops the run instead, so it is taken up at one launch only.
+    fn resume_import(&self) -> Option<String> {
+        crate::net::import::resume_left_running(crate::persistence::engine_install())
+            .map(|path| path.to_string_lossy().into_owned())
     }
 
     /// Whether the import reads a file of this name: a format it decodes that
@@ -8080,6 +8346,17 @@ mod tests {
         let _serial = crate::test_globals::serial_global_state();
         let _engine_dir = crate::test_globals::init_global_engine("sync_steps.db");
         let server = MockServer::start();
+        crate::persistence::with_persistent_engine(|e| {
+            crate::persistence::library_sources::add(
+                &e.db,
+                crate::persistence::library_sources::FfiSourceKind::Intervals,
+                None,
+                Some("i1"),
+                1,
+            )
+        })
+        .unwrap()
+        .unwrap();
         mock_profile_slice(&server, 200);
         let svc = SyncService::new();
         svc.set_credentials(AuthKind::ApiKey, "secret".into(), "i1".into());
@@ -8097,6 +8374,17 @@ mod tests {
         assert_eq!(s.completed, SYNC_STEPS);
         assert_eq!(s.in_flight, 0);
         assert!(s.last_error.is_none());
+        let row = crate::persistence::with_persistent_engine(|e| {
+            crate::persistence::library_sources::get(
+                &e.db,
+                crate::persistence::library_sources::FfiSourceKind::Intervals,
+            )
+        })
+        .unwrap()
+        .unwrap()
+        .unwrap();
+        assert!(row.last_success_at.is_some());
+        assert_eq!(row.last_error, None);
     }
 
     /// Scenario: the profile write fails, the shape a busy connection or a

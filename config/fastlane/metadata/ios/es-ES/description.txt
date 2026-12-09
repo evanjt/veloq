@@ -28,7 +28,7 @@ Notificaciones
 Una notificación con el nombre de la ruta y los récords personales cuando llega una actividad nueva. Desactivada hasta que la actives.
 
 Copias de seguridad
-Copias automáticas de tus ajustes y de tus cambios en secciones, en iCloud Drive, en una carpeta o en un servidor WebDAV.
+Copias automáticas de tus ajustes y de tus cambios en secciones, en una carpeta que elijas o en un servidor WebDAV.
 
 Privacidad
 Tus datos de entrenamiento se quedan en tu dispositivo. Sin analíticas, sin rastreo. Las notificaciones push opcionales guardan tu ID de atleta de intervals.icu y un token del dispositivo en nuestro servidor, que se borran automáticamente a los 30 días. Código abierto bajo Apache 2.0.

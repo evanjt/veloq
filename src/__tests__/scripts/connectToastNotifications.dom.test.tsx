@@ -30,6 +30,8 @@ import { fakePhone } from '../__shared__/connectPhone';
 import { renderConnect } from '../__shared__/connectMantine';
 
 const raised: { current: ReturnType<typeof useToast> } = { current: () => {} };
+const NO_COPY = { holder: true, running: false, owed: 0, fill: null, asOf: null, bytes: null };
+
 function Probe() {
   const notify = useToast();
   useEffect(() => {
@@ -79,6 +81,8 @@ function unpairedSession(queries: QueryClient): Session {
     failed: false,
     connectedSince: null,
     held: false,
+    started: true,
+    woken: null,
   };
   return {
     subscribe: () => () => {},
@@ -87,10 +91,16 @@ function unpairedSession(queries: QueryClient): Session {
     start: async () => {},
     unlink: () => {},
     retry: () => {},
+    sync: {
+      subscribe: () => () => {},
+      get: () => NO_COPY,
+    },
     queries,
     connectionFacts: async () => null,
     importArchive: async () => {},
     exportLibrary: async () => {},
+    keepsCopy: async () => true,
+    setKeepsCopy: async () => {},
   } as unknown as Session;
 }
 

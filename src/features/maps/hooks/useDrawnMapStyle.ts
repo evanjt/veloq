@@ -7,7 +7,7 @@ import {
   type MapStyleType,
 } from '@/features/maps/components/mapStyles';
 import { drawnMapStyle } from '@/features/maps/lib/drawnMapStyle';
-import { useMapPreferences } from '@/features/settings/stores/MapPreferencesContext';
+import { useMapPreferences } from '@/features/settings/light';
 
 /**
  * The style a map surface draws for the style the athlete chose. Satellite

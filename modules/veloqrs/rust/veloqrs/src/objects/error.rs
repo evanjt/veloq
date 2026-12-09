@@ -38,8 +38,13 @@ pub enum VeloqError {
 impl VeloqError {
     /// A database failure carrying `msg` as written. This is the one place a
     /// `Database` error is built, so every site names it the same way.
+    ///
+    /// A message that reports a damaged file also starts the library check,
+    /// so the verdict is recorded without waiting for the schedule.
     pub(crate) fn database(msg: impl Into<String>) -> Self {
-        Self::Database { msg: msg.into() }
+        let msg = msg.into();
+        crate::persistence::library_check::check_after_corruption(&msg);
+        Self::Database { msg }
     }
 }
 

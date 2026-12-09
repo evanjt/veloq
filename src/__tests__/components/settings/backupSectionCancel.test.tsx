@@ -44,6 +44,7 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
   setAutoBackupEnabled: jest.fn(),
   getLastBackupTimestamp: () => null,
   pruneStaleDestinationStamps: jest.fn(),
+  hasEarlierIcloudBackups: () => false,
   getUnplacedBackupRecords: async () => [],
   getBackupFailures: () => ({}),
   getBackupFolderName: () => null,
@@ -61,9 +62,6 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
   testWebdavConnection: jest.fn(),
   webdavUrlProblem: () => null,
   isIcloudSupported: () => false,
-  isIcloudBackupOn: () => false,
-  setIcloudBackupOn: jest.fn(),
-  icloudBackupState: async () => 'unsupported',
   icloudBackend: { id: 'icloud', name: 'iCloud Drive' },
 }));
 

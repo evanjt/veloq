@@ -1,8 +1,8 @@
+import { recordingOwnerId } from '@/shared/app/recordingOwner';
 import { haversineDistance } from '@/shared/geo/distance';
 import { create } from 'zustand';
 
 import { getMaxPlausibleSpeed } from '@/shared/recording/sportCategoryDetector';
-import { useAuthStore } from '@/shared/app/AuthStore';
 import type { PauseInterval } from '@/features/recording/lib/pausedTime';
 import { getRecordingMode } from '@/features/recording/lib/recordingModes';
 import { summariseLap } from '@/features/recording/lib/savedLaps';
@@ -351,7 +351,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   startRecording: (type, mode, pairedEventId) => {
     set({
       status: 'recording',
-      athleteId: useAuthStore.getState().athleteId,
+      athleteId: recordingOwnerId(),
       activityType: type,
       mode,
       startTime: Date.now(),

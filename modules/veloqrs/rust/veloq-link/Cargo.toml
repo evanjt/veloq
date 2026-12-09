@@ -11,15 +11,23 @@ description = "The remote link's wire protocol: pairing derivations, reply frame
 default = []
 # The WebRTC client: offers a data channel, pairs, and asks the phone for reads.
 client = ["dep:str0m", "dep:getrandom"]
+# The portable relay: the room rules and a WebSocket server that applies them.
+relay = ["dep:tungstenite"]
+# Finds phones announcing the link on the local network by DNS service
+# discovery. The phone announces through the platform's own service, so the
+# engine never builds this.
+discover = ["dep:mdns-sd"]
 # Runs the known-answer tests that are kept for a release run.
 vault = []
 
 [dependencies]
 base64 = "0.23"
 flate2 = "1"
-serde_json = "1.0"
+serde_json = { version = "1.0", features = ["raw_value"] }
 subtle = "2.6"
 getrandom = { version = "0.4", optional = true }
+tungstenite = { version = "0.30", optional = true }
+mdns-sd = { version = "0.22", optional = true, default-features = false }
 
 # SHA-256 and HMAC come from the operating system on Apple targets and from
 # `sha2` and `hmac` on the rest, so an Apple build holds no hash crate of its own.

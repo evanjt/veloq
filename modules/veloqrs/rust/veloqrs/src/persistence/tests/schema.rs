@@ -165,3 +165,25 @@ fn an_upgrade_puts_every_ride_an_attempt_may_have_reached_in_doubt() {
         .unwrap();
     assert_eq!(in_doubt, ["parked", "retrying", "stranded"]);
 }
+
+#[test]
+fn a_library_made_at_an_earlier_schema_opens_at_the_current_one() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("earlier.db");
+    {
+        let conn = super::old_library::create_at_schema(&path, 57);
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 57);
+    }
+
+    let engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+
+    let version: i64 = engine
+        .db
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, i64::from(PersistentEngine::SCHEMA_VERSION));
+}

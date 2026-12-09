@@ -20,7 +20,8 @@
 // name. Its opening tag holds no `accessibilityLabel`, `aria-label` or spread, and nothing between
 // it and its closing tag, a nested press target's own children aside, is a `Text` of any kind. A
 // screen reader announces it as "button" and nothing else, which is what an icon-only control
-// with a role and no label does.
+// with a role and no label does. A role of `none` is exempt: it hides the target from a screen
+// reader, so nothing is announced.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
@@ -58,6 +59,8 @@ function openingTag(text, start) {
 }
 
 const SPREAD = /\{\s*\.\.\.\w+\s*\}/;
+// A role of none takes the target out of the accessibility tree, so nothing announces it.
+const HIDDEN_ROLE = /\baccessibilityRole=(?:"none"|\{'none'\})/;
 const NAMED = /\baccessibilityLabel\b|\baria-label\b/;
 const TEXT_CHILD = /<[\w.]*Text(?=[\s/>])/;
 const PRESS_TAG = /<\/?(?:TouchableOpacity|Pressable|PressTarget|AnimatedPressable)(?=[\s/>])/g;
@@ -117,7 +120,7 @@ function unnamedIn(text) {
   const lines = [];
   for (const { at, tag, children } of pressTargets(text)) {
     if (!tag.includes('accessibilityRole')) continue;
-    if (NAMED.test(tag) || SPREAD.test(tag)) continue;
+    if (NAMED.test(tag) || SPREAD.test(tag) || HIDDEN_ROLE.test(tag)) continue;
     const own = children();
     if (own === null || TEXT_CHILD.test(own)) continue;
     lines.push(text.slice(0, at).split('\n').length);

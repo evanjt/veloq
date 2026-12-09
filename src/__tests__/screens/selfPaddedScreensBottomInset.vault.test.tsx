@@ -16,6 +16,11 @@ import { headerLargeTitle } from '@/shared/app/screenHeaders';
 
 let mockSegments: string[] = [];
 
+jest.mock('@tanstack/react-query', () => {
+  const actual = jest.requireActual('@tanstack/react-query');
+  const queryClient = new actual.QueryClient();
+  return { ...actual, useQueryClient: () => queryClient };
+});
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useSegments: () => mockSegments,

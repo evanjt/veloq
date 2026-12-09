@@ -12,8 +12,14 @@ fn serial_state() -> MutexGuard<'static, ()> {
 #[path = "../migration_activity_census_has_series.rs"]
 mod migration_activity_census_has_series;
 
+#[path = "../migration_activity_edits.rs"]
+mod migration_activity_edits;
+
 #[path = "../migration_activity_metrics_source.rs"]
 mod migration_activity_metrics_source;
+
+#[path = "../migration_athlete_thresholds.rs"]
+mod migration_athlete_thresholds;
 
 #[path = "../migration_carry.rs"]
 mod migration_carry;
@@ -36,18 +42,44 @@ mod migration_route_numbers;
 #[path = "../migration_exercise_usage.rs"]
 mod migration_exercise_usage;
 
+#[path = "../migration_link_endpoints.rs"]
+mod migration_link_endpoints;
+
 #[path = "../migration_linked_devices.rs"]
 mod migration_linked_devices;
 
 #[path = "../migration_linked_device_scope.rs"]
 mod migration_linked_device_scope;
 
+#[path = "../migration_linked_device_renewal.rs"]
+mod migration_linked_device_renewal;
+
+#[path = "../migration_linked_device_lifetime.rs"]
+mod migration_linked_device_lifetime;
+
+#[path = "../migration_link_feed.rs"]
+mod migration_link_feed;
+
 #[path = "../migration_file_track_checks.rs"]
 mod migration_file_track_checks;
+#[path = "../migration_import_runs.rs"]
+mod migration_import_runs;
+
+#[path = "../migration_activity_body_crc.rs"]
+mod migration_activity_body_crc;
+
+#[path = "../migration_import_scan.rs"]
+mod migration_import_scan;
+#[path = "../migration_library_id.rs"]
+mod migration_library_id;
 #[path = "../migration_pack_state.rs"]
 mod migration_pack_state;
 #[path = "../migration_remote_spent.rs"]
 mod migration_remote_spent;
+#[path = "../migration_ride_original_lost.rs"]
+mod migration_ride_original_lost;
+#[path = "../migration_wellness_hrv_method.rs"]
+mod migration_wellness_hrv_method;
 
 #[path = "../migration_local_curves.rs"]
 mod migration_local_curves;
@@ -132,6 +164,14 @@ mod migration_drop_rank_record_flag;
 #[path = "../migration_push_runs_posted_entry.rs"]
 mod migration_push_runs_posted_entry;
 
+#[path = "../migration_saved_views.rs"]
+mod migration_saved_views;
+
+#[path = "../migration_activity_lines.rs"]
+mod migration_activity_lines;
+#[path = "../migration_link_wakes.rs"]
+mod migration_link_wakes;
+
 #[path = "../migration_upgrade.rs"]
 mod migration_upgrade;
 
@@ -155,3 +195,15 @@ mod upgrade_scale;
 
 #[path = "../upgrade_timing.rs"]
 mod upgrade_timing;
+
+#[path = "../migration_ride_sources.rs"]
+mod migration_ride_sources;
+
+#[path = "../migration_library_sources.rs"]
+mod migration_library_sources;
+
+#[path = "../migration_wellness_vitals_source.rs"]
+mod migration_wellness_vitals_source;
+
+#[path = "../migration_zone_settings.rs"]
+mod migration_zone_settings;

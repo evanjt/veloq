@@ -183,6 +183,74 @@ pub(crate) fn track_collection(conn: &Connection, activity_id: &str) -> String {
     )
 }
 
+/// The most lines one tracks layer draws. A filter that keeps more answers an
+/// empty layer and the count it kept, so the page can say how many it left out.
+pub(crate) const TRACKS_CEILING: usize = 2_000;
+
+/// A tracks layer: the GeoJSON text and the counts that say what it holds.
+pub(crate) struct TracksLayer {
+    pub text: String,
+    /// The activities the filter kept, drawn or not.
+    pub count: u32,
+    /// The lines in `text`.
+    pub drawn: u32,
+}
+
+/// The lines of `kept`, the activities a map filter keeps newest first, as a
+/// `FeatureCollection` of `LineString`s carrying `id`, `sport` and `date`
+/// (epoch seconds).
+///
+/// More than [`TRACKS_CEILING`] kept draws nothing. Otherwise the `limit`
+/// newest are drawn, those with a stored line; an activity whose line is not
+/// written yet is not drawn.
+pub(crate) fn tracks_collection(
+    conn: &Connection,
+    kept: &[crate::persistence::MapActivityComplete],
+    limit: usize,
+) -> TracksLayer {
+    let count = kept.len() as u32;
+    if kept.len() > TRACKS_CEILING {
+        return TracksLayer {
+            text: EMPTY_COLLECTION.to_string(),
+            count,
+            drawn: 0,
+        };
+    }
+    let wanted: Vec<&crate::persistence::MapActivityComplete> = kept.iter().take(limit).collect();
+    let ids: Vec<String> = wanted.iter().map(|a| a.activity_id.clone()).collect();
+    let lines = crate::persistence::activity_lines::lines_for(conn, &ids);
+    let mut out = String::from(r#"{"type":"FeatureCollection","features":["#);
+    let mut drawn = 0u32;
+    for activity in wanted {
+        let Some(points) = lines.get(&activity.activity_id).filter(|p| has_line(p)) else {
+            continue;
+        };
+        if drawn > 0 {
+            out.push(',');
+        }
+        let id = serde_json::to_string(&activity.activity_id).unwrap_or_else(|_| "null".into());
+        let sport = serde_json::to_string(&activity.sport_type).unwrap_or_else(|_| "null".into());
+        let _ = write!(
+            out,
+            r#"{{"type":"Feature","id":{id},"properties":{{"id":{id},"sport":{sport},"date":{}}},"geometry":{{"type":"LineString","coordinates":["#,
+            if activity.date.is_finite() {
+                activity.date as i64
+            } else {
+                0
+            },
+        );
+        push_positions(&mut out, points);
+        out.push_str("]}}");
+        drawn += 1;
+    }
+    out.push_str("]}");
+    TracksLayer {
+        text: out,
+        count,
+        drawn,
+    }
+}
+
 /// One activity's stored line, read off the engine lock.
 fn track(activity_id: &str) -> Result<Vec<u8>, u16> {
     crate::objects::error::with_reader(|conn| {

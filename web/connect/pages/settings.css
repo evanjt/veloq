@@ -1,18 +1,18 @@
 .settings-page {
   display: grid;
   grid-template-columns: var(--web-layout-sidebar) minmax(0, var(--web-layout-form-max));
-  gap: var(--space-xl);
+  gap: var(--web-space-xl);
   align-items: start;
 }
 
 #settings-list {
   position: sticky;
-  top: var(--space-md);
+  top: var(--web-space-md);
 }
 
 #settings-list .settings-group-title {
-  margin: var(--space-md) 0 var(--space-xs);
-  padding: 0 var(--space-sm);
+  margin: var(--web-space-md) 0 var(--web-space-xs);
+  padding: 0 var(--web-space-sm);
   font-size: var(--web-type-caption-size);
   line-height: var(--web-type-caption-line);
   font-weight: 600;
@@ -30,7 +30,7 @@
   display: flex;
   align-items: center;
   min-height: var(--web-size-row);
-  padding: 0 var(--space-sm);
+  padding: 0 var(--web-space-sm);
   border-radius: var(--web-radius-md);
   color: var(--colour-text-primary);
   text-decoration: none;
@@ -59,21 +59,21 @@
 }
 
 .settings-form .panel-title {
-  margin: 0 0 var(--space-xs);
+  margin: 0 0 var(--web-space-xs);
   font-size: var(--web-type-heading-size);
   line-height: var(--web-type-heading-line);
 }
 
 .settings-landing {
   display: grid;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   min-width: 0;
 }
 
 .settings-facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  column-gap: var(--space-lg);
+  column-gap: var(--web-space-lg);
   margin: 0;
 }
 
@@ -100,7 +100,7 @@
 .settings-table th,
 .settings-table td {
   height: var(--web-size-row);
-  padding: 0 var(--space-sm);
+  padding: 0 var(--web-space-sm);
   text-align: left;
   font-weight: 400;
   white-space: nowrap;
@@ -117,7 +117,7 @@
 }
 
 .settings-table caption {
-  padding: var(--space-md) var(--space-sm) var(--space-xs);
+  padding: var(--web-space-md) var(--web-space-sm) var(--web-space-xs);
   text-align: left;
   font-weight: 600;
 }
@@ -128,7 +128,7 @@
 }
 
 #thresholds-pane #settings-zones {
-  margin-top: var(--space-lg);
+  margin-top: var(--web-space-lg);
 }
 
 #settings .hint,
@@ -146,22 +146,22 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   min-height: var(--web-size-row);
-  padding: var(--space-xs) 0;
+  padding: var(--web-space-xs) 0;
   border-bottom: var(--stroke-1) solid var(--colour-border);
 }
 
 #import {
-  margin-top: var(--space-xl);
+  margin-top: var(--web-space-xl);
   max-width: var(--web-layout-form-max);
 }
 
-@media (min-width: 1100px) {
+@media (min-width: 68.75rem) {
   .settings-form {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, var(--web-layout-control-max));
-    column-gap: var(--space-xl);
+    column-gap: var(--web-space-xl);
     align-items: start;
   }
 
@@ -181,7 +181,7 @@
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 45rem) {
   .settings-page {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -1,3 +1,4 @@
+import { recordingOwnerId } from '@/shared/app/recordingOwner';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 
@@ -5,7 +6,6 @@ import { debug } from '@/shared/debug/debug';
 import { isActivityType, type RecordingBackup } from '@/types';
 import type { ReviewDraft } from '../../types';
 import { replaceFile } from '@/shared/native/replaceFile';
-import { useAuthStore } from '@/shared/app/AuthStore';
 import { safeJsonParse } from '@/shared/validation/validation';
 import { documentFile } from './recordingFiles';
 
@@ -319,7 +319,7 @@ async function clearTemporaryBackup(path: string): Promise<void> {
 }
 
 export async function loadRecordingBackup(
-  athleteId = useAuthStore.getState().athleteId
+  athleteId = recordingOwnerId()
 ): Promise<RecordingBackup | null> {
   const path = backupPath(athleteId);
   return queueBackupOperation(path, async () => {
@@ -371,7 +371,7 @@ export async function adoptRecordingBackup(from: string, to: string): Promise<vo
 }
 
 export async function clearRecordingBackup(
-  athleteId = useAuthStore.getState().athleteId,
+  athleteId = recordingOwnerId(),
   expected?: Pick<RecordingBackup, 'athleteId' | 'startTime'> &
     Partial<Pick<RecordingBackup, 'savedAt'>>
 ): Promise<void> {

@@ -140,6 +140,7 @@ export const SECTION_READS = [
   'section.excluded',
   'section.standing',
   'sections.retired',
+  'sections.names',
   'geo.sections',
   'geo.section',
   'geo.sectionPasses',
@@ -357,6 +358,10 @@ export type WritePolicy = { safe: 'undo' | 'confirm'; reason: string };
  */
 export const WRITE_POLICY: Record<string, WritePolicy> = {
   'section.rename': { safe: 'undo', reason: 'renamed back to the old name' },
+  'section.removeName': {
+    safe: 'confirm',
+    reason: 'the name is gone for good, and no other write brings it back',
+  },
   'section.setLift': { safe: 'undo', reason: 'set back to the old value' },
   'section.accept': { safe: 'undo', reason: 'section.unaccept returns it to suggested' },
   'section.acceptMany': { safe: 'undo', reason: 'section.unaccept returns them to suggested' },
@@ -390,6 +395,14 @@ export const WRITE_POLICY: Record<string, WritePolicy> = {
   'route.resetReference': { safe: 'undo', reason: 'set back to the previous reference' },
   'heatmap.setHidden': { safe: 'undo', reason: 'the opposite switch is sent' },
   'heatmap.setHiddenMany': { safe: 'undo', reason: 'the opposite switch is sent' },
+  'activity.readyMany': {
+    safe: 'undo',
+    reason: 'activity.stopReadyMany ends it, and it only reads from the source',
+  },
+  'activity.stopReadyMany': {
+    safe: 'undo',
+    reason: 'activity.readyMany starts it again over the same list',
+  },
   'detection.setEnabled': {
     safe: 'confirm',
     reason: 'a change recuts every section and route, which no undo takes back',
@@ -402,10 +415,26 @@ export const WRITE_POLICY: Record<string, WritePolicy> = {
     safe: 'confirm',
     reason: 'a change recuts every section and route, which no undo takes back',
   },
+  'detection.previewStart': {
+    safe: 'undo',
+    reason: 'it stores nothing, and detection.previewCancel stops the run',
+  },
+  'detection.previewCancel': {
+    safe: 'undo',
+    reason: 'it stores nothing, and detection.previewStart runs the preview again',
+  },
+  'calendar.fetchWindow': {
+    safe: 'undo',
+    reason: 'the same days are fetched again from the source, which holds the events',
+  },
   'settings.set': { safe: 'undo', reason: 'a setting is one value the athlete can set back' },
   'settings.setThreshold': {
     safe: 'undo',
     reason: 'a threshold is one value the athlete can set back',
+  },
+  'settings.setZones': {
+    safe: 'undo',
+    reason: 'a list of zone edges is one value the athlete can set back',
   },
   'strength.saveWorkout': {
     safe: 'undo',
@@ -430,17 +459,32 @@ export const WRITE_POLICY: Record<string, WritePolicy> = {
     safe: 'confirm',
     reason: 'the exercise chosen for the sets is dropped and the watch exercise returns',
   },
+  'views.save': {
+    safe: 'undo',
+    reason: 'views.remove takes the view out, and a replaced address is saved again',
+  },
+  'views.rename': { safe: 'undo', reason: 'renamed back to the old name' },
+  'views.reorder': { safe: 'undo', reason: 'the previous order is sent again' },
+  'views.remove': { safe: 'undo', reason: 'views.save keeps the same name and address again' },
   'import.begin': {
     safe: 'confirm',
     reason: 'the athlete picks the archive and the commit asks before it changes the library',
   },
   'import.commit': {
+    safe: 'undo',
+    reason: 'the commit scans the archive and stores nothing, and import.cancel discards it',
+  },
+  'import.confirm': {
     safe: 'confirm',
-    reason: 'the athlete picks the archive and the commit asks before it changes the library',
+    reason: 'the athlete reads the scan of the archive and confirms before the library changes',
   },
   'import.cancel': {
     safe: 'undo',
     reason: 'nothing was written to the library, so nothing is lost',
+  },
+  'import.stop': {
+    safe: 'undo',
+    reason: 'what the job stored stays, and the same files can be sent again to finish the rest',
   },
   'export.begin': { safe: 'undo', reason: 'writes a spool and nothing in the library' },
   'export.status': { safe: 'undo', reason: 'reads a spool and nothing in the library' },

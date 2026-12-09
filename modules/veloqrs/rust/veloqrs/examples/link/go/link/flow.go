@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"time"
 )
 
@@ -16,12 +17,20 @@ type Settings struct {
 	Name    string
 	Version string
 	Wait    time.Duration
+	// PhoneAddress is an address the athlete gave for the phone's direct listener. It is tried before the kept one.
+	PhoneAddress netip.AddrPort
+	// Endpoints name the relay and STUN server this run uses in place of Veloq's own.
+	Endpoints Endpoints
+	// DirectOnly never contacts the relay: a reconnect that cannot reach the phone's address fails.
+	DirectOnly bool
 }
 
 const (
 	channelWait   = 15 * time.Second
 	reconnectWait = 20 * time.Second
 	pollEvery     = 500 * time.Millisecond
+	// directWait is how long a direct attempt gets to open and say hello before the relay is used.
+	directWait = 3 * time.Second
 )
 
 // Pair links this computer to the phone. show is handed the invitation text to draw as a QR code.
@@ -34,13 +43,13 @@ func Pair(exchange Exchange, settings Settings, now time.Time, show func(string)
 	if err != nil {
 		return Saved{}, nil, Hello{}, err
 	}
-	room, secret, invitation, err := invite(fingerprint, now)
+	room, secret, invitation, err := invite(fingerprint, now, settings.Endpoints)
 	if err != nil {
 		return Saved{}, nil, Hello{}, err
 	}
 	show(invitation)
 
-	conn, offer, err := Offer(identity)
+	conn, offer, err := Offer(identity, settings.Endpoints)
 	if err != nil {
 		return Saved{}, nil, Hello{}, err
 	}
@@ -66,11 +75,13 @@ func Pair(exchange Exchange, settings Settings, now time.Time, show func(string)
 	if err != nil {
 		return closeOnError(err)
 	}
-	return Saved{Certificate: identity.PEM, Secret: EncodeSecret(secret), Phone: phone}, conn, hello, nil
+	saved := Saved{Certificate: identity.PEM, Secret: EncodeSecret(secret), Phone: phone}
+	saved.WithHello(hello)
+	return saved, conn, hello, nil
 }
 
 // invite makes the room, the one-time secret and the text the QR code carries.
-func invite(fingerprint string, now time.Time) (string, []byte, string, error) {
+func invite(fingerprint string, now time.Time, endpoints Endpoints) (string, []byte, string, error) {
 	roomBytes := make([]byte, 16)
 	secret := make([]byte, SecretBytes)
 	if _, err := rand.Read(roomBytes); err != nil {
@@ -80,7 +91,7 @@ func invite(fingerprint string, now time.Time) (string, []byte, string, error) {
 		return "", nil, "", err
 	}
 	room := EncodeSecret(roomBytes)
-	text, err := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"v":      2,
 		"room":   room,
 		"secret": EncodeSecret(secret),
@@ -88,7 +99,14 @@ func invite(fingerprint string, now time.Time) (string, []byte, string, error) {
 		"exp":    now.Unix() + PairingTTL,
 		"kind":   "computer",
 		"scope":  []string{"read"},
-	})
+	}
+	if endpoints.Relay != "" {
+		fields["relay"] = endpoints.Relay
+	}
+	if endpoints.STUN != "" {
+		fields["stun"] = endpoints.STUN
+	}
+	text, err := json.Marshal(fields)
 	return room, secret, string(text), err
 }
 
@@ -141,8 +159,62 @@ func awaitConfirmation(conn *Connection, wait time.Duration) error {
 	}
 }
 
-// Reconnect links to the phone paired earlier, with no QR, in the room the pairing secret derives.
+// ErrNoPhoneAddress is the failure of a direct-only reconnect that has no address to try.
+var ErrNoPhoneAddress = errors.New("direct connection only, and no phone address is known: set VELOQ_LINK_PHONE or connect once through the relay")
+
+// Unreachable is the failure of a direct-only reconnect whose address did not answer.
+type Unreachable struct{ Address netip.AddrPort }
+
+func (u Unreachable) Error() string {
+	return fmt.Sprintf("the phone did not answer at %s: open Veloq on it, on the same network, with direct connections switched on", u.Address)
+}
+
+// Reconnect links to the phone paired earlier, with no QR. An address the athlete gave, else the one the pairing kept, is tried first with no relay and no ICE server. When it does not open within a few seconds the relay is used, unless settings.DirectOnly is set, which fails instead.
 func Reconnect(exchange Exchange, settings Settings, saved Saved) (*Connection, Hello, error) {
+	address, known := saved.Address()
+	if settings.PhoneAddress.IsValid() {
+		address, known = settings.PhoneAddress, true
+	}
+	switch {
+	case known:
+		if conn, hello, err := reconnectDirect(settings, saved, address); err == nil {
+			return conn, hello, nil
+		}
+		if settings.DirectOnly {
+			return nil, Hello{}, Unreachable{address}
+		}
+	case settings.DirectOnly:
+		return nil, Hello{}, ErrNoPhoneAddress
+	}
+	return reconnectRelayed(exchange, settings, saved)
+}
+
+func reconnectDirect(settings Settings, saved Saved, address netip.AddrPort) (*Connection, Hello, error) {
+	identity, err := IdentityFromPEM(saved.Certificate)
+	if err != nil {
+		return nil, Hello{}, err
+	}
+	secret, err := DecodeSecret(saved.Secret)
+	if err != nil {
+		return nil, Hello{}, err
+	}
+	conn, err := Direct(identity, secret, saved.Phone, address)
+	if err != nil {
+		return nil, Hello{}, err
+	}
+	if err := conn.Open(directWait); err != nil {
+		conn.Close()
+		return nil, Hello{}, err
+	}
+	hello, err := conn.Hello(settings.Name, settings.Version, directWait)
+	if err != nil {
+		conn.Close()
+		return nil, Hello{}, err
+	}
+	return conn, hello, nil
+}
+
+func reconnectRelayed(exchange Exchange, settings Settings, saved Saved) (*Connection, Hello, error) {
 	identity, err := IdentityFromPEM(saved.Certificate)
 	if err != nil {
 		return nil, Hello{}, err
@@ -155,7 +227,7 @@ func Reconnect(exchange Exchange, settings Settings, saved Saved) (*Connection, 
 	if err != nil {
 		return nil, Hello{}, err
 	}
-	conn, offer, err := Offer(identity)
+	conn, offer, err := Offer(identity, settings.Endpoints)
 	if err != nil {
 		return nil, Hello{}, err
 	}
@@ -198,7 +270,7 @@ func ReadLibrary(conn *Connection, wall int64, wait time.Duration) ([]Read, erro
 	}
 	pending := make([]*Pending, len(asks))
 	for i, ask := range asks {
-		sent, err := conn.Send(ask.method, ask.params, true)
+		sent, err := conn.SendRead(ask.method, ask.params)
 		if err != nil {
 			return nil, err
 		}
@@ -223,7 +295,7 @@ func ReadLibrary(conn *Connection, wall int64, wait time.Duration) ([]Read, erro
 	if len(page.Cards) == 0 {
 		return reads, nil
 	}
-	sent, err := conn.Send("activity.record", map[string]any{"id": page.Cards[0].ID}, true)
+	sent, err := conn.SendRead("activity.record", map[string]any{"id": page.Cards[0].ID})
 	if err != nil {
 		return nil, err
 	}

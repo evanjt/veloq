@@ -48,9 +48,11 @@ export function RailGlyph({ icon, selected }: { icon: RailIcon; selected: boolea
       aria-hidden="true"
       focusable="false"
       fill={selected && (icon === 'feed' || icon === 'map') ? 'currentColor' : 'none'}
-      fillOpacity={0.2}
       stroke="currentColor"
-      strokeWidth={selected ? 2 : 1.75}
+      style={{
+        fillOpacity: 'var(--opacity-glyph-fill)',
+        strokeWidth: selected ? 'var(--stroke-2)' : 'var(--stroke-icon)',
+      }}
       strokeLinecap="round"
       strokeLinejoin="round"
     >

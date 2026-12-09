@@ -1,4 +1,4 @@
-import { useDrawnMapStyle } from '@/features/maps/hooks/useDrawnMapStyle';
+import { useDrawnMapStyle } from '@/features/maps';
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -25,6 +25,7 @@ import {
   spacing,
   typography,
   themePalette,
+  sizes,
 } from '@/theme';
 import { useMapPreferences } from '@/features/settings';
 import { type TerrainSnapshotWebViewRef } from '@/features/maps';
@@ -924,8 +925,8 @@ const styles = StyleSheet.create({
     zIndex: ABOVE_PRESS_OVERLAY,
   },
   iconContainer: {
-    width: 28,
-    height: 28,
+    width: sizes.iconTile,
+    height: sizes.iconTile,
     borderRadius: layout.borderRadiusSm,
     justifyContent: 'center',
     alignItems: 'center',

@@ -1,3 +1,4 @@
+import { useRecordingOwner } from '@/shared/app/recordingOwner';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -5,7 +6,6 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { useMetricSystem, useTheme } from '@/shared/app';
-import { useAuthStore } from '@/shared/app/AuthStore';
 import { replaceTo, navigateTo } from '@/shared/app/navigation';
 import { useBackIntercept } from '@/shared/app/useBackIntercept';
 import { useBottomClearance, Spinner } from '@/shared/ui';
@@ -44,6 +44,7 @@ import {
   useAlwaysLocationPrompt,
   useCanRecord,
   usePermissionUpgrade,
+  useSwitchToApiKey,
   useUploadPermissionStore,
   useRecordingKeepAwake,
   useRecordingHandlers,
@@ -69,7 +70,7 @@ function RecordingScreenContent() {
   // not know goes to the picker and starts nothing.
   const activityType = parseRecordingType(type);
   const recordingAthleteId = useRecordingStore((s) => s.athleteId);
-  const signedInAthleteId = useAuthStore((s) => s.athleteId);
+  const signedInAthleteId = useRecordingOwner();
   useEffect(() => {
     if (activityType === null) replaceTo('/record');
   }, [activityType]);
@@ -91,7 +92,13 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
   // Every one-tap surface deep-links here rather than to the picker, so the gate
   // the picker applies has to be applied here too or it is not a gate at all.
   const { canRecord, reason } = useCanRecord();
-  const { upgradePermissions, isUpgrading, error: upgradeError } = usePermissionUpgrade();
+  const {
+    upgradePermissions,
+    isUpgrading,
+    error: upgradeError,
+    offersApiKey,
+  } = usePermissionUpgrade();
+  const apiKey = useSwitchToApiKey();
   const ridingWithoutScope = useUploadPermissionStore((s) => s.recordingWithoutScope);
   const continueWithoutScope = useUploadPermissionStore((s) => s.continueWithoutScope);
   const warnedPastScope = reason === 'no_permission' && ridingWithoutScope;
@@ -287,9 +294,10 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
         <RecordingGate
           reason={reason}
           onGrantAccess={upgradePermissions}
+          onUseApiKey={offersApiKey ? apiKey.switchToApiKey : undefined}
           onContinue={continueWithoutScope}
           isUpgrading={isUpgrading}
-          error={upgradeError}
+          error={upgradeError ?? apiKey.error}
         />
         <RecordingCloseButton />
       </View>

@@ -1,0 +1,11 @@
+# One design reference screen, run on its own so a hang names it.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../../helpers/capture-design-ref.yaml
+    env:
+      LINK: "veloq://recordings"
+      TARGET: "recordings-list"
+      READY: "recordings-list"
+      NAME: "recordings"
+      PAGES: "1"

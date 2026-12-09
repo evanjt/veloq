@@ -78,3 +78,36 @@ export async function readStoredActivityCountMirror(): Promise<number> {
     return 0;
   }
 }
+
+/**
+ * The engine's `__library_id`, mirrored the same way and for the same reason
+ * as the athlete id above: the login screen meets a library filled from files
+ * with the engine closed, and the id is what says a source signing in adopts
+ * it rather than meeting a stranger's. Removed by `wipeLibrary`.
+ */
+const LIBRARY_ID_KEY = 'cached_library_id';
+
+export async function rememberLibraryId(libraryId: string): Promise<void> {
+  if (!libraryId) return;
+  try {
+    await AsyncStorage.setItem(LIBRARY_ID_KEY, libraryId);
+  } catch {
+    // Best-effort, as above
+  }
+}
+
+export async function forgetLibraryIdMirror(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(LIBRARY_ID_KEY);
+  } catch {
+    // Best-effort, as above
+  }
+}
+
+export async function readLibraryIdMirror(): Promise<string | null> {
+  try {
+    return await AsyncStorage.getItem(LIBRARY_ID_KEY);
+  } catch {
+    return null;
+  }
+}

@@ -28,7 +28,7 @@ Notifikationer
 En notifikation med rutens navn og eventuelle personlige rekorder, når en ny aktivitet kommer ind. Slået fra, til du slår den til.
 
 Sikkerhedskopier
-Automatiske sikkerhedskopier af dine indstillinger og sektionsredigeringer til iCloud Drev, en mappe eller en WebDAV-server.
+Automatiske sikkerhedskopier af dine indstillinger og sektionsredigeringer til en mappe, du vælger, eller en WebDAV-server.
 
 Privatliv
 Dine træningsdata bliver på din enhed. Ingen analyse, ingen sporing. Valgfrie push-notifikationer gemmer dit intervals.icu-atlet-id og et enhedstoken på vores server, som slettes automatisk efter 30 dage. Open source under Apache 2.0.

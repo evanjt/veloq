@@ -175,9 +175,10 @@ describe('chevrons on the settings screens', () => {
 
   vaultIt('draws the shared chevron on the data field tile slot rows', async () => {
     const tree = await render(<RecordingDataFieldsScreen />);
-    const tileSlots = tree.queryAllByTestId(/^settings-tile-/).length;
+    const tileSlots = tree.queryAllByTestId(/^settings-tile-(?!remove-)/).length;
+    const addRows = tree.queryAllByTestId(/^settings-add-/).length;
     expect(tileSlots).toBeGreaterThan(0);
-    expectOnlyRowChevrons(tree, tileSlots);
+    expectOnlyRowChevrons(tree, tileSlots + addRows);
   });
 
   vaultIt(

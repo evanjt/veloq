@@ -58,6 +58,32 @@ impl FitIntake {
     }
 }
 
+/// What a decoded FIT file gave an activity, by what its sport reads.
+pub(crate) enum ParsedFit {
+    Sets(Vec<FitExerciseSet>),
+    PoolSwim(FitPoolSwim),
+}
+
+impl ParsedFit {
+    /// Decode `data` for what `intake` reads from it.
+    pub(crate) fn read(
+        intake: FitIntake,
+        data: &[u8],
+    ) -> Result<ParsedFit, crate::fit::FitParseError> {
+        match intake {
+            FitIntake::Strength => crate::fit::parse_fit_strength_sets(data).map(ParsedFit::Sets),
+            FitIntake::PoolSwim => crate::fit::parse_fit_pool_swim(data).map(ParsedFit::PoolSwim),
+        }
+    }
+
+    pub(crate) fn describe(&self) -> String {
+        match self {
+            ParsedFit::Sets(sets) => format!("{} sets", sets.len()),
+            ParsedFit::PoolSwim(swim) => format!("{} lengths", swim.lengths.len()),
+        }
+    }
+}
+
 /// The sports whose activities are owed a FIT download, as an SQL list. One
 /// per intake, so the queue and [`FitIntake::for_sport`] name the same sports.
 const OWED_FIT_SPORTS: &str = "('WeightTraining', 'Swim')";
@@ -151,6 +177,27 @@ impl PersistentEngine {
         };
         self.store_exercise_sets(activity_id, sets)?;
         self.mark_fit_outcome(activity_id, outcome)
+    }
+
+    /// Store what a decoded FIT file gave an activity and settle its verdict:
+    /// `None` is a file the decoder refused.
+    pub(crate) fn settle_parsed_fit(
+        &self,
+        activity_id: &str,
+        parsed: Option<&ParsedFit>,
+    ) -> SqlResult<()> {
+        match parsed {
+            Some(ParsedFit::Sets(sets)) => self.settle_exercise_sets(activity_id, sets),
+            Some(ParsedFit::PoolSwim(swim)) => self.settle_pool_swim(activity_id, swim),
+            None => self.mark_fit_outcome(activity_id, FitOutcome::Undecodable),
+        }
+    }
+
+    /// Read a FIT file in hand for what the activity's stored sport reads, and
+    /// settle it. A file the decoder refuses is settled as undecodable.
+    pub(crate) fn settle_fit_bytes(&self, activity_id: &str, data: &[u8]) -> SqlResult<()> {
+        let parsed = ParsedFit::read(self.fit_intake(activity_id)?, data).ok();
+        self.settle_parsed_fit(activity_id, parsed.as_ref())
     }
 
     /// Store the lengths and pool length a FIT file gave a pool swim and settle
@@ -1038,16 +1085,36 @@ pub(crate) mod pooled {
         conn: &Connection,
         exercise_category: u16,
     ) -> SqlResult<Vec<(String, String, i64, FitExerciseSet)>> {
-        let mut stmt = conn.prepare(
+        history_rows(conn, Some(exercise_category))
+    }
+
+    /// Every active set of a named exercise, all time, in the order `exercise_history` reads
+    /// one category.
+    pub(crate) fn all_exercise_history(
+        conn: &Connection,
+    ) -> SqlResult<Vec<(String, String, i64, FitExerciseSet)>> {
+        history_rows(conn, None)
+    }
+
+    fn history_rows(
+        conn: &Connection,
+        exercise_category: Option<u16>,
+    ) -> SqlResult<Vec<(String, String, i64, FitExerciseSet)>> {
+        let category_filter = if exercise_category.is_some() {
+            "es.exercise_category = ?1"
+        } else {
+            "?1 IS NULL AND es.exercise_category NOT IN (65534, 65535)"
+        };
+        let mut stmt = conn.prepare(&format!(
             "SELECT es.activity_id, am.name, am.date, es.set_order, es.exercise_category,
                     es.exercise_name, es.set_type, es.repetitions, es.weight_kg,
                     es.duration_secs, es.start_time
              FROM exercise_sets es
              INNER JOIN activity_metrics am ON am.activity_id = es.activity_id
-             WHERE am.sport_type = 'WeightTraining' AND es.exercise_category = ?
+             WHERE am.sport_type = 'WeightTraining' AND {category_filter}
                AND es.set_type = 0
-             ORDER BY am.date, es.activity_id, es.set_order",
-        )?;
+             ORDER BY am.date, es.activity_id, es.set_order"
+        ))?;
         stmt.query_map([exercise_category], |row| {
             Ok((
                 row.get(0)?,

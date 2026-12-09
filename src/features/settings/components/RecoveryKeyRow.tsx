@@ -62,7 +62,7 @@ export function RecoveryKeyRow() {
   }, [t]);
 
   const state = status?.saved
-    ? t('backup.recoveryKeySavedOn', { date: formatFullDate(new Date(status.savedOn)) })
+    ? t('backup.recoveryKeySavedOn', { date: formatFullDate(status.savedOn) })
     : t('backup.recoveryKeyNotSaved');
   const consequence = status && !status.saved ? t('backup.recoveryKeyConsequence') : null;
   const iconColor = isDark ? darkColors.textSecondary : colors.textSecondary;

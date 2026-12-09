@@ -3,7 +3,7 @@
 }
 
 .page-intro {
-  margin: 0 0 var(--space-md);
+  margin: 0 0 var(--web-space-md);
   color: var(--text-muted);
 }
 
@@ -11,8 +11,8 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-md);
-  margin-bottom: var(--space-md);
+  gap: var(--web-space-md);
+  margin-bottom: var(--web-space-md);
 }
 
 .detail-facts {
@@ -21,11 +21,11 @@
 }
 
 .detail-provenance {
-  margin-left: var(--space-sm);
+  margin-left: var(--web-space-sm);
 }
 
 .recording-status p {
-  margin: var(--space-xs) 0;
+  margin: var(--web-space-xs) 0;
 }
 
 .recording-status .recording-phone {
@@ -33,5 +33,5 @@
 }
 
 #recording-notes {
-  margin-top: var(--space-lg);
+  margin-top: var(--web-space-lg);
 }

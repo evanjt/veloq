@@ -1,12 +1,15 @@
 /**
- * The athlete's choice to keep a library filled from activity files, with no
- * connector and no account.
+ * The athlete's choice to keep the library with no intervals.icu credential:
+ * a library filled from activity files, or one whose intervals.icu source was
+ * removed beside the sources it still has.
  *
- * Every other session is a credential in the keychain. This one has none, so
- * the choice itself is stored, in AsyncStorage rather than the keychain: the
- * keychain outlives an uninstall on iOS, and a reinstall must open on the
- * sign-in screen, not on a library that is no longer there. Any sign-in,
- * sign-out or sign-out that deletes the data removes it.
+ * An intervals.icu session is a credential in the keychain. This one has none,
+ * so the choice itself is stored, in AsyncStorage rather than the keychain:
+ * the keychain outlives an uninstall on iOS, and a reinstall must open on the
+ * sign-in screen, not on a library that is no longer there. It opens the
+ * library at launch, and the library's sources, which the engine lists once it
+ * is open, say what the session is. Any sign-in, sign-out or sign-out that
+ * deletes the data removes it.
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';

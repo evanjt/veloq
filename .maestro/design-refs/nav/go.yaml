@@ -1,0 +1,15 @@
+# Opens LINK and waits for the element TARGET, the one way back to a known place.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../../helpers/open-link.yaml
+    env:
+      LINK: ${LINK}
+      TARGET: ${TARGET}
+- extendedWaitUntil:
+    visible:
+      id: ${TARGET}
+    timeout: 20000
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 3000

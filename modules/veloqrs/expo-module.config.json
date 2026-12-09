@@ -5,7 +5,7 @@
     "modules": []
   },
   "android": {
-    "modules": ["com.veloq.VeloqPushModule"],
+    "modules": ["com.veloq.VeloqPushModule", "com.veloq.VeloqImportModule"],
     "packageClassNames": ["com.veloq.VeloqrsPackage"]
   }
 }

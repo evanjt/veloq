@@ -1,14 +1,15 @@
 /**
- * Which session the credentials in the keychain make.
+ * Which session the credentials in the keychain and the library's sources make.
  *
  * Pure, so launch and the tests read one rule. An intervals.icu credential
- * decides first, and a Garmin key beside it changes nothing: the key is a
- * second connector on that account. A Garmin key is a session of its own only
- * when it is held with the library identity a Garmin-only sign-in wrote and no
- * intervals.icu credential exists. A key alone is what an intervals.icu
- * sign-out leaves behind, and it signs nobody in. A library filled from files
- * alone has no credential at all: the athlete's choice to keep one is the
- * session, and any credential beside it takes its place.
+ * decides first. A Garmin key is the session when the library lists a Garmin
+ * source, or, before the engine has opened, when it is held with the library
+ * identity a Garmin-only sign-in wrote. A key alone with no library to list it
+ * is what an intervals.icu sign-out leaves behind, and it signs nobody in.
+ * Otherwise the library itself is the session: once the engine is open and
+ * lists the sources, the session lives while the library does, whatever was
+ * removed from it, and before then the athlete's stored choice to keep it is
+ * what opens it.
  */
 
 import { DEMO_ATHLETE_ID, type AuthMethod } from '@/shared/app/source';
@@ -62,15 +63,34 @@ interface StoredSession {
   isAuthenticated: boolean;
 }
 
-/** OAuth first, then an API key, then a Garmin key alone, then a files library. */
-export function resolveStoredSession(stored: StoredCredentials): StoredSession {
+/** A source the engine lists for the library. */
+export type LibrarySourceKind =
+  'intervals' | 'garmin' | 'files' | 'phone' | 'healthConnect' | 'appleHealth';
+
+/** The library the engine holds, read once it is open. */
+export interface StoredLibrary {
+  /** The sources connected now; a removed one is not listed. */
+  connected: readonly LibrarySourceKind[];
+}
+
+/**
+ * OAuth first, then an API key, then a Garmin key, then the library itself.
+ * `library` is null while the engine is closed, as it is at launch.
+ */
+export function resolveStoredSession(
+  stored: StoredCredentials,
+  library: StoredLibrary | null = null
+): StoredSession {
   if (present(stored.athleteId)) {
     if (present(stored.accessToken)) return { authMethod: 'oauth', isAuthenticated: true };
     if (present(stored.apiKey)) return { authMethod: 'apiKey', isAuthenticated: true };
-    if (present(stored.garminKey) && isGarminAthleteId(stored.athleteId.trim())) {
-      return { authMethod: 'garmin', isAuthenticated: true };
-    }
   }
-  if (stored.filesSource === true) return { authMethod: 'files', isAuthenticated: true };
+  if (present(stored.garminKey)) {
+    const listed = library
+      ? library.connected.includes('garmin')
+      : present(stored.athleteId) && isGarminAthleteId(stored.athleteId.trim());
+    if (listed) return { authMethod: 'garmin', isAuthenticated: true };
+  }
+  if (library || stored.filesSource === true) return { authMethod: 'files', isAuthenticated: true };
   return { authMethod: null, isAuthenticated: false };
 }

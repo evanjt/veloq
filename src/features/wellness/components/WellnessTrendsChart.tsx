@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { View, StyleSheet, LayoutChangeEvent } from 'react-native';
 import { Text } from 'react-native-paper';
-import { RangeCoverage } from 'veloqrs';
+import { RangeCoverage, type FfiWellnessSource } from 'veloqrs';
 import { useTranslation } from 'react-i18next';
 import { DashPathEffect, Line as SkiaLine, Picture, Skia, vec } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
@@ -46,7 +46,15 @@ import {
 import type { WellnessData } from '@/types';
 
 import type { TimeRange } from '../hooks';
-import { wellnessRowDomain, wellnessRowMarker, wellnessRowReading, wellnessRowStats } from '../lib';
+import {
+  hrvLabel,
+  wellnessRowDomain,
+  wellnessRowMarker,
+  wellnessRowReading,
+  wellnessRowStats,
+  wellnessSourceKind,
+  wellnessSourceLine,
+} from '../lib';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { formatDecimal } from '@/shared/format';
 import { logCommitMark } from '@/shared/debug/renderTimer';
@@ -62,6 +70,8 @@ interface WellnessTrendsChartProps {
   coverage?: RangeCoverage | undefined;
   /** The data is the previous range's, kept on screen while the new range is read. */
   held?: boolean;
+  /** Which source serves the library's wellness. Absent, the chart names none. */
+  source?: FfiWellnessSource | undefined;
 }
 
 interface MetricChartData {
@@ -155,8 +165,10 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
   smoothingWindow = 'auto',
   coverage,
   held = false,
+  source,
 }: WellnessTrendsChartProps) {
   const { t } = useTranslation();
+  const sourceKind = wellnessSourceKind(source);
   const { isDark } = useTheme();
   const styles = useMemo(makeStyles, []);
   const chartColors = useChartColors();
@@ -280,7 +292,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
       metrics.push({
         key: 'hrv',
         data: hrvData,
-        label: t('metrics.hrv'),
+        label: hrvLabel(sourceKind, t),
         unit: t('units.ms'),
         formatValue: (v) => formatDecimal(v, 0),
       });
@@ -317,7 +329,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
         formatValue: (v) => formatDecimal(v, 1),
       });
     return metrics;
-  }, [hrvData, rhrData, sleepData, sleepScoreData, weightData, t, isMetric]);
+  }, [hrvData, rhrData, sleepData, sleepScoreData, weightData, t, isMetric, sourceKind]);
 
   const hasAnyData = activeMetrics.length > 0;
 
@@ -574,11 +586,19 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
   }, []);
 
   const selectedDate = selectedDay?.id ?? null;
+  const sourceLine = wellnessSourceLine(sourceKind, t);
 
   if (!data || data.length === 0 || !hasAnyData) {
     return (
       <View style={styles.container}>
-        {coverage === RangeCoverage.NotFetched ? (
+        {coverage === RangeCoverage.NotFetched && sourceKind === 'garmin' ? (
+          <EmptyState
+            variant="chart"
+            testID="wellness-trends-arriving"
+            title={t('wellness.historyArriving')}
+            description={t('wellness.historyArrivingHint')}
+          />
+        ) : coverage === RangeCoverage.NotFetched ? (
           <EmptyState
             variant="chart"
             testID="wellness-trends-not-downloaded"
@@ -588,7 +608,9 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
           <EmptyState
             variant="chart"
             title={t('wellness.noTrendData')}
-            description={t('wellness.trendHint')}
+            description={
+              sourceKind === 'garmin' ? t('wellness.trendHintGarmin') : t('wellness.trendHint')
+            }
           />
         )}
       </View>
@@ -722,6 +744,11 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
           </View>
         </GestureDetector>
       </ChartSurface>
+      {sourceLine ? (
+        <Txt role="caption" tone="secondary" testID="wellness-source-line">
+          {sourceLine}
+        </Txt>
+      ) : null}
     </View>
   );
 });

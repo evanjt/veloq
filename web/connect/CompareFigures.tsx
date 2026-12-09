@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { chartDataOf, DETAIL_STREAM_TYPES } from './activity';
+import { chartDataOf, streamsAsk } from './activity';
 import type { ChartData } from './chart';
 import { CompareTable } from './CompareTable';
 import { Chart } from './charts/Chart';
@@ -23,6 +23,7 @@ import {
   type RecordFacts,
 } from './compare';
 import type { Detail } from './feedReads';
+import { PACKED_STREAMS_FROM } from './link';
 import { clock, distanceUnit, distanceValue } from './format';
 import type { LatLng } from './fit';
 import { geoText, trackPositions } from './map/activityLayers';
@@ -91,9 +92,11 @@ export type CompareReads = {
 /** The reads a compared set is drawn from, asked for `wanted` in their order. */
 export function useCompareReads(wanted: readonly string[]): CompareReads {
   const tracks = useTracks(wanted);
+  const queries = useQueries();
+  const packed = queries.speaks(PACKED_STREAMS_FROM);
   const streamAsks = wanted.map((id) => ({
     method: 'activity.streams',
-    args: { id, types: DETAIL_STREAM_TYPES },
+    args: streamsAsk(queries, id),
   }));
   const recordAsks = wanted.map((id) => ({ method: 'activity.record', args: { id } }));
   const streamReads = useReads(streamAsks);
@@ -106,7 +109,7 @@ export function useCompareReads(wanted: readonly string[]): CompareReads {
     const held: Record<string, ChartData | null> = {};
     wanted.forEach((id, at) => {
       const answer = streamReads[at]?.data as Methods['activity.streams']['result'] | undefined;
-      held[id] = chartDataOf(answer);
+      held[id] = chartDataOf(answer, packed);
     });
     return held;
     // eslint-disable-next-line react-hooks/exhaustive-deps

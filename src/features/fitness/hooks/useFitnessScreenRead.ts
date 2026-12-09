@@ -47,7 +47,9 @@ interface FitnessParts {
   decouplingBySpan: ReadonlyMap<number, DecouplingSource>;
   /** Every activity of the longest span, oldest first, for the strip under the plot. */
   loadDots: DayActivity[];
-  /** The imported rides the server's figures leave out, zero without a read. */
+  /** The imported rides the server does not serve whose load fitness holds, zero without a read. */
+  countedImports: number;
+  /** The imported rides no figures cover, zero without a read. */
   uncountedImports: number;
 }
 
@@ -76,6 +78,7 @@ const NO_FITNESS_PARTS: FitnessParts = {
   runningLthr: null,
   decouplingBySpan: new Map(),
   loadDots: [],
+  countedImports: 0,
   uncountedImports: 0,
 };
 
@@ -114,6 +117,7 @@ function fitnessPartsView(read: FitnessScreenData): FitnessParts {
           : []
       )
     ),
+    countedImports: read.countedImports,
     uncountedImports: read.uncountedImports,
     loadDots: read.loadDots.map((dot) => ({
       id: dot.activityId,

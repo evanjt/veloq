@@ -166,6 +166,22 @@ describe('the demo library', () => {
     expect(screen.unacceptedAutoCount).toBe(awaiting.length);
     expect(screen.acceptedAutoCount).toBe(auto.length - awaiting.length);
   });
+
+  it('gives each section the name and traversal count its list row carries', () => {
+    const rows = demoResults()['routes.screen'].sections;
+    expect(rows.length).toBeGreaterThan(0);
+    const standing = (script.byActivity?.['section.standing'] ?? {}) as Record<
+      string,
+      { name: string | null; traversalCount: number }
+    >;
+    for (const row of rows) {
+      expect({
+        id: row.id,
+        name: standing[row.id]?.name,
+        traversalCount: standing[row.id]?.traversalCount,
+      }).toEqual({ id: row.id, name: row.name, traversalCount: row.visitCount });
+    }
+  });
 });
 
 describe('the workouts the demo phone keeps', () => {

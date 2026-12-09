@@ -11,6 +11,7 @@
  * move presents the sheet again, which mounts its card afresh, and the card keeps the tab it was on.
  */
 
+import { activityDetailBundle } from '../../__shared__/activityDetailBundle';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
@@ -81,20 +82,7 @@ jest.mock('@/features/activity/hooks', () => ({
   useActivitySectionHighlights: () => ({ routes: new Map(), newGround: new Map() }),
   useSectionOverlays: () => ({ sectionOverlays: mockOverlays }),
 }));
-const mockDetail = {
-  matchedSections: [],
-  sectionCount: 0,
-  sectionTraces: {},
-  prSectionIds: new Set<string>(),
-  customSections: [],
-  encounters: [],
-  memberships: [],
-  highlights: [],
-  routeGroups: [],
-  activityCount: 1,
-  hasGpsTrack: true,
-  representativeSignature: new ArrayBuffer(0),
-};
+const mockDetail = activityDetailBundle({ hasGpsTrack: true });
 jest.mock('@/features/activity/hooks/useActivityDetailData', () => ({
   useActivityDetailData: () => ({ data: mockDetail }),
 }));

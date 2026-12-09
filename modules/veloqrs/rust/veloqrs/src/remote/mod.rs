@@ -4,7 +4,10 @@ mod asks;
 pub mod bounds;
 pub mod bytes;
 pub mod client;
+pub mod compare;
 pub mod country;
+pub mod curve_set;
+pub mod direct;
 pub mod export;
 pub mod import;
 pub mod pairing;
@@ -16,6 +19,7 @@ pub mod scope;
 pub mod service;
 pub mod stun;
 pub mod vectors;
+pub mod wake_registry;
 pub mod watch;
 
 /// Why the phone ends a connection, which it tells the browser before it
@@ -34,6 +38,9 @@ pub enum DisconnectReason {
     Disconnected,
     /// The athlete declined or cancelled the pairing.
     Declined,
+    /// The window the system gave a wake out of front closed, so the browser's
+    /// sync was cut short rather than ended by the athlete.
+    WindowClosed,
 }
 
 /// Install the crypto the WebRTC stack uses, once per process.

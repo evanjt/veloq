@@ -14,7 +14,7 @@
 // page's own locale chunks, and nothing else, so a tile host added by hand,
 // which would see the athlete's viewport, fails here. Workers and decoded
 // images come from `blob:` and `data:`, which hold nothing the page did not
-// fetch. Any other directive allows nothing beyond the page itself.
+// fetch, and the page's own service worker comes from `'self'`. Any other directive allows nothing beyond the page itself.
 //
 // The page's source, `web/connect/`, is read as the index holds it, so a
 // commit that adds a foreign load fails there. The built output,
@@ -60,6 +60,8 @@ const notRelative = (specifier) =>
 
 /** The relay the page links through, the basemap's host, the satellite imagery's host and the elevation tiles' bucket path. */
 const RELAY = 'wss://auth.veloq.fit';
+/** The same server over HTTPS, where the page asks it to wake the phone. */
+const WAKE = 'https://auth.veloq.fit';
 const BASEMAP = 'https://tiles.openfreemap.org';
 const IMAGERY = 'https://tiles.maps.eox.at';
 const ELEVATION = 'https://s3.amazonaws.com/elevation-tiles-prod/';
@@ -70,9 +72,9 @@ const ALLOWED_SOURCES = {
   'script-src': ["'self'"],
   'style-src': ["'self'", "'unsafe-inline'"],
   'font-src': ["'self'"],
-  'worker-src': ['blob:'],
+  'worker-src': ["'self'", 'blob:'],
   'img-src': ["'self'", 'data:', 'blob:'],
-  'connect-src': ["'self'", RELAY, BASEMAP, IMAGERY, ELEVATION],
+  'connect-src': ["'self'", RELAY, WAKE, BASEMAP, IMAGERY, ELEVATION],
 };
 
 /** The policy's sources for one directive, or undefined when it has none. */

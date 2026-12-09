@@ -1,0 +1,28 @@
+# Five taps on the version line on About, each within two seconds of the last.
+# One tapOn with `repeat` lands a single tap in a Maestro session, so each tap
+# is its own command, with the settle wait and the retry off to keep the gaps
+# short. The version line must be on screen. Android reads no view hierarchy
+# outside Maestro during a run, since a `uiautomator dump` is killed while
+# Maestro's driver holds the accessibility connection.
+appId: ${APP_ID}
+---
+- tapOn:
+    id: "settings-version-text"
+    retryTapIfNoChange: false
+    waitToSettleTimeoutMs: 0
+- tapOn:
+    id: "settings-version-text"
+    retryTapIfNoChange: false
+    waitToSettleTimeoutMs: 0
+- tapOn:
+    id: "settings-version-text"
+    retryTapIfNoChange: false
+    waitToSettleTimeoutMs: 0
+- tapOn:
+    id: "settings-version-text"
+    retryTapIfNoChange: false
+    waitToSettleTimeoutMs: 0
+- tapOn:
+    id: "settings-version-text"
+    retryTapIfNoChange: false
+    waitToSettleTimeoutMs: 0

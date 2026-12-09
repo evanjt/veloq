@@ -19,11 +19,7 @@ fn hex_of(data: &[u8]) -> String {
 }
 
 fn frame(id: u32, seq: u32, payload: &[u8]) -> Vec<u8> {
-    let mut frame = vec![1, 0];
-    frame.extend_from_slice(&id.to_be_bytes());
-    frame.extend_from_slice(&seq.to_be_bytes());
-    frame.extend_from_slice(payload);
-    frame
+    veloq_link::frames::import_frame(id, seq, payload)
 }
 
 fn ask(name: &str, data: &[u8]) -> Begin {
@@ -329,6 +325,72 @@ fn a_cancel_deletes_the_spool() {
     );
 }
 
+/// Scenario: a lone GPX or TCX is sent, not inside a zip.
+///
+/// Expected behaviour: the begin is accepted, and the committed spool is handed
+/// to the job under its own extension, so the walk reads it as that format.
+#[test]
+fn a_lone_gpx_or_tcx_is_handed_to_the_job_under_its_extension() {
+    for (name, extension) in [("Ride.GPX", "gpx"), ("lap.tcx", "tcx")] {
+        let root = TempDir::new().unwrap();
+        let data = bytes(100);
+        let mut spools = Spools::default();
+        let begun = spools
+            .begin(root.path(), FIRST, &ask(name, &data))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        send(&mut spools, FIRST, begun.import_id, &data);
+        let mut handed = None;
+        spools
+            .commit(FIRST, begun.import_id, |path| {
+                handed = Some(path.to_path_buf());
+                Ok(())
+            })
+            .unwrap();
+        let path = handed.expect("the job was handed the file");
+        assert_eq!(path.extension().and_then(|e| e.to_str()), Some(extension));
+    }
+}
+
+/// Scenario: an archive of 5 GiB is offered to a phone with 6 GiB free, and
+/// another to one with 4 GiB free.
+///
+/// Expected behaviour: the free space less its margin is the only size limit,
+/// so the first is accepted and the second refused for space.
+#[test]
+fn only_free_space_limits_the_size_of_an_archive() {
+    let root = TempDir::new().unwrap();
+    let data = bytes(100);
+    let big = Begin {
+        size: 5 * 1024 * 1024 * 1024,
+        ..ask("Rides.TAR.GZ", &data)
+    };
+    let gib = 1024 * 1024 * 1024;
+    let mut spools = Spools::default();
+    assert!(
+        spools
+            .begin_with_free(root.path(), FIRST, &big, Some(6 * gib))
+            .is_ok()
+    );
+    let mut spools = Spools::default();
+    let refused = spools
+        .begin_with_free(root.path(), FIRST, &big, Some(4 * gib))
+        .unwrap_err();
+    assert!(refused.contains("free space"), "{refused}");
+}
+
+/// Scenario: archives named as tars are offered.
+///
+/// Expected behaviour: a tar and a tgz are accepted.
+#[test]
+fn a_tar_or_tgz_can_be_begun() {
+    let root = TempDir::new().unwrap();
+    let data = bytes(100);
+    for name in ["a.tar", "b.TGZ"] {
+        let mut spools = Spools::default();
+        assert!(spools.begin(root.path(), FIRST, &ask(name, &data)).is_ok());
+    }
+}
+
 #[test]
 fn a_begin_names_what_it_will_send() {
     let root = TempDir::new().unwrap();
@@ -354,7 +416,7 @@ fn a_begin_names_what_it_will_send() {
             ..ask("a.zip", &data)
         },
         Begin {
-            size: MAX_BYTES + 1,
+            size: MAX_BEGIN_BYTES + 1,
             ..ask("a.zip", &data)
         },
         ask("notes.txt", &data),
@@ -579,4 +641,185 @@ fn a_resumed_begin_needs_room_only_for_the_bytes_still_to_come() {
             .begin_with_free(root.path(), FIRST, &ask("rides.zip", &data), Some(room))
             .is_ok()
     );
+}
+
+mod linked {
+    //! An import a linked page sends, asked over the link as the page asks it.
+
+    use super::{frame, hex_of};
+    use crate::fit_synthetic::outdoor_ride;
+    use crate::remote::protocol::{Caller, answer_from, answer_spool};
+    use serde_json::{Value, json};
+    use std::io::Write;
+    use std::time::{Duration, Instant};
+
+    const PAGE: &str = "sha-256 CC:CC";
+
+    fn ride_at(offset_secs: i64) -> Vec<u8> {
+        let mut ride = outdoor_ride();
+        ride.start_unix += offset_secs;
+        ride.to_fit()
+    }
+
+    fn zip_of(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut writer = zip::ZipWriter::new(&mut out);
+        let options = zip::write::SimpleFileOptions::default();
+        for (name, bytes) in entries {
+            writer.start_file(*name, options).unwrap();
+            writer.write_all(bytes).unwrap();
+        }
+        writer.finish().unwrap();
+        out.into_inner()
+    }
+
+    fn write(method: &str, params: Value) -> Value {
+        let request = json!({"id": 1, "method": method, "params": params}).to_string();
+        serde_json::from_str(&answer_spool(PAGE, &request)).expect("json")
+    }
+
+    fn read(method: &str, params: Value) -> Value {
+        let request = json!({"id": 1, "method": method, "params": params}).to_string();
+        let caller = Caller {
+            browser: PAGE,
+            ..Caller::default()
+        };
+        let answered = crate::persistence::read_pool::with_read_conn(|conn| {
+            answer_from(conn, &caller, &request)
+        })
+        .expect("the engine is open");
+        serde_json::from_str(&answered).expect("json")
+    }
+
+    fn status(import_id: u64) -> Value {
+        read("import.status", json!({"importId": import_id}))
+    }
+
+    /// Ask the status of `import_id` until it leaves `passing`.
+    fn status_past(import_id: u64, passing: &[&str]) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let got = status(import_id);
+            let state = got["result"]["state"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            if !passing.contains(&state.as_str()) {
+                return got;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the import stayed {state}: {got}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn rows() -> i64 {
+        crate::persistence::read_pool::with_read_conn(|conn| {
+            conn.query_row(
+                "SELECT count(*) FROM activity_bodies WHERE activity_id LIKE 'src-file-%'",
+                [],
+                |row| row.get(0),
+            )
+        })
+        .expect("the engine is open")
+        .expect("count")
+    }
+
+    /// Send `archive` under `name` and commit it, returning its import id.
+    fn send_and_commit(name: &str, archive: &[u8]) -> u64 {
+        let begun = write(
+            "import.begin",
+            json!({"name": name, "size": archive.len(), "sha256": hex_of(archive)}),
+        );
+        let id = begun["result"]["importId"].as_u64().expect("an import id");
+        for (seq, piece) in archive
+            .chunks(crate::remote::import::MAX_PAYLOAD)
+            .enumerate()
+        {
+            let outcome = crate::remote::import::frame(PAGE, &frame(id as u32, seq as u32, piece));
+            assert_eq!(outcome, crate::remote::import::Frame::Appended);
+        }
+        let committed = write("import.commit", json!({"importId": id}));
+        assert!(committed["error"].is_null(), "{committed}");
+        id
+    }
+
+    /// Scenario: a linked page sends two rides in a zip and commits it.
+    ///
+    /// Expected behaviour: the commit stores nothing. The import scans, its
+    /// status says scanned and its preview counts both rides new, and the
+    /// library holds no row until the athlete confirms. After the confirm the
+    /// status of that import id answers done with both stored, and an id the
+    /// phone never gave answers idle.
+    #[test]
+    fn a_linked_import_is_previewed_and_stored_only_on_confirm() {
+        let _serial = crate::test_globals::serial_global_state();
+        let _dir = crate::test_globals::init_global_engine("link_import_preview.db");
+        let archive = zip_of(&[("one.fit", ride_at(0)), ("two.fit", ride_at(7_200))]);
+
+        let id = send_and_commit("rides.zip", &archive);
+
+        let scanned = status_past(id, &["receiving", "scanning"]);
+        assert_eq!(scanned["result"]["state"], "scanned", "{scanned}");
+        assert_eq!(rows(), 0, "a scan stores nothing");
+        let preview = read(
+            "import.preview",
+            json!({"importId": id, "kind": "new", "offset": 0, "limit": 10}),
+        );
+        let totals = &preview["result"]["preview"]["totals"];
+        assert_eq!(totals["new"], 2, "{preview}");
+        assert_eq!(totals["held"], 0, "{preview}");
+        assert_eq!(
+            preview["result"]["preview"]["confirmed"], false,
+            "{preview}"
+        );
+        assert_eq!(
+            preview["result"]["preview"]["entries"]
+                .as_array()
+                .map(Vec::len),
+            Some(2)
+        );
+
+        let confirmed = write("import.confirm", json!({"importId": id}));
+        assert!(confirmed["error"].is_null(), "{confirmed}");
+        let done = status_past(id, &["scanned", "running"]);
+        assert_eq!(done["result"]["state"], "done", "{done}");
+        assert_eq!(done["result"]["stored"], 2, "{done}");
+        assert_eq!(rows(), 2);
+
+        let unknown = status(id + 1_000);
+        assert_eq!(unknown["result"]["state"], "idle", "{unknown}");
+        assert_eq!(unknown["result"]["stored"], 0, "{unknown}");
+    }
+
+    /// Scenario: the athlete cancels an import the phone has scanned and not
+    /// stored, then the page asks to confirm it anyway.
+    ///
+    /// Expected behaviour: the cancel leaves the library as it was and deletes
+    /// the archive, the status of that id answers idle, and the confirm is
+    /// refused.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_cancelled_scan_is_never_stored() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = crate::test_globals::init_global_engine("link_import_cancel.db");
+        let archive = zip_of(&[("one.fit", ride_at(0))]);
+
+        let id = send_and_commit("rides.zip", &archive);
+        let scanned = status_past(id, &["receiving", "scanning"]);
+        assert_eq!(scanned["result"]["state"], "scanned", "{scanned}");
+
+        let cancelled = write("import.cancel", json!({"importId": id}));
+        assert!(cancelled["error"].is_null(), "{cancelled}");
+        assert_eq!(status(id)["result"]["state"], "idle");
+        let refused = write("import.confirm", json!({"importId": id}));
+        assert!(refused["error"].is_string(), "{refused}");
+        assert_eq!(rows(), 0);
+        let left = std::fs::read_dir(dir.path().join(crate::remote::import::IMPORTS))
+            .map(|entries| entries.count())
+            .unwrap_or(0);
+        assert_eq!(left, 0, "the archive is deleted");
+    }
 }

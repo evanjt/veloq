@@ -41,13 +41,13 @@ fn a_browser_linked_before_scopes_keeps_every_right_it_had() {
 
     let conn = Connection::open(&path).unwrap();
     assert_eq!(user_version(&conn), latest_version());
-    let listed = linked_devices::list(&conn, &[]).unwrap();
+    let listed = linked_devices::list(&conn, &[], 1_700_000_000).unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].name, "Firefox");
     assert_eq!(listed[0].kind, "browser");
     assert_eq!(listed[0].scope, ["read", "edit", "import", "delete"]);
     assert_eq!(
-        linked_devices::scope_of(&conn, LAPTOP).unwrap(),
+        linked_devices::scope_of(&conn, LAPTOP, 1_700_000_000).unwrap(),
         Some(Scopes::LEGACY)
     );
 }
@@ -71,9 +71,14 @@ fn a_device_linked_after_the_upgrade_holds_only_what_it_was_granted() {
         Scopes::parse(["edit"]).unwrap(),
     )
     .unwrap();
-    let scope = linked_devices::scope_of(&conn, SCRIPT).unwrap().unwrap();
+    let scope = linked_devices::scope_of(&conn, SCRIPT, 10)
+        .unwrap()
+        .unwrap();
     assert_eq!(scope.words(), ["read", "edit"]);
-    assert_eq!(linked_devices::scope_of(&conn, "sha-256 FF").unwrap(), None);
+    assert_eq!(
+        linked_devices::scope_of(&conn, "sha-256 FF", 10).unwrap(),
+        None
+    );
 
     linked_devices::add_with_scope(
         &conn,
@@ -86,7 +91,7 @@ fn a_device_linked_after_the_upgrade_holds_only_what_it_was_granted() {
     )
     .unwrap();
     assert_eq!(
-        linked_devices::scope_of(&conn, SCRIPT).unwrap(),
+        linked_devices::scope_of(&conn, SCRIPT, 10).unwrap(),
         Some(Scopes::READ_ONLY),
         "linking again replaces what was granted"
     );
@@ -105,7 +110,11 @@ fn the_newest_release_library_opens_with_no_devices_and_a_scope_column() {
     reopen(&path);
 
     let conn = Connection::open(&path).unwrap();
-    assert!(linked_devices::list(&conn, &[]).unwrap().is_empty());
+    assert!(
+        linked_devices::list(&conn, &[], 1_700_000_000)
+            .unwrap()
+            .is_empty()
+    );
     let columns = columns_of(&conn, "linked_devices");
     assert!(columns.contains(&"kind".to_string()) && columns.contains(&"scope".to_string()));
 }

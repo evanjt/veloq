@@ -22,6 +22,7 @@ import { deviceAuthenticator } from '@/features/settings/lib/deviceAuthenticatio
 import { askRecoveryKey } from '@/features/settings/lib/recoveryKeySheet';
 import { isWrongSecretError, RestoreRefusedError } from '@/features/settings/lib/restoreRefusal';
 import { CREDENTIAL_KEYCHAIN_OPTIONS } from '@/shared/app/credentialKeychain';
+import { formatLocalDate } from '@/shared/time/localDay';
 
 /** The keychain item holding the backup key entry. */
 export const BACKUP_KEY_STORAGE_KEY = 'backup_key';
@@ -296,7 +297,7 @@ export function createBackupKeyOwner(deps: {
       (g) => groups[g.index] !== undefined && normalise(g.text) === groups[g.index]
     );
     if (!matches) return false;
-    await writeEntry({ ...held, savedOn: now().toISOString().slice(0, 10) });
+    await writeEntry({ ...held, savedOn: formatLocalDate(now()) });
     return true;
   }
 

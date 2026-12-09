@@ -549,6 +549,18 @@ describeWithChromium('the map and routes pages in a content pane under 1100 px',
       await open(VIEWPORT);
       await connect.evaluate(`location.hash = '#/map'`);
       await connect.until(`document.querySelector('#map-list thead th') !== null`);
+      // The first layout of the map route settles over the first frames, so the geometry is read
+      // once the stage has held its width for a fifth of a second.
+      await connect.until(`(() => {
+        const width = document.getElementById('map-stage').getBoundingClientRect().width;
+        const now = performance.now();
+        const held = window.__stageHeld;
+        if (!held || held.width !== width) {
+          window.__stageHeld = { width, since: now };
+          return false;
+        }
+        return now - held.since >= 200;
+      })()`);
       const wide = await boxes(['#map-list', '#map-stage']);
       const list = wide['#map-list'] as Box;
       const stage = wide['#map-stage'] as Box;

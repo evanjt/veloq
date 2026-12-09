@@ -69,7 +69,9 @@ export interface WebScale {
   type?: { name: string; fontSize: string; lineHeight: string; fontWeight: number }[];
   size?: { name: string; value: string }[];
   radius?: { name: string; value: string }[];
+  space?: { name: string; value: string }[];
   layout?: { name: string; value: string }[];
+  breakpoint?: { name: string; value: string }[];
 }
 
 /** A token family that is one list of names and values. */
@@ -419,11 +421,15 @@ export function staleOutputs(
     .map(([path]) => path);
 }
 
-/** The non-colour families, in the order the stylesheet carries them. */
+/** The colour tokens and roles the page never reads: the map's, and every role but the form zones'. */
+const NOT_READ = /^(colour-map-|role-(?!form))/;
+
+/**
+ * The non-colour families the page reads, in the order the stylesheet carries them. The phone's
+ * `spacing`, `radius` and `size` are not among them: the page draws from the `web` scale, and
+ * `lint-connect-css` refuses a read of the phone's.
+ */
 const PLAIN_FAMILIES = [
-  'spacing',
-  'radius',
-  'size',
   'shadow',
   'opacity',
   'stroke',
@@ -439,16 +445,19 @@ export interface CssFontFace {
   weight: number;
   /** Where the stylesheet reaches the file from, so the bundler can name it by hash. */
   url: string;
+  /** The `src` format the file is declared in. */
+  format: string;
 }
 
 /**
  * `web/connect/tokens.generated.css`: the colour tokens and roles of the light
  * theme under `:root`, the dark theme's where it differs under
  * `:root[data-theme="dark"]` and under `prefers-color-scheme: dark` unless the
- * page is set to `light`, then the spacing, radius, shadow and motion
+ * page is set to `light`, then the shadow, opacity, stroke, layer and motion
  * families under the token's own name, the font stacks, and the desktop `web`
- * scale as `--web-*`. The phone's type roles are not emitted. A colour is `--colour-<token>`
- * and a role is `--role-<key>`. `faces` become `@font-face` rules.
+ * scale as `--web-*`. The phone's type roles, spacing, radius and size are not emitted, nor the
+ * map's colours, which the app's own style draws. A colour is `--colour-<token>` and a role is
+ * `--role-<key>`, of which the page reads the form zones' alone. `faces` become `@font-face` rules.
  */
 export function renderCss(
   file: TokenFile,
@@ -460,10 +469,12 @@ export function renderCss(
   const colours = (theme: Theme, only?: (name: string, value: string) => boolean) => {
     const rows: string[] = [];
     for (const [name, value] of Object.entries(resolved[theme])) {
-      if (!only || only(`colour-${name}`, value)) rows.push(declare(`colour-${name}`, value));
+      if (!NOT_READ.test(`colour-${name}`) && (!only || only(`colour-${name}`, value)))
+        rows.push(declare(`colour-${name}`, value));
     }
     for (const [key, value] of Object.entries(roles[theme])) {
-      if (!only || only(`role-${key}`, value)) rows.push(declare(`role-${key}`, value));
+      if (!NOT_READ.test(`role-${key}`) && (!only || only(`role-${key}`, value)))
+        rows.push(declare(`role-${key}`, value));
     }
     return rows;
   };
@@ -490,13 +501,15 @@ export function renderCss(
     web.push(declare(`web-type-${style.name}-line`, rem(style.lineHeight)));
     web.push(declare(`web-type-${style.name}-weight`, String(style.fontWeight)));
   }
-  for (const family of ['size', 'radius', 'layout'] as const) {
+  // A breakpoint is declared so a script and the query guard can read it; a media or container
+  // query cannot read a custom property, so each query writes the same rem width.
+  for (const family of ['size', 'radius', 'space', 'layout', 'breakpoint'] as const) {
     for (const token of file.web?.[family] ?? [])
       web.push(declare(`web-${family}-${token.name}`, rem(token.value)));
   }
   const fontFaces = faces.map(
     (face) =>
-      `@font-face {\n  font-family: '${face.family}';\n  font-style: normal;\n  font-weight: ${face.weight};\n  font-display: swap;\n  src: url('${face.url}') format('truetype');\n}\n`
+      `@font-face {\n  font-family: '${face.family}';\n  font-style: normal;\n  font-weight: ${face.weight};\n  font-display: swap;\n  src: url('${face.url}') format('${face.format}');\n}\n`
   );
   return `/* ${GEN} ${RUN} */
 

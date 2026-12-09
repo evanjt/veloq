@@ -129,7 +129,7 @@ fn measure(conn: &Connection, activity_id: &str) -> SqlResult<Vec<ClimbBest>> {
     let Some(blob) = codec::track_blob(conn, activity_id)? else {
         return Ok(Vec::new());
     };
-    let TrackRead::Present(points) = TrackRead::from_blob(&blob) else {
+    let TrackRead::Present(points) = TrackRead::of_row(conn, activity_id, &blob) else {
         return Ok(Vec::new());
     };
     if times.len() != points.len() {

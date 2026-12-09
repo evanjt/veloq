@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, TransactionBehavior, params};
 
 use super::layout::KEY_ID_LEN;
 use super::pack::{
@@ -26,7 +26,10 @@ use super::pack::{
 use super::ride_bytes::packed_entries;
 use super::{Randomness, Sealing};
 use crate::persistence::export::held_read;
-use crate::persistence::library_export::ride_source;
+use crate::persistence::library_export::{
+    RIDE_SPORT_SQL, RideNarrowing, UnreadableOriginal, ride_source,
+};
+use crate::persistence::part_repairs;
 use crate::persistence::record_backup::RECORD_TEMP_PREFIX;
 use crate::persistence::suspension;
 use crate::remote::digest::Sha256Stream;
@@ -94,6 +97,8 @@ struct Listed {
     key: String,
     date: i64,
     source: String,
+    /// Whether the library keeps an original for the ride.
+    kept: bool,
 }
 
 /// Every ride the library holds a body for, by month, each month's rides in
@@ -103,15 +108,17 @@ fn list_months(
     conn: &Connection,
     since: Option<f64>,
     until: Option<f64>,
+    narrowing: &RideNarrowing,
 ) -> Result<BTreeMap<Month, Vec<Listed>>, String> {
     let mut statement = conn
-        .prepare(
-            "SELECT b.activity_id, b.date, b.intervals_id IS NOT NULL, o.source
+        .prepare(&format!(
+            "SELECT b.activity_id, b.date, b.intervals_id IS NOT NULL, o.source, {RIDE_SPORT_SQL}
              FROM activity_bodies b
              LEFT JOIN ride_originals o ON o.activity_id = b.activity_id
+             LEFT JOIN activities a ON a.id = b.activity_id
              WHERE (?1 IS NULL OR b.date >= ?1) AND (?2 IS NULL OR b.date <= ?2)
-             ORDER BY b.date, b.activity_id",
-        )
+             ORDER BY b.date, b.activity_id"
+        ))
         .map_err(sql)?;
     let rows = statement
         .query_map([since, until], |row| {
@@ -120,30 +127,38 @@ fn list_months(
                 row.get::<_, i64>(1)?,
                 row.get::<_, bool>(2)?,
                 row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
             ))
         })
         .map_err(sql)?;
     let mut months: BTreeMap<Month, Vec<Listed>> = BTreeMap::new();
     for row in rows {
-        let (key, date, has_intervals_id, kept_from) = row.map_err(sql)?;
+        let (key, date, has_intervals_id, kept_from, sport) = row.map_err(sql)?;
+        if !narrowing.keeps(&key, sport.as_deref()) {
+            continue;
+        }
+        let kept = kept_from.is_some();
         months.entry(month_of(date)?).or_default().push(Listed {
             key,
             date,
             source: ride_source(kept_from, has_intervals_id),
+            kept,
         });
     }
     Ok(months)
 }
 
 /// What the last run sealed for one month.
-struct Sealed {
-    key_id: Vec<u8>,
+pub(super) struct Sealed {
+    pub(super) key_id: Vec<u8>,
     digest: Vec<u8>,
-    ride_keys: Vec<String>,
+    pub(super) ride_keys: Vec<String>,
     object_bytes: u64,
 }
 
-fn read_state(conn: &Connection) -> Result<BTreeMap<Month, Sealed>, String> {
+/// What the last run sealed for each month: one row per month, so a month's
+/// row names the newest pack holding its rides.
+pub(super) fn read_state(conn: &Connection) -> Result<BTreeMap<Month, Sealed>, String> {
     let mut statement = conn
         .prepare("SELECT month, key_id, digest, ride_keys, object_bytes FROM pack_state")
         .map_err(sql)?;
@@ -187,16 +202,30 @@ fn read_state(conn: &Connection) -> Result<BTreeMap<Month, Sealed>, String> {
 struct Gathered {
     rides: Vec<PackRide>,
     digest: [u8; 32],
+    /// Rides kept with an original that failed its digest, so packed without one.
+    unreadable: Vec<UnreadableOriginal>,
 }
 
 fn gather(conn: &Connection, listed: &[Listed]) -> Result<Gathered, String> {
     let mut digest = Sha256Stream::new();
     digest.update(&PACK_FORMAT_VERSION.to_le_bytes());
     let mut rides = Vec::with_capacity(listed.len());
+    let mut unreadable = Vec::new();
     for ride in listed {
         let entries = packed_entries(conn, &ride.key).map_err(pack_error)?;
         if entries.is_empty() {
             continue;
+        }
+        if ride.kept
+            && !entries
+                .iter()
+                .any(|(kind, _)| *kind == EntryKind::OriginalFit)
+        {
+            unreadable.push(UnreadableOriginal {
+                key: ride.key.clone(),
+                source: ride.source.clone(),
+                start: ride.date as f64,
+            });
         }
         let start = start_text(ride.date);
         for text in [&ride.key, &ride.source, &start] {
@@ -221,6 +250,7 @@ fn gather(conn: &Connection, listed: &[Listed]) -> Result<Gathered, String> {
     Ok(Gathered {
         rides,
         digest: digest.finish(),
+        unreadable,
     })
 }
 
@@ -262,6 +292,21 @@ fn manifest_listing(sealed: &[Month1], sealing: &Sealing) -> Vec<ManifestPack> {
         .collect()
 }
 
+/// Whether the pack a month's row names holds a ride of the month that owes a
+/// repair. Sealing the month again would replace that pack's whole copy of the
+/// part with the damaged stored one, so the month is left as the pack has it
+/// until the part is restored or let go.
+fn holds_whole_copy_of_owing_ride(
+    conn: &Connection,
+    row: &Sealed,
+    rides: &[Listed],
+) -> rusqlite::Result<bool> {
+    let owing = part_repairs::rides_owing(conn)?;
+    Ok(rides
+        .iter()
+        .any(|ride| owing.contains(&ride.key) && row.ride_keys.contains(&ride.key)))
+}
+
 fn pack_months(
     conn: &Connection,
     staging: &Path,
@@ -270,10 +315,11 @@ fn pack_months(
     stop: &dyn Fn() -> Option<String>,
     written: &mut Vec<PathBuf>,
 ) -> Result<PackRun, String> {
-    let listed = held_read(|| list_months(conn, None, None))?;
+    let listed = held_read(|| list_months(conn, None, None, &RideNarrowing::default()))?;
     let previous = held_read(|| read_state(conn))?;
     let mut staged = Vec::new();
     let mut sealed: Vec<Month1> = Vec::with_capacity(listed.len());
+    let mut unreadable: Vec<String> = Vec::new();
 
     for (month, rides) in &listed {
         if let Some(why) = stop() {
@@ -283,15 +329,22 @@ fn pack_months(
         if gathered.rides.is_empty() {
             continue;
         }
+        unreadable.extend(gathered.unreadable.iter().map(|ride| ride.key.clone()));
         let unchanged = previous
             .get(month)
-            .filter(|row| row.key_id == sealing.key_id && row.digest == gathered.digest);
+            .filter(|row| row.key_id == sealing.key_id)
+            .filter(|row| {
+                row.digest == gathered.digest
+                    || held_read(|| holds_whole_copy_of_owing_ride(conn, row, rides).map_err(sql))
+                        // A read that fails leaves the month as it is.
+                        .unwrap_or(true)
+            });
         if let Some(row) = unchanged {
             sealed.push(Month1 {
                 month: *month,
                 keys: row.ride_keys.clone(),
                 object_bytes: row.object_bytes,
-                digest: gathered.digest,
+                digest: row.digest.clone().try_into().unwrap_or(gathered.digest),
                 restaged: false,
             });
             continue;
@@ -335,6 +388,8 @@ fn pack_months(
         .collect();
 
     save_state(conn, sealing, &sealed)?;
+    // The packs are staged and the state saved by now, so the marks follow.
+    crate::persistence::originals::settle_after_run(conn, &unreadable, "PackRun");
 
     let rides = sealed.iter().map(|month| month.keys.len()).sum::<usize>();
     Ok(PackRun {
@@ -346,10 +401,49 @@ fn pack_months(
     })
 }
 
+/// Marks the month a pack object carried, once every carrier the run reached
+/// holds it. `name` is the object's name as the run staged it, and the mark
+/// lands only on the row for the key that name is sealed under, so an object
+/// from an older key or an older month's bytes marks nothing.
+///
+/// # Errors
+///
+/// Fails when the state cannot be read or written.
+pub fn mark_pack_carried(conn: &Connection, name: &str) -> rusqlite::Result<()> {
+    let transaction = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    let rows: Vec<(String, Vec<u8>)> = {
+        let mut statement = transaction.prepare("SELECT month, key_id FROM pack_state")?;
+        statement
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
+            })?
+            .collect::<Result<_, _>>()?
+    };
+    for (month, key_id) in rows {
+        let (Ok(month), Ok(key_id)) = (
+            month.parse::<Month>(),
+            <[u8; KEY_ID_LEN]>::try_from(key_id.as_slice()),
+        ) else {
+            continue;
+        };
+        if pack_name(&key_id, month) == name {
+            transaction.execute(
+                "UPDATE pack_state SET carried = 1 WHERE month = ?1 AND key_id = ?2",
+                params![month.to_string(), key_id.as_slice()],
+            )?;
+        }
+    }
+    transaction.commit()
+}
+
 fn save_state(conn: &Connection, sealing: &Sealing, sealed: &[Month1]) -> Result<(), String> {
     let _write = suspension::begin_write()
         .ok_or_else(|| "The backup was refused while the engine is suspended".to_string())?;
-    let transaction = conn.unchecked_transaction().map_err(sql)?;
+    // Immediate, so the write lock is taken up front and waited for under the
+    // busy timeout: a deferred transaction reads first, and its upgrade to a
+    // write fails at once when another connection has committed since.
+    let transaction =
+        rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate).map_err(sql)?;
     // A month this run left alone keeps its carried mark; one it sealed again
     // is not carried until the destination takes the new object.
     let carried: std::collections::BTreeSet<String> = {
@@ -418,19 +512,23 @@ pub fn run_pack_backup(
 pub(crate) type EmitObject<'a> = dyn FnMut(&str, &[u8]) -> Result<(), String> + 'a;
 
 /// What an export of sealed objects carried.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SealedObjects {
     pub months: u32,
     pub rides: u32,
     /// Rides whose kept original is in a pack.
     pub originals: u32,
+    /// Rides whose kept original failed its digest, so their packs carry none.
+    pub unreadable: Vec<UnreadableOriginal>,
 }
 
 /// The start times, in Unix seconds, a pass keeps rides between; an unset end keeps all of it.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct RideWindow {
     pub since: Option<f64>,
     pub until: Option<f64>,
+    /// The rides inside the span that are kept.
+    pub narrowing: RideNarrowing,
 }
 
 /// Seal the rides inside `window` into one pack per month and a manifest,
@@ -454,9 +552,10 @@ pub(crate) fn seal_objects(
     visit: &dyn Fn(),
     emit: &mut EmitObject<'_>,
 ) -> Result<SealedObjects, String> {
-    let listed = held_read(|| list_months(conn, window.since, window.until))?;
+    let listed = held_read(|| list_months(conn, window.since, window.until, &window.narrowing))?;
     let mut sealed: Vec<Month1> = Vec::with_capacity(listed.len());
     let mut originals = 0u32;
+    let mut unreadable = Vec::new();
 
     for (month, rides) in &listed {
         if let Some(why) = stop() {
@@ -485,6 +584,7 @@ pub(crate) fn seal_objects(
             digest: gathered.digest,
             restaged: true,
         });
+        unreadable.extend(gathered.unreadable);
     }
 
     if let Some(why) = stop() {
@@ -498,6 +598,7 @@ pub(crate) fn seal_objects(
         months: u32::try_from(sealed.len()).unwrap_or(u32::MAX),
         rides: u32::try_from(rides).unwrap_or(u32::MAX),
         originals,
+        unreadable,
     })
 }
 

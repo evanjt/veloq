@@ -1128,6 +1128,37 @@ describe('the curve tooltip and brush', () => {
     expect(tipOf(root)).toBeUndefined();
   });
 
+  it('draws no zoom buttons or hint line, and steps the zoom with + and -', async () => {
+    const root = await mount(curve());
+    const press = (key: string) =>
+      act(async () =>
+        plotOf(root).props.onKeyDown({
+          key,
+          shiftKey: false,
+          ctrlKey: false,
+          metaKey: false,
+          altKey: false,
+          preventDefault: () => undefined,
+        })
+      );
+    const before = lineOf(root);
+    const buttons = () => hosts(root, 'button').map((b) => textOf(b));
+    expect(buttons()).not.toContain('connectPage.chart.zoomIn');
+    expect(buttons()).not.toContain('connectPage.chart.zoomOut');
+    expect(hosts(root, 'span').filter((n) => n.props.className === 'chart-hint')).toHaveLength(0);
+    expect(resetOf(root)).toBeUndefined();
+    await press('+');
+    expect(lineOf(root)).not.toBe(before);
+    expect(resetOf(root)).toBeDefined();
+    await press('-');
+    expect(lineOf(root)).toBe(before);
+    expect(resetOf(root)).toBeUndefined();
+    await press('+');
+    await press('+');
+    await press('0');
+    expect(lineOf(root)).toBe(before);
+  });
+
   it('zooms to the samples a brush covers and restores every sample on reset', async () => {
     const root = await mount(curve());
     const before = lineOf(root);

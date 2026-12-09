@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::persistence::PersistentEngine;
+use crate::persistence::schema::old_library;
 use crate::{GpsPoint, RouteGroup};
 
 fn track(latitude: f64) -> Vec<GpsPoint> {
@@ -217,94 +218,30 @@ fn a_stale_layer_is_rebuilt_on_the_foreground_load() {
 
 /// The schema before the layer, which every library this build opens comes
 /// through on its way to the table.
-const SCHEMA_BEFORE_THE_LAYER: i64 = 57;
+const SCHEMA_BEFORE_THE_LAYER: usize = 57;
 
 #[test]
 fn a_library_upgraded_with_stored_groups_reads_its_lines_after_the_load() {
     let _serial = crate::test_globals::serial_global_state();
     let dir = tempfile::TempDir::new().unwrap();
-    let path = dir.path().join("upgraded.db");
-    let path = path.to_str().unwrap();
+    let current = dir.path().join("current.db");
     {
-        let mut engine = PersistentEngine::new(path).unwrap();
+        let mut engine = PersistentEngine::new(current.to_str().unwrap()).unwrap();
         library(&mut engine);
-        engine
-            .db
-            .execute_batch(
-                "INSERT INTO route_groups (id, representative_id, activity_ids, sport_type, activity_count)
-                 VALUES ('r_1', 'a', '[\"a\",\"b\"]', 'Ride', 2),
-                        ('r_2', 'c', '[\"c\"]', 'Ride', 1);
-                 INSERT INTO route_numbers (route_id, number) VALUES ('r_1', 1), ('r_2', 2);
-                 DROP TABLE route_line_layer;
-                 DROP TABLE activity_climb_bests;
-                 DROP TABLE activity_new_ground;
-                 ALTER TABLE sections DROP COLUMN original_polyline_blob;
-                 ALTER TABLE gps_tracks DROP COLUMN elevation_source;
-                 ALTER TABLE sections DROP COLUMN rep_reversed;
-                 ALTER TABLE section_geometry DROP COLUMN rep_reversed;
-                 DROP INDEX idx_activity_census_trackless_series;
-                 ALTER TABLE activity_census DROP COLUMN has_series;
-                 ALTER TABLE evidence_cache DROP COLUMN dirty_clusters;
-                 ALTER TABLE recordings DROP COLUMN upload_in_doubt;
-                 ALTER TABLE push_runs DROP COLUMN posted_title;
-                 ALTER TABLE push_runs DROP COLUMN posted_body;
-                 DROP TABLE activity_sync_failures;
-                 ALTER TABLE wellness DROP COLUMN source;
-                 ALTER TABLE strength_sessions DROP COLUMN current_exercise;
-                 ALTER TABLE strength_sessions DROP COLUMN current_set;
-                 ALTER TABLE strength_sessions DROP COLUMN rest_started_at;
-                 ALTER TABLE strength_sessions DROP COLUMN notes;
-                 DROP TABLE linked_connections;
-                 DROP TABLE linked_refusals;
-                 DROP TABLE remote_writes;
-                 DROP TABLE activity_curves;
-                 ALTER TABLE curve_bodies DROP COLUMN source;
-                 DROP TABLE linked_devices;
-                 DROP TABLE linked_watches;
-                 ALTER TABLE activity_metrics DROP COLUMN metrics_source;
-                 DROP TABLE remote_identity;
-                 DROP TABLE remote_spent;
-                 DROP TABLE pack_state;
-                 DROP TABLE exercise_set_corrections;
-                 DROP TABLE file_track_checks;
-                 DROP TABLE activity_held_back;
-                 DROP TABLE garmin_link_unresolved;
-                 ALTER TABLE gps_tracks DROP COLUMN elevation_settled_version;
-                 ALTER TABLE activity_stream_backfill DROP COLUMN withheld;
-                 ALTER TABLE activity_stream_backfill DROP COLUMN settled_version;
-                 ALTER TABLE section_activities DROP COLUMN projected_m;
-                 DROP TRIGGER section_activities_coverage_empty_indices_au;
-                 DROP TRIGGER section_activities_coverage_empty_track_ai;
-                 DROP TRIGGER section_activities_coverage_empty_track_au;
-                 ALTER TABLE section_activities DROP COLUMN coverage_empty;
-                 ALTER TABLE section_rank_inputs ADD COLUMN latest_is_pr INTEGER NOT NULL DEFAULT 0;
-                 DROP TRIGGER section_list_counts_ai;
-                 DROP TRIGGER section_list_counts_ad;
-                 DROP TRIGGER section_list_counts_au;
-                 DROP TRIGGER route_group_sizes_ai;
-                 DROP TRIGGER route_group_sizes_ad;
-                 DROP TRIGGER route_group_sizes_au_old;
-                 DROP TRIGGER route_group_sizes_au_new;
-                 DROP TABLE section_list_counts;
-                 DROP TABLE route_group_sizes;
-                 CREATE TABLE section_visible_count (
-                     id INTEGER PRIMARY KEY CHECK (id = 1),
-                     n INTEGER NOT NULL
-                 );",
-            )
-            .unwrap();
-        engine
-            .db
-            .pragma_update(None, "user_version", SCHEMA_BEFORE_THE_LAYER)
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "UPDATE schema_info SET value = ? WHERE key = 'schema_version'",
-                [SCHEMA_BEFORE_THE_LAYER.to_string()],
-            )
-            .unwrap();
     }
+    let path = dir.path().join("upgraded.db");
+    {
+        let old = old_library::create_at_schema(&path, SCHEMA_BEFORE_THE_LAYER);
+        old_library::carry_rows_from(&old, &current);
+        old.execute_batch(
+            "INSERT INTO route_groups (id, representative_id, activity_ids, sport_type, activity_count)
+             VALUES ('r_1', 'a', '[\"a\",\"b\"]', 'Ride', 2),
+                    ('r_2', 'c', '[\"c\"]', 'Ride', 1);
+             INSERT INTO route_numbers (route_id, number) VALUES ('r_1', 1), ('r_2', 2);",
+        )
+        .unwrap();
+    }
+    let path = path.to_str().unwrap();
 
     let mut engine = PersistentEngine::new(path).unwrap();
     engine.load().unwrap();

@@ -11,8 +11,9 @@ function executable(file: string, source: string) {
 }
 
 // Stands in for Gradle in the fixture and in every project the generator stub writes.
+// `--stop` is the wrapper's daemon stop after a build: it compiles nothing, so it logs no profile.
 const GRADLEW =
-  '#!/bin/sh\n[ "$VELOQ_ANDROID_BUILD_LOCK_HELD" = 1 ] || exit 42\n[ -z "${VELOQ_DEVICE_LOCK_HELD:-}" ] || exit 43\necho "gradlew $* APP_VARIANT=${APP_VARIANT:-}" >> "$TEST_LOG"\necho "gradlew rust profile ${VELOQRS_RUST_PROFILE:-unset}" >> "$TEST_LOG"\n[ "${TEST_FAIL_BUILD:-}" != 1 ]\n';
+  '#!/bin/sh\n[ "$VELOQ_ANDROID_BUILD_LOCK_HELD" = 1 ] || exit 42\n[ -z "${VELOQ_DEVICE_LOCK_HELD:-}" ] || exit 43\necho "gradlew $* APP_VARIANT=${APP_VARIANT:-}" >> "$TEST_LOG"\n[ "$1" != --stop ] || exit 0\necho "gradlew rust profile ${VELOQRS_RUST_PROFILE:-unset}" >> "$TEST_LOG"\n[ "${TEST_FAIL_BUILD:-}" != 1 ]\n';
 
 function gradle(appId: string) {
   return `android {\n    namespace '${appId}'\n    defaultConfig {\n        applicationId '${appId}'\n    }\n}\n`;

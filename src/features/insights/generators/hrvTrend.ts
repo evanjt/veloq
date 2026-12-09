@@ -6,6 +6,7 @@ import { fitnessTarget, rangeCovering } from '@/shared/app/fitnessEntry';
 import { sparkline } from '../lib/sparkline';
 import { formatHrv } from '@/shared/format/format';
 import { printedValue } from '../lib/printedValue';
+import type { WellnessSourceKind } from '@/features/wellness';
 
 interface TrendShape {
   label: string; // "trendingUp" | "stable" | "trendingDown"
@@ -27,11 +28,16 @@ interface TrendShape {
  * on. There is no TS copy of the maths: one rule, one place. It used to be
  * read here with an engine call of its own, on top of the heaviest read in the
  * tree.
+ *
+ * `source` is the source that serves the library's wellness: the card names
+ * it under its method, and Garmin's one overnight average a night is labelled
+ * as such. Unknown, the card names none.
  */
 export function generateHrvTrendInsight(
   trend: TrendShape | null | undefined,
   now: number,
-  t: TFunc
+  t: TFunc,
+  source: WellnessSourceKind = null
 ): Insight[] {
   if (!trend) return [];
 
@@ -56,7 +62,7 @@ export function generateHrvTrendInsight(
   const lastReading = trend.sparkline[trend.sparkline.length - 1];
   const latest: DataPoint = {
     key: 'hrvLatest',
-    label: t('insights.data.latestHrv'),
+    label: t(source === 'garmin' ? 'insights.data.latestHrvOvernight' : 'insights.data.latestHrv'),
     value: Math.round(trend.latest),
     unit: 'ms',
     context: 'neutral',
@@ -138,7 +144,16 @@ export function generateHrvTrendInsight(
         ),
       },
       methodology: {
-        description: t('insights.methodology.hrvDescription'),
+        description: [
+          t('insights.methodology.hrvDescription'),
+          source === 'garmin'
+            ? t('insights.methodology.hrvSourceGarmin')
+            : source === 'intervals'
+              ? t('insights.methodology.hrvSourceIntervals')
+              : null,
+        ]
+          .filter(Boolean)
+          .join(' '),
       },
     }),
   ];

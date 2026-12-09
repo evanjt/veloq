@@ -3,9 +3,9 @@
 //! A library with no intervals.icu account works its ride figures, wellness
 //! series and curves out on the phone and marks each as Veloq's. Once the
 //! library holds anything from intervals.icu it shows none of them: the
-//! server's numbers take their place as the sync delivers them, and what the
-//! server has not served is empty rather than Veloq's. This module is the one
-//! place that removes the marked figures, and it runs inside the write that
+//! server's numbers take their place as the sync delivers them for the rides
+//! it serves; a ride it does not serve keeps Veloq's figures and their mark.
+//! This module is the one place that removes the marked figures, and it runs inside the write that
 //! stores a synced page, after the page has replaced what it names.
 
 use rusqlite::{Connection, Result as SqlResult, params};
@@ -35,8 +35,9 @@ impl PersistentEngine {
         Ok(rewritten)
     }
 
-    /// Strip the figures from each ride marked as Veloq's and write its row
-    /// again without them.
+    /// Strip the figures from each ride marked as Veloq's that intervals.icu
+    /// now serves, and write its row again without them. A ride it does not
+    /// serve keeps its figures and its mark.
     fn drop_ride_figures(&self) -> SqlResult<Vec<ActivityMetrics>> {
         let marked: Vec<(String, i64, String)> = self
             .db
@@ -44,7 +45,11 @@ impl PersistentEngine {
                 "SELECT m.activity_id, b.date, b.raw
                    FROM activity_metrics m
                    JOIN activity_bodies b ON b.activity_id = m.activity_id
-                  WHERE m.metrics_source = ?1",
+                  WHERE m.metrics_source = ?1
+                    AND (b.intervals_id IS NOT NULL
+                         OR EXISTS (SELECT 1 FROM activities a
+                                     WHERE a.id = m.activity_id
+                                       AND a.intervals_id IS NOT NULL))",
             )?
             .query_map(params![RIDE_MARK], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
@@ -66,6 +71,7 @@ impl PersistentEngine {
                   WHERE activity_id = ?1",
                 params![id, stripped],
             )?;
+            super::body_check::stamp(&self.db, &id)?;
             let row = crate::net::intervals::metrics_from_body(&stripped, date, &id)?;
             self.write_activity_metrics(&[&row], true)?;
             rewritten.push(row);
@@ -127,14 +133,15 @@ fn drop_wellness_figures(conn: &Connection) -> SqlResult<()> {
     Ok(())
 }
 
-/// Remove the library curves worked out here and the per-ride figures they
-/// were made from. A server body is never one of them.
+/// Remove the library curves worked out here. A server body is never one of
+/// them. The per-ride curve rows stay: they are worked out from each ride's own
+/// streams and rewritten when those change, and a ride intervals.icu does not
+/// serve counts through them.
 fn drop_curves(conn: &Connection) -> SqlResult<()> {
     conn.execute(
         "DELETE FROM curve_bodies WHERE source = ?1",
         params![CURVE_MARK],
     )?;
-    conn.execute("DELETE FROM activity_curves", [])?;
     Ok(())
 }
 

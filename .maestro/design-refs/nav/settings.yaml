@@ -1,0 +1,96 @@
+# The Settings spokes a link cannot open, each reached from Settings.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen" }
+- scrollUntilVisible:
+    element: { id: "settings-nav-thresholds" }
+    direction: DOWN
+    timeout: 10000
+    optional: true
+- tapOn: { id: "settings-nav-thresholds", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "athlete-thresholds", ID: "athlete-thresholds-screen", PAGES: "2" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen" }
+- scrollUntilVisible:
+    element: { id: "settings-nav-maps" }
+    direction: UP
+    timeout: 10000
+    optional: true
+- tapOn: { id: "settings-nav-maps", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "map-settings", ID: "terrain-3d-mode", PAGES: "2" }
+- scrollUntilVisible:
+    element: { id: "map-overrides-row" }
+    direction: DOWN
+    timeout: 10000
+    optional: true
+- tapOn: { id: "map-overrides-row", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "map-overrides", ID: "map-style-pill-.*" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen" }
+- scrollUntilVisible:
+    element: { id: "settings-nav-recording" }
+    direction: DOWN
+    timeout: 10000
+    optional: true
+- tapOn: { id: "settings-nav-recording", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "recording-settings", ID: "recording-settings-screen", PAGES: "2" }
+- scrollUntilVisible:
+    element: { id: "settings-data-fields-link" }
+    direction: DOWN
+    timeout: 15000
+    optional: true
+- tapOn: { id: "settings-data-fields-link", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "recording-data-fields", ID: "recording-data-fields-screen", PAGES: "2" }
+- scrollUntilVisible:
+    element: { id: "settings-tile-.*-0" }
+    direction: UP
+    timeout: 10000
+    optional: true
+- tapOn: { id: "settings-tile-.*-0", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sheets-field-picker", ID: "field-picker-list" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen" }
+- scrollUntilVisible:
+    element: { id: "settings-nav-sensors" }
+    direction: DOWN
+    timeout: 10000
+    optional: true
+- tapOn: { id: "settings-nav-sensors", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "sensor-settings", ID: "sensor-settings-screen" }
+
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen" }
+# The Library group sits under the tab bar, where a scroll counts it visible and a tap hits a tab.
+- swipe:
+    start: 50%, 75%
+    end: 50%, 30%
+    duration: 800
+- waitForAnimationToEnd:
+    timeout: 2000
+- tapOn: { id: "settings-nav-detection", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "detection-settings", ID: "detection-settings-screen", PAGES: "2" }

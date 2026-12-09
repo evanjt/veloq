@@ -12,6 +12,7 @@ use crate::net::garmin::ingest::ingest_into;
 use crate::net::garmin::pull::{BACKFILL_DONE, CURSOR};
 use crate::net::garmin::wire::ListedActivity;
 use crate::persistence::activities::pooled;
+use crate::persistence::library_sources::{FfiSourceKind, cursor_set};
 use crate::persistence::origin::garmin_source_key;
 use crate::{LibraryCoverage, RangeCoverage};
 use serde_json::json;
@@ -47,7 +48,7 @@ fn library_of_three() -> (TempDir, PersistentEngine) {
     for id in [11, 12, 13] {
         store(&dir, &mut engine, id);
     }
-    engine.set_setting(CURSOR, "2026-01-10").unwrap();
+    cursor_set(&engine.db, FfiSourceKind::Garmin, CURSOR, "2026-01-10", 1).unwrap();
     (dir, engine)
 }
 
@@ -95,7 +96,7 @@ fn a_range_is_loaded_or_empty_only_inside_what_the_backfill_reached() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_finished_backfill_makes_every_older_range_empty() {
     let (_dir, engine) = library_of_three();
-    engine.set_setting(BACKFILL_DONE, "1").unwrap();
+    cursor_set(&engine.db, FfiSourceKind::Garmin, BACKFILL_DONE, "1", 1).unwrap();
     assert_eq!(
         pooled::range_coverage(&engine.db, "", "2025-06-01", "2025-06-30"),
         RangeCoverage::Empty
@@ -150,7 +151,7 @@ fn a_record_naming_a_garmin_key_waits_for_the_backfill_to_store_it() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_record_naming_a_garmin_key_is_given_up_once_the_backfill_is_done() {
     let (_dir, mut engine) = engine();
-    engine.set_setting(BACKFILL_DONE, "1").unwrap();
+    cursor_set(&engine.db, FfiSourceKind::Garmin, BACKFILL_DONE, "1", 1).unwrap();
     let result = engine
         .restore_record_json(&history_naming(&garmin_source_key(7)))
         .unwrap();

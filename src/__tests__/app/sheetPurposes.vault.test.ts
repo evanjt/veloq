@@ -9,6 +9,7 @@
 import { SCREEN_SHEETS, SHEET_PURPOSES, sheetDetents } from '@/shared/app/screenHeaders';
 
 const EXPECTED: Record<string, number[] | 'fitToContents'> = {
+  'sheets/activity-edit': [0.6, 1],
   'sheets/activity-type': [0.6, 1],
   'sheets/insight': [0.5, 1],
   'sheets/tile-cache-budget': 'fitToContents',

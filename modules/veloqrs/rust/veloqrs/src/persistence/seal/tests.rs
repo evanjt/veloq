@@ -34,7 +34,7 @@ impl Randomness for Stream {
 }
 
 /// An endless run of distinct bytes, for tests that need no particular ones.
-pub(super) struct Counter(pub(super) u8);
+pub(crate) struct Counter(pub(crate) u8);
 
 impl Randomness for Counter {
     fn fill(&mut self, out: &mut [u8]) -> Result<(), SealError> {
@@ -71,7 +71,7 @@ pub(super) fn text(dir: &Path, name: &str) -> String {
 
 /// A derivation at the format's floor, so a test that seals or opens many
 /// archives does not pay the production cost for each.
-pub(super) fn cheap_kdf() -> KdfParams {
+pub(crate) fn cheap_kdf() -> KdfParams {
     KdfParams {
         alg: KdfAlg::Argon2id,
         version: 19,
@@ -82,7 +82,7 @@ pub(super) fn cheap_kdf() -> KdfParams {
     }
 }
 
-pub(super) fn cheap_sealing(secret: &[u8]) -> Sealing {
+pub(crate) fn cheap_sealing(secret: &[u8]) -> Sealing {
     let mut rng = Counter(0);
     let dek = Dek::generate(&mut rng).unwrap();
     let key_id = random::<KEY_ID_LEN>(&mut rng).unwrap();

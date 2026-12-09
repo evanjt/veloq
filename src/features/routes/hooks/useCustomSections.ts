@@ -93,7 +93,7 @@ export function useSectionCommands(): SectionCommands {
       const name = params.name?.trim() ? params.name : undefined;
 
       // Create section via unified FFI
-      const sectionId = sectionsNs.createSectionFromIndices(
+      const sectionId = await sectionsNs.createSectionFromIndices(
         params.sourceActivityId,
         params.startIndex,
         params.endIndex,

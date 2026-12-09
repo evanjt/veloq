@@ -77,8 +77,7 @@ describe('the route page with two attempts selected', () => {
       if (method === 'routes.screen') return ROUTE_LIST;
       if (method === 'route.detail') {
         return {
-          activityCount: 3,
-          group: { customName: 'Loop' },
+          group: { customName: 'Loop', activityIds: ['a1', 'a2', 'a3'] },
           distanceMeters: 1000,
           elevationGainMeters: 10,
           excludedAttempts: [],

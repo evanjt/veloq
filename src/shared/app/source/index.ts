@@ -26,8 +26,8 @@ interface SourceCapabilities {
    */
   uploads: boolean;
   /**
-   * The recording screen is open. A ride needs somewhere to go, and a library
-   * filled from files alone has no connector to send it to.
+   * The recording screen is open. A ride is kept on the device whatever the
+   * source, and goes on to a connector only where `uploads` says so.
    */
   records: boolean;
 }
@@ -74,7 +74,7 @@ const SOURCES = Object.freeze({
     id: 'files',
     scheme: 'files',
     links: null,
-    can: { push: false, scoped: false, uploads: false, records: false },
+    can: { push: false, scoped: false, uploads: false, records: true },
   }),
 });
 

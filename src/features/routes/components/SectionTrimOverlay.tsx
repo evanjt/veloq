@@ -29,6 +29,7 @@ import {
   themedStyles,
   type Palette,
   themePalette,
+  sizes,
 } from '@/theme';
 import {
   keepsEnoughPoints,
@@ -535,8 +536,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   handleInner: {
-    width: 22,
-    height: 22,
+    width: sizes.handle,
+    height: sizes.handle,
     borderRadius: layout.borderRadiusFull,
     backgroundColor: ink.white,
     borderWidth: stroke.two,
@@ -544,8 +545,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   handleBar: {
-    width: 8,
-    height: 2,
+    width: sizes.handleGripWidth,
+    height: sizes.handleGripHeight,
     borderRadius: layout.borderRadiusFull,
   },
   stepGroup: {

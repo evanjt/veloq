@@ -1,8 +1,7 @@
-import { useDrawnMapStyle } from '@/features/maps/hooks/useDrawnMapStyle';
 import React from 'react';
 
 import { useMapPreferences } from '@/features/settings';
-import { getTerrainPreviewUri, hasTerrainPreview } from '@/features/maps';
+import { getTerrainPreviewUri, hasTerrainPreview, useDrawnMapStyle } from '@/features/maps';
 import { MapDetailSkeleton } from '@/shared/ui/MapDetailSkeleton';
 
 interface ActivityDetailLoadingProps {

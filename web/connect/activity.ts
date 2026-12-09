@@ -6,7 +6,8 @@ import type { ChartData } from './chart';
 import type { Detail } from './feedReads';
 import type { Facts } from './pages/ActivityPage';
 import { clock, elapsed, km, kmh } from './format';
-import { bytesOf } from './link';
+import { bytesOf, PACKED_STREAMS_FROM } from './link';
+import { decodeSeries } from '../../modules/veloqrs/src/series';
 import type { FfiActivityRecord, Methods } from './schema';
 
 export type Streams = Methods['activity.streams']['result'];
@@ -55,19 +56,71 @@ export function doublesOf(text: string): number[] {
   );
 }
 
+/** What the page asks `activity.streams` for an activity: packed when the phone answers packed. */
+export function streamsAsk(queries: { speaks(version: number): boolean }, id: string) {
+  return { id, types: DETAIL_STREAM_TYPES, packed: queries.speaks(PACKED_STREAMS_FROM) };
+}
+
+/**
+ * Every read the activity page asks for one activity, as it asks them: the
+ * series, laps, detail and record it reads together, then the summary, the
+ * strength sets and the neighbours. The sync fills the copy with these, so a
+ * read the page adds here is kept without a second list.
+ */
+export function activityPageAsks(queries: { speaks(version: number): boolean }, id: string) {
+  return {
+    together: [
+      { method: 'activity.streams', args: streamsAsk(queries, id) },
+      { method: 'activity.intervals', args: { id } },
+      { method: 'activity.detail', args: { id } },
+      { method: 'activity.record', args: { id } },
+    ],
+    summary: { id },
+    exerciseSets: { id },
+    neighbours: { id },
+  } satisfies {
+    together: { method: keyof Methods; args: object }[];
+    summary: Methods['activity.summary']['params'];
+    exerciseSets: Methods['activity.exerciseSets']['params'];
+    neighbours: Methods['activity.neighbours']['params'];
+  };
+}
+
+/** The activity page's reads of one activity as one list, in the order the page asks them. */
+export function activityReads(
+  queries: { speaks(version: number): boolean },
+  id: string
+): { method: keyof Methods; args: object }[] {
+  const asks = activityPageAsks(queries, id);
+  return [
+    ...asks.together,
+    { method: 'activity.summary', args: asks.summary },
+    { method: 'activity.exerciseSets', args: asks.exerciseSets },
+    { method: 'activity.neighbours', args: asks.neighbours },
+  ];
+}
+
+/** A series the engine answered in the store's quantised encoding, a gap being NaN. */
+export function packedOf(text: string): number[] {
+  if (text === '') return [];
+  return decodeSeries(bytesOf(text)) ?? [];
+}
+
 /**
  * The chart's data from a stream answer, or null when the activity has no
  * time axis to draw against. A series of another length than the time axis is
- * dropped rather than drawn against the wrong samples.
+ * dropped rather than drawn against the wrong samples. `packed` says the
+ * answer was asked packed.
  */
-export function chartDataOf(streams: Streams | undefined): ChartData | null {
+export function chartDataOf(streams: Streams | undefined, packed = false): ChartData | null {
   if (!streams) return null;
-  const time = doublesOf(streams.time);
+  const read = packed ? packedOf : doublesOf;
+  const time = read(streams.time);
   if (time.length === 0) return null;
-  const distance = doublesOf(streams.distance);
+  const distance = read(streams.distance);
   const series: Record<string, readonly number[]> = {};
   for (const [name, field] of SERIES) {
-    const values = doublesOf(streams[field]);
+    const values = read(streams[field]);
     if (values.length === time.length) series[name] = values;
   }
   return {

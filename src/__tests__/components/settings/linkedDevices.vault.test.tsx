@@ -35,6 +35,7 @@ jest.mock('veloqrs', () =>
       removeLinkedDevice: jest.fn(),
       disconnectLinkedDevice: jest.fn(),
       renameLinkedDevice: jest.fn(),
+      setLinkedDeviceScope: jest.fn(),
     },
   })
 );
@@ -93,6 +94,22 @@ describe('linked device screen', () => {
 
     await act(async () => fireEvent.press(tree.getByTestId('linked-device-disconnect-7')));
     expect(mockRemote.disconnectLinkedDevice).toHaveBeenCalledWith('7');
+  });
+
+  it("widens and narrows a device's scope from its own page, keeping read and delete", async () => {
+    const tree = await render(<LinkedDeviceScreen id="7" />);
+    await act(async () =>
+      fireEvent(tree.getByTestId('linked-device-allow-import-7'), 'valueChange', true)
+    );
+    expect(mockRemote.setLinkedDeviceScope).toHaveBeenLastCalledWith('7', [
+      'read',
+      'edit',
+      'import',
+    ]);
+    await act(async () =>
+      fireEvent(tree.getByTestId('linked-device-allow-edit-7'), 'valueChange', false)
+    );
+    expect(mockRemote.setLinkedDeviceScope).toHaveBeenLastCalledWith('7', ['read']);
   });
 
   it('offers no disconnect for a device that is not connected', async () => {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
 )
@@ -13,6 +14,24 @@ type Saved struct {
 	Certificate string `json:"certificate"`
 	Secret      string `json:"secret"`
 	Phone       string `json:"phone"`
+	// PhoneAddress is where the phone's direct listener last said it was open, as address:port.
+	PhoneAddress string `json:"phoneAddress,omitempty"`
+}
+
+// Address is the kept phone address, when there is one that reads as an address and port.
+func (s Saved) Address() (netip.AddrPort, bool) {
+	address, err := netip.ParseAddrPort(s.PhoneAddress)
+	return address, err == nil
+}
+
+// WithHello keeps the address a hello names, when it differs from the one kept. It reports whether the pairing changed.
+func (s *Saved) WithHello(hello Hello) bool {
+	address, named := hello.DirectAddress()
+	if !named || address.String() == s.PhoneAddress {
+		return false
+	}
+	s.PhoneAddress = address.String()
+	return true
 }
 
 // Load reads the pairing kept at path, or returns nil when there is none yet.

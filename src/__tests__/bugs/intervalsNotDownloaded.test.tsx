@@ -12,6 +12,7 @@ import React from 'react';
 import { fireEvent, render, renderHook, waitFor } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactTestInstance } from 'react-test-renderer';
 
 import { ActivityChartsSection } from '@/features/activity/components/ActivityChartsSection';
 import { useActivityIntervals } from '@/features/activity/hooks/useActivities';
@@ -268,14 +269,17 @@ describe('the charts section with no intervals', () => {
 
 describe('the intervals bar', () => {
   vaultIt('reaches the tap-target floor, since the card clips any hit slop', () => {
-    const { getByLabelText } = renderSection({
+    const { getByText } = renderSection({
       intervalsData: intervals,
       intervalsOutcome: 'loaded',
     });
 
-    const style = StyleSheet.flatten(
-      getByLabelText('activityDetail.tabs.intervals').props.style
-    ) as { minHeight?: number };
+    let bar: ReactTestInstance | null = getByText('activityDetail.tabs.intervals');
+    while (bar && StyleSheet.flatten(bar.props.style as never)?.minHeight === undefined) {
+      bar = bar.parent;
+    }
+    expect(bar).not.toBeNull();
+    const style = StyleSheet.flatten(bar?.props.style as never) as { minHeight?: number };
     expect(style.minHeight).toBeGreaterThanOrEqual(layout.minTapTarget);
   });
 });

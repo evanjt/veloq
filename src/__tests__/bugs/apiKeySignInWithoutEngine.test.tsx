@@ -25,6 +25,7 @@ jest.mock('@/shared/storage', () => ({
   clearAuthOnly: jest.fn(async () => undefined),
 }));
 jest.mock('@/features/auth/lib/accountChange', () => ({
+  getLibraryId: jest.fn(async () => null),
   accountChangeAction: jest.fn(() => 'keep'),
   settleBeforeNamingLibrary: jest.fn(async () => undefined),
   confirmAccountChange: jest.fn(async () => true),

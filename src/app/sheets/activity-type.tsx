@@ -16,6 +16,7 @@ import {
   typography,
   stroke,
   opacity,
+  sizes,
 } from '@/theme';
 import { SportIcon } from '@/shared/activity/SportIcon';
 import { useRecordingPreferences } from '@/features/recording';
@@ -171,7 +172,7 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xs,
   },
   icon: {
-    width: 28,
+    width: sizes.iconTile,
     textAlign: 'center',
   },
   label: {

@@ -30,6 +30,7 @@ import {
   typography,
   themePalette,
   opacity,
+  sizes,
 } from '@/theme';
 import { formatWeightRounded } from '@/shared/format/weight';
 import { spokenDuration } from '@/shared/format/spoken';
@@ -406,8 +407,8 @@ const styles = StyleSheet.create({
     zIndex: ABOVE_PRESS_OVERLAY,
   },
   iconContainer: {
-    width: 28,
-    height: 28,
+    width: sizes.iconTile,
+    height: sizes.iconTile,
     borderRadius: layout.borderRadiusSm,
     justifyContent: 'center',
     alignItems: 'center',

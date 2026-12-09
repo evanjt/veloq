@@ -26,6 +26,13 @@ fn setup(error: impl std::fmt::Display) -> Error {
     Error::Setup(error.to_string())
 }
 
+/// Selects the process-level TLS provider before a `wss` relay is reached. It
+/// is the only place this client opens TLS; a repeat call leaves the first
+/// provider installed.
+fn install_tls_provider() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 fn slice(socket: &mut WebSocket<MaybeTlsStream<TcpStream>>) -> std::io::Result<()> {
     match socket.get_mut() {
         MaybeTlsStream::Plain(stream) => stream.set_read_timeout(Some(SLICE)),
@@ -36,6 +43,7 @@ fn slice(socket: &mut WebSocket<MaybeTlsStream<TcpStream>>) -> std::io::Result<(
 
 impl Relay for WsRelay {
     fn exchange(&mut self, room: &str, offer: &str, wait: Duration) -> Result<String, Error> {
+        install_tls_provider();
         let (mut socket, _) =
             tungstenite::connect(format!("{}{room}", self.base)).map_err(setup)?;
         slice(&mut socket).map_err(setup)?;
@@ -105,6 +113,26 @@ mod tests {
 
         assert_eq!(answer, r#"{"type":"answer","sdp":"the answer"}"#);
         assert_eq!(relay.join().unwrap(), r#"{"type":"offer"}"#);
+    }
+
+    /// Scenario: a relay reached over `wss`, on an address that accepts the
+    /// connection and closes it before any TLS handshake.
+    /// Expected behaviour: the exchange returns a setup error. It does not
+    /// panic on the TLS crypto provider, which is what a relay reconnect hit.
+    #[test]
+    fn a_secure_relay_that_closes_before_the_handshake_is_a_setup_error() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let _closed = std::thread::spawn(move || {
+            let _ = listener.accept();
+        });
+        let mut client = WsRelay {
+            base: format!("wss://{address}/link/"),
+        };
+
+        let result = client.exchange("room", "{}", Duration::from_secs(5));
+
+        assert!(matches!(result, Err(Error::Setup(_))), "{result:?}");
     }
 
     #[test]

@@ -354,6 +354,23 @@ fn store_session(
         .expect("the outcome");
 }
 
+/// The census a sync pull writes for the library's rides, each dated as its
+/// body is.
+fn census_of(rides: &[(String, i64, String)]) -> Vec<crate::net::types::ActivityCensusEntry> {
+    rides
+        .iter()
+        .map(|(id, start, _)| crate::net::types::ActivityCensusEntry {
+            id: id.clone(),
+            start_date_local: chrono::DateTime::from_timestamp(*start, 0)
+                .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()),
+            created: None,
+            icu_sync_date: None,
+            has_latlng: false,
+            has_series: false,
+        })
+        .collect()
+}
+
 fn compose_fixture(library: &Library, ctx: &FfiWidgetContext) -> serde_json::Value {
     let mut scratch = crate::persistence::PersistentEngine::in_memory().expect("a database");
     scratch
@@ -369,6 +386,19 @@ fn compose_fixture(library: &Library, ctx: &FfiWidgetContext) -> serde_json::Val
     for session in &library.strength {
         store_session(&mut scratch, session);
     }
+    // A sync records the census and marks each row fetched, which is what lets
+    // the engine judge a move between two weeks. Without it both weeks read as
+    // not downloaded and the week arrows are withheld.
+    scratch
+        .record_activity_census("sample", &census_of(&library.rides))
+        .expect("census");
+    scratch
+        .db
+        .execute(
+            "UPDATE activity_census SET fetched_sync_date = COALESCE(icu_sync_date, '')",
+            [],
+        )
+        .expect("the census fetch marks");
     let mut data = data_from(&scratch.db, CLOCK);
     // The engine reads the sparklines up to the device's today, and a fixture
     // is pinned to its own.

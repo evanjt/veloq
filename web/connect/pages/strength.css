@@ -2,27 +2,27 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
 }
 
 .strength-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   flex-wrap: wrap;
 }
 
 .strength-actions {
   display: flex;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   font-size: var(--web-type-body-size);
 }
 
 .strength-overview {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   align-items: start;
   max-width: 125rem;
 }
@@ -30,11 +30,11 @@
 .strength-overview-side {
   display: flex;
   flex-direction: column;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   min-width: 0;
 }
 
-@container content (max-width: 1100px) {
+@container content (max-width: 68.75rem) {
   .strength-overview {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -45,7 +45,7 @@
 }
 
 .strength-overview .meta {
-  margin: var(--space-sm) 0 0;
+  margin: var(--web-space-sm) 0 0;
   font-size: var(--web-type-caption-size);
   line-height: var(--web-type-caption-line);
   color: var(--colour-text-secondary);
@@ -54,32 +54,32 @@
 .strength-tables {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: var(--space-lg);
+  gap: var(--web-space-lg);
   align-items: start;
 }
 
 .strength-table {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xs);
+  gap: var(--web-space-xs);
   min-width: 0;
 }
 
 .strength-table > header {
-  margin: var(--space-sm) 0 0;
+  margin: var(--web-space-sm) 0 0;
 }
 
 .body-figure {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
 }
 
 .body-figure-views {
   display: flex;
   justify-content: center;
-  gap: var(--space-lg);
+  gap: var(--web-space-lg);
   max-width: 100%;
 }
 
@@ -156,7 +156,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   font-size: var(--web-type-caption-size);
   color: var(--colour-text-secondary);
 }
@@ -164,7 +164,7 @@
 .body-figure-step {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--web-space-xs);
 }
 
 .body-figure-swatch {
@@ -184,7 +184,7 @@
 .balance-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
 }
 
 .balance-title,
@@ -198,8 +198,8 @@
 
 .balance-bar {
   display: flex;
-  height: var(--space-sm-plus);
-  margin: var(--space-xs) 0;
+  height: var(--web-space-sm-plus);
+  margin: var(--web-space-xs) 0;
   border-radius: var(--web-radius-full);
   overflow: hidden;
   background: var(--colour-fill-neutral);
@@ -233,11 +233,11 @@
 .progression-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9.375rem, 1fr));
-  gap: var(--space-sm-plus);
+  gap: var(--web-space-sm-plus);
 }
 
 .progression {
-  padding: var(--space-sm);
+  padding: var(--web-space-sm);
   border: var(--stroke-1) solid var(--colour-border);
   border-radius: var(--web-radius-md);
   min-width: 0;
@@ -261,7 +261,7 @@
 .progression-line {
   width: 100%;
   height: 2rem;
-  margin: var(--space-xs) 0;
+  margin: var(--web-space-xs) 0;
 }
 
 .progression-line polyline {
@@ -272,7 +272,7 @@
 .progression-facts {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: var(--space-xxs) var(--space-sm);
+  gap: var(--web-space-xxs) var(--web-space-sm);
   margin: 0;
   font-size: var(--web-type-caption-size);
   line-height: var(--web-type-caption-line);
@@ -289,20 +289,20 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
 }
 
 #exercise-overview {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   align-items: start;
 }
 
 #exercise-aside {
   display: flex;
   flex-direction: column;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   min-width: 0;
 }
 
@@ -313,7 +313,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-xs);
+  gap: var(--web-space-xs);
   font-size: var(--web-type-body-size);
   line-height: var(--web-type-body-line);
 }
@@ -322,7 +322,7 @@
 #exercise-records > div {
   display: flex;
   justify-content: space-between;
-  gap: var(--space-md);
+  gap: var(--web-space-md);
 }
 
 #exercise-muscles span,
@@ -352,12 +352,12 @@
 .workouts-library {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
-  padding-right: var(--space-md);
+  gap: var(--web-space-sm);
+  padding-right: var(--web-space-md);
 }
 
 .workouts-library h2 {
-  margin: var(--space-sm) 0 0;
+  margin: var(--web-space-sm) 0 0;
   font-size: var(--web-type-title-size);
   line-height: var(--web-type-title-line);
   font-weight: var(--web-type-title-weight);
@@ -367,15 +367,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
 }
 
 .workouts-editor-pane {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-md);
+  gap: var(--web-space-md);
   align-items: start;
-  padding-left: var(--space-md);
+  padding-left: var(--web-space-md);
 }
 
 /* Beside the editor on a wide window; above it, as a short scrolling list, on a narrow one. */
@@ -392,7 +392,7 @@
   overflow: auto;
 }
 
-@media (min-width: 1500px) {
+@media (min-width: 93.75rem) {
   .workouts-editor-pane {
     grid-template-columns: minmax(0, 1fr) minmax(17.5rem, 22.5rem);
   }
@@ -413,14 +413,14 @@
 .workouts-picker {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   min-width: 0;
 }
 
 .workouts-name {
   display: flex;
   align-items: flex-end;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
 }
 
 .workouts-name > :first-child {
@@ -436,14 +436,14 @@
   /* Two or three cards across: none narrower than 26rem, none more than a third of the row. */
   grid-template-columns: repeat(
     auto-fill,
-    minmax(max(26rem, calc((100% - 2 * var(--space-sm)) / 3)), 1fr)
+    minmax(max(26rem, calc((100% - 2 * var(--web-space-sm)) / 3)), 1fr)
   );
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   align-items: start;
 }
 
 .workout-exercise {
-  padding: var(--space-sm) var(--space-sm-plus);
+  padding: var(--web-space-sm) var(--web-space-sm-plus);
   border: var(--stroke-1) solid var(--colour-card-edge);
   border-radius: var(--web-radius-lg);
   background: var(--colour-surface-raised);
@@ -455,7 +455,7 @@
   color: var(--colour-text-secondary);
   font-size: var(--web-type-title-size);
   line-height: 1;
-  padding: var(--space-xxs);
+  padding: var(--web-space-xxs);
 }
 
 .workout-exercise-head h3 {
@@ -475,7 +475,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
 }
 
 .workout-exercise-head h3 {
@@ -489,11 +489,11 @@
 .workout-exercise-tools {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--web-space-xs);
 }
 
 .workout-exercise-tools {
-  margin-top: var(--space-sm);
+  margin-top: var(--web-space-sm);
 }
 
 .workout-sets {
@@ -511,7 +511,7 @@
 
 .workout-sets td,
 .workout-sets th {
-  padding: var(--space-xxs) var(--space-xs);
+  padding: var(--web-space-xxs) var(--web-space-xs);
   height: var(--web-size-row);
 }
 

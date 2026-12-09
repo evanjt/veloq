@@ -57,8 +57,11 @@ function LoginScreenContent() {
   const queryClient = useQueryClient();
   const resetSyncDateRange = useSyncDateRange((state) => state.reset);
   const [showRestore, setShowRestore] = useState(false);
-  const [startWithGarmin] = useState(() => takeLoginEntrySection() === 'garmin');
-  const [otherWaysOpen, setOtherWaysOpen] = useState(startWithGarmin);
+  // A section a row or a sign-out named opens with the other ways shown; the
+  // Garmin key form starts open only when it is the one named.
+  const [entrySection] = useState(() => takeLoginEntrySection());
+  const startWithGarmin = entrySection === 'garmin';
+  const [otherWaysOpen, setOtherWaysOpen] = useState(entrySection !== null);
 
   // A card-level error (OAuth, demo, a failed start) sits at the top of the card.
   // A refused key or Garmin key sits beside its own field instead.
@@ -197,7 +200,7 @@ function LoginScreenContent() {
           <Txt tone="secondary">{t('login.subtitle')}</Txt>
         </View>
 
-        {/* Sign in: OAuth and demo above the fold, the other ways behind one row */}
+        {/* Two equal starts above the fold, demo below them, the other ways behind one row */}
         <View style={styles.frame}>
           <Card variant="flat">
             {sessionNotice ? <SessionExpiredNotice notice={sessionNotice} /> : null}
@@ -233,6 +236,16 @@ function LoginScreenContent() {
 
             <OAuthLoginForm onLogin={handleOAuthLogin} isLoading={isLoading} />
             <Button
+              testID="login-start-without-account-button"
+              label={t('login.startWithoutAccount')}
+              onPress={() => handleFilesEntry('/import-collection')}
+              disabled={isLoading || isApiKeyLoading}
+              icon="file-import-outline"
+            />
+            <Text style={[styles.demoCaption, isDark && styles.textDark]}>
+              {t('filesSource.caption')}
+            </Text>
+            <Button
               testID="login-create-account-button"
               label={t('login.createAccount')}
               variant="ghost"
@@ -262,7 +275,7 @@ function LoginScreenContent() {
               {t('login.demoCaption')}
             </Text>
 
-            {/* Files, restore, the API key and Garmin: each enters a different way in */}
+            {/* Link a browser, restore, the API key and Garmin: each enters a different way in */}
             <CollapsibleSection
               testID="login-other-ways-button"
               title={t('login.otherWays', {
@@ -273,14 +286,6 @@ function LoginScreenContent() {
               icon="dots-horizontal"
               style={styles.otherWays}
             >
-              <Button
-                testID="login-files-button"
-                label={t('filesSource.importButton')}
-                variant="secondary"
-                onPress={() => handleFilesEntry('/import-collection')}
-                disabled={isLoading || isApiKeyLoading}
-                icon="file-import-outline"
-              />
               <ExperimentalOnly feature="remoteLink">
                 <Button
                   testID="login-link-browser-button"
@@ -293,9 +298,6 @@ function LoginScreenContent() {
                   style={styles.restoreButton}
                 />
               </ExperimentalOnly>
-              <Text style={[styles.demoCaption, isDark && styles.textDark]}>
-                {t('filesSource.caption')}
-              </Text>
 
               {/* Restore comes before the sign-in forms, as the athlete reads down the list */}
               <Button

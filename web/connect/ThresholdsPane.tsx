@@ -1,7 +1,10 @@
 // The thresholds pane: each sport's figures with where the phone got each, an
-// editable value per cell, and each sport's zone edges.
-// An edit is one `settings.setThreshold`; a blank cell, or the button beside a
-// figure the athlete set, hands it back to the activity files. The phone
+// editable value per cell, and each sport's zone edges with an editable list
+// of them per kind.
+// An edit is one `settings.setThreshold` from the day beside it, today unless
+// the athlete chose another; a blank cell, or the button
+// beside a figure the athlete set, clears the figure in force and hands its days
+// back to the one before it. The phone
 // refuses a value that is not a positive number, and the pane says so before
 // asking.
 
@@ -10,16 +13,26 @@ import { useTranslation } from 'react-i18next';
 import type { ParseKeys } from 'i18next';
 
 import { formatPercent } from '@/shared/format/number';
+import { readEffectiveDay } from '@/shared/format/thresholdPace';
+import { formatLocalDate } from '@/shared/time/localDay';
+import { unitSystemNow } from './format';
 import { ReadNotice } from './shell/StatePanes';
 import {
   SOURCE_KEYS,
   THRESHOLD_FIELDS,
+  thresholdText,
+  ZONE_SOURCE_KEYS,
   thresholdUndo,
   thresholdWrite,
+  zonesText,
+  zonesUndo,
+  zonesWrite,
   type Figure,
   type ThresholdField,
+  type ZoneKind,
+  type ZoneSource,
 } from './thresholdSettings';
-import { Alert, Button, Skeleton, TextField } from './ui';
+import { Alert, Button, Skeleton, TextField, WriteReason } from './ui';
 import { useRead } from './useRead';
 import { useSavedWrite } from './useSavedWrite';
 
@@ -44,12 +57,121 @@ const FIGURE_UNITS: Readonly<Partial<Record<ThresholdField, string>>> = {
 const PROFILE = 'profile';
 
 const cellId = (sport: string, field: string) => `threshold-${sport}-${field}`;
+const dayId = (cell: string) => `${cell}-day`;
+
+/** The unit a figure is entered in: a pace per kilometre or mile by the page's units. */
+function figureUnit(field: ThresholdField, units: 'metric' | 'imperial'): string | undefined {
+  if (field === 'thresholdPace') return units === 'metric' ? '/km' : '/mi';
+  return FIGURE_UNITS[field];
+}
+
+type SavedWrite = ReturnType<typeof useSavedWrite>;
+
+/**
+ * One sport's zone edges of a kind as an editable list: the athlete's own
+ * edges, or a blank cell when the sport settings or the defaults answer. An
+ * edit is one `settings.setZones` when the cell is left, and the button beside
+ * the athlete's own edges clears them.
+ */
+function ZoneEdges({
+  sport,
+  kind,
+  upper,
+  source,
+  saved,
+}: {
+  sport: string;
+  kind: ZoneKind;
+  upper: number[];
+  source: ZoneSource;
+  saved: SavedWrite;
+}) {
+  const { t } = useTranslation();
+  const { save, refusal, clearRefusal, blocked } = saved;
+  const why = blocked ? t(blocked) : undefined;
+  const [draft, setDraft] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState<ParseKeys | null>(null);
+  const [asked, setAsked] = useState(false);
+  const id = `zones-${sport}-${kind}`;
+  const label =
+    kind === 'power'
+      ? t('connectPage.settings.thresholds.zones.editPower')
+      : kind === 'pace'
+        ? t('connectPage.settings.thresholds.zones.editPace')
+        : t('connectPage.settings.thresholds.zones.editHr');
+
+  const commit = async (raw: string) => {
+    const write = zonesWrite(sport, kind, upper, source, raw);
+    setAsked(true);
+    if (!write.ok) {
+      clearRefusal();
+      setInvalid(write.error);
+      if (!write.error) setDraft(null);
+      return;
+    }
+    setInvalid(null);
+    const taken = await save(
+      { method: write.method, params: write.params },
+      { previous: zonesUndo(sport, kind, upper, source) }
+    );
+    if (taken) setDraft(null);
+  };
+  const text = draft ?? zonesText(upper, source);
+
+  return (
+    <form
+      className="zone-edges"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void commit(text);
+      }}
+    >
+      <TextField
+        id={id}
+        label={label}
+        inputMode="decimal"
+        disabled={blocked !== null}
+        value={text}
+        onChange={setDraft}
+        onBlur={() => {
+          if (draft !== null) void commit(draft);
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          clearRefusal();
+          setInvalid(null);
+          setDraft(null);
+        }}
+      />
+      {source === 'athlete' ? (
+        <Button
+          id={`zones-clear-${sport}-${kind}`}
+          size="sm"
+          variant="ghost"
+          disabledReason={why}
+          onClick={() => void commit('')}
+        >
+          {t('connectPage.settings.thresholds.zones.clear')}
+        </Button>
+      ) : null}
+      {asked && (invalid || refusal) ? (
+        <Alert tone="error" id={`zones-notice-${sport}-${kind}`}>
+          {invalid ? t(invalid) : refusal}
+        </Alert>
+      ) : null}
+    </form>
+  );
+}
 
 export function ThresholdsPane() {
   const { t } = useTranslation();
   const read = useRead('settings.thresholds', {} as never);
-  const { save, refusal, clearRefusal } = useSavedWrite(['settings.thresholds']);
+  const saved = useSavedWrite(['settings.thresholds']);
+  const { save, refusal, clearRefusal, blocked } = saved;
+  const why = blocked ? t(blocked) : undefined;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [days, setDays] = useState<Record<string, string>>({});
   const [invalid, setInvalid] = useState<ParseKeys | null>(null);
   // The cell the last refused edit came from, so its notice sits under it.
   const [noticeAt, setNoticeAt] = useState<string | null>(null);
@@ -58,8 +180,15 @@ export function ThresholdsPane() {
   const commit = useCallback(
     async (sport: string, figure: Figure, raw: string) => {
       const id = cellId(sport, figure.field);
-      const write = thresholdWrite(figure, sport, raw);
+      const today = formatLocalDate(new Date());
+      const day = readEffectiveDay(days[id] ?? '', today);
       setNoticeAt(id);
+      if (day === null) {
+        clearRefusal();
+        setInvalid('connectPage.settings.thresholds.invalidDay');
+        return;
+      }
+      const write = thresholdWrite(figure, sport, raw, day, unitSystemNow());
       if (!write.ok) {
         clearRefusal();
         setInvalid(write.error);
@@ -69,18 +198,24 @@ export function ThresholdsPane() {
       setInvalid(null);
       const taken = await save(
         { method: write.method, params: write.params },
-        { previous: thresholdUndo(sport, figure) }
+        { previous: thresholdUndo(sport, figure, write.params.effectiveFrom) }
       );
-      if (taken) setDrafts(({ [id]: _taken, ...rest }) => rest);
+      if (taken) {
+        setDrafts(({ [id]: _taken, ...rest }) => rest);
+        setDays(({ [id]: _day, ...rest }) => rest);
+      }
     },
-    [save, clearRefusal]
+    [save, clearRefusal, days]
   );
 
-  if (read.error && !held) return <ReadNotice
+  if (read.error && !held)
+    return (
+      <ReadNotice
         error={read.error}
         subject={t('connectPage.read.subject.thresholds')}
         onRetry={read.retry}
-      />;
+      />
+    );
   if (!held) {
     return (
       <div id="thresholds-loading">
@@ -92,6 +227,7 @@ export function ThresholdsPane() {
   return (
     <div id="thresholds-pane">
       <p className="note">{t('connectPage.settings.thresholds.note')}</p>
+      <WriteReason reason={why} />
       {[
         {
           key: 'profile',
@@ -110,6 +246,7 @@ export function ThresholdsPane() {
             <tr>
               <th scope="col">{t('connectPage.settings.columns.setting')}</th>
               <th scope="col">{t('connectPage.settings.columns.value')}</th>
+              <th scope="col">{t('connectPage.settings.thresholds.holdsFrom')}</th>
               <th scope="col">{t('connectPage.settings.columns.source')}</th>
               <th scope="col">{t('connectPage.table.rowMenu')}</th>
             </tr>
@@ -119,7 +256,7 @@ export function ThresholdsPane() {
               const figure = entry.figures.find((candidate) => candidate.field === field);
               if (!figure) return null;
               const id = cellId(entry.key, field);
-              const draft = drafts[id] ?? (figure.value === null ? '' : String(figure.value));
+              const draft = drafts[id] ?? thresholdText(figure, unitSystemNow());
               const submit = () =>
                 void commit(entry.key === PROFILE ? 'Ride' : entry.key, figure, draft);
               return (
@@ -137,8 +274,9 @@ export function ThresholdsPane() {
                         label={t(label)}
                         hideLabel
                         width="figure"
-                        unit={FIGURE_UNITS[field]}
-                        inputMode="decimal"
+                        unit={figureUnit(field, unitSystemNow())}
+                        inputMode={field === 'thresholdPace' ? 'text' : 'decimal'}
+                        disabled={blocked !== null}
                         value={draft}
                         onChange={(next) => setDrafts((current) => ({ ...current, [id]: next }))}
                         onBlur={submit}
@@ -157,10 +295,26 @@ export function ThresholdsPane() {
                       </Alert>
                     ) : null}
                   </td>
+                  <td>
+                    <TextField
+                      id={dayId(id)}
+                      label={t('connectPage.settings.thresholds.holdsFrom')}
+                      hideLabel
+                      width="figure"
+                      placeholder={formatLocalDate(new Date())}
+                      disabled={blocked !== null}
+                      value={days[id] ?? ''}
+                      onChange={(next) => setDays((current) => ({ ...current, [id]: next }))}
+                    />
+                  </td>
                   <td className="settings-source">
-                    {figure.source
-                      ? t(SOURCE_KEYS[figure.source])
-                      : t('connectPage.settings.notSet')}
+                    {figure.source === 'athlete' && figure.effectiveFrom
+                      ? t('connectPage.settings.thresholds.source.athleteFrom', {
+                          day: figure.effectiveFrom,
+                        })
+                      : figure.source
+                        ? t(SOURCE_KEYS[figure.source])
+                        : t('connectPage.settings.notSet')}
                   </td>
                   <td>
                     {figure.source === 'athlete' ? (
@@ -168,6 +322,7 @@ export function ThresholdsPane() {
                         id={`threshold-clear-${entry.key}-${field}`}
                         size="sm"
                         variant="ghost"
+                        disabledReason={why}
                         onClick={() =>
                           void commit(entry.key === PROFILE ? 'Ride' : entry.key, figure, '')
                         }
@@ -184,7 +339,10 @@ export function ThresholdsPane() {
       ))}
       {held.sports.map((entry) => {
         const sport = t(SPORT_KEYS[entry.sport] ?? 'connectPage.settings.thresholds.otherSport');
-        const fromSettings = entry.hrZones.source === 'sportSettings';
+        // The athlete's and the sport settings' heart rate edges are bpm, the
+        // defaults percents of maximum heart rate.
+        const inBpm = entry.hrZones.source !== 'default';
+        const pace = entry.paceZones;
         return (
           <div key={entry.sport}>
             <table id={`settings-zones-${entry.sport}`} className="settings-table">
@@ -203,23 +361,24 @@ export function ThresholdsPane() {
                       {t('connectPage.settings.thresholds.zones.name', { n: at + 1 })}
                     </th>
                     <td>
-                      {fromSettings
+                      {inBpm
                         ? t('connectPage.settings.thresholds.zones.bpm', { value: upper })
                         : t('connectPage.settings.thresholds.zones.percentOfMaxHr', {
                             percent: formatPercent(upper),
                           })}
                     </td>
-                    <td className="settings-source">
-                      {t(
-                        fromSettings
-                          ? 'connectPage.settings.thresholds.source.sportSettings'
-                          : 'connectPage.settings.thresholds.source.default'
-                      )}
-                    </td>
+                    <td className="settings-source">{t(ZONE_SOURCE_KEYS[entry.hrZones.source])}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            <ZoneEdges
+              sport={entry.sport}
+              kind="heartRate"
+              upper={entry.hrZones.upper}
+              source={entry.hrZones.source}
+              saved={saved}
+            />
             {entry.powerZones.length > 0 ? (
               <table id={`settings-power-zones-${entry.sport}`} className="settings-table">
                 <caption>
@@ -246,17 +405,65 @@ export function ThresholdsPane() {
                             })}
                       </td>
                       <td className="settings-source">
-                        {t('connectPage.settings.thresholds.source.sportSettings')}
+                        {t(ZONE_SOURCE_KEYS[entry.powerZoneSource])}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             ) : null}
+            <ZoneEdges
+              sport={entry.sport}
+              kind="power"
+              upper={entry.powerZones}
+              source={entry.powerZoneSource}
+              saved={saved}
+            />
+            {pace ? (
+              <>
+                <table id={`settings-pace-zones-${entry.sport}`} className="settings-table">
+                  <caption>
+                    {t('connectPage.settings.thresholds.zones.paceTitle', { sport })}
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">{t('connectPage.settings.thresholds.zones.zone')}</th>
+                      <th scope="col">{t('connectPage.settings.thresholds.zones.upper')}</th>
+                      <th scope="col">{t('connectPage.settings.columns.source')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pace.upper.map((upper, at) => (
+                      <tr key={at} data-pace-zone>
+                        <th scope="row">
+                          {t('connectPage.settings.thresholds.zones.name', { n: at + 1 })}
+                        </th>
+                        <td>
+                          {upper >= POWER_ZONE_OPEN_TOP_PERCENT
+                            ? t('connectPage.settings.thresholds.zones.openTop')
+                            : t('connectPage.settings.thresholds.zones.percentOfPace', {
+                                percent: formatPercent(upper),
+                              })}
+                        </td>
+                        <td className="settings-source">{t(ZONE_SOURCE_KEYS[pace.source])}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <ZoneEdges
+                  sport={entry.sport}
+                  kind="pace"
+                  upper={pace.upper}
+                  source={pace.source}
+                  saved={saved}
+                />
+              </>
+            ) : null}
           </div>
         );
       })}
       <p className="note">{t('connectPage.settings.thresholds.zones.note')}</p>
+      <p className="note">{t('connectPage.settings.thresholds.zones.ownFirst')}</p>
     </div>
   );
 }

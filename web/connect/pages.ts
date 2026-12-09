@@ -42,6 +42,16 @@ export type NavKey =
   | 'recordings'
   | 'settings';
 
+/** The pages that draw a map, whose route starts the renderer's load. */
+export const MAP_PAGES: ReadonlySet<PageKey> = new Set<PageKey>([
+  'activity',
+  'compare',
+  'map',
+  'routes',
+  'sections',
+  'recording',
+]);
+
 export type Crumb = { title: ParseKeys; href: string };
 
 export type PageInfo = {

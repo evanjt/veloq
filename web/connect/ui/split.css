@@ -24,7 +24,7 @@
 }
 
 [data-kit='split-divider'] {
-  width: var(--space-sm);
+  width: var(--web-space-sm);
   cursor: col-resize;
   background: var(--colour-border);
   touch-action: none;

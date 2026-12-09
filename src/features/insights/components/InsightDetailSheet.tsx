@@ -15,6 +15,7 @@ import {
   opacity,
   spacing,
   typography,
+  sizes,
 } from '@/theme';
 import { InsightDetailContent } from './content/InsightDetailContent';
 import { MethodologySection } from './MethodologySection';
@@ -122,8 +123,8 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxl,
   },
   iconCircle: {
-    width: 28,
-    height: 28,
+    width: sizes.iconTile,
+    height: sizes.iconTile,
     borderRadius: layout.borderRadiusFull,
     alignItems: 'center',
     justifyContent: 'center',

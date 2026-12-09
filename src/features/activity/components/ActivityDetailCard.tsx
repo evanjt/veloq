@@ -60,6 +60,7 @@ import { useActivityDetailData } from '../hooks/useActivityDetailData';
 import { useRetryActivitySync } from '../hooks/useRetryActivitySync';
 import { useOpenOnIntervals } from '../hooks/useOpenOnIntervals';
 import { ActivitySyncFailureNotice } from './ActivitySyncFailure';
+import { ActivityLostPartsNotice } from './ActivityLostParts';
 import { ActivityHeldBackNotice } from './ActivityHeldBack';
 import { groupSectionEncounters } from '../lib/groupSectionEncounters';
 import { activityHeroStats } from '../lib/activityHeroStats';
@@ -72,6 +73,7 @@ import {
   type ActivityTab,
 } from '../lib/activityCardState';
 import { activityExportAvailability } from '../lib/activityExportAvailability';
+import { openActivityEditSheet } from '../lib/activityEdit';
 import { ActivityChartsSection } from './ActivityChartsSection';
 import { ActivityOverflowMenu } from './ActivityOverflowMenu';
 import { ActivityDetailReadFailed } from './ActivityDetailReadFailed';
@@ -286,6 +288,21 @@ export function ActivityDetailCard({
     if (heatmap.setActivityHeatmapHidden(id, !heatmapHidden)) refreshDetail();
   }, [id, heatmapHidden, refreshDetail]);
 
+  const edits = detail?.edits;
+  const handleEdit = useMemo(
+    () =>
+      edits
+        ? () => {
+            void openActivityEditSheet({ activityId: id, edits }).then((result) => {
+              if (result.kind !== 'selected') return;
+              refreshDetail();
+              refetch();
+            });
+          }
+        : undefined,
+    [id, edits, refreshDetail, refetch]
+  );
+
   const hasTrack = detail?.hasGpsTrack ?? coordinates.length > 0;
   const hasSamples = detail?.hasSamples ?? (streams?.time?.length ?? 0) > 0;
   const exportAvailability = activityExportAvailability({ hasTrack, hasSamples });
@@ -330,6 +347,7 @@ export function ActivityDetailCard({
           canExport={canExport}
           heatmapHidden={heatmapHidden}
           onExport={handleExport}
+          onEdit={handleEdit}
           onCreateSection={enterTool}
           onToggleHeatmapHidden={handleToggleHeatmapHidden}
           onOpenOnIntervals={openOnIntervals}
@@ -350,6 +368,7 @@ export function ActivityDetailCard({
     canExport,
     heatmapHidden,
     handleExport,
+    handleEdit,
     enterTool,
     handleToggleHeatmapHidden,
     openOnIntervals,
@@ -460,6 +479,14 @@ export function ActivityDetailCard({
       ) : null}
       {detail?.heldBack ? (
         <ActivityHeldBackNotice activityId={id} heldBack={detail.heldBack} />
+      ) : null}
+      {detail && (detail.lostTrack || detail.lostSeries.length > 0 || detail.originalUnreadable) ? (
+        <ActivityLostPartsNotice
+          activityId={id}
+          lostTrack={detail.lostTrack}
+          lostSeries={detail.lostSeries}
+          originalUnreadable={detail.originalUnreadable}
+        />
       ) : null}
       {detail?.syncFailure ? (
         <ActivitySyncFailureNotice

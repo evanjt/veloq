@@ -26,12 +26,32 @@ const ENGINE_ONLY_KEYS = new Map([
   ['veloq-garmin-auto-swap', 'Device-only Garmin connector choice, never carried by a backup'],
   ['veloq-garmin-upload', 'Device-only Garmin connector choice, never carried by a backup'],
   [
+    'link_direct',
+    'Device-only direct link switch, new with the engine settings, so no stored value predates it',
+  ],
+  [
     'veloq-garmin-offer-declined-at',
     'Device-only Garmin connector choice, never carried by a backup',
   ],
   [
     'veloq-strength-summary',
     'Engine-read upload preference: a strength upload keeps its summary unless this is "0"',
+  ],
+  [
+    'apple_health.anchor',
+    'Engine sync state for the Apple Health read: a wipe clears it and the next read starts over, so no stored value predates it',
+  ],
+  [
+    'apple_health.wellness_since',
+    'Engine sync state for the Apple Health wellness read: a wipe clears it and the next read starts over, so no stored value predates it',
+  ],
+  [
+    'apple_health.wellness_enabled',
+    'Engine-only Apple Health preference: the wellness read switch, added after settings moved to the engine, so no stored value predates it',
+  ],
+  [
+    'health_connect_sync_state',
+    'Engine sync state for the Health Connect read: a wipe clears it and the next read starts over, so no stored value predates it',
   ],
   ['__athlete_id', 'Engine library identity'],
   ['__detection_enabled', 'Engine-only detection preference'],
@@ -57,6 +77,10 @@ const ENGINE_ONLY_KEYS = new Map([
   ['__backup_folder_off', 'Engine-only device copy switch, bound to this device'],
   ['__backup_icloud_enabled', 'Engine-only backup preference: the iCloud destination switch'],
   ['__platform_record_answered', 'Engine library restore marker'],
+  [
+    '__backup_icloud_notice_answered',
+    'Engine-only backup state: the athlete answered the notice that backups left iCloud Drive',
+  ],
   ['__section_health_check_done', 'Engine library health check stamp'],
   [
     'veloq-primary-sport-default',

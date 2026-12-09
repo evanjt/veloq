@@ -28,7 +28,7 @@ Powiadomienia
 Powiadomienie z nazwą trasy i ewentualnymi rekordami osobistymi, gdy pojawi się nowa aktywność. Wyłączone, dopóki ich nie włączysz.
 
 Kopie zapasowe
-Automatyczne kopie ustawień i zmian w odcinkach do iCloud Drive, folderu lub serwera WebDAV.
+Automatyczne kopie ustawień i zmian w odcinkach do wybranego folderu lub serwera WebDAV.
 
 Prywatność
 Dane treningowe zostają na Twoim urządzeniu, bez analityki i śledzenia. Opcjonalne powiadomienia push zapisują Twój identyfikator sportowca i token urządzenia na naszym serwerze na 30 dni. Open source na licencji Apache 2.0.

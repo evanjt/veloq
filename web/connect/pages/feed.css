@@ -1,8 +1,8 @@
 #library {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  column-gap: var(--space-lg);
-  row-gap: var(--space-sm);
+  column-gap: var(--web-space-lg);
+  row-gap: var(--web-space-sm);
   align-items: start;
 }
 
@@ -26,7 +26,7 @@
 }
 
 /* Below this content width the list takes the full pane and its detail follows it. */
-@container content (max-width: 1100px) {
+@container content (max-width: 68.75rem) {
   #library > #list-pane,
   #library > #detail-pane {
     grid-column: 1 / -1;
@@ -62,14 +62,14 @@
 .feed-name {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   min-width: 0;
 }
 
 .feed-title {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   min-width: 0;
 }
 
@@ -82,7 +82,12 @@
   display: flex;
   flex: none;
   flex-wrap: wrap;
-  gap: var(--space-xs);
+  gap: var(--web-space-xs);
+}
+
+/* A track drawn in the table and in the preview pane: its colour and marks are the same in both. */
+.thumb {
+  color: var(--sport-other);
 }
 
 .feed-table .thumb {
@@ -90,25 +95,24 @@
   display: inline-flex;
   width: 1.75rem;
   height: 1.75rem;
-  color: var(--sport-other);
 }
 
-.feed-table .thumb[data-sport='ride'],
+.thumb[data-sport='ride'],
 .feed-table .sport-glyph[data-sport='ride'] {
   color: var(--sport-ride);
 }
 
-.feed-table .thumb[data-sport='run'],
+.thumb[data-sport='run'],
 .feed-table .sport-glyph[data-sport='run'] {
   color: var(--sport-run);
 }
 
-.feed-table .thumb[data-sport='swim'],
+.thumb[data-sport='swim'],
 .feed-table .sport-glyph[data-sport='swim'] {
   color: var(--sport-swim);
 }
 
-.feed-table .thumb[data-sport='walk'],
+.thumb[data-sport='walk'],
 .feed-table .sport-glyph[data-sport='walk'] {
   color: var(--sport-walk);
 }
@@ -121,7 +125,7 @@
   font-weight: 600;
 }
 
-.feed-table .thumb-line {
+.thumb-line {
   fill: none;
   stroke: currentcolor;
   stroke-width: 2;
@@ -129,14 +133,15 @@
   stroke-linejoin: round;
 }
 
-.feed-table .thumb-start,
-.feed-table .thumb-end {
+/* The start is a ring and the end a solid dot, so the direction reads on either scheme. */
+.thumb-start,
+.thumb-end {
   fill: var(--card);
   stroke: currentcolor;
   stroke-width: 1.5;
 }
 
-.feed-table .thumb-end {
+.thumb-end {
   fill: currentcolor;
 }
 
@@ -146,13 +151,13 @@
 
 #bounds {
   display: grid;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
 }
 
 #bounds .bound-pair {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   border: 0;
   margin: 0;
   padding: 0;
@@ -161,7 +166,7 @@
 #bounds .bound-pair legend {
   float: left;
   padding: 0;
-  margin-inline-end: var(--space-sm);
+  margin-inline-end: var(--web-space-sm);
   color: var(--text-muted);
   font-size: var(--web-type-body-size);
 }
@@ -173,7 +178,7 @@
 #feed-more {
   display: flex;
   justify-content: center;
-  padding: var(--space-md) 0;
+  padding: var(--web-space-md) 0;
 }
 
 #compare-table {
@@ -247,7 +252,7 @@
   overflow-x: clip;
 }
 
-@media (min-width: 1600px) {
+@media (min-width: 100rem) {
   #library > #list-pane {
     grid-column: 1 / span 9;
   }
@@ -260,7 +265,7 @@
 #detail {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: var(--space-sm) var(--space-md);
+  gap: var(--web-space-sm) var(--web-space-md);
   margin: 0;
 }
 
@@ -272,7 +277,7 @@
   margin: 0;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 45rem) {
   #library > #list-pane,
   #library > #detail-pane {
     grid-column: 1 / -1;
@@ -293,14 +298,14 @@
 .preview {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   min-width: 0;
 }
 
 .preview .facts {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: var(--space-xs) var(--space-md);
+  gap: var(--web-space-xs) var(--web-space-md);
   margin: 0;
 }
 
@@ -319,12 +324,6 @@
   max-height: 12rem;
 }
 
-.preview-track .thumb-line {
-  fill: none;
-  stroke: var(--text-muted);
-  stroke-width: var(--stroke-2);
-}
-
 .preview-profile-line {
   stroke: var(--text-muted);
   stroke-width: var(--stroke-2);
@@ -333,7 +332,7 @@
 .preview-sections {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xs);
+  gap: var(--web-space-xs);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -343,19 +342,19 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
   margin: 0;
 }
 
 .preview-rename {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--web-space-sm);
 }
 
 /* The list is the page, so it starts close under the top bar. */
 #content:has(#library) {
-  padding-top: var(--space-sm);
+  padding-top: var(--web-space-sm);
 }
 
 #compare-pane-list {
@@ -363,14 +362,14 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: var(--space-xs);
+  gap: var(--web-space-xs);
 }
 
 #compare-pane-list .swatch {
   display: inline-block;
-  inline-size: var(--space-sm);
-  block-size: var(--space-sm);
-  margin-inline-end: var(--space-xs);
+  inline-size: var(--web-space-sm);
+  block-size: var(--web-space-sm);
+  margin-inline-end: var(--web-space-xs);
   border-radius: 50%;
   background: currentColor;
 }

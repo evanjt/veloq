@@ -6,7 +6,10 @@
 // keeps their place while the link tries again.
 
 import {
+  lazy,
+  Suspense,
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -18,8 +21,9 @@ import {
 import { flipTheme, systemPrefersDark, useTheme } from './appearance';
 import { setUnitSystem } from './format';
 import { rememberList } from './listMemory';
-import { pageFor } from './pages';
-import { PAGES } from './pages/index';
+import { MAP_PAGES, pageFor } from './pages';
+import { preloadRenderer } from './map/renderer';
+import { PAGES, preloadPagesWhenIdle } from './pages/index';
 import { controlKeyLabel } from './keySheet';
 import { driveListKey, driveNeighbourKey } from './listHandle';
 import { closeDetailRoute, escapeTarget, go, keyAction, parse } from './router';
@@ -27,20 +31,35 @@ import type { Session } from './session';
 import { unitSystem } from './settings';
 import { useSettingsReads } from './settingsReads';
 import { useLiveNow } from './useLiveSession';
+import { PhoneInFront } from './useRead';
 import { PAIRING, isLinking, pairView } from './connection';
+import { LinkPane } from './LinkPane';
 import { exportLibraryAction, openAddress } from './paletteActions';
 import { CHORD_WINDOW_MS, chordStep, digitTarget, isPaletteKey, pageHref } from './palette';
 import { registerShortcuts, useSingleKeyShortcuts } from './shortcuts';
-import { CommandPalette } from './shell/CommandPalette';
 import { documentTitle } from './shell/documentTitle';
-import { KeysPane } from './shell/KeysPane';
+import { PageBoundary } from './shell/PageBoundary';
 import { OpenPaletteContext } from './shell/openPalette';
 import { PageNameContext } from './shell/pageName';
 import { Sidebar, useCollapsed } from './shell/Sidebar';
-import { LinkBanner, PairPane, PhoneUpdateBanner, UnsupportedPane, UpdatePane } from './shell/StatePanes';
+import {
+  LinkBanner,
+  PairPane,
+  PhoneUpdateBanner,
+  ReloadPane,
+  UnsupportedPane,
+  UpdatePane,
+} from './shell/StatePanes';
 import { TopBar } from './shell/TopBar';
-import { ShellFrame } from './ui';
+import { ShellFrame } from './ui/ShellFrame';
+import { Skeleton } from './ui/States';
 import { useTranslation } from 'react-i18next';
+
+// Opened by a key, so each is fetched the first time it is asked for.
+const KeysPane = lazy(() => import('./shell/KeysPane').then((m) => ({ default: m.KeysPane })));
+const CommandPalette = lazy(() =>
+  import('./shell/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
 
 function subscribeToHash(listener: () => void) {
   window.addEventListener('hashchange', listener);
@@ -53,6 +72,12 @@ function skipToContent(event: MouseEvent<HTMLAnchorElement>) {
   document.getElementById('content')?.focus();
 }
 
+/**
+ * How long the page that was on view stays drawn while the next page's script is fetched, before a
+ * placeholder takes its place: a page whose script is held shows within it.
+ */
+const SLOW_PAGE_MS = 200;
+
 /** The shell every page is drawn in. Its toasts come from the one host WriteToasts mounts above it. */
 export function App(props: { session: Session; onLanguage: (tag: string) => void }) {
   return <Shell {...props} />;
@@ -61,6 +86,7 @@ export function App(props: { session: Session; onLanguage: (tag: string) => void
 function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: string) => void }) {
   const { t } = useTranslation();
   const snapshot = useSyncExternalStore(session.subscribe, session.get);
+  const copy = useSyncExternalStore(session.sync.subscribe, session.sync.get);
   const hash = useSyncExternalStore(subscribeToHash, () => location.hash);
   // A list opened by the address bar or Back is remembered for the crumb of the pages above it.
   useEffect(() => rememberList(hash), [hash]);
@@ -82,15 +108,36 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
   const pairing = PAIRING.has(state.name);
   const view = pairView(snapshot);
   const linking = isLinking(state);
+  // A held copy is drawn as it is, with the chip saying how old it is; the banner is for a page
+  // with nothing to show yet.
+  const banner = linking && copy.asOf === null;
+  const copyShown = snapshot.held && copy.asOf !== null;
   // A page is on view once the link has connected: live while connected, and held
-  // under the banner while the link tries again. The session says whether it is held.
+  // drawn as it is while the link tries again. The session says whether it is held.
   const holding = snapshot.held && linking;
   const route = parse(hash);
   const onMap = route.screen === 'map';
   const collapsed = onMap ? !mapRailOpen : kept;
   const toggleSidebar = onMap ? () => setMapRailOpen((open) => !open) : toggleKept;
   const page = connected || holding ? pageFor(route) : null;
-  const Page = page ? PAGES[page.key] : null;
+  // The page drawn follows the address one render behind, so a page whose script is not yet held
+  // keeps the page that was on view in place until it can draw.
+  const shownHash = useDeferredValue(hash);
+  const shownRoute = useMemo(() => parse(shownHash), [shownHash]);
+  const shownPage = connected || holding ? pageFor(shownRoute) : null;
+  const Page = shownPage ? PAGES[shownPage.key].Component : null;
+  const arriving = shownHash !== hash;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!arriving) return undefined;
+    const timer = setTimeout(() => setSlow(true), SLOW_PAGE_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [arriving]);
+  const pageRendered = Page !== null;
+  useEffect(() => (pageRendered ? preloadPagesWhenIdle() : undefined), [pageRendered]);
 
   const { reads } = useSettingsReads();
   const phoneSettings = reads['settings.get']?.values;
@@ -100,6 +147,13 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
       reads['settings.profile']?.measurementPreference
     )
   );
+
+  // A page with a map starts the renderer's load as soon as the route is known, before its reads
+  // answer, so the map is no later than it was when the renderer was in the head.
+  const drawsMap = MAP_PAGES.has(pageFor(route).key);
+  useEffect(() => {
+    if (drawsMap) preloadRenderer();
+  }, [drawsMap]);
 
   useEffect(() => {
     if (!connected) return undefined;
@@ -133,7 +187,7 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
       chordAt.current = chord.armed ? Date.now() : null;
       if (chord.page) {
         event.preventDefault();
-        location.hash = pageHref(chord.page);
+        location.hash = pageHref(chord.page, parse(location.hash));
         return;
       }
       if (!action) return;
@@ -141,7 +195,7 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
         const target = digitTarget(String(action.digit));
         if (target) {
           event.preventDefault();
-          location.hash = pageHref(target);
+          location.hash = pageHref(target, parse(location.hash));
         }
       } else if (action.do === 'palette') {
         event.preventDefault();
@@ -220,11 +274,12 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
 
   // A name belongs to the address that gave it, so one page's is never read under another's title.
   const address = `${route.screen}/${route.id ?? ''}`;
+  const shownAddress = `${shownRoute.screen}/${shownRoute.id ?? ''}`;
   const nameThePage = useMemo(
-    () => (next: string | null) => setNamed({ route: address, name: next }),
-    [address]
+    () => (next: string | null) => setNamed({ route: shownAddress, name: next }),
+    [shownAddress]
   );
-  const name = named?.route === address ? named.name : null;
+  const name = named?.route === address && shownAddress === address ? named.name : null;
   const openPalette = useCallback(() => setPaletteOpen(true), []);
 
   const title = documentTitle(page, name, state, t);
@@ -258,6 +313,8 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
           failed={snapshot.failed}
           phoneLacks={snapshot.missingMethod !== null}
           since={snapshot.connectedSince}
+          copy={copy}
+          woken={snapshot.woken}
           page={page}
           name={name}
           titleRef={titleRef}
@@ -272,21 +329,44 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
         />
       }
       navbar={
-        page ? <Sidebar current={page.nav} collapsed={collapsed} onToggle={toggleSidebar} /> : null
+        // The sidebar is drawn from the first frame, before the browser has read whether it is
+        // paired, and through a link being made, so the pane beside it keeps its width when the
+        // phone answers. It is inert until then.
+        !snapshot.started || connected || linking ? (
+          <div className="sidebar-slot" inert={connected ? undefined : true}>
+            <Sidebar
+              current={pageFor(route).nav}
+              route={route}
+              collapsed={collapsed}
+              onToggle={toggleSidebar}
+            />
+          </div>
+        ) : null
       }
     >
       <div id="content" tabIndex={-1}>
         {view === 'failed' ? <UnsupportedPane onRetry={() => void session.start()} /> : null}
-        {pairing && view !== 'failed' ? (
-          <PairPane state={state} code={snapshot.code} view={view} />
+        {pairing && snapshot.started && view !== 'failed' ? (
+          <PairPane
+            state={state}
+            code={snapshot.code}
+            view={view}
+            settings={view === 'scan' ? <LinkPane session={session} /> : null}
+          />
         ) : null}
-        {linking ? <LinkBanner state={state} onRetry={session.retry} /> : null}
+        {banner ? <LinkBanner state={state} onRetry={session.retry} /> : null}
+        {copyShown ? (
+          <p id="needs-phone" className="notice needs-phone" role="status">
+            {connected ? '' : t('connectPage.sync.needsPhoneWrite')}
+          </p>
+        ) : null}
         {snapshot.writeNotice ? (
           <p id="write-notice" className="notice" role="status">
             {t(snapshot.writeNotice)}
           </p>
         ) : null}
         {state.name === 'update' && <UpdatePane onRetry={session.retry} />}
+        {state.name === 'reload' && <ReloadPane onReload={() => location.reload()} />}
         {connected && snapshot.missingMethod !== null ? <PhoneUpdateBanner /> : null}
         {Page ? (
           <div
@@ -294,23 +374,40 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
             data-dimmed={connected ? undefined : ''}
             inert={connected ? undefined : true}
           >
-            <PageNameContext.Provider value={nameThePage}>
-              <OpenPaletteContext.Provider value={openPalette}>
-                <Page session={session} snapshot={snapshot} route={route} />
-              </OpenPaletteContext.Provider>
-            </PageNameContext.Provider>
+            <PhoneInFront.Provider value={connected}>
+              <PageNameContext.Provider value={nameThePage}>
+                <OpenPaletteContext.Provider value={openPalette}>
+                  {arriving && slow ? (
+                    <Skeleton shape="rows" lines={5} label={t('connectPage.read.loading')} />
+                  ) : (
+                    <PageBoundary
+                      Page={Page}
+                      pageProps={{ session, snapshot, route: shownRoute }}
+                      fallback={
+                        <Skeleton shape="rows" lines={5} label={t('connectPage.read.loading')} />
+                      }
+                    />
+                  )}
+                </OpenPaletteContext.Provider>
+              </PageNameContext.Provider>
+            </PhoneInFront.Provider>
           </div>
         ) : null}
-        {connected ? (
-          <KeysPane singleKeys={singleKeys} open={keysOpen} onClose={() => setKeysOpen(false)} />
+        {connected && keysOpen ? (
+          <Suspense fallback={null}>
+            <KeysPane singleKeys={singleKeys} open onClose={() => setKeysOpen(false)} />
+          </Suspense>
         ) : null}
-        {connected ? (
-          <CommandPalette
-            open={paletteOpen}
-            onClose={() => setPaletteOpen(false)}
-            navigate={go}
-            actions={paletteActions}
-          />
+        {connected && paletteOpen ? (
+          <Suspense fallback={null}>
+            <CommandPalette
+              open
+              onClose={() => setPaletteOpen(false)}
+              navigate={go}
+              route={route}
+              actions={paletteActions}
+            />
+          </Suspense>
         ) : null}
       </div>
     </ShellFrame>

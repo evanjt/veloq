@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text as RNText, View } from 'react-native';
+import { View } from 'react-native';
 import { useTheme } from '@/shared/app';
 import {
   Badge,
@@ -85,7 +85,7 @@ import type { ButtonSize, ButtonVariant } from '@/shared/ui';
 import { FEATURE_GALLERY_ENTRIES } from './featureEntries';
 import type { GalleryEntry, GalleryVariant } from './types';
 
-export type { GalleryEntry, GalleryVariant };
+export type { GalleryEntry };
 
 function entry<P>(e: GalleryEntry<P>): GalleryEntry {
   return e as unknown as GalleryEntry;
@@ -138,7 +138,7 @@ function ThemedChromeIcon({ name }: { name: React.ComponentProps<typeof ChromeIc
   return (
     <ChromeIcon
       name={name}
-      size={24}
+      size={iconSize.lg}
       color={isDark ? darkColors.textPrimary : colors.textPrimary}
     />
   );
@@ -277,7 +277,31 @@ type IconButtonFixture = { variant?: ButtonVariant; disabled?: boolean; selected
 type SearchFixture = { value: string };
 type SectionTitleFixture = React.ComponentProps<typeof SectionTitle>;
 type SpinnerFixture = React.ComponentProps<typeof Spinner>;
-type DotFixture = React.ComponentProps<typeof Dot>;
+type DotFixture = React.ComponentProps<typeof Dot> & { secondary?: boolean };
+type HeroNameRowProps = React.ComponentProps<typeof HeroNameRow>;
+type HeroNameRowFixture = Omit<HeroNameRowProps, 'icon'> & {
+  icon?: { name: Extract<NonNullable<HeroNameRowProps['icon']>, { name: unknown }>['name'] };
+};
+
+function secondaryInk(isDark: boolean): string {
+  return isDark ? darkColors.textSecondary : colors.textSecondary;
+}
+
+function DotFixtureView({ secondary, ...props }: DotFixture) {
+  const { isDark } = useTheme();
+  return <Dot {...props} color={secondary ? secondaryInk(isDark) : props.color} />;
+}
+
+function HeroNameRowFixtureView({ icon, ...props }: HeroNameRowFixture) {
+  const { isDark } = useTheme();
+  return (
+    <HeroNameRow
+      {...props}
+      {...(icon ? { icon: { name: icon.name, color: secondaryInk(isDark) } } : {})}
+      onSurface
+    />
+  );
+}
 
 const SEGMENT_OPTIONS = [
   { value: 'week', label: 'Week' },
@@ -832,9 +856,9 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
     id: 'dot',
     title: 'Dot',
     source: 'src/shared/ui/Dot.tsx',
-    render: (props) => <Dot {...props} />,
+    render: (props) => <DotFixtureView {...props} />,
     variants: [
-      { name: 'sm', props: { color: colors.textSecondary, size: 'sm' } },
+      { name: 'sm', props: { color: undefined, secondary: true, size: 'sm' } },
       { name: 'unset', props: { color: undefined } },
     ],
   }),
@@ -1277,22 +1301,22 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
       { name: 'long-unfit', props: { children: `${LONG_LABEL} ${LONG_LABEL}`, fit: false } },
     ],
   }),
-  entry<React.ComponentProps<typeof HeroNameRow>>({
+  entry<HeroNameRowFixture>({
     id: 'hero-name-row',
     title: 'HeroNameRow',
     source: 'src/shared/ui/DetailHero.tsx',
-    render: (props) => <HeroNameRow {...props} onSurface />,
+    render: (props) => <HeroNameRowFixtureView {...props} />,
     variants: [
       { name: 'plain', props: { name: 'Morning loop' } },
       {
         name: 'icon',
-        props: { name: 'Morning loop', icon: { name: 'bike', color: colors.textSecondary } },
+        props: { name: 'Morning loop', icon: { name: 'bike' } },
       },
       {
         name: 'editable',
         props: {
           name: 'Morning loop',
-          icon: { name: 'bike', color: colors.textSecondary },
+          icon: { name: 'bike' },
           editable: { testIDPrefix: 'hero', onStartEdit: noop },
         },
       },
@@ -1446,13 +1470,13 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
     title: 'InlineLink',
     source: 'src/shared/ui/TextLink.tsx',
     render: ({ words }) => (
-      <RNText>
+      <Txt>
         <Txt>Read the </Txt>
         <InlineLink accessibilityLabel={words} onPress={noop}>
           {words}
         </InlineLink>
         <Txt> before you continue.</Txt>
-      </RNText>
+      </Txt>
     ),
     variants: [
       { name: 'short', props: { words: 'terms' } },

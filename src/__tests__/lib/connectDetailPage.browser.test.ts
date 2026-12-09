@@ -3,9 +3,10 @@
  * by 1080 window.
  *
  * Expected behaviour: both are one layout. The header is drawn above a hero row that holds the map
- * beside the primary chart, the map narrower than the chart; the attempts table starts inside the
- * window with no tab changed; the chart's view switch writes the view into the address; comparing
- * attempts draws no overlay element over the map; nothing is logged as an error.
+ * beside the primary chart, the map narrower than the chart and kept inside its card; the attempts
+ * table starts inside the window with no tab changed; the chart's view switch writes the view into
+ * the address; comparing attempts draws no overlay element over the map; nothing is logged as an
+ * error.
  *
  * Runs with `npm run test:map-pages`, which needs a Chromium.
  */
@@ -115,6 +116,31 @@ describeWithChromium.each(PAGES)('the $name page at 1920 by 1080', ({ hash, tabl
       expect(attempts.top).toBeGreaterThanOrEqual(map.bottom - 0.5);
       expect(attempts.top).toBeLessThan(SIZE.height);
       expect(attempts.width).toBeGreaterThanOrEqual(map.width + chart.width - 2);
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'keeps the map inside its card, so the attempts row is what the pointer reaches',
+    async () => {
+      await ready();
+      const map = await connect.evaluate<Box>(boxOf('#detail-map'));
+      const pane = await connect.evaluate<Box>(boxOf('#detail-map .map-pane'));
+      expect(pane.left).toBeGreaterThanOrEqual(map.left - 0.5);
+      expect(pane.top).toBeGreaterThanOrEqual(map.top - 0.5);
+      expect(pane.right).toBeLessThanOrEqual(map.right + 0.5);
+      expect(pane.bottom).toBeLessThanOrEqual(map.bottom + 0.5);
+
+      expect(
+        await connect.evaluate<boolean>(
+          `(() => {
+            const row = document.querySelector('${table} tbody tr[data-row]');
+            const r = row.getBoundingClientRect();
+            const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return at !== null && row.contains(at);
+          })()`
+        )
+      ).toBe(true);
     },
     TIMEOUT_MS
   );

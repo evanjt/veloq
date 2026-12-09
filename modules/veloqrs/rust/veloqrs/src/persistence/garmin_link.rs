@@ -345,6 +345,7 @@ pub fn link_incoming_files(
             device_serial: None,
             created_unix: None,
             start_local: entry.date,
+            start_utc: start_utc_of(entry.raw),
             sport,
         };
         match existing_ride_for(conn, &identity)? {
@@ -375,6 +376,15 @@ pub fn link_incoming_files(
 fn sport_of(raw: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(raw).ok()?;
     value.get("type")?.as_str().map(str::to_string)
+}
+
+/// The UTC instant in the body's `start_date`, in Unix seconds.
+fn start_utc_of(raw: &str) -> Option<i64> {
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let stamp = value.get("start_date")?.as_str()?;
+    chrono::DateTime::parse_from_rfc3339(stamp)
+        .ok()
+        .map(|t| t.timestamp())
 }
 
 /// Whether `key` is a file import that no intervals.icu id is stored for.

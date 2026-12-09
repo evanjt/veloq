@@ -32,6 +32,7 @@ fn result(rides: u32) -> LibraryExportResult {
         originals: 0,
         tables: 0,
         total_bytes: 0.0,
+        unreadable_originals: Vec::new(),
     }
 }
 
@@ -396,6 +397,45 @@ fn status_on_a_ready_export_reports_the_builds_digest_without_hashing() {
     assert_eq!(status.state, "ready");
     assert_eq!(status.sha256, Some("ab".repeat(32)));
     assert_eq!(status.bytes, 50);
+}
+
+/// Scenario: a ride's kept original failed its check while the archive was built.
+/// Expected behaviour: the status of the ready export names that ride, and a building
+/// export or one with none names nothing.
+#[test]
+fn status_names_the_originals_the_archive_left_out() {
+    let root = TempDir::new().unwrap();
+    let spools = Mutex::new(Spools::default());
+    let (finish, start) = held_build(&archive(50));
+    let id = spools
+        .lock()
+        .unwrap()
+        .begin(root.path(), FIRST, unmeasured(), start)
+        .unwrap();
+    assert!(
+        status_shared(&spools, FIRST, &id)
+            .unwrap()
+            .unreadable_originals
+            .is_empty()
+    );
+    let mut outcome = result(2);
+    outcome.unreadable_originals = vec![crate::persistence::library_export::UnreadableOriginal {
+        key: "ride-a".into(),
+        source: "import".into(),
+        start: 1_700_000_000.0,
+    }];
+    finish
+        .send(Ok(Archive {
+            result: outcome,
+            digest: Ok([0xAB; 32]),
+        }))
+        .unwrap();
+
+    let status = status_shared(&spools, FIRST, &id).unwrap();
+    assert_eq!(status.state, "ready");
+    assert_eq!(status.unreadable_originals.len(), 1);
+    assert_eq!(status.unreadable_originals[0].key, "ride-a");
+    assert_eq!(status.unreadable_originals[0].source, "import");
 }
 
 #[test]

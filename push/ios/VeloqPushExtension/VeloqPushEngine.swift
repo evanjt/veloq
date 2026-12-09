@@ -77,6 +77,12 @@ enum VeloqPushEngine {
     }
   }
 
+  /// The name of the linked browser a wake id belongs to, nil when no live link
+  /// derives the id or the engine is not open.
+  static func wakeName(wakeId: String) -> String? {
+    wakeId.withCString { take(veloq_push_wake_name($0)) }
+  }
+
   /// The widget snapshot as the widget file holds it, composed from the context
   /// the app last stored and the device clock. Nil when the engine is not open
   /// or the app has never stored a context.

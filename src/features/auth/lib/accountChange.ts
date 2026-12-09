@@ -17,6 +17,8 @@ import { adoptsGarminLibrary } from '@/shared/app/storedSession';
 import {
   rememberCachedAthleteId,
   readCachedAthleteIdMirror,
+  readLibraryIdMirror,
+  rememberLibraryId,
   wipeLibrary,
   wipeListText,
 } from '@/shared/storage';
@@ -56,6 +58,35 @@ export async function getCachedAthleteId(): Promise<string | null> {
   return readCachedAthleteIdMirror();
 }
 
+/** The engine setting holding the library's own id, minted at its first open. */
+const LIBRARY_ID_SETTING = '__library_id';
+
+/**
+ * The library's own id, or null when the device cannot say.
+ *
+ * The engine mints it at the library's first open and keeps it whatever
+ * source names the library, so it is the answer to "is there a library here
+ * that is the athlete's own" where the athlete id answers "whose account". An
+ * open engine is read and mirrored; a closed one, which is the login screen on
+ * a cold start, answers from the mirror.
+ */
+export async function getLibraryId(): Promise<string | null> {
+  if (isEngineReady()) {
+    let id: string | undefined;
+    try {
+      id = settings.getSetting(LIBRARY_ID_SETTING) || undefined;
+    } catch {
+      // A failed read names nothing, and the mirror below is the fallback.
+      id = undefined;
+    }
+    if (id) {
+      await rememberLibraryId(id);
+      return id;
+    }
+  }
+  return readLibraryIdMirror();
+}
+
 /** Names the library for `athleteId`, in the engine and in the device mirror a closed engine reads. */
 export async function nameLibrary(athleteId: string): Promise<void> {
   const engine = getEngine();
@@ -91,24 +122,30 @@ export type AccountChangeAction = 'keep' | 'adopt' | 'wipe' | 'confirm-then-wipe
 /**
  * The one rule three screens ask: the two login paths and `Try demo`.
  *
- * A library named for a Garmin account is adopted by an intervals.icu sign-in
- * rather than wiped, whatever it holds: the rides are the athlete's own. A
- * Garmin sign-in over an intervals.icu library is another account's change,
- * whichever Garmin account the library was once named for.
+ * A library with its own id and no athlete id, which is what a library filled
+ * from files is, belongs to no account yet, so the first source signed in
+ * adopts it with nothing asked. A library named for a Garmin account is
+ * adopted by an intervals.icu sign-in rather than wiped, whatever it holds:
+ * the rides are the athlete's own. A Garmin sign-in over an intervals.icu
+ * library is another account's change, whichever Garmin account the library
+ * was once named for.
  *
  * Demo fixtures are not an account. They are generated on demand and the demo
  * banner already discards them without asking, so a sign-in that has to clear
- * them asks nothing either. Anything else on disk is a real library and the
- * user has to say so before it goes.
+ * them asks nothing either. Try Demo is not a source, so it adopts nothing.
+ * Anything else on disk is a real library and the user has to say so before
+ * it goes.
  */
 export function accountChangeAction(
   cachedAthleteId: string | null,
   incomingAthleteId: string,
-  storedActivityCount = 0
+  storedActivityCount = 0,
+  libraryId: string | null = null
 ): AccountChangeAction {
   if (cachedAthleteId === incomingAthleteId) return 'keep';
-  // A restore from the login screen leaves a full library nothing has named,
-  // so the count is the only evidence there is anything to lose.
+  if (!cachedAthleteId && libraryId && incomingAthleteId !== DEMO_ATHLETE_ID) return 'adopt';
+  // A library the device cannot identify, as a closed engine with no mirror
+  // leaves it, has only the count as evidence there is anything to lose.
   if (!cachedAthleteId) return storedActivityCount > 0 ? 'confirm-then-wipe' : 'keep';
   if (adoptsGarminLibrary(cachedAthleteId, incomingAthleteId)) return 'adopt';
   if (cachedAthleteId === DEMO_ATHLETE_ID) return 'wipe';

@@ -19,7 +19,7 @@ describe('the files source', () => {
     const source = sourceFor({ authMethod: 'files' })!;
     expect(source.id).toBe('files');
     expect(source.scheme).toBe('files');
-    expect(source.can).toEqual({ push: false, scoped: false, uploads: false, records: false });
+    expect(source.can).toEqual({ push: false, scoped: false, uploads: false, records: true });
     expect(source.links).toBeNull();
     expect(Object.isFrozen(source)).toBe(true);
     expect(Object.isFrozen(source.can)).toBe(true);

@@ -33,6 +33,7 @@ describe('the performance ask', () => {
       id: 's1',
       timeRangeDays: 365,
       sportFilter: null,
+      timeRangeEnd: null,
       highlightActivityId: null,
     });
   });

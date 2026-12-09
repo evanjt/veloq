@@ -27,9 +27,12 @@ type DocumentType = {
 };
 type InfoPlist = {
   UTExportedTypeDeclarations?: TypeDeclaration[];
+  UTImportedTypeDeclarations?: TypeDeclaration[];
   CFBundleDocumentTypes?: DocumentType[];
   LSSupportsOpeningDocumentsInPlace?: boolean;
+  ExpoShareIntoAppGroupId?: string;
 };
+type AppExtension = { targetName: string; entitlements: Record<string, string[]> };
 
 /** What prebuild generates from the real config, read without writing `android/` or `ios/`. */
 async function generated(platform: 'android' | 'ios') {
@@ -86,27 +89,77 @@ describe('the iOS backup document types', () => {
     expect(rankOf('public.zip-archive')).toBe('Alternate');
   });
 
-  it.each(['fit', 'tcx'])(
-    'imports a type for the .%s activity file as an alternate',
+  const imported = (extension: string) =>
+    plist.UTImportedTypeDeclarations?.find((type) =>
+      type.UTTypeTagSpecification['public.filename-extension'].includes(extension)
+    );
+  const rankOf = (uti: string) =>
+    (plist.CFBundleDocumentTypes ?? []).find((doc) => doc.LSItemContentTypes.includes(uti))
+      ?.LSHandlerRank;
+
+  it.each(['fit', 'gpx', 'tcx'])(
+    'imports rather than exports a type for the .%s activity file and opens it as an alternate',
     (extension) => {
-      const type = declared(extension);
+      expect(declared(extension)).toBeUndefined();
+      const type = imported(extension);
       expect(type).toBeDefined();
-      const doc = (plist.CFBundleDocumentTypes ?? []).find((entry) =>
-        entry.LSItemContentTypes.includes(type!.UTTypeIdentifier)
-      );
-      expect(doc?.LSHandlerRank).toBe('Alternate');
+      expect(rankOf(type!.UTTypeIdentifier)).toBe('Alternate');
     }
   );
 
-  it('opens the system GPX type as an alternate', () => {
-    const doc = (plist.CFBundleDocumentTypes ?? []).find((entry) =>
-      entry.LSItemContentTypes.includes('com.topografix.gpx')
+  it('declares FIT as data another app can send, and GPX and TCX as XML', () => {
+    expect(imported('fit')!.UTTypeConformsTo).toEqual(
+      expect.arrayContaining(['public.data', 'public.content'])
     );
-    expect(doc?.LSHandlerRank).toBe('Alternate');
+    expect(imported('gpx')!.UTTypeIdentifier).toBe('com.topografix.gpx');
+    expect(imported('gpx')!.UTTypeConformsTo).toContain('public.xml');
+    expect(imported('tcx')!.UTTypeConformsTo).toContain('public.xml');
+  });
+
+  it('opens a gzip and a zip archive as an alternate', () => {
+    expect(rankOf('org.gnu.gnu-zip-archive')).toBe('Alternate');
+    expect(rankOf('public.zip-archive')).toBe('Alternate');
   });
 
   it('takes a copy of an opened file rather than editing it in place', () => {
     expect(plist.LSSupportsOpeningDocumentsInPlace).toBe(false);
+  });
+});
+
+describe('the iOS share extension', () => {
+  const APP_GROUP = 'group.com.veloq.app';
+  let generatedIos: {
+    infoPlist: InfoPlist;
+    entitlements: Record<string, unknown>;
+  };
+  let appExtensions: AppExtension[];
+  let shareProps: { ios?: { enabled?: boolean; activationRule?: Record<string, number> } };
+  beforeAll(async () => {
+    generatedIos = await generated('ios');
+    const { getPrebuildConfigAsync } = require(
+      require.resolve('@expo/prebuild-config', {
+        paths: [require.resolve('expo/package.json', { paths: [projectRoot] })],
+      })
+    );
+    const { exp } = await getPrebuildConfigAsync(projectRoot, { platforms: ['ios'] });
+    appExtensions = exp.extra?.eas?.build?.experimental?.ios?.appExtensions ?? [];
+    const entry = (exp.plugins ?? []).find(
+      (plugin: unknown) => Array.isArray(plugin) && plugin[0] === 'expo-sharing'
+    );
+    shareProps = entry?.[1] ?? {};
+  }, 60_000);
+
+  it('adds the extension target in the app group the app already holds', () => {
+    const extension = appExtensions.find((ext) => ext.targetName === 'expo-sharing-extension');
+    expect(extension).toBeDefined();
+    expect(extension!.entitlements['com.apple.security.application-groups']).toEqual([APP_GROUP]);
+    expect(generatedIos.infoPlist.ExpoShareIntoAppGroupId).toBe(APP_GROUP);
+    expect(generatedIos.entitlements['com.apple.security.application-groups']).toEqual([APP_GROUP]);
+  });
+
+  it('is offered for several files at once', () => {
+    expect(shareProps.ios?.enabled).toBe(true);
+    expect(shareProps.ios?.activationRule?.supportsFileWithMaxCount).toBeGreaterThan(1);
   });
 });
 
@@ -136,22 +189,51 @@ describe('the Android backup intent filters', () => {
     expect(names(view!.category)).toContain('android.intent.category.DEFAULT');
   });
 
-  it.each(['fit', 'gpx', 'tcx'])('opens a file named .%s', (extension) => {
-    const view = withAction('android.intent.action.VIEW').find((filter) =>
-      attribute(filter, 'pathPattern').some((pattern) => pattern.endsWith(`.${extension}`))
+  it.each(['fit', 'gpx', 'tcx', 'gz', 'zip'])('opens a file named .%s in any case', (extension) => {
+    const patterns = withAction('android.intent.action.VIEW').flatMap((filter) =>
+      attribute(filter, 'pathPattern')
     );
-    expect(view).toBeDefined();
-    expect(names(view!.category)).toContain('android.intent.category.DEFAULT');
+    const cased = extension
+      .split('')
+      .map((c) => `[${c}${c.toUpperCase()}]`)
+      .join('');
+    expect(patterns).toContain(`.*\\\\.${cased}`);
   });
 
-  it('takes a single shared zip or binary file', () => {
-    const send = withAction('android.intent.action.SEND');
-    const mimeTypes = send.flatMap((filter) => attribute(filter, 'mimeType'));
-    expect(mimeTypes).toEqual(
-      expect.arrayContaining(['application/zip', 'application/octet-stream'])
+  it('opens a file whose name holds more dots before the extension', () => {
+    const patterns = withAction('android.intent.action.VIEW').flatMap((filter) =>
+      attribute(filter, 'pathPattern')
     );
-    // A filter with no type matches no share, since every share carries one.
-    const multiple = withAction('android.intent.action.SEND_MULTIPLE');
-    expect(multiple.flatMap((filter) => attribute(filter, 'mimeType'))).toEqual([]);
+    expect(patterns).toContain('.*\\\\..*\\\\.[fF][iI][tT]');
+    expect(patterns).toContain('.*\\\\..*\\\\..*\\\\.[gG][pP][xX]');
+  });
+
+  it.each(['application/vnd.ant.fit', 'application/gpx+xml', 'application/gzip'])(
+    'opens a %s file by its type when the link carries no name',
+    (mimeType) => {
+      const view = withAction('android.intent.action.VIEW').find((filter) =>
+        attribute(filter, 'mimeType').includes(mimeType)
+      );
+      expect(view).toBeDefined();
+      expect(names(view!.category)).toContain('android.intent.category.DEFAULT');
+      expect(attribute(view!, 'scheme')).toEqual(expect.arrayContaining(['content', 'file']));
+    }
+  );
+
+  it('takes several shared files of the activity and archive types', () => {
+    const types = [
+      'application/vnd.ant.fit',
+      'application/fit',
+      'application/gpx+xml',
+      'application/vnd.garmin.tcx+xml',
+      'application/gzip',
+      'application/x-gzip',
+      'application/zip',
+      'application/octet-stream',
+    ];
+    for (const action of ['android.intent.action.SEND', 'android.intent.action.SEND_MULTIPLE']) {
+      const mimeTypes = withAction(action).flatMap((filter) => attribute(filter, 'mimeType'));
+      expect(mimeTypes).toEqual(expect.arrayContaining(types));
+    }
   });
 });

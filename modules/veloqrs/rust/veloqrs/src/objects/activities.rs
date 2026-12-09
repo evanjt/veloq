@@ -32,13 +32,15 @@ pub(crate) fn chart_streams_read(
     conn: &rusqlite::Connection,
     activity_id: &str,
     types: &str,
+    packed: bool,
 ) -> rusqlite::Result<(Option<crate::FfiActivityStreams>, bool)> {
     let (body, stale) = crate::persistence::bodies::pooled::stream_body(conn, activity_id, types)?;
     let sport = crate::persistence::activities::pooled::activity_sport(conn, activity_id);
     let streams = body.and_then(|body| {
-        crate::net::chart_streams::chart_streams_from_body(
+        crate::net::chart_streams::chart_streams_in_shape(
             &body,
             sport.as_deref().unwrap_or_default(),
+            packed,
         )
     });
     Ok((streams, stale))
@@ -368,7 +370,7 @@ impl ActivityManager {
     ) -> Result<Option<crate::FfiActivityStreams>, VeloqError> {
         let install = crate::persistence::engine_install();
         let (streams, stale) = with_reader(|conn| {
-            chart_streams_read(conn, &activity_id, &types)
+            chart_streams_read(conn, &activity_id, &types, false)
                 .map_err(|err| VeloqError::database(format!("{}", err)))
         })??;
         if stale {
@@ -502,6 +504,60 @@ impl ActivityManager {
             e.remove_activity(&activity_id)
                 .map_err(|e| VeloqError::database(format!("{}", e)))
         })?
+    }
+
+    /// Set the athlete's name, sport, description and effort on one activity,
+    /// each `None` for the source's value; all `None` clears the edit. A later
+    /// sync keeps it, and nothing is sent to the source.
+    fn set_activity_edit(
+        &self,
+        activity_id: String,
+        edit: crate::persistence::activity_edits::ActivityEdit,
+    ) -> Result<(), VeloqError> {
+        with_engine(|e| e.set_activity_edit(&activity_id, &edit))?.map_err(VeloqError::database)
+    }
+
+    /// Store an exercise session a health platform handed over, or link it to
+    /// the ride the library already holds. `source` names the platform and
+    /// `session_json` is the session with its series joined by time
+    /// (`persistence::health_session::HealthSession`).
+    fn store_health_session(
+        &self,
+        source: String,
+        session_json: String,
+    ) -> Result<crate::FfiHealthSessionOutcome, VeloqError> {
+        use crate::persistence::health_session::{HealthSession, Stored, store_session};
+        let session: HealthSession =
+            serde_json::from_str(&session_json).map_err(|e| VeloqError::ParseError {
+                msg: format!("the session did not parse: {e}"),
+            })?;
+        let stored = with_engine(|e| store_session(e, &source, &session))?
+            .map_err(|e| VeloqError::database(e.to_string()))?;
+        Ok(match stored {
+            Stored::Row {
+                key,
+                tracked,
+                ambiguous,
+            } => {
+                if tracked {
+                    conditioning::note_stored_for(crate::persistence::engine_install(), 1);
+                    conditioning::condition_pending();
+                }
+                crate::FfiHealthSessionOutcome::Stored { key, ambiguous }
+            }
+            Stored::AlreadyHeld => crate::FfiHealthSessionOutcome::AlreadyHeld,
+            Stored::Linked { to } => crate::FfiHealthSessionOutcome::Linked { to },
+        })
+    }
+
+    /// Take a session the platform deleted out of the library. The ride the
+    /// session made goes unless another source also holds it. `true` when a
+    /// ride was removed.
+    fn remove_health_session(&self, source: String, record_id: String) -> Result<bool, VeloqError> {
+        use crate::persistence::health_session::{Removed, remove_session};
+        let removed = with_engine(|e| remove_session(e, &source, &record_id))?
+            .map_err(|e| VeloqError::database(e.to_string()))?;
+        Ok(removed == Removed::Row)
     }
 
     fn debug_clone(&self, source_id: String, count: u32) -> Result<u32, VeloqError> {

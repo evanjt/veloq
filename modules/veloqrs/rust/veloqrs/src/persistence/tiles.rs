@@ -2161,7 +2161,7 @@ fn load_tracks_in_chunks(
             let mut decoded: Vec<(String, Vec<GpsPoint>)> = Vec::with_capacity(chunk.len());
             for row in rows {
                 let Ok((id, blob)) = row else { continue };
-                match TrackRead::from_blob(&blob) {
+                match TrackRead::of_row(conn, &id, &blob) {
                     TrackRead::Present(track) => decoded.push((id, track)),
                     TrackRead::Missing => {}
                     TrackRead::Corrupt(reason) => corrupt.push((id, reason)),

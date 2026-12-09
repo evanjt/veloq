@@ -2,7 +2,13 @@ import { useMemo, useCallback, useState } from 'react';
 import { summaryCardFtp } from '@/features/home/lib/summaryCardFtp';
 import { useTranslation } from 'react-i18next';
 import { useStableBy } from '@/shared/app/useStableBy';
-import { useWellnessGeneration } from '@/features/wellness';
+import {
+  hrvShortLabel,
+  useHasWellnessSource,
+  useWellnessGeneration,
+  useWellnessSource,
+  wellnessSourceKind,
+} from '@/features/wellness';
 import type { FormZone } from '@/features/fitness';
 import { summaryFormZoneColor, summarySeriesColor } from '@/features/home/lib/summaryMetricColour';
 import {
@@ -238,6 +244,8 @@ export function useSummaryCardData(
   // left to subscribe to is the fact of a sync, so the sparklines look again;
   // a month of parsed bodies was being kept mounted for that alone.
   const wellnessGeneration = useWellnessGeneration();
+  const hasWellnessSource = useHasWellnessSource();
+  const wellnessKind = wellnessSourceKind(useWellnessSource());
   // A pull-to-refresh makes the card look at the engine again. The feed's own
   // refresh already invalidates the wellness keys, so this is the card's half
   // rather than a second invalidation of the same thing.
@@ -320,7 +328,9 @@ export function useSummaryCardData(
     // The engine judged these, so the card draws the glyph it was handed
     // rather than re-deciding what the move meant. A bundle from before the
     // field existed carries none, and reads as no library rather than throwing.
-    const w = cardData.wellness ?? defaults;
+    const w = hasWellnessSource
+      ? (cardData.wellness ?? defaults)
+      : (defaults as unknown as typeof cardData.wellness);
 
     return {
       // What each arrow was judged against, as the engine read it, so the
@@ -370,7 +380,7 @@ export function useSummaryCardData(
       cssSpoken: latestPaceSpoken(swimPaceTrend),
       cssTrend: swimPaceTrend?.glyph as TrendGlyph | undefined,
     };
-  }, [precomputedCardData, awaitPrecomputed, readCardData]);
+  }, [precomputedCardData, awaitPrecomputed, readCardData, hasWellnessSource]);
 
   // Merged quick stats - recomputes only when either source changes
   const quickStats = engineStats;
@@ -491,7 +501,7 @@ export function useSummaryCardData(
       summaryCard.heroMetric === 'hrv'
         ? {
             value: quickStats.hrv ?? PLACEHOLDER,
-            label: t('metrics.hrv'),
+            label: hrvShortLabel(wellnessKind, t),
             keyColor: summarySeriesColor('hrv', isDark),
             trend: quickStats.hrvTrend,
           }
@@ -513,7 +523,7 @@ export function useSummaryCardData(
         ? summaryCard.heroMetric
         : 'fitness';
     return { ...hero, accessibilityLabel: describe(heroId, hero.value, hero.trend) };
-  }, [summaryCard.heroMetric, quickStats, t, formKeyColor, describe, isDark]);
+  }, [summaryCard.heroMetric, quickStats, t, formKeyColor, describe, isDark, wellnessKind]);
 
   // Sparklines pulled from Rust (wellness persisted in SQLite via
   // `upsertWellness` in useWellness). Rust does the 30-day slice, CTL/ATL
@@ -522,7 +532,7 @@ export function useSummaryCardData(
   // the memo refreshes after each wellness sync and each pull-to-refresh.
   const readSparklines = useEngineRead([], [wellnessGeneration, refreshTick]);
   const sparklines = useMemo(() => {
-    if (!summaryCard.showSparkline) return null;
+    if (!summaryCard.showSparkline || !hasWellnessSource) return null;
     if (precomputedSparklines !== undefined) return precomputedSparklines;
     // The feed's bundle has not answered: draw no series rather than read a second time.
     if (awaitPrecomputed) return null;
@@ -536,7 +546,13 @@ export function useSummaryCardData(
         }
       }) ?? null
     );
-  }, [summaryCard.showSparkline, precomputedSparklines, awaitPrecomputed, readSparklines]);
+  }, [
+    summaryCard.showSparkline,
+    hasWellnessSource,
+    precomputedSparklines,
+    awaitPrecomputed,
+    readSparklines,
+  ]);
 
   const fitnessData = sparklines?.fitness;
   const fitnessDelta = sparklines?.fitnessDelta ?? null;

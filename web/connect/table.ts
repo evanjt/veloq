@@ -53,13 +53,19 @@ export const COLUMNS: {
 
 const NARROW_COLUMNS: readonly ColumnKey[] = ['date', 'name', 'sport', 'distance', 'time', 'load'];
 
+/** The window widths, in rem, that add the climb column and then every column. */
+const CLIMB_FROM_REM = 80;
+const ALL_FROM_REM = 100;
+
 /**
- * The columns a window of this width shows by default: six below 1280 px,
- * climb added from 1280 px, every column from 1600 px.
+ * The columns a window of this width shows by default: six below 80 rem, climb added from 80 rem,
+ * every column from 100 rem. The width is in pixels and `rootPx` is the root font size, so a larger
+ * text size reaches each step at a wider window.
  */
-export function columnsForWidth(width: number): ColumnKey[] {
-  if (width >= 1600) return COLUMNS.map((c) => c.key);
-  if (width >= 1280)
+export function columnsForWidth(width: number, rootPx = 16): ColumnKey[] {
+  const rems = width / rootPx;
+  if (rems >= ALL_FROM_REM) return COLUMNS.map((c) => c.key);
+  if (rems >= CLIMB_FROM_REM)
     return COLUMNS.map((c) => c.key).filter((k) => NARROW_COLUMNS.includes(k) || k === 'climb');
   return [...NARROW_COLUMNS];
 }

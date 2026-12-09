@@ -42,6 +42,9 @@ export const THRESHOLDS_SCREEN = 'thresholds-settings';
 /** The screen where the athlete pastes a Garmin key, which the phone checks and keeps. */
 export const GARMIN_SCREEN = 'garmin-settings';
 
+/** The screen whose pane sets how the page reaches the phone: directly on this network, or only so. */
+export const LINK_SCREEN = 'link-settings';
+
 /** The screen whose choices write through `settings.set`. */
 export const DISPLAY_SCREEN = 'display-settings';
 
@@ -81,6 +84,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { screen: 'backup-settings', title: 'connectPage.settings.rows.backup' },
       { screen: IMPORT_EXPORT_SCREEN, title: 'connectPage.settings.rows.importExport' },
       { screen: 'linked-devices', title: 'connectPage.settings.rows.linkedDevices' },
+      { screen: LINK_SCREEN, title: 'connectPage.settings.rows.link' },
       { screen: 'cache-settings', title: 'connectPage.settings.rows.storage' },
     ],
   },
@@ -121,6 +125,7 @@ function noteOf(screen: string): ParseKeys | null {
     screen === DETECTION_SCREEN ||
     screen === THRESHOLDS_SCREEN ||
     screen === GARMIN_SCREEN ||
+    screen === LINK_SCREEN ||
     screen === IMPORT_EXPORT_SCREEN
   ) {
     return null;
@@ -347,6 +352,7 @@ export const readsScreen = (screen: string) =>
   screen === PROFILE_SCREEN ||
   screen === THRESHOLDS_SCREEN ||
   screen === GARMIN_SCREEN ||
+  screen === LINK_SCREEN ||
   STATUS_SCREENS.has(screen);
 
 /** The page's words for each choice the preference panes name; a value the page has no word for is written as the phone sent it. */

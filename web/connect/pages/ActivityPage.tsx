@@ -30,12 +30,12 @@ import {
 } from '../ui';
 import type { FfiActivityRecord, FfiExerciseSession, FfiPoolSwim, Methods } from '../schema';
 import { ActivityLanes, withPace, type Position } from '../charts/ActivityLanes';
-import { Sparkline } from '../charts/Sparkline';
+import { Sparkline, SPARK_HEIGHT } from '../charts/Sparkline';
 import type { IndexRange } from '../charts/scale';
 import type { ChartData } from '../chart';
 import {
-  DETAIL_STREAM_TYPES,
   chartDataOf,
+  activityPageAsks,
   factsOfDetail,
   portionHolds,
   rowsInRange,
@@ -51,6 +51,7 @@ import { useSingleExport } from '../useSingleExport';
 import { SportGlyph } from '../SportGlyph';
 import { sportMark } from '../preview';
 import { elapsed, unitSystemNow } from '../format';
+import { PACKED_STREAMS_FROM } from '../link';
 import type { Detail } from '../feedReads';
 import type { QueryClient, ReadError } from '../query';
 import { ReadNotice } from '../shell/StatePanes';
@@ -932,7 +933,7 @@ function History({ times, current }: { times: number[]; current: number }) {
     <Sparkline
       className="history-line"
       range="fit"
-      height={20}
+      height={SPARK_HEIGHT.inline}
       lines={[{ values: times }]}
       marker={{ line: 0, index: current }}
     />
@@ -1180,11 +1181,21 @@ function Exercises({ activityId, session }: { activityId: string; session: FfiEx
       header: '',
       cell: (group) => (
         <span className="activity-exercise-actions">
-          <Button variant="ghost" size="sm" onClick={() => setChanging(groupKey(group))}>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabledReason={editor.blocked ? t(editor.blocked) : undefined}
+            onClick={() => setChanging(groupKey(group))}
+          >
             {t('connectPage.strength.changeExercise')}
           </Button>
           {corrected(group) ? (
-            <Button variant="ghost" size="sm" onClick={() => setReverting(group)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabledReason={editor.blocked ? t(editor.blocked) : undefined}
+              onClick={() => setReverting(group)}
+            >
               {t('connectPage.strength.revertExercise')}
             </Button>
           ) : null}
@@ -1369,6 +1380,7 @@ export function ManageActivity(props: { id: string; onClose: () => void }) {
         id: member.id,
         label: member.name ?? member.id,
         on: !member.excluded,
+        disabled: editor.blocked !== null,
         onChange: (on: boolean) =>
           void editor.run({
             kind: kind === 'route' ? 'routePass' : 'sectionPass',
@@ -1386,6 +1398,7 @@ export function ManageActivity(props: { id: string; onClose: () => void }) {
           id: 'heatmap',
           label: t('connectPage.activity.showOnHeatmap'),
           on: !data.heatmapHidden,
+          disabled: editor.blocked !== null,
           onChange: (on) =>
             void editor.run({
               kind: 'heatmap',
@@ -1414,6 +1427,7 @@ export function ManageActivity(props: { id: string; onClose: () => void }) {
       closeLabel={t('common.close')}
       groups={groups}
       refusal={editor.refusal}
+      blockedReason={editor.blocked ? t(editor.blocked) : undefined}
       onClose={props.onClose}
     />
   );
@@ -1426,17 +1440,13 @@ export function ActivityRoute({ snapshot, route }: PageProps) {
   const { t } = useTranslation();
   const id = route.id as string;
   const queries = useQueries();
-  const asks = [
-    { method: 'activity.streams', args: { id, types: DETAIL_STREAM_TYPES } },
-    { method: 'activity.intervals', args: { id } },
-    { method: 'activity.detail', args: { id } },
-    { method: 'activity.record', args: { id } },
-  ];
+  const pageAsks = activityPageAsks(queries, id);
+  const asks = pageAsks.together;
   const [streams, laps, data, record] = useReads(asks);
   const retryStreams = useRetryFailed(asks.slice(0, 1), [streams]);
-  const summary = useRead('activity.summary', { id });
-  const sets = useRead('activity.exerciseSets', { id });
-  const neighbours = useRead('activity.neighbours', { id });
+  const summary = useRead('activity.summary', pageAsks.summary);
+  const sets = useRead('activity.exerciseSets', pageAsks.exerciseSets);
+  const neighbours = useRead('activity.neighbours', pageAsks.neighbours);
   const recorded = (record?.data as Methods['activity.record']['result'] | undefined)?.record;
   usePageName(recorded?.name);
   const missing = [streams, laps, data, record, summary].map((read) => read?.error);
@@ -1457,7 +1467,10 @@ export function ActivityRoute({ snapshot, route }: PageProps) {
       record={recorded}
       detail={summary.data ? { id, ...summary.data } : undefined}
       detailData={data?.data as Methods['activity.detail']['result'] | undefined}
-      data={chartDataOf(streams?.data as Methods['activity.streams']['result'] | undefined)}
+      data={chartDataOf(
+        streams?.data as Methods['activity.streams']['result'] | undefined,
+        queries.speaks(PACKED_STREAMS_FROM)
+      )}
       facts={factsOfDetail(
         laps?.data as Methods['activity.intervals']['result'] | undefined,
         data?.data as Methods['activity.detail']['result'] | undefined,

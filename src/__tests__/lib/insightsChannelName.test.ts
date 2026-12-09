@@ -29,10 +29,12 @@ jest.mock('@/theme', () => ({
   nativeColours: { notificationAccent: '#2F6699' },
 }));
 
-const channelNames = () =>
-  (Notifications.setNotificationChannelAsync as jest.Mock).mock.calls.map(
-    ([, channel]) => channel.name
-  );
+const channelsWith = (id = 'veloq-activity') =>
+  (Notifications.setNotificationChannelAsync as jest.Mock).mock.calls
+    .filter(([channelId]) => channelId === id)
+    .map(([, channel]) => channel);
+
+const channelNames = (id?: string) => channelsWith(id).map((channel) => channel.name);
 
 const originalOS = Platform.OS;
 beforeAll(() => {
@@ -61,9 +63,15 @@ describe('the insights channel name', () => {
     for (const name of channelNames()) expect(name).not.toMatch(/^notifications\./);
   });
 
+  it('names the link channel in the same language, once the bundles are loaded', () => {
+    expect(channelNames('veloq-link').at(-1)).toBe(i18n.t('remoteLink.wakeChannelName'));
+    for (const name of channelNames('veloq-link')) expect(name).not.toMatch(/^remoteLink\./);
+  });
+
   vaultIt('describes the channel in the same language', () => {
-    const [, channel] = (Notifications.setNotificationChannelAsync as jest.Mock).mock.calls.at(-1);
-    expect(channel.description).toBe(i18n.t('notifications.channel.insightsDescription'));
+    expect(channelsWith().at(-1)?.description).toBe(
+      i18n.t('notifications.channel.insightsDescription')
+    );
   });
 });
 
@@ -81,7 +89,7 @@ describe('the activity channel', () => {
     await changeLanguage('en-GB');
 
     const calls = (Notifications.setNotificationChannelAsync as jest.Mock).mock.calls;
-    expect(calls.map(([id]) => id)).toEqual(['veloq-activity']);
+    expect(calls.map(([id]) => id)).toEqual(['veloq-activity', 'veloq-link']);
     const [, channel] = calls[0];
     expect(channel.importance).toBe(AndroidImportance.DEFAULT);
     expect(channel.vibrationPattern).toBeUndefined();

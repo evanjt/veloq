@@ -10,6 +10,7 @@ use super::*;
 use crate::GpsPoint;
 use crate::metrics::vertical_power::{CLIMB_WINDOWS_S, best_climb_windows};
 use crate::persistence::PersistentEngine;
+use crate::persistence::schema::old_library;
 
 /// Long enough that every stored window fits.
 const POINTS: u32 = 1300;
@@ -479,7 +480,7 @@ fn the_owed_work_at_open_fills_the_rows_without_a_credential() {
 
 /// The last schema whose rows could hold a window ending across a pause on
 /// the track's final step.
-const SCHEMA_BEFORE_THE_REMEASURE: i64 = 69;
+const SCHEMA_BEFORE_THE_REMEASURE: usize = 69;
 
 /// Scenario: a library written before the final-step fix holds a climb row the
 /// fixed measure would not give, and is opened by this build.
@@ -490,10 +491,9 @@ const SCHEMA_BEFORE_THE_REMEASURE: i64 = 69;
 fn an_upgrade_clears_rows_written_before_the_final_step_fix_and_owes_them_again() {
     let _serial = crate::test_globals::serial_global_state();
     let dir = tempfile::TempDir::new().unwrap();
-    let path = dir.path().join("upgraded.db");
-    let path = path.to_str().unwrap();
+    let current = dir.path().join("current.db");
     {
-        let mut engine = PersistentEngine::new(path).unwrap();
+        let mut engine = PersistentEngine::new(current.to_str().unwrap()).unwrap();
         store_track(&mut engine, "a", "Run", track(hill_rep(10.0)));
         store_stream(&mut engine, "a", POINTS);
         engine
@@ -503,58 +503,19 @@ fn an_upgrade_clears_rows_written_before_the_final_step_fix_and_owes_them_again(
                 [],
             )
             .unwrap();
-        // The columns a later migration adds, which it adds again on the way back.
-        engine
-            .db
-            .execute_batch(
-                "ALTER TABLE push_runs DROP COLUMN posted_title;
-                 ALTER TABLE push_runs DROP COLUMN posted_body;
-                 DROP TABLE activity_sync_failures;
-                 ALTER TABLE wellness DROP COLUMN source;
-                 ALTER TABLE strength_sessions DROP COLUMN current_exercise;
-                 ALTER TABLE strength_sessions DROP COLUMN current_set;
-                 ALTER TABLE strength_sessions DROP COLUMN rest_started_at;
-                 ALTER TABLE strength_sessions DROP COLUMN notes;
-                 DROP TABLE linked_connections;
-                 DROP TABLE linked_refusals;
-                 DROP TABLE remote_writes;
-                 DROP TABLE activity_curves;
-                 ALTER TABLE curve_bodies DROP COLUMN source;
-                 DROP TABLE linked_devices;
-                 DROP TABLE linked_watches;
-                 ALTER TABLE activity_metrics DROP COLUMN metrics_source;
-                 DROP TABLE remote_identity;
-                 DROP TABLE remote_spent;
-                 DROP TABLE pack_state;
-                 DROP TABLE exercise_set_corrections;
-                 DROP TABLE file_track_checks;
-                 DROP TABLE activity_held_back;
-                 DROP TABLE garmin_link_unresolved;
-                 ALTER TABLE gps_tracks DROP COLUMN elevation_settled_version;
-                 ALTER TABLE activity_stream_backfill DROP COLUMN withheld;
-                 ALTER TABLE activity_stream_backfill DROP COLUMN settled_version;
-                 ALTER TABLE section_activities DROP COLUMN projected_m;
-                 DROP TRIGGER section_activities_coverage_empty_indices_au;
-                 DROP TRIGGER section_activities_coverage_empty_track_ai;
-                 DROP TRIGGER section_activities_coverage_empty_track_au;
-                 ALTER TABLE section_activities DROP COLUMN coverage_empty;
-                 ALTER TABLE sections DROP COLUMN rep_reversed;
-                 ALTER TABLE section_geometry DROP COLUMN rep_reversed;
-                 ALTER TABLE section_rank_inputs ADD COLUMN latest_is_pr INTEGER NOT NULL DEFAULT 0;",
-            )
-            .unwrap();
-        engine
-            .db
-            .pragma_update(None, "user_version", SCHEMA_BEFORE_THE_REMEASURE)
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "UPDATE schema_info SET value = ? WHERE key = 'schema_version'",
-                [SCHEMA_BEFORE_THE_REMEASURE.to_string()],
-            )
-            .unwrap();
     }
+    let path = dir.path().join("upgraded.db");
+    {
+        let old = old_library::create_at_schema(&path, SCHEMA_BEFORE_THE_REMEASURE);
+        old_library::carry_rows_from(&old, &current);
+        let carried: i64 = old
+            .query_row("SELECT COUNT(*) FROM activity_climb_bests", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert!(carried > 0, "the earlier library holds climb rows to clear");
+    }
+    let path = path.to_str().unwrap();
 
     let engine = PersistentEngine::new(path).unwrap();
     assert!(rows(&engine, "a").is_empty());

@@ -53,6 +53,7 @@ function repoWithRealHook(): { root: string; ran: string; bin: string } {
     'check-commit-index.sh',
     'check-retired-history.sh',
     'check-no-private-data.sh',
+    'run-local-hook.sh',
     'format-staged.sh',
     'merge-gates.sh',
     'run-gates.sh',

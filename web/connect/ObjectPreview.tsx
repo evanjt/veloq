@@ -7,14 +7,14 @@
 import { createContext, useContext, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Sparkline } from './charts/Sparkline';
+import { Sparkline, SPARK_HEIGHT } from './charts/Sparkline';
 import { activityExportItems } from './activityExportItems';
 import { courseMenu } from './pages/CourseExports';
 import { useSingleExport } from './useSingleExport';
 import { dayText, elapsed, km } from './format';
 import { useSportName } from './names';
 import { Trend } from './pages/SectionParts';
-import { THUMB, trackShape } from './preview';
+import { PREVIEW_MARK_RADIUS, sportMark, THUMB, trackShape } from './preview';
 import { standingAsk, type PreviewKind } from './previewReads';
 import { go } from './router';
 import type {
@@ -30,8 +30,6 @@ import { useQueries, useRead, type Read } from './useRead';
 import { useEdit } from './useEdit';
 
 export type { PreviewKind } from './previewReads';
-
-const PROFILE_HEIGHT = 56;
 
 /** True inside a card that pins its own Open link, so the preview does not repeat it. */
 export const OpenPinned = createContext(false);
@@ -129,14 +127,25 @@ function ActivityBody({ data, compact }: { data: FfiLinkActivityPreview; compact
       </dl>
       {shape ? (
         <svg
-          className="preview-track"
+          className="thumb preview-track"
+          data-sport={sportMark(data.sportType).family}
           viewBox={`0 0 ${THUMB} ${THUMB}`}
           role="img"
           aria-label={t('connectPage.preview.track')}
         >
           <path d={shape.path} className="thumb-line" />
-          <circle cx={shape.start[0]} cy={shape.start[1]} r="2.5" className="thumb-start" />
-          <circle cx={shape.end[0]} cy={shape.end[1]} r="2.5" className="thumb-end" />
+          <circle
+            cx={shape.start[0]}
+            cy={shape.start[1]}
+            r={PREVIEW_MARK_RADIUS}
+            className="thumb-start"
+          />
+          <circle
+            cx={shape.end[0]}
+            cy={shape.end[1]}
+            r={PREVIEW_MARK_RADIUS}
+            className="thumb-end"
+          />
         </svg>
       ) : null}
       {data.profile.length >= 2 ? (
@@ -144,7 +153,7 @@ function ActivityBody({ data, compact }: { data: FfiLinkActivityPreview; compact
           className="preview-profile"
           lines={[{ values: data.profile, className: 'preview-profile-line' }]}
           range="fit"
-          height={PROFILE_HEIGHT}
+          height={SPARK_HEIGHT.profile}
           label={t('connectPage.preview.profile')}
         />
       ) : null}
@@ -243,6 +252,7 @@ function ActivityActions({ data }: { data: FfiLinkActivityPreview }) {
     ? [
         {
           id: 'route-pass',
+          ...(editor.blocked ? { disabled: true, hint: t(editor.blocked) } : {}),
           label: route.excluded
             ? t('connectPage.preview.includeIn', { name: routeName })
             : t('connectPage.preview.excludeFrom', { name: routeName }),
@@ -361,7 +371,7 @@ function AttemptsChart({ recent }: { recent: readonly FfiLinkSectionAttempt[] })
         },
       ]}
       range="fit"
-      height={PROFILE_HEIGHT}
+      height={SPARK_HEIGHT.profile}
       label={t('connectPage.preview.attemptsChart')}
     />
   );
@@ -398,6 +408,7 @@ function StandingActions({
   const moreItems: MenuItem[] = [
     {
       id: 'rename',
+      ...(editor.blocked ? { disabled: true, hint: t(editor.blocked) } : {}),
       label: t('connectPage.preview.rename'),
       onSelect: () => setName(data.name ?? ''),
     },
@@ -429,7 +440,11 @@ function StandingActions({
             value={name}
             onChange={setName}
           />
-          <Button size="sm" type="submit">
+          <Button
+            size="sm"
+            type="submit"
+            disabledReason={editor.blocked ? t(editor.blocked) : undefined}
+          >
             {t('connectPage.preview.save')}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setName(null)}>

@@ -8,7 +8,7 @@
  */
 
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { render } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 
@@ -55,8 +55,10 @@ const HISTOGRAM: FfiAttemptHistogram = {
 
 const HEIGHT = 200;
 
+/** The colour a label draws in, read off the text it renders when the label is a component. */
 function colourOf(node: ReactTestInstance) {
-  return StyleSheet.flatten(node.props.style).color;
+  const text = node.props.style === undefined ? node.findByType(Text) : node;
+  return StyleSheet.flatten(text.props.style).color;
 }
 
 function topOf(node: ReactTestInstance) {

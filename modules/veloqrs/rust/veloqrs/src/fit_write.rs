@@ -2,7 +2,7 @@
 //! messages, the CRC-16 and the file header, as the FIT SDK specifies them.
 
 /// Seconds from the Unix epoch to the FIT epoch, 1989-12-31T00:00:00Z.
-pub(crate) const FIT_EPOCH_UNIX: i64 = 631_065_600;
+pub(crate) use veloq_import::fit::FIT_EPOCH_UNIX;
 
 pub(crate) const BASE_ENUM: u8 = 0x00;
 pub(crate) const BASE_UINT8: u8 = 0x02;

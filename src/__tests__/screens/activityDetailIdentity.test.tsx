@@ -16,6 +16,7 @@
  * press. Past the dense cap the pinned block is bounded so the tabs keep room.
  */
 
+import { activityDetailBundle } from '../__shared__/activityDetailBundle';
 import React from 'react';
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
@@ -174,18 +175,7 @@ jest.mock('@/features/activity/hooks', () => ({
     ).useSectionOverlays(...args),
 }));
 
-const mockDetail: { encounters: SectionEncounter[]; [key: string]: unknown } = {
-  matchedSections: [],
-  sectionCount: 0,
-  sectionTraces: {},
-  prSectionIds: new Set<string>(),
-  customSections: [],
-  encounters: [],
-  memberships: [],
-  highlights: [],
-  routeGroups: [],
-  activityCount: 1,
-};
+const mockDetail = activityDetailBundle({ activityCount: 1 });
 const mockStreamReads: string[] = [];
 const mockRouteHighlights = new Map<
   string,
@@ -365,7 +355,7 @@ describe('activity detail screen', () => {
     mockUseSectionOverlays.mockReset();
     mockUseSectionOverlays.mockImplementation(() => ({ sectionOverlays: [] }));
     mockDetail.encounters = [];
-    delete mockDetail.representativeSignature;
+    mockDetail.representativeSignature = new ArrayBuffer(0);
     mockRouteHighlights.clear();
     mockStreamReads.length = 0;
     mockSearchParams = { id: 'act-1' };

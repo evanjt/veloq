@@ -20,14 +20,22 @@ import {
   PAGE_MIN_PROTOCOL,
   PAGE_PROTOCOL,
   REPLY_TIMEOUT_MS,
+  DIRECT_LIMIT_MS,
   Replies,
+  PageStale,
   UnreadableReply,
   VersionRefused,
   answerFingerprint,
   bytesOf,
+  certificateFingerprint,
+  directCredentials,
+  directDescription,
+  directPeerConfiguration,
   farewellOf,
   cancelMessage,
   isSuperseded,
+  LINK_LIFETIME_SECS,
+  linkLapsed,
   FEED_PAGE_SIZE,
   SETTING_LABELS,
   deviceLines,
@@ -38,10 +46,20 @@ import {
   floatsOf,
   invitation,
   negotiate,
+  newPairingKey,
+  pairingCertificate,
+  pairingCredentials,
+  pairingToBeSigned,
+  PAIRING_REDIAL_MS,
   refusedHello,
   isChanged,
+  isSame,
+  changedRevision,
+  resultDigest,
   normaliseFingerprint,
   olderPage,
+  parsePhoneAddress,
+  phoneAddressText,
   peerConfiguration,
   proof,
   retryDelay,
@@ -51,15 +69,20 @@ import {
   wallSeconds,
   withoutHiddenCandidates,
   PHONE_LOCKED,
+  phoneAway,
   refusalText,
   writeNotice,
   type State,
 } from '../../../web/connect/link';
 import { bestEffortsAsk, periodAsks, screenAsk } from '../../../web/connect/fitness';
 import { settingsAsks } from '../../../web/connect/settingsReads';
-import { canRetry, isLinking } from '../../../web/connect/connection';
+import { canRetry, isLinking, waitingKey } from '../../../web/connect/connection';
 import { QueryClient, type Transport } from '../../../web/connect/query';
+import * as copyModule from '../../../web/connect/copy';
 import { createSession, type Environment } from '../../../web/connect/session';
+import * as syncModule from '../../../web/connect/sync';
+import { createClient, type Channel } from '../../../web/connect/client';
+import { HEARTBEAT_MS, PING, PONG, SILENCE_LIMIT_MS } from '../../shared/link/relayHeartbeat';
 
 const BROWSER = 'sha-256 AA:AA';
 const PHONE = 'sha-256 BB:BB';
@@ -89,13 +112,20 @@ const vectors = JSON.parse(
     secretHex: string;
     shortReply: string;
     longReply: string;
+    resultText: string;
+    pairingKeyHex: string;
   };
   outputs: {
     room: string;
+    linkTtlSecs: number;
+    linkLapses: { renewedAt: number; now: number; lapsed: boolean }[];
     browserProof: string;
     phoneProof: string;
     shortFrames: string[];
     longFrames: string[];
+    resultDigest: string;
+    direct: { ufrag: string; pwd: string; description: string };
+    pairing: { ufrag: string; pwd: string; certificateHex: string; fingerprint: string };
   };
 };
 const fromHex = (hex: string) => new Uint8Array(Buffer.from(hex, 'hex'));
@@ -122,6 +152,18 @@ describe('the derivations the engine repeats', () => {
     expect(Buffer.from(phone, 'base64url').toString('hex')).toBe(outputs.phoneProof);
   });
 
+  it('digests a result text to the lower-case hex the engine digests it to', async () => {
+    expect(await resultDigest(inputs.resultText)).toBe(outputs.resultDigest);
+  });
+
+  it('reads a same reply and the revision an event carries', () => {
+    expect(isSame({ id: 4, same: true })).toBe(true);
+    expect(isSame({ id: 4, result: {} })).toBe(false);
+    expect(changedRevision({ id: 0, event: 'changed', generation: 3, revision: 9 })).toBe(9);
+    expect(changedRevision({ id: 0, event: 'changed', generation: 3 })).toBeUndefined();
+    expect(changedRevision({ id: 0, event: 'farewell', revision: 9 })).toBeUndefined();
+  });
+
   it('reads the frames the engine writes back into the reply', async () => {
     const short = new Replies();
     const [only] = outputs.shortFrames;
@@ -138,6 +180,29 @@ describe('the derivations the engine repeats', () => {
     const sdp = 'v=0\r\na=fingerprint:sha-256 ab:cd:ef\r\na=setup:active\r\n';
     expect(answerFingerprint(sdp)).toBe('sha-256 AB:CD:EF');
     expect(answerFingerprint('v=0\r\n')).toBeNull();
+  });
+
+  it('names the relay and STUN server of the page in its invitation, and only when it has its own', () => {
+    const base = { room: 'room-0123456789abcdefghij', secret: SEVENS, fp: BROWSER, now: 1000 };
+    const own = JSON.parse(
+      invitation({
+        ...base,
+        relay: 'wss://relay.example.org/link/',
+        stun: 'stun.example.org:3478',
+      })
+    );
+    expect(own.relay).toBe('wss://relay.example.org/link/');
+    expect(own.stun).toBe('stun.example.org:3478');
+    const plain = JSON.parse(invitation(base));
+    expect(plain).not.toHaveProperty('relay');
+    expect(plain).not.toHaveProperty('stun');
+  });
+
+  it('asks the STUN server the page names for its public address', () => {
+    const certificate = { expires: 1 } as unknown as RTCCertificate;
+    expect(peerConfiguration(certificate, 'stun.example.org:3478').iceServers).toEqual([
+      { urls: 'stun:stun.example.org:3478' },
+    ]);
   });
 
   vaultIt('writes an invitation that lasts the two minutes the engine allows', () => {
@@ -719,14 +784,14 @@ describe('the page learns what the phone speaks before it asks for anything', ()
     expect(next.state).toEqual({ name: 'update', phone: PHONE });
   });
 
-  vaultIt('shows the update state at once when the phone speaks another protocol', () => {
+  it('reloads itself at once when the phone speaks only a newer protocol', () => {
     const next = step(opened(), {
       type: 'hello',
       protocol: PAGE_PROTOCOL + 1,
       methods: [...listed, 'activity.streams'],
     });
-    expect(next.state).toEqual({ name: 'update', phone: PHONE });
-    expect(doing(next)).toEqual(['hangUp']);
+    expect(next.state).toEqual({ name: 'reload', phone: PHONE });
+    expect(doing(next)).toEqual(['hangUp', 'reload']);
   });
 
   vaultIt('speaks the previous version to a phone that names only the previous version', () => {
@@ -779,14 +844,44 @@ describe('the page learns what the phone speaks before it asks for anything', ()
       minProtocol: PAGE_PROTOCOL + 1,
       methods: listed,
     });
-    expect(doing(next)).toEqual(['hangUp']);
+    expect(doing(next)).toEqual(['hangUp', 'reload']);
   });
 
-  it('shows the update state when the phone refuses the page version, from the range it names', () => {
+  it('reloads itself when the phone refuses the page version from a range above it', () => {
     const refused = new VersionRefused(PAGE_PROTOCOL + 2, PAGE_PROTOCOL + 3);
     const next = step(opened(), refusedHello(refused));
-    expect(next.state).toEqual({ name: 'update', phone: PHONE });
-    expect(doing(next)).toEqual(['hangUp']);
+    expect(next.state).toEqual({ name: 'reload', phone: PHONE });
+    expect(doing(next)).toEqual(['hangUp', 'reload']);
+  });
+
+  it('speaks the version both hold to a phone whose range reaches past the page, and reloads for the newer page', () => {
+    const next = step(opened(), {
+      type: 'hello',
+      protocol: PAGE_PROTOCOL + 1,
+      minProtocol: PAGE_PROTOCOL,
+      maxProtocol: PAGE_PROTOCOL + 1,
+      methods: listed,
+    });
+    expect(next.state).toMatchObject({ name: 'connected', version: PAGE_PROTOCOL });
+    expect(next.effects).toEqual([{ do: 'speak', version: PAGE_PROTOCOL }, { do: 'reload' }]);
+  });
+
+  it('does not reload for a phone whose newest version matches the page', () => {
+    const next = step(opened(), {
+      type: 'hello',
+      protocol: PAGE_PROTOCOL,
+      minProtocol: PAGE_MIN_PROTOCOL,
+      maxProtocol: PAGE_PROTOCOL,
+      methods: listed,
+    });
+    expect(doing(next)).toEqual(['speak']);
+  });
+
+  it('reloads itself when the phone says the page is older than it, and closes the connection', () => {
+    const next = step(opened(), { type: 'stale' });
+    expect(next.state).toEqual({ name: 'reload', phone: PHONE });
+    expect(doing(next)).toEqual(['hangUp', 'reload']);
+    expect(step(next.state, { type: 'stale' }).effects).toEqual([]);
   });
 
   it('asks for an older build when the phone refuses a version below the page range', () => {
@@ -852,7 +947,7 @@ describe('the page and the phone agree on the highest version both speak', () =>
   it('chooses none when the ranges do not meet', () => {
     expect(negotiate({ protocol: PAGE_PROTOCOL + 1 })).toBeNull();
     expect(negotiate({ protocol: PAGE_MIN_PROTOCOL - 1 })).toBeNull();
-    expect(negotiate({ protocol: 5, minProtocol: 4, maxProtocol: 5 })).toBeNull();
+    expect(negotiate({ protocol: 6, minProtocol: 5, maxProtocol: 6 })).toBeNull();
   });
 });
 
@@ -1088,6 +1183,20 @@ describe('an ask waits for its reply only so long', () => {
     await expect(waiting).rejects.toThrow('unknown method: x');
   });
 
+  it('rejects an ask the phone answers as from an older page, naming the phone build', async () => {
+    const replies = new Replies();
+    const waiting = replies.wait(4);
+    replies.settle({
+      id: 4,
+      error: 'This Connect page is older than Veloq 9.9.9 on the phone: reload the page.',
+      reload: true,
+      app: '9.9.9',
+    });
+    const error = await waiting.catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(PageStale);
+    expect(error).toMatchObject({ app: '9.9.9' });
+  });
+
   it('rejects a version the phone refuses with the range the phone names', async () => {
     const replies = new Replies();
     const waiting = replies.wait(4);
@@ -1215,6 +1324,7 @@ describe('the feed screen asks the phone for a filtered page', () => {
       maxDistance: null,
       minMovingTime: null,
       maxMovingTime: null,
+      filters: { figures: [], sports: [], devices: [], flags: [] },
       sort: null,
       lean: false,
     });
@@ -1352,6 +1462,17 @@ describe('the page explains a write the locked phone refused', () => {
     expect(writeNotice(new Error('unknown method: section.rename'))).toBeUndefined();
     expect(writeNotice(new Error('not connected'))).toBeUndefined();
     expect(writeNotice('phone locked, again')).toBeUndefined();
+  });
+});
+
+describe('a transfer reads a locked phone as the phone being away', () => {
+  it('takes only the locked phone’s refusal as the phone being away', () => {
+    expect(phoneAway(new Error(PHONE_LOCKED))).toBe(true);
+    expect(phoneAway(PHONE_LOCKED)).toBe(true);
+    expect(phoneAway(new Error('phone locked, again'))).toBe(false);
+    expect(phoneAway(new Error('not connected'))).toBe(false);
+    expect(phoneAway(new Error(BAD_ID_ERROR))).toBe(false);
+    expect(phoneAway(undefined)).toBe(false);
   });
 });
 
@@ -1705,6 +1826,7 @@ describe('the settings screen reads the phone settings and statuses, read-only',
       name,
       createdAt: 1,
       lastSeenAt: null,
+      expiresAt: null,
       connectedSince: null,
       kind: 'browser',
       scope: ['read'],
@@ -1774,6 +1896,28 @@ describe('the page acts on the phone saying why it is leaving', () => {
     }
   );
 
+  it('reads a window that closed as a sync cut short: keeps its rows, retries and asks nothing of the athlete', async () => {
+    const next = step(connected(), { type: 'farewell', reason: 'windowClosed' });
+    expect(next.state).toEqual({
+      name: 'waiting',
+      phone: PHONE,
+      attempt: 1,
+      reason: 'windowClosed',
+    });
+    expect(next.effects).toEqual([{ do: 'hangUp' }, { do: 'retry', delay: retryDelay(0) }]);
+    expect(waitingKey(next.state)).toBe('connectPage.waiting.body');
+    expect(waitingKey(next.state)).not.toBe(
+      waitingKey(step(connected(), { type: 'farewell', reason: 'background' }).state)
+    );
+
+    const replies = new Replies();
+    const reply = await replies.take(
+      frame(0, 0, LAST, text({ event: 'farewell', reason: 'windowClosed' })),
+      () => true
+    );
+    expect(farewellOf(reply!)).toBe('windowClosed');
+  });
+
   it('forgets the phone and pairs afresh when it was removed on the phone', () => {
     const next = step(connected(), { type: 'farewell', reason: 'removed' });
     expect(next.state).toEqual({ name: 'unpaired', notice: 'removed' });
@@ -1795,7 +1939,7 @@ describe('the page acts on the phone saying why it is leaving', () => {
     expect(doing(next)).toEqual(['hangUp', 'signOut', 'invite']);
   });
 
-  vaultIt('changes nothing for a farewell that arrives while already waiting', () => {
+  vaultIt('forgets the phone when a removal arrives while already waiting', () => {
     const waiting: State = {
       name: 'waiting',
       phone: PHONE,
@@ -1803,8 +1947,20 @@ describe('the page acts on the phone saying why it is leaving', () => {
       reason: 'background',
     };
     const next = step(waiting, { type: 'farewell', reason: 'removed' });
-    expect(next.state).toEqual(waiting);
-    expect(next.effects).toEqual([]);
+    expect(next.state).toEqual({ name: 'unpaired', notice: 'removed' });
+    expect(doing(next)).toEqual(['hangUp', 'signOut', 'forget', 'invite']);
+  });
+
+  vaultIt('keeps waiting, with the new reason, for a farewell that is not a removal', () => {
+    const waiting: State = {
+      name: 'waiting',
+      phone: PHONE,
+      attempt: 3,
+      reason: 'background',
+    };
+    const next = step(waiting, { type: 'farewell', reason: 'windowClosed' });
+    expect(next.state).toEqual({ ...waiting, attempt: 4, reason: 'windowClosed' });
+    expect(doing(next)).toEqual(['hangUp', 'retry']);
   });
 
   vaultIt('forgets the reason once the phone is back', () => {
@@ -1895,59 +2051,85 @@ describe('the page tells the athlete how long the phone has been waited for', ()
  * peer connection's data channel is open from the start, so each state is
  * reached by the event that moves it.
  */
-function standInSession(phone: string, withSecret = true) {
+function standInSession(
+  phone: string | null,
+  withSecret = true,
+  { expires = 1e12, certificate = true }: { expires?: number; certificate?: boolean } = {}
+) {
   const kept = new Map<string, unknown>([
-    [
-      'certificate',
-      {
-        expires: 1e12,
-        getFingerprints: () => [{ algorithm: 'sha-256', value: 'AA:AA' }],
-      },
-    ],
-    ['phone', phone],
+    ...(certificate
+      ? [
+          [
+            'certificate',
+            {
+              expires,
+              getFingerprints: () => [{ algorithm: 'sha-256', value: 'AA:AA' }],
+            },
+          ] as const,
+        ]
+      : []),
+    ...(phone === null ? [] : [['phone', phone] as const]),
     ...(withSecret ? [['roomSecret', new Uint8Array(32).fill(9)] as const] : []),
   ]);
-  const sockets: { sent: string[]; onopen: (() => void) | null }[] = [];
+  const clock = fakeClock();
+  const sockets: StandInRelay[] = [];
+  const reloads = jest.fn(async () => true);
+  const peers: StandInPeerView[] = [];
+  let refuseDescription = false;
 
-  class StandInSocket {
+  class StandInSocket implements StandInRelay {
     onopen: (() => void) | null = null;
     onclose: (() => void) | null = null;
-    onmessage: unknown = null;
+    onmessage: ((event: { data: string }) => void) | null = null;
     sent: string[] = [];
+    closed = false;
     constructor(readonly url: string) {
       sockets.push(this);
     }
     send(data: string) {
       this.sent.push(data);
     }
-    close() {}
+    close() {
+      this.closed = true;
+    }
   }
 
   class StandInPeer {
     connectionState = 'new';
     iceGatheringState = 'complete';
     localDescription: { type: string; sdp: string } | null = null;
-    remoteDescription = null;
+    remoteDescription: { type: string; sdp: string } | null = null;
     onconnectionstatechange: (() => void) | null = null;
+    channel = {
+      readyState: 'open',
+      bufferedAmount: 0,
+      binaryType: '',
+      onopen: null as (() => void) | null,
+      onclose: null as (() => void) | null,
+      onmessage: null as ((event: { data: unknown }) => void) | null,
+      sent: [] as string[],
+      send(data: string) {
+        this.sent.push(data);
+      },
+      close() {},
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    constructor(readonly config: unknown) {
+      peers.push(this);
+    }
     createDataChannel() {
-      return {
-        readyState: 'open',
-        bufferedAmount: 0,
-        binaryType: '',
-        onopen: null,
-        onclose: null,
-        onmessage: null,
-        send() {},
-        close() {},
-        addEventListener() {},
-        removeEventListener() {},
-      };
+      return this.channel;
     }
     async createOffer() {
       return { type: 'offer', sdp: 'v=0\r\n' };
     }
     async setLocalDescription(description: { type: string; sdp: string }) {
       this.localDescription = description;
+    }
+    async setRemoteDescription(description: { type: string; sdp: string }) {
+      if (refuseDescription) throw new Error('bad description');
+      this.remoteDescription = description;
     }
     addEventListener() {}
     close() {}
@@ -1956,11 +2138,17 @@ function standInSession(phone: string, withSecret = true) {
   const env: Environment = {
     WebSocket: StandInSocket as unknown as typeof WebSocket,
     RTCPeerConnection: StandInPeer as unknown as typeof RTCPeerConnection,
-    generateCertificate: () => Promise.reject(new Error('the kept certificate is read')),
-    now: () => 1_000,
+    generateCertificate: async () =>
+      ({
+        expires: 1e12,
+        getFingerprints: () => [{ algorithm: 'sha-256', value: 'BB:BB' }],
+      }) as unknown as RTCCertificate,
+    now: clock.now,
     timezoneOffset: () => 0,
-    setTimeout: () => 0,
-    clearTimeout: () => {},
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    setInterval: clock.setInterval,
+    clearInterval: clock.clearInterval,
     keys: {
       read: async <T>(key: string) => kept.get(key) as T | undefined,
       write: async (key: string, value: unknown) => {
@@ -1970,19 +2158,113 @@ function standInSession(phone: string, withSecret = true) {
         kept.delete(key);
       },
     },
+    copy: {
+      get: async () => undefined,
+      put: async () => {},
+      drop: async () => {},
+      clear: async () => {},
+      count: async () => 0,
+      names: async () => [],
+    },
     builds: async () => [],
     navigate: () => {},
+    reload: reloads,
     userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Firefox/120.0',
     debug: false,
+    deferred: { copy: async () => copyModule, sync: async () => syncModule },
   };
 
-  return { session: createSession(env), sockets, kept };
+  return {
+    session: createSession(env),
+    sockets,
+    peers,
+    kept,
+    reloads,
+    clock,
+    refuseDescriptions: () => {
+      refuseDescription = true;
+    },
+  };
 }
 
-/** Waits for the browser's own asynchronous steps to finish, up to a bound. */
+/** The part of a stand-in peer connection a test reads and drives. */
+interface StandInPeerView {
+  config: unknown;
+  remoteDescription: { type: string; sdp: string } | null;
+  onconnectionstatechange: (() => void) | null;
+  channel: {
+    onopen: (() => void) | null;
+    onclose: (() => void) | null;
+    onmessage: ((event: { data: unknown }) => void) | null;
+    sent: string[];
+  };
+}
+
+/** The part of a relay socket a test reads and drives. */
+interface StandInRelay {
+  url: string;
+  sent: string[];
+  closed: boolean;
+  onopen: (() => void) | null;
+  onclose: (() => void) | null;
+  onmessage: ((event: { data: string }) => void) | null;
+}
+
+/**
+ * The timers and clock a session runs on. Nothing fires until a test moves
+ * the clock with `advance`, so each heartbeat, silence and retry is due when
+ * the test says so.
+ */
+function fakeClock(start = 1_000) {
+  type Timer = { due: number; every: number | null; work: () => void };
+  let at = start;
+  let nextId = 1;
+  const pending = new Map<number, Timer>();
+  const schedule = (work: () => void, ms: number, every: number | null) => {
+    const id = nextId++;
+    pending.set(id, { due: at + ms, every, work });
+    return id;
+  };
+  const clear = (timer: unknown) => {
+    pending.delete(timer as number);
+  };
+  return {
+    now: () => at,
+    setTimeout: (work: () => void, ms: number) => schedule(work, ms, null),
+    clearTimeout: clear,
+    setInterval: (work: () => void, ms: number) => schedule(work, ms, ms),
+    clearInterval: clear,
+    advance(ms: number) {
+      const end = at + ms;
+      for (;;) {
+        let first: [number, Timer] | null = null;
+        for (const entry of pending) {
+          if (entry[1].due <= end && (first === null || entry[1].due < first[1].due)) {
+            first = entry;
+          }
+        }
+        if (first === null) break;
+        const [id, timer] = first;
+        at = timer.due;
+        if (timer.every === null) pending.delete(id);
+        else timer.due += timer.every;
+        timer.work();
+      }
+      at = end;
+    },
+  };
+}
+
+/**
+ * Waits for the browser's own asynchronous steps to finish, up to a bound. The
+ * room is derived by `crypto.subtle`, which finishes on the threadpool, so the
+ * bound is in time rather than in event-loop turns.
+ */
+const SETTLE_LIMIT_MS = 2_000;
 async function settle(condition: () => boolean) {
-  for (let at = 0; at < 100 && !condition(); at += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
+  const until = Date.now() + SETTLE_LIMIT_MS;
+  while (!condition() && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
   }
 }
 
@@ -1998,6 +2280,48 @@ async function linkedSession() {
   stand.session.dispatch({ type: 'open' });
   return stand;
 }
+
+describe('a page older than the phone reloads itself', () => {
+  it('tells the session when the phone answers any ask as from an older page', async () => {
+    const channel: Channel = {
+      readyState: 'open',
+      binaryType: 'blob',
+      send: () => {},
+      onmessage: null,
+    };
+    const stale = jest.fn();
+    const client = createClient(channel, undefined, undefined, undefined, stale);
+    const asked = client
+      .ask('export.begin', {
+        since: null,
+        until: null,
+        form: 'encrypted',
+        sports: null,
+        keys: null,
+      })
+      .catch(() => 'refused');
+    const body = new TextEncoder().encode(
+      JSON.stringify({ id: 1, error: 'older page', reload: true, app: '9.9.9' })
+    );
+    const frame = new Uint8Array(10 + body.length);
+    const view = new DataView(frame.buffer);
+    view.setUint8(0, 1);
+    view.setUint8(1, 2);
+    view.setUint32(2, 1);
+    frame.set(body, 10);
+    client.speak(PAGE_PROTOCOL);
+    await client.settle(frame);
+    expect(await asked).toBe('refused');
+    expect(stale).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads the page from the session when the phone says it is older', async () => {
+    const stand = await linkedSession();
+    stand.session.dispatch({ type: 'stale' });
+    expect(stand.session.get().state.name).toBe('reload');
+    expect(stand.reloads).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('the session holds the page once the link has connected', () => {
   it('is not holding before the link connects', async () => {
@@ -2041,5 +2365,748 @@ describe('the session holds the page once the link has connected', () => {
     expect(session.get().held).toBe(true);
     await settle(() => sockets.length === 2);
     expect(sockets.length).toBe(2);
+  });
+});
+
+describe('a browser that lost its link pairs again as a renewal', () => {
+  it('says the link was forgotten when its pairing secret is gone, naming its certificate', async () => {
+    const { session, kept } = standInSession(PHONE, false);
+    await session.start();
+    await settle(() => session.get().state.name !== 'unpaired');
+    const { state } = session.get();
+    expect(state.name).toBe('inviting');
+    expect(state.name === 'inviting' && state.notice).toBe('forgotten');
+    expect(kept.get('lostLink')).toEqual({ previous: 'sha-256 AA:AA' });
+  });
+
+  it('says the link was forgotten when its certificate ran out, naming the old one', async () => {
+    const { session, kept } = standInSession(PHONE, true, { expires: 10 });
+    await session.start();
+    await settle(() => session.get().state.name !== 'unpaired');
+    const { state } = session.get();
+    expect(state.name === 'inviting' && state.notice).toBe('forgotten');
+    expect(kept.get('lostLink')).toEqual({ previous: 'sha-256 AA:AA' });
+    expect(kept.has('phone')).toBe(false);
+  });
+
+  it('keeps the forgotten notice through a reload before the pairing is made', async () => {
+    const stand = standInSession(PHONE, false);
+    await stand.session.start();
+    await settle(() => stand.session.get().state.name !== 'unpaired');
+    const again = standInSession(null, false);
+    for (const [key, value] of stand.kept) again.kept.set(key, value);
+    await again.session.start();
+    await settle(() => again.session.get().state.name !== 'unpaired');
+    const { state } = again.session.get();
+    expect(state.name === 'inviting' && state.notice).toBe('forgotten');
+  });
+
+  vaultIt('a browser that never paired shows the code with no notice', async () => {
+    const { session, kept } = standInSession(null, false, { certificate: false });
+    await session.start();
+    await settle(() => session.get().state.name !== 'unpaired');
+    const { state } = session.get();
+    expect(state.name).toBe('inviting');
+    expect(state.name === 'inviting' && state.notice).toBeUndefined();
+    expect(kept.has('lostLink')).toBe(false);
+  });
+
+  vaultIt(
+    'unlinking on purpose forgets the lost link, so the next code carries no notice',
+    async () => {
+      const { session, kept } = standInSession(PHONE, false);
+      await session.start();
+      await settle(() => session.get().state.name !== 'unpaired');
+      session.dispatch({ type: 'forget' });
+      await settle(() => !kept.has('lostLink'));
+      expect(kept.has('lostLink')).toBe(false);
+      const { state } = session.get();
+      expect(state.name === 'inviting' && state.notice).toBeUndefined();
+    }
+  );
+});
+
+describe('a page waiting in a relay room pings its seat and rejoins a silent one', () => {
+  /**
+   * Scenario: the page waits in a relay room and its socket stops delivering
+   * without a close, as after a laptop sleep or a change of network.
+   * Expected behaviour: the page pings the seat each heartbeat. A seat silent
+   * for the silence limit is replaced by a new socket for the same room, so a
+   * phone that joins the room is heard on it.
+   */
+
+  const silenceDetected = Math.ceil(SILENCE_LIMIT_MS / HEARTBEAT_MS) * HEARTBEAT_MS;
+
+  it('pings the room each heartbeat while it waits in it', async () => {
+    const { session, sockets, clock } = standInSession(PHONE);
+    await session.start();
+    await settle(() => sockets.length === 1);
+    const [relay] = sockets;
+    relay.onopen?.();
+    clock.advance(HEARTBEAT_MS);
+    expect(relay.sent).toEqual([PING]);
+    clock.advance(HEARTBEAT_MS);
+    expect(relay.sent).toEqual([PING, PING]);
+  });
+
+  it('keeps one socket while the relay answers each ping', async () => {
+    const { session, sockets, clock } = standInSession(PHONE);
+    await session.start();
+    await settle(() => sockets.length === 1);
+    const [relay] = sockets;
+    relay.onopen?.();
+    for (let beat = 0; beat < 5; beat += 1) {
+      clock.advance(HEARTBEAT_MS);
+      relay.onmessage?.({ data: PONG });
+    }
+    expect(relay.sent.filter((message) => message === PING)).toHaveLength(5);
+    expect(sockets).toHaveLength(1);
+    expect(relay.closed).toBe(false);
+  });
+
+  it('replaces a socket silent for the silence limit with one for the same room', async () => {
+    const { session, sockets, clock } = standInSession(PHONE);
+    await session.start();
+    await settle(() => sockets.length === 1);
+    const [silent] = sockets;
+    silent.onopen?.();
+    clock.advance(silenceDetected);
+    expect(silent.closed).toBe(true);
+    expect(sockets).toHaveLength(1);
+    clock.advance(retryDelay(0));
+    await settle(() => sockets.length === 2);
+    expect(sockets).toHaveLength(2);
+    expect(sockets[1].url).toBe(silent.url);
+  });
+
+  it('answers a phone that joins the rejoined room on the new socket', async () => {
+    const { session, sockets, clock } = standInSession(PHONE);
+    await session.start();
+    await settle(() => sockets.length === 1);
+    sockets[0].onopen?.();
+    clock.advance(silenceDetected);
+    clock.advance(retryDelay(0));
+    await settle(() => sockets.length === 2);
+    const [, rejoined] = sockets;
+    rejoined.onopen?.();
+    rejoined.onmessage?.({ data: JSON.stringify({ type: 'peer' }) });
+    await settle(() => rejoined.sent.length === 1);
+    expect(JSON.parse(rejoined.sent[0])).toMatchObject({ type: 'offer' });
+    expect(session.get().state.name).toBe('connecting');
+  });
+
+  it('stops pinging once the channel carries the session', async () => {
+    const { session, sockets, clock } = standInSession(PHONE);
+    await session.start();
+    await settle(() => sockets.length === 1);
+    const [relay] = sockets;
+    relay.onopen?.();
+    clock.advance(HEARTBEAT_MS);
+    expect(relay.sent).toEqual([PING]);
+    session.dispatch({ type: 'peer' });
+    await settle(() => relay.sent.length === 2);
+    session.dispatch({ type: 'open' });
+    expect(session.get().state.name).toBe('connected');
+    expect(relay.closed).toBe(true);
+    clock.advance(HEARTBEAT_MS * 4);
+    expect(relay.sent).toHaveLength(2);
+    expect(relay.sent[0]).toBe(PING);
+  });
+
+  it('stops pinging a socket the relay has closed', async () => {
+    const { session, sockets, clock } = standInSession(PHONE);
+    await session.start();
+    await settle(() => sockets.length === 1);
+    const [relay] = sockets;
+    relay.onopen?.();
+    clock.advance(HEARTBEAT_MS);
+    expect(relay.sent).toEqual([PING]);
+    relay.onclose?.();
+    clock.advance(HEARTBEAT_MS * 3);
+    expect(relay.sent).toEqual([PING]);
+  });
+
+  it('stops pinging the room a drop leaves', async () => {
+    const { session, sockets, clock } = standInSession(PHONE);
+    await session.start();
+    await settle(() => sockets.length === 1);
+    const [relay] = sockets;
+    relay.onopen?.();
+    clock.advance(HEARTBEAT_MS);
+    expect(relay.sent).toEqual([PING]);
+    session.dispatch({ type: 'drop' });
+    expect(relay.closed).toBe(true);
+    clock.advance(HEARTBEAT_MS * 3);
+    expect(relay.sent).toEqual([PING]);
+  });
+});
+
+describe('a link not used for its lifetime ends on the page', () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const LIFETIME_MS = vectors.outputs.linkTtlSecs * 1000;
+  const seconds = (clock: { now: () => number }) => Math.floor(clock.now() / 1000);
+
+  /** A session whose kept link was last renewed `ageMs` ago, on a clock well past the epoch. */
+  function agedLink(ageMs: number | null) {
+    const stand = standInSession(PHONE);
+    stand.clock.advance(100 * DAY_MS);
+    if (ageMs !== null) stand.kept.set('renewedAt', seconds(stand.clock) - ageMs / 1000);
+    return stand;
+  }
+
+  it('reads the lifetime the engine uses', () => {
+    expect(LINK_LIFETIME_SECS).toBe(vectors.outputs.linkTtlSecs);
+  });
+
+  it('judges every case the engine judges', () => {
+    for (const { renewedAt, now, lapsed } of vectors.outputs.linkLapses) {
+      expect(linkLapsed(renewedAt, now)).toBe(lapsed);
+    }
+  });
+
+  it('joins its room at 29 days', async () => {
+    const { session, sockets, kept } = agedLink(29 * DAY_MS);
+    await session.start();
+    await settle(() => sockets.length === 1);
+    expect(session.get().state.name).toBe('waiting');
+    expect(kept.has('phone')).toBe(true);
+  });
+
+  it('drops the link and pairs afresh with the lapsed notice a second past the lifetime', async () => {
+    const { session, sockets, kept } = agedLink(LIFETIME_MS + 1000);
+    await session.start();
+    await settle(() => session.get().state.name === 'inviting');
+    await settle(() => !kept.has('phone') && !kept.has('roomSecret') && !kept.has('renewedAt'));
+    expect(session.get().state).toMatchObject({ name: 'inviting', notice: 'lapsed' });
+    expect(kept.has('phone')).toBe(false);
+    expect(kept.has('roomSecret')).toBe(false);
+    expect(kept.has('renewedAt')).toBe(false);
+    // Only the new invitation's room is opened, never the old link's.
+    expect(sockets).toHaveLength(1);
+  });
+
+  it('holds the link at exactly the lifetime', async () => {
+    const { session, sockets } = agedLink(LIFETIME_MS);
+    await session.start();
+    await settle(() => sockets.length === 1);
+    expect(session.get().state.name).toBe('waiting');
+  });
+
+  it('moves the lapse on when the phone answers hello', async () => {
+    const { session, sockets, kept, clock } = agedLink(29 * DAY_MS);
+    await session.start();
+    await settle(() => sockets.length === 1);
+    sockets[0].onopen?.();
+    session.dispatch({ type: 'peer' });
+    await settle(() => sockets[0].sent.length === 1);
+    session.dispatch({ type: 'open' });
+    session.dispatch({
+      type: 'hello',
+      protocol: PAGE_PROTOCOL,
+      methods: ['link.hello', 'feed.page'],
+    });
+    await settle(() => kept.get('renewedAt') === seconds(clock));
+    expect(kept.get('renewedAt')).toBe(seconds(clock));
+  });
+
+  it('gives a link kept before the change a full life at first load', async () => {
+    const { session, sockets, kept, clock } = agedLink(null);
+    await session.start();
+    await settle(() => sockets.length === 1);
+    expect(session.get().state.name).toBe('waiting');
+    expect(kept.get('renewedAt')).toBe(seconds(clock));
+  });
+
+  it('ends a page left waiting across the lapse at its next retry', async () => {
+    const { session, sockets, kept, clock } = agedLink(29 * DAY_MS);
+    await session.start();
+    await settle(() => sockets.length === 1);
+    sockets[0].onclose?.();
+    clock.advance(2 * DAY_MS);
+    await settle(() => session.get().state.name === 'inviting');
+    expect(session.get().state).toMatchObject({ name: 'inviting', notice: 'lapsed' });
+    expect(kept.has('phone')).toBe(false);
+    expect(sockets).toHaveLength(2);
+  });
+});
+
+describe('the page derives the direct link the engine does', () => {
+  const { inputs, outputs } = vectors;
+  const secret = fromHex(inputs.secretHex);
+  const phoneAddress = { address: '192.0.2.10', port: 29170 };
+
+  it('makes the credentials the engine checks connectivity under', async () => {
+    const credentials = await directCredentials(
+      secret,
+      inputs.browserFingerprint,
+      inputs.phoneFingerprint
+    );
+    expect(credentials).toEqual({ ufrag: outputs.direct.ufrag, pwd: outputs.direct.pwd });
+  });
+
+  it('writes the description the engine writes for the phone at its address', async () => {
+    const credentials = await directCredentials(
+      secret,
+      inputs.browserFingerprint,
+      inputs.phoneFingerprint
+    );
+    expect(
+      directDescription(
+        credentials,
+        inputs.phoneFingerprint,
+        phoneAddress.address,
+        phoneAddress.port,
+        '0'
+      )
+    ).toBe(outputs.direct.description);
+  });
+
+  vaultIt('writes an IPv6 address on an IP6 connection line', async () => {
+    const credentials = await directCredentials(
+      secret,
+      inputs.browserFingerprint,
+      inputs.phoneFingerprint
+    );
+    const sdp = directDescription(credentials, inputs.phoneFingerprint, '2001:db8::1', 29170, '0');
+    expect(sdp).toContain('c=IN IP6 2001:db8::1\r\n');
+    expect(sdp).toContain('a=candidate:1 1 udp 2130706431 2001:db8::1 29170 typ host\r\n');
+  });
+
+  vaultIt('names the offer’s own media id in the group and the media line', async () => {
+    const credentials = await directCredentials(
+      secret,
+      inputs.browserFingerprint,
+      inputs.phoneFingerprint
+    );
+    const sdp = directDescription(credentials, inputs.phoneFingerprint, '192.0.2.10', 29170, '3');
+    expect(sdp).toContain('a=group:BUNDLE 3\r\n');
+    expect(sdp).toContain('a=mid:3\r\n');
+    expect(sdp).not.toContain('a=mid:0');
+  });
+
+  it('configures no ICE server and keeps the pinned certificate', () => {
+    const certificate = { expires: 1 } as unknown as RTCCertificate;
+    expect(directPeerConfiguration(certificate)).toEqual({
+      certificates: [certificate],
+      iceServers: [],
+    });
+  });
+});
+
+describe('a linked page reaches the phone at its kept address first', () => {
+  const ADDRESS = { address: '192.0.2.10', port: 29170 };
+
+  /** A session whose kept link holds the settings and address a direct start reads. */
+  function directSession(settings: { directOnly?: boolean; direct?: boolean } = {}) {
+    const stand = standInSession(PHONE);
+    stand.kept.set('direct', settings.direct ?? true);
+    if (settings.directOnly) stand.kept.set('directOnly', true);
+    stand.kept.set('phoneAddress', ADDRESS);
+    return stand;
+  }
+
+  async function expectedDescription() {
+    const credentials = await directCredentials(new Uint8Array(32).fill(9), BROWSER, PHONE);
+    return directDescription(credentials, PHONE, ADDRESS.address, ADDRESS.port, '0');
+  }
+
+  it('connects with no relay socket, the derived description and no ICE server', async () => {
+    const { session, sockets, peers } = directSession();
+    await session.start();
+    await settle(() => peers.length === 1 && peers[0].remoteDescription !== null);
+    expect(sockets).toHaveLength(0);
+    expect(peers[0].config).toMatchObject({ iceServers: [] });
+    expect(peers[0].remoteDescription).toEqual({
+      type: 'answer',
+      sdp: await expectedDescription(),
+    });
+    peers[0].channel.onopen?.();
+    expect(session.get().state).toMatchObject({ name: 'connected', phone: PHONE });
+    expect(sockets).toHaveLength(0);
+  });
+
+  it('joins the linked room when nothing opens in time and direct only is off', async () => {
+    const { session, sockets, peers, clock } = directSession();
+    await session.start();
+    await settle(() => peers.length === 1 && peers[0].remoteDescription !== null);
+    clock.advance(DIRECT_LIMIT_MS);
+    await settle(() => sockets.length === 1);
+    expect(sockets[0].url).toMatch(/^wss:\/\/auth\.veloq\.fit\/link\//);
+    expect(session.get().state).toMatchObject({ name: 'waiting', route: 'direct' });
+    sockets[0].onopen?.();
+    session.dispatch({ type: 'peer' });
+    await settle(() => sockets[0].sent.length === 1);
+    expect(peers[1].config).toMatchObject({ iceServers: [{ urls: expect.any(String) }] });
+    peers[1].channel.onopen?.();
+    expect(session.get().state.name).toBe('connected');
+  });
+
+  it('makes no request to the relay and tries the address again when direct only is on', async () => {
+    const { session, sockets, peers, clock } = directSession({ directOnly: true });
+    await session.start();
+    await settle(() => peers.length === 1 && peers[0].remoteDescription !== null);
+    clock.advance(DIRECT_LIMIT_MS);
+    expect(session.get().state).toMatchObject({ name: 'waiting', route: 'direct' });
+    expect(sockets).toHaveLength(0);
+    clock.advance(retryDelay(0));
+    await settle(() => peers.length === 2 && peers[1].remoteDescription !== null);
+    expect(sockets).toHaveLength(0);
+    expect(peers[1].config).toMatchObject({ iceServers: [] });
+    peers[1].channel.onopen?.();
+    expect(session.get().state.name).toBe('connected');
+  });
+
+  vaultIt('falls back as a time-out does when the browser refuses the description', async () => {
+    const stand = directSession();
+    stand.refuseDescriptions();
+    await stand.session.start();
+    await settle(() => stand.sockets.length === 1);
+    expect(stand.session.get().state).toMatchObject({ name: 'waiting', route: 'direct' });
+  });
+
+  vaultIt('falls back when the connection fails before the channel opens', async () => {
+    const { session, sockets, peers } = directSession();
+    await session.start();
+    await settle(() => peers.length === 1 && peers[0].remoteDescription !== null);
+    peers[0].channel.onclose?.();
+    await settle(() => sockets.length === 1);
+    expect(session.get().state).toMatchObject({ name: 'waiting', route: 'direct' });
+  });
+
+  vaultIt('keeps the address a hello answer carries and uses it at the next start', async () => {
+    const stand = directSession();
+    stand.kept.set('phoneAddress', { address: '192.0.2.99', port: 1111 });
+    await stand.session.start();
+    await settle(() => stand.peers.length === 1 && stand.peers[0].remoteDescription !== null);
+    const [peer] = stand.peers;
+    peer.channel.onopen?.();
+    await settle(() => peer.channel.sent.length === 1);
+    const { id } = JSON.parse(peer.channel.sent[0]) as { id: number };
+    peer.channel.onmessage?.({
+      data: JSON.stringify({
+        id,
+        result: {
+          protocol: PAGE_PROTOCOL,
+          minProtocol: PAGE_MIN_PROTOCOL,
+          maxProtocol: PAGE_PROTOCOL,
+          app: '1',
+          methods: ['link.hello', 'feed.page'],
+          device: null,
+          direct: ADDRESS,
+        },
+      }),
+    });
+    await settle(() => stand.kept.get('phoneAddress') === ADDRESS);
+    expect(stand.kept.get('phoneAddress')).toEqual(ADDRESS);
+  });
+
+  vaultIt('leaves everything as it was with direct off', async () => {
+    const { session, sockets, peers } = directSession({ direct: false });
+    await session.start();
+    await settle(() => sockets.length === 1);
+    expect(peers).toHaveLength(0);
+    expect(session.get().state).toEqual({ name: 'waiting', phone: PHONE, attempt: 0 });
+  });
+
+  vaultIt('joins the room when direct is on but no address is kept', async () => {
+    const stand = directSession();
+    stand.kept.delete('phoneAddress');
+    await stand.session.start();
+    await settle(() => stand.sockets.length === 1);
+    expect(stand.peers).toHaveLength(0);
+  });
+});
+
+describe('the link settings that keep a direct connection', () => {
+  const ADDRESS = { address: '192.0.2.10', port: 29170 };
+  const on = { direct: true, directOnly: false, address: '192.0.2.10:29170' };
+
+  it('keeps the switch and the typed address, and the next start tries that address', async () => {
+    const stand = standInSession(PHONE);
+    expect(await stand.session.setLinkSettings(on)).toBe('saved');
+    expect(stand.kept.get('direct')).toBe(true);
+    expect(stand.kept.get('phoneAddress')).toEqual(ADDRESS);
+    await stand.session.start();
+    await settle(() => stand.peers.length === 1 && stand.peers[0].remoteDescription !== null);
+    expect(stand.sockets).toHaveLength(0);
+    expect(stand.peers[0].config).toMatchObject({ iceServers: [] });
+  });
+
+  it('cannot keep only-direct on while the first switch is off', async () => {
+    const stand = standInSession(PHONE);
+    await stand.session.setLinkSettings({ ...on, direct: false, directOnly: true });
+    expect(await stand.session.linkSettings()).toEqual({
+      direct: false,
+      directOnly: false,
+      address: ADDRESS,
+    });
+    expect(stand.kept.get('directOnly')).not.toBe(true);
+  });
+
+  vaultIt(
+    'keeps only-direct when the first switch is on, and drops it when that goes off',
+    async () => {
+      const stand = standInSession(PHONE);
+      await stand.session.setLinkSettings({ ...on, directOnly: true });
+      expect(stand.kept.get('directOnly')).toBe(true);
+      await stand.session.setLinkSettings({ ...on, direct: false, directOnly: true });
+      expect(stand.kept.get('directOnly')).not.toBe(true);
+    }
+  );
+
+  vaultIt('refuses an address that does not parse and keeps nothing', async () => {
+    const stand = standInSession(PHONE);
+    for (const bad of [
+      '192.0.2.10',
+      '192.0.2.10:0',
+      '192.0.2.10:70000',
+      'phone.local:29170',
+      '300.0.2.1:5',
+    ]) {
+      expect(await stand.session.setLinkSettings({ ...on, address: bad })).toBe('badAddress');
+    }
+    expect(stand.kept.has('direct')).toBe(false);
+    expect(stand.kept.has('phoneAddress')).toBe(false);
+  });
+
+  vaultIt('reads what is kept, and the address as typed text', async () => {
+    const stand = standInSession(PHONE);
+    expect(await stand.session.linkSettings()).toEqual({
+      direct: false,
+      directOnly: false,
+      address: null,
+    });
+    stand.kept.set('phoneAddress', { address: '2001:db8::7', port: 5 });
+    const read = await stand.session.linkSettings();
+    expect(phoneAddressText(read.address!)).toBe('[2001:db8::7]:5');
+    expect(parsePhoneAddress('[2001:db8::7]:5')).toEqual({ address: '2001:db8::7', port: 5 });
+    expect(parsePhoneAddress(' 192.0.2.10:29170 ')).toEqual(ADDRESS);
+  });
+
+  vaultIt('forgets the three values with the phone', async () => {
+    const stand = standInSession(PHONE);
+    await stand.session.setLinkSettings({ ...on, directOnly: true });
+    await stand.session.start();
+    stand.session.unlink();
+    await settle(() => !stand.kept.has('phone'));
+    await settle(() => !stand.kept.has('direct'));
+    expect(stand.kept.has('direct')).toBe(false);
+    expect(stand.kept.has('directOnly')).toBe(false);
+    expect(stand.kept.has('phoneAddress')).toBe(false);
+  });
+
+  vaultIt('names how a connection was set up', () => {
+    const connecting = (direct?: 'first' | 'only'): State => ({
+      name: 'connecting',
+      phone: PHONE,
+      attempt: 0,
+      ...(direct ? { direct } : {}),
+    });
+    expect(step(connecting('first'), { type: 'open' }).state).toMatchObject({
+      name: 'connected',
+      setUp: 'direct',
+    });
+    const relayed = step(connecting(), { type: 'open' }).state;
+    expect(relayed.name).toBe('connected');
+    expect(relayed).not.toHaveProperty('setUp');
+  });
+
+  vaultIt('says the phone did not answer only for a failed direct-only attempt', () => {
+    const only = step(
+      { name: 'connecting', phone: PHONE, attempt: 0, direct: 'only' },
+      { type: 'directFailed' }
+    ).state;
+    expect(waitingKey(only)).toBe('connectPage.waiting.directOnly');
+    const first = step(
+      { name: 'connecting', phone: PHONE, attempt: 0, direct: 'first' },
+      { type: 'directFailed' }
+    ).state;
+    expect(waitingKey(first)).not.toBe('connectPage.waiting.directOnly');
+    expect(waitingKey({ name: 'waiting', phone: PHONE, attempt: 0 })).not.toBe(
+      'connectPage.waiting.directOnly'
+    );
+  });
+});
+
+describe('the page derives the certificate the phone presents while it pairs at the listener', () => {
+  const { inputs, outputs } = vectors;
+  const key = fromHex(inputs.pairingKeyHex);
+  const point = key.slice(32, 96);
+  const signature = key.slice(96);
+
+  it('makes the credentials the engine admits a first pairing under', async () => {
+    const credentials = await pairingCredentials(
+      fromHex(inputs.secretHex),
+      inputs.browserFingerprint
+    );
+    expect(credentials).toEqual({ ufrag: outputs.pairing.ufrag, pwd: outputs.pairing.pwd });
+  });
+
+  it('writes the certificate the engine writes from the same key and signature', async () => {
+    const certificate = pairingCertificate(point, signature) as Uint8Array<ArrayBuffer>;
+    expect(Buffer.from(certificate).toString('hex')).toBe(outputs.pairing.certificateHex);
+    expect(await certificateFingerprint(certificate)).toBe(outputs.pairing.fingerprint);
+  });
+
+  it('makes a key whose certificate is signed by it and named by the fingerprint it gives', async () => {
+    const { dtls, fingerprint } = await newPairingKey();
+    expect(dtls).toHaveLength(160);
+    const made = dtls.slice(32, 96);
+    const certificate = pairingCertificate(made, dtls.slice(96)) as Uint8Array<ArrayBuffer>;
+    expect(await certificateFingerprint(certificate)).toBe(fingerprint);
+    const ecdsa = { name: 'ECDSA', hash: 'SHA-256' };
+    const publicKey = await crypto.subtle.importKey(
+      'raw',
+      new Uint8Array([4, ...made]),
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify']
+    );
+    expect(
+      await crypto.subtle.verify(ecdsa, publicKey, dtls.slice(96), pairingToBeSigned(made))
+    ).toBe(true);
+    const privateKey = await crypto.subtle.importKey(
+      'jwk',
+      {
+        kty: 'EC',
+        crv: 'P-256',
+        d: base64urlOf(dtls.slice(0, 32)),
+        x: base64urlOf(made.slice(0, 32)),
+        y: base64urlOf(made.slice(32)),
+      },
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['sign']
+    );
+    const signed = await crypto.subtle.sign(ecdsa, privateKey, new Uint8Array([1, 2, 3]));
+    expect(await crypto.subtle.verify(ecdsa, publicKey, signed, new Uint8Array([1, 2, 3]))).toBe(
+      true
+    );
+  });
+});
+
+const base64urlOf = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64url');
+
+describe('an unpaired page with the phone address pairs at it with no relay', () => {
+  const ADDRESS = { address: '192.0.2.10', port: 29170 };
+  const OWN = 'sha-256 CC:CC';
+
+  /** An unpaired session told to connect directly, at `ADDRESS`. */
+  async function unpairedAtAddress() {
+    const stand = standInSession(null, false);
+    stand.kept.set('direct', true);
+    stand.kept.set('phoneAddress', ADDRESS);
+    await stand.session.start();
+    await settle(() => stand.peers.length === 1 && stand.peers[0].remoteDescription !== null);
+    const code = JSON.parse(stand.session.get().code ?? '{}') as {
+      secret: string;
+      dtls?: string;
+    };
+    const dtls = new Uint8Array(Buffer.from(code.dtls ?? '', 'base64url'));
+    const presented = await certificateFingerprint(
+      pairingCertificate(dtls.slice(32, 96), dtls.slice(96)) as Uint8Array<ArrayBuffer>
+    );
+    const secret = new Uint8Array(Buffer.from(code.secret, 'base64url'));
+    return { ...stand, code, presented, secret };
+  }
+
+  /** The ask the page last sent on `peer`'s channel, answered with `result`. */
+  async function answer(peer: StandInPeerView, method: string, result: unknown) {
+    await settle(() => peer.channel.sent.some((text) => JSON.parse(text).method === method));
+    const ask = peer.channel.sent
+      .map((text) => JSON.parse(text) as { id: number; method: string; params: unknown })
+      .filter((sent) => sent.method === method)
+      .pop();
+    if (!ask) throw new Error(`no ${method} was sent`);
+    peer.channel.onmessage?.({ data: JSON.stringify({ id: ask.id, result }) });
+    return ask;
+  }
+
+  it('dials the address under the invitation, proves, and keeps the phone it names, with no socket', async () => {
+    const stand = await unpairedAtAddress();
+    const { session, sockets, peers, kept, clock, presented, secret } = stand;
+    expect(stand.code.dtls).toBeDefined();
+    const credentials = await pairingCredentials(secret, BROWSER);
+    expect(peers[0].config).toMatchObject({ iceServers: [] });
+    expect(peers[0].remoteDescription).toEqual({
+      type: 'answer',
+      sdp: directDescription(credentials, presented, ADDRESS.address, ADDRESS.port, '0'),
+    });
+
+    peers[0].channel.onopen?.();
+    const asked = await answer(peers[0], 'pair.prove', {
+      phoneProof: await proof(secret, 'phone', BROWSER, OWN),
+      phone: OWN,
+    });
+    expect(asked.params).toMatchObject({
+      proof: await proof(secret, 'browser', BROWSER, presented),
+    });
+    await settle(() => session.get().state.name === 'confirming');
+    expect(session.get().state).toMatchObject({ name: 'confirming', phone: OWN });
+    clock.advance(1_000);
+    await answer(peers[0], 'pair.status', 'confirmed');
+    await settle(() => kept.get('phone') === OWN);
+
+    expect(session.get().state).toMatchObject({ name: 'connected', phone: OWN, setUp: 'direct' });
+    expect(kept.get('phone')).toBe(OWN);
+    expect(sockets).toHaveLength(0);
+  });
+
+  it('dials again while the phone has not scanned, and never opens the relay', async () => {
+    const { session, sockets, peers, clock } = await unpairedAtAddress();
+    clock.advance(DIRECT_LIMIT_MS);
+    expect(session.get().state.name).toBe('inviting');
+    clock.advance(PAIRING_REDIAL_MS);
+    await settle(() => peers.length === 2 && peers[1].remoteDescription !== null);
+    expect(peers[1].remoteDescription).toEqual(peers[0].remoteDescription);
+    expect(sockets).toHaveLength(0);
+  });
+
+  vaultIt('refuses a phone whose proof is not over the certificate it names', async () => {
+    const { session, peers, secret, presented } = await unpairedAtAddress();
+    peers[0].channel.onopen?.();
+    await answer(peers[0], 'pair.prove', {
+      phoneProof: await proof(secret, 'phone', BROWSER, presented),
+      phone: OWN,
+    });
+    await settle(() => session.get().state.name === 'inviting');
+    expect(session.get().state).toMatchObject({ name: 'inviting', notice: 'refused' });
+    expect(peers).toHaveLength(2);
+  });
+
+  vaultIt('waits in the relay room as before when direct connection is off', async () => {
+    const stand = standInSession(null, false);
+    stand.kept.set('phoneAddress', ADDRESS);
+    await stand.session.start();
+    await settle(() => stand.sockets.length === 1);
+    expect(stand.peers).toHaveLength(0);
+    expect(JSON.parse(stand.session.get().code ?? '{}')).not.toHaveProperty('dtls');
+  });
+});
+
+describe('a code on screen follows how the page reaches the phone', () => {
+  const ADDRESS = '192.0.2.10:29170';
+
+  it('replaces a relay code with one for the address once direct connection and an address are set', async () => {
+    const { session, sockets, peers } = standInSession(null, false);
+    await session.start();
+    await settle(() => sockets.length === 1);
+    expect(JSON.parse(session.get().code ?? '{}')).not.toHaveProperty('dtls');
+
+    await session.setLinkSettings({ direct: true, directOnly: false, address: ADDRESS });
+    await settle(() => peers.length === 1);
+
+    expect(JSON.parse(session.get().code ?? '{}')).toHaveProperty('dtls');
+    expect(sockets[0].closed).toBe(true);
+    expect(sockets).toHaveLength(1);
+  });
+
+  vaultIt('makes a relay code after an unlink, whatever direct connection was', async () => {
+    const { session, sockets } = await linkedSession();
+    await session.setLinkSettings({ direct: true, directOnly: false, address: ADDRESS });
+    session.dispatch({ type: 'forget' });
+    expect(session.get().state.name).toBe('inviting');
+    await settle(() => sockets.length === 2);
+    expect(JSON.parse(session.get().code ?? '{}')).not.toHaveProperty('dtls');
   });
 });

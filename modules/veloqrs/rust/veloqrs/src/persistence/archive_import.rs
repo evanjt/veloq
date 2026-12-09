@@ -301,6 +301,15 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
         let base = format!("rides/{}", ride.key);
         let rows = read_entry(archive, &format!("{base}/streams.bin"), ENTRY_LIMIT);
         let original = read_entry(archive, &format!("{base}/original.fit"), ENTRY_LIMIT);
+        // A GPX or TCX original is not a FIT file: it is read as a recording
+        // when the rows are missing, and never stored as the ride's FIT.
+        let other_original = ["gpx", "tcx"].into_iter().find_map(|ext| {
+            let name = format!("{base}/original.{ext}");
+            match read_entry(archive, &name, ENTRY_LIMIT) {
+                Ok(Some(bytes)) => Some((name, bytes)),
+                _ => None,
+            }
+        });
         match (rows, original) {
             (Ok(Some(rows)), original) => {
                 let mut entries = vec![RideEntry {
@@ -312,6 +321,16 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
                         kind: EntryKind::OriginalFit,
                         bytes,
                     });
+                    for n in 1..=u16::MAX {
+                        let name = format!("{base}/original-{n}.fit");
+                        let Ok(Some(bytes)) = read_entry(archive, &name, ENTRY_LIMIT) else {
+                            break;
+                        };
+                        entries.push(RideEntry {
+                            kind: EntryKind::ExtraOriginalFit(n),
+                            bytes,
+                        });
+                    }
                 }
                 let packed = PackRide {
                     key: ride.key,
@@ -334,6 +353,10 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
                 // original or else the one built from the rows, is all there is.
                 let (name, bytes) = match original {
                     Ok(Some(bytes)) => (format!("{base}/original.fit"), Some(bytes)),
+                    _ if other_original.is_some() => {
+                        let (name, bytes) = other_original.unwrap_or_default();
+                        (name, Some(bytes))
+                    }
                     _ => {
                         let name = format!("{base}/activity.fit");
                         let bytes = read_entry(archive, &name, ENTRY_LIMIT).ok().flatten();

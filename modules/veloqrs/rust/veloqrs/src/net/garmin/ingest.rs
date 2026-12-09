@@ -11,7 +11,7 @@
 //! owes it again.
 
 use super::wire::ListedActivity;
-use crate::fit::{FitActivity, FitParseError, parse_fit_activity};
+use crate::fit::{ActivityStreams, FitActivity, FitParseError, parse_fit_activity};
 use crate::net::types::StreamDto;
 use crate::persistence::PersistentEngine;
 use crate::persistence::activities::FileSeries;
@@ -69,6 +69,8 @@ pub struct Prepared {
     /// thresholds are dated by.
     pub sport: String,
     pub start_wall: i64,
+    /// The start in Unix seconds, as the file records it.
+    pub start_unix: i64,
     /// The thresholds and profile the file carries, if any.
     pub thresholds: Option<crate::fit::FitThresholds>,
     /// The interval body the file's laps make, none for a file with fewer
@@ -136,9 +138,24 @@ fn body_of(
             .into(),
     );
     raw.insert("type".into(), sport.into());
+    if let Some(description) = listed
+        .and_then(|l| l.description.as_deref())
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+    {
+        raw.insert("description".into(), description.into());
+    }
     if let Some(device) = &activity.device {
         raw.insert("device_name".into(), device.as_str().into());
     }
+    raw.insert(
+        "start_date".into(),
+        chrono::DateTime::from_timestamp(activity.start_unix, 0)
+            .unwrap_or_default()
+            .format("%Y-%m-%dT%H:%M:%SZ")
+            .to_string()
+            .into(),
+    );
     raw.insert(
         "start_date_local".into(),
         local.format("%Y-%m-%dT%H:%M:%S").to_string().into(),
@@ -187,6 +204,16 @@ pub fn prepare_file(key: &str, fit: &[u8]) -> Result<Prepared, IngestError> {
     prepare_with(key.to_string(), fit, None)
 }
 
+/// [`prepare_file`] for a file an export's index lists, which names the ride
+/// and describes it.
+pub fn prepare_file_listed(
+    key: &str,
+    fit: &[u8],
+    listed: Option<&ListedActivity>,
+) -> Result<Prepared, IngestError> {
+    prepare_with(key.to_string(), fit, listed)
+}
+
 fn prepare_with(
     key: String,
     fit: &[u8],
@@ -216,8 +243,7 @@ pub fn prepare_activity(
     let mut streams = Vec::new();
     let mut clock = Vec::new();
     if raw.iter().any(|s| s.kind == "latlng") {
-        let json = serde_json::to_vec(&raw).map_err(|e| IngestError::Storage(e.to_string()))?;
-        let result = crate::http::track_from_streams_body(&key, &json, true);
+        let result = crate::http::track_from_streams(&key, raw.clone(), true);
         match crate::ffi::usable_track(&result) {
             Ok(points) => {
                 coords = points;
@@ -238,12 +264,15 @@ pub fn prepare_activity(
     }
     let body = body_of(&key, sport, activity, listed, &stream_types);
     let start_wall = body.date as i64;
-    let identity = RideIdentity {
+    let identity = FileRide {
+        start_unix: activity.start_unix,
+        offset_secs: start_wall - activity.start_unix,
+        sport: activity.sport,
+        sub_sport: activity.sub_sport,
         device_serial: activity.serial_number,
         created_unix: activity.time_created,
-        start_local: start_wall,
-        sport: sport.to_string(),
-    };
+    }
+    .identity();
     Ok(Prepared {
         key,
         body,
@@ -254,10 +283,37 @@ pub fn prepare_activity(
         clock,
         sport: sport.to_string(),
         start_wall,
+        start_unix: activity.start_unix,
         laps: crate::persistence::intervals::lap_body(activity),
         thresholds: activity.thresholds.clone(),
         format,
     })
+}
+
+/// What a file says about which ride it is, read by a full decode or a peek.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileRide {
+    pub start_unix: i64,
+    /// The file's wall clock against UTC, zero when it carries none.
+    pub offset_secs: i64,
+    pub sport: Option<u8>,
+    pub sub_sport: Option<u8>,
+    pub device_serial: Option<u64>,
+    pub created_unix: Option<i64>,
+}
+
+impl FileRide {
+    /// The identity the stored row of this file is compared by, the same
+    /// whether the file was decoded or peeked.
+    pub fn identity(&self) -> RideIdentity {
+        RideIdentity {
+            device_serial: self.device_serial,
+            created_unix: self.created_unix,
+            start_local: self.start_unix + self.offset_secs,
+            start_utc: Some(self.start_unix),
+            sport: crate::sport::from_fit(self.sport, self.sub_sport).to_string(),
+        }
+    }
 }
 
 /// Where a stored file's original is kept.
@@ -268,6 +324,17 @@ pub enum Kept<'a> {
     /// The originals table, under `source`, for an upload that reads it back
     /// or a ride no connector can serve again.
     Table { source: &'a str },
+}
+
+/// The source a row stored from `fit` is known by: the Garmin id its key was
+/// minted from, or the digest of the file a file key names.
+fn own_source(key: &str, fit: &[u8]) -> Option<(&'static str, String)> {
+    use crate::persistence::ride_sources::{FILE, GARMIN, file_ref};
+    if let Some(id) = crate::persistence::origin::garmin_id_of_source_key(key) {
+        return Some((GARMIN, id.to_string()));
+    }
+    key.starts_with(FILE_KEY_PREFIX)
+        .then(|| (FILE, file_ref(fit)))
 }
 
 /// Store the row, and keep the original where `kept` says. A row that fails
@@ -308,8 +375,27 @@ pub fn store(
         Ok(()) => {
             // The row is stored whether or not it links, and a later sync
             // links it when this does not.
+            // Only a sport that reads its file owes it a verdict.
+            if prepared.format == "fit"
+                && matches!(prepared.sport.as_str(), "WeightTraining" | "Swim")
+                && let Err(e) = engine.settle_fit_bytes(&prepared.key, fit)
+            {
+                log::warn!("veloqrs: [garmin] sets of {} not kept: {e}", prepared.key);
+            }
             if let Err(e) = engine.link_garmin_original(&prepared.key) {
                 log::warn!("veloqrs: [garmin] link of {} failed: {}", prepared.key, e);
+            }
+            if let Some((kind, upstream_ref)) = own_source(&prepared.key, fit) {
+                let now = chrono::Utc::now().timestamp();
+                if let Err(e) = crate::persistence::ride_sources::record(
+                    &engine.db,
+                    &prepared.key,
+                    kind,
+                    &upstream_ref,
+                    now,
+                ) {
+                    log::warn!("veloqrs: [garmin] source of {} not kept: {e}", prepared.key);
+                }
             }
             if let Err(e) = ride_identity::record(&engine.db, &prepared.key, &prepared.identity) {
                 log::warn!(
@@ -319,7 +405,8 @@ pub fn store(
                 );
             }
             if let Some(laps) = &prepared.laps
-                && let Err(e) = engine.set_interval_body(&prepared.key, laps)
+                && let Err(e) =
+                    engine.store_file_laps(&prepared.key, laps, file_records_of(prepared))
             {
                 log::warn!("veloqrs: [garmin] laps of {} not kept: {}", prepared.key, e);
             }
@@ -427,8 +514,10 @@ pub fn same_ride(engine: &PersistentEngine, prepared: &Result<Prepared, IngestEr
 }
 
 /// A file whose ride the library holds as the row `row`: no row is stored.
-/// The file becomes that row's original when it keeps none, or when the file
-/// holds a message or field the kept one lacks.
+/// `known_as` is the kind and reference the file's source is recorded under.
+/// The file becomes that row's original when it keeps none, or when it holds
+/// every message and field the kept one does and more. A file and a kept one
+/// that each hold something the other lacks are both kept.
 ///
 /// A row that holds no track and no series takes the file's, so the ride is not
 /// owed a download of what the athlete has just handed over, when the file's
@@ -443,26 +532,40 @@ pub fn link_to_row(
     source: &str,
     fit: &[u8],
     prepared: &Result<Prepared, IngestError>,
+    known_as: (&str, &str),
 ) -> Result<Ingested, IngestError> {
     let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
-    let fuller =
-        match crate::persistence::originals::original_of(&engine.db, row).map_err(storage)? {
-            None => true,
-            Some(kept) => crate::fit::holds_more_than(fit, &kept).unwrap_or(false),
-        };
-    if fuller {
-        crate::persistence::originals::keep_original(
+    // A file that did not decode names no format; it is kept only when its
+    // header says it is a FIT file.
+    let format = match prepared {
+        Ok(prepared) => Some(prepared.format),
+        Err(_) => crate::fit::file_type(fit).map(|_| "fit"),
+    };
+    if let Some(format) = format {
+        crate::persistence::originals::keep_fuller(
             &engine.db,
             row,
             source,
-            "fit",
+            format,
             fit,
             chrono::Utc::now().timestamp(),
         )
         .map_err(storage)?;
     }
-    if let Ok(prepared) = prepared {
-        supply_series(engine, row, prepared);
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        row,
+        known_as.0,
+        known_as.1,
+        chrono::Utc::now().timestamp(),
+    )
+    .map_err(storage)?;
+    if let Ok(prepared) = prepared
+        && supply_series(engine, row, prepared)
+        && let Some(laps) = &prepared.laps
+        && let Err(e) = engine.store_file_laps(row, laps, file_records_of(prepared))
+    {
+        log::warn!("veloqrs: [garmin] laps of {row} not kept: {e}");
     }
     Ok(Ingested::Linked {
         to: row.to_string(),
@@ -472,9 +575,10 @@ pub fn link_to_row(
 /// Store the track and series of a file for the row that holds the same ride,
 /// when the row has none and the file's record count is the server's. The
 /// check is recorded on the row either way. A failure is logged: the row stays
-/// as it was and the download stays owed.
-fn supply_series(engine: &mut PersistentEngine, row: &str, prepared: &Prepared) {
-    let file_records = u32::try_from(prepared.samples).unwrap_or(u32::MAX);
+/// as it was and the download stays owed. True when the row's series are now
+/// the file's.
+fn supply_series(engine: &mut PersistentEngine, row: &str, prepared: &Prepared) -> bool {
+    let file_records = file_records_of(prepared);
     let server_records = engine
         .get_interval_body(row)
         .ok()
@@ -508,6 +612,11 @@ fn supply_series(engine: &mut PersistentEngine, row: &str, prepared: &Prepared) 
     if let Err(e) = engine.record_file_track_check(row, &check) {
         log::warn!("veloqrs: [garmin] the file check of {row} not recorded: {e}");
     }
+    check.supplied
+}
+
+fn file_records_of(prepared: &Prepared) -> u32 {
+    u32::try_from(prepared.samples).unwrap_or(u32::MAX)
 }
 
 /// A Garmin original whose ride was read from a file first is that file's
@@ -517,10 +626,13 @@ fn linked_to_file_row(
     engine: &mut PersistentEngine,
     prepared: &Result<Prepared, IngestError>,
     fit: &[u8],
+    garmin_id: i64,
 ) -> Option<Result<Ingested, IngestError>> {
     match same_ride(engine, prepared) {
         Existing::One(row) if row.starts_with(FILE_KEY_PREFIX) => {
-            Some(link_to_row(engine, &row, "garmin", fit, prepared))
+            let id = garmin_id.to_string();
+            let known_as = (crate::persistence::ride_sources::GARMIN, id.as_str());
+            Some(link_to_row(engine, &row, "garmin", fit, prepared, known_as))
         }
         _ => None,
     }
@@ -569,7 +681,7 @@ pub fn ingest_into(
         Kept::Nowhere
     };
     let prepared = prepare(listed, fit);
-    if let Some(linked) = linked_to_file_row(engine, &prepared, fit) {
+    if let Some(linked) = linked_to_file_row(engine, &prepared, fit, listed.activity_id) {
         return linked;
     }
     let ingested = settle(engine, &key, kept, fit, prepared)?;
@@ -620,7 +732,7 @@ pub fn ingest_original_in_batch(
         } else {
             Kept::Nowhere
         };
-        if let Some(linked) = linked_to_file_row(e, &prepared, fit) {
+        if let Some(linked) = linked_to_file_row(e, &prepared, fit, listed.activity_id) {
             return linked;
         }
         let ingested = settle(e, &key, kept, fit, prepared)?;

@@ -3,7 +3,7 @@ import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, layout, spacing, typography, verdictColor } from '@/theme';
+import { colors, darkColors, layout, spacing, typography, verdictColor, sizes } from '@/theme';
 import { formatEpochDayUtc } from '@/shared/format/format';
 import type { Insight } from '@/types';
 import { SheetContext } from './SheetContext';
@@ -141,13 +141,13 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xs,
   },
   timelineDot: {
-    width: 8,
-    height: 8,
+    width: sizes.dot,
+    height: sizes.dot,
     borderRadius: layout.borderRadiusFull,
   },
   timelineDotCurrent: {
-    width: 10,
-    height: 10,
+    width: sizes.dotLg,
+    height: sizes.dotLg,
     borderRadius: layout.borderRadiusFull,
   },
   timelineLine: {

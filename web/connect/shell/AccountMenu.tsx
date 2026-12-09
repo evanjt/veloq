@@ -8,7 +8,12 @@ import { useTranslation } from 'react-i18next';
 
 import { useTextSize, type TextSizeChoice, type ThemeChoice } from '../appearance';
 import { LanguageMenu } from '../LanguageMenu';
-import { Button, ConfirmDialog, IconButton, PopoverFrame, SegmentedControl, Switch } from '../ui';
+import { Button } from '../ui/Button';
+import { Switch } from '../ui/Controls';
+import { ConfirmDialog } from '../ui/Dialog';
+import { IconButton } from '../ui/IconButton';
+import { PopoverFrame } from '../ui/Popover';
+import { SegmentedControl } from '../ui/SegmentedControl';
 
 export function AccountMenu({
   phone,
@@ -19,6 +24,8 @@ export function AccountMenu({
   shortcuts,
   onShortcuts,
   onRetry,
+  keepCopy,
+  onKeepCopy,
   onUnlink,
 }: {
   /** The linked phone's name; null while there is no link to name. */
@@ -33,6 +40,9 @@ export function AccountMenu({
   onShortcuts: (on: boolean) => void;
   /** Present while the link is trying the phone or the phone needs an update. */
   onRetry: (() => void) | null;
+  /** Whether this browser keeps a copy of the phone's answers; absent while pairing. */
+  keepCopy: boolean | null;
+  onKeepCopy: (on: boolean) => void;
   /** Absent while pairing, when there is nothing to unlink. */
   onUnlink: (() => void) | null;
 }) {
@@ -103,6 +113,17 @@ export function AccountMenu({
             checked={shortcuts}
             onChange={onShortcuts}
           />
+          {keepCopy !== null ? (
+            <>
+              <Switch
+                id="keep-copy"
+                label={t('connectPage.copy.switch')}
+                checked={keepCopy}
+                onChange={onKeepCopy}
+              />
+              <p className="note">{t('connectPage.copy.firstLink')}</p>
+            </>
+          ) : null}
           <p className="note">{t('connectPage.footer')}</p>
           {onRetry ? (
             <Button id="retry" variant="secondary" size="sm" onClick={onRetry}>

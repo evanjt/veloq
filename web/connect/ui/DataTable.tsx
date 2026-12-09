@@ -66,6 +66,7 @@ import {
   type TableStorage,
 } from "./tableModel";
 import { tableCsv } from "./tableCsv";
+import { fromScreenPx, remLength, rootFontPx } from "./rootSize";
 
 export type SortDirection = "asc" | "desc";
 
@@ -134,6 +135,8 @@ export type BulkAction<Row> = {
   countLabel?: (count: number) => string;
   /** Listed in the bar's More menu rather than beside the others. */
   secondary?: boolean;
+  /** Why the action cannot run now: it is drawn disabled with this beside it. */
+  disabledReason?: string | undefined;
 };
 
 type ResolvedAction = { label: string; href: string | null; hint?: string };
@@ -256,7 +259,7 @@ function headerText(content: ReactNode, label: string | undefined): ReactNode {
 function sizeStyle(width: number | undefined): CSSProperties | undefined {
   return width === undefined
     ? undefined
-    : { width: `${width}px`, minWidth: `${width}px`, maxWidth: `${width}px` };
+    : { width: remLength(width), minWidth: remLength(width), maxWidth: remLength(width) };
 }
 
 function navigateTo(href: string) {
@@ -691,7 +694,9 @@ export function DataTable<Row>(props: {
 
   const widthOf = (key: string, head: Element | null): number =>
     sizes[key] ??
-    Math.round(head?.getBoundingClientRect().width ?? MIN_COLUMN_WIDTH);
+    Math.round(
+      fromScreenPx(head?.getBoundingClientRect().width ?? MIN_COLUMN_WIDTH, rootFontPx()),
+    );
 
   // A column with no width of its own reports the width its header is laid out at. The
   // header is read when the handle attaches, and the value is held in state so React writes
@@ -702,7 +707,9 @@ export function DataTable<Row>(props: {
     const head =
       typeof handle.closest === "function" ? handle.closest("th") : null;
     const width = clampWidth(
-      Math.round(head?.getBoundingClientRect().width ?? MIN_COLUMN_WIDTH),
+      Math.round(
+      fromScreenPx(head?.getBoundingClientRect().width ?? MIN_COLUMN_WIDTH, rootFontPx()),
+    ),
       MIN_COLUMN_WIDTH,
       MAX_COLUMN_WIDTH,
     );
@@ -740,8 +747,8 @@ export function DataTable<Row>(props: {
           if (drag?.key !== column.key) return;
           const to = draggedWidth(
             drag.width,
-            drag.x,
-            event.clientX,
+            0,
+            fromScreenPx(event.clientX - drag.x, rootFontPx()),
             MIN_COLUMN_WIDTH,
             MAX_COLUMN_WIDTH,
           );
@@ -751,8 +758,8 @@ export function DataTable<Row>(props: {
           if (drag?.key !== column.key) return;
           const to = draggedWidth(
             drag.width,
-            drag.x,
-            event.clientX,
+            0,
+            fromScreenPx(event.clientX - drag.x, rootFontPx()),
             MIN_COLUMN_WIDTH,
             MAX_COLUMN_WIDTH,
           );
@@ -1000,6 +1007,9 @@ export function DataTable<Row>(props: {
           return {
             id: action.key,
             label: bulkLabel(action, menuRows.length),
+            ...(action.disabledReason
+              ? { disabled: true, hint: action.disabledReason }
+              : {}),
             onSelect: () => void action.run?.(menuRows),
           };
         }
@@ -1108,6 +1118,7 @@ export function DataTable<Row>(props: {
                         size="sm"
                         busy={action.busy === true}
                         disabled={bulkBusy ? action.busy !== true : false}
+                        disabledReason={action.disabledReason}
                         onClick={() => void runBulk(action)}
                       >
                         {wide && matchedCount !== undefined && labels.actionOnMatching
@@ -1136,7 +1147,8 @@ export function DataTable<Row>(props: {
                   items={secondaryActions.map((action) => ({
                     id: action.key,
                     label: action.label,
-                    disabled: bulkBusy,
+                    disabled: bulkBusy || Boolean(action.disabledReason),
+                    ...(action.disabledReason ? { hint: action.disabledReason } : {}),
                     onSelect: () => void runBulk(action),
                   }))}
                 />
@@ -1159,11 +1171,6 @@ export function DataTable<Row>(props: {
               {labels.count(rows.length)}
             </span>
           )}
-          {props.selectable && kept.keys.length < rows.length ? (
-            <Button size="sm" onClick={() => choose(selectAll(order))}>
-              {labels.selectAll}
-            </Button>
-          ) : null}
           {props.tableId ? (
             <span
               data-kit="table-chooser"

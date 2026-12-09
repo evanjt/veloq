@@ -242,6 +242,13 @@ describe('docs/index.html', () => {
   const root = path.resolve(__dirname, '../../..');
   const html = fs.readFileSync(path.join(root, 'docs', 'index.html'), 'utf8');
 
+  vaultIt('names no iCloud backup in any site language', () => {
+    for (const lang of Object.keys(SITE_HOOK_LOCALES)) {
+      const body = unescapeHtml(cardEntries(html, lang)['features.backups.desc'] ?? '');
+      expect({ lang, body }).toEqual({ lang, body: expect.not.stringMatching(/iCloud/) });
+    }
+  });
+
   it('shows every listing section, and only those, in every site language', () => {
     for (const [lang, locale] of Object.entries(SITE_HOOK_LOCALES)) {
       const description = fs.readFileSync(

@@ -23,6 +23,7 @@ import {
   themedStyles,
   type Palette,
   typography,
+  sizes,
 } from '@/theme';
 
 import { useMuscleGroups } from '../hooks/useExerciseSets';
@@ -309,8 +310,8 @@ const makeStyles = (palette: Palette) =>
       marginTop: spacing.xs,
     },
     detailDot: {
-      width: 8,
-      height: 8,
+      width: sizes.dot,
+      height: sizes.dot,
       borderRadius: layout.borderRadiusFull,
     },
     detailExList: {
@@ -328,8 +329,8 @@ const makeStyles = (palette: Palette) =>
       width: '100%',
     },
     detailExDot: {
-      width: 5,
-      height: 5,
+      width: sizes.dotSm,
+      height: sizes.dotSm,
       borderRadius: layout.borderRadiusFull,
       flexShrink: 0,
     },

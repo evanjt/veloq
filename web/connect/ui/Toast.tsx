@@ -92,7 +92,7 @@ function ToastBody(props: {
 }) {
   const mark = MARK[props.tone];
   return (
-    <Group wrap="nowrap" gap="var(--space-sm)" c="var(--colour-text-primary)">
+    <Group wrap="nowrap" gap="var(--web-space-sm)" c="var(--colour-text-primary)">
       <Box component="span" aria-hidden="true" c={mark.colour}>
         {mark.glyph}
       </Box>

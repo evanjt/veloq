@@ -38,6 +38,16 @@ export const sizeTokens = {
   'record-fab': 56,
   'screen-min-width': 360,
   'screen-min-width-ios': 375,
+  'icon-tile': 28,
+  'icon-tile-lg': 56,
+  avatar: 36,
+  'avatar-lg': 56,
+  'dot-sm': 6,
+  dot: 8,
+  'dot-lg': 10,
+  handle: 22,
+  'handle-grip-width': 8,
+  'handle-grip-height': 2,
 } as const;
 
 /** Icon sizes, in points. */
@@ -56,6 +66,7 @@ export const strokeTokens = {
   'stroke-1': 1,
   'stroke-2': 2,
   'stroke-3': 3,
+  'stroke-icon': 1.75,
 } as const;
 
 /** The alpha ladder. */
@@ -70,6 +81,7 @@ export const opacityTokens = {
   'opacity-strong': 0.85,
   'opacity-solid': 0.95,
   'opacity-live-hidden': 0.01,
+  'opacity-glyph-fill': 0.2,
 } as const;
 
 /** The layer scale, as zIndex. */

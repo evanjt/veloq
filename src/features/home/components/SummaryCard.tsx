@@ -335,7 +335,7 @@ export const SummaryCard = React.memo(function SummaryCard({
                       <Text style={styles.heroUnit}> {t('units.ms')}</Text>
                     ) : null}
                   </Text>
-                  <Text style={[styles.heroLabel, { color: labelInk }]}>{t('metrics.hrv')}</Text>
+                  <Text style={[styles.heroLabel, { color: labelInk }]}>{heroLabel}</Text>
                   {currentRhr !== null && (
                     <>
                       <Dot testID="summary-card-key-rhr" color={rhrKey} />

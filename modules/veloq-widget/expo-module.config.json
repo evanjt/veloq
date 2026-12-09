@@ -1,8 +1,8 @@
 {
   "platforms": ["apple", "android"],
   "apple": {
-    "modules": ["VeloqWidgetModule"],
-    "appDelegateSubscribers": ["VeloqWidgetRefreshSubscriber", "VeloqQuickActionSubscriber"]
+    "modules": ["VeloqWidgetModule", "VeloqImportModule"],
+    "appDelegateSubscribers": ["VeloqWidgetRefreshSubscriber", "VeloqQuickActionSubscriber", "VeloqImportSubscriber"]
   },
   "android": {
     "modules": ["com.veloq.widget.VeloqWidgetModule"]

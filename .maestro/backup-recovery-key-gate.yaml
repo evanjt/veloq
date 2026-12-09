@@ -10,6 +10,7 @@
 
 appId: ${APP_ID}
 tags:
+  - tier3
   - pack-settings
 ---
 - runFlow:

@@ -238,8 +238,12 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         pool_swim,
         sync_failure,
         held_back,
+        lost_track,
+        original_unreadable,
+        lost_series => |v: &FfiActivityDetailData| v.lost_series.len(),
         provenance,
         heatmap_hidden,
+        edits,
         imagery_sharp,
     )
 }
@@ -383,6 +387,7 @@ fn fitness(v: FfiFitnessScreenData) -> Lowered {
         season_year,
         season_months => |v: &FfiFitnessScreenData| v.season_months.len(),
         comparisons,
+        counted_imports,
         uncounted_imports,
     )
 }
@@ -551,6 +556,7 @@ fn reads() -> Vec<(&'static str, Shape, Read)> {
             measure(
                 || {
                     e.feed_cards(&FfiActivityBodiesQuery {
+                        filters: Default::default(),
                         oldest_ts: None,
                         newest_ts: None,
                         needle: String::new(),

@@ -13,6 +13,8 @@ interface ActivityOverflowMenuProps {
   /** The athlete hid this activity from the heatmap. */
   heatmapHidden: boolean;
   onExport: () => void;
+  /** Opens the sheet that edits the name, sport, description and effort. Absent before the read answers. */
+  onEdit?: (() => void) | undefined;
   /** Starts the section tool on the map. Absent while it already runs. */
   onCreateSection?: (() => void) | undefined;
   onToggleHeatmapHidden: () => void;
@@ -23,15 +25,16 @@ interface ActivityOverflowMenuProps {
 }
 
 /**
- * The activity page's actions, in the native header's overflow menu: the export sheet, Create
- * section, the heatmap choice, then the link to the activity's page on intervals.icu. A row the
- * activity cannot use is not drawn.
+ * The activity page's actions, in the native header's overflow menu: the edit sheet, the export
+ * sheet, Create section, the heatmap choice, then the link to the activity's page on
+ * intervals.icu. A row the activity cannot use is not drawn.
  */
 export function ActivityOverflowMenu({
   hasTrack,
   canExport,
   heatmapHidden,
   onExport,
+  onEdit,
   onCreateSection,
   onToggleHeatmapHidden,
   onOpenOnIntervals,
@@ -41,6 +44,14 @@ export function ActivityOverflowMenu({
   const [open, setOpen] = useState(false);
 
   const entries: MenuPopupAction[] = [];
+  if (onEdit) {
+    entries.push({
+      key: 'edit',
+      label: t('activityDetail.edit.menu'),
+      icon: 'pencil',
+      onPress: onEdit,
+    });
+  }
   if (canExport) {
     entries.push({
       key: 'export',

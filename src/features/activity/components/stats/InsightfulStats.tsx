@@ -12,10 +12,12 @@ import { View, StyleSheet } from 'react-native';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { spacing } from '@/theme';
+import { useHasWellnessSource } from '@/features/wellness';
 import type { WellnessData } from '@/types';
 import type {
   ActivityFitnessImpact,
   FfiActivityHeldBack,
+  FfiActivityProvenance,
   ActivityRecord,
   ActivitySummary,
   FfiMaxHrSource,
@@ -39,6 +41,8 @@ interface InsightfulStatsProps {
   summary?: ActivitySummary | undefined;
   /** The hold on the ride, from the detail screen read. */
   heldBack?: FfiActivityHeldBack | null | undefined;
+  /** Where the ride's data was filled from, from the same read. */
+  provenance?: FfiActivityProvenance | null | undefined;
 }
 
 export function InsightfulStats({
@@ -50,15 +54,17 @@ export function InsightfulStats({
   newGround,
   summary,
   heldBack,
+  provenance,
 }: InsightfulStatsProps) {
   const { isDark } = useTheme();
   const openSheet = useSheetOpener();
 
   // Use extracted hook for stats computation
   const isMetric = useMetricSystem();
+  const hasWellnessSource = useHasWellnessSource();
   const { stats } = useActivityStats({
     activity,
-    wellness,
+    wellness: hasWellnessSource ? wellness : null,
     isMetric,
     maxHR,
     maxHrSource,
@@ -66,6 +72,7 @@ export function InsightfulStats({
     newGround,
     summary,
     heldBack,
+    provenance,
   });
 
   const handleStatPress = useCallback(

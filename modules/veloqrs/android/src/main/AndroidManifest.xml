@@ -1,5 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
   <application>
+    <!-- Keeps an import's process running while the app is out of the foreground. -->
+    <service
+      android:name="com.veloq.ImportService"
+      android:exported="false"
+      android:foregroundServiceType="dataSync" />
     <!-- The default priority outranks Expo's -1, so FCM resolves this one. -->
     <service
       android:name="com.veloq.VeloqMessagingService"

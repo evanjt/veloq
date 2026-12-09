@@ -33,8 +33,8 @@ function table(...methods: string[]): string {
   return `${['// head', ...methods, '// tail'].join('\n')}\n`;
 }
 
-function writeAll(root: string, text: string) {
-  for (const file of GENERATED) {
+function writeAll(root: string, text: string, files: string[] = GENERATED) {
+  for (const file of files) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), text);
   }
@@ -78,8 +78,17 @@ describe('two branches that each add a link method', () => {
 
 describe('regenerating the link files at a landing', () => {
   const LIB = join(REPO, 'scripts/lib/regenerate-link-files.sh');
+  // The list the landing stages is the library's own, so a file added there is tested here too.
+  const LISTED = spawnSync(
+    'bash',
+    ['-c', `. "${LIB}"; printf '%s\\n' "\${GENERATED_LINK_FILES[@]}"`],
+    { encoding: 'utf8' }
+  )
+    .stdout.trim()
+    .split('\n');
 
-  it('commits the generator output when the merged files equal the base', () => {
+  /** A repository whose generator writes `outputs`, with `listed` committed as the base. */
+  function landingRoot(outputs: string[], listed: string[]) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'regenerated-landing-')));
     boxes.push(root);
     const git = (...args: string[]) => runGit(args, root);
@@ -89,23 +98,30 @@ describe('regenerating the link files at a landing', () => {
       join(root, 'scripts/regenerate-link-files.mjs'),
       [
         "import { mkdirSync, writeFileSync } from 'node:fs';",
-        "for (const f of ['web/connect/methods.json', 'modules/veloqrs/rust/veloqrs/examples/link/vectors.json', 'web/connect/schema.d.ts', 'web/connect/schema.json', 'modules/veloqrs/src/generated/veloqrs.ts']) {",
+        `for (const f of ${JSON.stringify(outputs)}) {`,
         "  mkdirSync(f.slice(0, f.lastIndexOf('/')), { recursive: true });",
         "  writeFileSync(f, 'alpha\\nbeta\\n');",
         '}',
         '',
       ].join('\n')
     );
-    writeAll(root, table('alpha'));
+    writeAll(root, table('alpha'), listed);
     git('add', '-A');
     git('commit', '-qm', 'base');
-    const base = git('rev-parse', 'HEAD').trim();
+    return { root, git, base: git('rev-parse', 'HEAD').trim() };
+  }
 
-    const landed = spawnSync(
+  const regenerate = (root: string, base: string) =>
+    spawnSync(
       'bash',
       ['-c', `. "${LIB}"; LANDING="${root}"; TARGET=main; regenerate_link_files "${base}"`],
       { cwd: root, env: gitFreeEnv(), encoding: 'utf8' }
     );
+
+  it('commits the generator output when the merged files equal the base', () => {
+    const { root, git, base } = landingRoot(LISTED, LISTED);
+
+    const landed = regenerate(root, base);
 
     expect(landed.status).toBe(0);
     expect(git('rev-parse', 'HEAD').trim()).not.toBe(base);
@@ -113,23 +129,20 @@ describe('regenerating the link files at a landing', () => {
     expect(git('status', '--porcelain').trim()).toBe('');
   });
 
-  vaultIt('leaves the history alone when the generator changes nothing', () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'regenerated-landing-')));
-    boxes.push(root);
-    const git = (...args: string[]) => runGit(args, root);
-    runGit(['init', '-q', '-b', 'main'], root);
-    mkdirSync(join(root, 'scripts'), { recursive: true });
-    writeFileSync(join(root, 'scripts/regenerate-link-files.mjs'), '');
-    writeAll(root, table('alpha'));
-    git('add', '-A');
-    git('commit', '-qm', 'base');
-    const base = git('rev-parse', 'HEAD').trim();
+  vaultIt('stops the landing, moving nothing, when a listed link file is not there', () => {
+    const { root, git, base } = landingRoot(LISTED.slice(1), LISTED.slice(1));
 
-    const landed = spawnSync(
-      'bash',
-      ['-c', `. "${LIB}"; LANDING="${root}"; TARGET=main; regenerate_link_files "${base}"`],
-      { cwd: root, env: gitFreeEnv(), encoding: 'utf8' }
-    );
+    const landed = regenerate(root, base);
+
+    expect(landed.status).not.toBe(0);
+    expect(landed.stderr).toContain('no gate ran');
+    expect(git('rev-parse', 'HEAD').trim()).toBe(base);
+  });
+
+  vaultIt('leaves the history alone when the generator changes nothing', () => {
+    const { root, git, base } = landingRoot([], LISTED);
+
+    const landed = regenerate(root, base);
 
     expect(landed.status).toBe(0);
     expect(git('rev-parse', 'HEAD').trim()).toBe(base);

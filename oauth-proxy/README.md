@@ -1,6 +1,6 @@
 # Veloq OAuth Proxy
 
-Cloudflare Worker that handles OAuth token exchange for intervals.icu.
+Cloudflare Worker that serves sign-in, push notifications and the linked browser for Veloq. It handles OAuth token exchange for intervals.icu, relays intervals.icu webhooks as push notifications, and answers the link routes under `/link/`.
 
 ## Why This Exists
 
@@ -8,57 +8,38 @@ intervals.icu OAuth requires a `client_secret` for token exchange. Embedding sec
 
 ## Endpoints
 
+Any other path answers `404`. Outside the `/link/` routes, `OPTIONS` answers `405`.
+
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/health` | GET | Health check |
+| `/geocoder` | GET | Geocoder endpoint for builds that use named places: answers `{"endpoint": null}`, so none is used |
 | `/oauth/state` | POST | Register OAuth state for CSRF protection (app calls before OAuth flow) |
-| `/oauth/callback` | GET | Receives OAuth code, validates state, exchanges for token, redirects to app |
+| `/oauth/callback` | GET | Receives OAuth code, validates state, redirects to app: with a one-time code when the client registered a PKCE challenge, otherwise with the token |
+| `/oauth/token` | POST | Redeems the one-time code for the access token |
+| `/devices/register` | POST | Registers a device push token |
+| `/devices/unregister` | DELETE | Removes a device push token |
+| `/webhook/intervals` | POST | Receives intervals.icu webhook events and sends the pushes for them |
+| `/link/<room>` | GET | WebSocket room joining a phone and a browser for one link (`src/link/`) |
+| `/link/wake/<id>` | PUT, DELETE, POST, OPTIONS | A link's wake record: the phone registers and removes it, the connect page asks for a wake |
 
-## Deploy via Dashboard (No CLI Required)
+## Deploy
 
-### 1. Create Worker
+Deploy with Wrangler from this directory. `wrangler.toml` declares everything the worker binds: the KV namespaces `OAUTH_STATES` and `DEVICE_TOKENS`, the rate limiter `LINK_LIMIT`, the Durable Object classes `ROOMS` and `WAKES` (created by the `v1` migration), and the cron trigger that reads push receipts. Deploying to the account that owns those namespaces needs only the secrets below.
 
-1. Go to [Cloudflare Dashboard](https://dash.cloudflare.com)
-2. Navigate to **Workers & Pages**
-3. Click **Create** > **Create Worker**
-4. Give it a name: `veloq-oauth-proxy`
-5. Click **Deploy** (deploys the hello world template)
+```bash
+cd oauth-proxy
+npm install
+npx wrangler login
+npx wrangler secret put INTERVALS_CLIENT_ID       # OAuth client ID
+npx wrangler secret put INTERVALS_CLIENT_SECRET   # OAuth client secret
+npx wrangler secret put WEBHOOK_SECRET            # shared secret from the intervals.icu webhook config
+npx wrangler deploy
+```
 
-### 2. Add the Code
+A new account needs its own KV namespaces: create them with `npx wrangler kv namespace create OAUTH_STATES` and `npx wrangler kv namespace create DEVICE_TOKENS`, then put the ids they print into `wrangler.toml`.
 
-1. Click **Edit code**
-2. Delete the default code
-3. Copy and paste the contents of `src/worker.ts`
-4. Click **Deploy**
-
-### 3. Create KV Namespace
-
-**OAuth States (for CSRF protection):**
-1. Go to **Workers & Pages** > **KV**
-2. Click **Create a namespace**
-3. Name it: `veloq-oauth-states`
-4. Go back to your worker > **Settings** > **Bindings**
-5. Click **Add** > **KV Namespace**
-6. Variable name: `OAUTH_STATES`
-7. Select your namespace
-8. Click **Deploy** to apply
-
-### 4. Add Secrets
-
-1. Go to your worker > **Settings** > **Variables**
-2. Under **Environment Variables**, click **Add variable**
-3. Add these as **Encrypted** variables:
-
-| Variable Name | Value |
-|--------------|-------|
-| `INTERVALS_CLIENT_ID` | Your OAuth client ID |
-| `INTERVALS_CLIENT_SECRET` | Your OAuth client secret |
-
-4. Click **Deploy** to apply
-
-### 5. Custom Domain (Optional)
-
-The worker is deployed at `https://auth.veloq.fit`.
+`wrangler.toml` declares no route, so the custom domain `auth.veloq.fit` is attached to the worker outside the file.
 
 ## OAuth Flow
 
@@ -111,17 +92,7 @@ export const OAUTH = {
 }
 ```
 
-## Alternative: Deploy via Wrangler CLI
-
-If you prefer the CLI:
-
-```bash
-npm install -g wrangler
-wrangler login
-wrangler deploy
-wrangler secret put INTERVALS_CLIENT_ID
-wrangler secret put INTERVALS_CLIENT_SECRET
-```
+## Observability
 
 ### Reading what a webhook delivery carries
 
@@ -129,8 +100,8 @@ Name one athlete and the worker logs one line per delivery that holds one of
 their events: the receive time, the delivery's event count, its top-level key
 names, and for each of that athlete's events its type, timestamp, activity id
 and the names of the activity's keys. It logs no secret, no other athlete and
-no activity value but its id. Workers Logs is on, so while a capture runs the
-line is also kept for Workers Logs' retention period, not only seen in a tail.
+no activity value but its id. Observability is off in `wrangler.toml`, so the
+line reaches only a live tail and is not kept.
 
 ```bash
 wrangler secret put WEBHOOK_SHAPE_ATHLETE   # the athlete id, e.g. i12345
@@ -140,26 +111,41 @@ wrangler secret delete WEBHOOK_SHAPE_ATHLETE   # when the capture is done
 
 Unset, the worker logs nothing about a delivery.
 
-### Refused pushes
+### Faults
 
-Expo answers each send with a ticket and later with a receipt, once Apple or
-Google has answered. Every ticket or receipt that is an error is logged as an
-`expo_push_refused` object with its stage, Expo's error code and message, the
-platform and the legacy flag, never the token or the athlete. A missing or
-revoked FCM or APNs credential on the Expo project shows up there as
-`InvalidCredentials` on every push to that platform.
+The worker reports a fault through one module, `src/faults.ts`, as one JSON
+object with a `kind` and a code. It carries no free text, id, token, OAuth
+state or response body: an error contributes its `name` and never its message,
+and an Expo error code passes only when it is plain letters. A guard
+(`scripts/check-auth-worker-unlogged.mjs`) refuses any `console` call in
+`src/` outside that module.
+
+| `kind` | Fields |
+|--------|--------|
+| `push_refused` | `stage` (`ticket` or `receipt`), `path`, Expo's `code`, `platform`, `legacy` |
+| `push_failed` | `path`, `status` or `name` |
+| `receipt_check_failed` | `status` or `name` |
+| `upstream_failed` | `upstream` (`intervals_token` or `kv`), `status` or `name` |
+| `webhook_refused` | `code`: `bad_secret` or `misconfigured` |
+| `oauth_refused` | `code`: `missing_state`, `unknown_state` or `verifier_mismatch` |
+| `worker_error` | `name` |
+
+Observability is off in `wrangler.toml`, so these lines reach only a live tail
+and are kept nowhere. With observability on, Workers Logs keeps each line for its
+retention period, so turning it on for a while keeps these faults for that period.
+To read refusals, tail the worker, or turn logs on for a while and off again:
+
+```bash
+wrangler tail --search push_refused
+```
+
+A missing or revoked FCM or APNs credential on the Expo project shows up as
+`push_refused` with `code` `InvalidCredentials` on every push to that platform.
 
 An accepted push is kept in `DEVICE_TOKENS` under `receipt:<ticket id>` for
 three hours, and the cron trigger in `wrangler.toml` reads those receipts every
 fifteen minutes. A receipt that names an unregistered device prunes the token;
 a receipt request that fails leaves the pushes for the next run.
-
-```bash
-wrangler tail --search expo_push_refused
-```
-
-Workers Logs keeps the same lines, searchable in the dashboard under the
-worker's Logs tab.
 
 ## Testing
 

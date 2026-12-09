@@ -16,6 +16,7 @@ import {
   PAYLOAD_BYTES,
   Sha256,
   hashBlob,
+  heldDigests,
   importFrame,
   sendArchive,
   type UploadChannel,
@@ -245,5 +246,54 @@ describe('sending an archive', () => {
       })
     ).rejects.toThrow();
     expect(channel.frames).toHaveLength(2);
+  });
+});
+
+describe('asking the phone which files it holds', () => {
+  const digest = (n: number) => String(n).repeat(64);
+  const phone = (held: string[]) => {
+    const asked: string[][] = [];
+    return {
+      asked,
+      ask: async (method: string, params: unknown) => {
+        expect(method).toBe('import.check');
+        const { sha256s } = params as { sha256s: string[] };
+        asked.push(sha256s);
+        return {
+          files: sha256s.map((sha256) => ({
+            sha256,
+            held: held.includes(sha256),
+            activityId: null,
+          })),
+        };
+      },
+    };
+  };
+
+  it('names the one held file of three, so the other two are the ones to send', async () => {
+    const files = [digest(1), digest(2), digest(3)];
+    const link = phone([digest(2)]);
+
+    const held = await heldDigests(files, link.ask);
+
+    expect([...held]).toEqual([digest(2)]);
+    expect(files.filter((sha256) => !held.has(sha256))).toEqual([digest(1), digest(3)]);
+    expect(link.asked).toEqual([files]);
+  });
+
+  it('asks nothing for no files', async () => {
+    const link = phone([]);
+    expect((await heldDigests([], link.ask)).size).toBe(0);
+    expect(link.asked).toEqual([]);
+  });
+
+  it('asks in batches the phone takes and merges the answers', async () => {
+    const files = Array.from({ length: 2500 }, (_, n) => n.toString(16).padStart(64, '0'));
+    const link = phone([files[0]!, files[1200]!, files[2499]!]);
+
+    const held = await heldDigests(files, link.ask);
+
+    expect(link.asked.map((batch) => batch.length)).toEqual([1000, 1000, 500]);
+    expect([...held].sort()).toEqual([files[0], files[1200], files[2499]].sort());
   });
 });

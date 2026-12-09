@@ -2,7 +2,7 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Circle, Group, Line, Path, Rect, Shadow, Skia, vec } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
-import { brand, shaderWarmup, stroke } from '@/theme';
+import { shaderWarmup, stroke } from '@/theme';
 
 /**
  * Mount this once near the root of the app (above the primary tab stack).

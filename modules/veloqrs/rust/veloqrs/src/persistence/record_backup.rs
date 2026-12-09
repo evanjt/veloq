@@ -526,6 +526,13 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     ("section_pins", "1 = 1"),
     ("section_forced_matches", "1 = 1"),
     ("heatmap_hidden_activities", "1 = 1"),
+    ("activity_edits", "1 = 1"),
+    // In the athlete's order, which a restore places them in.
+    ("saved_views", "1 = 1 ORDER BY position, id"),
+    // A restore places the source and its account, not where its pull stands.
+    ("library_sources", "1 = 1"),
+    ("athlete_thresholds", "1 = 1"),
+    ("zone_settings", "1 = 1"),
     // The session first, so a restore has its row before the rows that hang
     // off it. A restore writes the sets to the library once all are placed.
     ("strength_sessions", "1 = 1"),
@@ -569,7 +576,8 @@ const RECORD_INTERNAL_SETTINGS: &[&str] = &[
     // athlete turned off would write the library to that destination again.
     "__backup_icloud_enabled",
     "__backup_folder_off",
-    super::settings_keys::GARMIN_CONNECTOR_ENABLED,
+    // Only a backup made before the dated table carries it, and a restore moves
+    // its figures into that table.
     super::settings_keys::THRESHOLD_OVERRIDES,
 ];
 
@@ -616,7 +624,6 @@ pub(crate) fn is_record_setting(key: &str) -> bool {
     // What the Garmin pull has fetched is the originals on this device.
     if DEVICE_SETTINGS.contains(&key)
         || crate::net::garmin::pull::SETTING_KEYS.contains(&key)
-        || crate::net::import::SETTING_KEYS.contains(&key)
         || crate::net::garmin_auto_swap::SETTING_KEYS.contains(&key)
     {
         return false;
@@ -1317,7 +1324,6 @@ mod tests {
         for key in ["veloq-garmin-feed", "veloq-garmin-upload"]
             .into_iter()
             .chain(crate::net::garmin::pull::SETTING_KEYS)
-            .chain(crate::net::import::SETTING_KEYS)
             .chain(crate::net::garmin_auto_swap::SETTING_KEYS)
         {
             assert!(!super::is_record_setting(key), "{key} travelled");
@@ -1337,14 +1343,21 @@ mod tests {
 
     /// Scenario: the athlete connected a Garmin key, then backs up and restores
     /// onto a new phone, which holds no key.
-    /// Expected behaviour: the record carries the flag that says a key was
-    /// connected, so the connector can ask for it again, and no other Garmin
-    /// value travels with it.
+    /// Expected behaviour: the record carries the Garmin source, so the
+    /// connector can ask for the key again, and no Garmin setting travels with
+    /// it.
     #[test]
-    fn a_connected_garmin_connector_travels_as_a_flag_and_nothing_else() {
+    fn a_connected_garmin_source_travels_and_no_garmin_setting_does() {
+        use crate::persistence::library_sources::{self, FfiSourceKind, FfiSourceScheme};
         let from = crate::persistence::PersistentEngine::in_memory().unwrap();
-        from.set_setting("__garmin_connector_enabled", "true")
-            .unwrap();
+        library_sources::add(
+            &from.db,
+            FfiSourceKind::Garmin,
+            Some(FfiSourceScheme::PersonalKey),
+            Some("g-77"),
+            100,
+        )
+        .unwrap();
         from.set_setting("veloq-garmin-feed", "true").unwrap();
         from.set_setting("veloq-garmin-upload", "true").unwrap();
 
@@ -1357,17 +1370,47 @@ mod tests {
             .filter(|key| key.contains("garmin"))
             .map(str::to_string)
             .collect();
-        assert_eq!(carried, vec!["__garmin_connector_enabled".to_string()]);
+        assert!(carried.is_empty(), "{carried:?}");
 
         let mut to = crate::persistence::PersistentEngine::in_memory().unwrap();
         to.restore_record_json(&serde_json::to_string(&payload).unwrap())
             .unwrap();
-        assert_eq!(
-            to.get_setting("__garmin_connector_enabled")
+        let garmin = library_sources::get(&to.db, FfiSourceKind::Garmin)
+            .unwrap()
+            .expect("the Garmin source travels");
+        assert!(garmin.enabled);
+        assert_eq!(garmin.account_ref.as_deref(), Some("g-77"));
+        assert_eq!(garmin.added_at, 100.0);
+    }
+
+    /// Scenario: a record an earlier build wrote carries the Garmin connector
+    /// as a settings flag, and is restored by this build.
+    /// Expected behaviour: the flag becomes the Garmin source, connected or
+    /// removed as it said, and is not written back as a setting.
+    #[test]
+    fn an_earlier_builds_garmin_flag_restores_as_the_garmin_source() {
+        use crate::persistence::library_sources::{self, FfiSourceKind};
+        for (flag, connected) in [("true", true), ("false", false)] {
+            let from = crate::persistence::PersistentEngine::in_memory().unwrap();
+            let mut payload = collect_record_payload(&from.db).unwrap();
+            let mut values = serde_json::Map::new();
+            values.insert("key".into(), "__garmin_connector_enabled".into());
+            values.insert("value".into(), flag.into());
+            payload.entries.push(super::RecordRow {
+                table: "settings".into(),
+                values,
+                ground: None,
+            });
+
+            let mut to = crate::persistence::PersistentEngine::in_memory().unwrap();
+            to.restore_record_json(&serde_json::to_string(&payload).unwrap())
+                .unwrap();
+            let garmin = library_sources::get(&to.db, FfiSourceKind::Garmin)
                 .unwrap()
-                .as_deref(),
-            Some("true")
-        );
+                .expect("a Garmin source");
+            assert_eq!(garmin.enabled, connected, "flag {flag}");
+            assert_eq!(to.get_setting("__garmin_connector_enabled").unwrap(), None);
+        }
     }
 
     use super::{

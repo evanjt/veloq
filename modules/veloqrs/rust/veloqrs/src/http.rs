@@ -786,7 +786,6 @@ fn decode_track_body(
     req_start: Instant,
     failed: impl Fn(String) -> ActivityMapResult,
 ) -> ActivityMapResult {
-    let body_elapsed = req_start.elapsed();
     let body_size = bytes.len();
 
     let json_start = Instant::now();
@@ -794,6 +793,50 @@ fn decode_track_body(
         Ok(d) => d,
         Err(e) => return failed(format!("JSON parse error: {}", e)),
     };
+    track_from_decoded(
+        activity_id,
+        raw,
+        wide,
+        body_size,
+        req_start,
+        json_start,
+        failed,
+    )
+}
+
+/// The track of streams a caller already holds decoded, reduced to the same
+/// index space as a response body. A decoded file has no body to parse, so
+/// this skips the serialise and parse a round trip through JSON would cost.
+pub(crate) fn track_from_streams(
+    activity_id: &str,
+    raw: Vec<StreamDto>,
+    wide: bool,
+) -> ActivityMapResult {
+    let failed = |error: String| ActivityMapResult {
+        activity_id: activity_id.to_string(),
+        latlngs: None,
+        elevations: None,
+        elevation_corrected: false,
+        body_bytes: 0,
+        streams: Vec::new(),
+        times: Vec::new(),
+        success: false,
+        error: Some(error),
+    };
+    let now = Instant::now();
+    track_from_decoded(activity_id, raw, wide, 0, now, now, failed)
+}
+
+fn track_from_decoded(
+    activity_id: &str,
+    raw: Vec<StreamDto>,
+    wide: bool,
+    body_size: usize,
+    req_start: Instant,
+    json_start: Instant,
+    failed: impl Fn(String) -> ActivityMapResult,
+) -> ActivityMapResult {
+    let body_elapsed = json_start.duration_since(req_start);
     // Taken before `parse_streams` consumes the response, and only when
     // the fetch was widened: a narrow one carries nothing to store.
     let streams = if wide {
@@ -1491,6 +1534,36 @@ mod tests {
         assert_eq!(
             r.elevations.as_ref().unwrap(),
             &vec![Some(900.0), Some(901.0)]
+        );
+    }
+
+    /// Expected behaviour: building the track from streams already decoded
+    /// gives the same coordinates, elevation, series and clock as parsing
+    /// their JSON, so a caller holding decoded streams skips the round trip.
+    #[test]
+    fn decoded_streams_build_the_same_track_as_their_json() {
+        let body = streams_body(
+            json!([46.10, 46.11, 46.12]),
+            json!([7.10, 7.11, 7.12]),
+            vec![
+                json!({"type": "time", "data": [0, 1, 2]}),
+                json!({"type": "altitude", "data": [100.0, 101.0, 102.0]}),
+                json!({"type": "heartrate", "data": [120, 121, 122]}),
+            ],
+        );
+        let raw: Vec<crate::net::types::StreamDto> = serde_json::from_value(body.clone()).unwrap();
+
+        let via_json = track_from_streams_body("a1", body.to_string().as_bytes(), true);
+        let direct = track_from_streams("a1", raw, true);
+
+        assert!(direct.success);
+        assert_eq!(direct.latlngs, via_json.latlngs);
+        assert_eq!(direct.elevations, via_json.elevations);
+        assert_eq!(direct.elevation_corrected, via_json.elevation_corrected);
+        assert_eq!(direct.times, via_json.times);
+        assert_eq!(
+            serde_json::to_string(&direct.streams).unwrap(),
+            serde_json::to_string(&via_json.streams).unwrap()
         );
     }
 

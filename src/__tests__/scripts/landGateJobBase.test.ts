@@ -66,7 +66,7 @@ describe('the job gate takes its base from the branch', () => {
   it('names only the files the branch changed when main is behind its start', () => {
     const root = fixture();
 
-    expect(lanes(root)).toEqual(['types', 'guards']);
+    expect(lanes(root)).toEqual(['types', 'guards', 'jest', 'jest: scripts/land-jest.sh']);
   });
 
   it('falls back to the merge base with main when the branch has no reflog', () => {
@@ -74,6 +74,21 @@ describe('the job gate takes its base from the branch', () => {
     rmSync(join(root, '.git/logs/refs/heads/job'), { force: true });
 
     expect(lanes(root)).toContain('rust-check');
+  });
+});
+
+describe('the landing gate takes its base from the landing', () => {
+  it('judges every file changed since the landing base it is given', () => {
+    const root = fixture();
+    const run = spawnSync('sh', ['scripts/land-gate.sh', '--list-lanes'], {
+      cwd: root,
+      env: { ...withoutLandBase(gitFreeEnv()), VELOQ_LAND_BASE: 'main' },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+
+    expect(run.status).toBe(0);
+    expect(run.stdout.split('\n').filter(Boolean)).toContain('rust-check');
   });
 });
 

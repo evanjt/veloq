@@ -5,6 +5,7 @@ import { generateStalePRInsights } from '../generators/stalePr';
 import { generateEfficiencyTrendInsights } from '../generators/efficiencyTrend';
 import { generateSectionPRInsights } from '../generators/sectionPR';
 import { generateHrvTrendInsight } from '../generators/hrvTrend';
+import type { WellnessSourceKind } from '@/features/wellness';
 import { generatePeriodComparisonInsights } from '../generators/periodComparison';
 import { generateFitnessMilestoneInsights } from '../generators/fitnessMilestone';
 import { generateRouteInsights } from '../generators/routeInsights';
@@ -65,6 +66,8 @@ export interface InsightInputData {
   routeInsightCounts?: RouteInsightCounts | undefined;
   /** The HRV verdict, as the engine read it over the bundle's window. */
   hrvTrend?: HrvTrend | null;
+  /** The source that serves the library's wellness, which the HRV card names. */
+  hrvSource?: WellnessSourceKind;
   /** Stale-PR opportunities, already excluding the sections `recentPRs` covers. */
   stalePrOpportunities?: StalePrOpportunity[];
   chronicPeriod?: PeriodStats | null;
@@ -198,7 +201,11 @@ export function generateInsights(
   //    from one yields zero insights for that category but does not kill
   //    the rest.
   candidates.push(...safeRun('sectionPR', () => generateSectionPRInsights(data.recentPRs, now, t)));
-  candidates.push(...safeRun('hrvTrend', () => generateHrvTrendInsight(data.hrvTrend, now, t)));
+  candidates.push(
+    ...safeRun('hrvTrend', () =>
+      generateHrvTrendInsight(data.hrvTrend, now, t, data.hrvSource ?? null)
+    )
+  );
   candidates.push(
     ...safeRun('periodComparison', () =>
       generatePeriodComparisonInsights(

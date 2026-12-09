@@ -39,3 +39,41 @@ describe('linked browser contacts are disclosed', () => {
     expect(heading).not.toMatch(/OAuth|solo modo|uniquement/);
   });
 });
+
+describe('the worker discloses its fault reports and no request log', () => {
+  it.each(Object.keys(blocks))('%s block carries the fault item', (lang) => {
+    expect(blocks[lang]).toContain('"thirdParty.cloudflare.item6":');
+  });
+
+  it('the English fault item names faults and no request log', () => {
+    const item = blocks.en.match(/"thirdParty\.cloudflare\.item6": "([^"]*)"/)?.[1] ?? '';
+    expect(item).toMatch(/faults/);
+    expect(item).toMatch(/no request log/);
+  });
+
+  it('the English fault item names the log retention period when logs are turned on', () => {
+    const item = blocks.en.match(/"thirdParty\.cloudflare\.item6": "([^"]*)"/)?.[1] ?? '';
+    expect(item).toMatch(/log retention period/);
+  });
+});
+
+describe('the fault reports are not described as never stored', () => {
+  const neverStored: Record<string, RegExp> = {
+    en: /never stored/,
+    es: /nunca se almacenan/,
+    fr: /jamais stock/,
+  };
+
+  it.each(Object.keys(blocks))(
+    '%s fault item does not say the reports are never stored',
+    (lang) => {
+      const item = blocks[lang].match(/"thirdParty\.cloudflare\.item6": "([^"]*)"/)?.[1] ?? '';
+      expect(item).not.toMatch(neverStored[lang]);
+    }
+  );
+
+  it('the static English fault item does not say the reports are never stored', () => {
+    const item = page.match(/data-i18n="thirdParty\.cloudflare\.item6">([^<]*)</)?.[1] ?? '';
+    expect(item).not.toMatch(/never stored/);
+  });
+});

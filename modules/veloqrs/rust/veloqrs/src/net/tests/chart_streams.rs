@@ -235,3 +235,90 @@ fn a_run_cadence_series_is_steps_a_minute() {
     let ride = chart_streams_from_body(body, "Ride").unwrap();
     same(&floats(&ride.cadence), &[75.0, f64::NAN, 103.0]);
 }
+
+fn unpacked(bytes: &[u8]) -> Vec<f64> {
+    if bytes.is_empty() {
+        return Vec::new();
+    }
+    crate::persistence::codec::decode_series(bytes)
+        .expect("a stored-form series")
+        .into_iter()
+        .map(|sample| sample.unwrap_or(f64::NAN))
+        .collect()
+}
+
+fn within(actual: &[f64], expected: &[f64], half_step: f64) {
+    assert_eq!(actual.len(), expected.len());
+    for (a, e) in actual.iter().zip(expected) {
+        assert!(
+            (a.is_nan() && e.is_nan()) || (a - e).abs() <= half_step + 1e-9,
+            "{a} != {e}"
+        );
+    }
+}
+
+/// Scenario: the same body is answered as float runs and as stored-form series.
+///
+/// Expected behaviour: every packed series decodes to the samples the float
+/// answer carries, to the step its scale records, gaps stay gaps, the track is
+/// the same bytes, and a series the body lacks stays an empty buffer.
+#[test]
+fn the_packed_answer_decodes_to_the_float_answer() {
+    let floats_answer = chart_streams_in_shape(RIDE, "Ride", false).expect("a stream array");
+    let packed = chart_streams_in_shape(RIDE, "Ride", true).expect("a stream array");
+    assert_eq!(packed.latlng, floats_answer.latlng);
+    let pairs: [(&str, &[u8], &[u8]); 11] = [
+        ("time", &packed.time, &floats_answer.time),
+        ("altitude", &packed.altitude, &floats_answer.altitude),
+        ("heartrate", &packed.heartrate, &floats_answer.heartrate),
+        ("watts", &packed.watts, &floats_answer.watts),
+        ("cadence", &packed.cadence, &floats_answer.cadence),
+        (
+            "velocity_smooth",
+            &packed.velocity_smooth,
+            &floats_answer.velocity_smooth,
+        ),
+        ("distance", &packed.distance, &floats_answer.distance),
+        (
+            "grade_smooth",
+            &packed.grade_smooth,
+            &floats_answer.grade_smooth,
+        ),
+        ("temp", &packed.temp, &floats_answer.temp),
+        ("wbal", &packed.wbal, &floats_answer.wbal),
+        ("gap", &packed.gap, &floats_answer.gap),
+    ];
+    for (field, packed, as_floats) in pairs {
+        within(
+            &unpacked(packed),
+            &floats(as_floats),
+            0.5 / packed_scale(field),
+        );
+    }
+}
+
+/// Expected behaviour: a series the body lacks is empty in both shapes, an
+/// all-gap series stays present and all gaps, and a long steady series is far
+/// smaller packed than as floats.
+#[test]
+fn packed_absent_and_all_gap_series_and_the_size() {
+    let body = r#"[{"type":"time","data":[0,1,2]},{"type":"heartrate","data":[null,null,null]}]"#;
+    let packed = chart_streams_in_shape(body, "Ride", true).unwrap();
+    assert!(packed.watts.is_empty());
+    assert!(unpacked(&packed.heartrate).iter().all(|v| v.is_nan()));
+    assert_eq!(unpacked(&packed.heartrate).len(), 3);
+
+    let samples: Vec<String> = (0..3600).map(|i| (140 + i % 7).to_string()).collect();
+    let steady = format!(
+        r#"[{{"type":"time","data":[{}]}},{{"type":"heartrate","data":[{}]}}]"#,
+        (0..3600)
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join(","),
+        samples.join(",")
+    );
+    let packed = chart_streams_in_shape(&steady, "Ride", true).unwrap();
+    let as_floats = chart_streams_in_shape(&steady, "Ride", false).unwrap();
+    assert!(packed.heartrate.len() * 2 < as_floats.heartrate.len());
+    assert!(packed.time.len() * 2 < as_floats.time.len());
+}

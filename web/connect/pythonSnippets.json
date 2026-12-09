@@ -1,0 +1,30 @@
+{
+  "guidePath": "/api/start/",
+  "published": false,
+  "tabs": [
+    {
+      "id": "script",
+      "default": true,
+      "label": "Script (uv)",
+      "file": "veloq.py",
+      "run": "uv run veloq.py",
+      "code": "# /// script\n# requires-python = \">=3.11\"\n# dependencies = [\"veloq-link\"]\n# ///\nimport asyncio\n\nfrom veloq_link import connect\n\n\nasync def main():\n    async with await connect(by=\"code\") as phone:\n        print(await phone.feed.page(limit=5))\n\n\nasyncio.run(main())\n"
+    },
+    {
+      "id": "notebook",
+      "default": false,
+      "label": "Notebook",
+      "file": null,
+      "run": "uvx --with veloq-link jupyter lab",
+      "code": "from veloq_link import connect\n\nphone = await connect(by=\"code\")\nawait phone.feed.page(limit=5)\n"
+    },
+    {
+      "id": "pip",
+      "default": false,
+      "label": "pip",
+      "file": "veloq.py",
+      "run": "pip install veloq-link\npython veloq.py",
+      "code": "import asyncio\n\nfrom veloq_link import connect\n\n\nasync def main():\n    async with await connect(by=\"code\") as phone:\n        print(await phone.feed.page(limit=5))\n\n\nasyncio.run(main())\n"
+    }
+  ]
+}

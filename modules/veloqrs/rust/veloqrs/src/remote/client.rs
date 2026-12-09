@@ -31,6 +31,7 @@ pub fn describe(client: &FfiLinkClient) -> Option<Client> {
                 os: system_of(&agent).map(str::to_owned),
                 tool: None,
                 tool_version: None,
+                keeps_copy: client.keeps_copy,
             })
         }
         "tool" => Some(Client {
@@ -39,6 +40,7 @@ pub fn describe(client: &FfiLinkClient) -> Option<Client> {
             os: None,
             tool: clean(client.tool.as_deref()),
             tool_version: clean(client.tool_version.as_deref()),
+            keeps_copy: None,
         }),
         _ => None,
     }
@@ -100,6 +102,7 @@ mod tests {
             user_agent: Some(agent.into()),
             tool: None,
             tool_version: None,
+            keeps_copy: None,
         }
     }
 
@@ -131,6 +134,17 @@ mod tests {
     }
 
     #[test]
+    fn a_browsers_hello_carries_whether_it_keeps_a_copy_and_none_when_it_is_silent() {
+        for keeps in [Some(true), Some(false), None] {
+            let hello = FfiLinkClient {
+                keeps_copy: keeps,
+                ..browser("curl-like")
+            };
+            assert_eq!(describe(&hello).unwrap().keeps_copy, keeps);
+        }
+    }
+
+    #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_unrecognised_agent_is_still_a_browser_with_nothing_named() {
         let client = describe(&browser("curl-like")).unwrap();
@@ -147,6 +161,7 @@ mod tests {
             user_agent: None,
             tool: Some("veloq-cli\n".into()),
             tool_version: Some("x".repeat(200)),
+            keeps_copy: None,
         })
         .unwrap();
         assert_eq!(tool.tool.as_deref(), Some("veloq-cli"));
@@ -161,6 +176,7 @@ mod tests {
             user_agent: None,
             tool: None,
             tool_version: None,
+            keeps_copy: None,
         };
         assert_eq!(describe(&client), None);
     }

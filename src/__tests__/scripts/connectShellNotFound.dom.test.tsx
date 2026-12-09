@@ -31,6 +31,8 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 
+const NO_COPY = { holder: true, running: false, owed: 0, fill: null, asOf: null, bytes: null };
+
 function connectedSession(queries: Session['queries']): Session {
   const snapshot: Snapshot = {
     state: { name: 'connected', phone: 'demo', attempt: 0, methods: null, version: null },
@@ -43,6 +45,8 @@ function connectedSession(queries: Session['queries']): Session {
     failed: false,
     connectedSince: null,
     held: false,
+    started: true,
+    woken: null,
   };
   return {
     subscribe: () => () => {},
@@ -51,6 +55,10 @@ function connectedSession(queries: Session['queries']): Session {
     start: async () => {},
     unlink: () => {},
     retry: () => {},
+    sync: {
+      subscribe: () => () => {},
+      get: () => NO_COPY,
+    },
     queries,
     connectionFacts: async () => null,
     importArchive: async () => {},

@@ -3,6 +3,7 @@ import React from 'react';
 import { Alert, ScrollView, StyleSheet } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { act, fireEvent, render, within } from '@testing-library/react-native';
+import type { ReactTestInstance } from 'react-test-renderer';
 import { router } from 'expo-router';
 import { PreviewCentrePicker } from '@/features/routes/components/preview/PreviewCentrePicker';
 import { PreviewParamPanel } from '@/features/routes/components/preview/PreviewParamPanel';
@@ -1078,7 +1079,10 @@ describe('preview screen layout', () => {
       const panel = tree
         .UNSAFE_getAllByType(ScrollView)
         .filter((node) => node.props.testID === 'preview-param-panel')[0];
-      const flat = flatten(panel.props.style);
+      // The card around the scroll view takes the leftover height; the scroll view fills it.
+      let card: ReactTestInstance | null = panel.parent;
+      while (card && flatten(card.props.style)?.flex === undefined) card = card.parent;
+      const flat = flatten(card?.props.style);
       expect(flat.flex).toBe(1);
       expect(flat.height).toBeUndefined();
       // Without flexGrow on the content the rows cannot expand past the viewport

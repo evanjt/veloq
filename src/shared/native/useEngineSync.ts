@@ -28,6 +28,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { hasStarted, sync, SyncState } from 'veloqrs';
 
+import { readAppleHealthIfEnabled } from '@/features/health/lib/appleHealthSource';
 import { useEngineStatus } from '@/features/routes/stores/EngineStatusStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useNetwork } from '@/shared/app/NetworkContext';
@@ -94,6 +95,13 @@ export function useEngineSync(): void {
     engineReadyNonce,
     resetNonce,
   ]);
+
+  // The library has opened: read the phone's health store when it is a source.
+  // It is independent of the sign-in, since a files library can hold it too.
+  useEffect(() => {
+    if (engineReadyNonce === 0) return;
+    void readAppleHealthIfEnabled();
+  }, [engineReadyNonce]);
 
   // Re-arm on logout so the next session syncs again. A pull-to-refresh held
   // for the settle that never came goes with it: the next athlete did not ask

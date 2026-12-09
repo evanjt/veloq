@@ -502,3 +502,53 @@ fn a_revert_or_merge_while_a_bounds_edit_runs_is_refused() {
         track_latitudes("a0")[0..=5]
     );
 }
+
+/// Scenario: the athlete cuts a new section while another section edit still
+/// holds the engine.
+///
+/// Expected behaviour: the cut is refused as busy without waiting, and the
+/// same cut succeeds once the edit has ended.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_create_while_an_edit_runs_is_refused_then_succeeds() {
+    let _guard = serial_global_state();
+    let _tmp = seeded_global_engine();
+    let sections = SectionManager::new();
+    let id = sections
+        .create("Ride".into(), None, "a0".into(), 0, 7)
+        .expect("custom section");
+
+    let first = crate::persistence::with_persistent_engine(|_held| {
+        let first_id = id.clone();
+        let first = std::thread::spawn(move || {
+            crate::runtime::block_on(
+                SectionManager::new().run_section_bounds_edit(trim(&first_id, 0, 5)),
+            )
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !SECTION_EDIT_IN_FLIGHT.load(Ordering::SeqCst) {
+            assert!(Instant::now() < deadline, "the edit never took the slot");
+            std::thread::yield_now();
+        }
+
+        let refused = crate::runtime::block_on(sections.run_section_create(
+            "Ride".into(),
+            None,
+            "a0".into(),
+            1,
+            6,
+        ));
+        assert!(
+            matches!(refused, Err(VeloqError::Busy { .. })),
+            "the cut must be refused, got {refused:?}"
+        );
+        first
+    })
+    .expect("engine");
+
+    first.join().expect("edit thread").expect("edit");
+    let created = sections
+        .create("Ride".into(), None, "a0".into(), 1, 6)
+        .expect("the cut once the edit ended");
+    assert_ne!(created, id);
+}

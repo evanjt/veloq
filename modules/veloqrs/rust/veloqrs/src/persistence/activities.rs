@@ -495,8 +495,11 @@ fn spawn_tile_sweep(tiles_path: String, ground: Vec<SweepGround>, reason: &'stat
 /// cleared by its own statement.
 const ACTIVITY_KEYED_TABLES: &[&str] = &[
     "ride_originals",
+    "ride_original_extras",
     "file_track_checks",
+    "stored_part_repairs",
     "ride_identity",
+    "ride_sources",
     "activity_sync_failures",
     "activity_held_back",
     "garmin_link_unresolved",
@@ -516,6 +519,10 @@ const ACTIVITY_KEYED_TABLES: &[&str] = &[
     "eftp_changes",
     "section_forced_matches",
     "section_rank_dirty_activity",
+    // A digest row naming a removed ride would make the file be skipped as
+    // read, so the ride never comes back from it. With the row gone the file
+    // is read again.
+    "import_seen",
 ];
 
 /// Record that an activity of this one's sport left intervals.icu now, under
@@ -580,7 +587,7 @@ enum KeepAthleteRows {
 
 /// Delete every row keyed by `id` when `id` has no row on `activities`, which
 /// is a copy that never held a track. Answers whether it deleted.
-fn drop_trackless_copy(db: &rusqlite::Connection, id: &str) -> SqlResult<bool> {
+fn drop_trackless_copy(db: &rusqlite::Connection, id: &str, kept: &str) -> SqlResult<bool> {
     let tracked: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM activities WHERE id = ?)",
         [id],
@@ -589,6 +596,7 @@ fn drop_trackless_copy(db: &rusqlite::Connection, id: &str) -> SqlResult<bool> {
     if tracked {
         return Ok(false);
     }
+    super::activity_edits::rehome(db, id, kept)?;
     delete_activity_keyed_rows(db, id, KeepAthleteRows::No)?;
     Ok(true)
 }
@@ -741,6 +749,9 @@ pub(crate) fn feed_card(
             .is_some_and(|types| types.iter().any(|t| t == kind))
     };
     let stub = crate::net::garmin_swap::stub_verdict(&body, key_held);
+    let cadence_unit = body
+        .average_cadence
+        .map(|_| cadence_unit(body.activity_type.as_deref()).to_string());
     Some(crate::FfiFeedCard {
         has_gps: has_stream("latlng"),
         has_altitude: has_stream("altitude"),
@@ -763,8 +774,27 @@ pub(crate) fn feed_card(
         stub,
         heatmap_hidden: false,
         imagery_sharp: None,
+        average_speed: body.average_speed,
+        max_speed: body.max_speed,
+        max_hr: body.max_heartrate,
+        max_power: body.icu_pm_p_max,
+        normalised_power: body.icu_weighted_avg_watts,
+        intensity: body.icu_intensity,
+        cadence: body.average_cadence,
+        cadence_unit,
+        elapsed_time: body.elapsed_time.map(|t| t as f64),
+        effort: body.icu_rpe,
+        feel: body.feel,
+        device_name: body.device_name,
         id: body.id,
     })
+}
+
+/// The unit a sport's cadence is counted in: steps per minute for a foot
+/// sport, revolutions per minute otherwise.
+fn cadence_unit(sport: Option<&str>) -> &'static str {
+    let on_foot = sport.is_some_and(|s| ["Run", "Walk", "Hike"].iter().any(|k| s.contains(k)));
+    if on_foot { "spm" } else { "rpm" }
 }
 
 /// A stored body typed as the detail screen reads it, under the key it is
@@ -1058,11 +1088,9 @@ pub(crate) mod pooled {
             || athlete_id.starts_with(crate::persistence::origin::GARMIN_LIBRARY_PREFIX)
     }
 
-    /// The setting `key` as a day.
+    /// The Garmin checkpoint `key` as a day.
     fn day_setting(conn: &Connection, key: &str) -> Option<chrono::NaiveDate> {
-        crate::persistence::settings::setting_from(conn, key)
-            .ok()
-            .flatten()
+        crate::net::garmin::pull::checkpoint(conn, key)
             .and_then(|text| chrono::NaiveDate::parse_from_str(&text, "%Y-%m-%d").ok())
     }
 
@@ -1073,9 +1101,7 @@ pub(crate) mod pooled {
     }
 
     fn garmin_backfill_done(conn: &Connection) -> bool {
-        crate::persistence::settings::setting_from(conn, crate::net::garmin::pull::BACKFILL_DONE)
-            .ok()
-            .flatten()
+        crate::net::garmin::pull::checkpoint(conn, crate::net::garmin::pull::BACKFILL_DONE)
             .is_some()
     }
 
@@ -1501,12 +1527,7 @@ pub(crate) mod pooled {
     /// The stored body under `activity_id`, `None` when there is none and an
     /// error when the read itself fails.
     pub(crate) fn activity_body(conn: &Connection, activity_id: &str) -> SqlResult<Option<String>> {
-        conn.query_row(
-            "SELECT raw FROM activity_bodies WHERE activity_id = ?",
-            params![activity_id],
-            |row| row.get(0),
-        )
-        .optional()
+        crate::persistence::body_check::read(conn, activity_id)
     }
 
     pub(crate) fn activity_bodies(
@@ -1515,12 +1536,21 @@ pub(crate) mod pooled {
         newest_ts: i64,
     ) -> rusqlite::Result<Vec<String>> {
         let mut stmt = conn.prepare(
-            "SELECT raw FROM activity_bodies
+            "SELECT activity_id, raw, raw_crc FROM activity_bodies
              WHERE date >= ? AND date <= ?
              ORDER BY date DESC",
         )?;
-        stmt.query_map(params![oldest_ts, newest_ts], |row| row.get(0))?
-            .collect()
+        let rows: Vec<(String, String, Option<i64>)> = stmt
+            .query_map(params![oldest_ts, newest_ts], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, raw, crc)| {
+                crate::persistence::body_check::accept(conn, &id, raw, crc)
+            })
+            .collect())
     }
 
     /// The stored key that claims the intervals.icu id `intervals_id`, a
@@ -1591,58 +1621,124 @@ pub(crate) mod pooled {
         })
     }
 
+    /// The set a totals read answers over.
+    pub(crate) enum TotalsOf<'a> {
+        /// Every activity the feed's filter matches.
+        Match(&'a crate::FfiActivityBodiesQuery),
+        /// The activities under these row keys.
+        Ids(&'a [String]),
+    }
+
+    /// The totals of a set of activities: the count, and for each figure the
+    /// sum and how many rows carried it. A set named by a filter goes through
+    /// the one [`Matcher`](crate::persistence::feed_match::Matcher) the page
+    /// uses, so a total and its list agree; a set named by ids is the rows
+    /// under those keys, the filter not applied.
+    pub(crate) fn feed_totals(
+        conn: &Connection,
+        of: TotalsOf<'_>,
+    ) -> rusqlite::Result<crate::FfiFeedTotals> {
+        use crate::FfiFeedFigure as Figure;
+        let open = crate::FfiActivityBodiesQuery {
+            oldest_ts: None,
+            newest_ts: None,
+            needle: String::new(),
+            sport_families: Vec::new(),
+            offset: 0,
+            limit: None,
+            min_distance: None,
+            max_distance: None,
+            min_moving_time: None,
+            max_moving_time: None,
+            sort: None,
+            filters: Default::default(),
+        };
+        let (query, ids) = match of {
+            TotalsOf::Match(query) => (query, None),
+            TotalsOf::Ids(ids) if ids.is_empty() => return Ok(crate::FfiFeedTotals::default()),
+            TotalsOf::Ids(ids) => (&open, Some(ids)),
+        };
+        let matcher = crate::persistence::feed_match::Matcher::for_figures(query);
+        let by_id = ids.map_or_else(String::new, |ids| {
+            format!(
+                " AND b.activity_id IN ({})",
+                crate::persistence::sql::question_marks(ids.len())
+            )
+        });
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {prefix}, {columns},
+                    CASE WHEN json_valid(b.raw) THEN json_extract(b.raw, '$.distance') END,
+                    CASE WHEN json_valid(b.raw) THEN json_extract(b.raw, '$.moving_time') END
+             FROM activity_bodies b
+             LEFT JOIN activity_metrics m ON m.activity_id = b.activity_id
+             WHERE b.date >= ? AND b.date <= ?{by_id}",
+            prefix = crate::persistence::feed_match::FACT_PREFIX,
+            columns = matcher.columns(),
+        ))?;
+        let mut args: Vec<rusqlite::types::Value> = vec![
+            query.oldest_ts.map_or(i64::MIN, |ts| ts as i64).into(),
+            query.newest_ts.map_or(i64::MAX, |ts| ts as i64).into(),
+        ];
+        args.extend(ids.into_iter().flatten().map(|id| id.clone().into()));
+        let mut rows = stmt.query(rusqlite::params_from_iter(args))?;
+        let mut totals = crate::FfiFeedTotals::default();
+        let add = |sum: &mut crate::FfiFeedSum, value: Option<f64>| {
+            if let Some(value) = value {
+                sum.sum += value;
+                sum.rows += 1;
+            }
+        };
+        while let Some(row) = rows.next()? {
+            let Some(facts) = crate::persistence::feed_match::Facts::read(row)? else {
+                continue;
+            };
+            if !matcher.admits(&facts, true) {
+                continue;
+            }
+            totals.count += 1;
+            // The body's own figures, as the card reads them: the metrics row
+            // keeps a missing distance as zero.
+            add(&mut totals.distance, row.get::<_, Option<f64>>(8)?);
+            add(&mut totals.moving_time, row.get::<_, Option<f64>>(9)?);
+            add(&mut totals.elapsed_time, facts.figure(Figure::ElapsedTime));
+            add(&mut totals.climb, facts.figure(Figure::Climb));
+            add(&mut totals.load, facts.figure(Figure::Load));
+            add(&mut totals.calories, facts.figure(Figure::Calories));
+        }
+        Ok(totals)
+    }
+
     /// How many stored bodies each sport family holds in the query's window
-    /// under its search, the family filter left out so a chip shows what
-    /// turning it on would list. Families with no body are absent. Reads the
-    /// same two metrics columns the page match reads, and a body the metrics
-    /// write missed is read from its payload the same way.
+    /// under every narrowing but the family filter, so a chip shows what
+    /// turning it on would list. Families with no body are absent. It matches
+    /// through the same [`Matcher`](crate::persistence::feed_match::Matcher)
+    /// the page does.
     pub(crate) fn family_counts(
         conn: &Connection,
         query: &crate::FfiActivityBodiesQuery,
     ) -> rusqlite::Result<Vec<(crate::FfiSportFamily, u32)>> {
-        let needle = crate::persistence::name_fold::fold_name(query.needle.trim());
-        let mut stmt = conn.prepare_cached(
-            "SELECT m.name, m.sport_type, b.raw, m.distance, m.moving_time
+        let matcher = crate::persistence::feed_match::Matcher::new(query);
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT {prefix}, {columns}
              FROM activity_bodies b
              LEFT JOIN activity_metrics m ON m.activity_id = b.activity_id
              WHERE b.date >= ?1 AND b.date <= ?2",
-        )?;
+            prefix = crate::persistence::feed_match::FACT_PREFIX,
+            columns = matcher.columns(),
+        ))?;
         let mut rows = stmt.query(params![
             query.oldest_ts.map_or(i64::MIN, |ts| ts as i64),
             query.newest_ts.map_or(i64::MAX, |ts| ts as i64)
         ])?;
         let mut counts = [0u32; crate::FfiSportFamily::ALL.len()];
         while let Some(row) = rows.next()? {
-            let (name, sport, distance, moving_time) = match (
-                row.get::<_, Option<String>>(0)?,
-                row.get::<_, Option<String>>(1)?,
-            ) {
-                (Some(name), Some(sport)) => (
-                    name,
-                    sport,
-                    row.get::<_, Option<f64>>(3)?,
-                    row.get::<_, Option<f64>>(4)?,
-                ),
-                _ => match serde_json::from_str::<serde_json::Value>(&row.get::<_, String>(2)?) {
-                    Ok(body) => (
-                        body["name"].as_str().unwrap_or_default().to_owned(),
-                        body["type"].as_str().unwrap_or_default().to_owned(),
-                        body["distance"].as_f64(),
-                        body["moving_time"].as_f64(),
-                    ),
-                    Err(_) => continue,
-                },
+            let Some(facts) = crate::persistence::feed_match::Facts::read(row)? else {
+                continue;
             };
-            if !query.admits_size(distance, moving_time) {
+            if !matcher.admits(&facts, false) {
                 continue;
             }
-            if !needle.is_empty()
-                && !crate::persistence::name_fold::fold_name(&name).contains(&needle)
-                && !crate::persistence::name_fold::fold_name(&sport).contains(&needle)
-            {
-                continue;
-            }
-            let family = crate::FfiSportFamily::of(&sport);
+            let family = crate::FfiSportFamily::of(facts.sport());
             if let Some(at) = crate::FfiSportFamily::ALL.iter().position(|f| *f == family) {
                 counts[at] += 1;
             }
@@ -1683,6 +1779,24 @@ pub(crate) mod pooled {
                 format!("COALESCE(m.training_load, {})", body("icu_training_load"))
             }
             Key::Name => return "b.date DESC, b.activity_id DESC".into(),
+            Key::AverageHeartRate => body("average_heartrate"),
+            Key::MaxHeartRate => body("max_heartrate"),
+            Key::AveragePower => body("icu_average_watts"),
+            Key::MaxPower => body("icu_pm_p_max"),
+            Key::NormalisedPower => body("icu_weighted_avg_watts"),
+            Key::Intensity => body("icu_intensity"),
+            Key::AverageSpeed => body("average_speed"),
+            Key::MaxSpeed => body("max_speed"),
+            Key::Cadence => body("average_cadence"),
+            Key::Calories => body("calories"),
+            Key::Temperature => format!(
+                "COALESCE({}, {})",
+                body("average_weather_temp"),
+                body("average_temp")
+            ),
+            Key::ElapsedTime => body("elapsed_time"),
+            Key::Effort => body("icu_rpe"),
+            Key::Feel => body("feel"),
         };
         format!("({value}) IS NULL, {value} {direction}, b.date DESC, b.activity_id DESC")
     }
@@ -1693,43 +1807,35 @@ pub(crate) mod pooled {
     /// on the page with its row key and web link id. Answers the count and
     /// whether more follow the page.
     ///
+    /// The match is the shared [`Matcher`](crate::persistence::feed_match::Matcher).
     /// The name and sport come from `activity_metrics`, which the body write
-    /// fills in the same transaction, so a search reads two short columns
-    /// rather than parsing every payload. A body the metrics write missed is
-    /// matched on its own payload, and one that will not parse matches no
-    /// search. A payload is copied out only for the rows on the page.
+    /// fills in the same transaction; every other figure is read from the
+    /// stored body in the same statement, and only when a filter asks for it.
+    /// A body the metrics write missed is matched on its own payload, and one
+    /// that will not parse matches no search. A payload is copied out only for the rows on the page.
     fn page_bodies(
         conn: &Connection,
         query: &crate::FfiActivityBodiesQuery,
         mut take: impl FnMut(String, String, Option<String>),
     ) -> rusqlite::Result<(u32, bool)> {
-        let needle = crate::persistence::name_fold::fold_name(query.needle.trim());
-        let filtered =
-            !needle.is_empty() || !query.sport_families.is_empty() || query.has_size_bounds();
-        let matches = |name: &str, sport: &str, distance: Option<f64>, moving_time: Option<f64>| {
-            query.admits_size(distance, moving_time)
-                && (query.sport_families.is_empty()
-                    || query
-                        .sport_families
-                        .contains(&crate::FfiSportFamily::of(sport)))
-                && (needle.is_empty()
-                    || crate::persistence::name_fold::fold_name(name).contains(&needle)
-                    || crate::persistence::name_fold::fold_name(sport).contains(&needle))
-        };
+        let judge = crate::persistence::feed_match::Matcher::new(query);
+        let filtered = judge.is_active();
         let first = query.offset as usize;
         let last = query
             .limit
             .map_or(usize::MAX, |limit| first.saturating_add(limit as usize));
 
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT b.raw, m.name, m.sport_type, b.activity_id,
-                    COALESCE(a.intervals_id, b.intervals_id), m.distance, m.moving_time,
+            "SELECT {prefix}, {columns},
+                    b.activity_id, COALESCE(a.intervals_id, b.intervals_id),
                     COALESCE(m.name, {name_body})
              FROM activity_bodies b
              LEFT JOIN activity_metrics m ON m.activity_id = b.activity_id
              LEFT JOIN activities a ON a.id = b.activity_id
              WHERE b.date >= ?1 AND b.date <= ?2
              ORDER BY {order}",
+            prefix = crate::persistence::feed_match::FACT_PREFIX,
+            columns = judge.columns(),
             name_body = "CASE WHEN json_valid(b.raw) THEN json_extract(b.raw, '$.name') END",
             order = order_clause(query.sort),
         ))?;
@@ -1746,41 +1852,24 @@ pub(crate) mod pooled {
         let mut matched = 0usize;
         while let Some(row) = rows.next()? {
             let hit = !filtered
-                || match (
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                ) {
-                    (Some(name), Some(sport)) => matches(
-                        &name,
-                        &sport,
-                        row.get::<_, Option<f64>>(5)?,
-                        row.get::<_, Option<f64>>(6)?,
-                    ),
-                    _ => match serde_json::from_str::<serde_json::Value>(&row.get::<_, String>(0)?)
-                    {
-                        Ok(body) => matches(
-                            body["name"].as_str().unwrap_or_default(),
-                            body["type"].as_str().unwrap_or_default(),
-                            body["distance"].as_f64(),
-                            body["moving_time"].as_f64(),
-                        ),
-                        Err(_) => false,
-                    },
+                || match crate::persistence::feed_match::Facts::read(row)? {
+                    Some(facts) => judge.admits(&facts, true),
+                    None => false,
                 };
             if !hit {
                 continue;
             }
             if by_name.is_some() {
                 named.push((
-                    row.get::<_, Option<String>>(7)?
+                    row.get::<_, Option<String>>(10)?
                         .map(|n| crate::persistence::name_fold::fold_name(&n)),
-                    row.get(3)?,
-                    row.get(4)?,
+                    row.get(8)?,
+                    row.get(9)?,
                 ));
             } else if (first..last).contains(&matched) {
-                let key = row.get::<_, String>(3)?;
+                let key = row.get::<_, String>(8)?;
                 let web_id =
-                    super::intervals_web_id(&key, row.get::<_, Option<String>>(4)?.as_deref());
+                    super::intervals_web_id(&key, row.get::<_, Option<String>>(9)?.as_deref());
                 take(row.get(0)?, key, web_id);
             }
             matched += 1;
@@ -2213,7 +2302,8 @@ pub(crate) mod pooled {
         if super::codec::track_blob_carries_elevation(&blob) == Some(false) {
             return None;
         }
-        let super::codec::TrackRead::Present(points) = super::codec::TrackRead::from_blob(&blob)
+        let super::codec::TrackRead::Present(points) =
+            super::codec::TrackRead::of_row(conn, id, &blob)
         else {
             return None;
         };
@@ -2866,6 +2956,7 @@ impl PersistentEngine {
                  ON CONFLICT(activity_id) DO UPDATE SET date=excluded.date, raw=excluded.raw, updated_at=excluded.updated_at",
                 params![id, body.date as i64, body.raw],
             )?;
+            super::body_check::stamp(&self.db, id)?;
             self.write_activity_metrics(&[&metrics], true)?;
             self.db.execute_batch("COMMIT")?;
             Ok::<_, rusqlite::Error>(written)
@@ -2877,7 +2968,7 @@ impl PersistentEngine {
                 return Err(error);
             }
         };
-        self.activity_metrics.insert(id.to_owned(), metrics);
+        self.cache_metrics(metrics);
         self.publish_written_track(id, coords, series, written, track_replaced);
         Ok(())
     }
@@ -3083,6 +3174,69 @@ impl PersistentEngine {
             self.sweep_tiles_for(vec![bounds], "withdrawn track");
         }
         Ok(())
+    }
+
+    /// Write a ride's track back over a stored row that failed its check,
+    /// keeping the ride, its series and its place in every section: the
+    /// points are the ones the row held before it was damaged, so nothing
+    /// measured from them moves.
+    pub(crate) fn restore_stored_track(&mut self, id: &str, coords: &[GpsPoint]) -> SqlResult<()> {
+        let tx = self.db.unchecked_transaction()?;
+        self.store_gps_track(id, coords)?;
+        self.record_elevation_state(&[(id.to_owned(), crate::ffi::elevation_state_of(coords))])?;
+        self.record_elevation_source(&[(
+            id.to_owned(),
+            elevation_source_of(coords, ElevationSeries::Recorded),
+        )])?;
+        tx.commit()?;
+        self.signature_cache.pop(&id.to_string());
+        self.invalidate_perf_cache();
+        Ok(())
+    }
+
+    /// Write a ride's body back over a stored row that failed its check, from
+    /// a source that holds the same body: the kept original or a sealed pack.
+    pub(crate) fn restore_stored_body(&mut self, id: &str, date: i64, raw: &str) -> SqlResult<()> {
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            "UPDATE activity_bodies SET date = ?2, raw = ?3 WHERE activity_id = ?1",
+            params![id, date, raw],
+        )?;
+        super::body_check::stamp(&tx, id)?;
+        tx.commit()?;
+        self.signature_cache.pop(&id.to_string());
+        Ok(())
+    }
+
+    /// Let a ride's refused body go when intervals.icu sends it again, so the
+    /// census owes the download. False for a ride that nothing sends again:
+    /// one made here, read from a file, or without a census row.
+    pub(crate) fn withdraw_body(&mut self, id: &str) -> SqlResult<bool> {
+        let refills: bool = self.db.query_row(
+            "SELECT EXISTS (
+                 SELECT 1 FROM activity_census c
+                 WHERE c.intervals_id = ?1
+                    OR c.intervals_id = (SELECT a.intervals_id FROM activities a WHERE a.id = ?1))
+                AND ?1 NOT LIKE 'local-%' AND ?1 NOT LIKE 'src-file-%' AND ?1 NOT LIKE 'demo-%'",
+            params![id],
+            |row| row.get(0),
+        )?;
+        if !refills {
+            return Ok(false);
+        }
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM activity_bodies WHERE activity_id = ?1",
+            params![id],
+        )?;
+        tx.execute(
+            "UPDATE activity_census SET fetched_sync_date = NULL
+             WHERE intervals_id = ?1
+                OR intervals_id = (SELECT a.intervals_id FROM activities a WHERE a.id = ?1)",
+            params![id],
+        )?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// `stamp_kept_departure` in a transaction of its own.
@@ -3292,7 +3446,12 @@ impl PersistentEngine {
              DELETE FROM route_names;
              DELETE FROM route_numbers;
              DELETE FROM heatmap_hidden_activities;
+             DELETE FROM saved_views;
+             DELETE FROM library_sources;
+             DELETE FROM athlete_thresholds;
+             DELETE FROM zone_settings;
              DELETE FROM exercise_set_corrections;
+             DELETE FROM activity_edits;
              DELETE FROM gps_tracks;
              DELETE FROM signatures;
              DELETE FROM activities;
@@ -3312,9 +3471,12 @@ impl PersistentEngine {
              DELETE FROM calendar_event_bodies;
              DELETE FROM exercise_sets;
              DELETE FROM ride_originals;
+             DELETE FROM ride_original_extras;
              DELETE FROM file_track_checks;
+             DELETE FROM stored_part_repairs;
              DELETE FROM pack_state;
              DELETE FROM ride_identity;
+             DELETE FROM ride_sources;
              DELETE FROM exercise_usage;
              DELETE FROM exercise_followers;
              DELETE FROM strength_signatures;
@@ -3344,7 +3506,10 @@ impl PersistentEngine {
              DELETE FROM route_group_sizes;
              DELETE FROM linked_devices;
              DELETE FROM linked_watches;
-             DELETE FROM linked_refusals;",
+             DELETE FROM linked_refusals;
+             DELETE FROM import_entries;
+             DELETE FROM import_runs;
+             DELETE FROM import_seen;",
         )?;
         // The session tables are the athlete's own, listed once in
         // `SESSION_TABLES` beside the record backup. Reversed, a child table
@@ -3371,6 +3536,7 @@ impl PersistentEngine {
             super::cutover::CUTOVER_ARCHIVE_KEY,
             super::settings_keys::SECTION_CONFIG_JSON,
             super::settings_keys::ATHLETE_ID,
+            super::settings_keys::LIBRARY_ID,
             super::settings_keys::SECTION_PROXIMITY_THRESHOLD,
             super::settings_keys::SECTION_MIN_LENGTH,
             super::settings_keys::SECTION_MIN_ACTIVITIES,
@@ -3401,11 +3567,7 @@ impl PersistentEngine {
             crate::objects::sync::WELLNESS_ANSWERED_KEY,
         ];
         let mut stmt = tx.prepare("DELETE FROM settings WHERE key = ?")?;
-        for key in library_keys
-            .into_iter()
-            .chain(crate::net::garmin::pull::SETTING_KEYS)
-            .chain(crate::net::import::SETTING_KEYS)
-        {
+        for key in library_keys {
             stmt.execute(params![key])?;
         }
         drop(stmt);
@@ -3425,6 +3587,14 @@ impl PersistentEngine {
                 params![prefix],
             )?;
         }
+        // A copy of the library that went is not a copy of the next one, and
+        // an item mark names an activity, section or route of the one that
+        // went. Those go last, since every delete above fed them; the domain
+        // marks name nothing and stay with the clock.
+        tx.execute("DELETE FROM link_marks WHERE item <> ''", [])?;
+        super::link_feed::mint_epoch(&tx)?;
+        // The library that went took its id, and the empty one is another.
+        super::settings::mint_library_id(&tx)?;
         tx.commit()?;
         // A collection a linked browser was sending is the deleted library's
         // too, and its spool is the athlete's rides on disk.
@@ -3525,16 +3695,18 @@ impl PersistentEngine {
     /// Every spared section comes back memberless until the next detect
     /// re-matches it.
     /// An activity is deleted only when intervals.icu sends it again; a key
-    /// minted here with no upload behind it stays, and `activities_kept`
-    /// counts it.
+    /// minted here, a row read from a file and one holding a file original
+    /// stay even when linked to an intervals.icu page, and `activities_kept`
+    /// counts them.
     pub fn clear_derived(&mut self) -> SqlResult<DerivedClear> {
         let tx = self.db.unchecked_transaction()?;
         let sections_removed = wipe_derived_catalogue(&tx)?;
-        // Only a row intervals.icu sends again is the engine's to delete: a
-        // key minted here with no upload behind it has no other copy.
+        // Only a row every part of which comes back is the engine's to delete:
+        // a key minted here, or an imported file's row, may be linked to a
+        // page that serves no track, and has no other copy.
         let doomed = format!(
             "FROM activities a WHERE {} AND {REFERENCE_ACTIVITY_EXCLUSION}",
-            super::streams::SERVER_REFILLABLE_SQL,
+            super::streams::CLEAR_DROPPABLE_SQL,
         );
         // A row that fails to read is an unreadable dormant reference, and the
         // clear stops there rather than keep going with a partial list.
@@ -3556,6 +3728,9 @@ impl PersistentEngine {
         tx.execute("DELETE FROM processed_activities", [])?;
         tx.execute("DELETE FROM evidence_cache", [])?;
         super::attempts::release_held_leases_in(&tx, self.lease_generation()?)?;
+        // Every section and many activities are about to be derived again, so
+        // a copy made before the clear is read again rather than patched.
+        super::link_feed::mint_epoch(&tx)?;
         tx.commit()?;
 
         // A removed activity stays a phantom member of a carried section
@@ -3777,6 +3952,9 @@ impl PersistentEngine {
              VALUES (?, ?, ?)",
             params![id, track_data, coords.len() as i64],
         )?;
+        // The line the activity is drawn with among others is read from the
+        // same track, so it is written with it.
+        super::activity_lines::write(&self.db, id, coords)?;
         // A stored shape that names this ride while it was absent is settled
         // against it here, the one place a stream arrives.
         super::sections::history::settle_orphaned_references_on(&self.db, id, coords)?;
@@ -4926,6 +5104,7 @@ impl PersistentEngine {
                 params![synced_id, activity_id],
             )?;
             self.rehome_sessions_held_by(activity_id, synced_id, intervals_id)?;
+            super::activity_edits::rehome(&self.db, activity_id, synced_id)?;
             let memory = self.remove_activity_rows(activity_id)?;
             self.commit_activity_removal(memory)
         })();
@@ -4971,6 +5150,7 @@ impl PersistentEngine {
                 params![kept, copy],
             )?;
             self.rehome_sessions_held_by(copy, kept, intervals_id)?;
+            super::activity_edits::rehome(&self.db, copy, kept)?;
             let memory = self.remove_activity_rows(copy)?;
             let tracked: bool = self.db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM activities WHERE id = ?)",
@@ -4995,6 +5175,7 @@ impl PersistentEngine {
                         "UPDATE activity_bodies SET date = ?, raw = ? WHERE activity_id = ?",
                         params![date, raw, kept],
                     )?;
+                    super::body_check::stamp(&self.db, kept)?;
                     let metrics = metrics_from_body(raw, date, kept)?;
                     self.write_activity_metrics(&[&metrics], true)?;
                     Some(metrics)
@@ -5019,7 +5200,7 @@ impl PersistentEngine {
         let bounds = self.activity_metadata.get(copy).map(|m| m.bounds);
         self.forget_activity_in_memory(copy);
         if let Some(metrics) = metrics {
-            self.activity_metrics.insert(kept.to_owned(), metrics);
+            self.cache_metrics(metrics);
         }
         self.rebuild_spatial_index();
         if let Some(bounds) = bounds {
@@ -5147,11 +5328,11 @@ impl PersistentEngine {
     /// own or when no other row claims the id.
     pub fn settle_server_keyed_copy(&mut self, copy_id: &str) -> SqlResult<bool> {
         let claims = self.claimed_keys_of(&[copy_id.to_string()])?;
-        if claims.get(copy_id).is_none_or(|claimed| claimed == copy_id) {
+        let Some(claimed) = claims.get(copy_id).filter(|claimed| *claimed != copy_id) else {
             return Ok(false);
-        }
+        };
         self.db.execute_batch("BEGIN IMMEDIATE")?;
-        let dropped = drop_trackless_copy(&self.db, copy_id)
+        let dropped = drop_trackless_copy(&self.db, copy_id, claimed)
             .and_then(|dropped| self.db.execute_batch("COMMIT").map(|()| dropped));
         match dropped {
             Ok(true) => {
@@ -5404,7 +5585,7 @@ impl PersistentEngine {
             for row in rows {
                 match row {
                     Ok((id, bytes)) => {
-                        let read = TrackRead::from_blob(&bytes);
+                        let read = TrackRead::of_row(&self.db, &id, &bytes);
                         if let TrackRead::Corrupt(reason) = &read {
                             log::warn!("[tracks_batch] activity {}: corrupt track, {}", id, reason);
                         }
@@ -5541,6 +5722,7 @@ impl PersistentEngine {
             )?;
             for (activity_id, date, raw) in rows {
                 stmt.execute(params![activity_id, date, raw])?;
+                super::body_check::stamp(&tx, activity_id)?;
             }
         }
         tx.commit()
@@ -5644,7 +5826,10 @@ impl PersistentEngine {
             let moved = matches!(fetched, Some(Some(ref at)) if at != version);
             if moved {
                 db.execute(
-                    "DELETE FROM interval_bodies WHERE activity_id = ?1",
+                    &format!(
+                        "DELETE FROM interval_bodies WHERE activity_id = ?1 AND NOT ({})",
+                        super::file_track_checks::laps_from_file_of("?1")
+                    ),
                     params![activity_id],
                 )?;
             }
@@ -5702,6 +5887,7 @@ impl PersistentEngine {
         let result = (|| {
             for (id, date, raw) in rows {
                 self.db.execute(upsert, params![id, date, raw])?;
+                super::body_check::stamp(&self.db, id)?;
             }
             self.write_activity_metrics(&metrics.iter().collect::<Vec<_>>(), true)?;
             let answer = inside(&self.db)?;
@@ -5716,8 +5902,7 @@ impl PersistentEngine {
             }
         };
         for metric in metrics {
-            self.activity_metrics
-                .insert(metric.activity_id.clone(), metric);
+            self.cache_metrics(metric);
         }
         self.invalidate_perf_cache();
         Ok(answer)
@@ -5771,7 +5956,7 @@ impl PersistentEngine {
                 };
                 rows[index].0 = claimed.clone();
                 metrics[index].activity_id = claimed.clone();
-                if claimed != upstream_id && drop_trackless_copy(&self.db, upstream_id)? {
+                if claimed != upstream_id && drop_trackless_copy(&self.db, upstream_id, claimed)? {
                     orphans.push(upstream_id.clone());
                 }
             }
@@ -5799,10 +5984,12 @@ impl PersistentEngine {
             ))?;
             let mut invalidate = self.db.prepare(&format!(
                 "DELETE FROM interval_bodies WHERE activity_id = ?3
+                 AND NOT ({file_laps})
                  AND EXISTS (SELECT 1 FROM activity_census c
                              WHERE c.athlete_id = ?1 AND c.intervals_id = ?2
                                AND c.fetched_sync_date IS NOT NULL
                                AND ({changed}))",
+                file_laps = super::file_track_checks::laps_from_file_of("?3"),
                 changed = CENSUS_ROW_CHANGED.as_str()
             ))?;
             let mut mark = self.db.prepare(&format!(
@@ -5816,11 +6003,19 @@ impl PersistentEngine {
             {
                 if !keeps {
                     body.execute(params![local_id, date, raw, athlete_id, upstream_id])?;
+                    super::body_check::stamp(&self.db, local_id)?;
                     if super::activity_held_back::sync_from_body(&self.db, local_id, raw)? {
                         newly_held_back += 1;
                     }
                 }
                 invalidate.execute(params![athlete_id, upstream_id, local_id])?;
+                super::ride_sources::record(
+                    &self.db,
+                    local_id,
+                    super::ride_sources::INTERVALS,
+                    upstream_id,
+                    chrono::Utc::now().timestamp(),
+                )?;
             }
             drop(body);
             drop(invalidate);
@@ -5848,8 +6043,7 @@ impl PersistentEngine {
             self.activity_metrics.remove(orphan);
         }
         for metric in metrics {
-            self.activity_metrics
-                .insert(metric.activity_id.clone(), metric);
+            self.cache_metrics(metric);
         }
         self.invalidate_perf_cache();
         Ok(())
@@ -6027,7 +6221,7 @@ pub(crate) fn for_each_track_on(
             }
         };
         walk.visited += 1;
-        match TrackRead::from_blob(&blob) {
+        match TrackRead::of_row(conn, &id, &blob) {
             TrackRead::Present(points) => f(&id, &points),
             TrackRead::Missing => f(&id, &[]),
             TrackRead::Corrupt(reason) => {
@@ -6148,8 +6342,8 @@ mod tests {
             )
             .unwrap();
 
-        assert!(drop_trackless_copy(&engine.db, "copy").unwrap());
-        assert!(drop_trackless_copy(&engine.db, "lone").unwrap());
+        assert!(drop_trackless_copy(&engine.db, "copy", "kept").unwrap());
+        assert!(drop_trackless_copy(&engine.db, "lone", "kept").unwrap());
 
         let days: Vec<(String, i64)> = engine
             .db
@@ -6757,6 +6951,30 @@ mod tests {
     }
 
     #[test]
+    fn removing_an_activity_forgets_the_file_digest_that_made_it() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        engine
+            .db
+            .execute_batch(
+                "INSERT INTO import_seen (sha256, outcome, activity_id, seen_at)
+                 VALUES ('aa', 'stored', 'src-file-1', 0), ('bb', 'stored', 'src-file-2', 0)",
+            )
+            .unwrap();
+
+        delete_activity_keyed_rows(&engine.db, "src-file-1", KeepAthleteRows::No).unwrap();
+
+        let left: Vec<String> = engine
+            .db
+            .prepare("SELECT sha256 FROM import_seen")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(left, vec!["bb"]);
+    }
+
+    #[test]
     fn clearing_derived_keeps_rides_no_sync_refills() {
         let mut engine = PersistentEngine::in_memory().unwrap();
         for id in [
@@ -6780,11 +6998,11 @@ mod tests {
 
         assert_eq!(
             held_ids(&engine),
-            vec!["local-rec", "src-fit-abc", "src-garmin-777"]
+            vec!["local-rec", "local-sent", "src-fit-abc", "src-garmin-777"]
         );
-        assert_eq!(cleared.activities_removed, 2);
-        assert_eq!(cleared.activities_kept, 3);
-        for id in ["local-rec", "src-fit-abc", "src-garmin-777"] {
+        assert_eq!(cleared.activities_removed, 1);
+        assert_eq!(cleared.activities_kept, 4);
+        for id in ["local-rec", "local-sent", "src-fit-abc", "src-garmin-777"] {
             let tracks: i64 = engine
                 .db
                 .query_row(
@@ -6895,22 +7113,18 @@ mod tests {
 
     #[test]
     fn clear_forgets_garmin_pull_state() {
+        use crate::persistence::library_sources::{FfiSourceKind, add, cursor_get, cursor_set};
         let mut engine = PersistentEngine::in_memory().unwrap();
-        for key in crate::net::garmin::pull::SETTING_KEYS
-            .into_iter()
-            .chain(crate::net::import::SETTING_KEYS)
-        {
-            engine.set_setting(key, "1").unwrap();
+        add(&engine.db, FfiSourceKind::Garmin, None, None, 1).unwrap();
+        for key in crate::net::garmin::pull::SETTING_KEYS {
+            cursor_set(&engine.db, FfiSourceKind::Garmin, key, "1", 1).unwrap();
         }
 
         engine.clear().unwrap();
 
-        for key in crate::net::garmin::pull::SETTING_KEYS
-            .into_iter()
-            .chain(crate::net::import::SETTING_KEYS)
-        {
+        for key in crate::net::garmin::pull::SETTING_KEYS {
             assert_eq!(
-                engine.get_setting(key).unwrap(),
+                cursor_get(&engine.db, FfiSourceKind::Garmin, key).unwrap(),
                 None,
                 "{key} survived the wipe"
             );
@@ -7823,10 +8037,15 @@ mod tests {
         // on purpose: a sync that removes an activity and stores it again must
         // not show it on the heatmap, and `exercise_set_corrections` for the
         // same reason: the exercises the athlete chose are put back on the
-        // sets of the file stored again.
+        // sets of the file stored again. `import_entries` names the row a scan
+        // matched an entry to, a record of that scan: confirming asks the
+        // library again, so a removed row is never written to through it.
+        // `activity_edits` likewise: the name the athlete gave is laid over
+        // the body stored again.
         let cascaded = [
             "gps_tracks",
             "signatures",
+            "activity_lines",
             "time_streams",
             "section_activities",
             "processed_activities",
@@ -7835,7 +8054,9 @@ mod tests {
             "push_runs",
             "heatmap_hidden_activities",
             "exercise_set_corrections",
+            "activity_edits",
             "activity_curves",
+            "import_entries",
         ];
         let uncovered: Vec<&String> = tables
             .iter()

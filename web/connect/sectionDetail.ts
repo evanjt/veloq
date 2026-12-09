@@ -24,6 +24,33 @@ export function askOf(id: string, period: Period, sport: string | null, today: D
   };
 }
 
+/** The asks of the section page's three reads for a period and a sport. */
+export function sectionPageAsks(id: string, period: Period, sport: string | null, today: Date) {
+  return {
+    detail: { id },
+    performance: askOf(id, period, sport, today),
+    history: { id },
+  };
+}
+
+/**
+ * Every read the section page asks for one section as it opens, in the order the page asks
+ * them. The sync fills the copy with these, so a read the page adds here is kept without a
+ * second list.
+ */
+export function sectionReads(
+  _queries: { speaks(version: number): boolean },
+  id: string,
+  today = new Date()
+): { method: keyof Methods; args: object }[] {
+  const asks = sectionPageAsks(id, SECTION_PERIOD, null, today);
+  return [
+    { method: 'section.detail', args: asks.detail },
+    { method: 'section.performance', args: asks.performance },
+    { method: 'section.history', args: asks.history },
+  ];
+}
+
 export type Direction = 'forward' | 'reverse';
 
 const forward = (direction: string) => direction !== 'reverse';

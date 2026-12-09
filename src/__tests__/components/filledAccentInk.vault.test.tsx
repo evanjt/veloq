@@ -143,7 +143,8 @@ describe('the recording control bar', () => {
           expect(style.backgroundColor).toBe(palette.surfaceRaised);
           expect(style.borderColor).toBe(palette.controlBoundary);
           expect(style.borderWidth).toBeGreaterThan(0);
-          expect(glyph.props.color).toBe(palette.textPrimary);
+          // The ink is the icon button's own, the secondary icon ink on an unfilled ground.
+          expect(glyph.props.color).toBe((isDark ? darkColors : colors).iconSecondary);
           expect(contrastRatio(glyph.props.color, palette.surfaceRaised)).toBeGreaterThanOrEqual(
             4.5
           );

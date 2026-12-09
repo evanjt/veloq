@@ -86,8 +86,11 @@ describe('notification handler differentiation', () => {
 
     const handlerCall = (Notifications.setNotificationHandler as jest.Mock).mock.calls[0][0];
     const insightNotification = {
-      request: { identifier: 'some-insight-uuid' },
-    } as Notifications.Notification;
+      request: {
+        identifier: 'some-insight-uuid',
+        content: { data: { route: '/insights' } },
+      },
+    } as unknown as Notifications.Notification;
 
     return handlerCall
       .handleNotification(insightNotification)

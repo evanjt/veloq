@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 
 /** The raised surface a card, a manage panel and a stat tile share, as Paper props. */
 export const CARD_SURFACE = {
-  p: 'var(--space-md)',
+  p: 'var(--web-space-md)',
   radius: 'lg',
   bg: 'var(--colour-surface-raised)',
   c: 'var(--colour-text-primary)',
@@ -55,8 +55,8 @@ export function CardHeader(props: {
       data-kit="card-header"
       justify="space-between"
       wrap="nowrap"
-      gap="var(--space-sm)"
-      mb="var(--space-sm-plus)"
+      gap="var(--web-space-sm)"
+      mb="var(--web-space-sm-plus)"
     >
       <h2>{props.title}</h2>
       {props.actions ? <div>{props.actions}</div> : null}

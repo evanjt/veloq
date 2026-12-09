@@ -24,6 +24,7 @@ import {
   smallElementShadow,
   stroke,
   themePalette,
+  sizes,
 } from '@/theme';
 import * as haptics from './haptics';
 import { useGestureCallback } from './useGestureCallback';
@@ -309,8 +310,8 @@ const styles = StyleSheet.create({
     ...smallElementShadow(),
   },
   handleBar: {
-    width: 8,
-    height: 2,
+    width: sizes.handleGripWidth,
+    height: sizes.handleGripHeight,
     borderRadius: layout.borderRadiusFull,
   },
 });

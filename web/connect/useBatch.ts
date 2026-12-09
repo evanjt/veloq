@@ -3,12 +3,14 @@
 // A refusal stops the batch where it stands and shows the engine's text: with writes
 // already accepted the toast says it and its undo takes back those writes only.
 
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
 import { refusalText } from './link';
 import type { Methods } from './schema';
 import { useToast } from './ui';
+import { PhoneInFront } from './useRead';
 import type { ToastOpen } from './ui/Toast';
 import { UNLESS_STORED, type Matcher, type QueryClient } from './query';
 
@@ -20,6 +22,8 @@ export type Undo = readonly Write[] | ((answers: readonly unknown[]) => readonly
 export type Batch = {
   /** The engine's refusal of the last batch, or null. */
   refusal: string | null;
+  /** The reason a control that writes is disabled, as a string key, or null while a write can go. */
+  blocked: ParseKeys | null;
   /**
    * Send `writes` in order. `message` is what the toast says, and `undo` the writes that take
    * them back, or a function of the answers when the engine says what a write changed; with
@@ -82,10 +86,12 @@ export function useBatch(
 ): Batch {
   const toast = useToast();
   const { t } = useTranslation();
+  const inFront = useContext(PhoneInFront);
   const [refusal, setRefusal] = useState<string | null>(null);
   const textOf = (error: Error) => refusalText(error, t) || failed;
   return {
     refusal,
+    blocked: inFront ? null : 'connectPage.sync.needsPhoneWrite',
     async run(writes, message, undo, undoLabel, open) {
       if (writes.length === 0) return true;
       const { answers, refused } = await sendAll(phone, writes, reads);

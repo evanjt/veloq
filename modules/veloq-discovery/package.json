@@ -1,0 +1,17 @@
+{
+  "name": "veloq-discovery",
+  "version": "0.1.0",
+  "description": "Announces the phone's link service on the local network through the platform's own service discovery",
+  "main": "index.ts",
+  "author": "Evan Thomas <evan@evanjt.com>",
+  "homepage": "https://github.com/evanjt/veloq",
+  "license": "MIT",
+  "peerDependencies": {
+    "expo": "*",
+    "react": "*",
+    "react-native": "*"
+  },
+  "devDependencies": {
+    "expo-modules-core": "*"
+  }
+}

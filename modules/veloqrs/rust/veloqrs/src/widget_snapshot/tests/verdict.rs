@@ -395,6 +395,7 @@ fn a_slower_pace_draws_as_a_decline() {
 fn a_longer_week_is_judged_an_improvement() {
     let mut d = data(WidgetWellnessSummary::default(), sparklines());
     d.summary.current_week = week(4, 14_400.0, 1.0);
+    d.summary.week_hours_trend = glyph("↑");
     let mut ctx = context();
     ctx.summary_card.as_mut().unwrap().supporting_metrics = vec!["weekHours".to_string()];
     let s = compose(&d, &ctx, clock());

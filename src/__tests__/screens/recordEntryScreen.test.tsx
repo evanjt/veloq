@@ -41,6 +41,11 @@ type Listener = (payload?: unknown) => void;
 const mockListeners: Record<string, Listener[]> = {};
 let mockEvents: FfiPlannedEvent[] = [];
 
+jest.mock('@tanstack/react-query', () => {
+  const actual = jest.requireActual('@tanstack/react-query');
+  const queryClient = new actual.QueryClient();
+  return { ...actual, useQueryClient: () => queryClient };
+});
 jest.mock('veloqrs', () =>
   require('../__shared__/veloqrsStub').withOverrides(
     require('../__shared__/veloqrsStub').namespacesOver(() =>
@@ -51,6 +56,7 @@ jest.mock('veloqrs', () =>
 jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => true,
   getEngine: () => ({
+    getSetting: (key: string) => (key === '__library_id' ? 'lib-9' : undefined),
     getPlannedEvents: () => mockEvents,
     getNearbyPlaces: () => [],
     getRecordScreenData: () => undefined,
@@ -191,6 +197,16 @@ beforeEach(() => {
     activeSources: {},
     suppliedKinds: {},
     isLoaded: true,
+  });
+});
+
+describe('a session already in the store', () => {
+  it('is returned to for a files library, which has a library id and no athlete', async () => {
+    useAuthStore.setState({ athleteId: null, isAuthenticated: true, authMethod: 'files' });
+    useRecordingStore.getState().startRecording('Ride', 'gps');
+    expect(useRecordingStore.getState().athleteId).toBe('lib-9');
+    await render(<RecordScreen />);
+    expect(replaceTo).toHaveBeenCalledWith('/recording/Ride');
   });
 });
 

@@ -46,6 +46,25 @@ pub extern "C" fn exposed() -> bool {
   expect(result.output).toContain('exposed must be enclosed by ffi_refuse_on_panic');
 });
 
+it('allows a function path as the call, which does no work before the refusal', () => {
+  const result = checkFixture(`
+#[unsafe(no_mangle)]
+pub extern "C" fn exposed() -> bool {
+    crate::ffi_refuse_on_panic("exposed", false, super::answer)
+}`);
+  expect(result).toEqual({ status: 0, output: '' });
+});
+
+it('rejects a call result in place of the closure, which runs before the refusal', () => {
+  const result = checkFixture(`
+#[unsafe(no_mangle)]
+pub extern "C" fn exposed() -> bool {
+    crate::ffi_refuse_on_panic("exposed", false, super::answer())
+}`);
+  expect(result.status).toBe(1);
+  expect(result.output).toContain('exposed must be enclosed by ffi_refuse_on_panic');
+});
+
 it('allows a free function that only releases its input', () => {
   const result = checkFixture(`
 #[unsafe(no_mangle)]

@@ -15,7 +15,8 @@ import { act, render, waitFor } from '@testing-library/react-native';
 import { AuthGate } from '@/app/_layout';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useEngineStatus } from '@/features/routes/stores/EngineStatusStore';
-import { rememberStoredActivityCount } from '@/shared/storage';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { readLibraryIdMirror, rememberStoredActivityCount } from '@/shared/storage';
 import { launchIdentityAction } from '@/features/auth/lib/launchIdentity';
 
 jest.mock('@/shared/storage', () => ({
@@ -64,6 +65,7 @@ jest.mock('@/features/auth', () => ({
   ...jest.requireActual('@/features/auth/lib/launchIdentity'),
   promptAccountMismatch: () => mockPrompt(),
   getCachedAthleteId: async () => mockEngineHolder.engine?.getSetting('__athlete_id') ?? null,
+  getLibraryId: jest.requireActual('@/features/auth/lib/accountChange').getLibraryId,
   nameLibrary: jest.requireActual('@/features/auth/lib/accountChange').nameLibrary,
 }));
 
@@ -183,6 +185,22 @@ it('opens the library and takes the athlete to the tabs, with no credential', as
   expect(held.setSyncCredentials).not.toHaveBeenCalled();
 });
 
+it('mirrors the id the engine minted for the library, which a cold start at the login screen reads', async () => {
+  await AsyncStorage.clear();
+  mockEngineHolder.engine = unnamedLibrary({
+    getSetting: jest.fn((key: string) => (key === '__library_id' ? 'library-7' : undefined)),
+  });
+  await render(<AuthGate>{null}</AuthGate>);
+
+  await act(async () => {
+    useAuthStore.getState().enterFilesMode();
+  });
+
+  await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
+  await act(async () => {});
+  await expect(readLibraryIdMirror()).resolves.toBe('library-7');
+});
+
 it('stays on the tabs rather than redirecting to the login screen', async () => {
   mockSegments.current = ['(tabs)'];
   await render(<AuthGate>{null}</AuthGate>);
@@ -240,4 +258,27 @@ it('keeps every row when an athlete signs in over the library, and names it for 
   expect(mockPrompt).not.toHaveBeenCalled();
   expect(stamped(held)).toBe(true);
   expect(rememberStoredActivityCount).toHaveBeenCalledWith(5);
+});
+
+it('takes up an import a kill left running once the library is open', async () => {
+  const order: string[] = [];
+  mockEngineHolder.engine = unnamedLibrary({
+    initWithPath: jest.fn(() => {
+      order.push('open');
+      return true;
+    }),
+    resumeImport: jest.fn(() => {
+      order.push('resume');
+      return null;
+    }),
+  });
+  await render(<AuthGate>{null}</AuthGate>);
+
+  await act(async () => {
+    useAuthStore.getState().enterFilesMode();
+  });
+
+  await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
+  expect(mockEngineHolder.engine!.resumeImport).toHaveBeenCalledTimes(1);
+  expect(order).toEqual(['open', 'resume']);
 });

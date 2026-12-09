@@ -1,0 +1,19 @@
+# The screens and sheets no deep link opens, reached by tapping through the app from demo mode.
+# Run setup.yaml first with the same THEME. Each capture lands in screenshots/design-refs/THEME
+# and is taken only when its screen shows.
+appId: ${APP_ID}
+---
+- runFlow: nav/settings.yaml
+- runFlow: nav/about.yaml
+- runFlow: nav/backup.yaml
+- runFlow: nav/sheets-settings.yaml
+- runFlow: nav/activity.yaml
+- runFlow: nav/fitness.yaml
+- runFlow: nav/insights.yaml
+- runFlow: nav/map.yaml
+- runFlow: nav/preview.yaml
+- runFlow: nav/detail-screens.yaml
+- runFlow: nav/recording.yaml
+- runFlow: nav/recording-types.yaml
+- runFlow: nav/section-laps.yaml
+- runFlow: nav/login.yaml

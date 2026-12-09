@@ -48,24 +48,22 @@ tags:
     commands:
       - takeScreenshot: "screenshots/long-press-no-sections-skipped"
 
-# Long-press the first section card only if it's actually rendered.
+# Hold-to-scrub sits on the row's sparkline, not the row: a press elsewhere on
+# the row is a tap and opens the section. Long-press the first sparkline only
+# if it is rendered. The scrub ends when the press lifts, so no release tap.
 - runFlow:
     when:
       visible:
-        id: "section-inline-plot-0"
+        id: "section-inline-sparkline-0"
     commands:
       - longPressOn:
-          id: "section-inline-plot-0"
+          id: "section-inline-sparkline-0"
 
       - waitForAnimationToEnd:
           timeout: 1500
-      - takeScreenshot: "screenshots/long-press-highlighted"
-      # Release (tap elsewhere) to return to default state
-      - tapOn:
-          id: "activity-sections-list"
-      - waitForAnimationToEnd:
-          timeout: 1000
       - takeScreenshot: "screenshots/long-press-released"
+      - assertVisible:
+          id: "activity-sections-list"
 
 - assertNotVisible:
     text: "NaN"

@@ -52,8 +52,13 @@ impl FitnessManager {
     ) -> Result<Option<crate::persistence::curves::FfiPowerCurve>, VeloqError> {
         let days = crate::ffi_types::int_from_wire(days);
         let (_, curve) = with_reader(|conn| {
-            crate::persistence::curves::pooled::power_curve(conn, &sport, days)
-                .map_err(|err| VeloqError::database(err.to_string()))
+            crate::persistence::curves::pooled::power_curve_with_unserved(
+                conn,
+                &sport,
+                days,
+                crate::widget_snapshot::Clock::now(),
+            )
+            .map_err(|err| VeloqError::database(err.to_string()))
         })??;
         Ok(curve)
     }
@@ -80,8 +85,14 @@ impl FitnessManager {
     ) -> Result<Option<crate::persistence::curves::FfiPaceCurve>, VeloqError> {
         let days = crate::ffi_types::int_from_wire(days);
         let (_, curve) = with_reader(|conn| {
-            crate::persistence::curves::pooled::pace_curve(conn, &sport, days, gap)
-                .map_err(|err| VeloqError::database(err.to_string()))
+            crate::persistence::curves::pooled::pace_curve_with_unserved(
+                conn,
+                &sport,
+                days,
+                gap,
+                crate::widget_snapshot::Clock::now(),
+            )
+            .map_err(|err| VeloqError::database(err.to_string()))
         })??;
         Ok(curve)
     }
@@ -200,6 +211,19 @@ impl FitnessManager {
     ) -> Result<(), VeloqError> {
         with_engine(|e| {
             e.upsert_wellness(&rows)
+                .map_err(|err| VeloqError::database(format!("{}", err)))
+        })?
+    }
+
+    /// Store the days a health platform measured: resting HR, HRV with the
+    /// method it was measured by, weight and sleep seconds. A field fills a day
+    /// only where the day holds none, so what intervals.icu served stays.
+    fn upsert_health_platform_wellness(
+        &self,
+        days: Vec<crate::persistence::wellness::HealthPlatformDay>,
+    ) -> Result<(), VeloqError> {
+        with_engine(|e| {
+            e.upsert_health_platform_wellness(&days)
                 .map_err(|err| VeloqError::database(format!("{}", err)))
         })?
     }

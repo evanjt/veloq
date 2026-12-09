@@ -2,7 +2,7 @@ import React, { useState, useCallback, useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { colors, darkColors, layout, spacing, typography } from '@/theme';
+import { colors, darkColors, layout, spacing, typography, sizes } from '@/theme';
 import { useTheme } from '@/shared/app';
 import { Button, Card, EmptyState, Stepper, CollapsibleSection, Txt } from '@/shared/ui';
 import { readFeedCards } from '@/features/activity/light';
@@ -468,8 +468,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   trafficDot: {
-    width: 12,
-    height: 12,
+    width: sizes.dotLg,
+    height: sizes.dotLg,
     borderRadius: layout.borderRadiusFull,
   },
   expandButton: {

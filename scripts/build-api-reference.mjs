@@ -9,11 +9,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { renderApiReference } from './lib/apiReference.mjs';
+import { renderGettingStarted } from './lib/gettingStarted.mjs';
 import { trackedText } from './lib/indexedSources.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PAGE = 'docs/api/index.html';
+const START = 'docs/api/start/index.html';
 const SCHEMA = 'web/connect/schema.json';
+const SNIPPETS = 'web/connect/pythonSnippets.json';
 
 // The check reads the index, so an unsaved edit in this checkout is not what a landing is judged
 // on. The write path keeps the disk: it renders the schema the developer has just edited into the
@@ -31,9 +34,22 @@ if (process.argv.includes('--check')) {
     console.error('docs/api/index.html is out of date; run: node scripts/build-api-reference.mjs');
     process.exit(1);
   }
+  const snippetText = trackedText(ROOT, SNIPPETS);
+  if (snippetText === undefined) {
+    console.error(`${SNIPPETS} is not in the tree`);
+    process.exit(1);
+  }
+  const start = renderGettingStarted(JSON.parse(snippetText), JSON.parse(schemaText));
+  if ((trackedText(ROOT, START) ?? '') !== start) {
+    console.error(`${START} is out of date; run: node scripts/build-api-reference.mjs`);
+    process.exit(1);
+  }
 } else {
   const schema = JSON.parse(readFileSync(join(ROOT, SCHEMA), 'utf8'));
   const html = renderApiReference(schema);
   mkdirSync(dirname(join(ROOT, PAGE)), { recursive: true });
   writeFileSync(join(ROOT, PAGE), html);
+  const snippets = JSON.parse(readFileSync(join(ROOT, SNIPPETS), 'utf8'));
+  mkdirSync(dirname(join(ROOT, START)), { recursive: true });
+  writeFileSync(join(ROOT, START), renderGettingStarted(snippets, schema));
 }

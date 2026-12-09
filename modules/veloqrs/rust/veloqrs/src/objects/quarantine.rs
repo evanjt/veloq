@@ -37,6 +37,13 @@ pub struct FfiQuarantineReport {
     pub recordings: u32,
     /// Route names the athlete typed.
     pub route_names: u32,
+    /// Rides read from a file or recorded on the phone, carried whole: no
+    /// source serves them again, so the resync would not bring them back.
+    pub rides_carried: u32,
+    /// Rides read from a file that kept neither their rows nor their original.
+    /// Their files are no longer marked as read, so importing them again
+    /// brings them back.
+    pub rides_lost: u32,
 }
 
 /// The quarantine this process did, until something reads it.
@@ -55,6 +62,8 @@ pub(crate) fn record_quarantine(salvaged: &SalvageCounts) {
         intents: salvaged.intents as u32,
         recordings: salvaged.recordings as u32,
         route_names: salvaged.route_names as u32,
+        rides_carried: salvaged.rides_carried as u32,
+        rides_lost: salvaged.rides_lost as u32,
     };
     *LAST.lock_recover() = Some(report);
 }
@@ -82,6 +91,8 @@ mod tests {
             intents: 5,
             recordings: 6,
             route_names: 7,
+            rides_carried: 8,
+            rides_lost: 9,
         }
     }
 
@@ -105,6 +116,8 @@ mod tests {
         assert_eq!(report.intents, 5);
         assert_eq!(report.recordings, 6);
         assert_eq!(report.route_names, 7);
+        assert_eq!(report.rides_carried, 8);
+        assert_eq!(report.rides_lost, 9);
 
         assert_eq!(take_quarantine_report(), None);
     }
@@ -124,6 +137,8 @@ mod tests {
             intents: 0,
             recordings: 0,
             route_names: 0,
+            rides_carried: 0,
+            rides_lost: 0,
         });
 
         assert_eq!(take_quarantine_report().expect("recorded").history, 0);

@@ -14,6 +14,10 @@ pub mod ingest;
 
 pub mod pull;
 
+pub mod redownload;
+
+pub mod wellness;
+
 pub mod wire;
 
 use crate::governor::{self, AuthMethod, Dispatch, Governor, Lane};
@@ -295,6 +299,48 @@ impl GarminClient {
                 return Ok(all);
             }
         }
+    }
+
+    /// Every wellness day from `start` to `end` (inclusive `YYYY-MM-DD`), the
+    /// five answers folded into one record a day. The five fetches run one after
+    /// another; pacing belongs to the caller.
+    pub async fn wellness_days(
+        &self,
+        start: &str,
+        end: &str,
+        dispatch: impl Into<Dispatch>,
+    ) -> Result<Vec<wellness::GarminDay>, GarminError> {
+        let dispatch = dispatch.into();
+        let (start, end) = (start.to_string(), end.to_string());
+        let (s, e) = (start.as_str(), end.as_str());
+        let summaries = self
+            .with_token(dispatch, |t| async move {
+                endpoints::fetch_daily_summaries(&t, s, e, dispatch).await
+            })
+            .await?;
+        let hrv = self
+            .with_token(dispatch, |t| async move {
+                endpoints::fetch_hrv(&t, s, e, dispatch).await
+            })
+            .await?;
+        let sleep = self
+            .with_token(dispatch, |t| async move {
+                endpoints::fetch_sleep(&t, s, e, dispatch).await
+            })
+            .await?;
+        let weight = self
+            .with_token(dispatch, |t| async move {
+                endpoints::fetch_weight(&t, s, e, dispatch).await
+            })
+            .await?;
+        let maxmet = self
+            .with_token(dispatch, |t| async move {
+                endpoints::fetch_maxmet(&t, s, e, dispatch).await
+            })
+            .await?;
+        Ok(wellness::fold_days(
+            &summaries, &hrv, &sleep, &weight, &maxmet,
+        ))
     }
 
     /// The original FIT of one activity, or `None` when Garmin holds none in

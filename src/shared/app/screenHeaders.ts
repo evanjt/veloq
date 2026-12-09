@@ -69,6 +69,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'sheets/language': null,
   'sheets/insight-debug': null,
   'sheets/edit-layout': null,
+  'sheets/activity-edit': null,
   'sheets/exercise-picker': null,
 
   'activity/[id]': { overMap: true },
@@ -98,6 +99,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'detection-settings': { titleKey: 'settings.routesAndSections', largeTitle: true },
   'display-settings': { titleKey: 'settings.display', largeTitle: true },
   experimental: { titleKey: 'experimental.title', largeTitle: true },
+  sources: { titleKey: 'sources.title', largeTitle: true },
   'garmin-connector': { titleKey: 'garmin.title', largeTitle: true },
   'import-collection': { titleKey: 'importCollection.title', largeTitle: true },
   licenses: { titleKey: 'licenses.title', largeTitle: true },
@@ -228,6 +230,7 @@ export const SCREEN_SHEETS: Record<string, SheetEntry> = {
   'sheets/language': 'choose',
   'sheets/insight-debug': 'fullscreen',
   'sheets/edit-layout': 'choose',
+  'sheets/activity-edit': 'choose',
   'sheets/exercise-picker': 'choose',
 };
 
@@ -253,6 +256,7 @@ const SCROLL_ROOT_SHEETS: ReadonlySet<string> = new Set([
   'sheets/language',
   'sheets/insight-debug',
   'sheets/edit-layout',
+  'sheets/activity-edit',
 ]);
 
 /** The height the map sheet's lowest stop shows above the bottom inset: the title and key stats. */

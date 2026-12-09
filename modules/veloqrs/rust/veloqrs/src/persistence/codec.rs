@@ -21,6 +21,17 @@ const POSTCARD_TAG: u8 = 0xC1;
 /// the postcard frame does.
 const POLYLINE_TAG: u8 = 0xC0;
 
+/// Format tag of a quantised track blob that ends in a CRC-32 of its payload.
+/// 0xC2 is msgpack's `false`, which no legacy points blob (always a sequence)
+/// leads with, and no other tag here uses it. Tracks are written in this frame;
+/// [`POLYLINE_TAG`] blobs from before it still read, unchecked.
+const POLYLINE_CRC_TAG: u8 = 0xC2;
+
+/// Format tag of a scalar series blob that ends in a CRC-32 of its payload.
+/// 0xC3 is msgpack's `true`, and no earlier series or postcard frame leads
+/// with it. [`SERIES_TAG`] blobs from before it still read, unchecked.
+const SERIES_CRC_TAG: u8 = 0xC3;
+
 /// Format tag prefixed to a deflated named-rmp blob. 0xC7 is msgpack's `ext 8`,
 /// which rmp-serde writes for none of the types stored here, so a plain blob
 /// from before compression never leads with it. The 4-byte length after the
@@ -50,6 +61,46 @@ fn unframe(tag: u8, bytes: &[u8]) -> Option<&[u8]> {
     let len = u32::from_le_bytes(bytes[1..5].try_into().ok()?) as usize;
     let payload = &bytes[5..];
     (payload.len() == len).then_some(payload)
+}
+
+/// Frame a payload with its length and a trailing CRC-32 of the payload. A
+/// flipped bit inside a varint stream usually still decodes, to different
+/// values, so the stream cannot vouch for itself.
+fn frame_checked(tag: u8, payload: Vec<u8>) -> Vec<u8> {
+    let crc = crc32fast::hash(&payload);
+    let mut out = frame(tag, payload);
+    out.extend_from_slice(&crc.to_le_bytes());
+    out
+}
+
+/// Why a checked frame was refused, so the read names the check that failed.
+fn unframe_checked(tag: u8, bytes: &[u8]) -> Result<&[u8], &'static str> {
+    if bytes.len() < 9 || bytes[0] != tag {
+        return Err("checked frame: too short or wrong tag");
+    }
+    let len = u32::from_le_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]) as usize;
+    if bytes.len() - 9 != len {
+        return Err("checked frame: length prefix disagrees with payload");
+    }
+    let (payload, tail) = bytes[5..].split_at(len);
+    let stored = u32::from_le_bytes([tail[0], tail[1], tail[2], tail[3]]);
+    if crc32fast::hash(payload) != stored {
+        return Err("checked frame: CRC-32 mismatch");
+    }
+    Ok(payload)
+}
+
+/// The payload of a stored track in either polyline frame, the checksum
+/// verified for the new one. `None` means the blob is not a polyline frame.
+fn polyline_payload(bytes: &[u8]) -> Option<Result<&[u8], &'static str>> {
+    match bytes.first()? {
+        &POLYLINE_CRC_TAG => Some(unframe_checked(POLYLINE_CRC_TAG, bytes)),
+        &POLYLINE_TAG => Some(
+            unframe(POLYLINE_TAG, bytes)
+                .ok_or("framed polyline: length prefix disagrees with payload"),
+        ),
+        _ => None,
+    }
 }
 
 fn frame_postcard(payload: Vec<u8>) -> Vec<u8> {
@@ -143,7 +194,7 @@ fn is_rmp_array_header(b: u8) -> bool {
 /// against postcard's ~25. Every earlier container still reads,
 /// so no bulk rewrite runs, a row moves when its activity is next stored.
 pub fn serialize_track_points(points: &[crate::GpsPoint]) -> Vec<u8> {
-    frame(POLYLINE_TAG, encode_polyline(&storable(points)))
+    frame_checked(POLYLINE_CRC_TAG, encode_polyline(&storable(points)))
 }
 
 /// The points of a track the engine will store: the gate the validity mask and
@@ -242,14 +293,14 @@ pub fn deserialize_points(bytes: &[u8]) -> Result<Vec<crate::GpsPoint>, String> 
     let mut steps: Vec<String> = Vec::new();
     let mut claimed = false;
 
-    if first == POLYLINE_TAG {
+    if let Some(payload) = polyline_payload(bytes) {
         claimed = true;
-        match unframe(POLYLINE_TAG, bytes) {
-            Some(payload) => match decode_polyline(payload) {
+        match payload {
+            Ok(payload) => match decode_polyline(payload) {
                 Some(points) => return Ok(points),
                 None => steps.push("framed polyline body: malformed stream".to_string()),
             },
-            None => steps.push("framed polyline: length prefix disagrees with payload".to_string()),
+            Err(reason) => steps.push(reason.to_string()),
         }
     }
 
@@ -316,6 +367,18 @@ impl TrackRead {
         }
     }
 
+    /// Classify one stored `gps_tracks` row of `activity_id`, read through
+    /// `conn`. A row that does not decode is noted as owed a repair. The
+    /// decode every reader of that table goes through; [`Self::from_blob`] is
+    /// for bytes that are not a stored track row.
+    pub(crate) fn of_row(conn: &rusqlite::Connection, activity_id: &str, bytes: &[u8]) -> Self {
+        let read = Self::from_blob(bytes);
+        if matches!(read, TrackRead::Corrupt(_)) {
+            super::part_repairs::note(conn, activity_id, &super::part_repairs::Part::Track);
+        }
+        read
+    }
+
     /// The points, or an empty slice for a missing or corrupt read.
     pub fn points(&self) -> &[crate::GpsPoint] {
         match self {
@@ -364,7 +427,7 @@ pub(crate) fn track_blob(
 /// never synced.
 pub(crate) fn read_track(conn: &rusqlite::Connection, activity_id: &str) -> TrackRead {
     match track_blob(conn, activity_id) {
-        Ok(Some(bytes)) => TrackRead::from_blob(&bytes),
+        Ok(Some(bytes)) => TrackRead::of_row(conn, activity_id, &bytes),
         Ok(None) => TrackRead::Missing,
         Err(e) => TrackRead::Corrupt(format!("track query failed: {e}")),
     }
@@ -706,7 +769,7 @@ pub fn unpack_line(packed: &[i32]) -> Option<Vec<crate::GpsPoint>> {
 /// container whose header does not say (a legacy one), which the caller
 /// decodes.
 pub fn track_blob_carries_elevation(bytes: &[u8]) -> Option<bool> {
-    let payload = unframe(POLYLINE_TAG, bytes)?;
+    let payload = polyline_payload(bytes)?.ok()?;
     let mut pos = 0usize;
     let count = read_varint(payload, &mut pos)?;
     let mode = *payload.get(pos)?;
@@ -847,13 +910,36 @@ pub fn encode_series(values: &[Option<f64>], scale: f64) -> Vec<u8> {
         write_varint(&mut body, zigzag(q - prev));
         prev = q;
     }
-    frame(SERIES_TAG, body)
+    frame_checked(SERIES_CRC_TAG, body)
+}
+
+/// Decode one stored row of `activity_streams`: [`decode_series`], and a row
+/// that does not decode is noted as owed a repair. The read every reader of
+/// that table goes through.
+pub(crate) fn decode_stored_series(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+    kind: &str,
+    bytes: &[u8],
+) -> Option<Vec<Option<f64>>> {
+    let decoded = decode_series(bytes);
+    if decoded.is_none() {
+        super::part_repairs::note(
+            conn,
+            activity_id,
+            &super::part_repairs::Part::Series(kind.to_owned()),
+        );
+    }
+    decoded
 }
 
 /// Decode [`encode_series`] output. `None` on anything truncated, malformed or
 /// not a series blob; never panics on foreign bytes.
 pub fn decode_series(bytes: &[u8]) -> Option<Vec<Option<f64>>> {
-    let body = unframe(SERIES_TAG, bytes)?;
+    let body = match bytes.first()? {
+        &SERIES_CRC_TAG => unframe_checked(SERIES_CRC_TAG, bytes).ok()?,
+        _ => unframe(SERIES_TAG, bytes)?,
+    };
     let mut pos = 0usize;
     let n = usize::try_from(read_varint(body, &mut pos)?).ok()?;
     let scale = read_varint(body, &mut pos)? as f64;
@@ -977,8 +1063,86 @@ mod tests {
             pt(46.123556, 7.654221, None),
         ];
         let blob = serialize_track_points(&points);
-        assert_eq!(blob[0], POLYLINE_TAG);
+        assert_eq!(blob[0], POLYLINE_CRC_TAG);
         assert_eq!(deserialize_points(&blob).unwrap(), points);
+    }
+
+    /// Scenario: one bit flips inside a stored track or series blob.
+    ///
+    /// Expected behaviour: every flip is refused, never read as other values.
+    #[test]
+    fn every_flipped_bit_in_a_track_or_series_is_refused() {
+        let points: Vec<GpsPoint> = (0..3_600i64)
+            .map(|i| GpsPoint {
+                latitude: (46_000_000 + i * 30) as f64 / POLYLINE_SCALE,
+                longitude: (7_000_000 + ((i * 7) % 211) * 20) as f64 / POLYLINE_SCALE,
+                elevation: Some(400.0 + (i % 97) as f64 * 0.5),
+            })
+            .collect();
+        let track = serialize_track_points(&points);
+        let values: Vec<Option<f64>> = (0..3_600)
+            .map(|i| (i % 50 != 0).then_some(120.0 + (i % 31) as f64))
+            .collect();
+        let series = encode_series(&values, 1.0);
+        assert_eq!(deserialize_points(&track).unwrap(), points);
+        assert_eq!(decode_series(&series), Some(values));
+
+        for (name, blob) in [("track", track), ("series", series)] {
+            let bits = blob.len() * 8;
+            for k in 0..2_000usize {
+                let bit = k * bits / 2_000;
+                let mut bad = blob.clone();
+                bad[bit / 8] ^= 1 << (bit % 8);
+                let refused = if name == "track" {
+                    deserialize_points(&bad).is_err()
+                } else {
+                    decode_series(&bad).is_none()
+                };
+                assert!(refused, "{name} bit {bit} was read");
+            }
+        }
+    }
+
+    #[test]
+    fn a_checksum_failure_names_the_check() {
+        let mut blob = serialize_track_points(&[pt(46.1, 7.6, None), pt(46.2, 7.7, None)]);
+        let last = blob.len() - 1;
+        blob[last] ^= 1;
+        let reason = deserialize_points(&blob).unwrap_err();
+        assert!(reason.contains("CRC-32"), "{reason}");
+        assert_eq!(track_blob_carries_elevation(&blob), None);
+    }
+
+    /// Scenario: a row written before the checksum frame.
+    ///
+    /// Expected behaviour: it reads as the same points, and the header read
+    /// and the match test see both frames.
+    #[test]
+    fn a_track_and_series_from_before_the_checksum_still_read() {
+        let points = vec![
+            pt(46.123456, 7.654321, Some(1234.5)),
+            pt(46.1236, 7.6543, None),
+        ];
+        let old = frame(POLYLINE_TAG, encode_polyline(&points));
+        assert_eq!(old[0], 0xC0);
+        assert_eq!(deserialize_points(&old).unwrap(), points);
+        assert_eq!(track_blob_carries_elevation(&old), Some(true));
+        assert!(track_matches(&old, &points));
+        assert!(track_matches(&serialize_track_points(&points), &points));
+        assert_eq!(
+            track_blob_carries_elevation(&serialize_track_points(&points)),
+            Some(true)
+        );
+
+        let values = vec![Some(1.0), None, Some(3.0)];
+        let mut body = Vec::new();
+        write_varint(&mut body, 3);
+        write_varint(&mut body, 1);
+        body.push(SERIES_MIXED);
+        body.push(0b101);
+        write_varint(&mut body, zigzag(1));
+        write_varint(&mut body, zigzag(2));
+        assert_eq!(decode_series(&frame(SERIES_TAG, body)), Some(values));
     }
 
     #[test]
@@ -1687,6 +1851,51 @@ mod tests {
             assert_eq!(decode_polyline(&case.bytes), Some(points), "{}", case.name);
             for cut in 0..case.bytes.len() {
                 assert_eq!(decode_polyline(&case.bytes[..cut]), None, "{}", case.name);
+            }
+        }
+    }
+
+    #[derive(Deserialize)]
+    struct SeriesVectors {
+        cases: Vec<SeriesVector>,
+    }
+
+    #[derive(Deserialize)]
+    struct SeriesVector {
+        name: String,
+        scale: f64,
+        values: Vec<Option<f64>>,
+        bytes: Vec<u8>,
+    }
+
+    /// Scenario: a series crosses the link in the store's quantised encoding and
+    /// the page decodes it.
+    ///
+    /// Expected behaviour: the engine writes exactly the bytes the shared
+    /// vectors pin, which the TypeScript suite decodes from the same file, and a
+    /// series cut short decodes to nothing.
+    #[test]
+    fn series_writes_the_vectors_the_typescript_decoder_reads() {
+        let vectors: SeriesVectors = serde_json::from_str(include_str!(
+            "../../tests/fixtures/series_codec_vectors.json"
+        ))
+        .unwrap();
+        assert!(!vectors.cases.is_empty());
+        for case in vectors.cases {
+            assert_eq!(
+                encode_series(&case.values, case.scale),
+                case.bytes,
+                "{}",
+                case.name
+            );
+            assert_eq!(
+                decode_series(&case.bytes),
+                Some(case.values),
+                "{}",
+                case.name
+            );
+            for cut in 0..case.bytes.len() {
+                assert_eq!(decode_series(&case.bytes[..cut]), None, "{}", case.name);
             }
         }
     }

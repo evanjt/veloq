@@ -1,9 +1,9 @@
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import type { GalleryEntry } from './registry';
 
-export type CaptureTheme = 'light' | 'dark';
+type CaptureTheme = 'light' | 'dark';
 
-export interface CaptureAxes {
+interface CaptureAxes {
   themes: readonly CaptureTheme[];
   /** System text scale multipliers. */
   scales: readonly number[];
@@ -17,7 +17,7 @@ export const DEFAULT_CAPTURE_AXES: CaptureAxes = {
   locales: ['en-AU', 'de'],
 };
 
-export interface CaptureCoordinates {
+interface CaptureCoordinates {
   id: string;
   variant: string;
   theme: CaptureTheme;

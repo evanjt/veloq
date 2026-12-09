@@ -1,8 +1,8 @@
 /**
  * Scenario: a signed-out athlete opens the sign-in screen for the first time.
  *
- * Expected behaviour: OAuth and Try demo are the two sign-in buttons on first paint. Files,
- * restore, the API key and Garmin sit behind one row and mount only once it is pressed.
+ * Expected behaviour: OAuth, Start without an account and Try demo are the sign-in buttons on
+ * first paint. Restore, the API key and Garmin sit behind one row and mount only once it is pressed.
  */
 
 import React from 'react';
@@ -53,17 +53,20 @@ beforeEach(() => {
 });
 
 describe('the sign-in screen', () => {
-  vaultIt('shows OAuth and demo on first paint, with the other ways behind one row', async () => {
-    render(<LoginScreen />);
+  vaultIt(
+    'shows OAuth, the files start and demo on first paint, with the other ways behind one row',
+    async () => {
+      render(<LoginScreen />);
 
-    expect(screen.getByTestId('login-oauth-button')).toBeTruthy();
-    expect(screen.getByTestId('login-demo-button')).toBeTruthy();
-    expect(screen.getByTestId('login-other-ways-button')).toBeTruthy();
-    expect(screen.queryByTestId('login-files-button')).toBeNull();
-    expect(screen.queryByTestId('login-restore-button')).toBeNull();
-    expect(screen.queryByTestId('login-apikey-section')).toBeNull();
-    expect(screen.queryByTestId('login-apikey-input')).toBeNull();
-  });
+      expect(screen.getByTestId('login-oauth-button')).toBeTruthy();
+      expect(screen.getByTestId('login-start-without-account-button')).toBeTruthy();
+      expect(screen.getByTestId('login-demo-button')).toBeTruthy();
+      expect(screen.getByTestId('login-other-ways-button')).toBeTruthy();
+      expect(screen.queryByTestId('login-restore-button')).toBeNull();
+      expect(screen.queryByTestId('login-apikey-section')).toBeNull();
+      expect(screen.queryByTestId('login-apikey-input')).toBeNull();
+    }
+  );
 
   vaultIt('mounts the other ways once the row is pressed', async () => {
     render(<LoginScreen />);
@@ -72,7 +75,6 @@ describe('the sign-in screen', () => {
       fireEvent.press(screen.getByTestId('login-other-ways-button'));
     });
 
-    expect(screen.getByTestId('login-files-button')).toBeTruthy();
     expect(screen.getByTestId('login-restore-button')).toBeTruthy();
     expect(screen.getByTestId('login-apikey-input')).toBeTruthy();
   });

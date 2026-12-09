@@ -9,6 +9,9 @@ export {
   rememberStoredActivityCount,
   forgetStoredActivityCount,
   readStoredActivityCountMirror,
+  rememberLibraryId,
+  forgetLibraryIdMirror,
+  readLibraryIdMirror,
 } from './cachedAthleteId';
 export {
   WIPE_INVENTORY,

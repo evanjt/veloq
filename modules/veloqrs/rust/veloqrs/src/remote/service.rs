@@ -9,10 +9,12 @@ use std::sync::{Arc, Mutex};
 use str0m::config::DtlsCert;
 
 use super::DisconnectReason;
+use super::direct::{DirectLink, DirectLinks, Listener};
 use super::pairing::{self, Invitation, Pairing, PairingRefusal, SpentSecrets};
 use super::peer::{self, Gate, Peer, Refusal};
 use super::scope::Scopes;
-use crate::persistence::{linked_devices, read_pool, settings_conn};
+use crate::persistence::{link_endpoints, linked_devices, read_pool, settings_conn};
+use veloq_link::endpoints::Endpoints;
 
 /// The connections being served, each under the fingerprint it presented.
 static PEERS: Mutex<Vec<(Option<String>, Peer)>> = Mutex::new(Vec::new());
@@ -32,6 +34,14 @@ static STALE_CLOSED: AtomicBool = AtomicBool::new(false);
 /// while it is; reads are answered either way. True until the app says
 /// otherwise, so a build with no app around it behaves as before.
 static IN_FRONT: AtomicBool = AtomicBool::new(true);
+
+/// The direct listener while one is open, with the address it was opened for,
+/// so a changed address is told from an unchanged one.
+static DIRECT: Mutex<Option<(Listener, IpAddr)>> = Mutex::new(None);
+
+/// Held for the whole of a [`direct_listen`] call, so two calls do not open
+/// two listeners. [`disconnect`] and [`set_in_front`] never take it.
+static DIRECT_CALLS: Mutex<()> = Mutex::new(());
 
 /// The one pairing in progress, from a scan until the next scan or a cancel.
 static PAIRING: Mutex<Option<Pairing>> = Mutex::new(None);
@@ -62,7 +72,7 @@ fn decode(bytes: &[u8]) -> Option<DtlsCert> {
 
 /// The phone's certificate, made and kept on first use so a browser that
 /// pinned it recognises the phone on every later connection.
-fn certificate() -> Result<DtlsCert, String> {
+pub(crate) fn certificate() -> Result<DtlsCert, String> {
     let stored = read_pool::with_read_conn(linked_devices::identity)
         .ok_or("engine not initialised")?
         .map_err(|error| error.to_string())?;
@@ -105,9 +115,13 @@ fn local_address() -> Result<IpAddr, String> {
 /// on this text to tell the athlete to unlock the phone.
 pub const PHONE_LOCKED: &str = "phone locked";
 
-/// Tell the engine whether the app is in front.
+/// Tell the engine whether the app is in front. Leaving the foreground closes
+/// the direct listener whatever the app does next.
 pub fn set_in_front(in_front: bool) {
     IN_FRONT.store(in_front, Ordering::Release);
+    if !in_front {
+        close_direct(DisconnectReason::Background);
+    }
 }
 
 /// Answer a request the phone's app has to answer: it waits for the app, which
@@ -145,7 +159,7 @@ fn phone_answer(
     super::protocol::reply(id, ask(kind, &name, secret, wait))
 }
 
-struct EngineGate;
+pub(crate) struct EngineGate;
 
 impl Gate for EngineGate {
     fn is_pinned(&self, fingerprint: &str) -> bool {
@@ -163,12 +177,18 @@ impl Gate for EngineGate {
             return pairing_answer(presented, local, &parsed);
         }
         if !linked(presented) {
-            return serde_json::json!({ "id": parsed["id"], "error": "not linked" }).to_string();
+            return serde_json::json!({ "id": parsed["id"], "error": super::scope::NOT_LINKED })
+                .to_string();
+        }
+        if let Some(stale) = super::protocol::stale_page(request) {
+            return stale;
         }
         if super::scope::required(method) != super::scope::Scope::Read {
-            let held = read_pool::with_read_conn(|conn| linked_devices::scope_of(conn, presented))
-                .and_then(Result::ok)
-                .flatten();
+            let now = now();
+            let held =
+                read_pool::with_read_conn(|conn| linked_devices::scope_of(conn, presented, now))
+                    .and_then(Result::ok)
+                    .flatten();
             if let Some(refusal) = super::scope::refusal(held, method) {
                 return serde_json::json!({ "id": parsed["id"], "error": refusal }).to_string();
             }
@@ -203,10 +223,18 @@ impl Gate for EngineGate {
             connections: &connections,
             reach: super::protocol::Reach::Linked,
         };
-        read_pool::with_read_conn(|conn| super::protocol::answer_from(conn, &caller, request))
-            .unwrap_or_else(|| {
-                serde_json::json!({ "id": null, "error": "engine not initialised" }).to_string()
+        let answered = if method == "sync.changes" {
+            // Settling a revision writes the feed's clock, which the read
+            // pool's connections cannot.
+            settings_conn::with_settings_conn(|conn| {
+                super::protocol::answer_from(conn, &caller, request)
             })
+        } else {
+            read_pool::with_read_conn(|conn| super::protocol::answer_from(conn, &caller, request))
+        };
+        answered.unwrap_or_else(|| {
+            serde_json::json!({ "id": null, "error": "engine not initialised" }).to_string()
+        })
     }
 
     fn answer_bytes(&self, presented: &str, local: &str, request: &str) -> super::protocol::Answer {
@@ -242,10 +270,18 @@ impl Gate for EngineGate {
             Ok::<(), rusqlite::Error>(())
         });
         CONNECTED.lock_recover().push((fingerprint.to_owned(), now));
+        // The connection renewed the link, so its wake record lapses later.
+        super::wake_registry::kick();
     }
 
     fn changed(&self) -> Option<u64> {
         database_stamp()
+    }
+
+    fn revision(&self) -> Option<u64> {
+        read_pool::with_read_conn(crate::persistence::link_feed::next_revision)
+            .and_then(Result::ok)
+            .and_then(|revision| u64::try_from(revision).ok())
     }
 
     fn frame(&self, presented: &str, bytes: &[u8]) {
@@ -286,6 +322,7 @@ pub(super) fn end_reason(reason: Option<DisconnectReason>) -> &'static str {
         Some(DisconnectReason::Removed) => "removed",
         Some(DisconnectReason::Disconnected) => "disconnected",
         Some(DisconnectReason::Declined) => "refused",
+        Some(DisconnectReason::WindowClosed) => "window_closed",
     }
 }
 
@@ -339,7 +376,8 @@ fn database_stamp() -> Option<u64> {
 }
 
 fn linked(fingerprint: &str) -> bool {
-    read_pool::with_read_conn(|conn| linked_devices::is_pinned(conn, fingerprint))
+    let now = now();
+    read_pool::with_read_conn(|conn| linked_devices::is_pinned(conn, fingerprint, now))
         .and_then(Result::ok)
         .unwrap_or(false)
 }
@@ -442,19 +480,41 @@ pub struct PairingAsk {
     pub kind: String,
     /// The rights it asks for: `read`, and any of `edit` and `import`.
     pub scope: Vec<String>,
+    /// The name of the linked device this pairing renews, a client that lost
+    /// its link and is linked again in its place; none for a new device.
+    pub renews: Option<String>,
 }
 
-/// The proved client waiting for the athlete's answer, with the rights it asks.
+/// The proved client waiting for the athlete's answer, with the rights it asks
+/// and the linked device it renews.
 pub fn pairing_ask() -> Option<PairingAsk> {
-    PAIRING
-        .lock_recover()
-        .as_ref()
-        .and_then(|pairing| pairing.ask())
-        .map(|ask| PairingAsk {
-            name: ask.name,
-            kind: ask.kind,
-            scope: ask.scope.words_owned(),
-        })
+    let (ask, browser) = {
+        let pairing = PAIRING.lock_recover();
+        let pairing = pairing.as_ref()?;
+        (pairing.ask()?, pairing.invitation.browser.clone())
+    };
+    let up = connections();
+    let now = now();
+    let renews = read_pool::with_read_conn(|conn| {
+        linked_devices::renewal_for(
+            conn,
+            &browser,
+            &ask.name,
+            &ask.kind,
+            ask.previous.as_deref(),
+            &up,
+            now,
+        )
+    })
+    .and_then(Result::ok)
+    .flatten()
+    .map(|renewal| renewal.name);
+    Some(PairingAsk {
+        name: ask.name,
+        kind: ask.kind,
+        scope: ask.scope.words_owned(),
+        renews,
+    })
 }
 
 /// The athlete's answer to the prompt, granting everything the client asked.
@@ -474,37 +534,56 @@ pub fn confirm_pairing_granting(accept: bool, granted: &[String]) -> Result<bool
 }
 
 fn confirm(accept: bool, granted: Option<Scopes>) -> Result<bool, String> {
-    let (decision, browser, secret) = {
+    let (decision, browser, secret, endpoints) = {
         let mut pairing = PAIRING.lock_recover();
         let Some(pairing) = pairing.as_mut() else {
             return Ok(false);
         };
         let browser = pairing.invitation.browser.clone();
         let secret = pairing.invitation.secret;
+        let endpoints = invitation_endpoints(&pairing.invitation);
         let decision = match granted {
             Some(granted) => pairing.confirm_granting(accept, granted),
             None => pairing.confirm(accept),
         };
-        (decision, browser, secret)
+        (decision, browser, secret, endpoints)
     };
     match decision {
         Some(linked) => {
             let now = now();
+            let up = connections();
             let stored = settings_conn::with_settings_conn(|conn| {
-                linked_devices::add_with_scope(
+                linked_devices::pair(
                     conn,
-                    &linked.name,
-                    &linked.fingerprint,
-                    Some(&secret),
+                    &linked_devices::Accepted {
+                        name: &linked.name,
+                        fingerprint: &linked.fingerprint,
+                        room_secret: Some(&secret),
+                        kind: &linked.kind,
+                        scope: linked.scope,
+                        previous: linked.previous.as_deref(),
+                        connections: &up,
+                    },
                     now,
-                    &linked.kind,
-                    linked.scope,
                 )
             })
             .ok_or_else(|| "engine not initialised".to_owned())
-            .and_then(|added| added.map(drop).map_err(|error| error.to_string()));
+            .and_then(|paired| paired.map_err(|error| error.to_string()));
+            if stored.is_ok() {
+                settings_conn::with_settings_conn(|conn| {
+                    link_endpoints::set_of_link(conn, &linked.fingerprint, &endpoints)
+                })
+                .ok_or_else(|| "engine not initialised".to_owned())?
+                .map_err(|error| error.to_string())?;
+            }
             close_pairing_for(&linked.fingerprint);
-            stored?;
+            // The certificate a renewal replaced is no longer pinned: whatever
+            // it still held on the phone goes with it.
+            if let Some(replaced) = stored?.replaced {
+                forget(&replaced);
+                disconnect(Some(&replaced), DisconnectReason::Removed);
+            }
+            super::wake_registry::kick();
             Ok(true)
         }
         None => {
@@ -531,6 +610,9 @@ pub fn unlink(id: &str) -> Result<bool, crate::objects::error::VeloqError> {
         forget(&fingerprint);
         disconnect(Some(&fingerprint), DisconnectReason::Removed);
     }
+    if removed {
+        super::wake_registry::kick();
+    }
     Ok(removed)
 }
 
@@ -546,6 +628,37 @@ pub fn disconnect_device(id: &str) -> Result<bool, crate::objects::error::VeloqE
         return Ok(false);
     };
     disconnect(Some(&fingerprint), DisconnectReason::Disconnected);
+    Ok(true)
+}
+
+/// Replace the rights the device with row `id` holds with `words`, `read`
+/// always kept. A device that loses a right has its session ended and its
+/// imports in progress dropped, as removal does, and may connect again holding
+/// the narrower scope. Returns whether the device exists; a word that is not a
+/// scope is refused and nothing changes.
+pub fn set_device_scope(
+    id: &str,
+    words: &[String],
+) -> Result<bool, crate::objects::error::VeloqError> {
+    use crate::objects::error::{VeloqError, engine_refused};
+    let scope =
+        Scopes::parse(words.iter().map(String::as_str)).ok_or_else(|| VeloqError::ParseError {
+            msg: "not a scope".into(),
+        })?;
+    let (fingerprint, before) = settings_conn::with_settings_conn(|conn| {
+        let before = linked_devices::set_scope(conn, id, scope)?;
+        let fingerprint = linked_devices::fingerprint_of(conn, id)?;
+        Ok::<_, rusqlite::Error>((fingerprint, before))
+    })
+    .ok_or_else(engine_refused)?
+    .map_err(|error| VeloqError::database(error.to_string()))?;
+    let (Some(fingerprint), Some(before)) = (fingerprint, before) else {
+        return Ok(false);
+    };
+    if scope.narrows(before) {
+        super::import::forget_browser(&fingerprint);
+        disconnect(Some(&fingerprint), DisconnectReason::Disconnected);
+    }
     Ok(true)
 }
 
@@ -596,7 +709,10 @@ pub fn accept_offer(offer: &str) -> Result<String, Refusal> {
         super::export::sweep_stale();
         let cert = certificate().map_err(Refusal::Engine)?;
         let address = local_address().map_err(Refusal::Network)?;
-        let stun = super::stun::Stun::resolve_default(address.is_ipv6());
+        let stun = super::stun::Stun::resolve_named(
+            offered_endpoints(offer).stun_server(),
+            address.is_ipv6(),
+        );
         Ok((cert, address, stun))
     })
     .inspect_err(|refusal| {
@@ -606,6 +722,109 @@ pub fn accept_offer(offer: &str) -> Result<String, Refusal> {
                 settings_conn::with_settings_conn(|conn| linked_devices::count_refusal(conn, now));
         }
     })
+}
+
+/// What an invitation named, as the link made from it keeps it.
+fn invitation_endpoints(invitation: &Invitation) -> Endpoints {
+    Endpoints {
+        relay: invitation.relay.clone(),
+        stun: invitation.stun.clone(),
+    }
+}
+
+/// The relay `room` is joined on. A room of the open pairing is on the relay
+/// its invitation named, a room of a link on the relay that link was made at,
+/// and either falls back to the phone's setting and then Veloq's own.
+fn relay_of(
+    room: &str,
+    open: Option<(&str, &Endpoints)>,
+    links: &[(String, Endpoints)],
+    phone: &Endpoints,
+) -> String {
+    let own = open
+        .filter(|(opened, _)| *opened == room)
+        .map(|(_, endpoints)| endpoints)
+        .or_else(|| {
+            links
+                .iter()
+                .find(|(linked, _)| linked == room)
+                .map(|(_, endpoints)| endpoints)
+        });
+    link_endpoints::effective(own.unwrap_or(&Endpoints::default()), phone)
+        .relay_base()
+        .to_owned()
+}
+
+/// The relay a room is joined on, the address its room id is appended to.
+pub fn relay_for_room(room: &str) -> Result<String, String> {
+    let now = now();
+    let certificate = certificate()?.certificate;
+    let (phone, browsers) = read_pool::with_read_conn(|conn| {
+        let browsers = linked_devices::room_keys(conn, now)?;
+        let phone = link_endpoints::phone(conn)?;
+        let own = browsers
+            .iter()
+            .map(|(fingerprint, _)| link_endpoints::of_link(conn, fingerprint))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok::<_, rusqlite::Error>((phone, browsers.into_iter().zip(own).collect::<Vec<_>>()))
+    })
+    .ok_or("engine not initialised")?
+    .map_err(|error| error.to_string())?;
+    let keys: Vec<_> = browsers
+        .iter()
+        .map(|((fingerprint, secret), _)| (fingerprint.clone(), secret.clone()))
+        .collect();
+    let links: Vec<(String, Endpoints)> = keys
+        .iter()
+        .zip(&browsers)
+        .filter_map(|((fingerprint, secret), (_, own))| {
+            let room = rooms_for(&[(fingerprint.clone(), secret.clone())], &certificate)
+                .into_iter()
+                .next()?;
+            Some((room, own.clone()))
+        })
+        .collect();
+    let open = PAIRING.lock_recover();
+    let open = open.as_ref().map(|pairing| {
+        (
+            pairing.invitation.room.as_str(),
+            invitation_endpoints(&pairing.invitation),
+        )
+    });
+    Ok(relay_of(
+        room,
+        open.as_ref().map(|(room, endpoints)| (*room, endpoints)),
+        &links,
+        &phone,
+    ))
+}
+
+/// The addresses an offer's browser is met at: those of the open pairing when
+/// the offer is its browser's, else of the link the offer's certificate is
+/// pinned by, each beneath the phone's setting.
+fn offered_endpoints(offer: &str) -> Endpoints {
+    let fingerprint = serde_json::from_str::<serde_json::Value>(offer)
+        .ok()
+        .and_then(|value| value.get("sdp")?.as_str().map(peer::offered_fingerprint))
+        .flatten();
+    let pairing = fingerprint.as_deref().and_then(|fingerprint| {
+        PAIRING
+            .lock_recover()
+            .as_ref()
+            .filter(|pairing| pairing.invitation.browser == fingerprint)
+            .map(|pairing| invitation_endpoints(&pairing.invitation))
+    });
+    read_pool::with_read_conn(|conn| {
+        let phone = link_endpoints::phone(conn)?;
+        let own = match (pairing, fingerprint.as_deref()) {
+            (Some(own), _) => own,
+            (None, Some(fingerprint)) => link_endpoints::of_link(conn, fingerprint)?,
+            (None, None) => Endpoints::default(),
+        };
+        Ok::<_, rusqlite::Error>(link_endpoints::effective(&own, &phone))
+    })
+    .and_then(Result::ok)
+    .unwrap_or_default()
 }
 
 /// Serve an offer from a pinned browser. `prepare` does the disk and network
@@ -642,14 +861,39 @@ pub(crate) fn accept_offer_with<G: Gate>(
 }
 
 /// The rooms the phone waits in while open, one for each linked browser.
+///
+/// Links that have lapsed are removed first, and any connection of one is
+/// ended as an unlink ends it, so a lapsed browser has no room and no
+/// connection.
 pub fn linked_rooms() -> Result<Vec<String>, String> {
-    let browsers = read_pool::with_read_conn(linked_devices::room_keys)
+    sweep_lapsed()?;
+    let now = now();
+    let browsers = read_pool::with_read_conn(|conn| linked_devices::room_keys(conn, now))
         .ok_or("engine not initialised")?
         .map_err(|error| error.to_string())?;
     if browsers.is_empty() {
         return Ok(Vec::new());
     }
     Ok(rooms_for(&browsers, &certificate()?.certificate))
+}
+
+/// Remove every link that has lapsed and end its connection with
+/// [`DisconnectReason::Removed`], as [`unlink`] does. Returns the fingerprints
+/// removed.
+pub fn sweep_lapsed() -> Result<Vec<String>, String> {
+    let now = now();
+    let removed =
+        settings_conn::with_settings_conn(|conn| linked_devices::remove_lapsed(conn, now))
+            .ok_or("engine not initialised")?
+            .map_err(|error| error.to_string())?;
+    for fingerprint in &removed {
+        forget(fingerprint);
+        disconnect(Some(fingerprint), DisconnectReason::Removed);
+    }
+    if !removed.is_empty() {
+        super::wake_registry::kick();
+    }
+    Ok(removed)
 }
 
 /// The room of each pinned browser that holds a pairing secret, for the phone
@@ -665,6 +909,210 @@ fn rooms_for(browsers: &[(String, Option<Vec<u8>>)], certificate: &[u8]) -> Vec<
             Some(pairing::room_for(secret, browser, &phone))
         })
         .collect()
+}
+
+/// What the phone registers with the link relay for one live link: the id
+/// that names it, the key a wake proof is made under and when the link lapses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wake {
+    pub id: String,
+    pub key: [u8; 32],
+    /// Unix seconds at which the link lapses unless renewed.
+    pub expires_at: i64,
+}
+
+/// A live link's room, wake and the browser's name, derived together so the
+/// phone's side of all three comes from one place. A browser with no secret
+/// has none.
+pub(super) fn derive_links(
+    browsers: &[linked_devices::LiveBrowser],
+    certificate: &[u8],
+) -> Vec<(String, Wake, String)> {
+    let phone = pairing::fingerprint_of(certificate);
+    browsers
+        .iter()
+        .filter_map(|live| {
+            let (browser, renewed_at) = (&live.fingerprint, live.renewed_at);
+            let secret = live.secret.as_ref()?;
+            let wake = Wake {
+                id: pairing::wake_id(secret, browser, &phone),
+                key: pairing::wake_key(secret, browser, &phone),
+                expires_at: renewed_at.saturating_add(pairing::LINK_TTL_SECS),
+            };
+            Some((
+                pairing::room_for(secret, browser, &phone),
+                wake,
+                live.name.clone(),
+            ))
+        })
+        .collect()
+}
+
+/// The direct credentials of each pinned browser that holds a secret, for the
+/// phone whose fingerprint is `phone`: the same set [`rooms_for`] gives rooms.
+fn direct_for(browsers: &[(String, Option<Vec<u8>>)], phone: &str) -> Vec<DirectLink> {
+    browsers
+        .iter()
+        .filter_map(|(browser, secret)| {
+            let secret = secret.as_ref()?;
+            Some(DirectLink {
+                client: browser.clone(),
+                credentials: pairing::direct_credentials(secret, browser, phone),
+                presented: None,
+            })
+        })
+        .collect()
+}
+
+fn live_links() -> Result<Vec<(String, Wake, String)>, String> {
+    sweep_lapsed()?;
+    let now = now();
+    let browsers = read_pool::with_read_conn(|conn| linked_devices::live_secrets(conn, now))
+        .ok_or("engine not initialised")?
+        .map_err(|error| error.to_string())?;
+    if browsers.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(derive_links(&browsers, &certificate()?.certificate))
+}
+
+/// The wake of every live link that holds a pairing secret.
+pub fn wakes() -> Result<Vec<Wake>, String> {
+    Ok(live_links()?.into_iter().map(|(_, wake, _)| wake).collect())
+}
+
+/// The room of the live link whose wake id is `id`, none for an id no live
+/// link derives. Every id is compared in constant time.
+pub fn wake_room(id: &str) -> Result<Option<String>, String> {
+    Ok(wake_link(id)?.map(|(room, _)| room))
+}
+
+/// The name of the linked browser whose wake id is `id`, none for an id no
+/// live link derives.
+pub fn wake_name(id: &str) -> Result<Option<String>, String> {
+    Ok(wake_link(id)?.map(|(_, name)| name))
+}
+
+/// The room and the browser's name of the live link whose wake id is `id`.
+/// Every id is compared in constant time.
+fn wake_link(id: &str) -> Result<Option<(String, String)>, String> {
+    use subtle::ConstantTimeEq;
+    let mut found = None;
+    for (room, wake, name) in live_links()? {
+        if bool::from(wake.id.as_bytes().ct_eq(id.as_bytes())) {
+            found = Some((room, name));
+        }
+    }
+    Ok(found)
+}
+
+/// The links a check at the direct listener may name, read from the library
+/// each time so an unlinked or lapsed browser is a stranger at once, and the
+/// client of the pairing open now, so a first pairing needs no relay.
+struct EngineLinks {
+    phone: String,
+}
+
+impl DirectLinks for EngineLinks {
+    fn live(&self) -> Vec<DirectLink> {
+        let now = now();
+        let mut links = read_pool::with_read_conn(|conn| linked_devices::room_keys(conn, now))
+            .and_then(Result::ok)
+            .map(|browsers| direct_for(&browsers, &self.phone))
+            .unwrap_or_default();
+        links.extend(
+            PAIRING
+                .lock_recover()
+                .as_ref()
+                .and_then(|pairing| pairing.direct_link(now)),
+        );
+        links
+    }
+}
+
+/// Open or close the direct listener. Open binds one UDP socket to this
+/// phone's address, and returns what it bound. It opens only while the app is
+/// in front, and a call that finds it open at the same address changes
+/// nothing, so the app may call it on every poll. A changed address closes the
+/// listener, ending the connections it carried, and binds the new one. Closed
+/// ends the connections it carried and returns nothing.
+pub fn direct_listen(open: bool) -> Option<SocketAddr> {
+    direct_listen_on(open, local_address)
+}
+
+/// [`direct_listen`] with the address to bind given.
+pub fn direct_listen_on(
+    open: bool,
+    address: impl FnOnce() -> Result<IpAddr, String>,
+) -> Option<SocketAddr> {
+    let _calls = DIRECT_CALLS.lock_recover();
+    let in_front = IN_FRONT.load(Ordering::Acquire);
+    let wanted = if open && in_front {
+        address().ok()
+    } else {
+        None
+    };
+    let held = DIRECT
+        .lock_recover()
+        .as_ref()
+        .map(|(listener, ip)| (listener.address(), *ip));
+    if let (Some(ip), Some((at, opened_for))) = (wanted, held)
+        && ip == opened_for
+    {
+        return Some(at);
+    }
+    close_direct(if !open {
+        DisconnectReason::SwitchedOff
+    } else if !in_front {
+        DisconnectReason::Background
+    } else {
+        DisconnectReason::Disconnected
+    });
+    let ip = wanted?;
+    let cert = certificate().ok()?;
+    let links = Arc::new(EngineLinks {
+        phone: pairing::fingerprint_of(&cert.certificate),
+    });
+    let listener = Listener::open(ip, cert, Arc::new(EngineGate), links, peer::SETUP_LIMIT).ok()?;
+    let bound = listener.address();
+    *DIRECT.lock_recover() = Some((listener, ip));
+    super::protocol::set_direct_address(Some(bound));
+    if !IN_FRONT.load(Ordering::Acquire) {
+        // The app left the foreground while the socket was being opened.
+        close_direct(DisconnectReason::Background);
+        return None;
+    }
+    Some(bound)
+}
+
+/// Where the direct listener is open, while it is.
+pub fn direct_address() -> Option<SocketAddr> {
+    DIRECT
+        .lock_recover()
+        .as_ref()
+        .map(|(listener, _)| listener.address())
+}
+
+/// What the phone announces on the local network while the direct listener is
+/// open: the listener's port and the phone's fingerprint tag, nothing else.
+/// None while it is closed, so nothing is announced that no listener answers.
+pub fn direct_announcement() -> Option<veloq_link::discovery::Announcement> {
+    let port = direct_address()?.port();
+    let cert = certificate().ok()?;
+    Some(veloq_link::discovery::announcement(
+        &pairing::fingerprint_of(&cert.certificate),
+        port,
+    ))
+}
+
+/// Close the direct listener, if one is open, telling every client it carried
+/// `reason`. The port is free when this returns.
+fn close_direct(reason: DisconnectReason) {
+    let held = DIRECT.lock_recover().take();
+    super::protocol::set_direct_address(None);
+    if let Some((listener, _)) = held {
+        listener.close(reason);
+    }
 }
 
 /// End every connection, or only those of one fingerprint, telling each
@@ -684,11 +1132,68 @@ pub fn disconnect(fingerprint: Option<&str>, reason: DisconnectReason) {
     for peer in ending {
         peer.stop(reason);
     }
+    if fingerprint.is_none() {
+        close_direct(reason);
+        return;
+    }
+    let direct = DIRECT
+        .lock_recover()
+        .as_ref()
+        .map(|(listener, _)| listener.take(fingerprint))
+        .unwrap_or_default();
+    for peer in direct {
+        peer.stop(reason);
+    }
 }
 
 /// How many linked browsers are connected now.
 pub fn connected_count() -> u32 {
     CONNECTED.lock_recover().len() as u32
+}
+
+/// How long after a linked device last wrote an import spool or asked about,
+/// built or read an export the phone still counts a transfer as under way.
+/// It covers the page's retry backoff of at most 30 s and a relay rejoin.
+pub const TRANSFER_GRACE: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// When a linked device last touched an import or export spool.
+#[derive(Default)]
+pub struct Activity {
+    touched: Option<std::time::Instant>,
+}
+
+impl Activity {
+    pub const fn new() -> Self {
+        Self { touched: None }
+    }
+
+    pub fn touch_at(&mut self, now: std::time::Instant) {
+        self.touched = Some(now);
+    }
+
+    /// Whether the last touch is no older than [`TRANSFER_GRACE`] at `now`.
+    pub fn within_grace(&self, now: std::time::Instant) -> bool {
+        self.touched
+            .is_some_and(|at| now.saturating_duration_since(at) <= TRANSFER_GRACE)
+    }
+}
+
+static TRANSFERS: Mutex<Activity> = Mutex::new(Activity::new());
+
+/// Record that a linked device's import or export was just used.
+pub(super) fn touch_transfer() {
+    TRANSFERS.lock_recover().touch_at(std::time::Instant::now());
+}
+
+/// Whether a transfer is under way: the import job is running, or a linked
+/// device used an import or export spool within [`TRANSFER_GRACE`]. A dropped
+/// link does not end it, because the page resumes where it stopped.
+pub fn transfer_under_way() -> bool {
+    use crate::net::import::State;
+    TRANSFERS
+        .lock_recover()
+        .within_grace(std::time::Instant::now())
+        || crate::net::import::progress_now().state == State::Running
 }
 
 /// Every connection that is up, with the Unix seconds it came up.
@@ -699,6 +1204,26 @@ pub fn connections() -> Vec<(String, i64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_transfer_lasts_the_grace_period_after_the_last_touch_with_no_client() {
+        let mut activity = Activity::new();
+        let start = Instant::now();
+        assert!(!activity.within_grace(start));
+        activity.touch_at(start);
+        assert!(activity.within_grace(start));
+        assert!(activity.within_grace(start + Duration::from_secs(119)));
+        assert!(!activity.within_grace(start + Duration::from_secs(121)));
+        activity.touch_at(start + Duration::from_secs(121));
+        assert!(activity.within_grace(start + Duration::from_secs(200)));
+    }
+
+    #[test]
+    fn an_import_frame_or_an_export_ask_marks_a_transfer_under_way() {
+        let _ = crate::remote::import::frame("device-a", &[0]);
+        assert!(transfer_under_way());
+    }
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
@@ -710,6 +1235,10 @@ mod tests {
         );
         assert_eq!(end_reason(Some(DisconnectReason::Removed)), "removed");
         assert_eq!(end_reason(Some(DisconnectReason::Declined)), "refused");
+        assert_eq!(
+            end_reason(Some(DisconnectReason::WindowClosed)),
+            "window_closed"
+        );
     }
 
     #[test]
@@ -835,8 +1364,8 @@ mod tests {
         );
         let (a, b) = ("sha-256 AA:AA", "sha-256 BB:BB");
         let id = crate::objects::error::with_engine(|engine| {
-            let id = linked_devices::add(&engine.db, "Laptop", a, None, 1).unwrap();
-            linked_devices::add(&engine.db, "Tablet", b, None, 1).unwrap();
+            let id = linked_devices::add(&engine.db, "Laptop", a, None, now()).unwrap();
+            linked_devices::add(&engine.db, "Tablet", b, None, now()).unwrap();
             id
         })
         .unwrap();
@@ -860,10 +1389,88 @@ mod tests {
         }
         drop(peers);
         let still_linked = crate::objects::error::with_engine(|engine| {
-            linked_devices::is_pinned(&engine.db, a).unwrap()
+            linked_devices::is_pinned(&engine.db, a, now()).unwrap()
         })
         .unwrap();
         assert!(still_linked);
+    }
+
+    #[test]
+    fn a_lapsed_link_is_swept_and_its_open_connection_ended_as_removed() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("lapse.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        let (old, recent) = ("sha-256 AA:AA", "sha-256 BB:BB");
+        let lifetime = veloq_link::pairing::LINK_TTL_SECS;
+        crate::objects::error::with_engine(|engine| {
+            let lapsed = now() - lifetime - 1;
+            linked_devices::add(&engine.db, "Laptop", old, Some(b"one"), lapsed).unwrap();
+            linked_devices::add(&engine.db, "Tablet", recent, Some(b"two"), now()).unwrap();
+            for (item, gone_at) in [
+                ("stale-mark", now() - lifetime - 3_600),
+                ("recent-mark", now() - lifetime + 3_600),
+            ] {
+                engine
+                    .db
+                    .execute(
+                        "INSERT INTO link_marks (domain, item, revision, gone, gone_at)
+                         VALUES ('activities', ?1, 1, 1, ?2)",
+                        rusqlite::params![item, gone_at],
+                    )
+                    .unwrap();
+            }
+        })
+        .unwrap();
+        let (up, up_reason) = Peer::idle_observed();
+        {
+            let mut peers = PEERS.lock_recover();
+            peers.clear();
+            peers.push((Some(old.to_owned()), up));
+            peers.push((Some(recent.to_owned()), Peer::idle()));
+        }
+
+        assert!(!EngineGate.is_pinned(old), "a lapsed link is not pinned");
+        assert_eq!(
+            linked_rooms().unwrap().len(),
+            1,
+            "only the live link has a room"
+        );
+        let marks = crate::objects::error::with_engine(|engine| {
+            engine
+                .db
+                .prepare("SELECT item FROM link_marks WHERE gone = 1 ORDER BY item")
+                .unwrap()
+                .query_map([], |row| row.get::<_, String>(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect::<Vec<_>>()
+        })
+        .unwrap();
+        assert_eq!(
+            marks,
+            ["recent-mark"],
+            "a removal mark older than the link lifetime is swept with the lapsed links"
+        );
+
+        assert_eq!(*up_reason.lock_recover(), Some(DisconnectReason::Removed));
+        let mut peers = PEERS.lock_recover();
+        let left: Vec<_> = peers.iter().map(|(f, _)| f.clone()).collect();
+        assert_eq!(left, vec![Some(recent.to_owned())]);
+        for (_, peer) in std::mem::take(&mut *peers) {
+            peer.stop(DisconnectReason::Disconnected);
+        }
+        drop(peers);
+        assert!(EngineGate.is_pinned(recent));
+        let rows = crate::objects::error::with_engine(|engine| {
+            linked_devices::list(&engine.db, &[], now()).unwrap().len()
+        })
+        .unwrap();
+        assert_eq!(rows, 1, "the lapsed row is deleted");
     }
 
     #[test]
@@ -878,8 +1485,8 @@ mod tests {
         );
         let (id, other) = crate::objects::error::with_engine(|engine| {
             (
-                linked_devices::add(&engine.db, "Laptop", "sha-256 AA:AA", None, 1).unwrap(),
-                linked_devices::add(&engine.db, "Tablet", "sha-256 BB:BB", None, 1).unwrap(),
+                linked_devices::add(&engine.db, "Laptop", "sha-256 AA:AA", None, now()).unwrap(),
+                linked_devices::add(&engine.db, "Tablet", "sha-256 BB:BB", None, now()).unwrap(),
             )
         })
         .unwrap();
@@ -892,7 +1499,7 @@ mod tests {
         );
 
         let names = crate::objects::error::with_engine(|engine| {
-            linked_devices::list(&engine.db, &[])
+            linked_devices::list(&engine.db, &[], now())
                 .unwrap()
                 .into_iter()
                 .map(|d| (d.id, d.name))
@@ -975,6 +1582,124 @@ mod tests {
     }
 
     #[test]
+    fn a_wake_is_derived_with_the_room_and_only_for_a_browser_with_a_secret() {
+        let cert = [1u8, 2, 3];
+        let phone = pairing::fingerprint_of(&cert);
+        let links = derive_links(
+            &[
+                linked_devices::LiveBrowser {
+                    fingerprint: "sha-256 AA:BB".into(),
+                    secret: None,
+                    renewed_at: 100,
+                    name: "One".into(),
+                },
+                linked_devices::LiveBrowser {
+                    fingerprint: "sha-256 CC:DD".into(),
+                    secret: Some(vec![5; 32]),
+                    renewed_at: 100,
+                    name: "Two".into(),
+                },
+            ],
+            &cert,
+        );
+        assert_eq!(links.len(), 1);
+        let (room, wake, name) = &links[0];
+        assert_eq!(name, "Two");
+        assert_eq!(*room, pairing::room_for(&[5; 32], "sha-256 CC:DD", &phone));
+        assert_eq!(wake.id, pairing::wake_id(&[5; 32], "sha-256 CC:DD", &phone));
+        assert_eq!(
+            wake.key,
+            pairing::wake_key(&[5; 32], "sha-256 CC:DD", &phone)
+        );
+        assert_eq!(wake.expires_at, 100 + pairing::LINK_TTL_SECS);
+    }
+
+    #[test]
+    fn a_wake_id_names_the_room_of_a_live_link_until_it_is_removed_or_lapses() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("wake.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        let phone = pairing::fingerprint_of(&certificate().unwrap().certificate);
+        let live = "sha-256 AA:BB";
+        let other = "sha-256 CC:DD";
+        let lapsed = "sha-256 EE:FF";
+        crate::objects::error::with_engine(|engine| {
+            linked_devices::add(&engine.db, "Live", live, Some(&[5; 32]), now()).unwrap();
+            linked_devices::add(
+                &engine.db,
+                "Lapsed",
+                lapsed,
+                Some(&[6; 32]),
+                now() - pairing::LINK_TTL_SECS - 10,
+            )
+            .unwrap();
+        })
+        .unwrap();
+
+        let id = pairing::wake_id(&[5; 32], live, &phone);
+        assert_eq!(
+            wake_room(&id).unwrap(),
+            Some(pairing::room_for(&[5; 32], live, &phone))
+        );
+        assert_eq!(wakes().unwrap().len(), 1);
+        assert_eq!(
+            wake_room(&pairing::wake_id(&[9; 32], live, &phone)).unwrap(),
+            None
+        );
+        assert_eq!(
+            wake_room(&pairing::wake_id(&[5; 32], other, &phone)).unwrap(),
+            None
+        );
+        assert_eq!(
+            wake_room(&pairing::wake_id(&[6; 32], lapsed, &phone)).unwrap(),
+            None
+        );
+
+        crate::objects::error::with_engine(|engine| {
+            engine
+                .db
+                .execute("DELETE FROM linked_devices WHERE fingerprint = ?1", [live])
+                .unwrap();
+        })
+        .unwrap();
+        assert_eq!(wake_room(&id).unwrap(), None);
+    }
+
+    #[test]
+    fn a_wake_id_names_the_browser_of_its_own_link_among_several() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("wake-name.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        let phone = pairing::fingerprint_of(&certificate().unwrap().certificate);
+        crate::objects::error::with_engine(|engine| {
+            linked_devices::add(&engine.db, "Studio", "sha-256 AA:BB", Some(&[5; 32]), now())
+                .unwrap();
+            linked_devices::add(&engine.db, "Laptop", "sha-256 CC:DD", Some(&[6; 32]), now())
+                .unwrap();
+        })
+        .unwrap();
+
+        let first = pairing::wake_id(&[5; 32], "sha-256 AA:BB", &phone);
+        let second = pairing::wake_id(&[6; 32], "sha-256 CC:DD", &phone);
+        assert_eq!(wake_name(&first).unwrap(), Some("Studio".to_string()));
+        assert_eq!(wake_name(&second).unwrap(), Some("Laptop".to_string()));
+        assert_eq!(
+            wake_name(&pairing::wake_id(&[9; 32], "sha-256 AA:BB", &phone)).unwrap(),
+            None
+        );
+    }
+
+    #[test]
     fn only_a_linked_browser_renames_a_section_through_the_gate() {
         let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::TempDir::new().unwrap();
@@ -996,7 +1721,7 @@ mod tests {
                     [],
                 )
                 .unwrap();
-            linked_devices::add(&engine.db, "Laptop", "sha-256 AA:BB", None, 1).unwrap();
+            linked_devices::add(&engine.db, "Laptop", "sha-256 AA:BB", None, now()).unwrap();
         })
         .unwrap();
         let rename = r#"{"id":1,"method":"section.rename","params":{"id":"s_a","name":"Col"}}"#;
@@ -1015,6 +1740,42 @@ mod tests {
         let done = EngineGate.answer("sha-256 AA:BB", "local", rename);
         assert!(done.contains(r#""ok":true"#), "{done}");
         assert_eq!(name().as_deref(), Some("Col"));
+    }
+
+    /// Scenario: a linked browser still holds a Connect page from before the
+    /// export options lost their `originals` field, and starts an export.
+    /// Expected behaviour: the gate answers that the page is older than the
+    /// phone and names the phone's build, and no export is begun.
+    #[test]
+    fn a_page_older_than_the_phone_is_told_to_reload_through_the_gate() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("stale.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        crate::objects::error::with_engine(|engine| {
+            linked_devices::add(&engine.db, "Laptop", "sha-256 AA:BB", None, now()).unwrap();
+        })
+        .unwrap();
+        let old_export = r#"{"id":4,"method":"export.begin","protocol":3,"params":{"since":null,"originals":true}}"#;
+        let was_in_front = IN_FRONT.load(Ordering::Acquire);
+        set_in_front(true);
+        let reply = EngineGate.answer("sha-256 AA:BB", "local", old_export);
+        set_in_front(was_in_front);
+        let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(reply["id"], 4);
+        assert_eq!(reply["reload"], true, "{reply}");
+        assert_eq!(reply["app"], env!("CARGO_PKG_VERSION"));
+        assert!(
+            !reply["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("bad params"),
+            "{reply}"
+        );
     }
 
     #[test]
@@ -1040,7 +1801,7 @@ mod tests {
                     [],
                 )
                 .unwrap();
-            linked_devices::add(&engine.db, "Laptop", "sha-256 AA:BB", None, 1).unwrap();
+            linked_devices::add(&engine.db, "Laptop", "sha-256 AA:BB", None, now()).unwrap();
         })
         .unwrap();
         let rename = r#"{"id":1,"method":"section.rename","params":{"id":"s_a","name":"Col"}}"#;
@@ -1157,11 +1918,7 @@ mod tests {
     }
 
     fn inbound_frame(id: u32, seq: u32, payload: &[u8]) -> Vec<u8> {
-        let mut frame = vec![1, 0];
-        frame.extend_from_slice(&id.to_be_bytes());
-        frame.extend_from_slice(&seq.to_be_bytes());
-        frame.extend_from_slice(payload);
-        frame
+        veloq_link::frames::import_frame(id, seq, payload)
     }
 
     fn result_of(reply: &str) -> serde_json::Value {
@@ -1171,7 +1928,7 @@ mod tests {
     }
 
     #[test]
-    fn a_linked_browser_sends_a_zip_in_frames_and_the_import_job_stores_its_ride() {
+    fn a_linked_browser_sends_a_zip_in_frames_and_the_import_job_stores_its_ride_once_confirmed() {
         let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("import.db");
@@ -1181,8 +1938,8 @@ mod tests {
             )
         );
         crate::objects::error::with_engine(|engine| {
-            linked_devices::add(&engine.db, "Laptop", "sha-256 AA:BB", None, 1).unwrap();
-            linked_devices::add(&engine.db, "Tablet", "sha-256 CC:DD", None, 1).unwrap();
+            linked_devices::add(&engine.db, "Laptop", "sha-256 AA:BB", None, now()).unwrap();
+            linked_devices::add(&engine.db, "Tablet", "sha-256 CC:DD", None, now()).unwrap();
         })
         .unwrap();
         let archive = zip_of_one_ride();
@@ -1234,17 +1991,29 @@ mod tests {
                 "sha-256 AA:BB",
                 4,
                 "import.status",
-                serde_json::json!({}),
+                serde_json::json!({ "importId": id }),
             ))
         };
-        let mut seen = status();
-        for _ in 0..500 {
-            if seen["state"] == "done" {
-                break;
+        let until = |state: &str| {
+            let mut seen = status();
+            for _ in 0..500 {
+                if seen["state"] == state {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                seen = status();
             }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            seen = status();
-        }
+            seen
+        };
+        let scanned = until("scanned");
+        assert_eq!(scanned["state"], "scanned", "{scanned}");
+        result_of(&ask(
+            "sha-256 AA:BB",
+            5,
+            "import.confirm",
+            serde_json::json!({ "importId": id }),
+        ));
+        let seen = until("done");
         assert_eq!(seen["state"], "done", "{seen}");
         assert_eq!(seen["stored"], 1, "{seen}");
         assert_eq!(seen["failed"], 0, "{seen}");
@@ -1358,6 +2127,75 @@ mod tests {
         assert!(!edit.contains("not permitted"), "{edit}");
         let read = ask(5, "settings.get", serde_json::json!({}));
         assert!(!read.contains("not permitted"), "{read}");
+    }
+
+    fn prove_by_code(code: &str, script: &str, phone: &str) -> String {
+        let secret = veloq_link::pairing::code_secret(code);
+        let proof = pairing::proof(&secret, pairing::Role::Browser, script, phone);
+        EngineGate.answer(
+            script,
+            phone,
+            &serde_json::json!({
+                "id": 1,
+                "method": "pair.prove",
+                "params": { "proof": pairing::encode_secret(&proof), "name": "analysis.py" },
+            })
+            .to_string(),
+        )
+    }
+
+    /// Scenario: a script's code is typed on the phone and the athlete allows
+    /// one script and denies another.
+    /// Expected behaviour: the allowed one is pinned read-only and is let in
+    /// with no further prompt, the denied one has no row and no way in, and a
+    /// code is good once.
+    #[test]
+    fn a_code_pins_a_script_only_when_the_athlete_allows_it() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("code.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        let phone = "sha-256 BB:BB";
+        let (allowed, denied) = ("sha-256 AA:01", "sha-256 AA:02");
+
+        begin_pairing("ABCD-EFGH-JKLM").expect("a code opens a pairing");
+        assert!(
+            EngineGate.is_pinned(allowed),
+            "the code's room admits its first connection"
+        );
+        assert!(prove_by_code("ABCDEFGHJKLM", allowed, phone).contains("phoneProof"));
+        assert!(
+            !linked(allowed),
+            "nothing is pinned before the athlete answers"
+        );
+        let ask = pairing_ask().expect("the athlete is asked");
+        assert_eq!(
+            (ask.kind.as_str(), ask.scope),
+            ("computer", vec!["read".to_owned()])
+        );
+        assert_eq!(confirm_pairing(true), Ok(true));
+        assert!(linked(allowed));
+        assert!(pairing_ask().is_none(), "reconnecting asks nothing");
+        assert_eq!(
+            begin_pairing("ABCD-EFGH-JKLM"),
+            Err(PairingRefusal::Spent),
+            "a code is good once"
+        );
+
+        begin_pairing("NPQR-STUV-WXYZ").expect("a second code opens a pairing");
+        assert!(prove_by_code("NPQRSTUVWXYZ", denied, phone).contains("phoneProof"));
+        assert_eq!(confirm_pairing(false), Ok(false));
+        assert!(!linked(denied));
+        assert!(!EngineGate.is_pinned(denied));
+        let rows = crate::objects::error::with_engine(|engine| {
+            linked_devices::id_of(&engine.db, denied).unwrap()
+        })
+        .unwrap();
+        assert_eq!(rows, None, "a denied script leaves no row");
     }
 
     #[test]
@@ -1481,9 +2319,101 @@ mod tests {
         assert_eq!(std::fs::metadata(&spool).unwrap().len(), 0);
     }
 
+    const PHONE_RELAY: &str = "wss://phone.example.org/link/";
+    const CLIENT_RELAY: &str = "wss://client.example.net/rooms/";
+
+    fn named(relay: &str) -> Endpoints {
+        Endpoints::checked(Some(relay), None).unwrap()
+    }
+
+    #[test]
+    fn a_room_is_joined_on_the_relay_its_pairing_or_link_used_before_the_phones_own() {
+        let phone = named(PHONE_RELAY);
+        let open = named(CLIENT_RELAY);
+        let links = [
+            ("link-own".to_owned(), named(CLIENT_RELAY)),
+            ("link-plain".to_owned(), Endpoints::default()),
+        ];
+        let at = |room| relay_of(room, Some(("pairing", &open)), &links, &phone);
+        assert_eq!(at("pairing"), CLIENT_RELAY);
+        assert_eq!(at("link-own"), CLIENT_RELAY);
+        assert_eq!(at("link-plain"), PHONE_RELAY);
+        assert_eq!(at("unknown"), PHONE_RELAY);
+        assert_eq!(
+            relay_of("link-plain", None, &links, &Endpoints::default()),
+            veloq_link::RELAY
+        );
+    }
+
+    #[test]
+    fn a_phone_set_to_a_relay_joins_it_for_an_invitation_and_a_link_keeps_the_one_it_was_made_at() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("relays.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        let set_phone = |relay: Option<&str>| {
+            let endpoints = Endpoints::checked(relay, None).unwrap();
+            settings_conn::with_settings_conn(|conn| link_endpoints::set_phone(conn, &endpoints))
+                .unwrap()
+                .unwrap();
+        };
+        let room = "room-0123456789abcdefghij";
+        let (client, phone) = ("sha-256 AA:AA", "sha-256 BB:BB");
+        let invitation = |version: u8, secret: u8, extra: &str| {
+            format!(
+                r#"{{"v":{version},"kind":"computer","scope":["read"],"room":"{room}","secret":"{}","fp":"{client}","exp":{}{extra}}}"#,
+                pairing::encode_secret(&[secret; 32]),
+                now() + 60
+            )
+        };
+        let accept = |qr: &str, secret: u8| {
+            begin_pairing(qr).expect("a pairing opens");
+            let proof = pairing::proof(&[secret; 32], pairing::Role::Browser, client, phone);
+            let proved = EngineGate.answer(
+                client,
+                phone,
+                &serde_json::json!({
+                    "id": 1,
+                    "method": "pair.prove",
+                    "params": { "proof": pairing::encode_secret(&proof), "name": "Script" },
+                })
+                .to_string(),
+            );
+            assert!(proved.contains("phoneProof"), "{proved}");
+            assert_eq!(confirm_pairing(true), Ok(true));
+        };
+
+        set_phone(Some(PHONE_RELAY));
+        begin_pairing(&invitation(2, 31, "")).unwrap();
+        assert_eq!(relay_for_room(room).unwrap(), PHONE_RELAY);
+        let named_at = format!(r#","relay":"{CLIENT_RELAY}""#);
+        begin_pairing(&invitation(3, 32, &named_at)).unwrap();
+        assert_eq!(relay_for_room(room).unwrap(), CLIENT_RELAY);
+
+        accept(&invitation(3, 33, &named_at), 33);
+        let linked = linked_rooms().unwrap();
+        assert_eq!(linked.len(), 1);
+        set_phone(Some("wss://moved.example.org/link/"));
+        assert_eq!(relay_for_room(&linked[0]).unwrap(), CLIENT_RELAY);
+
+        accept(&invitation(2, 34, ""), 34);
+        assert_eq!(
+            relay_for_room(&linked_rooms().unwrap()[0]).unwrap(),
+            "wss://moved.example.org/link/"
+        );
+    }
+
     #[test]
     fn a_truncated_certificate_is_not_read() {
         assert!(decode(&[5, 0, 0, 0, 1, 2]).is_none());
         assert!(decode(&[1, 0]).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "tests/link_transfer.rs"]
+mod link_transfer;

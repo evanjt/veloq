@@ -14,6 +14,8 @@
  * `export.done` follows the last byte.
  */
 
+import type { UnreadableOriginal } from '@/features/settings/lib/unreadableOriginals';
+
 import { Sha256 } from './upload';
 
 /** The most the phone answers to one `export.read`. */
@@ -50,10 +52,16 @@ export interface PullProgress {
   ridesDone: number;
   written: number;
   bytes: number;
+  /** Rides whose kept original the phone left out because it failed its check. */
+  unreadableOriginals: UnreadableOriginal[];
 }
 
-/** Which archive the phone writes: sealed objects, or open files it has unsealed itself. */
-export type ExportForm = 'encrypted' | 'decrypted';
+/**
+ * Which archive the phone writes: the sealed objects or the open files it has unsealed itself, a
+ * zip of GPX or FIT per ride, or one CSV of the activity list. The values are the phone's own
+ * form names.
+ */
+export type ExportForm = 'encrypted' | 'decrypted' | 'gpx' | 'fit' | 'table';
 
 export interface ExportOptions {
   /** Unix seconds: keep rides that start at this time or later; all when null. */
@@ -61,11 +69,26 @@ export interface ExportOptions {
   /** Unix seconds: keep rides that start at this time or earlier; all when null. */
   until: number | null;
   form: ExportForm;
+  /**
+   * The sport families to keep, named as the phone names them (`Ride`, `Run`, ...). Absent keeps
+   * every sport. Left out of the ask when absent, since a phone without the field refuses it.
+   */
+  sports?: string[];
 }
 
-/** The saved file's name, as the phone's own export names it: the form shows in the name. */
+/**
+ * The saved file's name, as the phone's own export names it: the form shows in the name, and a
+ * table is a CSV file.
+ */
 export function exportFileName(form: ExportForm, day: string): string {
-  return form === 'encrypted' ? `veloq-export-${day}.sealed.zip` : `veloq-export-${day}.zip`;
+  const names: Record<ExportForm, string> = {
+    encrypted: `veloq-export-${day}.sealed.zip`,
+    decrypted: `veloq-export-${day}.zip`,
+    gpx: `veloq-export-${day}-gpx.zip`,
+    fit: `veloq-export-${day}-fit.zip`,
+    table: `veloq-export-${day}.csv`,
+  };
+  return names[form];
 }
 
 /** The day an export is stamped with, as `YYYY-MM-DD` in UTC. */
@@ -93,6 +116,7 @@ async function statusOf(ask: PullArchive['ask'], exportId: string) {
     ridesDone: number;
     sha256: string | null;
     error: string | null;
+    unreadableOriginals: UnreadableOriginal[];
   };
 }
 
@@ -129,6 +153,7 @@ export async function pullArchive(args: PullArchive): Promise<void> {
         ridesDone: status.ridesDone,
         written: state.written,
         bytes: status.bytes,
+        unreadableOriginals: status.unreadableOriginals,
       });
       if (status.state === 'ready') break;
       await new Promise((resolve) => setTimeout(resolve, args.pollMs ?? POLL_MS));
@@ -156,6 +181,7 @@ export async function pullArchive(args: PullArchive): Promise<void> {
         ridesDone: status.ridesDone,
         written: state.written,
         bytes: state.bytes,
+        unreadableOriginals: status.unreadableOriginals,
       });
     }
     const held = (state.hash ??= new Sha256()).hex();

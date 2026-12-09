@@ -34,6 +34,11 @@ export interface StorePalette {
   shadow: string;
 }
 
+const shadow =
+  `0 40px 90px ${colorWithOpacity(t['blue-800'], opacity.tint4)}, ` +
+  `0 8px 24px ${colorWithOpacity(t['blue-800'], opacity.tint2)}`;
+
+/** The shipped stage: light blue-and-gold, dark type. */
 export const storePalette: StorePalette = {
   stageTop: t['neutral-25'],
   stageBottom: t['blue-50'],
@@ -46,10 +51,34 @@ export const storePalette: StorePalette = {
   sub: t['text-secondary'],
   tick: t['gold-600'],
   bezel: darkColors.surfacePage,
-  shadow:
-    `0 40px 90px ${colorWithOpacity(t['blue-800'], opacity.tint4)}, ` +
-    `0 8px 24px ${colorWithOpacity(t['blue-800'], opacity.tint2)}`,
+  shadow,
 };
+
+/**
+ * The dark variant: the same blue and gold ramp, stepped down to a dark blue
+ * stage with light type. Used by the store listing experiments only.
+ */
+const darkStorePalette: StorePalette = {
+  stageTop: t['blue-900'],
+  stageBottom: t['blue-800'],
+  washBlue: t['blue-700'],
+  washBlueClear: colorWithOpacity(t['blue-700'], 0),
+  washGold: t['gold-800'],
+  washGoldClear: colorWithOpacity(t['gold-800'], 0),
+  line: colorWithOpacity(t['blue-300'], opacity.tint1),
+  cap: t['neutral-0'],
+  sub: t['neutral-200'],
+  tick: t['gold-300'],
+  bezel: darkColors.surfacePage,
+  shadow,
+};
+
+export type StoreBackground = 'light' | 'dark';
+
+/** The palette a background names. `light` is the shipped stage. */
+export function storePaletteFor(background: StoreBackground): StorePalette {
+  return background === 'dark' ? darkStorePalette : storePalette;
+}
 
 /**
  * Every dimension derives from canvas width, so one template covers every

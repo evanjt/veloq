@@ -12,6 +12,7 @@ import type {
   FfiGivenUpTracks,
   FfiActivityBody,
   FfiActivityDetailData,
+  FfiActivityEdit,
   FfiActivityIndicator,
   FfiActivityNewGround,
   FfiActivityNotification,
@@ -23,9 +24,11 @@ import type {
   FfiFeedCard,
   FfiFeedCardsPage,
   FfiFeedFilterBounds,
+  FfiFeedFilters,
   FfiPreviewTrack,
   FfiStrengthCardSummary,
 } from '../generated/veloqrs';
+import { FfiHealthSessionOutcome_Tags } from '../generated/veloqrs';
 import { validateId } from '../conversions';
 import type { DelegateHost } from './host';
 
@@ -191,6 +194,56 @@ export function removeActivity(host: DelegateHost, activityId: string): RemoveAc
   }
 }
 
+/**
+ * Set the athlete's name, sport, description and effort on one activity, each undefined for the
+ * source's value. Whether the edit was stored.
+ */
+export function setActivityEdit(
+  host: DelegateHost,
+  activityId: string,
+  edit: FfiActivityEdit
+): boolean {
+  if (!host.ready) return false;
+  try {
+    validateId(activityId, 'activityId');
+    host.timed('setActivityEdit', () => host.engine.activities().setActivityEdit(activityId, edit));
+    host.notifyAll('activities');
+    return true;
+  } catch (e) {
+    console.warn('[EngineClient] Failed to store the edit of an activity:', e);
+    return false;
+  }
+}
+
+/**
+ * Hand the engine one exercise session from a health platform's store. Throws
+ * while the engine is not open, so a read never moves its token past a session
+ * that was not stored. Returns whether a ride was written or linked.
+ */
+export function storeHealthSession(
+  host: DelegateHost,
+  source: string,
+  sessionJson: string
+): boolean {
+  if (!host.ready) throw new Error('engine not ready');
+  const outcome = host.timed('storeHealthSession', () =>
+    host.engine.activities().storeHealthSession(source, sessionJson)
+  );
+  const changed = outcome.tag !== FfiHealthSessionOutcome_Tags.AlreadyHeld;
+  if (changed) host.notifyAll('activities', 'groups', 'sections');
+  return changed;
+}
+
+/** Take a deleted platform session off the library. Throws while the engine is not open. */
+export function removeHealthSession(host: DelegateHost, source: string, recordId: string): boolean {
+  if (!host.ready) throw new Error('engine not ready');
+  const removed = host.timed('removeHealthSession', () =>
+    host.engine.activities().removeHealthSession(source, recordId)
+  );
+  if (removed) host.notifyAll('activities', 'groups', 'sections');
+  return removed;
+}
+
 export function debugCloneActivity(host: DelegateHost, sourceId: string, count: number): number {
   if (!host.ready) return 0;
   const created = host.timed('debugCloneActivity', () =>
@@ -305,8 +358,11 @@ export function getFeedCards(
   );
 }
 
+/** Filters that pass every row. */
+export const NO_FEED_FILTERS: FfiFeedFilters = { figures: [], sports: [], devices: [], flags: [] };
+
 function windowQuery(oldestTs: number, newestTs: number): FfiActivityBodiesQuery {
-  return { oldestTs, newestTs, needle: '', sportFamilies: [], offset: 0 };
+  return { oldestTs, newestTs, needle: '', sportFamilies: [], offset: 0, filters: NO_FEED_FILTERS };
 }
 
 /** A feed search: the text and the chip, paged, over every stored activity. */
@@ -322,7 +378,7 @@ export type FeedCardsSearch = Pick<
   | 'maxDistance'
   | 'minMovingTime'
   | 'maxMovingTime'
->;
+> & { filters?: FfiFeedFilters };
 
 /**
  * The feed's search and sport family chips over every stored activity as
@@ -335,7 +391,9 @@ export function searchFeedCards(
   query: FeedCardsSearch
 ): FfiFeedCardsPage | undefined {
   if (!host.ready) return undefined;
-  return host.timed('searchFeedCards', () => host.engine.activities().getFeedCards(query));
+  return host.timed('searchFeedCards', () =>
+    host.engine.activities().getFeedCards({ ...query, filters: query.filters ?? NO_FEED_FILTERS })
+  );
 }
 
 /** The span of the library the feed's filter bars draw across, as the engine reads it. */

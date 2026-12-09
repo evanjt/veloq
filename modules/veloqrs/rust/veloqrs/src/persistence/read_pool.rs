@@ -80,6 +80,11 @@ pub(crate) fn bind(db_path: &str) {
     *READ_POOL.path.lock_recover() = Some(db_path.to_string());
 }
 
+/// The database the pool is bound to, `None` before init and after a close.
+pub(crate) fn bound_path() -> Option<String> {
+    READ_POOL.path.lock_recover().clone()
+}
+
 /// Forget the database and drop every idle connection when an engine closes.
 /// Restore must not leave a reader pointed at the file it is replacing.
 pub(crate) fn close() {

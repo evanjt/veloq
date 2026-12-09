@@ -1,4 +1,4 @@
-// The page's component-kit theme, built from the committed token file. Every colour is a read of
+// The page's component-kit theme, built from the token file's web group, generated into `webTokens.generated.ts`. Every colour is a read of
 // a `--colour-*` property, which the page's tokens set per scheme, so the kit follows the page's
 // light and dark choice. Lengths are rem: the root font size is fluid and the athlete's browser
 // default scales it, so a length written in rem follows both.
@@ -15,8 +15,8 @@ import {
   type MantineTheme,
 } from '@mantine/core';
 
-import tokens from '../../../src/theme/tokens.json';
-import { legacyTokenFile, type DesignTokens } from '../../../src/theme/tokenFile';
+import { durationTokens } from '../../../src/theme/tokens.generated';
+import { webTokens as web } from './webTokens.generated';
 
 /** The px of a token length, as a rem count at the browser's default of 16 px. */
 function rem(value: string): string {
@@ -24,7 +24,6 @@ function rem(value: string): string {
   return `${px / 16}rem`;
 }
 
-const web = legacyTokenFile(tokens as unknown as DesignTokens).web;
 const type = (name: string) => {
   const style = web.type.find((entry) => entry.name === name);
   if (!style) throw new Error(`web type ${name} is not in the token file`);
@@ -84,6 +83,19 @@ const gold = ramp([
 // extra-small size reads the compact control and every other size the standard one.
 const controlHeight = (sizeName: unknown) =>
   rem(size(sizeName === 'xs' ? 'control-small' : 'control'));
+
+// An overlay's motion is the page's, the same durations `motion.css` reads for `--motion-open` and
+// `--motion-close`. The kit's overlays take their transition from these defaults and not from a
+// stylesheet, because the kit sets them inline. A fade changes opacity and moves nothing, so it
+// holds under reduced motion too.
+const overlayMotion = {
+  transitionProps: {
+    transition: 'fade',
+    duration: durationTokens['duration-quick'],
+    exitDuration: durationTokens['duration-instant'],
+    timingFunction: 'var(--easing-enter)',
+  },
+} as const;
 
 /** Mantine's own colour names, each one read from the app's colour tokens. */
 const colors = {
@@ -192,16 +204,35 @@ export const veloqTheme = createTheme({
   },
   defaultRadius: 'md',
   components: {
+    // A button pads from the web space scale and sets its label in the strong style of its
+    // size. A secondary button's edge is the control boundary.
     Button: Button.extend({
-      vars: (_theme, props) => ({
-        root: { '--button-height': controlHeight(props.size) },
-      }),
+      vars: (_theme, props) => {
+        const small = props.size === 'xs';
+        return {
+          root: {
+            '--button-height': controlHeight(props.size),
+            '--button-padding-x': small ? 'var(--web-space-sm-plus)' : 'var(--web-space-md)',
+            '--button-fz': small
+              ? 'var(--web-type-caption-strong-size)'
+              : 'var(--web-type-body-strong-size)',
+            ...(props.variant === 'default'
+              ? { '--button-bd': 'var(--stroke-1) solid var(--colour-control-boundary)' }
+              : {}),
+          },
+        };
+      },
     }),
     Input: Input.extend({
       vars: (_theme, props) => ({
         wrapper: { '--input-height': controlHeight(props.size) },
       }),
     }),
+    Popover: { defaultProps: overlayMotion },
+    Menu: { defaultProps: overlayMotion },
+    Tooltip: { defaultProps: overlayMotion },
+    Combobox: { defaultProps: overlayMotion },
+    Modal: { defaultProps: overlayMotion },
     // Mantine draws a dialog's title row as a header, a second banner beside the page's own.
     ModalHeader: { defaultProps: { component: 'div' } },
   },

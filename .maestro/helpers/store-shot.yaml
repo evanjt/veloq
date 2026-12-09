@@ -1,0 +1,19 @@
+# One store shot, named by SHOT. Android posts to the capture server the store
+# script runs, since Maestro's own screenshot is refused over 4 MB on the store
+# AVD. iOS keeps takeScreenshot. Env: SHOT, STORE_SHOT_PORT.
+appId: ${APP_ID}
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - runScript:
+          file: store-shot.js
+          env:
+            SHOT: "${SHOT}"
+            PORT: "${STORE_SHOT_PORT}"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - takeScreenshot: "screenshots/store-capture/${SHOT}"

@@ -62,6 +62,21 @@ export function collectTestIds(files) {
     // `containerTestID`, `rowTestID` and the rest all end in the same word.
     for (const m of source.matchAll(/\b\w*[Tt]estID="([^"]+)"/g)) literals.add(m[1]);
 
+    // `rowTestIDPrefix="pool-stroke-row-"` gives each row the prefix and its index.
+    for (const m of source.matchAll(/\b\w*TestIDPrefix="([^"]+)"/g)) {
+      const escaped = m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      patterns.push({ pattern: new RegExp(`^${escaped}[^\\s]+$`), source: m[1], file });
+    }
+
+    // `TextField` takes its error line and reveal control from the id it is
+    // given: `${testID}-error` and `${testID}-reveal`.
+    for (const element of source.matchAll(/<TextField\b([\s\S]*?)\/>/g)) {
+      for (const m of element[1].matchAll(/\btestID="([^"]+)"/g)) {
+        literals.add(`${m[1]}-error`);
+        literals.add(`${m[1]}-reveal`);
+      }
+    }
+
     // A bare `testID: 'a-literal'` in a props object or a constants table.
     for (const m of source.matchAll(/\b\w*[Tt]estID:\s*(?:'([^']+)'|"([^"]+)")/g)) {
       literals.add(m[1] ?? m[2]);
@@ -157,6 +172,42 @@ export function templateToPattern(template) {
   return new RegExp(`^${escaped.join('[^\\s]+')}$`);
 }
 
+/**
+ * The ids a helper waits on or captures by, read from the `env` of the
+ * `runFlow` that calls it. A `READY` a capture waits for is an assertion like
+ * any `id:`, and a `shot.yaml` `ID` that renders nothing skips its capture
+ * without failing, so both are read here.
+ */
+const WAIT_ENV = {
+  'capture-design-ref.yaml': ['READY', 'TARGET'],
+  'open-link.yaml': ['TARGET'],
+  'shot.yaml': ['ID'],
+};
+
+export function envWaitIds(text) {
+  const ids = [];
+  const visit = (node) => {
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    if (node === null || typeof node !== 'object') return;
+    const run = node.runFlow;
+    const helper = typeof run?.file === 'string' ? run.file.split('/').pop() : undefined;
+    for (const key of WAIT_ENV[helper] ?? []) {
+      const value = run.env?.[key];
+      if (typeof value === 'string' && !isComputedId(value)) ids.push(value);
+    }
+    for (const value of Object.values(node)) visit(value);
+  };
+  try {
+    visit(loadAll(text));
+  } catch {
+    // A flow that does not parse is `check-maestro-flows.mjs`'s to report.
+  }
+  return ids;
+}
+
 /** Every `id:` the flows assert, with the flows that assert it. */
 export function collectFlowIds(files) {
   const byId = new Map();
@@ -164,13 +215,15 @@ export function collectFlowIds(files) {
     const text = tree.text(file);
     // The open-link helper asserts the id its caller passes, so the caller's
     // literal is the id to resolve and the helper's `${TARGET}` has none.
+    // Flow maps write the key inline, `element: { id: "x" }`, not only at a line start.
     const ids = [
-      ...[...text.matchAll(/^\s*id:\s*"([^"]+)"/gm)]
+      ...[...text.matchAll(/(?<![\w.-])id:\s*"([^"]+)"/g)]
         .map((m) => m[1])
-        .filter((id) => !/^\$\{\w+\}$/.test(id)),
-      ...[...text.matchAll(/open-link\.yaml\s+env:\s+LINK:.*\s+TARGET:\s*"([^"]+)"/g)].map(
-        (m) => m[1]
-      ),
+        .filter((id) => !isComputedId(id)),
+      ...[...text.matchAll(/open-link\.yaml\s+env:\s+LINK:.*\s+TARGET:\s*"([^"]+)"/g)]
+        .map((m) => m[1])
+        .filter((id) => !isComputedId(id)),
+      ...envWaitIds(text),
     ];
     for (const id of ids) {
       if (!byId.has(id)) byId.set(id, new Set());
@@ -187,8 +240,38 @@ export function collectFlowIds(files) {
  */
 export const PLATFORM_IDS = new Set(['BackButton', 'Toolbar']);
 
-export function resolvesInTree(id, { literals, patterns }) {
-  return PLATFORM_IDS.has(id) || literals.has(id) || patterns.some((p) => p.pattern.test(id));
+export function resolvesInTree(id, rendered) {
+  const { literals, patterns } = rendered;
+  if (PLATFORM_IDS.has(id) || literals.has(id) || patterns.some((p) => p.pattern.test(id)))
+    return true;
+  // Maestro reads `a|b` as either alternative, and a shot is taken when one of them shows.
+  if (id.includes('|')) return id.split('|').some((alt) => resolvesInTree(alt, rendered));
+  const wanted = flowIdPattern(id);
+  return wanted !== null && [...literals].some((literal) => wanted.test(literal));
+}
+
+/**
+ * A flow id Maestro reads as a pattern, or `null` for a plain id that resolves
+ * by equality. `theme-button-${THEME}` fills in its interpolation, and
+ * `route-overlay-.*` is a regex: Maestro matches an `id` against both.
+ */
+export function flowIdPattern(id) {
+  if (/\.[*+]/.test(id)) {
+    try {
+      return new RegExp(`^${id}$`);
+    } catch {
+      return null;
+    }
+  }
+  return id.includes('${') ? templateToPattern(id) : null;
+}
+
+/**
+ * An id a flow computes while it runs, `${output.layerKey}`, has no literal in
+ * the flow for this guard to read. Taking it would fail a flow that is correct.
+ */
+export function isComputedId(id) {
+  return id.startsWith('${');
 }
 
 /**

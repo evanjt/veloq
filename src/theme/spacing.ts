@@ -54,6 +54,29 @@ export const controlHeight = {
   button: sizeTokens['control-button'],
 } as const;
 
+/**
+ * The sizes of the small elements several screens draw, so each draws at one size everywhere. A
+ * size only one component draws stays in that component, listed in
+ * `scripts/style-size-geometry.json` with its reason.
+ */
+export const sizes = {
+  // The square or circle an `iconSize.md` glyph sits in beside a card's title.
+  iconTile: sizeTokens['icon-tile'],
+  // The tile an icon sits in at the head of a detail sheet.
+  iconTileLg: sizeTokens['icon-tile-lg'],
+  // The athlete's photo in a row, and at the head of the account screen.
+  avatar: sizeTokens.avatar,
+  avatarLg: sizeTokens['avatar-lg'],
+  // A legend, zone or unread dot; a status or timeline dot; a current or highlighted point.
+  dotSm: sizeTokens['dot-sm'],
+  dot: sizeTokens.dot,
+  dotLg: sizeTokens['dot-lg'],
+  // The round knob of a range or trim handle, and the grip line drawn across it.
+  handle: sizeTokens.handle,
+  handleGripWidth: sizeTokens['handle-grip-width'],
+  handleGripHeight: sizeTokens['handle-grip-height'],
+} as const;
+
 export const layout = {
   screenPadding: spacingTokens['screen-padding'],
   cardPadding: spacingTokens['card-padding'],

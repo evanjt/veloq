@@ -28,7 +28,7 @@ Notifiche
 Una notifica con il nome del percorso e gli eventuali record personali quando arriva una nuova attività. Disattivata finché non la attivi.
 
 Backup
-Backup automatico delle impostazioni e delle modifiche alle sezioni su iCloud Drive, in una cartella o su un server WebDAV.
+Backup automatico delle impostazioni e delle modifiche alle sezioni in una cartella a scelta o su un server WebDAV.
 
 Privacy
 I tuoi dati di allenamento restano sul tuo dispositivo. Niente analytics, niente tracciamento. Le notifiche push facoltative conservano il tuo ID atleta intervals.icu e un token del dispositivo sul nostro server, eliminati automaticamente dopo 30 giorni. Open source con licenza Apache 2.0.

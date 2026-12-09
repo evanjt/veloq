@@ -606,6 +606,9 @@ impl VeloqEngine {
         {
             crate::persistence::sections::conditioning::condition_pending();
         }
+        // Lines owed to tracks stored before the table existed, written off
+        // the engine lock.
+        crate::persistence::activity_lines::backfill_in_background();
 
         Arc::new(Self)
     }
@@ -1166,6 +1169,39 @@ impl VeloqEngine {
             .map_err(VeloqError::database)
     }
 
+    /// The sealed packs a carrier holds that would restore a ride's stored
+    /// track or series that failed its check, newest month first. Empty when
+    /// nothing is owed. The caller fetches each and hands it to
+    /// `repair_from_pack`.
+    fn packs_owed_repair(&self) -> Result<Vec<String>, VeloqError> {
+        with_reader(crate::net::import::repair::packs_owed_repair)?.map_err(VeloqError::database)
+    }
+
+    /// Mark the month a staged pack object carried, once every carrier the run
+    /// reached holds it. `name` is the object's name as the pack run staged it.
+    fn mark_pack_carried(&self, name: String) -> Result<(), VeloqError> {
+        crate::persistence::settings_conn::with_settings_conn(|conn| {
+            crate::persistence::seal::pack_run::mark_pack_carried(conn, &name)
+        })
+        .ok_or(VeloqError::NotInitialized)?
+        .map_err(|error| VeloqError::database(error.to_string()))
+    }
+
+    /// Restore the damaged or lost tracks and series of the rides the sealed
+    /// pack at `path` holds, and answer how many parts were written back. A
+    /// pack that does not authenticate is refused whole and writes nothing.
+    async fn repair_from_pack(&self, path: String, seal: FfiSeal) -> Result<u32, VeloqError> {
+        let seal = crate::persistence::seal::Sealing::try_from(seal)?;
+        crate::persistence::with_persistent_engine_blocking(move |engine| {
+            let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+            crate::net::import::repair::repair_from_pack(engine, &bytes, &seal.dek)
+                .map(|pass| pass.from_pack)
+        })
+        .await
+        .ok_or(VeloqError::NotInitialized)?
+        .map_err(VeloqError::database)
+    }
+
     /// Apply record JSON off the JS thread, including converted legacy records.
     async fn restore_record_json(
         &self,
@@ -1338,7 +1374,11 @@ async fn import_archive_with(
             rides_stored: 0,
             rides_skipped: 0,
             rides_refused: 0,
-            job_started: crate::net::import::start(install, location),
+            job_started: crate::net::import::start(
+                install,
+                location,
+                crate::net::import::Origin::Opened,
+            ),
         });
     }
     import_prepared(location, prepared).await
@@ -1538,6 +1578,40 @@ mod tests {
             VeloqEngine::create(tmp.path().join("fresh.db").to_string_lossy().into_owned());
         assert!(engine.is_initialized());
         assert_eq!(engine.activities().get_count().unwrap(), 0);
+        engine.destroy();
+    }
+
+    /// Scenario: a library upgraded from a build that kept no activity lines
+    /// is opened.
+    ///
+    /// Expected behaviour: the open writes a line for every stored track
+    /// without the athlete doing anything.
+    #[test]
+    fn create_writes_the_lines_an_upgrade_left_owed() {
+        let _guard = serial_global_state();
+        let tmp = init_global_engine("owed-lines.db");
+        seed_activity("a1");
+        seed_activity("a2");
+        with_persistent_engine(|e| e.db.execute("DELETE FROM activity_lines", []).unwrap())
+            .expect("engine");
+        let path = tmp.path().join("owed-lines.db");
+        crate::persistence::clear_persistent_engine();
+
+        let engine = VeloqEngine::create(path.to_string_lossy().into_owned());
+        let lines = || {
+            with_persistent_engine(|e| {
+                e.db.query_row("SELECT count(*) FROM activity_lines", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap()
+            })
+            .expect("engine")
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while lines() < 2 && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(lines(), 2, "every stored track has a line after the open");
         engine.destroy();
     }
 
