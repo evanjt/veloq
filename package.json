@@ -446,7 +446,7 @@
     "husky": "^9.1.7",
     "jest": "~30.5.2",
     "jest-environment-jsdom": "^30.5.2",
-    "jest-expo": "~58.0.13",
+    "jest-expo": "~58.0.16",
     "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0",
     "prettier": "^3.9.10",
