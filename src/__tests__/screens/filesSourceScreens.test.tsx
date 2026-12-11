@@ -19,6 +19,7 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { takePostEntryRoute } from '@/shared/app/postEntryRoute';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { clearAccountData } from '@/shared/storage';
+import { navigateTo } from '@/shared/app/navigation';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKey());
@@ -26,6 +27,10 @@ jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
 const mockHandleOAuthLogin = jest.fn(async () => undefined);
 jest.mock('@/features/auth/hooks/useOAuthLogin', () => ({
   useOAuthLogin: () => ({ handleOAuthLogin: mockHandleOAuthLogin, isLoading: false }),
+}));
+jest.mock('@/shared/app/navigation', () => ({
+  ...jest.requireActual('@/shared/app/navigation'),
+  navigateTo: jest.fn(),
 }));
 jest.mock('@/shared/app/NetworkContext', () => ({
   useNetwork: () => ({ isOnline: true }),
@@ -145,6 +150,14 @@ describe('Settings > Account in a files library', () => {
 
     expect(mockHandleOAuthLogin).toHaveBeenCalledTimes(1);
     expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: true, authMethod: 'files' });
+  });
+
+  it('opens the sources screen from its row, so a library with no account can add a device source', async () => {
+    await render(<AccountScreen />);
+
+    fireEvent.press(screen.getByTestId('settings-nav-sources'));
+
+    expect(navigateTo).toHaveBeenCalledWith('/sources');
   });
 
   it('opens the sign-in screen on the Garmin key field from Connect Garmin', async () => {

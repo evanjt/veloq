@@ -355,9 +355,12 @@
     "recordedWith": "Ufgnoh mit {{device}}"
   },
   "backup": {
+    "pausedForKey": "Backups sind pausiert, bis du deinen Wiederherstellungsschlüssel speicherst",
+    "pausedForKeyAction": "Wiederherstellungsschlüssel speichern",
     "exportBackup": "Sicherig exportiere",
     "exportError": "Sicherig exportiere hät nöd klappet.",
-    "exportUnreadable": "Originale, die nicht gelesen werden konnten und im Archiv fehlen: {{count}}. Die gespeicherten Daten jeder Fahrt werden weiterhin exportiert. Fahrten: {{activities}}",
+    "exportUnreadable_one": "Originale, die nicht gelesen werden konnten und im Archiv fehlen: {{count}}. Die gespeicherten Daten jeder Fahrt werden weiterhin exportiert. Fahrten: {{activities}}",
+    "exportUnreadable_other": "Originale, die nicht gelesen werden konnten und im Archiv fehlen: {{count}}. Die gespeicherten Daten jeder Fahrt werden weiterhin exportiert. Fahrten: {{activities}}",
     "exporting": "Am Exportiere…",
     "exportFormTitle": "Daten exportieren",
     "exportEncrypted": "Verschlüsselt",
@@ -1414,7 +1417,8 @@
     "listSwitch": "Kartenlisten",
     "keyLabel": "Kartenlegende",
     "underPoint": "Unter diesem Punkt",
-    "underPointKind": "Art unter diesem Punkt"
+    "underPointKind": "Art unter diesem Punkt",
+    "newSectionHere": "Neuer Abschnitt hier"
   },
   "maps": {
     "threeDUnavailable": "Das Gelände braucht eine Verbindung. Es wird die flache Karte gezeigt.",
@@ -1442,6 +1446,8 @@
     "layerHeatmap": "Heatmap",
     "layerRoutes": "Route",
     "layerSections": "Abschnitt",
+    "layerTracks": "Spuren",
+    "tracksOverCap": "Zu viele für Linien: Der Filter behält {{kept}}, die Grenze ist {{cap}}.",
     "layers": "Kartenebene",
     "openFullscreen": "Vollbild öffnen",
     "resetOrientation": "Charte zruggsetze",
@@ -2537,6 +2543,9 @@
     "smoothingTitle": "Glättig",
     "trendHint": "Wellness us intervals.icu (HRV, Ruhepuls, Schlaf, Schlafwert, Gwicht) chunnt da, sobald si erfasst isch.",
     "sourceGarmin": "Wellness von Garmin",
+    "sourceAppleHealth": "Wellness von Apple Health",
+    "hrvSdnn": "HRV, SDNN-Methode",
+    "hrvSdnnShort": "HRV nach SDNN",
     "sourceIntervals": "Wellness von intervals.icu",
     "hrvOvernight": "HRV, Durchschnitt der Nacht",
     "trendHintGarmin": "HRV, Ruhe-HF, Schlaf und Schlafwert von Garmin erscheinen hier, sobald Garmin sie erfasst hat.",
@@ -3445,7 +3454,8 @@
       "fitness": "Fitness",
       "insights": "Iischichte",
       "map": "Charte",
-      "settings": "Istellige"
+      "settings": "Istellige",
+      "library": "Bibliothek"
     },
     "newTab": "(öffnet in einem neuen Tab)",
     "railLabel": "Aasichte",
@@ -3552,7 +3562,8 @@
       "page": "Uf dere Siite",
       "palette": "D Befehlspalette öffne",
       "step": "Vorherigi und nächschti Aktivität",
-      "open": "Die usgwählti Aktivität öffne"
+      "open": "Die usgwählti Aktivität öffne",
+      "saveView": "Aktuelle Ansicht speichern"
     },
     "palette": {
       "title": "Suechi",
@@ -3579,8 +3590,6 @@
     },
     "library": {
       "activities": "Aktivitäte",
-      "searchPlaceholder": "Sueche (/)",
-      "searchLabel": "Aktivitäte durchsueche",
       "loadMore": "Meh lade",
       "sportLabel": "Sportart",
       "distanceMin": "Chürzischte Distanz ({{unit}})",
@@ -3589,15 +3598,9 @@
       "durationMin": "Chürzischte Dauer (Minute)",
       "durationMax": "Längschte Dauer (Minute)",
       "bounds": "Distanz und Duur",
-      "moreFilters": "Meh Filter",
-      "summary": "Zämmefassig",
-      "fitnessTrend": "Fitness vo de letschte 30 Täg",
       "all": "Alli",
       "open": "Aktivität öffne",
       "detailLabel": "Aktivitätsdetails",
-      "clearSearch": "Suechi lösche",
-      "transferMenu": "Import und Export",
-      "importFiles": "Dateien importieren",
       "exportWhole": "Ganze Bibliothek exportieren"
     },
     "families": {
@@ -3611,11 +3614,8 @@
     },
     "facts": {
       "thisWeek": "Die Wuche",
-      "lastWeek": "Letschti Wuche",
       "fitness": "Fitness",
       "form": "Form",
-      "hrv": "HRV",
-      "restingHr": "Ruehpuls",
       "distance": "Distanz",
       "movingTime": "Bewegigsziit",
       "elapsedTime": "Gsamtziit",
@@ -3632,7 +3632,12 @@
       "calories": "Energie",
       "temperature": "Temperatur",
       "wind": "Wind",
-      "newGround": "Neui Strecke"
+      "newGround": "Neui Strecke",
+      "descent": "Abstieg",
+      "averageGrade": "Durchschnittlichi Stigig",
+      "normalisedPower": "Normalisierti Leischtig",
+      "averagePace": "Durchschnittlichs Tempo",
+      "averageCadence": "Durchschnittlichi Trittfrequänz"
     },
     "preview": {
       "track": "Spur",
@@ -3748,7 +3753,8 @@
         "load": "Belastig und Fitnesswirkig",
         "energy": "Energie",
         "conditions": "Bedingige",
-        "newGround": "Neui Strecke"
+        "newGround": "Neui Strecke",
+        "cadence": "Trittfrequänz"
       },
       "exportNoTrack": "Kei GPS-Spur",
       "exportNoSamples": "Kei ufgnomigni Mässwärt"
@@ -3787,9 +3793,6 @@
       "fitnessFatigue": "Fitness und Müedigkeit",
       "fatigue": "Müedigkeit",
       "ramp": "Aastieg",
-      "hoursPerWeek": "Stunde pro Wuche nach Sportart",
-      "dailyLoad": "Tägligi Belastig",
-      "powerZones": "Leischtigszone",
       "powerCurve": "Leischtigskurve",
       "paceCurve": "Pace-Kurve",
       "noData": "Kei Date i dem Zytruum.",
@@ -3800,61 +3803,31 @@
       "restingHr": "Ruehpuls",
       "sleep": "Schlaf",
       "weight": "Gwicht",
-      "tabOverview": "Übersicht",
-      "tabCalendar": "Kalender",
-      "tabPerformance": "Leischtig",
-      "tabTrends": "Trends",
       "none": "kei",
-      "noActivities": "Kei Aktivitäte i dem Zytruum.",
-      "totalLoad": "Gsamtbelastig {{load}}",
       "noZones": "Kei Zonenziit i dem Zytruum.",
       "zone": "Zone {{n}}",
-      "curveMissing": "Die Kurve isch uf em Handy nöd abeglade.",
-      "effortSport": "Sportart",
-      "effortEffort": "Belastig",
-      "effortBest": "Bescht",
       "effortActivity": "Aktivität",
       "effortsMissing": "Uf em Handy nöd abeglade.",
-      "cyclingFtp": "FTP Velofahre",
       "estimatedFtp": "Gschätzte FTP",
-      "runningLthr": "LTHR Laufe",
-      "recentRides": "Letschti Fahrte",
-      "recentRuns": "Letschti Läuf",
-      "recentSwims": "Letschti Schwimmiiheite",
       "noActivitiesSpan": "Kei Aktivitäte i dem Zytruum.",
       "activitiesByLoad": "Aktivitäte nach Belastig",
-      "noCalendarDays": "Kei Täg i dem Kalender.",
+      "lastYear": "Letschts Jahr",
+      "inYear": "{{figure}} {{year}}",
       "vsLastWeek": "gg. 7 Täg vorhär",
-      "calendarLess": "Weniger",
-      "calendarMore": "Meh",
-      "colThreshold": "Schwäue",
-      "colValue": "Wert",
       "axisDate": "Datum",
       "axisDuration": "Duur",
-      "axisMonth": "Monet",
       "decoupling": "Aerobi Entkopplig",
       "noDecoupling": "Kei Aktivität vo mindestens ere halbe Stund mit Leischtig und Herzfrequänz i dene Zytrüüm.",
-      "previousOf": "Vorherige {{measure}}",
       "axisZone": "Zone",
-      "timeInZone": "Ziit i de Zone",
       "loadUnit": "Belastig",
-      "dayActivities_one": "{{date}} · {{count}} Aktivität",
-      "dayActivities_other": "{{date}} · {{count}} Aktivitäte",
       "colActivities": "Aktivitäte",
       "colLoad": "Belastig",
-      "colMonth": "Monet",
       "yearToDate": "Sit Jahresafang",
       "openedActivity": "Göffneti Aktivität",
       "sport": "Sportart",
       "started": "Gstartet",
       "openActivityPage": "Aktivitätssiite öffne",
       "close": "Schliesse",
-      "heartRateZones": "Herzfrequänzzone",
-      "calendar": "Kalender",
-      "weekAndSeason": "Wuche und Saison",
-      "months": "Monet",
-      "weekVsPrevious": "Diese Woche vs. letzte Woche",
-      "yearVsPrevious": "Jahr bisher vs. gleicher Stand letztes Jahr",
       "vsSamePointLastYear": "vs. gleicher Stand letztes Jahr"
     },
     "strength": {
@@ -3872,7 +3845,8 @@
       "colWeekOf": "Wuche ab",
       "colSessions": "Iiheite",
       "colSets": "Sätz",
-      "colMostWorked": "Am meischte trainierte Muskel (gwichteti Sätz)",
+      "setsPerWeek": "Sätz pro Wuche",
+      "colMostWorked": "Am meischte trainierte Muskel",
       "muscleSplitFirst_one": "{{count}} Übig zielt zerscht druf",
       "muscleSplitFirst_other": "{{count}} Übige ziled zerscht druf",
       "muscleSplitAssist_one": "{{count}} unterstützt ihn",
@@ -3908,8 +3882,8 @@
       "lastError": "Letschte Fähler",
       "notes": "Notize",
       "provenance": "Uf dem Handy ufzeichnet",
-      "phoneActions": "Ufelade und Lösche gscheht uf dim Handy, nöd da.",
       "noTrack": "D Strecke vo dere Ufnahm isch da no nöd verfüegbar.",
+      "noActivity": "Die Ufnahm hät uf em Telefon kei Aktivität.",
       "next": {
         "localOnly": "Uf em Handy gspeicheret. Lad si vom Handy ue, wänn du wetsch.",
         "pending": "Wartet druf, dass s Handy si ufeladet.",
@@ -3917,16 +3891,16 @@
         "uploaded": "Si isch uf intervals.icu. Do isch nüt meh z tue.",
         "failed": "S Handy probiert dr Upload sälber nomal. Dr letscht Fähler staht unde.",
         "permissionBlocked": "S Handy bruucht dini Erlaubnis, bevor es si cha ufelade."
-      }
+      },
+      "open": "Ufzeichnig öffne",
+      "preview": "Ufzeichnig-Vorschau",
+      "listTitle": "Ufm Handy ufzeichnet"
     },
     "settings": {
       "phoneOnlyLine": "Sensore, Ufzeichnig, Konto, Sichere und Wiederherstelle sowie s Lääre vom Zwüschespeicher gits nume uf em Handy.",
       "openOnPhone": "Öffne es uf dim Handy.",
       "notOnBrowser": "No nöd im Browser",
       "notOnBrowserBody": "Die Istellig git es im Browser no nöd. Öffne si uf dim Handy.",
-      "pick": "Wähl e Istellig",
-      "profile": "Profil",
-      "libraryStatus": "Bibliothekstatus",
       "sync": "Synchronisierig",
       "activitiesOnPhone": "Aktivitäte uf em Handy",
       "tracksOnPhone": "GPS-Tracks uf em Handy",
@@ -3968,25 +3942,16 @@
       },
       "notSet": "Nöd festgleit",
       "deviceThisBrowser": "{{name}} (dä Browser)",
-      "groups": {
-        "athlete": "Athlet",
-        "appearance": "Usgsee",
-        "dataRecording": "Date & Aufzeichnig",
-        "libraryBackup": "Bibliothek & Sicherig"
-      },
       "rows": {
-        "profile": "Profil",
         "display": "Aazeig",
         "maps": "Charte",
         "summaryCard": "Zämmefassigscharte",
         "notifications": "Benachrichtigunge",
         "detection": "Route und Abschnitt",
-        "backup": "Sicherig",
         "linkedDevices": "Verchnüpfti Grät",
-        "storage": "Speicher",
         "thresholds": "Schwelle und Zone",
-        "importExport": "Import und Export",
-        "link": "Verbindig"
+        "link": "Verbindig",
+        "thisBrowser": "Dä Browser"
       },
       "phoneOnly": {
         "sensors": {
@@ -4083,6 +4048,27 @@
         "directOnly": "Nur direkt verbinde",
         "directOnlyNote": "D Siite kontaktiert dr Hilfsserver vo Veloq nie und erreicht s Telefon nid us emene andere Netzwärk.",
         "ownHostNote": "Die Siite wird vo ere andere Adrässe als d Veloq-Website uusgliferet. Ä Browser speicheret sini Verchnüpfig pro Adrässe, drum fangt die ohni Verchnüpfig a und muess nomal mit em Telefon verchnüpft wärde."
+      },
+      "kept": {
+        "browser": "Dä Browser",
+        "phone": "Uf em Handy",
+        "intervals": "intervals.icu",
+        "label": "Gspeicheret: {{place}}"
+      },
+      "browser": {
+        "shortcuts": "Eitaste-Chürzel",
+        "sidebar": "Syteleiste igklappt",
+        "note": "Die Istellige wärded nume in dem Browser gspeicheret und chömed nie uf s Handy."
+      },
+      "search": {
+        "label": "Istellige durchsuechen",
+        "noMatch": "Kei Istellig passt",
+        "noMatchDetail": "Kei Istellig het dä Text im Name oder Wert.",
+        "open": "Öffne",
+        "results": "Suechergäbnis",
+        "palette": "Istellig: {{name}} ({{place}})",
+        "on": "Aa",
+        "off": "Ab"
       }
     },
     "compare": {
@@ -4092,7 +4078,6 @@
       "firstN_one": "Die ersten {{count}} vergleichen",
       "firstN_other": "Die ersten {{count}} vergleichen",
       "deltaToBest": "Rückstand uf d Bestziit",
-      "fact": "Messwert",
       "title": "Vergliiche",
       "needTwo": "Wähl zwei oder meh Aktivitäte zum Vergliiche us.",
       "legend": "Verglichni Aktivitäte",
@@ -4103,6 +4088,19 @@
       "byDistance": "Distanz",
       "byTime": "Zeit",
       "noSeries": "Vo dene Aktivitäte hät kei Datenreihe zum zeichne.",
+      "noSamples": "Keine Daten für {{series}}",
+      "tab": {
+        "label": "Ansicht",
+        "series": "Datenströme",
+        "curves": "Kurven"
+      },
+      "curve": {
+        "label": "Kurve",
+        "power": "Leistung",
+        "pace": "Pace",
+        "hr": "Herzfrequenz",
+        "none": "Keine gespeicherte Kurve für {{kind}}."
+      },
       "open": "Vergliiche",
       "series": {
         "label": "Dateströöm",
@@ -4124,7 +4122,9 @@
       "openFull": "Vollständigen Vergleich öffnen",
       "chooseActivities": "Aktivitäte uswähle",
       "chooseSections": "Abschnitt uswähle",
-      "chooseExercises": "Übige uswähle"
+      "chooseExercises": "Übige uswähle",
+      "metric": "Wert im Diagramm",
+      "volume": "Volumen"
     },
     "filter": {
       "activities": "Aktivitäte filtere",
@@ -4134,7 +4134,8 @@
       "recordings": "Aufzeichnige filtere",
       "count": "{{shown}} vo {{total}}",
       "clear": "Filter lösche",
-      "clearAll": "Filter zruggsetze"
+      "clearAll": "Filter zruggsetze",
+      "workouts": "Trainigs filtere"
     },
     "table": {
       "count_one": "{{count}} Zile",
@@ -4155,7 +4156,9 @@
       "rowMore": "Weitere Aktionen für {{name}}",
       "saveCsv": "Als CSV speichern",
       "noMatch": "Kei Träffer",
-      "noMatchDetail": "De Text oder d Optione vo dere Liste lö keni Zeile übrig."
+      "noMatchDetail": "De Text oder d Optione vo dere Liste lö keni Zeile übrig.",
+      "carried": "{{carried}} vo {{of}}",
+      "carriedTitle": "Nume {{carried}} vo {{of}} Aktivitäte händ dä Wert"
     },
     "selectionExport": {},
     "routes": {
@@ -4349,6 +4352,7 @@
       "boundsBeyond": "Über d Ände use",
       "boundsEnd": "Ende vom Abschnitt",
       "boundsHint": "Zieh die beide Ände entlang vo dr Linie oder fokussier es Ende und bruuch d Pfiiltaste. Esc bricht ab.",
+      "boundsRetimeNote": "Wänn du speicherisch, wärde alli Rundene über die nöie Ände neu gmässe.",
       "boundsLine": "Abschnittslinie",
       "boundsNoTrack": "D Aktivität, us dere dä Abschnitt gschnitte worde isch, isch nöd gspeicheret, drum chönd sich d Ände nume entlang vo dr Linie verschiebe.",
       "boundsDiscard": "Änderige verwärfe",
@@ -4385,7 +4389,27 @@
       "newSection": "Neue Abschnitt",
       "pickActivity": "Aktivität für de neu Abschnitt wähle",
       "open": "Öffne",
-      "lastTraversal": "Letschti Durchfahrt"
+      "lastTraversal": "Letschti Durchfahrt",
+      "mergeNeedsTwo": "Wähle genau zwei Abschnitte zum Zusammenführen",
+      "mergeTooMany": "Zusammenführen braucht zwei Abschnitte: wähle nur zwei",
+      "mergeTitlePair": "{{merged}} mit {{kept}} zusammenführen?",
+      "mergeKeepOther": "Stattdessen {{name}} behalten",
+      "mergeDoneInto": "{{merged}} mit {{kept}} zusammengeführt",
+      "retireSelected": "Entfernen",
+      "retiredMany_one": "{{count}} Abschnitt entfernt",
+      "retiredMany_other": "{{count}} Abschnitte entfernt",
+      "retireLeft_one": "{{count}} Abschnitt blieb unverändert: {{names}}.",
+      "retireLeft_other": "{{count}} Abschnitte blieben unverändert: {{names}}.",
+      "names": "Namen",
+      "noNames": "Noch kein Abschnitt hat einen Namen",
+      "nameGiven": "Vergeben",
+      "nameShowing": "Abschnitt jetzt",
+      "nameDormant": "Kein Abschnitt deckt diesen Bereich ab",
+      "footprint": "Fläche",
+      "removeName": "Entfernen",
+      "removeNameTitle": "Diesen Namen entfernen?",
+      "removeNameBody": "«{{name}}» geht zurück zum erzeugten Namen des Abschnitts, und ein entfernter Name kommt nicht zurück.",
+      "nameRemoved": "«{{name}}» entfernt"
     },
     "period": {
       "label": "Zeitraum",
@@ -4409,12 +4433,6 @@
       "empty": "No nüt z zeige.",
       "method": "Methode",
       "openSubject": "Ufmache",
-      "planned": "Planeti Termin, nächschti 14 Täg",
-      "nothingPlannedAhead": "Für die nächschte 14 Täg sind kei Termin planet.",
-      "colDay": "Tag",
-      "colEvent": "Termin",
-      "colPlannedTime": "Planeti Ziit",
-      "colLoad": "Belastig",
       "category": {
         "section_pr": "Abschnittsrekord",
         "section_trend": "Abschnittstrends",
@@ -4429,17 +4447,16 @@
         "section_changed": "Gänderti Abschnitt"
       },
       "recentRecords": "Neui Rekord",
-      "seeAll": "Alli aazeige"
+      "seeAll": "Alli aazeige",
+      "colDay": "Tag"
     },
     "workouts": {
       "open": "Es Trainig erstelle",
       "heading": "Trainigs",
       "blank": "Neus Trainig",
       "startFrom": "Vo da us starte",
+      "colStart": "Start",
       "addExercise": "Hinzuefüege",
-      "replaceTitle": "Das Trainig ersetze?",
-      "replaceUnsaved": "Dini nöd gspeicherete Änderige gönd verlore.",
-      "replace": "Ersetze",
       "saved": "Gspeicherti Trainigs",
       "noneSaved": "Kei gspeicherti Trainigs",
       "missingName": "Gib em Trainig en Name.",
@@ -4477,10 +4494,17 @@
       "colLastDone": "Zletscht gmacht",
       "cancel": "Abbräche",
       "exerciseRemoved": "{{exercise}} entfernt",
-      "more": "Meh"
+      "more": "Meh",
+      "colDone": "Gmacht",
+      "preview": "Trainig-Vorschau",
+      "edit": "Trainig bearbeite",
+      "exerciseCount_one": "{{count}} Üebig",
+      "exerciseCount_other": "{{count}} Üebige",
+      "setCount_one": "{{count}} Satz",
+      "setCount_other": "{{count}} Sätz",
+      "bodyHint": "Wähl en Muskel uf de Figur"
     },
     "live": {
-      "open": "Live-Iiheit verfolge",
       "heading": "Live-Iiheit",
       "none": "Es wird kei Krafteinheit ufzeichnet",
       "noneDetail": "Eine Krafteinheit startet auf dem Telefon, und ihre Sätze erscheinen hier, sobald sie erfasst werden.",
@@ -4498,7 +4522,6 @@
       "volumeByExercise": "Volumen pro Übig",
       "exercise": "Übig",
       "set": "Satz",
-      "divider": "Grössi vo dr Iiheitetabälle ändere",
       "weight": "Gwicht ({{unit}})"
     },
     "import": {
@@ -4521,6 +4544,9 @@
       "classUnreadable": "Nöd läsbar",
       "finished": "Import abgschlosse",
       "cancelled": "Import gestoppt",
+      "stopped": "Import vom Handy gstoppt",
+      "stoppedUnreadable": "Import gstoppt: S Handy het d Dateie nöd chöne läse",
+      "stoppedUnstorable": "Import gstoppt: S Handy het d Aktivitäte nöd chöne speichere",
       "failed": "Import fehlgschlage",
       "cancel": "Abbrechen",
       "stored": "Gspeicheret",
@@ -4532,17 +4558,26 @@
       "title": "Bibliothek exportieren",
       "note": "Speichere d Bibliothek als e ZIP-Datei. Lass s Telefon offe und im Vordergrund, solangs d Datei schriibt und sändet.",
       "form": "Exportform",
-      "encrypted": "Verschlüsselt (empfohle)",
-      "decrypted": "Entschlüsselt",
+      "encrypted": "Versiegelts Archiv",
+      "decrypted": "Offnigs Archiv",
       "gpx": "GPX-Dateien",
       "fit": "FIT-Dateien",
-      "table": "Aktivitätstabelle (CSV)",
-      "estimate_one": "{{count}} Aktivität, bis zu {{size}} MB",
-      "estimate_other": "{{count}} Aktivitäten, bis zu {{size}} MB",
+      "table": "Aktivitätstabälle",
+      "refused": "{{form}} ist nicht verfügbar: {{reason}}",
+      "rides": "Aktivitäten",
+      "size": "Grösse, höchstens",
+      "fileName": "Dateiname",
       "estimateFailed": "Das Telefon konnte diesen Export nicht abschätzen.",
-      "unreadable": "Originale, die nicht gelesen werden konnten und im Archiv fehlen: {{count}}. Die gespeicherten Daten jeder Fahrt werden weiterhin exportiert. Fahrten: {{activities}}",
+      "unreadable_one": "Originale, die nicht gelesen werden konnten und im Archiv fehlen: {{count}}. Die gespeicherten Daten jeder Fahrt werden weiterhin exportiert. Fahrten: {{activities}}",
+      "unreadable_other": "Originale, die nicht gelesen werden konnten und im Archiv fehlen: {{count}}. Die gespeicherten Daten jeder Fahrt werden weiterhin exportiert. Fahrten: {{activities}}",
       "decryptedWarning": "E entschlüsseleti Datei enthaltet dini Aktivitäte als offeni FIT-Dateie und dini Date als läsbars JSON. D Spure sind nöd gchürzt und d Datei enthaltet din Wohnort, drum cha sie jede läse, wo sie hät. Heb sie privat.",
-      "start": "Alles exportieren",
+      "trimSet": "GPX- und FIT-Dateien lassen den Teil jedes Tracks im Umkreis von {{radius}} um dein Zuhause weg, wie auf dem Telefon eingestellt.",
+      "trimNone": "Es ist keine Privatsphäre-Kürzung eingestellt, daher beginnen und enden GPX- und FIT-Tracks zu Hause. Stelle sie auf dem Telefon unter Export, Zuhause aus Exporten herauslassen, ein.",
+      "selection_one": "{{count}} ausgewählte Aktivität",
+      "selection_other": "{{count}} ausgewählte Aktivitäten",
+      "wholeLibrary": "Stattdessen die ganze Bibliothek exportieren",
+      "build": "Export erstelle",
+      "summaryTitle": "Dä Export",
       "building": "S Telefon schriibt s Archiv: {{done}} vo {{activities}} Aktivitäte",
       "reading": "{{done}} von {{size}} MB gespeichert",
       "waiting": "Verbindung wiederhergestellt, weiter bei {{done}} von {{size}} MB",
@@ -4576,6 +4611,96 @@
       "copyHeading": "Kopie auf diesem Computer",
       "copySize": "Grösse",
       "copyLastSync": "Zuletzt synchronisiert"
+    },
+    "views": {
+      "title": "Ansichten",
+      "save": "Aktuelle Ansicht speichern",
+      "saveConfirm": "Speichern",
+      "nameLabel": "Name",
+      "manage": "Ansichten verwalten",
+      "changed": "Geändert",
+      "update": "Ansicht aktualisieren",
+      "revert": "Zurücksetzen",
+      "empty": "Keine gespeicherten Ansichten",
+      "rename": "Umbenennen",
+      "renameLabel": "Name von {{name}}",
+      "up": "Hoch",
+      "down": "Runter",
+      "moveUp": "{{name}} nach oben",
+      "moveDown": "{{name}} nach unten",
+      "removeNamed": "{{name}} entfernen",
+      "paletteEntry": "Ansicht: {{name}}"
+    },
+    "libraryPage": {
+      "status": "Status",
+      "sources": "Quellen",
+      "import": "Import",
+      "export": "Export",
+      "backup": "Sicherig"
+    },
+    "devices": {
+      "name": "Name",
+      "kind": "Art",
+      "rights": "Rechte",
+      "lastSeen": "Zuletzt gesehen",
+      "connectedNow": "Jetzt verbunden",
+      "neverSeen": "Nie",
+      "onPhone": "Ein Gerät entfernen oder seine Rechte ändern geht am Telefon.",
+      "thisBrowser": "Dieser Browser",
+      "readOnly": "Dieser Browser kann deine Bibliothek lesen, aber nicht ändern.",
+      "linkedOn": "Verknüpft {{when}}",
+      "history": "Verbindungen",
+      "network": {
+        "this": "Dein Netzwerk",
+        "internet": "Internet"
+      },
+      "right": {
+        "read": "Lesen",
+        "edit": "Bearbeiten",
+        "import": "Importieren",
+        "delete": "Löschen"
+      },
+      "allows": {
+        "read": "zeigt deine Bibliothek",
+        "edit": "ändert Aktivitäten und Einstellungen",
+        "import": "fügt Aktivitäten aus Dateien hinzu",
+        "delete": "löscht Aktivitäten"
+      },
+      "ended": {
+        "closed": "Geschlossen",
+        "backgrounded": "Telefon im Hintergrund",
+        "switchedOff": "Telefon ausgeschaltet",
+        "removed": "Entfernt",
+        "disconnected": "Verbindung verloren",
+        "refused": "Abgelehnt",
+        "windowClosed": "Fenster geschlossen"
+      }
+    },
+    "panels": {
+      "years": "Jahre",
+      "year": "Jahr",
+      "passes": "Durchfahrten",
+      "activities": "Aktivitäten",
+      "bestTime": "Bestzeit",
+      "record": "Rekord",
+      "splits": "Splits pro 100 m",
+      "splitRange": "Split",
+      "median": "Median",
+      "spread": "Quartilsbereich",
+      "movesWith": "Was sich mit der Zeit bewegt",
+      "variable": "Variable",
+      "correlation": "Korrelation",
+      "pairs": "Paare",
+      "efficiency": "Effizienztrend",
+      "improving": "Besser",
+      "flat": "Gleichbleibend",
+      "worsening": "Schlechter",
+      "hrChange": "Herzfrequenzänderung",
+      "efforts": "Fahrten",
+      "experimental": "Experimentell",
+      "heartRate": "Herzfrequenz",
+      "power": "Leistung",
+      "climb": "Anstieg"
     }
   },
   "layout": {

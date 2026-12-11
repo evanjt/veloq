@@ -170,6 +170,21 @@ function insideWorktree(output) {
   return normal !== '..' && !normal.startsWith(`..${path.sep}`) && !output.includes('\n');
 }
 
+const MEMORY_UNIT = { b: 1, k: 1024, m: 1024 ** 2, g: 1024 ** 3 };
+// A rustc or clang++ at peak holds about this much, so the cap bounds how many run at once.
+const COMPILER_BYTES = 3 * 1024 ** 3;
+
+/**
+ * How many compilers one capped container runs at once: its CPU cap, less when
+ * the memory cap holds fewer. Cargo and CMake default to every core they see,
+ * and a native build over a 12g cap was killed for memory in its engine compile.
+ */
+function compilerWidth(limits) {
+  const match = /^([0-9]+)([bkmg])$/i.exec(limits.memory);
+  const bytes = Number(match[1]) * MEMORY_UNIT[match[2].toLowerCase()];
+  return Math.max(1, Math.min(Math.ceil(Number(limits.cpus)), Math.floor(bytes / COMPILER_BYTES)));
+}
+
 /**
  * The arguments of `docker` for one build command. The container is removed
  * when the command ends, holds the memory and CPU caps with no swap beyond
@@ -251,6 +266,10 @@ function dockerArgs({
     args.push('-v', `${env.TRACEMATCH_CORPUS}:${CORPUS}:ro`, '-e', `TRACEMATCH_CORPUS=${CORPUS}`);
   }
   args.push('-e', `VELOQ_BUILD_OUTPUTS=${outputs.join('\n')}`);
+  const width = String(compilerWidth(limits));
+  for (const name of ['CARGO_BUILD_JOBS', 'CMAKE_BUILD_PARALLEL_LEVEL']) {
+    if (!passEnv.includes(name) || env[name] === undefined) args.push('-e', `${name}=${width}`);
+  }
   for (const name of passEnv) {
     if (env[name] !== undefined) args.push('-e', `${name}=${env[name]}`);
   }

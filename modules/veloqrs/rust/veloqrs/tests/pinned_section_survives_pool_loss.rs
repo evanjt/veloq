@@ -47,6 +47,7 @@ fn listed(engine: &PersistentEngine) -> Vec<String> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_pinned_section_whose_traversals_left_the_pool_survives_the_next_apply() {
     let (mut engine, sections, _dir) = engine_with_detected_sections();
     let pinned = engine.get_section_summaries()[0].id.clone();
@@ -77,6 +78,7 @@ fn a_pinned_section_whose_traversals_left_the_pool_survives_the_next_apply() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_pinned_section_is_still_on_disk_after_a_reopen() {
     let (mut engine, sections, dir) = engine_with_detected_sections();
     let pinned = engine.get_section_summaries()[0].id.clone();

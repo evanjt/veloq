@@ -85,7 +85,7 @@ describe('a guard run against a fixture', () => {
   });
 
   it('goes ahead when the fixture is the working directory', () => {
-    const run = spawnSync('node', [join(ROOT, 'scripts/lint-audit-ids.mjs')], {
+    const run = spawnSync('node', [join(ROOT, 'scripts/lint-prose.mjs'), '--rule', 'audit-ids'], {
       cwd: fixture,
       encoding: 'utf8',
     });

@@ -5,8 +5,9 @@
 //
 // The same build is measured against web/connect/budgets.json: a ceiling in gzip bytes for each
 // part of the page's first open, and for their sum. A part over its ceiling, or a built file no
-// part claims, fails. A change that removes weight lowers its ceiling in the same commit.
-// `--print` writes the measured sizes as a budget table instead of checking.
+// part claims, fails. A ceiling keeps headroom over its measured size, so a small change passes.
+// A change that removes more weight than that headroom lowers its ceiling in the same commit.
+// `--print` writes a budget table with that headroom instead of checking.
 //
 // The disk is read on purpose: esbuild bundles the page's sources from the working tree, and the
 // budgets are read from that same tree so both describe one build. Bundling the index would mean
@@ -18,7 +19,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { buildConnectPage } from './build-connect-page.mjs';
-import { checkBudgets } from './lib/connectBudgets.mjs';
+import { ceilingTable, checkBudgets } from './lib/connectBudgets.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = mkdtempSync(join(tmpdir(), 'connect-page-'));
@@ -27,7 +28,7 @@ try {
   const budgets = JSON.parse(readFileSync(join(ROOT, 'web/connect/budgets.json'), 'utf8'));
   const { sizes, problems } = checkBudgets({ dir: out, metafile, budgets });
   if (process.argv.includes('--print')) {
-    console.log(JSON.stringify(sizes, null, 2));
+    console.log(JSON.stringify(ceilingTable(sizes), null, 2));
   } else if (problems.length) {
     console.error(`the connect page's first open is over budget:\n${problems.join('\n')}`);
     process.exitCode = 1;

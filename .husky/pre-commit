@@ -22,7 +22,7 @@ staged_tree=$(./scripts/check-staged-tree.sh record)
 # `check-merge-lint.sh` counts the merged tree, so the working-tree count below
 # is dropped for this commit: that count is the one that failed merges on
 # another session's unsaved warning.
-lint_gate="npm run lint"
+lint_gate="./scripts/check-staged-lint.sh"
 if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
   ./scripts/check-retired-history.sh HEAD MERGE_HEAD
   ./scripts/merge-gates.sh
@@ -59,7 +59,8 @@ unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_CEILING_DIRECTORIES GIT_CO
 # that made them. `VELOQ_SKIP_GATES=rusttests` is the same answer for a worktree
 # without the tracematch submodule, where cargo cannot load the workspace: the
 # gate names the clone recipe, and the merge battery builds the test tree
-# again. `lint` cannot be skipped, because it holds the tree at zero warnings.
+# again. `lint` cannot be skipped, because it holds the staged files at zero
+# warnings.
 #
 # Two of the gates are scoped to the commit rather than the tree, because the
 # whole-tree form of each was the hook's entire wall clock. Measured on a quiet

@@ -112,28 +112,29 @@ export function nearestIndex(positions: readonly Sample[], point: LngLat): numbe
 }
 
 /**
- * The stretch of the track a brush covers, as one line from the first to the
- * last sample; empty for no range, an empty track, a range off the track, or a
- * single sample. A range past the end is clamped to it.
+ * The stretch of the track a brush covers, or each of several ranges, as one
+ * line apiece from the first to the last sample; empty for no range, an empty
+ * track, a range off the track, or a single sample. A range past the end is
+ * clamped to it.
  */
 export function rangeLine(
   positions: readonly Sample[],
-  range: { from: number; to: number } | null
+  range: { from: number; to: number } | readonly { from: number; to: number }[] | null
 ): GeoJSON.FeatureCollection {
   if (!range || positions.length === 0) return NO_FEATURES;
-  const from = Math.max(0, Math.floor(range.from));
-  const to = Math.min(positions.length - 1, Math.floor(range.to));
-  if (!(from < to)) return NO_FEATURES;
-  return {
-    type: 'FeatureCollection',
-    features: [
-      {
-        type: 'Feature',
-        properties: {},
-        geometry: { type: 'LineString', coordinates: present(positions.slice(from, to + 1)) },
-      },
-    ],
-  };
+  const ranges = 'from' in range ? [range] : range;
+  const features: GeoJSON.Feature[] = [];
+  for (const one of ranges) {
+    const from = Math.max(0, Math.floor(one.from));
+    const to = Math.min(positions.length - 1, Math.floor(one.to));
+    if (!(from < to)) continue;
+    features.push({
+      type: 'Feature',
+      properties: {},
+      geometry: { type: 'LineString', coordinates: present(positions.slice(from, to + 1)) },
+    });
+  }
+  return features.length === 0 ? NO_FEATURES : { type: 'FeatureCollection', features };
 }
 
 /** The marker source's data: a point at the stream index, none when the crosshair is off. */
@@ -414,13 +415,15 @@ export function layerInput(input: ActivityMapInput): ActivityLayerInput {
 export function compareMapSpec(
   base: PageBase,
   compare: readonly { id: string; colour: string }[],
-  lit: string | null
+  lit: string | null,
+  /** Where each compared line is read from: an activity's track unless the page says otherwise. */
+  lineUrl: (id: string) => string = (id) => trackUrl(id, 0)
 ): MapSurfaceSpec {
   const sources: MapSurfaceSpec['sources'] = {};
   const layers: MapSurfaceSpec['layers'] = [];
   for (const { id, colour } of compare) {
     const source = `compare-${id}`;
-    sources[source] = { kind: 'geojson', data: trackUrl(id, 0) };
+    sources[source] = { kind: 'geojson', data: lineUrl(id) };
     layers.push({
       id: source,
       type: 'line',

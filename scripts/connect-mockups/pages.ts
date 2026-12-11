@@ -725,16 +725,6 @@ const recording: Arrangement = async () => {
 
 const settings: Arrangement = async () => {
   const nav = take('#settings-list');
-  const phone = [...nav.querySelectorAll<HTMLElement>('.settings-group')].find(
-    (group) => group.querySelector('h2')?.textContent === 'On the phone'
-  );
-  phone?.replaceChildren(
-    h(
-      'p',
-      { class: 'mock-note' },
-      'Recording, sensors, notifications and widgets are set on the phone.'
-    )
-  );
   const pane = take('#settings-pane');
   await mount(page('mock-settings', grid('mock-settings-grid', nav, pane)));
 };

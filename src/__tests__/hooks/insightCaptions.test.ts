@@ -19,6 +19,10 @@ import { generateStrengthInsights } from '@/features/strength/hooks/strengthInsi
 import type { StrengthSummary } from '@/features/strength/types';
 import type { TFunc } from '@/features/insights/types';
 import { datedSeries } from '../__shared__/datedSeries';
+import fs from 'fs';
+import path from 'path';
+import type { HrvTrend } from 'veloqrs';
+import { resolvedLocale } from '../i18n/resolvedLocale';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 
@@ -211,5 +215,184 @@ describe('insight card captions', () => {
     );
 
     expect(balance?.subtitle).toMatch(/ 12 · .* 5 · 2\.4x$/);
+  });
+});
+
+interface Json {
+  [k: string]: Json | string;
+}
+
+const dir = path.join(__dirname, '../../i18n/locales');
+
+const locales = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
+
+function load(file: string): Record<string, Json> {
+  return resolvedLocale(file.replace('.json', '')) as unknown as Record<string, Json>;
+}
+
+function tFor(bundle: Record<string, Json>) {
+  return (key: string, vars: Record<string, string | number> = {}): string => {
+    const value = key
+      .split('.')
+      .reduce<Json | string | undefined>(
+        (n, p) => (typeof n === 'object' ? n[p] : undefined),
+        bundle
+      );
+    if (typeof value !== 'string') throw new Error(`missing key ${key}`);
+    return value.replace(/{{(\w+)}}/g, (_, n: string) => String(vars[n] ?? ''));
+  };
+}
+
+const hrv = (o: Partial<HrvTrend>): HrvTrend =>
+  ({
+    label: 'stable',
+    reason: 'halves',
+    avg: 50,
+    latest: 49,
+    dataPoints: 5,
+    sparkline: [],
+    ...o,
+  }) as HrvTrend;
+
+const titleOf = (trend: HrvTrend) =>
+  generateHrvTrendInsight(trend, 1_700_000_000_000, tFor(load('en-GB.json')))[0].title;
+
+vaultDescribe('copyOutsideInsightsStatesMeasures', () => {
+  // Scenario: copy outside Insights told the athlete what a zone is for, and the
+  // HRV card titled a measured change as a judgement on recovery.
+  //
+  // Expected behaviour: the HRV title states the measured comparison and the rule
+  // that fired, the form definition carries no zone sentence, and What's New makes
+  // no readiness claim. All 17 locales.
+
+  describe('HRV title states the measurement', () => {
+    it('names the halves comparison and no recovery claim', () => {
+      for (const label of ['trendingUp', 'trendingDown', 'stable']) {
+        expect(titleOf(hrv({ label }))).not.toMatch(/recovery/i);
+      }
+      expect(titleOf(hrv({ label: 'trendingDown' }))).toMatch(/lower/);
+      expect(titleOf(hrv({ label: 'trendingUp' }))).toMatch(/higher/);
+    });
+
+    it('names the two-reading rule when that fired, not a lower half', () => {
+      const title = titleOf(hrv({ label: 'trendingDown', reason: 'lastTwoDays' }));
+      expect(title).toMatch(/last two readings/);
+      expect(title).not.toMatch(/half/);
+    });
+  });
+
+  describe.each(locales)('%s', (file) => {
+    const bundle = load(file);
+
+    it('has no form zone sentence keys', () => {
+      for (const key of [
+        'optimalZone',
+        'toBuildFitness',
+        'forRaces',
+        'highRiskZone',
+        'toPreventOvertraining',
+      ]) {
+        expect((bundle.fitnessScreen as Json)?.[key]).toBeUndefined();
+      }
+    });
+
+    it("has one sentence in the What's New fitness slide, with no readiness claim", () => {
+      const body = ((bundle.whatsNew as Json).v022 as Json).fitnessBody as string;
+      expect(body.split(/[.。]\s*/).filter(Boolean)).toHaveLength(1);
+      expect(body).not.toMatch(/ready to perform/i);
+    });
+  });
+});
+
+describe('hrvCardSaysWhatItMeasured', () => {
+  // Scenario: the HRV card described a 7-day rolling average that is computed
+  // nowhere. The engine takes the 7 calendar days ending today, keeps the days
+  // with a reading, needs five, and compares the mean of the older half with the
+  // mean of the newer half against the spread of the readings themselves, with
+  // an override for two consecutive readings below the window mean that pass the
+  // same test. A window whose halves were steady could still be labelled
+  // `trendingDown` by that override, and the card then said the average was
+  // declining. The average had not declined.
+  //
+  // Expected behaviour: the body names what actually moved. Halves say halves,
+  // and the override says two consecutive readings below the window mean.
+
+  const enAU = resolvedLocale('en-AU');
+
+  const NOW = 1_700_000_000_000;
+
+  /**
+   * The real en-AU strings, resolved and interpolated the way i18next would.
+   * Rendering through the locale file is the point: a body that reads correctly
+   * with a stub key and wrongly with the shipped string is the defect itself.
+   */
+  function t(key: string, vars: Record<string, string | number> = {}): string {
+    const value = key
+      .split('.')
+      .reduce<unknown>((node, part) => (node as Record<string, unknown>)?.[part], enAU);
+    if (typeof value !== 'string') throw new Error(`missing key ${key}`);
+    return value.replace(/{{(\w+)}}/g, (_, name: string) => String(vars[name] ?? ''));
+  }
+
+  function hrv(overrides: Partial<HrvTrend> = {}): HrvTrend {
+    return {
+      label: 'stable',
+      reason: 'halves',
+      avg: 50,
+      latest: 49,
+      dataPoints: 5,
+      sparkline: datedSeries([50, 50, 50, 51, 49]),
+      ...overrides,
+    } as HrvTrend;
+  }
+
+  function bodyFor(trend: HrvTrend): string {
+    const [insight] = generateHrvTrendInsight(trend, NOW, t);
+    return insight.body ?? '';
+  }
+
+  describe('the HRV card says what it measured', () => {
+    vaultIt(
+      'names two consecutive readings, not a falling average, when the override fired',
+      () => {
+        // The engine labels `trendingDown` off `lastTwoDays` when the halves sit
+        // inside the window's scatter and the window ends on two consecutive
+        // readings well under the ones before them.
+        const body = bodyFor(hrv({ label: 'trendingDown', reason: 'lastTwoDays' }));
+
+        expect(body).toContain('last two readings');
+        expect(body).toContain('consecutive days');
+        expect(body).not.toContain('rolling average');
+        expect(body).not.toMatch(/average.{0,20}is declining/);
+      }
+    );
+
+    vaultIt('names the halves when the window itself moved', () => {
+      const body = bodyFor(hrv({ label: 'trendingDown', reason: 'halves', avg: 50, latest: 40 }));
+
+      expect(body).toContain('newer half');
+      expect(body).toContain('older half');
+      expect(body).not.toContain('rolling average');
+    });
+
+    it('leaves the figures to the sheet, so the body restates none of them', () => {
+      const body = bodyFor(hrv({ label: 'trendingUp', reason: 'halves', avg: 61, latest: 66 }));
+
+      expect(body).not.toContain('61 ms');
+      expect(body).not.toContain('5 readings');
+      expect(body).not.toContain('66 ms');
+    });
+
+    vaultIt('describes the computation the engine actually runs, with no rolling average', () => {
+      const [insight] = generateHrvTrendInsight(hrv(), NOW, t);
+      const method = insight.methodology?.description ?? '';
+
+      expect(method).toContain('7 calendar days');
+      expect(method).toContain('at least five');
+      expect(method).toContain('95% interval');
+      expect(method).toContain('2%');
+      expect(method).toContain('consecutive days');
+      expect(method).not.toContain('rolling average');
+    });
   });
 });

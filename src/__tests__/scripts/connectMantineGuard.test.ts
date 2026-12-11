@@ -105,4 +105,24 @@ describe('the kit stylesheet imports', () => {
       }).status
     ).toBe(0);
   });
+
+  it('accepts a component whose stylesheet a deferred sheet imports instead of connect.css', () => {
+    expect(
+      run({
+        'web/connect/ui/Tooltip.tsx': kit,
+        'web/connect/connect.css': "@import '@mantine/core/styles/Button.layer.css';\n",
+        'web/connect/sheets/tooltip.css': "@import '@mantine/core/styles/Tooltip.layer.css';\n",
+      }).status
+    ).toBe(0);
+  });
+
+  it('refuses the whole kit stylesheet in a deferred sheet', () => {
+    const { status, output } = run({
+      'web/connect/ui/Tooltip.tsx': kit,
+      'web/connect/connect.css': "@import '@mantine/core/styles/Tooltip.layer.css';\n",
+      'web/connect/sheets/tooltip.css': "@import '@mantine/core/styles.layer.css';\n",
+    });
+    expect(status).toBe(1);
+    expect(output).toContain('web/connect/sheets/tooltip.css:1 imports the whole kit stylesheet');
+  });
 });

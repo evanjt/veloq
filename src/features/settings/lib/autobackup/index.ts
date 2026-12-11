@@ -5,6 +5,8 @@ export {
   onAppForeground,
   onBackupReconnect,
   isAutoBackupEnabled,
+  isBackupPausedForRecoveryKey,
+  subscribeBackupPausedForKey,
   setAutoBackupEnabled,
   turnOnAutoBackup,
   getLastBackupTimestamp,

@@ -28,6 +28,7 @@ import { useSensorStore } from '@/features/sensors';
 import {
   useLastBackupTimestamp,
   useAutoBackupEnabled,
+  useBackupPausedForKey,
   useNotificationPreferences,
   BackgroundJobsHeaderItem,
   RemoteLinkHeaderItem,
@@ -245,9 +246,12 @@ function SettingsScreenContent() {
   // date and would otherwise make a switched-off row read as running.
   const autoBackupEnabled = useAutoBackupEnabled();
   const lastBackupTimestamp = useLastBackupTimestamp();
+  const backupPausedForKey = useBackupPausedForKey();
   // Undefined until the first focus read, so the row carries no subtitle rather than a wrong one.
-  const lastBackupText =
-    autoBackupEnabled === undefined || lastBackupTimestamp === undefined
+  // A pause for the recovery key replaces the date, since a date would read as a backup that ran.
+  const lastBackupText = backupPausedForKey
+    ? t('backup.pausedForKey')
+    : autoBackupEnabled === undefined || lastBackupTimestamp === undefined
       ? undefined
       : !autoBackupEnabled
         ? t('common.off')

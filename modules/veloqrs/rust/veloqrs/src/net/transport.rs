@@ -345,7 +345,6 @@ impl Transport {
     }
 
     /// The governor this transport draws on.
-    #[cfg(test)]
     pub(crate) fn governor(&self) -> &Arc<Governor> {
         &self.governor
     }

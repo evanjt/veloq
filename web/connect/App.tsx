@@ -28,22 +28,25 @@ import { controlKeyLabel } from './keySheet';
 import { driveListKey, driveNeighbourKey } from './listHandle';
 import { closeDetailRoute, escapeTarget, go, keyAction, parse } from './router';
 import type { Session } from './session';
-import { unitSystem } from './settings';
+import { KEPT_LABELS, unitSystem } from './settings';
 import { useSettingsReads } from './settingsReads';
 import { useLiveNow } from './useLiveSession';
 import { PhoneInFront } from './useRead';
+import { openTray } from './trayOpen';
 import { PAIRING, isLinking, pairView } from './connection';
 import { LinkPane } from './LinkPane';
-import { exportLibraryAction, openAddress } from './paletteActions';
+import { exportLibraryAction, openAddress, settingRowActions } from './paletteActions';
 import { CHORD_WINDOW_MS, chordStep, digitTarget, isPaletteKey, pageHref } from './palette';
 import { registerShortcuts, useSingleKeyShortcuts } from './shortcuts';
 import { documentTitle } from './shell/documentTitle';
 import { PageBoundary } from './shell/PageBoundary';
 import { OpenPaletteContext } from './shell/openPalette';
+import { PageDrop } from './shell/PageDrop';
 import { PageNameContext } from './shell/pageName';
 import { Sidebar, useCollapsed } from './shell/Sidebar';
 import {
   LinkBanner,
+  LoadingFrame,
   PairPane,
   PhoneUpdateBanner,
   ReloadPane,
@@ -267,7 +270,16 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
         run: () => chooseTheme(flipTheme(theme, systemPrefersDark())),
       },
       { id: 'keys', label: t('connectPage.palette.showKeys'), run: () => setKeysOpen(true) },
+      { id: 'tray', label: t('connectPage.tray.title'), run: openTray },
       exportLibraryAction(t('connectPage.palette.exportLibrary'), openAddress),
+      ...settingRowActions(
+        (row) =>
+          t('connectPage.settings.search.palette', {
+            name: t(row.label),
+            place: t(KEPT_LABELS[row.kept]),
+          }),
+        openAddress
+      ),
     ],
     [t, theme, chooseTheme, liveRunning]
   );
@@ -309,6 +321,8 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
       header={
         <TopBar
           session={session}
+          snapshot={snapshot}
+          route={route}
           state={state}
           failed={snapshot.failed}
           phoneLacks={snapshot.missingMethod !== null}
@@ -339,12 +353,14 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
               route={route}
               collapsed={collapsed}
               onToggle={toggleSidebar}
+              chords={singleKeys}
             />
           </div>
         ) : null
       }
     >
       <div id="content" tabIndex={-1}>
+        <PageDrop enabled={connected} />
         {view === 'failed' ? <UnsupportedPane onRetry={() => void session.start()} /> : null}
         {pairing && snapshot.started && view !== 'failed' ? (
           <PairPane
@@ -355,6 +371,7 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
           />
         ) : null}
         {banner ? <LinkBanner state={state} onRetry={session.retry} /> : null}
+        {banner && !Page ? <LoadingFrame /> : null}
         {copyShown ? (
           <p id="needs-phone" className="notice needs-phone" role="status">
             {connected ? '' : t('connectPage.sync.needsPhoneWrite')}

@@ -97,7 +97,7 @@ describe('generateInsights', () => {
   // ============================================================
 
   describe('edge cases', () => {
-    it('returns empty array for all-null input', () => {
+    vaultIt('returns empty array for all-null input', () => {
       const result = generateInsights(EMPTY_INPUT, mockT);
       expect(result).toEqual([]);
     });
@@ -165,7 +165,7 @@ describe('generateInsights', () => {
       expect(prInsights).toHaveLength(3);
     });
 
-    it('skips PRs with invalid data', () => {
+    vaultIt('skips PRs with invalid data', () => {
       const result = generateInsights(
         {
           ...EMPTY_INPUT,
@@ -796,7 +796,7 @@ describe('generateInsights', () => {
       });
     });
 
-    it('keeps an absent change absent rather than zero', () => {
+    vaultIt('keeps an absent change absent rather than zero', () => {
       const insight = prInsightFor({});
       expect(insight?.meta?.ranking).toBeDefined();
       expect(insight?.meta?.ranking).not.toHaveProperty('improvementChange');
@@ -976,7 +976,7 @@ describe('generateInsights - additional edge cases', () => {
   /**
    * FTP with NaN values should not produce an insight.
    */
-  it('FTP trend with NaN latestFtp does not crash or generate insight', () => {
+  vaultIt('FTP trend with NaN latestFtp does not crash or generate insight', () => {
     const result = generateInsights(
       {
         ...EMPTY_INPUT,
@@ -996,7 +996,7 @@ describe('generateInsights - additional edge cases', () => {
   /**
    * FTP trend with undefined values should not crash.
    */
-  it('FTP trend with undefined values does not crash', () => {
+  vaultIt('FTP trend with undefined values does not crash', () => {
     expect(() =>
       generateInsights(
         {

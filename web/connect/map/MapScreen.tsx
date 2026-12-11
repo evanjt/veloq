@@ -35,6 +35,7 @@ import {
   write,
 } from "../router";
 import { isDarkScheme } from "../appearance";
+import { newSectionAtRoute } from "../sectionsList";
 import { clock, dayText, dayTextOf, km } from "../format";
 import { useSportName } from "../names";
 import { Preview } from "../ObjectPreview";
@@ -50,11 +51,10 @@ import {
   Badge,
   Button,
   IconButton,
-  Chip,
-  ChipGroup,
   ContextMenu,
   DataTable,
-  SearchField,
+  FilterRow,
+  ListFilter,
   SegmentedControl,
   SplitPane,
   type Column,
@@ -64,6 +64,9 @@ import { LIST_PANE_PROPS } from "../ui/listPane";
 import { MapLayersPanel } from "./MapControls";
 import { MapPane } from "./MapPane";
 import { MapTimeline } from "./MapTimeline";
+import { compareColoursOn } from "./activityLayers";
+import { compareColour } from "../compare";
+import { useActivityBulkActions } from "../useActivityBulkActions";
 import type { PickedFeature } from "./hit";
 import {
   activityRows,
@@ -85,6 +88,7 @@ import {
   DAY_SECONDS,
   bandLabel,
   boundsOfFeatures,
+  fullTrackIds,
   selectionBounds,
   familyChipOn,
   familyName,
@@ -97,6 +101,9 @@ import {
   readMapQuery,
   recencyAge,
   selectionRef,
+  activitiesHash,
+  keepKnown,
+  trackedIds,
   sportFamilyOf,
   timelineDay,
   timelineIndex,
@@ -146,7 +153,22 @@ export type SpecInput = {
   dim?: boolean;
   /** The activity whose track is drawn, or null for none. */
   track?: string | null;
+  /**
+   * The filtered lines: the map's filters as the phone is asked, the stamp that moves when what
+   * they read changes, and how many activities the filters keep.
+   */
+  tracks?: { ask: object; stamp: number | string; count: number } | null;
+  /** The chosen activities whose tracks draw, each in the compare colour of its place. */
+  chosen?: readonly string[];
+  /**
+   * The filtered activities drawn as full tracks in place of the tracks layer's coarse lines,
+   * newest first. Only a drawn tracks layer hands over to them.
+   */
+  fullTracks?: readonly string[];
 };
+
+/** The most lines the phone draws for one filter; a filter that keeps more draws none. */
+export const TRACKS_CAP = 2000;
 
 /** The spec for a base and what the phone lists. A layer that is off stays mounted, hidden. */
 export function mapSpec(base: PageBase, input: SpecInput): MapSurfaceSpec {
@@ -172,6 +194,52 @@ export function mapSpec(base: PageBase, input: SpecInput): MapSurfaceSpec {
       layout: {},
       visible: on("heatmap"),
     });
+  }
+  if (input.methods.includes("geo.tracks")) {
+    // Mounted whether or not the layer is on or the filter fits: an empty collection draws nothing.
+    const wanted = on("tracks") && input.tracks && input.tracks.count <= TRACKS_CAP;
+    const full =
+      wanted && input.methods.includes("geo.track") ? (input.fullTracks ?? []) : [];
+    sources.tracks = {
+      kind: "geojson",
+      data:
+        wanted && input.tracks
+          ? `veloq://geo/tracks/${encodeURIComponent(
+              JSON.stringify({ ...input.tracks.ask, limit: TRACKS_CAP }),
+            )}?v=${input.tracks.stamp}`
+          : EMPTY_FEATURE_COLLECTION,
+    };
+    layers.push({
+      id: "tracks",
+      type: "line",
+      source: "tracks",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": palette.route,
+        "line-width": 3,
+        "line-opacity": [...lit, 1, faint],
+      },
+      visible: on("tracks") && full.length === 0,
+    });
+    interactiveLayers.push("tracks");
+    for (const id of full) {
+      sources[`tracks-full-${id}`] = {
+        kind: "geojson",
+        data: `veloq://geo/track/${encodeURIComponent(id)}`,
+      };
+      layers.push({
+        id: `tracks-full-${id}`,
+        type: "line",
+        source: `tracks-full-${id}`,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": palette.route,
+          "line-width": 3,
+          "line-opacity": [...lit, 1, faint],
+        },
+        visible: true,
+      });
+    }
   }
   if (input.methods.includes("geo.sections")) {
     sources.sections = {
@@ -229,6 +297,27 @@ export function mapSpec(base: PageBase, input: SpecInput): MapSurfaceSpec {
       layout: { "line-cap": "round", "line-join": "round" },
       paint: { "line-color": palette.route, "line-width": 4 },
       visible: on("starts"),
+    });
+  }
+  if (input.methods.includes("geo.track")) {
+    const colours = compareColoursOn(base);
+    (input.chosen ?? []).forEach((id, at) => {
+      const source = `chosen-${id}`;
+      sources[source] = {
+        kind: "geojson",
+        data: `veloq://geo/track/${encodeURIComponent(id)}`,
+      };
+      layers.push({
+        id: source,
+        type: "line",
+        source,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": colours[compareColour(at)] ?? palette.route,
+          "line-width": 3,
+        },
+        visible: on("starts"),
+      });
     });
   }
   sources.starts = { kind: "geojson", data: input.starts as never };
@@ -359,10 +448,16 @@ export function MapScreen({
 }) {
   const { t, i18n } = useTranslation();
   const sportName = useSportName();
+  const bulk = useActivityBulkActions<Activity>({
+    idOf: (a) => a.activityId,
+    nameOf: (a) => a.name,
+    past: "refuse",
+  });
   const state = useMemo(() => readMapQuery(route), [route]);
   const base: PageBase = state.base ?? baseForScheme(isDarkScheme());
   const [hovered, setHovered] = useState<string | null>(null);
   const [view, setView] = useState<Box | null>(null);
+  const [zoom, setZoom] = useState<number | null>(state.view?.zoom ?? null);
   const [box, setBox] = useState<Box | null>(null);
   const [needle, setNeedle] = useState(state.needle);
   const [heatmapVersion, setHeatmapVersion] = useState(0);
@@ -407,7 +502,15 @@ export function MapScreen({
       query: mapQuery({ ...next, view: cameraNow.current ?? next.view }),
     });
   }, []);
-  const change = (next: Partial<MapState>) => commit({ ...state, ...next });
+  // Two changes made by one click, a row chosen and a row selected, must both reach the address.
+  const latest = useRef(state);
+  useEffect(() => {
+    latest.current = state;
+  }, [state]);
+  const change = (next: Partial<MapState>) => {
+    latest.current = { ...latest.current, ...next };
+    commit(latest.current);
+  };
 
   // The read is keyed by value, and the screen is empty while a new read loads. A scrub of the
   // timeline must not ask again, or the handles would reset under the pointer, so the window
@@ -479,6 +582,11 @@ export function MapScreen({
     () => screen?.screen.activities ?? [],
     [screen],
   );
+  // The chosen ids the loaded list holds; until it loads the address's set stands.
+  const chosen = useMemo(
+    () => keepKnown(state.chosen, screen ? everyActivity : null),
+    [state.chosen, screen, everyActivity],
+  );
   const activities = useMemo(
     () => within(everyActivity, state.since, state.until),
     [everyActivity, state.since, state.until],
@@ -532,6 +640,12 @@ export function MapScreen({
     if (isActivity(hovered)) return hovered;
     return selection?.kind === "activity" ? selection.id : null;
   }, [hovered, selection, everyActivity]);
+  const fullTracks = useMemo(
+    () => fullTrackIds(everyActivity, view, zoom),
+    [everyActivity, view, zoom],
+  );
+  const tracksStamp = `${screen?.routeGeneration ?? 0}-${everyActivity.length}`;
+  const tracked = useMemo(() => trackedIds(chosen), [chosen]);
   const spec = useMemo(
     () =>
       mapSpec(base, {
@@ -544,6 +658,9 @@ export function MapScreen({
         colouring: state.colour,
         dim: hovered !== null,
         track: listsTrack ? focused : null,
+        tracks: { ask, stamp: tracksStamp, count: everyActivity.length },
+        chosen: tracked,
+        fullTracks,
       }),
     [
       base,
@@ -557,6 +674,11 @@ export function MapScreen({
       hovered,
       listsTrack,
       focused,
+      ask,
+      tracksStamp,
+      everyActivity.length,
+      tracked,
+      fullTracks,
     ],
   );
   const camera = useMemo(
@@ -625,6 +747,8 @@ export function MapScreen({
         return t("maps.layerRoutes");
       case "sections":
         return t("maps.layerSections");
+      case "tracks":
+        return t("maps.layerTracks");
       default:
         return t("maps.layerActivities");
     }
@@ -635,7 +759,8 @@ export function MapScreen({
       : [...list, item];
   const fitAll = () => setFit(boundsOfFeatures([], activities) ?? null);
   const clearArea = () => {
-    if (box) setBox(null);
+    if (chosen.length > 0) change({ chosen: [] });
+    else if (box) setBox(null);
     else if (state.selected) change({ selected: null });
   };
   /** A row picked in the list: selected, and the map brought to what it names. */
@@ -663,9 +788,11 @@ export function MapScreen({
   const kindOf = (feature: PickedFeature): "activity" | "route" | "section" =>
     feature.layerId === "starts"
       ? "activity"
-      : feature.layerId === "routes"
-        ? "route"
-        : "section";
+      : feature.layerId === "tracks"
+        ? "activity"
+        : feature.layerId === "routes"
+          ? "route"
+          : "section";
   const onClick = (feature: PickedFeature) => {
     if (feature.id === null) return;
     change({ selected: `${kindOf(feature)}:${feature.id}` });
@@ -707,6 +834,7 @@ export function MapScreen({
   // move ends in the same turn as a click that has just changed the address.
   const onCamera = (next: Viewport) => {
     cameraNow.current = next;
+    setZoom(next.zoom);
     const current = parse(location.hash);
     if (current.screen !== "map") return;
     history.replaceState(
@@ -941,6 +1069,95 @@ export function MapScreen({
   const blocked =
     !screen && listsMapScreen ? "loading" : reason ? "reason" : null;
 
+  // The activity list's filters: the shared filter row, with the distance band under More
+  // filters. The routes and sections lists take none, since the search names activities.
+  const activityFilters = (
+    <FilterRow
+      label={t("connectPage.filter.activities")}
+      compact
+      search={
+        <ListFilter
+          label={t("connectPage.filter.activities")}
+          clearLabel={t("connectPage.filter.clear")}
+          landmark={false}
+          value={needle}
+          onChange={setNeedle}
+        />
+      }
+      period={
+        <PeriodPicker
+          value={state.range}
+          onChange={(range) =>
+            change({
+              range:
+                range.kind === "preset" && range.id === "allTime"
+                  ? null
+                  : range,
+              since: null,
+              until: null,
+            })
+          }
+        />
+      }
+      families={{
+        label: t("connectPage.library.sportLabel"),
+        chips: familyCounts.map(({ family, count }) => {
+          const name = familyName(family);
+          return {
+            key: family,
+            label: t(`connectPage.families.${family}` as ParseKeys),
+            count,
+            selected: familyChipOn(state.sports, name, available),
+            onToggle: () =>
+              change({ sports: toggleFamily(state.sports, name, available) }),
+          };
+        }),
+      }}
+      more={{
+        label: t("connectPage.library.bounds"),
+        trigger: t("connectPage.library.addFilter"),
+        content: (
+          <SegmentedControl
+            label={t("connectPage.columns.distance")}
+            value={state.band}
+            options={bandOptions}
+            onChange={(band) => change({ band })}
+          />
+        ),
+      }}
+    />
+  );
+  const listViews = (
+    <>
+      <SegmentedControl
+        hideLabel
+        fill
+        label={t("mapScreen.listSwitch")}
+        value={state.list}
+        options={LISTS.map((list) => ({
+          value: list,
+          label: `${listLabel(list)} ${counts[list]}`,
+        }))}
+        onChange={(list) => change({ list })}
+      />
+      {foldButton}
+    </>
+  );
+  const activitySummary = (
+    <span id="map-summary">
+      {t("mapScreen.activitySummary", {
+        count: screen?.screen.activityCount ?? 0,
+        mapped: held.activities.length,
+      })}
+      {unmapped && unmapped.withoutGps > 0
+        ? ` · ${t("mapScreen.unmappedWithoutGps", { count: unmapped.withoutGps })}`
+        : ""}
+      {unmapped && unmapped.downloading > 0
+        ? ` · ${t("mapScreen.unmappedDownloading", { count: unmapped.downloading })}`
+        : ""}
+    </span>
+  );
+
   return (
     <section id="map-screen">
       <SplitPane
@@ -957,103 +1174,18 @@ export function MapScreen({
               className="map-panel"
               aria-label={listLabel(state.list)}
             >
-              <div className="map-panel-head">
-                <h2>{listLabel(state.list)}</h2>
-                {foldButton}
-              </div>
-              <div className="map-filters">
-                <SearchField
-                  label={t("connectPage.library.searchLabel")}
-                  clearLabel={t("connectPage.library.clearSearch")}
-                  placeholder={t("connectPage.library.searchPlaceholder")}
-                  value={needle}
-                  onChange={setNeedle}
-                />
-                {state.list === "activities" ? (
-                  <>
-                    <PeriodPicker
-                      value={state.range}
-                      onChange={(range) =>
-                        change({
-                          range:
-                            range.kind === "preset" && range.id === "allTime"
-                              ? null
-                              : range,
-                          since: null,
-                          until: null,
-                        })
-                      }
-                    />
-                    <ChipGroup label={t("connectPage.library.sportLabel")}>
-                      {familyCounts.map(({ family, count }) => {
-                        const name = familyName(family);
-                        return (
-                          <Chip
-                            compact
-                            count={count}
-                            key={family}
-                            selected={familyChipOn(
-                              state.sports,
-                              name,
-                              available,
-                            )}
-                            onToggle={() =>
-                              change({
-                                sports: toggleFamily(
-                                  state.sports,
-                                  name,
-                                  available,
-                                ),
-                              })
-                            }
-                          >
-                            {t(`connectPage.families.${family}` as ParseKeys)}
-                          </Chip>
-                        );
-                      })}
-                    </ChipGroup>
-                    <SegmentedControl
-                      hideLabel
-                      fill
-                      label={t("connectPage.columns.distance")}
-                      value={state.band}
-                      options={bandOptions}
-                      onChange={(band) => change({ band })}
-                    />
-                  </>
-                ) : null}
-              </div>
-              <div className="map-list-head">
-                <p id="map-summary">
-                  {t("mapScreen.activitySummary", {
-                    count: screen?.screen.activityCount ?? 0,
-                    mapped: held.activities.length,
-                  })}
-                  {unmapped && unmapped.withoutGps > 0
-                    ? ` · ${t("mapScreen.unmappedWithoutGps", { count: unmapped.withoutGps })}`
-                    : ""}
-                  {unmapped && unmapped.downloading > 0
-                    ? ` · ${t("mapScreen.unmappedDownloading", { count: unmapped.downloading })}`
-                    : ""}
-                </p>
-              </div>
-              <SegmentedControl
-                hideLabel
-                fill
-                label={t("mapScreen.listSwitch")}
-                value={state.list}
-                options={LISTS.map((list) => ({
-                  value: list,
-                  label: `${listLabel(list)} ${counts[list]}`,
-                }))}
-                onChange={(list) => change({ list })}
-              />
               <div className="map-list-table">
                 {state.list === "activities" ? (
                   <DataTable
                     label={t("maps.layerActivities")}
                     tableId={ACTIVITY_LIST}
                     labels={labels}
+                    header={{
+                      className: "map-list-head",
+                      filter: activityFilters,
+                      views: listViews,
+                      count: activitySummary,
+                    }}
                     columns={activityColumns}
                     rows={activityRows}
                     rowKey={(a) => a.activityId}
@@ -1074,6 +1206,20 @@ export function MapScreen({
                       })
                     }
                     rowProps={(a) => litProps(a.activityId)}
+                    selectable
+                    rowName={(a) => a.name}
+                    {...(chosen.length > 0 ? { selectedKeys: chosen } : {})}
+                    bulkActions={[
+                      ...bulk,
+                      {
+                        key: "openInActivities",
+                        label: t("connectPage.explore.openInActivities"),
+                        href: () => activitiesHash(state),
+                      },
+                    ]}
+                    onSelectionChange={(rows) =>
+                      change({ chosen: rows.map((a) => a.activityId) })
+                    }
                     selectedKey={selectedId}
                     onRowHover={(a) =>
                       hoverFrom("list")(a ? a.activityId : null)
@@ -1094,6 +1240,7 @@ export function MapScreen({
                     label={listLabel(state.list)}
                     tableId={`map-${state.list}`}
                     labels={labels}
+                    header={{ className: "map-list-head", views: listViews, count: "" }}
                     columns={nameColumns}
                     rows={rowsOf(
                       state.list === "routes" ? held.routes : held.sections,
@@ -1246,6 +1393,18 @@ export function MapScreen({
               after={
                 box ? (
                   <div className="map-actions">
+                    {activityRows.length > 0 ? (
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          change({
+                            chosen: activityRows.map((a) => a.activityId),
+                          })
+                        }
+                      >
+                        {t("mapScreen.chooseAll", { n: activityRows.length })}
+                      </Button>
+                    ) : null}
                     <Button size="sm" variant="ghost" onClick={() => setBox(null)}>
                       {t("mapScreen.emptyClearFilters")}
                     </Button>
@@ -1253,6 +1412,17 @@ export function MapScreen({
                 ) : null
               }
             />
+
+            {state.layers.includes("tracks") &&
+            methods.includes("geo.tracks") &&
+            everyActivity.length > TRACKS_CAP ? (
+              <p id="map-tracks-notice" className="map-float" role="status">
+                {t("maps.tracksOverCap", {
+                  kept: everyActivity.length,
+                  cap: TRACKS_CAP,
+                })}
+              </p>
+            ) : null}
 
             <div id="map-bottom">
               <div
@@ -1343,6 +1513,18 @@ export function MapScreen({
                       onActivity={(id) =>
                         change({ selected: `activity:${id}` })
                       }
+                      newSection={
+                        pointAsk
+                          ? (id) =>
+                              navigate(
+                                newSectionAtRoute(
+                                  id,
+                                  [pointAsk.longitude, pointAsk.latitude],
+                                  pointAsk.zoom,
+                                ),
+                              )
+                          : undefined
+                      }
                     />
                   </>
                 ) : (
@@ -1368,6 +1550,8 @@ function swatch(layer: Layer, palette: Palette): string {
       return routePalette[0];
     case "sections":
       return sectionPalette[0];
+    case "tracks":
+      return palette.route;
     default:
       return palette.start;
   }
@@ -1460,6 +1644,7 @@ function UnderPointList({
   labels,
   onHover,
   onActivity,
+  newSection,
 }: {
   answer: UnderPointAnswer | null;
   kind: UnderPointKind;
@@ -1467,6 +1652,8 @@ function UnderPointList({
   labels: ReturnType<typeof useTableLabels>;
   onHover: (id: string | null) => void;
   onActivity: (id: string) => void;
+  /** Opens a ride's create panel framed on the clicked point; absent when there is no point. */
+  newSection?: ((id: string) => void) | undefined;
 }) {
   const { t } = useTranslation();
   const sportName = useSportName();
@@ -1601,6 +1788,18 @@ function UnderPointList({
           rowKey={(a) => a.id}
           onRowHover={(a) => onHover(a ? a.id : null)}
           onRowClick={(a) => onActivity(a.id)}
+          {...(newSection
+            ? {
+                rowActions: (a: UnderPointActivity) => [
+                  {
+                    id: "new-section-here",
+                    label: t("mapScreen.newSectionHere"),
+                    onSelect: () => newSection(a.id),
+                  },
+                ],
+              }
+            : {})}
+          rowName={(a) => a.name}
         />
       ) : null}
     </>

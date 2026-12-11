@@ -100,7 +100,12 @@ export function parsePhoneAddress(text: string): PhoneAddress | null {
     return v4.split('.').every((part) => Number(part) <= 255) ? { address: v4, port } : null;
   }
   const v6 = match[2];
-  if (v6 === undefined || !v6.includes(':') || (v6.match(/::/g) ?? []).length > 1 || v6.split(':').length > 8) {
+  if (
+    v6 === undefined ||
+    !v6.includes(':') ||
+    (v6.match(/::/g) ?? []).length > 1 ||
+    v6.split(':').length > 8
+  ) {
     return null;
   }
   return { address: v6, port };
@@ -1425,9 +1430,6 @@ export class Replies {
 /** Cards in one page of the feed table, the most the phone answers at once. */
 export const FEED_PAGE_SIZE = 100;
 
-/** Days of wellness the feed's sparklines reach back, as the phone's card asks. */
-export const FEED_SPARKLINE_DAYS = 30;
-
 /**
  * What narrows the feed: the sport family chips, the search text and the span
  * of start times in epoch seconds (unbounded when absent).
@@ -1443,18 +1445,45 @@ export type FeedFilter = {
   /** Inclusive moving time bounds in seconds, unbounded when absent. */
   minMovingTime?: number | null;
   maxMovingTime?: number | null;
+  /** The stored-figure, sport, device and flag filters; none when absent. */
+  filters?: FeedFilters;
   /** The column the engine orders by; the engine's default (newest first) when absent. */
   sort?: FeedSortChoice | null;
 };
 
-/** A feed column the engine can order by, and the direction. */
+export type FeedFilters = Methods['feed.page']['params']['filters'];
+export type FeedFigure = FeedFilters['figures'][number]['figure'];
+export type FeedFlag = FeedFilters['flags'][number]['flag'];
+
+/** A feed column, and the direction the engine orders it. */
 export type FeedSortChoice = {
-  column: 'date' | 'name' | 'distance' | 'time' | 'climb' | 'load';
+  column: FeedSortColumn;
   dir: 'asc' | 'desc';
 };
 
-const FEED_SORT_KEYS: Record<
-  FeedSortChoice['column'],
+/** The feed columns the engine orders by, each mapped to its key in `FEED_SORT_KEYS`. */
+export type FeedSortColumn =
+  | 'date'
+  | 'name'
+  | 'distance'
+  | 'time'
+  | 'climb'
+  | 'load'
+  | 'hr'
+  | 'power'
+  | 'speed'
+  | 'maxHr'
+  | 'np'
+  | 'intensity'
+  | 'cadence'
+  | 'calories'
+  | 'temperature'
+  | 'elapsed'
+  | 'effort'
+  | 'feel';
+
+export const FEED_SORT_KEYS: Record<
+  FeedSortColumn,
   NonNullable<Methods['feed.page']['params']['sort']>['key']
 > = {
   date: 'date',
@@ -1463,6 +1492,18 @@ const FEED_SORT_KEYS: Record<
   time: 'movingTime',
   climb: 'elevationGain',
   load: 'trainingLoad',
+  hr: 'averageHeartRate',
+  power: 'averagePower',
+  speed: 'averageSpeed',
+  maxHr: 'maxHeartRate',
+  np: 'normalisedPower',
+  intensity: 'intensity',
+  cadence: 'cadence',
+  calories: 'calories',
+  temperature: 'temperature',
+  elapsed: 'elapsedTime',
+  effort: 'effort',
+  feel: 'feel',
 };
 
 export type SportFamily = Methods['feed.page']['params']['sportFamilies'][number];
@@ -1485,8 +1526,46 @@ export function feedPageAsk(
     minMovingTime: filter.minMovingTime ?? null,
     maxMovingTime: filter.maxMovingTime ?? null,
     sort: sort ? { key: FEED_SORT_KEYS[sort.column], descending: sort.dir === 'desc' } : null,
-    filters: { figures: [], sports: [], devices: [], flags: [] },
+    filters: filter.filters ?? { figures: [], sports: [], devices: [], flags: [], importRun: null },
     lean: false,
+  };
+}
+
+/**
+ * The ask for the totals of the activities `filter` matches, or of the rows named by `ids`. A
+ * named set is not narrowed by the filter, so its ask carries none of the filter's fields and
+ * reads the same whatever the filter is.
+ */
+export function feedTotalsAsk(
+  filter: FeedFilter,
+  ids: readonly string[] | null
+): Methods['feed.totals']['params'] {
+  const filters = { figures: [], sports: [], devices: [], flags: [], importRun: null };
+  if (ids !== null) {
+    return {
+      ids: [...ids],
+      needle: '',
+      sportFamilies: [],
+      oldestTs: null,
+      newestTs: null,
+      minDistance: null,
+      maxDistance: null,
+      minMovingTime: null,
+      maxMovingTime: null,
+      filters,
+    };
+  }
+  return {
+    ids: null,
+    needle: filter.needle,
+    sportFamilies: filter.families,
+    oldestTs: filter.oldestTs ?? null,
+    newestTs: filter.newestTs ?? null,
+    minDistance: filter.minDistance ?? null,
+    maxDistance: filter.maxDistance ?? null,
+    minMovingTime: filter.minMovingTime ?? null,
+    maxMovingTime: filter.maxMovingTime ?? null,
+    filters,
   };
 }
 
@@ -1630,15 +1709,5 @@ export function settingRows(answer: Methods['settings.get']['result'] | undefine
     label,
     value: settingText(held.get(key)),
     editable: false,
-  }));
-}
-
-/** The linked devices, the browser that is reading marked. */
-export function deviceLines(
-  answer: Methods['status.linkedDevices']['result']
-): { name: string; thisBrowser: boolean }[] {
-  return answer.devices.map((device) => ({
-    name: device.name,
-    thisBrowser: device.id === answer.thisBrowser,
   }));
 }

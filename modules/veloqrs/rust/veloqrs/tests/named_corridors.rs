@@ -424,6 +424,7 @@ fn disable_still_suppresses_a_named_corridor() {
 /// Restart only, no resync: a resync after accept crashes today on a UNIQUE
 /// sections.id collision, a separate defect this test must not inherit.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn accepted_section_name_stays_row_local_across_restart() {
     let corpus = corpus();
     let (mut engine, dir) = fresh_engine();

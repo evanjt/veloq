@@ -12,6 +12,11 @@ export const TYPED_MOCKS = [
     mocked: 'useActivityDetailData',
     factory: 'activityDetailBundle',
   },
+  {
+    module: '@/shared/native/engine',
+    mocked: 'getActivityDetailData',
+    factory: 'ffiActivityDetailData',
+  },
 ];
 
 // The factories, and the tooling tests whose fixtures are mock text.

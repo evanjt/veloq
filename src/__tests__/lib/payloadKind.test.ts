@@ -5,17 +5,17 @@ describe('payloadKind', () => {
     expect(payloadKind({ kind: 'wellness', activityId: '' })).toBe('wellness');
   });
 
-  it('is undefined when the announcement carries no payload', () => {
+  vaultIt('is undefined when the announcement carries no payload', () => {
     expect(payloadKind(undefined)).toBeUndefined();
     expect(payloadKind(null)).toBeUndefined();
   });
 
-  it('is undefined when the kind is not a string', () => {
+  vaultIt('is undefined when the kind is not a string', () => {
     expect(payloadKind({ kind: 3 })).toBeUndefined();
     expect(payloadKind({ activityId: 'a1' })).toBeUndefined();
   });
 
-  it('is undefined for a primitive payload', () => {
+  vaultIt('is undefined for a primitive payload', () => {
     expect(payloadKind('calendar')).toBeUndefined();
   });
 

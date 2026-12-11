@@ -33,6 +33,14 @@ function FilesConnections({ garminShown }: { garminShown: boolean }) {
         />
       ) : null}
       <NavRow
+        icon="source-branch"
+        title={t('sources.title')}
+        subtitle={t('sources.rowSubtitle')}
+        onPress={() => navigateTo('/sources')}
+        testID="settings-nav-sources"
+      />
+      <RowDivider />
+      <NavRow
         icon="chart-timeline-variant"
         title={t('filesSource.connectIntervals')}
         subtitle={t('filesSource.connectHint')}

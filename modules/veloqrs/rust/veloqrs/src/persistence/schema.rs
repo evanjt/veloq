@@ -7,11 +7,14 @@ use rusqlite_migration::{M, Migrations};
 
 use super::{PersistentEngine, codec, sections};
 
+#[cfg(any(test, feature = "synthetic"))]
+pub(super) mod template;
+
 /// App-level schema version, written to `schema_info` after the migration
 /// pass and read by the post-migration hooks. `PRAGMA user_version` is the
 /// other record, the one `rusqlite_migration` skips on, and it ends one for
 /// one with the migration list. Hooks <= 7 are dead code for any user on 0.2.2+.
-pub const SUPPORTED_SCHEMA_VERSION: i32 = 133;
+pub const SUPPORTED_SCHEMA_VERSION: i32 = 134;
 
 /// The migration SQL in application order. The stamp and the list must end
 /// together: a merge of two branches that each add one migration writes the
@@ -150,6 +153,7 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261209_170552_stored_part_repairs.sql"),
     include_str!("../migrations/m20261209_192010_activity_body_crc.sql"),
     include_str!("../migrations/m20261209_202838_ride_original_lost.sql"),
+    include_str!("../migrations/m20261210_044316_wellness_sleep_source.sql"),
 ];
 
 const _: () = assert!(
@@ -564,6 +568,10 @@ impl PersistentEngine {
         // last upgrade took once the detector cutover no longer owes it.
         let migration_pending =
             current_version < Self::SCHEMA_VERSION || applied_migrations < known_migrations;
+        #[cfg(any(test, feature = "synthetic"))]
+        if migration_pending {
+            template::MIGRATION_PASSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         let pre_upgrade_copy = if migration_pending {
             super::pre_upgrade_copy::take(conn, current_version)
         } else {

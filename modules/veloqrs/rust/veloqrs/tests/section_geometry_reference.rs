@@ -112,6 +112,7 @@ fn same_points(a: &[GpsPoint], b: &[GpsPoint]) -> bool {
 
 /// The detector records the range it sliced, and the range resolves.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_exact_section_re_slices_to_its_own_line() {
     let (dir, mut engine) = detected();
     let db = Connection::open(dir.path().join("geometry.db")).expect("open");
@@ -167,6 +168,7 @@ fn an_exact_section_re_slices_to_its_own_line() {
 
 /// A row claims `exact` only when it can back the claim, and never otherwise.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn provenance_and_the_triple_agree() {
     let (dir, _engine) = detected();
     let db = Connection::open(dir.path().join("geometry.db")).expect("open");
@@ -193,6 +195,7 @@ fn provenance_and_the_triple_agree() {
 /// exact section to consensus on the next save, and dropping the direction
 /// would turn its line back.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn refreshing_a_section_keeps_its_provenance() {
     let (dir, mut engine) = detected();
     let db = Connection::open(dir.path().join("geometry.db")).expect("open");
@@ -230,6 +233,7 @@ fn refreshing_a_section_keeps_its_provenance() {
 
 /// A read by id returns the row's range and direction, turned or not.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_read_by_id_carries_the_range_and_the_direction() {
     let (dir, mut engine) = detected();
     let db = Connection::open(dir.path().join("geometry.db")).expect("open");

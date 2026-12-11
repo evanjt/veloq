@@ -13,6 +13,7 @@ use tracematch::scenarios::{LifecycleConfig, LifecycleCorpus};
 use veloqrs::PersistentEngine;
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn indexes_new_activity_against_existing_sections() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("index_new_activity.db");

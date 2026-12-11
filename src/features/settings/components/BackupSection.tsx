@@ -29,6 +29,8 @@ import { useSyncStatus } from '@/shared/native/useSyncStatus';
 import { useEngineRead, useEngineSubscription } from '@/shared/native/useEngineSubscription';
 import {
   isAutoBackupEnabled,
+  isBackupPausedForRecoveryKey,
+  subscribeBackupPausedForKey,
   setAutoBackupEnabled,
   turnOnAutoBackup,
   pruneStaleDestinationStamps,
@@ -198,6 +200,13 @@ export function BackupSection({ part = 'summary' }: { part?: BackupPart } = {}) 
 
   // Auto-backup state
   const [autoEnabled, setAutoEnabled] = useState(() => isAutoBackupEnabled());
+  // A scheduled run that waits on the recovery key has no caller to report to,
+  // so the screen reads the pause whenever it may have started or lifted.
+  const [pausedForKey, setPausedForKey] = useState(() => isBackupPausedForRecoveryKey());
+  useEffect(
+    () => subscribeBackupPausedForKey(() => setPausedForKey(isBackupPausedForRecoveryKey())),
+    []
+  );
   const [backingUp, setBackingUp] = useState(false);
   const [backupResult, setBackupResult] = useState<'success' | 'error' | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
@@ -582,6 +591,20 @@ export function BackupSection({ part = 'summary' }: { part?: BackupPart } = {}) 
                   status={backupStatus}
                   running={backingUp}
                 />
+                {autoEnabled && pausedForKey ? (
+                  <StatusLine tone="info" message={t('backup.pausedForKey')}>
+                    <Txt testID="backup-paused-for-key" role="caption" tone="danger">
+                      {t('backup.pausedForKey')}
+                    </Txt>
+                    <Button
+                      testID="backup-paused-key-action"
+                      label={t('backup.pausedForKeyAction')}
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => void openRecoverySetupStep()}
+                    />
+                  </StatusLine>
+                ) : null}
                 {carrierFailures.device ? (
                   <CarrierFailure failure={carrierFailures.device} testID="backup-device-failure" />
                 ) : null}

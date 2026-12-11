@@ -37,6 +37,9 @@ pub struct Settings {
     /// Never use the relay: a reconnect that cannot reach the phone's address
     /// fails there.
     pub direct_only: bool,
+    /// How long a direct attempt gets to open and say hello before the relay
+    /// is tried, [`DIRECT_WAIT`] unless a caller has a reason to differ.
+    pub direct_wait: Duration,
     /// The relay and STUN server this client chose, which the invitation carries
     /// to the phone. The caller points its relay and `stun` at the same ones.
     pub endpoints: Endpoints,
@@ -46,7 +49,7 @@ const CHANNEL_WAIT: Duration = Duration::from_secs(15);
 const RECONNECT_WAIT: Duration = Duration::from_secs(20);
 /// How long a direct attempt gets to open and say hello before the relay is
 /// tried.
-const DIRECT_WAIT: Duration = Duration::from_secs(3);
+pub const DIRECT_WAIT: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_millis(500);
 
 /// Link this computer to the phone, asking only to read. `show` is handed the
@@ -147,7 +150,7 @@ fn pair_direct(
     let deadline = std::time::Instant::now() + wait;
     loop {
         let mut connection = Connection::direct_pairing(identity, secret, address, settings.bind)?;
-        if connection.open(DIRECT_WAIT).is_ok() {
+        if connection.open(settings.direct_wait).is_ok() {
             return Ok(connection);
         }
         if std::time::Instant::now() >= deadline {
@@ -266,8 +269,8 @@ fn reconnect_direct(
         address,
         settings.bind,
     )?;
-    connection.open(DIRECT_WAIT)?;
-    let hello = connection.hello(TOOL, &settings.version, DIRECT_WAIT)?;
+    connection.open(settings.direct_wait)?;
+    let hello = connection.hello(TOOL, &settings.version, settings.direct_wait)?;
     Ok((connection, hello))
 }
 

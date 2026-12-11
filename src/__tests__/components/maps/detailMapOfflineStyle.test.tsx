@@ -120,6 +120,10 @@ const toggles: Record<string, { view: () => React.ReactElement; toggle: string }
     view: () => <SectionMapView section={{ ...SECTION }} interactive />,
     toggle: 'section-map-style-toggle',
   },
+  route: {
+    view: () => <RouteMapView routeGroup={ROUTE} selectedSportType="Ride" interactive />,
+    toggle: 'route-map-style-toggle',
+  },
   fullscreen: {
     view: () => (
       <BaseMapView
@@ -160,5 +164,30 @@ describe.each(Object.keys(toggles))('%s map style toggle offline', (name) => {
     mockOnline = true;
     await rerender(tree());
     expect(mockSurfaceStyles.at(-1)).toBe('dark');
+  });
+});
+
+describe.each(Object.keys(toggles))('%s map style toggle online', (name) => {
+  beforeEach(() => {
+    mockOnline = true;
+    mockSurfaceStyles.length = 0;
+  });
+
+  const tree = () => (
+    <SafeAreaProvider initialMetrics={METRICS}>{toggles[name].view()}</SafeAreaProvider>
+  );
+
+  it('steps from satellite through the basemaps and back to satellite', async () => {
+    await render(tree());
+    expect(mockSurfaceStyles.at(-1)).toBe('satellite');
+
+    await fireEvent.press(screen.getByTestId(toggles[name].toggle));
+    expect(mockSurfaceStyles.at(-1)).toBe('light');
+
+    await fireEvent.press(screen.getByTestId(toggles[name].toggle));
+    expect(mockSurfaceStyles.at(-1)).toBe('dark');
+
+    await fireEvent.press(screen.getByTestId(toggles[name].toggle));
+    expect(mockSurfaceStyles.at(-1)).toBe('satellite');
   });
 });

@@ -29,7 +29,7 @@ describe('dailyLimitLines', () => {
     expect(Object.keys(lines).sort()).toEqual(['reset', 'today']);
   });
 
-  it('shows a day with nothing drawn as zero, not as absent', () => {
+  vaultIt('shows a day with nothing drawn as zero, not as absent', () => {
     const lines = dailyLimitLines({ used: 0, perDay: 650, resetsAtMs: 1_000 }, t, clock)!;
 
     expect(lines.today).toBe('settings.dailyLimitToday:{"used":0,"limit":650}');

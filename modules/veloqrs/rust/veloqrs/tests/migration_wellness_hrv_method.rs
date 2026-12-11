@@ -11,6 +11,8 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
 
+type WellnessDay = (String, Option<f64>, Option<f64>, Option<String>);
+
 #[test]
 fn wellness_days_are_kept_and_read_as_unknown_method() {
     let _serial = super::serial_state();
@@ -36,7 +38,7 @@ fn wellness_days_are_kept_and_read_as_unknown_method() {
 
     let conn = Connection::open(&path).unwrap();
     assert_eq!(user_version(&conn), latest_version());
-    let days: Vec<(String, Option<f64>, Option<f64>, Option<String>)> = conn
+    let days: Vec<WellnessDay> = conn
         .prepare("SELECT date, ctl, hrv, hrv_method FROM wellness ORDER BY date")
         .unwrap()
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))

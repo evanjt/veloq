@@ -18,11 +18,16 @@ import {
   requestAppleWellnessAccess,
 } from './appleHealthWellnessNative';
 import { appleWellnessStore } from './appleHealthWellnessState';
-import { syncAppleHealth, type AppleHealthPlatform } from './appleHealthSync';
+import {
+  appleHealthEngine,
+  nativeAppleHealth,
+  requestAppleHealthAccess,
+} from './appleHealthNative';
+import { syncAppleHealth, type AppleNativePlatform } from './appleHealthSync';
 import type { HealthEngine } from './healthConnectSync';
 
 interface AppleHealthReader {
-  platform: AppleHealthPlatform;
+  platform: AppleNativePlatform;
   engine: HealthEngine;
 }
 
@@ -31,7 +36,9 @@ interface AppleWellnessReader {
   engine: AppleWellnessEngine;
 }
 
-let reader: AppleHealthReader | null = null;
+let reader: AppleHealthReader | null = nativeAppleHealth
+  ? { platform: nativeAppleHealth, engine: appleHealthEngine }
+  : null;
 let wellnessReader: AppleWellnessReader | null = nativeAppleWellness
   ? { platform: nativeAppleWellness, engine: appleWellnessEngine }
   : null;
@@ -47,6 +54,24 @@ export function registerAppleWellnessReader(next: AppleWellnessReader | null): v
 /** Connect the source once the athlete has granted the read. False when it already was. */
 export function authoriseAppleHealth(): boolean {
   return settings.addLibrarySource(FfiSourceKind.AppleHealth, null, null);
+}
+
+/**
+ * Add Apple Health as a source: show the sheet for the workout types, connect the
+ * source once it was answered, and register the workout read when the build holds
+ * one. False when the sheet was not answered or the source was already connected.
+ */
+export async function connectAppleHealth(): Promise<boolean> {
+  if (!(await requestAppleHealthAccess())) return false;
+  const added = authoriseAppleHealth();
+  if (added && nativeAppleHealth)
+    registerAppleHealthReader({ platform: nativeAppleHealth, engine: appleHealthEngine });
+  return added;
+}
+
+/** Whether the athlete has wellness on for the source. */
+export function isAppleWellnessOn(): Promise<boolean> {
+  return appleWellnessStore.isEnabled();
 }
 
 function isEnabled(): boolean {

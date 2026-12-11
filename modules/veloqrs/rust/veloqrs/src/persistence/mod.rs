@@ -1518,13 +1518,76 @@ enum EngineOpenMode {
     Push,
 }
 
-/// Commit a write transaction, rolling it back if SQLite leaves it open.
+thread_local! {
+    /// The savepoints this thread has open inside a write transaction it did
+    /// not begin through [`begin_write_txn`], innermost last.
+    static WRITE_SAVEPOINTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Begin a write transaction, or a savepoint when the connection is already
+/// inside one, which is how a batch's rows commit together while each write
+/// keeps its own all-or-nothing scope.
+pub(crate) fn begin_write_txn(conn: &Connection) -> SqlResult<()> {
+    if conn.is_autocommit() {
+        return conn.execute_batch("BEGIN IMMEDIATE");
+    }
+    let depth = WRITE_SAVEPOINTS.with(std::cell::Cell::get) + 1;
+    conn.execute_batch(&format!("SAVEPOINT veloq_write_{depth}"))?;
+    WRITE_SAVEPOINTS.with(|d| d.set(depth));
+    Ok(())
+}
+
+/// Commit what [`begin_write_txn`] began, rolling it back if SQLite leaves it
+/// open. A savepoint is released into the transaction around it.
 pub(crate) fn commit_write_txn(conn: &Connection) -> SqlResult<()> {
+    let depth = WRITE_SAVEPOINTS.with(std::cell::Cell::get);
+    if depth > 0 {
+        let released = conn.execute_batch(&format!("RELEASE SAVEPOINT veloq_write_{depth}"));
+        if released.is_err() {
+            rollback_write_txn(conn);
+        } else {
+            WRITE_SAVEPOINTS.with(|d| d.set(depth - 1));
+        }
+        return released;
+    }
     if let Err(error) = conn.execute_batch("COMMIT") {
         let _ = conn.execute_batch("ROLLBACK");
         return Err(error);
     }
     Ok(())
+}
+
+/// Undo what [`begin_write_txn`] began.
+pub(crate) fn rollback_write_txn(conn: &Connection) {
+    let depth = WRITE_SAVEPOINTS.with(std::cell::Cell::get);
+    if depth == 0 {
+        let _ = conn.execute_batch("ROLLBACK");
+        return;
+    }
+    let _ = conn.execute_batch(&format!(
+        "ROLLBACK TO SAVEPOINT veloq_write_{depth}; RELEASE SAVEPOINT veloq_write_{depth}"
+    ));
+    WRITE_SAVEPOINTS.with(|d| d.set(depth - 1));
+}
+
+/// Run `work` as a write transaction, or a savepoint inside the one already
+/// open: every write inside it joins that transaction and it commits when
+/// `work` returns `Ok`. A failure rolls back what `work` wrote.
+pub(crate) fn in_write_txn<T>(
+    conn: &Connection,
+    work: impl FnOnce() -> SqlResult<T>,
+) -> SqlResult<T> {
+    begin_write_txn(conn)?;
+    match work() {
+        Ok(value) => {
+            commit_write_txn(conn)?;
+            Ok(value)
+        }
+        Err(error) => {
+            rollback_write_txn(conn);
+            Err(error)
+        }
+    }
 }
 
 static GROUPS_DIRTY_FOR_READERS: AtomicBool = AtomicBool::new(false);
@@ -1542,6 +1605,25 @@ fn publish_for_readers(engine: &PersistentEngine) {
 
 pub(crate) fn groups_dirty_for_readers() -> bool {
     GROUPS_DIRTY_FOR_READERS.load(Ordering::Acquire)
+}
+
+/// How long the engine's opening connection waits on a lock another
+/// connection holds before the open reports busy.
+pub const OPEN_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The opening wait in milliseconds, process-wide. Only a test lowers it.
+static OPEN_BUSY_TIMEOUT_MS: AtomicU64 = AtomicU64::new(OPEN_BUSY_TIMEOUT.as_millis() as u64);
+
+/// The wait the next engine open uses.
+pub fn open_busy_timeout() -> std::time::Duration {
+    std::time::Duration::from_millis(OPEN_BUSY_TIMEOUT_MS.load(Ordering::Relaxed))
+}
+
+/// Shorten the opening wait, for a test whose lock is held for good until the
+/// open has failed. Returns what it was, so the test can put it back.
+pub fn set_open_busy_timeout(wait: std::time::Duration) -> std::time::Duration {
+    let ms = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX);
+    std::time::Duration::from_millis(OPEN_BUSY_TIMEOUT_MS.swap(ms, Ordering::Relaxed))
 }
 
 impl PersistentEngine {
@@ -1691,11 +1773,17 @@ impl PersistentEngine {
         crate::threads::name_cpu_pool();
 
         let mut db = Connection::open(db_path)?;
+        // A test engine starts from a database migrated once per run. The
+        // schema pass below still runs and finds nothing to apply.
+        #[cfg(any(test, feature = "synthetic"))]
+        if db_path == ":memory:" {
+            schema::template::load_into(&mut db);
+        }
         // Background threads (detection, backfill, tiles) open their own
         // connections. Without a busy timeout their writes make this
         // connection's queries fail SQLITE_BUSY immediately, which surfaces
         // as intermittent empty reads in the app during sync.
-        db.busy_timeout(std::time::Duration::from_secs(5))?;
+        db.busy_timeout(open_busy_timeout())?;
         // The mode belongs to the file, so converting it here converts it for
         // every connection that opens it afterwards, this launch or any later
         // one. An existing rollback database is converted in place on the open
@@ -1774,6 +1862,13 @@ impl PersistentEngine {
         }
 
         Ok(engine)
+    }
+
+    /// Migration passes this process has run: opens that found migrations to apply.
+    #[cfg(any(test, feature = "synthetic"))]
+    #[doc(hidden)]
+    pub fn migration_passes_run() -> usize {
+        schema::template::MIGRATION_PASSES.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Create an in-memory database (for testing).
@@ -2691,7 +2786,7 @@ fn walked_group_page(conn: &Connection, query: &crate::FfiRoutesScreenQuery) -> 
     let total_groups = raw_summaries.len();
     if let Some(sport) = query.group_sport_type.as_deref() {
         routes::pooled::fill_page_details(conn, &mut raw_summaries);
-        raw_summaries.retain(|g| in_sport(&g.sport_types, sport));
+        raw_summaries.retain(|g| in_sport_family(&g.sport_types, sport));
     }
     if !group_needle.is_empty() {
         raw_summaries.retain(|g| {
@@ -3047,6 +3142,13 @@ impl SectionCounters {
 /// Whether a group or section recorded in `sport_types` belongs to `sport`.
 fn in_sport(sport_types: &[String], sport: &str) -> bool {
     sport_types.iter().any(|s| s == sport)
+}
+
+/// Whether a group recorded in `sport_types` has any sport of `sport`'s family: a trail run
+/// belongs to Run, a gravel ride to Ride. A sport with no family matches only itself.
+fn in_sport_family(sport_types: &[String], sport: &str) -> bool {
+    let family = crate::sport::family_of(sport);
+    sport_types.iter().any(|s| family.contains(&s.as_str()))
 }
 
 fn pooled_section_rows(
@@ -4684,6 +4786,10 @@ fn whole_points(name: &str, coords: &[f64]) -> Result<(), VeloqError> {
 mod garmin_only_library_tests;
 
 #[cfg(test)]
+#[path = "tests/engine_template.rs"]
+mod engine_template_tests;
+
+#[cfg(test)]
 #[path = "tests/library_id.rs"]
 mod library_id_tests;
 
@@ -4773,6 +4879,16 @@ mod archive_import_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_open_wait_is_five_seconds_until_a_test_shortens_it_and_puts_it_back() {
+        assert_eq!(open_busy_timeout(), std::time::Duration::from_secs(5));
+        let before = set_open_busy_timeout(std::time::Duration::from_millis(50));
+        assert_eq!(before, std::time::Duration::from_secs(5));
+        assert_eq!(open_busy_timeout(), std::time::Duration::from_millis(50));
+        set_open_busy_timeout(before);
+        assert_eq!(open_busy_timeout(), std::time::Duration::from_secs(5));
+    }
+
     use super::*;
     use crate::Direction;
 
@@ -6537,7 +6653,7 @@ mod nearby_distance_tests {
 
 #[cfg(test)]
 mod sport_filter_tests {
-    use super::{in_sport, sort_pooled_sections};
+    use super::{in_sport, in_sport_family, sort_pooled_sections};
     use crate::{FfiSectionSort, SectionSummary};
 
     fn sports(names: &[&str]) -> Vec<String> {
@@ -6551,6 +6667,17 @@ mod sport_filter_tests {
         assert!(in_sport(&mixed, "Run"));
         assert!(in_sport(&mixed, "Ride"));
         assert!(!in_sport(&mixed, "Walk"));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_group_belongs_to_the_family_of_the_sport_asked() {
+        let trail = sports(&["TrailRun"]);
+        assert!(in_sport_family(&trail, "Run"));
+        assert!(!in_sport_family(&trail, "Ride"));
+        assert!(in_sport_family(&sports(&["Ride", "Run"]), "Ride"));
+        assert!(in_sport_family(&sports(&["Yoga"]), "Yoga"));
+        assert!(!in_sport_family(&[], "Run"));
     }
 
     #[test]

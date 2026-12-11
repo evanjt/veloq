@@ -20,6 +20,7 @@ fn corpus() -> LifecycleCorpus {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn clear_leaves_no_registry_behind() {
     let dir = TempDir::new().expect("tempdir");
     let path = dir.path().join("identity.db");

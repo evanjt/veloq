@@ -1,0 +1,15 @@
+#zones {
+  display: grid;
+  gap: var(--web-space-md);
+}
+
+.zones-body {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+  gap: var(--web-space-md);
+}
+
+.zones-main {
+  display: grid;
+  gap: var(--web-space-md);
+}

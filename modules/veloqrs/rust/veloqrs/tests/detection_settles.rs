@@ -60,6 +60,7 @@ fn redetect(engine: &mut PersistentEngine) {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn repeated_detection_over_one_set_reaches_a_fixed_point() {
     let _serial_state = super::serial_state();
     let dir = TempDir::new().unwrap();
@@ -86,6 +87,7 @@ fn repeated_detection_over_one_set_reaches_a_fixed_point() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_visible_catalogue_settles_onto_what_detection_found() {
     let _serial_state = super::serial_state();
     let dir = TempDir::new().unwrap();
@@ -106,6 +108,7 @@ fn the_visible_catalogue_settles_onto_what_detection_found() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn both_read_paths_floor_on_the_same_population() {
     let _serial_state = super::serial_state();
     let dir = TempDir::new().unwrap();

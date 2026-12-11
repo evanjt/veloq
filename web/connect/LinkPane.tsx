@@ -21,7 +21,7 @@ export function LinkPane({ session }: { session: Session }) {
 
   useEffect(() => {
     let alive = true;
-    void readLocalPhones().then((phones) => {
+    void readLocalPhones(fetch, location.hostname).then((phones) => {
       if (alive) setFound(phones);
     });
     return () => {

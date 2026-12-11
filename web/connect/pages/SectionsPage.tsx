@@ -1,24 +1,28 @@
 // The sections page: the engine's list as a table beside the map of every
-// section, a panel for the selected one, and the retired sections as a view of
-// their own. The address holds the sort, search, filters, selection and view;
-// the engine orders, filters and counts, and this draws its answer.
+// section, a panel for the selected one, and the retired sections and the names
+// given to ground as views of their own. The address holds the sort, search,
+// filters, selection and view; the engine orders, filters and counts, and this
+// draws its answer.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { registerShortcuts } from '../shortcuts';
 import { useTranslation } from 'react-i18next';
 import { routePalette } from '@/theme/colors';
 
 import { attemptTime, dayText, dayTextOf, km } from '../format';
+import { THUMB, trackShape } from '../preview';
 import { CompareAdd } from '../CompareAdd';
-import { feedPageAsk } from '../link';
+import { feedPageAsk, refusalText } from '../link';
 import { compareAction } from '../compareAction';
 import { MAX_SECTIONS, sectionCompareHref } from '../sectionCompare';
 import { MapLayersPanel, useMapStyle } from '../map/MapControls';
 import { RoutesMap } from '../map/RoutesMap';
 import { go, type Route } from '../router';
 import {
+  OPENING,
   listRows,
+  namesRows,
   newSectionRoute,
   queryOf,
   recentRecordWindow,
@@ -26,8 +30,10 @@ import {
   routeOf,
   viewOf,
   type ListRow,
+  type NameRow,
   type RetiredRow,
   type SectionsView,
+  type SectionsViewKind,
 } from '../sectionsList';
 import { CHIPS, COLUMNLESS_SORTS, opening, sortedBy, toggled, type Chip } from '../routesList';
 import { Reading } from '../shell/StatePanes';
@@ -36,14 +42,18 @@ import { filterCount } from '../ui/filterText';
 import { useFilterDraft, useLastAnswered } from '../useFilterDraft';
 import {
   Alert,
+  Badge,
   Button,
   Card,
-  CardHeader,
+  ConfirmDialog,
   DataTable,
   EmptyState,
+  ListFilter,
   Menu,
+  PageHeader,
   SegmentedControl,
   SplitPane,
+  useToast,
   type Column,
 } from '../ui';
 import { LIST_PANE_PROPS } from '../ui/listPane';
@@ -53,6 +63,10 @@ import { useEdit } from '../useEdit';
 import { useSelectionExport } from '../useSelectionExport';
 import { useWholeScreen } from '../useWholeScreen';
 import { Preview } from '../ObjectPreview';
+import { mergeWithUndo, previewMerge } from '../sectionBounds';
+import { mergeAvailability, retireUndoWrites, retireWrites, toggleChosen } from '../sectionsBulk';
+import type { QueryClient } from '../query';
+import { MergeDialog, type MergePending } from './MergeDialog';
 import { SelectionCard } from '../SelectionCard';
 import { StatusBadges, Trend } from './SectionParts';
 
@@ -82,64 +96,115 @@ function Sections({ view }: { view: SectionsView }) {
   );
   const { t } = useTranslation();
   const phone = useQueries();
+  // A phone that does not list the names method has no Names view: an address asking for one shows the list.
+  const namesListed = phone.lists('sections.names');
+  const mode: SectionsViewKind = view.view === 'names' && !namesListed ? 'sections' : view.view;
   const change = (next: Partial<SectionsView>) => go(routeOf({ ...view, ...next }));
-  const read = useWholeScreen('sections', (at) => queryOf(view, at));
+  const read = useWholeScreen('sections', mode === 'sections' ? (at) => queryOf(view, at) : null);
   // A new filter's rows are on their way: the table, and the field in its toolbar, stay mounted
   // with the answer already held, so typing is not interrupted.
   const list = { ...read, data: useLastAnswered(read.data) };
-  const retired = useRead('sections.retired', view.retired ? ({} as never) : null);
+  // The names table reads the section each name is on from the whole list, unfiltered.
+  const named = useWholeScreen('sections', mode === 'names' ? (at) => queryOf(OPENING, at) : null);
+  const retired = useRead('sections.retired', mode === 'retired' ? ({} as never) : null);
+  const names = useRead('sections.names', mode === 'names' ? ({} as never) : null);
   const [hovered, setHovered] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
   const style = useMapStyle();
   const [withRoutes, setWithRoutes] = useState(false);
   const batch = useBatch(phone, t('connectPage.routes.editFailed'));
-  const [picking, setPicking] = useState(false);
   const toReview = list.data?.unacceptedAutoCount ?? 0;
+  const [draft, setDraft] = useFilterDraft(view.search, (search) =>
+    change({ search, selected: null })
+  );
+  const sortBy = (sort: string) => {
+    const next = sortedBy(view, sort);
+    change({ sort: next.sort, descending: next.descending, selected: null });
+  };
+
+  const header = (
+    <PageHeader
+      start={
+        <div className="filter-bar">
+          <SegmentedControl
+            hideLabel
+            label={t('connectPage.sections.view')}
+            value={mode}
+            options={[
+              { value: 'sections', label: t('connectPage.routes.sections') },
+              { value: 'retired', label: t('connectPage.sections.retired') },
+              ...(namesListed
+                ? [{ value: 'names' as const, label: t('connectPage.sections.names') }]
+                : []),
+            ]}
+            onChange={(value) => change({ view: value, selected: null })}
+          />
+          {mode !== 'sections' ? null : (
+            <>
+              {toReview > 0 ? (
+                <ReviewNotice
+                  count={toReview}
+                  blockedReason={batch.blocked ? t(batch.blocked) : undefined}
+                  showing={view.chips.includes('review')}
+                  onShow={() =>
+                    change({
+                      chips: toggled({ ...OPENING_STATE, chips: view.chips }, 'review').chips,
+                      selected: null,
+                    })
+                  }
+                  onAcceptAll={() =>
+                    void batch.run(
+                      [{ method: 'section.acceptAll', params: {} }],
+                      t('connectPage.sections.acceptedAll', { count: toReview }),
+                      ([accepted]) => {
+                        const { ids } = accepted as { ids: string[] };
+                        return ids.length === 0
+                          ? []
+                          : [{ method: 'section.unaccept', params: { ids } }];
+                      },
+                      t('connectPage.sections.undo')
+                    )
+                  }
+                />
+              ) : null}
+              <ListFilter
+                id="search"
+                label={t('connectPage.filter.sections')}
+                clearLabel={t('connectPage.filter.clear')}
+                value={draft}
+                onChange={setDraft}
+              />
+              <ShowMenu view={view} onChange={change} />
+              <Menu
+                label={t('connectPage.routes.sort')}
+                trigger={t('connectPage.routes.sort')}
+                items={COLUMNLESS_SORTS.sections.map((sort) => ({
+                  id: sort,
+                  label: t(SORT_KEYS[sort as keyof typeof SORT_KEYS]),
+                  onSelect: () => sortBy(sort),
+                }))}
+              />
+            </>
+          )}
+        </div>
+      }
+      primary={
+        mode !== 'sections' ? undefined : batch.blocked ? (
+          <Button size="sm" variant="primary" disabledReason={t(batch.blocked)}>
+            {t('connectPage.sections.newSection')}
+          </Button>
+        ) : (
+          <NewSectionPicker />
+        )
+      }
+    />
+  );
 
   const listPane = (
     <div id="sections-list" className="pane">
-      <Card label={t('connectPage.routes.sections')}>
-        <CardHeader
-          title={t('connectPage.routes.sections')}
-          actions={
-            view.retired ? null : (
-              <Button
-                size="sm"
-                disabledReason={batch.blocked ? t(batch.blocked) : undefined}
-                onClick={() => setPicking(!picking)}
-              >
-                {t('connectPage.sections.newSection')}
-              </Button>
-            )
-          }
-        />
-        {picking && !view.retired ? <NewSectionPicker /> : null}
-        {toReview > 0 && !view.retired ? (
-          <ReviewNotice
-            count={toReview}
-            blockedReason={batch.blocked ? t(batch.blocked) : undefined}
-            showing={view.chips.includes('review')}
-            onShow={() =>
-              change({
-                chips: toggled({ ...OPENING_STATE, chips: view.chips }, 'review').chips,
-                selected: null,
-              })
-            }
-            onAcceptAll={() =>
-              void batch.run(
-                [{ method: 'section.acceptAll', params: {} }],
-                t('connectPage.sections.acceptedAll', { count: toReview }),
-                ([accepted]) => {
-                  const { ids } = accepted as { ids: string[] };
-                  return ids.length === 0 ? [] : [{ method: 'section.unaccept', params: { ids } }];
-                },
-                t('connectPage.sections.undo')
-              )
-            }
-          />
-        ) : null}
-        <Toolbar view={view} onChange={change} />
+      <Card label={t('connectPage.routes.sections')} className="list-card">
         {batch.refusal ? <Alert tone="error">{batch.refusal}</Alert> : null}
-        {view.retired ? (
+        {mode === 'retired' ? (
           <Reading read={retired} subject="connectPage.read.subject.section">
             {(data) => (
               <RetiredTable
@@ -156,6 +221,17 @@ function Sections({ view }: { view: SectionsView }) {
               />
             )}
           </Reading>
+        ) : mode === 'names' ? (
+          <Reading read={names} subject="connectPage.read.subject.section">
+            {(data) => (
+              <NamesTable
+                rows={namesRows(data, named.data ?? null)}
+                onHover={setHovered}
+                onOpen={(id) => change({ selected: id })}
+                phone={phone}
+              />
+            )}
+          </Reading>
         ) : (
           <Reading read={list} subject="connectPage.read.subject.routes">
             {(data) => (
@@ -165,8 +241,12 @@ function Sections({ view }: { view: SectionsView }) {
                 total={data.filteredSectionCount}
                 held={data.sectionCount}
                 onChange={change}
+                onSort={sortBy}
                 onHover={setHovered}
                 lit={hovered}
+                chosen={chosen}
+                onChoose={setChosen}
+                phone={phone}
               />
             )}
           </Reading>
@@ -187,28 +267,11 @@ function Sections({ view }: { view: SectionsView }) {
         selected={[]}
         focused={view.selected}
         onOpen={(id) => change({ selected: id })}
+        onToggle={(id) => setChosen((held) => toggleChosen(held, id))}
         withOther={withRoutes}
         onOpenOther={(id) => go({ screen: 'routes', id: null, query: [['selected', id]] })}
         onPickPass={() => undefined}
       />
-      {view.selected ? (
-        <SelectionCard
-          id="sections-selection"
-          label={t('connectPage.sections.selected')}
-          open={{ screen: 'section', id: view.selected }}
-          onClose={() => change({ selected: null })}
-        >
-          {(() => {
-            const row = listRows(list.data ?? null).find((held) => held.id === view.selected);
-            return row ? (
-              <p className="badge-row">
-                <StatusBadges status={row.status} />
-              </p>
-            ) : null;
-          })()}
-          <Preview kind="section" id={view.selected} />
-        </SelectionCard>
-      ) : null}
       <MapLayersPanel
         base={style.base}
         onBase={style.setBase}
@@ -228,8 +291,9 @@ function Sections({ view }: { view: SectionsView }) {
   );
 
   return (
-    <section id="sections-page" data-view={view.retired ? 'retired' : 'sections'}>
-      {view.retired ? (
+    <section id="sections-page" data-view={mode}>
+      {header}
+      {mode === 'retired' ? (
         listPane
       ) : (
         <SplitPane
@@ -239,7 +303,31 @@ function Sections({ view }: { view: SectionsView }) {
           fill
           stackBelow={1100}
           first={listPane}
-          second={mapPane}
+          second={
+            <div className="map-and-preview">
+              {mapPane}
+              {view.selected ? (
+                <SelectionCard
+                  id="sections-selection"
+                  label={t('connectPage.sections.selected')}
+                  open={{ screen: 'section', id: view.selected }}
+                  onClose={() => change({ selected: null })}
+                >
+                  {(() => {
+                    const row = listRows((mode === 'names' ? named : list).data ?? null).find(
+                      (held) => held.id === view.selected
+                    );
+                    return row ? (
+                      <p className="badge-row">
+                        <StatusBadges status={row.status} />
+                      </p>
+                    ) : null;
+                  })()}
+                  <Preview kind="section" id={view.selected} />
+                </SelectionCard>
+              ) : null}
+            </div>
+          }
         />
       )}
     </section>
@@ -263,20 +351,23 @@ function ReviewNotice({
   const { t } = useTranslation();
   return (
     <div className="review-notice" role="status" data-kit="review-notice">
-      <span>{t('connectPage.sections.reviewNotice', { count })}</span>
+      <Badge>{t('connectPage.sections.reviewNotice', { count })}</Badge>
       {showing ? null : (
         <Button size="sm" variant="ghost" onClick={onShow}>
           {t('connectPage.sections.showThem')}
         </Button>
       )}
-      <Button size="sm" disabledReason={blockedReason} onClick={onAcceptAll}>
+      <Button size="sm" variant="ghost" disabledReason={blockedReason} onClick={onAcceptAll}>
         {t('connectPage.sections.acceptAll')}
       </Button>
     </div>
   );
 }
 
-/** The recent activities with a track, from which a new section is cut on the activity page. */
+/**
+ * New section: a menu of the recent activities with a track, from which a new section is cut on
+ * the activity page.
+ */
 function NewSectionPicker() {
   const { t } = useTranslation();
   const [needle, setNeedle] = useState('');
@@ -291,13 +382,14 @@ function NewSectionPicker() {
         .map((card) => ({ id: card.id, name: card.name }))}
       taken={[]}
       max={1}
+      menu={{ trigger: t('connectPage.sections.newSection'), primary: true }}
       onAdd={(id) => go(newSectionRoute(id))}
     />
   );
 }
 
-/** The filters, sort, search and views of the list. */
-function Toolbar({
+/** What the list holds besides the sections in use: the removed, the chips and the recent records. */
+function ShowMenu({
   view,
   onChange,
 }: {
@@ -306,59 +398,122 @@ function Toolbar({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="filter-bar">
-      <SegmentedControl
-        hideLabel
-        label={t('connectPage.sections.view')}
-        value={view.retired ? 'retired' : 'sections'}
-        options={[
-          { value: 'sections', label: t('connectPage.routes.sections') },
-          { value: 'retired', label: t('connectPage.sections.retired') },
-        ]}
-        onChange={(value) => onChange({ retired: value === 'retired', selected: null })}
-      />
-      {view.retired ? null : (
-        <>
-          <Menu
-            label={t('connectPage.routes.show')}
-            trigger={t('connectPage.routes.show')}
-            items={[
-              {
-                id: 'removed',
-                label: t('connectPage.routes.chipRemoved'),
-                checked: view.status === 'removed',
-                onSelect: () =>
-                  onChange({
-                    status: view.status === 'removed' ? 'active' : 'removed',
-                    selected: null,
-                  }),
-              },
-              ...CHIPS.map((chip) => ({
-                id: chip,
-                label: t(CHIP_KEYS[chip]),
-                checked: view.chips.includes(chip),
-                onSelect: () =>
-                  onChange({
-                    chips: toggled({ ...OPENING_STATE, chips: view.chips }, chip).chips,
-                    selected: null,
-                  }),
-              })),
-              {
-                id: 'recent',
-                label: t('connectPage.insights.recentRecords'),
-                checked: view.recent > 0,
-                onSelect: () =>
-                  onChange({
-                    recent: view.recent > 0 ? 0 : recentRecordWindow(),
-                    selected: null,
-                  }),
-              },
-            ]}
-          />
-        </>
-      )}
-    </div>
+    <Menu
+      label={t('connectPage.routes.show')}
+      trigger={t('connectPage.routes.show')}
+      items={[
+        {
+          id: 'removed',
+          label: t('connectPage.routes.chipRemoved'),
+          checked: view.status === 'removed',
+          onSelect: () =>
+            onChange({
+              status: view.status === 'removed' ? 'active' : 'removed',
+              selected: null,
+            }),
+        },
+        ...CHIPS.map((chip) => ({
+          id: chip,
+          label: t(CHIP_KEYS[chip]),
+          checked: view.chips.includes(chip),
+          onSelect: () =>
+            onChange({
+              chips: toggled({ ...OPENING_STATE, chips: view.chips }, chip).chips,
+              selected: null,
+            }),
+        })),
+        {
+          id: 'recent',
+          label: t('connectPage.insights.recentRecords'),
+          checked: view.recent > 0,
+          onSelect: () =>
+            onChange({
+              recent: view.recent > 0 ? 0 : recentRecordWindow(),
+              selected: null,
+            }),
+        },
+      ]}
+    />
   );
+}
+
+const MERGE_HINTS = {
+  needTwo: 'connectPage.sections.mergeNeedsTwo',
+  tooMany: 'connectPage.sections.mergeTooMany',
+} as const;
+
+type Pair = { kept: ListRow; merged: ListRow };
+
+/**
+ * Merging two chosen sections: the preview the engine gives, the choice of which one stays
+ * (the first chosen by default), its refusal, and the write with the undo the section page uses.
+ */
+function useMergePair(phone: QueryClient, onDone: () => void) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const [pair, setPair] = useState<Pair | null>(null);
+  const [pending, setPending] = useState<MergePending | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const failed = (error: unknown) =>
+    error instanceof Error ? refusalText(error, t) : t('connectPage.routes.editFailed');
+  const ask = (next: Pair) => {
+    setPair(next);
+    setRefusal(null);
+    const candidate = { sectionId: next.merged.id, name: next.merged.name };
+    void previewMerge(phone, next.kept.id, next.merged.id).then(
+      (preview) =>
+        setPending({ candidate, dropped: preview.dropped, laps: preview.lapsRemeasured }),
+      (error: unknown) => {
+        setPending({ candidate, dropped: [], laps: 0 });
+        setRefusal(failed(error));
+      }
+    );
+  };
+  const close = () => {
+    setPair(null);
+    setPending(null);
+    setRefusal(null);
+  };
+  return {
+    pending,
+    refusal,
+    kept: {
+      name: pair?.kept.name ?? null,
+      distanceMeters: pair?.kept.distance ?? 0,
+      visitCount: pair?.kept.passes ?? 0,
+    },
+    open(rows: readonly ListRow[]) {
+      const [first, second] = rows;
+      if (rows.length === 2 && first && second) ask({ kept: first, merged: second });
+    },
+    swap() {
+      if (pair) ask({ kept: pair.merged, merged: pair.kept });
+    },
+    close,
+    confirm() {
+      if (!pair) return;
+      const { kept, merged } = pair;
+      void mergeWithUndo(phone, kept.id, merged.id).then(
+        ({ undo }) => {
+          close();
+          onDone();
+          toast(
+            t('connectPage.sections.mergeDoneInto', {
+              merged: merged.name ?? t(NO_NAME),
+              kept: kept.name ?? t(NO_NAME),
+            }),
+            {
+              label: t('connectPage.sections.undo'),
+              run: () => {
+                void undo().catch(() => undefined);
+              },
+            }
+          );
+        },
+        (error: unknown) => setRefusal(failed(error))
+      );
+    },
+  };
 }
 
 const OPENING_STATE = { ...opening('sections') };
@@ -370,8 +525,12 @@ function SectionTable({
   total,
   held,
   onChange,
+  onSort,
   onHover,
   lit,
+  chosen,
+  onChoose,
+  phone,
 }: {
   view: SectionsView;
   rows: ListRow[];
@@ -379,25 +538,28 @@ function SectionTable({
   /** The sections the catalogue holds before the text and the chips narrow them. */
   held: number;
   onChange: (next: Partial<SectionsView>) => void;
+  onSort: (sort: string) => void;
   onHover: (id: string | null) => void;
   /** The row whose line the pointer is on in the map. */
   lit: string | null;
+  /** The ids of the chosen rows: the table's own choice, and the map's ctrl-clicks. */
+  chosen: readonly string[];
+  onChoose: (ids: string[]) => void;
+  phone: QueryClient;
 }) {
   const { t } = useTranslation();
   const labels = useTableLabels();
   const editor = useEdit();
+  const batch = useBatch(phone, t('connectPage.routes.editFailed'));
+  const merge = useMergePair(phone, () => onChoose([]));
+  const mergeState = mergeAvailability(chosen.length);
   const blockedReason = editor.blocked ? t(editor.blocked) : undefined;
   const exports = useSelectionExport<ListRow>('section', (row) => ({
     id: row.id,
     label: row.name ?? t(NO_NAME),
   }));
-  const [draft, setDraft] = useFilterDraft(view.search, (search) =>
-    onChange({ search, selected: null })
-  );
-  const sortBy = (sort: string) => {
-    const next = sortedBy(view, sort);
-    onChange({ sort: next.sort, descending: next.descending, selected: null });
-  };
+  // The list pane opens on the name and the three figures a section is chosen by; the rest are
+  // under Columns.
   const columns: Column<ListRow>[] = [
     {
       key: 'name',
@@ -439,6 +601,7 @@ function SectionTable({
       header: t('connectPage.sections.lastTraversal'),
       numeric: true,
       sortable: true,
+      defaultHidden: true,
       cell: (row) => (row.last === null ? null : dayText(row.last)),
     },
     {
@@ -450,6 +613,7 @@ function SectionTable({
     {
       key: 'status',
       header: t('connectPage.sections.status'),
+      defaultHidden: true,
       cell: (row) => <StatusBadges status={row.status} />,
     },
   ];
@@ -460,15 +624,7 @@ function SectionTable({
         label={t('connectPage.routes.sections')}
         tableId="sections"
         labels={labels}
-        filter={{
-          id: 'search',
-          label: t('connectPage.filter.sections'),
-          clearLabel: t('connectPage.filter.clear'),
-          value: draft,
-          onChange: setDraft,
-          count: filterCount(total, held),
-          countText: (count) => t('connectPage.filter.count', count),
-        }}
+        header={{ count: t('connectPage.filter.count', filterCount(total, held)) }}
         columns={columns}
         rows={rows}
         empty={{
@@ -490,20 +646,11 @@ function SectionTable({
         onActiveChange={(row) => onChange({ selected: row.id })}
         href={(row) => `#/section/${encodeURIComponent(row.id)}`}
         sort={{ key: view.sort, direction: view.descending ? 'desc' : 'asc' }}
-        onSort={sortBy}
-        toolbar={
-          <Menu
-            label={t('connectPage.routes.sort')}
-            trigger={t('connectPage.routes.sort')}
-            items={COLUMNLESS_SORTS.sections.map((sort) => ({
-              id: sort,
-              label: t(SORT_KEYS[sort as keyof typeof SORT_KEYS]),
-              onSelect: () => sortBy(sort),
-            }))}
-          />
-        }
+        onSort={onSort}
         selectedKey={view.selected}
         selectable
+        selectedKeys={chosen}
+        onSelectionChange={(picked) => onChoose(picked.map((row) => row.id))}
         rowActions={() => []}
         rowName={(row) => row.name ?? t(NO_NAME)}
         bulkActions={[
@@ -540,11 +687,51 @@ function SectionTable({
                 enabled: true,
               }),
           },
+          {
+            key: 'merge',
+            disabledReason:
+              blockedReason ?? (mergeState.reason ? t(MERGE_HINTS[mergeState.reason]) : undefined),
+            label: t('connectPage.sections.merge'),
+            run: (picked) => merge.open(picked),
+          },
+          {
+            key: 'retire',
+            disabledReason: blockedReason,
+            label: t('connectPage.sections.retireSelected'),
+            run: async (picked) => {
+              const ids = picked.map((row) => row.id);
+              const done = await batch.run(
+                retireWrites(ids),
+                t('connectPage.sections.retiredMany', { count: ids.length }),
+                retireUndoWrites(ids),
+                t('connectPage.sections.undo'),
+                undefined,
+                (accepted) =>
+                  t('connectPage.sections.retireLeft', {
+                    count: ids.length - accepted,
+                    names: picked
+                      .slice(accepted)
+                      .map((row) => row.name ?? t(NO_NAME))
+                      .join(', '),
+                  })
+              );
+              if (done) onChoose([]);
+            },
+          },
           ...exports,
         ]}
         onRowHover={(row) => onHover(row?.id ?? null)}
         litKey={lit}
       />
+      <MergeDialog
+        kept={merge.kept}
+        pending={merge.pending}
+        refusal={merge.refusal}
+        onCancel={merge.close}
+        onConfirm={merge.confirm}
+        swap={{ onSwap: merge.swap }}
+      />
+      {batch.refusal ? <Alert tone="error">{batch.refusal}</Alert> : null}
     </>
   );
 }
@@ -623,5 +810,118 @@ function RetiredTable({
       rows={rows}
       rowKey={(row) => row.id}
     />
+  );
+}
+
+/** The names given to ground: each with the section showing it now, and Remove, asked for first. */
+function NamesTable({
+  rows,
+  onHover,
+  onOpen,
+  phone,
+}: {
+  rows: NameRow[];
+  onHover: (id: string | null) => void;
+  onOpen: (id: string) => void;
+  phone: QueryClient;
+}) {
+  const { t } = useTranslation();
+  const labels = useTableLabels();
+  const batch = useBatch(phone, t('connectPage.routes.editFailed'));
+  const [asking, setAsking] = useState<NameRow | null>(null);
+  if (rows.length === 0) return <EmptyState title={t('connectPage.sections.noNames')} />;
+  const columns: Column<NameRow>[] = [
+    {
+      key: 'name',
+      header: t('connectPage.routes.sortName'),
+      clip: true,
+      cell: (row) => row.name,
+    },
+    {
+      key: 'footprint',
+      header: t('connectPage.sections.footprint'),
+      cell: (row) => <FootprintThumb track={row.footprint} />,
+    },
+    { key: 'sport', header: t('connectPage.sections.sport'), cell: (row) => row.sport ?? '' },
+    {
+      key: 'given',
+      header: t('connectPage.sections.nameGiven'),
+      cell: (row) => dayTextOf(row.date),
+    },
+    {
+      key: 'showing',
+      header: t('connectPage.sections.nameShowing'),
+      clip: true,
+      cell: (row) =>
+        row.section === null ? (
+          t('connectPage.sections.nameDormant')
+        ) : (
+          <a href={`#/section/${encodeURIComponent(row.section.id)}`}>
+            {row.section.name ?? t(NO_NAME)}
+          </a>
+        ),
+    },
+    {
+      key: 'remove',
+      header: null,
+      label: t('connectPage.sections.removeName'),
+      cell: (row) => (
+        <Button
+          size="sm"
+          disabledReason={batch.blocked ? t(batch.blocked) : undefined}
+          onClick={() => setAsking(row)}
+        >
+          {t('connectPage.sections.removeName')}
+        </Button>
+      ),
+    },
+  ];
+  const remove = (row: NameRow) => {
+    setAsking(null);
+    void batch.run(
+      [{ method: 'section.removeName', params: { intentId: row.id } }],
+      t('connectPage.sections.nameRemoved', { name: row.name }),
+      [],
+      ''
+    );
+  };
+  return (
+    <>
+      <DataTable
+        label={t('connectPage.sections.names')}
+        tableId="sections-names"
+        labels={labels}
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.id}
+        onRowHover={(row) => onHover(row?.section?.id ?? null)}
+        onRowClick={(row) => {
+          if (row.section) onOpen(row.section.id);
+        }}
+      />
+      <ConfirmDialog
+        open={asking !== null}
+        title={t('connectPage.sections.removeNameTitle')}
+        description={t('connectPage.sections.removeNameBody', { name: asking?.name ?? '' })}
+        confirmLabel={t('connectPage.sections.removeName')}
+        cancelLabel={t('connectPage.sections.cancel')}
+        onConfirm={() => {
+          if (asking) remove(asking);
+        }}
+        onClose={() => setAsking(null)}
+      />
+      {batch.refusal ? <Alert tone="error">{batch.refusal}</Alert> : null}
+    </>
+  );
+}
+
+/** The footprint fitted to a small square, as the row thumbnail draws a line. */
+function FootprintThumb({ track }: { track: string }) {
+  const shape = useMemo(() => trackShape(track), [track]);
+  if (!shape) return null;
+  return (
+    <svg className="row-thumb" viewBox={`0 0 ${THUMB} ${THUMB}`} aria-hidden="true">
+      <path d={shape.path} className="thumb-line" />
+    </svg>
   );
 }

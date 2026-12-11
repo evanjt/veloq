@@ -64,21 +64,22 @@ impl PersistentEngine {
         file_records: u32,
     ) -> SqlResult<()> {
         let raw = super::bodies::interval_body_to_store(laps);
-        let transaction = self.db.unchecked_transaction()?;
-        transaction.execute(
-            "INSERT INTO interval_bodies (activity_id, raw, updated_at)
-             VALUES (?1, ?2, strftime('%s', 'now'))
-             ON CONFLICT(activity_id) DO UPDATE SET
-                raw = excluded.raw, updated_at = excluded.updated_at",
-            params![id, raw.as_ref()],
-        )?;
-        transaction.execute(
-            "INSERT INTO file_track_checks (activity_id, file_records, laps_from_file)
-             VALUES (?1, ?2, 1)
-             ON CONFLICT(activity_id) DO UPDATE SET laps_from_file = 1",
-            params![id, file_records],
-        )?;
-        transaction.commit()
+        super::in_write_txn(&self.db, || {
+            self.db.execute(
+                "INSERT INTO interval_bodies (activity_id, raw, updated_at)
+                 VALUES (?1, ?2, strftime('%s', 'now'))
+                 ON CONFLICT(activity_id) DO UPDATE SET
+                    raw = excluded.raw, updated_at = excluded.updated_at",
+                params![id, raw.as_ref()],
+            )?;
+            self.db.execute(
+                "INSERT INTO file_track_checks (activity_id, file_records, laps_from_file)
+                 VALUES (?1, ?2, 1)
+                 ON CONFLICT(activity_id) DO UPDATE SET laps_from_file = 1",
+                params![id, file_records],
+            )?;
+            Ok(())
+        })
     }
 
     /// The check recorded for a ride, if a file of it was read.

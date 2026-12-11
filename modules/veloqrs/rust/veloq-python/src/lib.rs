@@ -151,6 +151,7 @@ fn settings(reach: &Reach, kept: Option<SocketAddr>) -> Result<Settings, String>
         version: env!("CARGO_PKG_VERSION").into(),
         phone_address: reach.address,
         direct_only: reach.direct_only,
+        direct_wait: veloq_link_example::flow::DIRECT_WAIT,
         endpoints,
     })
 }

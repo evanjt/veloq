@@ -12,6 +12,8 @@ import { router } from 'expo-router';
 
 import { RecoveryKeyScreen } from '@/features/settings/components/RecoveryKeyScreen';
 import { performBackup } from '@/features/settings/lib/autobackup';
+import { shareText } from '@/features/settings/lib/shareFile';
+import { savePasswordCredential } from '@/shared/native/passwordManager';
 
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
@@ -23,6 +25,15 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
 jest.mock('expo-clipboard', () => ({
   ...jest.requireActual('expo-clipboard'),
   setStringAsync: jest.fn(async () => true),
+}));
+
+jest.mock('@/shared/native/passwordManager', () => ({
+  RECOVERY_KEY_USERNAME: 'Veloq recovery key',
+  savePasswordCredential: jest.fn(),
+}));
+jest.mock('@/features/settings/lib/shareFile', () => ({
+  shareFile: jest.fn(),
+  shareText: jest.fn(async () => undefined),
 }));
 
 const mockShow = jest.fn();
@@ -42,6 +53,8 @@ beforeEach(() => {
   mockConfirm.mockReset();
   mockStatus.mockReset().mockResolvedValue({ saved: false });
   (router.replace as jest.Mock).mockClear();
+  (savePasswordCredential as jest.Mock).mockReset();
+  (shareText as jest.Mock).mockClear();
   jest.spyOn(Math, 'random').mockReturnValueOnce(0).mockReturnValueOnce(0.9);
 });
 
@@ -98,4 +111,42 @@ it('keeps a wrong group and says so, then marks the key saved on the right ones'
   ]);
   expect(performBackup).toHaveBeenCalledWith(true);
   expect(router.replace).toHaveBeenCalledTimes(1);
+});
+
+describe('Save to password manager', () => {
+  it('hands the key to the credential module under the fixed username and does not share', async () => {
+    (savePasswordCredential as jest.Mock).mockResolvedValueOnce('saved');
+    await open();
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('recovery-key-password-manager'));
+    });
+
+    expect(savePasswordCredential).toHaveBeenCalledWith('Veloq recovery key', 'ABCD EFGH IJKL');
+    expect(shareText).not.toHaveBeenCalled();
+  });
+
+  it('opens nothing when the athlete dismisses the prompt', async () => {
+    (savePasswordCredential as jest.Mock).mockResolvedValueOnce('cancelled');
+    await open();
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('recovery-key-password-manager'));
+    });
+
+    expect(savePasswordCredential).toHaveBeenCalledTimes(1);
+    expect(shareText).not.toHaveBeenCalled();
+  });
+
+  it('opens the share sheet only when the credential module refuses', async () => {
+    (savePasswordCredential as jest.Mock).mockResolvedValueOnce('refused');
+    await open();
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('recovery-key-password-manager'));
+    });
+
+    expect(savePasswordCredential).toHaveBeenCalledTimes(1);
+    expect(shareText).toHaveBeenCalledTimes(1);
+  });
 });

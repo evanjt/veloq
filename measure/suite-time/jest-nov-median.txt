@@ -1,0 +1,114 @@
+files 1866 file-time 752s cases 291s fixed 460s (61%)
+fixed p50 0.17s
+fixed p75 0.30s
+fixed p90 0.60s
+fixed p99 1.35s
+files with fixed >= 0.25s: 598 holding 329s fixed
+files with fixed >= 0.5s: 235 holding 207s fixed
+files with fixed >= 1s: 72 holding 93s fixed
+files with fixed >= 2s: 3 holding 7s fixed
+files with fixed >= 5s: 0 holding 0s fixed
+files whose every case is skipped: 0, file-time 0s
+files mixing core and skipped vault cases: 0, skipped cases 0
+files running at most two cases: 255, file-time 82s
+
+  1   26.2s fixed   0.4s cases   78 cum    3%  measure/suite-time/old-nov/src/__tests__/architecture/featureBarrelEvaluation.test.ts
+  2   24.8s fixed   0.3s cases   10 cum    7%  measure/suite-time/old-nov/src/__tests__/theme/radiusScale.test.ts
+  3   17.0s fixed   0.2s cases    9 cum    9%  measure/suite-time/old-nov/src/__tests__/theme/spacingLint.test.ts
+  4   14.2s fixed   0.6s cases   50 cum   11%  measure/suite-time/old-nov/src/__tests__/screens/everyRegisteredScreenHasBoundary.test.tsx
+  5   11.6s fixed   0.4s cases   31 cum   12%  measure/suite-time/old-nov/src/__tests__/bugs/sensorAvailability.test.ts
+  6    9.2s fixed   0.6s cases    7 cum   14%  measure/suite-time/old-nov/src/__tests__/components/selectButton.test.tsx
+  7    7.9s fixed   0.0s cases   19 cum   15%  measure/suite-time/old-nov/src/__tests__/lib/backgroundLocationRestore.test.ts
+  8    7.3s fixed   0.2s cases    6 cum   16%  measure/suite-time/old-nov/src/__tests__/theme/typeScale.test.ts
+  9    5.7s fixed   0.1s cases   47 cum   16%  measure/suite-time/old-nov/src/__tests__/integration/demoRecordActivity.test.ts
+ 10    4.2s fixed   1.2s cases   23 cum   17%  measure/suite-time/old-nov/src/__tests__/features/tourShowMeKeepsSettings.test.tsx
+ 11    4.0s fixed   2.0s cases   20 cum   18%  measure/suite-time/old-nov/src/__tests__/hooks/oauthScopeFlow.test.tsx
+ 12    3.8s fixed   1.6s cases   21 cum   18%  measure/suite-time/old-nov/src/__tests__/components/strengthTabPanels.test.tsx
+ 13    3.4s fixed   2.1s cases    8 cum   19%  measure/suite-time/old-nov/src/__tests__/app/insightLinkBack.test.tsx
+ 14    3.2s fixed   1.1s cases  121 cum   19%  measure/suite-time/old-nov/src/__tests__/sheets/sheetHeaders.test.tsx
+ 15    3.2s fixed   2.8s cases   12 cum   19%  measure/suite-time/old-nov/src/__tests__/bugs/recordingRouteAthleteHandoff.test.tsx
+ 16    3.1s fixed   1.3s cases   25 cum   20%  measure/suite-time/old-nov/src/__tests__/screens/mapLibrarySummary.test.tsx
+ 17    3.0s fixed   0.1s cases   18 cum   20%  measure/suite-time/old-nov/src/__tests__/theme/elevation.test.ts
+ 18    3.0s fixed   0.0s cases    9 cum   21%  measure/suite-time/old-nov/src/__tests__/screens/sensorSettingsAvailability.test.tsx
+ 19    2.9s fixed   1.1s cases  466 cum   21%  measure/suite-time/old-nov/src/__tests__/contracts/nativeContracts.test.ts
+ 20    2.9s fixed   0.4s cases    6 cum   21%  measure/suite-time/old-nov/src/__tests__/splashScreenBackground.test.ts
+ 21    2.9s fixed   1.1s cases   33 cum   22%  measure/suite-time/old-nov/src/__tests__/screens/sectionAndRoutePagesShareElements.test.tsx
+ 22    2.8s fixed   0.8s cases   91 cum   22%  measure/suite-time/old-nov/src/__tests__/components/settings/backupSectionPaths.test.tsx
+ 23    2.6s fixed   0.1s cases   12 cum   23%  measure/suite-time/old-nov/src/__tests__/lib/icloudBackupCarrier.test.ts
+ 24    2.5s fixed   0.1s cases    5 cum   23%  measure/suite-time/old-nov/src/__tests__/bugs/foregroundServiceOracle.test.ts
+ 25    2.3s fixed   0.9s cases   17 cum   23%  measure/suite-time/old-nov/src/__tests__/app/authGateRedirect.test.tsx
+ 26    2.3s fixed   0.7s cases    9 cum   23%  measure/suite-time/old-nov/src/__tests__/app/warmLinkTabSwitch.test.tsx
+ 27    2.2s fixed   0.7s cases   20 cum   24%  measure/suite-time/old-nov/src/__tests__/hooks/engineBackedActivities.test.ts
+ 28    2.1s fixed   2.1s cases    5 cum   24%  measure/suite-time/old-nov/src/__tests__/bugs/liveScreenBeneathReviewStartsNoRide.test.ts
+ 29    2.1s fixed   1.2s cases    6 cum   24%  measure/suite-time/old-nov/src/__tests__/components/settings/mapsSettingsExploreDefault.test.tsx
+ 30    2.1s fixed   0.5s cases    6 cum   25%  measure/suite-time/old-nov/src/__tests__/bugs/restoredBackupIdentity.test.ts
+ 31    2.0s fixed   1.2s cases   39 cum   25%  measure/suite-time/old-nov/src/__tests__/i18n/trainingLoadVocabulary.test.tsx
+ 32    1.9s fixed   1.9s cases   11 cum   25%  measure/suite-time/old-nov/src/__tests__/components/summaryCardTrendBaseline.test.tsx
+ 33    1.9s fixed   1.9s cases    1 cum   25%  measure/suite-time/old-nov/src/__tests__/sheets/insightSheet.test.tsx
+ 34    1.9s fixed   0.0s cases   13 cum   26%  measure/suite-time/old-nov/src/__tests__/components/screenScrollView.test.tsx
+ 35    1.9s fixed   1.3s cases   90 cum   26%  measure/suite-time/old-nov/src/__tests__/screens/detectionPreview.test.tsx
+ 36    1.8s fixed   1.2s cases   12 cum   26%  measure/suite-time/old-nov/src/__tests__/app/coldLinkStackRoot.test.tsx
+ 37    1.8s fixed   0.4s cases    6 cum   26%  measure/suite-time/old-nov/src/__tests__/screens/sectionDetailListsLargeTitle.test.tsx
+ 38    1.8s fixed   1.8s cases    3 cum   27%  measure/suite-time/old-nov/src/__tests__/components/strengthTourSlide.test.tsx
+ 39    1.8s fixed   1.8s cases    3 cum   27%  measure/suite-time/old-nov/src/__tests__/components/insightSheetSport.test.tsx
+ 40    1.8s fixed   1.7s cases   11 cum   27%  measure/suite-time/old-nov/src/__tests__/components/activity/ActivityCardBottomBand.test.tsx
+ 41    1.8s fixed   0.2s cases   17 cum   27%  measure/suite-time/old-nov/src/__tests__/screens/recordingDetailShare.test.tsx
+ 42    1.8s fixed   1.6s cases    7 cum   28%  measure/suite-time/old-nov/src/__tests__/components/section/sectionRecordsSettled.test.tsx
+ 43    1.8s fixed   1.0s cases    4 cum   28%  measure/suite-time/old-nov/src/__tests__/bugs/recordingRouteScopeWarningStart.test.tsx
+ 44    1.7s fixed   0.6s cases   11 cum   28%  measure/suite-time/old-nov/src/__tests__/components/settings/dataCacheTileClear.test.tsx
+ 45    1.7s fixed   0.0s cases    5 cum   28%  measure/suite-time/old-nov/src/features/recording/lib/__tests__/headlessNotificationActions.test.ts
+ 46    1.6s fixed   0.3s cases   20 cum   28%  measure/suite-time/old-nov/src/__tests__/screens/garminConnector.test.tsx
+ 47    1.6s fixed   1.6s cases    8 cum   29%  measure/suite-time/old-nov/src/__tests__/recording/nearbyRouteOverlay.test.tsx
+ 48    1.6s fixed   0.7s cases   19 cum   29%  measure/suite-time/old-nov/src/__tests__/bugs/widgetsSignedOutShowSampleLibrary.test.ts
+ 49    1.6s fixed   1.5s cases    5 cum   29%  measure/suite-time/old-nov/src/__tests__/components/previewAreaEnvelope.test.tsx
+ 50    1.6s fixed   0.1s cases    7 cum   29%  measure/suite-time/old-nov/src/__tests__/bugs/demoTimeStreamLength.test.ts
+ 51    1.5s fixed   1.2s cases   22 cum   29%  measure/suite-time/old-nov/src/__tests__/sheets/paramEditorSheet.test.tsx
+ 52    1.5s fixed   1.3s cases   24 cum   30%  measure/suite-time/old-nov/src/__tests__/sheets/mergeSheets.test.tsx
+ 53    1.4s fixed   1.4s cases    9 cum   30%  measure/suite-time/old-nov/src/__tests__/components/engineReadFailureConsumers.test.tsx
+ 54    1.4s fixed   1.4s cases   13 cum   30%  measure/suite-time/old-nov/src/__tests__/screens/recordingsListRetry.test.tsx
+ 55    1.4s fixed   1.4s cases    3 cum   30%  measure/suite-time/old-nov/src/__tests__/components/sectionRowScrubRerenders.test.tsx
+ 56    1.4s fixed   0.1s cases    5 cum   30%  measure/suite-time/old-nov/src/features/settings/lib/__tests__/reconcilePushRegistration.test.ts
+ 57    1.4s fixed   1.1s cases   34 cum   31%  measure/suite-time/old-nov/src/__tests__/components/maps/SectionMapView.test.tsx
+ 58    1.4s fixed   1.4s cases    6 cum   31%  measure/suite-time/old-nov/src/__tests__/bugs/activityHeroPaintsItsCachedPreview.test.tsx
+ 59    1.4s fixed   1.3s cases   26 cum   31%  measure/suite-time/old-nov/src/__tests__/components/settings/exportPrivacyRow.test.tsx
+ 60    1.4s fixed   1.4s cases   20 cum   31%  measure/suite-time/old-nov/src/__tests__/lib/heldImport.test.ts
+ 61    1.4s fixed   0.7s cases    6 cum   31%  measure/suite-time/old-nov/src/__tests__/app/fitnessPageLink.test.tsx
+ 62    1.4s fixed   1.3s cases   33 cum   32%  measure/suite-time/old-nov/src/__tests__/app/launch.test.ts
+ 63    1.4s fixed   0.3s cases   39 cum   32%  measure/suite-time/old-nov/src/__tests__/screens/recordEntryScreen.test.tsx
+ 64    1.3s fixed   1.3s cases   14 cum   32%  measure/suite-time/old-nov/src/__tests__/bugs/sensorSilentLink.test.ts
+ 65    1.3s fixed   0.2s cases   21 cum   32%  measure/suite-time/old-nov/src/__tests__/components/activity/ActivityGarminSwap.test.tsx
+ 66    1.3s fixed   0.7s cases    4 cum   32%  measure/suite-time/old-nov/src/__tests__/screens/recordingSystemBack.test.tsx
+ 67    1.3s fixed   1.2s cases   12 cum   32%  measure/suite-time/old-nov/src/__tests__/bugs/insightValuesReadByKeyNotLabel.test.tsx
+ 68    1.3s fixed   0.3s cases    7 cum   33%  measure/suite-time/old-nov/src/__tests__/features/recording/liveWorkoutGuidance.test.ts
+ 69    1.3s fixed   1.3s cases   12 cum   33%  measure/suite-time/old-nov/src/__tests__/bugs/oauthSignInOffline.test.tsx
+ 70    1.3s fixed   0.0s cases    4 cum   33%  measure/suite-time/old-nov/src/__tests__/recording/backgroundedRideBackup.test.ts
+ 71    1.3s fixed   1.3s cases    5 cum   33%  measure/suite-time/old-nov/src/__tests__/lib/cutoverShowMe.test.ts
+ 72    1.3s fixed   1.2s cases    1 cum   33%  measure/suite-time/old-nov/src/__tests__/features/mapPreferenceActions.test.tsx
+ 73    1.3s fixed   0.6s cases   26 cum   33%  measure/suite-time/old-nov/src/__tests__/hooks/useEngineSync.test.ts
+ 74    1.3s fixed   1.2s cases    1 cum   34%  measure/suite-time/old-nov/src/__tests__/components/routePerformancePanel.test.tsx
+ 75    1.3s fixed   1.2s cases    4 cum   34%  measure/suite-time/old-nov/src/__tests__/bugs/feedFirstSyncOneIndicator.test.tsx
+ 76    1.3s fixed   1.1s cases   35 cum   34%  measure/suite-time/old-nov/src/__tests__/bugs/fitnessMilestoneSummaryUnit.test.tsx
+ 77    1.3s fixed   1.0s cases    3 cum   34%  measure/suite-time/old-nov/src/__tests__/bugs/reviewEditsHeldOnSignOut.test.tsx
+ 78    1.2s fixed   1.2s cases    3 cum   34%  measure/suite-time/old-nov/src/__tests__/bugs/demoLeaveCopy.test.tsx
+ 79    1.2s fixed   1.2s cases    3 cum   34%  measure/suite-time/old-nov/src/__tests__/components/insights/sectionRowLabels.test.tsx
+ 80    1.2s fixed   1.2s cases    4 cum   35%  measure/suite-time/old-nov/src/__tests__/bugs/feedCardOfflineSpinner.test.tsx
+ 81    1.2s fixed   1.1s cases    1 cum   35%  measure/suite-time/old-nov/src/__tests__/bugs/sectionInsightSheetsDrawTheAthletesLanguage.test.tsx
+ 82    1.2s fixed   0.5s cases   31 cum   35%  measure/suite-time/old-nov/src/__tests__/components/section/sectionDeltaChart.test.tsx
+ 83    1.2s fixed   0.9s cases   12 cum   35%  measure/suite-time/old-nov/src/__tests__/sheets/activityTypeSheet.test.tsx
+ 84    1.2s fixed   1.2s cases    3 cum   35%  measure/suite-time/old-nov/src/__tests__/bugs/sensorConnectRace.test.ts
+ 85    1.2s fixed   0.2s cases    3 cum   35%  measure/suite-time/old-nov/src/__tests__/bugs/wipeFromAClosedLoginScreen.test.ts
+ 86    1.2s fixed   1.2s cases    3 cum   36%  measure/suite-time/old-nov/src/__tests__/lib/developerLinkDevBuild.test.ts
+ 87    1.2s fixed   1.2s cases    9 cum   36%  measure/suite-time/old-nov/src/__tests__/plugins/withAndroidBackup.test.ts
+ 88    1.2s fixed   1.1s cases    3 cum   36%  measure/suite-time/old-nov/src/__tests__/components/pagerPageScroll.test.tsx
+ 89    1.2s fixed   0.6s cases   13 cum   36%  measure/suite-time/old-nov/src/__tests__/lib/restoreRecordingBackup.test.ts
+ 90    1.2s fixed   0.7s cases  110 cum   36%  measure/suite-time/old-nov/src/__tests__/plugins/nativeStringCatalogues.test.ts
+ 91    1.2s fixed   1.1s cases   15 cum   36%  measure/suite-time/old-nov/src/__tests__/bugs/efficiencyTrendExperimental.test.tsx
+ 92    1.2s fixed   1.1s cases    6 cum   37%  measure/suite-time/old-nov/src/__tests__/components/activity/ActivityCardSpokenUnits.test.tsx
+ 93    1.2s fixed   1.2s cases   14 cum   37%  measure/suite-time/old-nov/src/__tests__/lib/legacyRecordConversion.test.ts
+ 94    1.2s fixed   0.6s cases   49 cum   37%  measure/suite-time/old-nov/src/__tests__/components/maps/ActivityMapView.test.tsx
+ 95    1.2s fixed   0.3s cases    3 cum   37%  measure/suite-time/old-nov/src/__tests__/lib/backgroundTaskNonActivityPush.test.ts
+ 96    1.2s fixed   0.8s cases    6 cum   37%  measure/suite-time/old-nov/src/__tests__/hooks/bestEffortsScreenRead.test.ts
+ 97    1.2s fixed   0.1s cases    3 cum   37%  measure/suite-time/old-nov/src/__tests__/nativeConfigColours.test.ts
+ 98    1.2s fixed   1.1s cases    6 cum   37%  measure/suite-time/old-nov/src/__tests__/bugs/startupBundleDeferred.test.ts
+ 99    1.2s fixed   0.9s cases   23 cum   38%  measure/suite-time/old-nov/src/__tests__/components/settings/smart3DHint.test.tsx
+100    1.1s fixed   0.2s cases   11 cum   38%  measure/suite-time/old-nov/src/__tests__/hooks/useSectionHealthCheck.test.ts

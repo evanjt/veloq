@@ -94,6 +94,12 @@ interface SwipeableTabsProps {
   lazy?: boolean;
   /** Draw the strip of tabs above the pages (default: true). Off, the pager is swiped or driven by `activeTab` alone. */
   showTabBar?: boolean;
+  /**
+   * Take the height of the tallest page (default: false, the pager fills the height its parent
+   * gives it). A parent with no height of its own gives a filling pager none, so such a parent
+   * sets this.
+   */
+  sizeToPages?: boolean;
 }
 
 /** The ink a tab draws its icon and its label in, one per state. */
@@ -156,6 +162,7 @@ export function SwipeableTabs({
   gestureEnabled = true,
   lazy = false,
   showTabBar = true,
+  sizeToPages = false,
 }: SwipeableTabsProps) {
   const tabCount = tabs.length;
   const { width: windowWidth } = useWindowDimensions();
@@ -409,7 +416,11 @@ export function SwipeableTabs({
   );
 
   return (
-    <View testID="swipeable-tabs" style={styles.container} onLayout={handleHostLayout}>
+    <View
+      testID="swipeable-tabs"
+      style={sizeToPages ? undefined : styles.container}
+      onLayout={handleHostLayout}
+    >
       {/* Material-style Tab Bar - equal tabs while every label fits, else a scrolling strip of content-sized tabs */}
       {showTabBar ? (
         <View
@@ -519,7 +530,12 @@ export function SwipeableTabs({
       {/* Swipeable Content - N pages */}
       <GestureDetector gesture={panGesture}>
         <Animated.View
-          style={[styles.contentContainer, { width: pageWidth * tabCount }, contentStyle]}
+          style={[
+            styles.contentContainer,
+            sizeToPages && styles.contentContainerSized,
+            { width: pageWidth * tabCount },
+            contentStyle,
+          ]}
         >
           <PagerScrollerContext.Provider value={registerScroller}>
             {React.Children.toArray(children).map((child, index) => (
@@ -610,5 +626,8 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     // Width is set dynamically based on tab count
+  },
+  contentContainerSized: {
+    flex: 0,
   },
 });

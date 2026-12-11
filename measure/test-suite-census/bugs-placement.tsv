@@ -1,0 +1,372 @@
+file	project	class	unit	area	placement	target
+src/__tests__/bugs/bodyStoredWakesOnlyItsOwnBody.test.tsx	app	bug-repeat	src/features/activity/hooks/useActivities.ts	activity	merge into the unit file	src/__tests__/hooks/activityDetailRetention.test.ts
+src/__tests__/bugs/chartsSectionWithoutStreams.test.tsx	app	bug-repeat	src/features/activity/components/ActivityChartsSection.tsx	activity	merge into the unit file	src/__tests__/components/activityZonesRow.test.tsx
+src/__tests__/bugs/decouplingOneAnswer.test.tsx	app	bug-repeat	src/features/activity/components/stats/useActivityStats.ts	activity	merge into the unit file	src/__tests__/hooks/activityFormBand.test.ts
+src/__tests__/bugs/downgradedCardRequests.test.tsx	app	mock	src/features/activity/components/ActivityMapPreview.tsx	activity	merge into the unit file	src/__tests__/components/activityMapPreview.test.tsx
+src/__tests__/bugs/feedCardFollowsSavedCamera.test.tsx	app	bug-repeat	src/features/activity/components/ActivityMapPreview.tsx	activity	merge into the unit file	src/__tests__/components/activityMapPreview.test.tsx
+src/__tests__/bugs/feedCardIgnoresOtherRenderCompletion.test.tsx	app	bug-repeat	src/features/activity/components/ActivityMapPreview.tsx	activity	merge into the unit file	src/__tests__/components/activityMapPreview.test.tsx
+src/__tests__/bugs/feedCardOfflineSpinner.vault.test.tsx	vault	bug-repeat	src/features/activity/components/ActivityMapPreview.tsx	activity	merge into the unit file	src/__tests__/components/activityMapPreview.test.tsx
+src/__tests__/bugs/feedCardReconnectRetry.test.tsx	app	mock	src/features/activity/components/ActivityMapPreview.tsx	activity	merge into the unit file	src/__tests__/components/activityMapPreview.test.tsx
+src/__tests__/bugs/feedCardTrackNotDownloaded.vault.test.tsx	vault	bug-repeat	src/features/activity/components/ActivityMapPreview.tsx	activity	merge into the unit file	src/__tests__/components/activityMapPreview.test.tsx
+src/__tests__/bugs/feedCardWithoutPreview.test.tsx	app	bug-repeat	src/features/activity/components/ActivityMapPreview.tsx	activity	merge into the unit file	src/__tests__/components/activityMapPreview.test.tsx
+src/__tests__/bugs/feedFilterChipsOneLine.test.tsx	app	bug-repeat	src/features/activity/components/FeedFilterChips.tsx	activity	merge into the unit file	src/__tests__/components/tapTargetFloor.vault.test.tsx
+src/__tests__/bugs/feedScrollHold.test.ts	app	behaviour	src/features/activity/lib/feedScrollHold.ts	activity	becomes the unit file	
+src/__tests__/bugs/formRoundingOneAnswer.test.tsx	app	bug-repeat	src/features/activity/components/stats/useActivityStats.ts	activity	merge into the unit file	src/__tests__/hooks/activityFormBand.test.ts
+src/__tests__/bugs/intervalsNotDownloaded.test.tsx	app	bug-repeat	src/features/activity/components/ActivityChartsSection.tsx	activity	merge into the unit file	src/__tests__/components/activityZonesRow.test.tsx
+src/__tests__/bugs/powerTextSpacesItsSymbol.vault.test.tsx	vault	bug-repeat	src/features/activity/components/PowerZonesChart.tsx	activity	merge into the unit file	src/__tests__/components/powerZonesChartWatts.test.tsx
+src/__tests__/bugs/previewRequestRange.test.ts	app	behaviour	src/features/activity/lib/previewRange.ts	activity	becomes the unit file	
+src/__tests__/bugs/readoutsStateTheirDay.vault.test.tsx	vault	bug-repeat	src/features/activity/components/stats/useActivityStats.ts	activity	merge into the unit file	src/__tests__/hooks/activityFormBand.test.ts
+src/__tests__/bugs/storedTrackCrossesEncoded.test.ts	app	mock	src/features/activity/hooks/useDetailCoordinates.ts	activity	becomes the unit file	
+src/__tests__/bugs/streamsReadOncePerRender.test.tsx	app	bug-repeat	src/features/activity/hooks/useActivities.ts	activity	merge into the unit file	src/__tests__/hooks/activityDetailRetention.test.ts
+src/__tests__/bugs/apiKeyPrefill.test.tsx	app	bug-repeat	src/app/login.tsx	app	merge into the unit file	src/__tests__/screens/loginOtherWays.test.tsx
+src/__tests__/bugs/demoLeaveCopy.vault.test.tsx	vault	bug-repeat	src/app/login.tsx	app	merge into the unit file	src/__tests__/screens/loginOtherWays.test.tsx
+src/__tests__/bugs/fitnessFirstFrame.vault.test.tsx	vault	bug-repeat	src/app/(tabs)/fitness/index.tsx	app	merge into the unit file	src/__tests__/screens/fitnessRangeReads.test.tsx
+src/__tests__/bugs/loginErrorInView.test.tsx	app	bug-repeat	src/app/login.tsx	app	merge into the unit file	src/__tests__/screens/loginOtherWays.test.tsx
+src/__tests__/bugs/permissionStoreHydration.test.tsx	app	bug-repeat	src/app/recording/[type].tsx	app	merge into the unit file	src/__tests__/screens/recordingSystemBack.test.tsx
+src/__tests__/bugs/recordingRouteAthleteHandoff.test.tsx	app	bug-repeat	src/app/record.tsx	app	merge into the unit file	src/__tests__/screens/recordEntryScreen.test.tsx
+src/__tests__/bugs/recordingRouteScopeWarningStart.test.tsx	app	bug-repeat	src/app/recording/[type].tsx	app	merge into the unit file	src/__tests__/screens/recordingSystemBack.test.tsx
+src/__tests__/bugs/reviewEditsHeldOnSignOut.test.tsx	app	bug-repeat	src/app/recording/review.tsx	app	merge into the unit file	src/__tests__/screens/reviewTypeSheet.test.tsx
+src/__tests__/bugs/sectionRenameKeystroke.test.tsx	app	behaviour	src/app/sheets/rename.tsx	app	becomes the unit file	
+src/__tests__/bugs/sessionExpiryNotice.test.tsx	app	bug-repeat	src/app/login.tsx	app	merge into the unit file	src/__tests__/screens/loginOtherWays.test.tsx
+src/__tests__/bugs/accountMismatchWipeOrder.test.ts	app	bug-repeat	src/features/auth/lib/accountChange.ts	auth	merge into the unit file	src/__tests__/features/auth/accountChangeWipeList.test.ts
+src/__tests__/bugs/apiKeySignInWithoutEngine.test.tsx	app	mock	src/features/auth/hooks/useApiKeyLogin.ts	auth	becomes the unit file	
+src/__tests__/bugs/engineInitRetryCancels.test.ts	app	behaviour	src/features/auth/lib/launchIdentity.ts	auth	becomes the unit file	
+src/__tests__/bugs/launchIdentityGate.test.ts	app	behaviour	src/features/auth/lib/launchIdentity.ts	auth	becomes the unit file	
+src/__tests__/bugs/oauthInterruptedSignIn.test.tsx	app	bug-repeat	src/features/auth/lib/oauth.ts	auth	merge into the unit file	src/__tests__/services/oauth.test.ts
+src/__tests__/bugs/oauthSignInOffline.test.tsx	app	behaviour	src/features/auth/hooks/useOAuthLogin.ts	auth	becomes the unit file	
+src/__tests__/bugs/offlineApiKeySignIn.test.tsx	app	behaviour	src/features/auth/hooks/useApiKeyLogin.ts	auth	becomes the unit file	
+src/__tests__/bugs/refusedSignInDropsQueuedKey.test.tsx	app	mock	src/features/auth/hooks/useOAuthLogin.ts	auth	becomes the unit file	
+src/__tests__/bugs/restoredBackupIdentity.test.ts	app	bug-repeat	src/features/auth/lib/accountChange.ts	auth	merge into the unit file	src/__tests__/features/auth/accountChangeWipeList.test.ts
+src/__tests__/bugs/signInLibraryWipeFailure.test.tsx	app	mock	src/features/auth/hooks/useApiKeyLogin.ts	auth	becomes the unit file	
+src/__tests__/bugs/clearOnAClosedEngineWipes.test.ts	app	bug-repeat	modules/veloqrs/src/EngineClient.ts	engine-client	merge into the unit file	src/__tests__/bindings/engineClientTyping.vault.test.ts
+src/__tests__/bugs/engineObserverVtable.test.ts	app	bug-repeat	modules/veloqrs/src/EngineClient.ts	engine-client	merge into the unit file	src/__tests__/bindings/engineClientTyping.vault.test.ts
+src/__tests__/bugs/sectionCreationErrors.test.ts	app	bug-repeat	modules/veloqrs/src/delegates/sections/mutations.ts	engine-client	merge into the unit file	src/__tests__/delegates/sectionAcceptAllNotReady.test.ts
+src/__tests__/bugs/fitnessRefreshSpinner.test.ts	app	behaviour	src/features/fitness/hooks/useFitnessRefresh.ts	fitness	becomes the unit file	
+src/__tests__/bugs/formZoneFollowsTheAthlete.test.ts	app	bug-repeat	src/features/fitness/lib/fitness.ts	fitness	merge into the unit file	src/__tests__/components/fitness/fitnessCardLanes.vault.test.tsx
+src/__tests__/bugs/formZoneLabelsLocalised.vault.test.tsx	vault	bug-repeat	src/features/fitness/components/FitnessChart.tsx	fitness	merge into the unit file	src/__tests__/components/fitnessChartCorner.test.tsx
+src/__tests__/bugs/pullToRefreshSyncs.test.tsx	app	mock	src/features/fitness/hooks/useFitnessRefresh.ts	fitness	becomes the unit file	
+src/__tests__/bugs/sparklineScrubLocale.test.ts	app	behaviour	src/features/home/lib/scrubDateLabel.ts	home	becomes the unit file	
+src/__tests__/bugs/startupBundleDeferred.test.ts	app	bug-repeat	src/features/home/hooks/useStartupData.ts	home	merge into the unit file	src/__tests__/hooks/startupDataReadCount.test.ts
+src/__tests__/bugs/summaryCardEftpLabel.vault.test.ts	vault	behaviour	src/features/home/hooks/useSummaryCardData.ts	home	becomes the unit file	
+src/__tests__/bugs/summaryCardFallbackWeek.test.ts	app	mock	src/features/home/hooks/useSummaryCardData.ts	home	becomes the unit file	
+src/__tests__/bugs/summaryCardFollowsWellness.test.ts	app	bug-repeat	src/features/home/hooks/useStartupData.ts	home	merge into the unit file	src/__tests__/hooks/startupDataReadCount.test.ts
+src/__tests__/bugs/summaryCardMetricUnits.test.ts	app	behaviour	src/features/home/hooks/useSummaryCardData.ts	home	becomes the unit file	
+src/__tests__/bugs/summaryCardPaceOneSource.test.ts	app	behaviour	src/features/home/hooks/useSummaryCardData.ts	home	becomes the unit file	
+src/__tests__/bugs/summaryCardPlaceholdersWhileAwaiting.test.ts	app	behaviour	src/features/home/hooks/useSummaryCardData.ts	home	becomes the unit file	
+src/__tests__/bugs/summaryCardSparklinesBundled.test.ts	app	behaviour	src/features/home/hooks/useSummaryCardData.ts	home	becomes the unit file	
+src/__tests__/bugs/summaryCardWaitsForStartup.vault.test.ts	vault	mock	src/features/home/hooks/useSummaryCardData.ts	home	becomes the unit file	
+src/__tests__/bugs/summaryCardWellnessBundled.test.ts	app	behaviour	src/features/home/hooks/useSummaryCardData.ts	home	becomes the unit file	
+src/__tests__/bugs/supportCardBillingOnDemand.vault.test.tsx	vault	bug-repeat	src/features/home/components/SupportCard.tsx	home	merge into the unit file	src/__tests__/components/home/supportCardOffer.test.tsx
+src/__tests__/bugs/supportCardReviewUnopened.vault.test.tsx	vault	mock	src/features/home/components/SupportCard.tsx	home	merge into the unit file	src/__tests__/components/home/supportCardOffer.test.tsx
+src/__tests__/bugs/supportCardTipPanel.vault.test.tsx	vault	bug-repeat	src/features/home/components/SupportCard.tsx	home	merge into the unit file	src/__tests__/components/home/supportCardOffer.test.tsx
+src/__tests__/bugs/supportTipOutsideStore.test.tsx	app	bug-repeat	src/features/home/components/SupportCard.tsx	home	merge into the unit file	src/__tests__/components/home/supportCardOffer.test.tsx
+src/__tests__/bugs/widgetBlankOnUninitialisedEngine.test.ts	app	mock	src/features/home/lib/widgetSnapshot.ts	home	merge into the unit file	src/__tests__/androidQuickStart.test.ts
+src/__tests__/bugs/widgetsSignedOutShowSampleLibrary.test.ts	app	mock	src/features/home/lib/widgetBridge.ts	home	becomes the unit file	
+src/__tests__/bugs/copyOutsideInsightsStatesMeasures.vault.test.ts	vault	bug-repeat	src/features/insights/generators/hrvTrend.ts	insights	merge into the unit file	src/__tests__/hooks/insightCaptions.test.ts
+src/__tests__/bugs/efficiencyCardDoesNotClaimHeartRateFell.vault.test.tsx	vault	bug-repeat	src/features/insights/generators/efficiencyTrend.ts	insights	merge into the unit file	src/__tests__/hooks/efficiencyTrendUnits.test.ts
+src/__tests__/bugs/efficiencyLabelsNameOneQuantity.vault.test.tsx	vault	bug-repeat	src/features/insights/generators/efficiencyTrend.ts	insights	merge into the unit file	src/__tests__/hooks/efficiencyTrendUnits.test.ts
+src/__tests__/bugs/efficiencyTrendExperimental.test.tsx	app	bug-repeat	src/features/insights/lib/computeInsightsData.ts	insights	merge into the unit file	src/__tests__/hooks/insightsOneEngineRead.vault.test.ts
+src/__tests__/bugs/fitnessMilestoneReadsTheEngineStep.test.ts	app	bug-repeat	src/features/insights/generators/fitnessMilestone.ts	insights	merge into the unit file	src/__tests__/integration/demoFitnessMilestone.test.ts
+src/__tests__/bugs/fitnessMilestoneSummaryUnit.test.tsx	app	behaviour	src/features/insights/components/content/FitnessMilestoneContent.tsx	insights	becomes the unit file	
+src/__tests__/bugs/ftpMilestoneNamesEftp.vault.test.tsx	vault	bug-repeat	src/features/insights/types.ts	insights	merge into the unit file	src/__tests__/theme/typeScaleFaces.vault.test.tsx
+src/__tests__/bugs/hrvCardSaysWhatItMeasured.test.ts	app	bug-repeat	src/features/insights/generators/hrvTrend.ts	insights	merge into the unit file	src/__tests__/hooks/insightCaptions.test.ts
+src/__tests__/bugs/insightDetailDispatch.vault.test.ts	vault	bug-repeat	src/features/insights/components/content/InsightDetailContent.tsx	insights	merge into the unit file	src/__tests__/components/insightSheetsShareOneHierarchy.test.tsx
+src/__tests__/bugs/insightLinesStateTheirNumbers.test.tsx	app	bug-repeat	src/features/insights/generators/sectionPR.ts	insights	merge into the unit file	src/__tests__/hooks/sectionPrSport.test.ts
+src/__tests__/bugs/insightNewDotClearsOnceSeen.vault.test.ts	vault	bug-repeat	src/features/insights/hooks/useInsights.ts	insights	merge into the unit file	src/__tests__/hooks/insightsSingleCompute.test.ts
+src/__tests__/bugs/insightSheetStatesFigureOnce.vault.test.ts	vault	bug-repeat	src/features/insights/generators/sectionPR.ts	insights	merge into the unit file	src/__tests__/hooks/sectionPrSport.test.ts
+src/__tests__/bugs/insightSheetVerdictsOnTheLadder.vault.test.tsx	vault	bug-repeat	src/features/insights/components/SupportingDataSection.tsx	insights	merge into the unit file	src/__tests__/components/sectionPrPreview.vault.test.tsx
+src/__tests__/bugs/insightValuesReadByKeyNotLabel.test.tsx	app	bug-repeat	src/features/insights/types.ts	insights	merge into the unit file	src/__tests__/theme/typeScaleFaces.vault.test.tsx
+src/__tests__/bugs/insightsParamsOwnedByConfig.test.ts	app	bug-repeat	src/features/insights/lib/config.ts	insights	merge into the unit file	src/__tests__/hooks/insightRanking.test.ts
+src/__tests__/bugs/insightsPipelineFailure.test.ts	app	bug-repeat	src/features/insights/lib/computeInsightsData.ts	insights	merge into the unit file	src/__tests__/hooks/insightsOneEngineRead.vault.test.ts
+src/__tests__/bugs/insightsWeekWindowInput.test.ts	app	bug-repeat	src/features/insights/lib/insightsParams.ts	insights	merge into the unit file	src/__tests__/lib/insightsPrWindow.vault.test.ts
+src/__tests__/bugs/insightsWellnessInputs.test.ts	app	bug-repeat	src/features/insights/lib/computeInsightsData.ts	insights	merge into the unit file	src/__tests__/hooks/insightsOneEngineRead.vault.test.ts
+src/__tests__/bugs/milestoneIconToneFollowsVerdict.test.ts	app	bug-repeat	src/features/insights/generators/efficiencyTrend.ts	insights	merge into the unit file	src/__tests__/hooks/efficiencyTrendUnits.test.ts
+src/__tests__/bugs/paceSeriesCarriesEngineText.test.ts	app	bug-repeat	src/features/insights/generators/fitnessMilestone.ts	insights	merge into the unit file	src/__tests__/integration/demoFitnessMilestone.test.ts
+src/__tests__/bugs/paceUnitsFollowPreference.test.ts	app	bug-repeat	src/features/insights/generators/fitnessMilestone.ts	insights	merge into the unit file	src/__tests__/integration/demoFitnessMilestone.test.ts
+src/__tests__/bugs/periodComparisonFollowsPolarity.vault.test.tsx	vault	behaviour	src/features/insights/generators/periodComparison.ts	insights	becomes the unit file	
+src/__tests__/bugs/sectionInsightSheetsDrawTheAthletesLanguage.vault.test.tsx	vault	bug-repeat	src/features/insights/components/content/SectionPRContent.tsx	insights	merge into the unit file	src/__tests__/components/insightSheetSport.test.tsx
+src/__tests__/bugs/sparklineArrowFollowsTheVerdict.test.tsx	app	bug-repeat	src/features/insights/components/SupportingDataSection.tsx	insights	merge into the unit file	src/__tests__/components/sectionPrPreview.vault.test.tsx
+src/__tests__/bugs/stalePrFormulaNamesUnits.test.ts	app	bug-repeat	src/features/insights/generators/stalePr.ts	insights	merge into the unit file	src/__tests__/hooks/stalePrDetection.test.ts
+src/__tests__/bugs/stalePrGroupIsPerSection.test.tsx	app	bug-repeat	src/features/insights/generators/stalePr.ts	insights	merge into the unit file	src/__tests__/hooks/stalePrDetection.test.ts
+src/__tests__/bugs/stalePrNamesEftpAndCriticalSpeed.vault.test.tsx	vault	bug-repeat	src/features/insights/generators/stalePr.ts	insights	merge into the unit file	src/__tests__/hooks/stalePrDetection.test.ts
+src/__tests__/bugs/stalePrSingleCardCarriesItsSection.vault.test.ts	vault	bug-repeat	src/features/insights/generators/stalePr.ts	insights	merge into the unit file	src/__tests__/hooks/stalePrDetection.test.ts
+src/__tests__/bugs/verdictMarksOnTheLadder.test.tsx	app	bug-repeat	src/features/insights/components/SupportingDataSection.tsx	insights	merge into the unit file	src/__tests__/components/sectionPrPreview.vault.test.tsx
+src/__tests__/bugs/activityHeroPaintsItsCachedPreview.vault.test.tsx	vault	bug-repeat	src/features/maps/components/ActivityMapView.tsx	maps	merge into the unit file	src/__tests__/components/maps/ActivityMapView.test.tsx
+src/__tests__/bugs/activityHeroSaysTheTerrainIsLoading.vault.test.tsx	vault	bug-repeat	src/features/maps/components/ActivityMapView.tsx	maps	merge into the unit file	src/__tests__/components/maps/ActivityMapView.test.tsx
+src/__tests__/bugs/activityMapControlsInset.test.tsx	app	behaviour	src/features/maps/components/ActivityMapControls.tsx	maps	becomes the unit file	
+src/__tests__/bugs/basemapBudgetReachesRust.test.ts	app	bug-repeat	src/features/maps/lib/storage/tileCacheSettings.ts	maps	merge into the unit file	src/__tests__/lib/tileCacheSettings.test.ts
+src/__tests__/bugs/basemapSidecarsSurviveAProcessKill.test.ts	app	mock	src/features/maps/lib/basemapFlush.ts	maps	becomes the unit file	
+src/__tests__/bugs/cameraOverrideBeforeLoad.test.ts	app	bug-repeat	src/features/maps/lib/cameraAngle.ts	maps	merge into the unit file	src/__tests__/lib/cameraAngle.test.ts
+src/__tests__/bugs/clearMapCacheRecyclesDrawnSnapshotWorkers.test.tsx	app	bug-repeat	src/features/maps/lib/htmlBuilders/snapshotWorker.ts	maps	merge into the unit file	src/__tests__/lib/maps/snapshotWorkerHeartbeat.test.ts
+src/__tests__/bugs/clusterTapAlwaysMovesTheCamera.test.tsx	app	mock	src/features/maps/lib/clusterZoom.ts	maps	merge into the unit file	src/__tests__/lib/maps/cluster-zoom-planning.test.ts
+src/__tests__/bugs/densestClusterIsLinear.test.ts	app	behaviour	src/features/maps/lib/densestCluster.ts	maps	becomes the unit file	
+src/__tests__/bugs/downgradedPreviewAsksAgain.test.ts	app	bug-repeat	src/features/maps/components/TerrainSnapshotWebView.tsx	maps	merge into the unit file	src/__tests__/features/terrainSnapshotCover.vault.test.tsx
+src/__tests__/bugs/drapeSuccessUnlocksUpgrades.test.ts	app	bug-repeat	src/features/maps/components/TerrainSnapshotWebView.tsx	maps	merge into the unit file	src/__tests__/features/terrainSnapshotCover.vault.test.tsx
+src/__tests__/bugs/emptyTerrainTapDismiss.test.tsx	app	bug-repeat	src/features/maps/components/regional/useMapHandlers.ts	maps	merge into the unit file	src/__tests__/components/maps/heatmapTapLists.test.tsx
+src/__tests__/bugs/markerCentreNoSecondUpload.test.ts	app	behaviour	src/features/maps/lib/markerCentre.ts	maps	becomes the unit file	
+src/__tests__/bugs/owedDrapeKept.test.ts	app	bug-repeat	src/features/maps/components/TerrainSnapshotWebView.tsx	maps	merge into the unit file	src/__tests__/features/terrainSnapshotCover.vault.test.tsx
+src/__tests__/bugs/privacyPageNamesMapHosts.vault.test.ts	vault	source-text	src/features/maps/lib/mapSourceCredits.ts	tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/routeLineTap.test.tsx	app	bug-repeat	src/features/maps/components/regional/useMapHandlers.ts	maps	merge into the unit file	src/__tests__/components/maps/heatmapTapLists.test.tsx
+src/__tests__/bugs/sectionCreationWarning.vault.test.tsx	vault	bug-repeat	src/features/maps/components/SectionCreationOverlay.tsx	maps	merge into the unit file	src/__tests__/components/maps/sectionCreationToolBar.test.tsx
+src/__tests__/bugs/sectionTapHitBox.test.ts	app	bug-repeat	src/features/maps/lib/htmlBuilders/mapSurface.ts	maps	merge into the unit file	src/__tests__/lib/maps/growingLineRedraw.test.ts
+src/__tests__/bugs/settledPanEngineCalls.test.tsx	app	bug-repeat	src/features/maps/components/regional/useMapHandlers.ts	maps	merge into the unit file	src/__tests__/components/maps/heatmapTapLists.test.tsx
+src/__tests__/bugs/snapshotCapturesOnlyCompletePicture.test.ts	app	bug-repeat	src/features/maps/lib/htmlBuilders/terrainSnapshotScripts.ts	maps	merge into the unit file	src/__tests__/lib/terrainSnapshotScripts.test.ts
+src/__tests__/bugs/snapshotGapProbeReadsBackground.test.ts	app	bug-repeat	src/features/maps/lib/htmlBuilders/terrainSnapshotScripts.ts	maps	merge into the unit file	src/__tests__/lib/terrainSnapshotScripts.test.ts
+src/__tests__/bugs/snapshotLightStyleFetchFails.test.ts	app	mock	src/features/maps/lib/htmlBuilders/terrainSnapshotScripts.ts	maps	merge into the unit file	src/__tests__/lib/terrainSnapshotScripts.test.ts
+src/__tests__/bugs/snapshotThrottleBelongsToOneRender.test.ts	app	bug-repeat	src/features/maps/lib/htmlBuilders/terrainSnapshotScripts.ts	maps	merge into the unit file	src/__tests__/lib/terrainSnapshotScripts.test.ts
+src/__tests__/bugs/snapshotWorkerErroredTile.test.ts	app	bug-repeat	src/features/maps/lib/htmlBuilders/terrainSnapshotScripts.ts	maps	merge into the unit file	src/__tests__/lib/terrainSnapshotScripts.test.ts
+src/__tests__/bugs/snapshotWorkerTileStatus.test.ts	app	bug-repeat	src/features/maps/lib/htmlBuilders/terrainSnapshotScripts.ts	maps	merge into the unit file	src/__tests__/lib/terrainSnapshotScripts.test.ts
+src/__tests__/bugs/startDotTap.test.tsx	app	bug-repeat	src/features/maps/components/regional/useMapHandlers.ts	maps	merge into the unit file	src/__tests__/components/maps/heatmapTapLists.test.tsx
+src/__tests__/bugs/storedCameraInjection.test.ts	app	bug-repeat	src/features/maps/lib/htmlBuilders/mapSurface.ts	maps	merge into the unit file	src/__tests__/lib/maps/growingLineRedraw.test.ts
+src/__tests__/bugs/supersededTerrainPreview.test.ts	app	behaviour	src/features/maps/lib/storage/terrainPreviewCache.ts	maps	becomes the unit file	
+src/__tests__/bugs/syncBannerRenderWrites.vault.test.tsx	vault	bug-repeat	src/features/maps/components/timeline/SyncProgressBanner.tsx	maps	merge into the unit file	src/__tests__/components/maps/syncProgressBannerLine.vault.test.tsx
+src/__tests__/bugs/terrainPreviewBrokenFile.test.ts	app	behaviour	src/features/maps/lib/storage/terrainPreviewCache.ts	maps	becomes the unit file	
+src/__tests__/bugs/terrainPreviewCap.test.ts	app	behaviour	src/features/maps/lib/storage/terrainPreviewCache.ts	maps	becomes the unit file	
+src/__tests__/bugs/terrainPreviewDeleteBeforeInit.test.ts	app	behaviour	src/features/maps/lib/storage/terrainPreviewCache.ts	maps	becomes the unit file	
+src/__tests__/bugs/terrainPreviewDowngrade.test.ts	app	behaviour	src/features/maps/lib/storage/terrainPreviewCache.ts	maps	becomes the unit file	
+src/__tests__/bugs/terrainPreviewEvictionOrder.test.ts	app	behaviour	src/features/maps/lib/storage/terrainPreviewCache.ts	maps	becomes the unit file	
+src/__tests__/bugs/terrainPreviewOrderPersisted.test.ts	app	behaviour	src/features/maps/lib/storage/terrainPreviewCache.ts	maps	becomes the unit file	
+src/__tests__/bugs/terrainPreviewRenderKey.test.ts	app	behaviour	src/features/maps/lib/storage/terrainPreviewCache.ts	maps	becomes the unit file	
+src/__tests__/bugs/terrainPreviewServedOrder.test.ts	app	behaviour	src/features/maps/lib/storage/terrainPreviewCache.ts	maps	becomes the unit file	
+src/__tests__/bugs/terrainPreviewShippedVersionRedraw.test.ts	app	behaviour	src/features/maps/lib/storage/terrainPreviewCache.ts	maps	becomes the unit file	
+src/__tests__/bugs/terrainSnapshotWebView.test.tsx	app	bug-repeat	src/features/maps/components/TerrainSnapshotWebView.tsx	maps	merge into the unit file	src/__tests__/features/terrainSnapshotCover.vault.test.tsx
+src/__tests__/bugs/terrainStandInSurvivesFailedSave.test.ts	app	behaviour	src/features/maps/lib/storage/terrainPreviewCache.ts	maps	becomes the unit file	
+src/__tests__/bugs/webViewInjectionEscaping.test.ts	app	behaviour	src/features/maps/lib/webViewLiterals.ts	maps	becomes the unit file	
+src/__tests__/bugs/androidBundleStaleness.test.ts	tooling	behaviour		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/asyncWaitBudget.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/auSpellingLintExitCode.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/auditIdLintExitCode.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/bashEmptyArrayGuard.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/cargoConfigReachGuard.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/commentGuardsReadEveryCommentForm.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/commentLineRefLintExitCode.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/commitGateExitCode.test.ts	tooling	behaviour		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/commitIndexGuard.test.ts	tooling	behaviour		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/conflictedMergeRunsMergeGates.test.ts	tooling	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/connectScreenshotsLint.test.ts	tooling	behaviour		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/coverageIncludesScreens.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/detectorOrderingLintExitCode.test.ts	tooling	behaviour		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/e2eDailySweep.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/e2eGateShards.test.ts	tooling	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/e2eGateWorkflow.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/e2eReportsProducerCommit.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/e2eSweepRestartsTheDevice.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/e2eSweepShardsFinish.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/emDashLintExitCode.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/engineBoundaryExactOptional.test.ts	app	behaviour		none	no unit found: read it	
+src/__tests__/bugs/fastForwardMergeGate.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/fixGeneratedIdempotent.test.ts	tooling	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/foreignConverterCursor.test.ts	tooling	behaviour		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/formatStagedLeavesTheStash.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/generatedFilesTracked.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/guardsReadTheIndex.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/guardsRefuseAnEmptyCorpus.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/indexReaderOddPaths.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/jestCacheOffTmpfs.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/jestWorkerCap.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/jobGates.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/jsdocTagLint.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/landBranchOffTheRefRace.test.ts	tooling	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/landedRangeGates.test.ts	tooling	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/lintGuardGitEnv.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/lintZeroWarnings.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/maestroWrapperDevice.test.ts	tooling	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/mergeFormatScope.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/mergeLintCeiling.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/mergeLintScope.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/mergeMessageGuard.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/mergeRustFmt.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/mergeTypecheck.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/moduleLinkGuard.test.ts	tooling	behaviour		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/oneIndexReader.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/oneObserverVtable.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/podSourceLinkGuard.test.ts	tooling	behaviour		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/pressFeedbackLint.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/privacyPageGoogleUserData.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/privacyPageLastUpdated.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/privacyPageNamesLinkHosts.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/privacyPageWakeDisclosure.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/reachabilityAuditExitCode.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/recordingFlowsCleanUpFirst.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/recordingFlowsSurviveAutoPause.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/recordingFlowsUnlockAndGrant.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/retiredHistoryRefusedAtMerge.test.ts	tooling	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/rustCoverageGateExitCode.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/rustTestTreeBuilds.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/skipOneGate.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/stagedTreeGuard.test.ts	tooling	behaviour		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/submodulePointerGuard.test.ts	tooling	behaviour		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/suiteDeviceDeath.test.ts	tooling	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/suiteRealAccountAndBinary.test.ts	tooling	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/testFixturesOutsideTheTree.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/testsNeverGitAgainstTheRepo.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/tracematchLockfileGuard.test.ts	tooling	behaviour		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/veloqrsStubIsTheOnlyMock.vault.test.ts	vault	source-text		tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/websiteMatchesPrivacyPageAndSignIn.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/windowDimensionsLintExitCode.vault.test.ts	vault	behaviour		none	no unit found: read it	
+src/__tests__/bugs/androidPushCarriesNoPlaceholder.test.ts	app	behaviour	oauth-proxy/src/pushMessages.ts	oauth-proxy	becomes the unit file	
+src/__tests__/bugs/authWorkerFaults.test.ts	app	bug-repeat	oauth-proxy/src/worker.ts	oauth-proxy	merge into the unit file	src/__tests__/services/authWorkerRoutes.test.ts
+src/__tests__/bugs/deviceRegistrationAuth.test.ts	app	behaviour	oauth-proxy/src/deviceAuth.ts	oauth-proxy	becomes the unit file	
+src/__tests__/bugs/deviceTokenOwnership.test.ts	app	bug-repeat	oauth-proxy/src/worker.ts	oauth-proxy	merge into the unit file	src/__tests__/services/authWorkerRoutes.test.ts
+src/__tests__/bugs/legacyPushRegistration.test.ts	app	behaviour	oauth-proxy/src/pushMessages.ts	oauth-proxy	becomes the unit file	
+src/__tests__/bugs/oauthCodeExchange.test.ts	app	bug-repeat	oauth-proxy/src/pkce.ts	oauth-proxy	merge into the unit file	src/__tests__/services/oauthProxyFlow.test.ts
+src/__tests__/bugs/oauthStateKeyNamespace.test.ts	app	behaviour	oauth-proxy/src/keys.ts	oauth-proxy	becomes the unit file	
+src/__tests__/bugs/onePushSender.test.ts	app	bug-repeat	oauth-proxy/src/worker.ts	oauth-proxy	merge into the unit file	src/__tests__/services/authWorkerRoutes.test.ts
+src/__tests__/bugs/pushMutableContent.test.ts	app	behaviour	oauth-proxy/src/pushMessages.ts	oauth-proxy	becomes the unit file	
+src/__tests__/bugs/pushPayloadFields.test.ts	app	behaviour	oauth-proxy/src/pushMessages.ts	oauth-proxy	becomes the unit file	
+src/__tests__/bugs/pushRefusalRecord.test.ts	app	bug-repeat	oauth-proxy/src/worker.ts	oauth-proxy	merge into the unit file	src/__tests__/services/authWorkerRoutes.test.ts
+src/__tests__/bugs/pushTokenCap.test.ts	app	behaviour	oauth-proxy/src/tokenCap.ts	oauth-proxy	becomes the unit file	
+src/__tests__/bugs/webhookDedupeOnFailure.test.ts	app	bug-repeat	oauth-proxy/src/worker.ts	oauth-proxy	merge into the unit file	src/__tests__/services/authWorkerRoutes.test.ts
+src/__tests__/bugs/webhookDedupeTimestamp.test.ts	app	behaviour	oauth-proxy/src/keys.ts	oauth-proxy	becomes the unit file	
+src/__tests__/bugs/webhookSecretComparison.test.ts	app	behaviour	oauth-proxy/src/secrets.ts	oauth-proxy	becomes the unit file	
+src/__tests__/bugs/webhookShapeLine.test.ts	app	behaviour	oauth-proxy/src/webhookShape.ts	oauth-proxy	becomes the unit file	
+src/__tests__/bugs/webhookTokenPruneRace.test.ts	app	bug-repeat	oauth-proxy/src/worker.ts	oauth-proxy	merge into the unit file	src/__tests__/services/authWorkerRoutes.test.ts
+src/__tests__/bugs/cancelledArmStaysOnTheScreen.test.tsx	app	bug-repeat	src/features/recording/components/ControlBar.tsx	recording	merge into the unit file	src/__tests__/recording/lapPressFeedback.test.tsx
+src/__tests__/bugs/coldStartForegroundRace.test.ts	app	mock	src/features/recording/stores/RecordingStore.ts	recording	merge into the unit file	src/__tests__/providers/RecordingStore.test.ts
+src/__tests__/bugs/duplicateForegroundWatch.test.ts	app	mock	src/features/recording/stores/RecordingStore.ts	recording	merge into the unit file	src/__tests__/providers/RecordingStore.test.ts
+src/__tests__/bugs/foregroundServiceOracle.test.ts	app	bug-repeat	src/features/recording/lib/backgroundLocation.ts	recording	merge into the unit file	src/__tests__/lib/backgroundLocationRestore.test.ts
+src/__tests__/bugs/foregroundServiceWatchdog.test.ts	app	bug-repeat	src/features/recording/stores/RecordingStore.ts	recording	merge into the unit file	src/__tests__/providers/RecordingStore.test.ts
+src/__tests__/bugs/indoorSpeedDistance.test.ts	app	bug-repeat	src/features/recording/stores/RecordingStore.ts	recording	merge into the unit file	src/__tests__/providers/RecordingStore.test.ts
+src/__tests__/bugs/liveActivityBufferAbsent.test.ts	app	bug-repeat	src/features/recording/lib/liveActivity/contentState.ts	recording	merge into the unit file	src/__tests__/recording/liveActivityContentState.test.ts
+src/__tests__/bugs/liveActivityTraceStride.test.ts	app	bug-repeat	src/features/recording/stores/RecordingStore.ts	recording	merge into the unit file	src/__tests__/providers/RecordingStore.test.ts
+src/__tests__/bugs/liveScreenBeneathReviewStartsNoRide.test.ts	app	mock	src/features/recording/hooks/useInitRecordingEffect.ts	recording	becomes the unit file	
+src/__tests__/bugs/locationWatchAfterStop.test.ts	app	mock	src/features/recording/stores/RecordingStore.ts	recording	merge into the unit file	src/__tests__/providers/RecordingStore.test.ts
+src/__tests__/bugs/manualEntryDecimalInput.test.tsx	app	bug-repeat	src/features/recording/components/ManualEntryForm.tsx	recording	merge into the unit file	src/__tests__/components/manualEntryFormKeyboard.vault.test.tsx
+src/__tests__/bugs/manualEntryKeepsStoppedRide.test.tsx	app	bug-repeat	src/features/recording/components/ManualEntryForm.tsx	recording	merge into the unit file	src/__tests__/components/manualEntryFormKeyboard.vault.test.tsx
+src/__tests__/bugs/notificationStopEndsTheRide.test.ts	app	mock	src/features/recording/lib/endRecordingSession.ts	recording	becomes the unit file	
+src/__tests__/bugs/oneTapArmsRatherThanStarts.test.ts	app	mock	src/features/recording/hooks/useInitRecordingEffect.ts	recording	becomes the unit file	
+src/__tests__/bugs/orphanedRecordingNotification.test.ts	app	mock	src/features/recording/stores/RecordingStore.ts	recording	merge into the unit file	src/__tests__/providers/RecordingStore.test.ts
+src/__tests__/bugs/recordScopeWarning.test.tsx	app	mock	src/features/recording/components/RecordingGate.tsx	recording	becomes the unit file	
+src/__tests__/bugs/recordingHeldOnSignOut.test.ts	app	behaviour	src/features/recording/lib/holdRecordingOnSignOut.ts	recording	becomes the unit file	
+src/__tests__/bugs/recordingScreenCloseControl.test.tsx	app	mock	src/features/recording/components/RecordingCloseButton.tsx	recording	becomes the unit file	
+src/__tests__/bugs/recordingsHeldOnLogin.vault.test.ts	vault	mock	src/features/recording/lib/storage/recordingLibrary.ts	recording	merge into the unit file	src/__tests__/lib/recordingLibrary.test.ts
+src/__tests__/bugs/rideWithoutScopeEnds.test.ts	app	bug-repeat	src/features/recording/stores/RecordingStore.ts	recording	merge into the unit file	src/__tests__/providers/RecordingStore.test.ts
+src/__tests__/bugs/savedRideNotHeldAgain.test.tsx	app	bug-repeat	src/features/recording/hooks/useReviewSave.ts	recording	merge into the unit file	src/__tests__/hooks/useReviewSave.test.tsx
+src/__tests__/bugs/sportChangesBeforeTheRideStarts.test.ts	app	behaviour	src/features/recording/hooks/useInitRecordingEffect.ts	recording	becomes the unit file	
+src/__tests__/bugs/stoppedRideCanBeReopened.test.tsx	app	bug-repeat	src/features/recording/components/ControlBar.tsx	recording	merge into the unit file	src/__tests__/recording/lapPressFeedback.test.tsx
+src/__tests__/bugs/stoppedRideIsReachable.test.tsx	app	bug-repeat	src/features/recording/components/ControlBar.tsx	recording	merge into the unit file	src/__tests__/recording/lapPressFeedback.test.tsx
+src/__tests__/bugs/uploadPermissionScopePersistence.test.ts	app	behaviour	src/features/recording/stores/UploadPermissionStore.ts	recording	becomes the unit file	
+src/__tests__/bugs/featureImportLintExitCode.vault.test.ts	vault	bug-repeat	src/features/routes/index.ts	routes	merge into the unit file	src/__tests__/screens/routeDetailDeltaPlot.test.tsx
+src/__tests__/bugs/fetchRunResults.test.tsx	app	mock	src/features/routes/hooks/useGpsDataFetcher.ts	routes	merge into the unit file	src/__tests__/hooks/gpsFetchDemoMetrics.test.ts
+src/__tests__/bugs/knownShapeWaitsHoldTheirGeometry.vault.test.tsx	vault	bug-repeat	src/features/routes/components/SectionDetailMap.tsx	routes	merge into the unit file	src/__tests__/components/section/sectionTrimTool.test.tsx
+src/__tests__/bugs/routeMapLegend.vault.test.tsx	vault	bug-repeat	src/features/routes/components/RouteMapView.tsx	routes	merge into the unit file	src/__tests__/components/maps/RouteMapView.test.tsx
+src/__tests__/bugs/routeSyncRecoversOffline.test.ts	app	behaviour	src/features/routes/lib/routeSyncPlan.ts	routes	becomes the unit file	
+src/__tests__/bugs/sectionDetailBundleReads.test.ts	app	bug-repeat	src/features/routes/hooks/useSectionLaps.ts	routes	merge into the unit file	src/__tests__/hooks/useSectionLaps.test.ts
+src/__tests__/bugs/sectionHeaderHeartRate.test.tsx	app	bug-repeat	src/features/routes/components/section/SectionHeader.tsx	routes	merge into the unit file	src/__tests__/components/section/sectionHeaderFold.test.tsx
+src/__tests__/bugs/sectionMapClosedFullscreenSpecs.vault.test.tsx	vault	bug-repeat	src/features/routes/components/SectionMapView.tsx	routes	merge into the unit file	src/__tests__/components/maps/SectionMapView.test.tsx
+src/__tests__/bugs/sectionMapLegend.vault.test.tsx	vault	bug-repeat	src/features/routes/components/SectionMapView.tsx	routes	merge into the unit file	src/__tests__/components/maps/SectionMapView.test.tsx
+src/__tests__/bugs/sectionMapLegendInset.vault.test.tsx	vault	bug-repeat	src/features/routes/components/SectionDetailMap.tsx	routes	merge into the unit file	src/__tests__/components/section/sectionTrimTool.test.tsx
+src/__tests__/bugs/sectionNameSurvivesTheMerge.test.tsx	app	bug-repeat	src/features/routes/hooks/useSectionActions.ts	routes	merge into the unit file	src/__tests__/hooks/useSectionActionsRefusal.test.ts
+src/__tests__/bugs/sectionNamesFollowDetection.test.tsx	app	behaviour	src/features/routes/hooks/useSectionDisplayNames.ts	routes	becomes the unit file	
+src/__tests__/bugs/sectionRenameRejection.test.tsx	app	mock	src/features/routes/hooks/useSectionActions.ts	routes	merge into the unit file	src/__tests__/hooks/useSectionActionsRefusal.test.ts
+src/__tests__/bugs/todayBannerNoWellness.vault.test.tsx	vault	behaviour	src/features/routes/components/TodayRows.tsx	routes	becomes the unit file	
+src/__tests__/bugs/todayBannerPatternHandover.vault.test.tsx	vault	behaviour	src/features/routes/components/TodayRows.tsx	routes	becomes the unit file	
+src/__tests__/bugs/todayBannerWorkoutGlyph.vault.test.tsx	vault	behaviour	src/features/routes/components/TodayRows.tsx	routes	becomes the unit file	
+src/__tests__/bugs/todayBannerZoneText.vault.test.tsx	vault	behaviour	src/features/routes/components/TodayRows.tsx	routes	becomes the unit file	
+src/__tests__/bugs/engineClientReach.vault.test.ts	vault	behaviour	scripts/lib/ffiUsage.ts	scripts	becomes the unit file	
+src/__tests__/bugs/expoLocationAltitudeGuard.test.ts	tooling	bug-repeat	scripts/patch-expo-location.js	tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/ffiUsageReport.vault.test.ts	vault	behaviour	scripts/lib/ffiUsage.ts	scripts	becomes the unit file	
+src/__tests__/bugs/mergeTestTargets.test.ts	tooling	behaviour	scripts/lib/mergeTestTargets.ts	tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/privacyPageDisclosesCollection.vault.test.ts	vault	source-text	scripts/validate-store-metadata.ts	tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/rustFmtGate.vault.test.ts	vault	behaviour	scripts/lib/rustFmtGate.ts	scripts	becomes the unit file	
+src/__tests__/bugs/sportTaxonomyGenerated.test.ts	tooling	behaviour	scripts/lib/sportTaxonomy.ts	tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/unifiedConfigGenerated.test.ts	tooling	behaviour	scripts/lib/unifiedConfig.ts	tooling	tooling or source text: the guard and tooling plan	
+src/__tests__/bugs/runningPodSample.test.ts	app	behaviour	src/features/sensors/lib/runningPod.ts	sensors	becomes the unit file	
+src/__tests__/bugs/sensorAvailability.test.ts	app	bug-repeat	src/features/sensors/lib/sensorManager.ts	sensors	merge into the unit file	src/__tests__/screens/sensorSettingsAvailability.test.tsx
+src/__tests__/bugs/sensorConnectRace.test.ts	app	behaviour	src/features/sensors/store.ts	sensors	becomes the unit file	
+src/__tests__/bugs/sensorDuplicateConnect.test.ts	app	mock	src/features/sensors/store.ts	sensors	becomes the unit file	
+src/__tests__/bugs/sensorEntryHold.test.ts	app	behaviour	src/features/sensors/store.ts	sensors	becomes the unit file	
+src/__tests__/bugs/sensorPairingConnection.test.ts	app	mock	src/features/sensors/store.ts	sensors	becomes the unit file	
+src/__tests__/bugs/sensorPendingReconnect.test.ts	app	behaviour	src/features/sensors/store.ts	sensors	becomes the unit file	
+src/__tests__/bugs/sensorSampleOwner.test.ts	app	behaviour	src/features/sensors/store.ts	sensors	becomes the unit file	
+src/__tests__/bugs/sensorSessionColdStore.test.ts	app	mock	src/features/sensors/store.ts	sensors	becomes the unit file	
+src/__tests__/bugs/sensorSilentLink.test.ts	app	behaviour	src/features/sensors/store.ts	sensors	becomes the unit file	
+src/__tests__/bugs/sensorSourceArbitration.test.ts	app	behaviour	src/features/sensors/store.ts	sensors	becomes the unit file	
+src/__tests__/bugs/duplicateCopiesLeaveTheDeviceBackup.test.ts	app	behaviour	src/features/settings/lib/databaseSidecars.ts	settings	becomes the unit file	
+src/__tests__/bugs/failedDestructiveSignOut.test.tsx	app	mock	src/features/settings/components/ProfileAccountSection.tsx	settings	becomes the unit file	
+src/__tests__/bugs/mapPreferencesWriteAfterFailedRead.test.tsx	app	mock	src/features/settings/index.ts	settings	merge into the unit file	src/__tests__/features/demoMapStyle.vault.test.tsx
+src/__tests__/bugs/notificationConsentBeforeToken.test.ts	app	behaviour	src/features/settings/stores/NotificationPreferencesStore.ts	settings	becomes the unit file	
+src/__tests__/bugs/notificationNoticeOwedOnHydration.test.ts	app	behaviour	src/features/settings/stores/NotificationPreferencesStore.ts	settings	becomes the unit file	
+src/__tests__/bugs/notificationsOffWithoutPush.test.tsx	app	bug-repeat	src/features/settings/components/NotificationSection.tsx	settings	merge into the unit file	src/__tests__/shared/source/sourceScreens.vault.test.tsx
+src/__tests__/bugs/panicRecoveryKeepsLineTimeAndOnce.test.ts	app	behaviour	src/features/settings/lib/databaseSidecars.ts	settings	becomes the unit file	
+src/__tests__/bugs/pendingUnregisterSurvivesSignOut.test.ts	app	behaviour	src/features/settings/stores/NotificationPreferencesStore.ts	settings	becomes the unit file	
+src/__tests__/bugs/plainSignOutCopy.vault.test.tsx	vault	behaviour	src/features/settings/components/ProfileAccountSection.tsx	settings	becomes the unit file	
+src/__tests__/bugs/privacyPageNamesBackupCarriers.vault.test.ts	vault	behaviour	src/features/settings/lib/autobackup/backends/carriers.ts	settings	becomes the unit file	
+src/__tests__/bugs/pushTokenRegistersOnChange.test.ts	app	mock	src/features/settings/lib/pushTokenRegistration.ts	settings	becomes the unit file	
+src/__tests__/bugs/restoreReloadsMapPreferences.test.tsx	app	bug-repeat	src/features/settings/lib/backup.ts	settings	merge into the unit file	src/__tests__/lib/backupRestoreValidation.test.ts
+src/__tests__/bugs/restoreTileCacheBudget.test.ts	app	bug-repeat	src/features/settings/lib/backup.ts	settings	merge into the unit file	src/__tests__/lib/backupRestoreValidation.test.ts
+src/__tests__/bugs/rustPanicLogReachesCrashLog.test.ts	app	mock	src/features/settings/lib/databaseSidecars.ts	settings	becomes the unit file	
+src/__tests__/bugs/settingsBackupTimeOffRender.test.tsx	app	behaviour	src/features/settings/hooks/useLastBackupTimestamp.ts	settings	becomes the unit file	
+src/__tests__/bugs/strengthSlideIsTranslated.vault.test.tsx	vault	bug-repeat	src/features/settings/components/whatsNew/StrengthSlide.tsx	settings	merge into the unit file	src/__tests__/components/strengthTourSlide.vault.test.tsx
+src/__tests__/bugs/tourShowMeLandsOnSections.vault.test.ts	vault	bug-repeat	src/features/settings/components/whatsNew/slides.ts	settings	merge into the unit file	src/__tests__/components/whatsNew/tutorialSlides.test.ts
+src/__tests__/bugs/tourSlidePictureFits.vault.test.tsx	vault	bug-repeat	src/features/settings/components/whatsNew/WhatsNewSlide.tsx	settings	merge into the unit file	src/__tests__/components/sectionHeadings.test.tsx
+src/__tests__/bugs/unboundedTsFetches.test.ts	app	behaviour	src/features/settings/lib/pushTokenRegistration.ts	settings	becomes the unit file	
+src/__tests__/bugs/webdavClearForgetsOnRejection.test.ts	app	bug-repeat	src/features/settings/lib/autobackup/webdavConfig.ts	settings	merge into the unit file	src/__tests__/lib/webdavUrl.test.ts
+src/__tests__/bugs/wipeLibraryForgetsTheBackupCarrier.test.ts	app	bug-repeat	src/features/settings/lib/backup.ts	settings	merge into the unit file	src/__tests__/lib/backupRestoreValidation.test.ts
+src/__tests__/bugs/boundaryCrashesAreRecorded.test.tsx	app	mock	src/shared/ui/ScreenErrorBoundary.tsx	shared	merge into the unit file	src/__tests__/components/fallbackAnnouncements.vault.test.tsx
+src/__tests__/bugs/cachedAthleteIdentity.test.ts	app	behaviour	src/shared/storage/cachedAthleteId.ts	shared	becomes the unit file	
+src/__tests__/bugs/crashLogProvenance.test.ts	app	behaviour	src/shared/debug/crashLog.ts	shared	becomes the unit file	
+src/__tests__/bugs/credentialWritesUseKeychainOptions.test.ts	app	bug-repeat	src/shared/app/AuthStore.ts	shared	merge into the unit file	src/__tests__/providers/authStore.test.ts
+src/__tests__/bugs/dayStringsRenderTheirOwnDay.test.ts	app	bug-repeat	src/shared/format/format.ts	shared	merge into the unit file	src/__tests__/lib/format.test.ts
+src/__tests__/bugs/demoActivityPowerFieldName.vault.test.ts	vault	behaviour	src/shared/demo/activity/index.ts	shared	becomes the unit file	
+src/__tests__/bugs/demoTimeStreamLength.test.ts	app	behaviour	src/shared/demo/activity/index.ts	shared	becomes the unit file	
+src/__tests__/bugs/errorFallbackSharesCrashLog.test.tsx	app	mock	src/shared/ui/ScreenErrorBoundary.tsx	shared	merge into the unit file	src/__tests__/components/fallbackAnnouncements.vault.test.tsx
+src/__tests__/bugs/fatalCrashIsDurableBeforeTheDefaultHandler.test.ts	app	behaviour	src/shared/debug/crashLog.ts	shared	becomes the unit file	
+src/__tests__/bugs/feedEmptyLibraryCause.test.tsx	app	bug-repeat	src/shared/app/AuthStore.ts	shared	merge into the unit file	src/__tests__/providers/authStore.test.ts
+src/__tests__/bugs/feedErrorState.test.tsx	app	bug-repeat	src/shared/app/AuthStore.ts	shared	merge into the unit file	src/__tests__/providers/authStore.test.ts
+src/__tests__/bugs/feedFailedEngine.test.tsx	app	bug-repeat	src/shared/app/AuthStore.ts	shared	merge into the unit file	src/__tests__/providers/authStore.test.ts
+src/__tests__/bugs/feedFirstSyncOneIndicator.vault.test.tsx	vault	bug-repeat	src/shared/app/AuthStore.ts	shared	merge into the unit file	src/__tests__/providers/authStore.test.ts
+src/__tests__/bugs/feedPinnedCardGap.test.tsx	app	bug-repeat	src/shared/app/AuthStore.ts	shared	merge into the unit file	src/__tests__/providers/authStore.test.ts
+src/__tests__/bugs/feedSnapshotPoolDefer.test.tsx	app	mock	src/shared/app/AuthStore.ts	shared	merge into the unit file	src/__tests__/providers/authStore.test.ts
+src/__tests__/bugs/forcedRenderCrash.test.tsx	app	behaviour	src/shared/debug/forcedRenderCrash.tsx	shared	becomes the unit file	
+src/__tests__/bugs/garminOnlySession.test.ts	app	bug-repeat	src/shared/app/AuthStore.ts	shared	merge into the unit file	src/__tests__/providers/authStore.test.ts
+src/__tests__/bugs/globalErrorFallbackTranslation.test.tsx	app	bug-repeat	src/shared/ui/GlobalErrorBoundary.tsx	shared	merge into the unit file	src/__tests__/components/globalErrorRecovery.test.tsx
+src/__tests__/bugs/insightTargetsLeaveTheInsightsTab.test.ts	app	bug-repeat	src/shared/app/fitnessEntry.ts	shared	merge into the unit file	src/__tests__/lib/fitnessEntry.test.ts
+src/__tests__/bugs/keychainAccessGroupMigration.test.ts	app	bug-repeat	src/shared/app/credentialKeychain.ts	shared	merge into the unit file	src/__tests__/plugins/keychainEntitlements.test.ts
+src/__tests__/bugs/keychainReadSurvivesOneRejection.test.ts	app	behaviour	src/shared/app/credentialRead.ts	shared	becomes the unit file	
+src/__tests__/bugs/launchWipeFailureReason.test.ts	app	bug-repeat	src/shared/native/useEngineSubscription.ts	shared	merge into the unit file	src/__tests__/hooks/engineReadGeneration.test.tsx
+src/__tests__/bugs/libraryOriginCopy.test.ts	app	behaviour	src/shared/app/source/useLibraryOrigin.ts	shared	becomes the unit file	
+src/__tests__/bugs/nanSortComparators.vault.test.ts	vault	bug-repeat	src/shared/format/format.ts	shared	merge into the unit file	src/__tests__/lib/format.test.ts
+src/__tests__/bugs/panicRecoveryIsDurableBeforeDelete.test.ts	app	behaviour	src/shared/debug/crashLog.ts	shared	becomes the unit file	
+src/__tests__/bugs/panicRecoveryKeepsJavaScriptCrashes.test.ts	app	behaviour	src/shared/debug/crashLog.ts	shared	becomes the unit file	
+src/__tests__/bugs/pressFeedbackPlatform.vault.test.ts	vault	bug-repeat	src/shared/ui/pressFeedback.ts	shared	merge into the unit file	src/__tests__/theme/opacitySteps.vault.test.ts
+src/__tests__/bugs/pushedWritesOnForeground.test.tsx	app	mock	src/shared/native/usePushedWritesOnForeground.ts	shared	becomes the unit file	
+src/__tests__/bugs/recordingScreenAuthGate.test.ts	app	bug-repeat	src/shared/app/AuthStore.ts	shared	merge into the unit file	src/__tests__/providers/authStore.test.ts
+src/__tests__/bugs/refusedRefreshIsDeferred.test.ts	app	mock	src/shared/native/syncRefresh.ts	shared	becomes the unit file	
+src/__tests__/bugs/renderEngineReadLintExitCode.vault.test.ts	vault	bug-repeat	src/shared/native/engine.ts	shared	merge into the unit file	src/__tests__/scripts/engineSurfaceRatchet.vault.test.ts
+src/__tests__/bugs/renderTimeBodyReads.test.ts	app	mock	src/shared/app/AuthStore.ts	shared	merge into the unit file	src/__tests__/providers/authStore.test.ts
+src/__tests__/bugs/rendererDeathsKeepJavaScriptCrashes.test.ts	app	behaviour	src/shared/debug/crashLog.ts	shared	becomes the unit file	
+src/__tests__/bugs/reviewSavedNotice.test.tsx	app	mock	src/shared/ui/Notice.tsx	shared	merge into the unit file	src/__tests__/components/noticeHost.test.tsx
+src/__tests__/bugs/rtlChartDirection.test.tsx	app	bug-repeat	src/shared/charts/ChartSurface.tsx	shared	merge into the unit file	src/__tests__/components/chartSurfaceLabel.vault.test.tsx
+src/__tests__/bugs/rtlSignedNumbers.test.tsx	app	bug-repeat	src/shared/format/format.ts	shared	merge into the unit file	src/__tests__/lib/format.test.ts
+src/__tests__/bugs/screenBoundaryCatchesBodyThrow.test.tsx	app	behaviour	src/shared/ui/withScreenBoundary.tsx	shared	becomes the unit file	
+src/__tests__/bugs/screenErrorBackNeedsHistory.test.tsx	app	mock	src/shared/ui/ScreenErrorBoundary.tsx	shared	merge into the unit file	src/__tests__/components/fallbackAnnouncements.vault.test.tsx
+src/__tests__/bugs/screenErrorLabelHidden.test.tsx	app	bug-repeat	src/shared/ui/ScreenErrorBoundary.tsx	shared	merge into the unit file	src/__tests__/components/fallbackAnnouncements.vault.test.tsx
+src/__tests__/bugs/settingsAbsentKeyNoFallback.test.ts	app	bug-repeat	src/shared/storage/settingsStorage.ts	shared	merge into the unit file	src/__tests__/lib/settingsCoalescing.test.ts
+src/__tests__/bugs/settingsColdStartFallback.test.ts	app	mock	src/shared/storage/settingsStorage.ts	shared	merge into the unit file	src/__tests__/lib/settingsCoalescing.test.ts
+src/__tests__/bugs/settingsLatchAfterReopen.test.ts	app	mock	src/shared/storage/settingsStorage.ts	shared	merge into the unit file	src/__tests__/lib/settingsCoalescing.test.ts
+src/__tests__/bugs/settingsMigrationRepairsMissingPreferences.test.ts	app	behaviour	src/shared/storage/migrateSettingsToSqlite.ts	shared	becomes the unit file	
+src/__tests__/bugs/signOutClearsInsightFingerprint.test.ts	app	bug-repeat	src/shared/storage/index.ts	shared	merge into the unit file	src/__tests__/lib/wipeInventory.test.ts
+src/__tests__/bugs/signOutKeepsProfile.test.tsx	app	bug-repeat	src/shared/app/AuthStore.ts	shared	merge into the unit file	src/__tests__/providers/authStore.test.ts
+src/__tests__/bugs/signOutLeavesNoLegacyStorageKey.test.ts	app	mock	src/shared/storage/index.ts	shared	merge into the unit file	src/__tests__/lib/wipeInventory.test.ts
+src/__tests__/bugs/signOutReleasesPushToken.test.ts	app	bug-repeat	src/shared/app/AuthStore.ts	shared	merge into the unit file	src/__tests__/providers/authStore.test.ts
+src/__tests__/bugs/supportStateRestoredBeforeStoresRead.test.ts	app	bug-repeat	src/shared/app/launch.ts	shared	merge into the unit file	src/__tests__/app/launch.test.ts
+src/__tests__/bugs/suspensionIsNotAStall.test.ts	app	behaviour	src/shared/app/awakeClock.ts	shared	becomes the unit file	
+src/__tests__/bugs/syncDateRangeResetClearsAccountFields.test.ts	app	bug-repeat	src/shared/app/extendedFetch.ts	shared	merge into the unit file	src/__tests__/lib/extendedFetch.test.ts
+src/__tests__/bugs/syncLineSurvivesDeadEvents.test.ts	app	mock	src/shared/native/eventFallback.ts	shared	becomes the unit file	
+src/__tests__/bugs/syncLineSurvivesLostSettle.test.ts	app	bug-repeat	src/shared/native/useSyncStatus.ts	shared	merge into the unit file	src/__tests__/hooks/useSyncStatus.test.ts
+src/__tests__/bugs/syncRefreshNotice.vault.test.tsx	vault	behaviour	src/shared/native/useSyncRefreshNotice.ts	shared	becomes the unit file	
+src/__tests__/bugs/syncRefreshSnackbar.vault.test.tsx	vault	behaviour	src/shared/native/useSyncRefreshNotice.ts	shared	becomes the unit file	
+src/__tests__/bugs/syncStatusReadsOnce.test.ts	app	bug-repeat	src/shared/native/useSyncStatus.ts	shared	merge into the unit file	src/__tests__/hooks/useSyncStatus.test.ts
+src/__tests__/bugs/terrainOverrideCleanupOnUpgrade.test.ts	app	behaviour	src/shared/storage/migrateSettingsToSqlite.ts	shared	becomes the unit file	
+src/__tests__/bugs/terrainPreviewsSurviveThePurge.test.ts	app	mock	src/shared/storage/terrainPreviewRoot.ts	shared	becomes the unit file	
+src/__tests__/bugs/userLocationExpires.test.ts	app	behaviour	src/shared/app/useUserLocation.ts	shared	becomes the unit file	
+src/__tests__/bugs/widgetFormZonesFollowTheFlag.vault.test.ts	vault	behaviour	src/shared/app/FormPreferenceStore.ts	shared	becomes the unit file	
+src/__tests__/bugs/wipeClearsSectionsChangedDismissal.test.ts	app	bug-repeat	src/shared/storage/index.ts	shared	merge into the unit file	src/__tests__/lib/wipeInventory.test.ts
+src/__tests__/bugs/wipeFromAClosedLoginScreen.test.ts	app	bug-repeat	src/shared/storage/index.ts	shared	merge into the unit file	src/__tests__/lib/wipeInventory.test.ts
+src/__tests__/bugs/feedIndicatorSweep.vault.test.ts	vault	bug-repeat	src/data/demo/fixtures.ts	src	merge into the unit file	src/__tests__/integration/demoLappedActivity.test.ts
+src/__tests__/bugs/feedSearchHighlightIds.test.tsx	app	bug-repeat	src/types/index.ts	src	merge into the unit file	src/__tests__/screens/activityDetailIdentity.test.tsx
+src/__tests__/bugs/maestroFlowTags.vault.test.ts	vault	bug-repeat	src/data/demo/fixtures.ts	src	merge into the unit file	src/__tests__/integration/demoLappedActivity.test.ts
+src/__tests__/bugs/activityHeatmapFirstFrame.vault.test.tsx	vault	bug-repeat	src/features/stats/components/ActivityHeatmap.tsx	stats	merge into the unit file	src/__tests__/components/activityHeatmapDays.test.tsx
+src/__tests__/bugs/intervalBandPlacement.test.ts	app	bug-repeat	src/features/stats/lib/combinedPlotData.ts	stats	merge into the unit file	src/__tests__/lib/charts/chart-data-preparation.test.ts
+src/__tests__/bugs/strengthMuscleNamesTranslated.vault.test.ts	vault	behaviour	src/features/strength/lib/muscleNames.ts	strength	becomes the unit file	

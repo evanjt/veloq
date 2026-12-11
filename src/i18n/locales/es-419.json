@@ -31,6 +31,7 @@
     "accountChangeUnknownDemoMessage": "Este dispositivo tiene una biblioteca de otra cuenta. Continuar en modo demo la eliminará permanentemente. Para conservarla, regresa e inicia sesión con esa cuenta primero."
   },
   "backup": {
+    "pausedForKey": "Las copias de seguridad están en pausa hasta que guardes tu clave de recuperación",
     "exportBackup": "Exportar respaldo",
     "exportError": "Error al exportar el respaldo.",
     "importBackup": "Importar respaldo",
@@ -245,16 +246,16 @@
         "setting": "Configuración"
       }
     },
-    "library": {
-      "fitnessTrend": "Condición física de los últimos 30 días"
-    },
     "facts": {
       "fitness": "Condición física",
       "form": "Forma",
       "averageSpeed": "Velocidad promedio",
       "climbing": "Ascenso",
       "averageHr": "Frecuencia cardiaca promedio",
-      "averagePower": "Potencia promedio"
+      "averagePower": "Potencia promedio",
+      "averageGrade": "Pendiente promedio",
+      "averagePace": "Ritmo promedio",
+      "averageCadence": "Cadencia promedio"
     },
     "activity": {
       "compareLast": "Comparar con los últimos tres intentos de esta ruta",
@@ -265,7 +266,8 @@
       "maxHr": "Frecuencia cardiaca máxima {{bpm}} lpm, de {{source}}",
       "maxHrSource": {
         "sportSettings": "la configuración del deporte"
-      }
+      },
+      "group": {}
     },
     "fitness": {
       "fitnessFatigue": "Condición física y fatiga",
@@ -273,7 +275,6 @@
     },
     "settings": {
       "notOnBrowserBody": "Esta configuración aún no está en el navegador. Ábrela en tu teléfono.",
-      "pick": "Elige una configuración",
       "tracksOnPhone": "Trazados GPS en el teléfono",
       "backup": "Respaldo",
       "backupSetUp": "Configurado en el teléfono",
@@ -284,12 +285,7 @@
         "maxLength": "Sección más larga (m)",
         "enabledNote": "Al activar la coincidencia de rutas, se empieza a agregar la elevación a los trazados de las actividades y después se detectan secciones."
       },
-      "groups": {
-        "libraryBackup": "Biblioteca y respaldo"
-      },
-      "rows": {
-        "backup": "Respaldo"
-      },
+      "rows": {},
       "phoneOnly": {
         "backupRestore": {
           "title": "Respaldo y restauración",
@@ -313,7 +309,8 @@
           "bpm": "{{value}} lpm",
           "note": "Un deporte cuya configuración de intervals.icu no tiene zonas muestra los límites por defecto."
         }
-      }
+      },
+      "kept": {}
     },
     "table": {
       "selected_one": "{{count}} seleccionada"
@@ -329,7 +326,17 @@
       "liftGround": "Terreno de remonte",
       "stats": "Vueltas, mejor, promedio y última para cada sentido",
       "unflagLift": "¿Quitar la marca de remonte?",
-      "unflagLiftBody": "Veloq marcó esto como terreno de remonte. Quitar la marca no se puede deshacer."
+      "unflagLiftBody": "Veloq marcó esto como terreno de remonte. Quitar la marca no se puede deshacer.",
+      "names": "Nombres",
+      "noNames": "Ningún tramo tiene nombre todavía",
+      "nameGiven": "Dado",
+      "nameShowing": "Tramo ahora",
+      "nameDormant": "Ningún tramo cubre esta zona",
+      "footprint": "Huella",
+      "removeName": "Eliminar",
+      "removeNameTitle": "¿Eliminar este nombre?",
+      "removeNameBody": "«{{name}}» vuelve al nombre generado del tramo, y un nombre eliminado no vuelve.",
+      "nameRemoved": "Eliminado {{name}}"
     },
     "insights": {
       "category": {
@@ -340,6 +347,35 @@
       "empty": "Agrega un ejercicio de la lista",
       "addSet": "Agregar serie",
       "exerciseRemoved": "Se quitó {{exercise}}"
+    },
+    "libraryPage": {
+      "backup": "Respaldo"
+    },
+    "panels": {
+      "years": "Años",
+      "year": "Año",
+      "passes": "Pasadas",
+      "activities": "Actividades",
+      "bestTime": "Mejor",
+      "record": "Récord",
+      "splits": "Parciales por 100 m",
+      "splitRange": "Parcial",
+      "median": "Mediana",
+      "spread": "Rango intercuartílico",
+      "movesWith": "Qué se mueve con el tiempo",
+      "variable": "Variable",
+      "correlation": "Correlación",
+      "pairs": "Pares",
+      "efficiency": "Tendencia de eficiencia",
+      "improving": "Mejorando",
+      "flat": "Estable",
+      "worsening": "Empeorando",
+      "hrChange": "Cambio de frecuencia cardíaca",
+      "efforts": "Esfuerzos",
+      "experimental": "Experimental",
+      "heartRate": "Frecuencia cardíaca",
+      "power": "Potencia",
+      "climb": "Desnivel"
     }
   }
 }

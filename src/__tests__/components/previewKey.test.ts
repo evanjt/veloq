@@ -6,8 +6,13 @@
  */
 
 import { buildPreviewLayers } from '@/features/routes/components/preview/previewMapLayerSpecs';
-import { buildPreviewKey } from '@/features/routes/components/preview/previewKey';
+import {
+  buildPreviewKey,
+  previewKeyLabelKey,
+} from '@/features/routes/components/preview/previewKey';
+import { groupingLegendRows } from '@/features/routes/lib/groupingLegend';
 import { mapPalette } from '@/theme';
+import { resolvedLocale } from '../i18n/resolvedLocale';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 
@@ -83,5 +88,27 @@ describe('the current catalogue before a run', () => {
     expect(slots).toEqual([...palette.layer.sections]);
     expect(new Set(slots).size).toBe(palette.layer.sections.length);
     expect(colour[3]).toBe(palette.layer.current);
+  });
+});
+
+const settings = resolvedLocale('en-GB').settings as unknown as Record<string, string>;
+
+vaultDescribe('count-free key labels', () => {
+  it.each(['current', 'area', 'unchanged', 'changed', 'new', 'gone'] as const)(
+    'the map key label for %s has no count',
+    (id) => {
+      const label = settings[previewKeyLabelKey(id).replace('settings.', '')];
+      expect(label).toBeTruthy();
+      expect(label).not.toContain('{{');
+    }
+  );
+
+  it('no grouping legend label has a count', () => {
+    const palette = mapPalette('light');
+    for (const row of groupingLegendRows(palette, true)) {
+      const label = settings[row.labelKey.replace('settings.', '')];
+      expect(label).toBeTruthy();
+      expect(label).not.toContain('{{');
+    }
   });
 });

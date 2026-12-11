@@ -121,11 +121,11 @@ impl PersistentEngine {
         // One transaction for the session. A set per autocommit paid an fsync
         // apiece under the engine lock, so a thirty-set session held every
         // screen read out thirty times.
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        crate::persistence::begin_write_txn(&self.db)?;
         match self.write_exercise_sets(activity_id, sets) {
             Ok(()) => super::commit_write_txn(&self.db)?,
             Err(e) => {
-                let _ = self.db.execute_batch("ROLLBACK");
+                crate::persistence::rollback_write_txn(&self.db);
                 return Err(e);
             }
         }
@@ -204,11 +204,11 @@ impl PersistentEngine {
     /// its verdict in the same transaction: parsed when it had lengths, empty
     /// when it had none. A second read replaces the first.
     pub fn settle_pool_swim(&self, activity_id: &str, swim: &FitPoolSwim) -> SqlResult<()> {
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        crate::persistence::begin_write_txn(&self.db)?;
         match self.write_pool_swim(activity_id, swim) {
             Ok(()) => super::commit_write_txn(&self.db),
             Err(e) => {
-                let _ = self.db.execute_batch("ROLLBACK");
+                crate::persistence::rollback_write_txn(&self.db);
                 Err(e)
             }
         }

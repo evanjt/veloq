@@ -1,5 +1,9 @@
-# Map Style Switching Test
-# Tests: cycling through light, dark, and satellite map styles
+# Map styles and layer states
+# Cycles the map style, then drives the layers the toggles flow leaves alone:
+# heatmap over a selected trace, routes and sections as polylines only, the
+# heatmap kept at world zoom, and the compass and location controls.
+# The activity, section and route markers are features the map draws, with no
+# view to carry a testID, so no step here taps one.
 
 appId: ${APP_ID}
 tags:
@@ -9,40 +13,110 @@ tags:
 - runFlow:
     file: helpers/setup-demo-mode.yaml
 
+# Let section detection produce an item before the map is checked, so the
+# sections toggle is present rather than the flow passing on an empty list.
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://insights?tab=sections"
+      TARGET: "routes-screen"
+- extendedWaitUntil:
+    visible:
+      id: "sections-list"
+    timeout: 45000
+    optional: true
+
 - runFlow:
     file: helpers/navigate-to-map.yaml
 
-# Wait for map controls
 - extendedWaitUntil:
     visible:
       id: "map-layers"
-    timeout: 20000
+    timeout: 30000
 
 - takeScreenshot: "screenshots/map-style-initial"
 
-# Look for a map style toggle
+# Style cycle: light, dark, satellite, back.
 - tapOn:
     id: "map-style-toggle"
     optional: true
-
 - takeScreenshot: "screenshots/map-style-switched-1"
-
-# Toggle again
 - tapOn:
     id: "map-style-toggle"
     optional: true
-
 - takeScreenshot: "screenshots/map-style-switched-2"
-
-# Toggle back
 - tapOn:
     id: "map-style-toggle"
     optional: true
-
 - takeScreenshot: "screenshots/map-style-switched-3"
 
-# Verify map is still responsive
 - assertVisible:
     id: "map-screen"
 
+# Heatmap trace colour: the polyline colour is a MapLibre expression, so the
+# screenshots hold it without tiles loading.
+- runFlow:
+    file: helpers/open-map-layers.yaml
+- takeScreenshot: "screenshots/heatmap-trace-baseline"
+- tapOn:
+    id: "map-fit-all"
+- waitForAnimationToEnd:
+    timeout: 2500
+# Fit-all closed the menu.
+- runFlow:
+    file: helpers/open-map-layers.yaml
+- tapOn:
+    id: "map-toggle-heatmap"
+- waitForAnimationToEnd:
+    timeout: 1500
+- takeScreenshot: "screenshots/heatmap-trace-heatmap-on"
+
+# Routes and sections draw as lines, never pins, with the heatmap on. The
+# toggles are data-conditional, so each is tapped only when mounted.
+- runFlow:
+    when:
+      visible:
+        id: "map-toggle-routes"
+    commands:
+      - tapOn:
+          id: "map-toggle-routes"
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - takeScreenshot: "screenshots/no-route-markers-routes-on"
+- runFlow:
+    when:
+      visible:
+        id: "map-toggle-sections"
+    commands:
+      - tapOn:
+          id: "map-toggle-sections"
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - assertVisible:
+          id: "map-toggle-sections"
+      - takeScreenshot: "screenshots/no-route-markers-sections-on"
+
+# World zoom: fit-all over the multi-continent demo bounds must keep the
+# heatmap raster visible.
+- tapOn:
+    id: "map-fit-all"
+- waitForAnimationToEnd:
+    timeout: 2500
+- takeScreenshot: "screenshots/world-zoom-heatmap-fit-all"
+
+# Compass and location controls. 3D mode is skipped: its WebGL WebView
+# crashes on the emulator.
+- tapOn:
+    id: "map-compass"
+    optional: true
+- tapOn:
+    id: "map-location"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "map-screen"
+    timeout: 2000
+
+- assertNotVisible:
+    text: "NaN"
 - takeScreenshot: "screenshots/map-style-switching-complete"

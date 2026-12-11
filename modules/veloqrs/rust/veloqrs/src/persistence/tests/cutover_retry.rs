@@ -574,8 +574,11 @@ fn seed_catalogue(
 ) -> (Vec<String>, Vec<tracematch::GpsPoint>) {
     crate::persistence::clear_persistent_engine();
     let path = dir.path().join("routes.db");
+    // Opened with no owed work started: the repair pass it would arm withdraws
+    // a track the test garbles, so the detect would read a pool that shrinks
+    // under it.
     assert!(
-        crate::persistence::persistent_engine_ffi::persistent_engine_init(
+        crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
             path.to_str().unwrap().to_string()
         )
     );

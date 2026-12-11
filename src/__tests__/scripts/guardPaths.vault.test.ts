@@ -20,25 +20,18 @@ const SCOPED_STYLE_GUARDS = [
   'check:apple-crypto',
   'check:style-owners',
   'check:tracematch-docs',
-  'lint:bare-refresh-control',
-  'lint:bare-spinner',
   'lint:button-row-siblings',
-  'lint:chrome-glyphs',
   'lint:connect-page-titles',
   'lint:connect-terms',
   'lint:connect-theme-subset',
   'lint:connect-toggle-controls',
-  'lint:dark-counterpart',
-  'lint:disabled-ink-content',
   'lint:empty-state-styles',
   'lint:engine-client-forwards',
   'lint:exhaustive-deps-disables',
   'lint:feature-imports',
   'lint:floor-type-styles',
   'lint:font-size-pluck',
-  'lint:ground-token-text',
   'lint:hand-rolled-buttons',
-  'lint:haptics-owner',
   'lint:heading-tokens',
   'lint:hold-durations',
   'lint:icon-sizes',
@@ -49,7 +42,6 @@ const SCOPED_STYLE_GUARDS = [
   'lint:local-card-surfaces',
   'lint:locale-capitals',
   'lint:locale-ellipsis',
-  'lint:lone-spinner-in-padding',
   'lint:maestro-capture-debug',
   'lint:maestro-debug-switch',
   'lint:maestro-open-link',
@@ -58,8 +50,7 @@ const SCOPED_STYLE_GUARDS = [
   'lint:mark-contrast',
   'lint:modal-sheets',
   'lint:generated-name-aliases',
-  'lint:native-header',
-  'lint:paper-spinner',
+  'lint:guard-count',
   'lint:point-shape',
   'lint:press-feedback',
   'lint:question-titles',
@@ -71,28 +62,11 @@ const SCOPED_STYLE_GUARDS = [
   'lint:sentence-case',
   'lint:sheet-headers',
   'lint:single-line-text',
-  'lint:style-alpha',
-  'lint:style-badges',
-  'lint:style-border-width',
-  'lint:style-combos',
-  'lint:style-containers',
-  'lint:style-font-family',
-  'lint:style-font-style',
-  'lint:style-font-weight',
-  'lint:style-icon-size',
-  'lint:style-layout-constants',
-  'lint:style-letter-spacing',
-  'lint:style-line-height',
-  'lint:style-motion',
-  'lint:style-opacity',
-  'lint:style-shadow',
-  'lint:style-size',
-  'lint:style-status-tints',
-  'lint:style-stroke-width',
-  'lint:style-theme-imports',
-  'lint:style-z-index',
-  'lint:switch-owner',
+  'lint:style-literals',
   'lint:tap-targets',
+  'lint:test-placement',
+  'lint:translation-keys',
+  'lint:unchecked-index',
   'lint:verdict-palette',
   'lint:window-dimensions',
 ];
@@ -258,8 +232,6 @@ describe('the guard list', () => {
         'check:matchfile-targets',
         'check:oauth-proxy-types',
         'check:typed-mocks',
-        'ffi:client-reach',
-        'ffi:orphans:check',
         'ffi:reach',
         'lint:connect-alert-owner',
         'lint:connect-bare-controls',
@@ -276,6 +248,21 @@ describe('the guard list', () => {
         ...SCOPED_STYLE_GUARDS,
       ].sort()
     );
+  });
+
+  it('lists one engine-reach guard, carrying the client and orphan findings', () => {
+    const r = spawnSync(process.execPath, [RUNNER, '--json', '--set', 'all'], {
+      cwd: tmpdir(),
+      encoding: 'utf8',
+      env: gitFreeEnv(),
+    });
+    const guards = JSON.parse(r.stdout) as { name: string; catches: string }[];
+    expect(guards.filter((g) => g.name.startsWith('ffi:')).map((g) => g.name)).toEqual([
+      'ffi:reach',
+    ]);
+    const catches = guards.find((g) => g.name === 'ffi:reach')?.catches ?? '';
+    expect(catches).toMatch(/EngineClient method/);
+    expect(catches).toMatch(/only tests call/);
   });
 
   it('names only path prefixes that match a tracked file', () => {
@@ -298,6 +285,28 @@ describe('the guard list', () => {
     expect(dead).toEqual([]);
   });
 
+  it('runs the unchecked-index guard only for a landing that changes a file the project compiles', async () => {
+    const r = spawnSync(process.execPath, [RUNNER, '--json', '--set', 'land'], {
+      cwd: tmpdir(),
+      encoding: 'utf8',
+      env: gitFreeEnv(),
+    });
+    const guards = JSON.parse(r.stdout) as Guard[];
+    const { planGuards } = await loadPlanner();
+    const runsIt = (changed: string[]) =>
+      planGuards(guards, changed).run.some((g) => g.name === 'lint:unchecked-index');
+
+    expect(runsIt(['modules/veloqrs/rust/veloqrs/src/lib.rs'])).toBe(false);
+    expect(runsIt(['docs/x.md'])).toBe(false);
+    expect(runsIt(['src/features/routes/x.ts'])).toBe(true);
+    expect(runsIt(['web/connect/pages/x.tsx'])).toBe(true);
+    expect(runsIt(['modules/veloq-widget/index.ts'])).toBe(true);
+    expect(runsIt(['scripts/store-text.ts'])).toBe(true);
+    expect(runsIt(['scripts/lib/uncheckedIndexErrors.mjs'])).toBe(true);
+    expect(runsIt(['tsconfig.generated.json'])).toBe(true);
+    expect(runsIt(['package-lock.json'])).toBe(true);
+  });
+
   it('runs the engine-facing guards for a landing that touches only a feature file', async () => {
     const r = spawnSync(process.execPath, [RUNNER, '--json', '--set', 'land'], {
       cwd: tmpdir(),
@@ -307,13 +316,7 @@ describe('the guard list', () => {
     const { planGuards } = await loadPlanner();
     const { run } = planGuards(JSON.parse(r.stdout) as Guard[], ['src/features/routes/x.ts']);
     const names = run.map((g) => g.name);
-    for (const name of [
-      'check:bindings-fresh',
-      'ffi:reach',
-      'ffi:client-reach',
-      'ffi:orphans:check',
-      'lint:engine-surface',
-    ]) {
+    for (const name of ['check:bindings-fresh', 'ffi:reach', 'lint:engine-surface']) {
       expect(names).toContain(name);
     }
   });

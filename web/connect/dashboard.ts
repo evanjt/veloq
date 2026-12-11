@@ -6,6 +6,7 @@ import type { Period } from './period';
 import type { Route } from './router';
 import { queryValue } from './router';
 import type { Trend } from './charts/scale';
+import { dayOfWall } from './fitness';
 import type { Methods } from './schema';
 import { orderRows } from './tableOrder';
 import { readScope, SCOPE_SPORTS, writeScope } from './scope';
@@ -19,12 +20,19 @@ export type FitnessChoices = {
   period: Period;
   sport: FitnessSport;
   open: string | null;
+  /** Whether the chart also draws the same dates a year earlier. */
+  lastYear: boolean;
 };
 
 /** The period, sport and open activity an address holds; anything unknown is the default. */
 export function fitnessChoices(route: Route): FitnessChoices {
   const { period, sport } = readScope(route);
-  return { period, sport, open: queryValue(route, 'open') || null };
+  return {
+    period,
+    sport,
+    open: queryValue(route, 'open') || null,
+    lastYear: queryValue(route, 'lastYear') === '1',
+  };
 }
 
 /** The route with these choices written into its query; a default is left out. */
@@ -34,8 +42,9 @@ export function fitnessQuery(route: Route, choices: FitnessChoices): Route {
     period: choices.period,
     sport: choices.sport,
   });
-  const query = scoped.query.filter(([key]) => key !== 'open');
+  const query = scoped.query.filter(([key]) => key !== 'open' && key !== 'lastYear');
   if (choices.open) query.push(['open', choices.open]);
+  if (choices.lastYear) query.push(['lastYear', '1']);
   return { ...scoped, query };
 }
 
@@ -256,30 +265,6 @@ export function decouplingRows(
   );
 }
 
-/** The fitness page's tabs, in the order the tab row shows them. */
-export const FITNESS_TABS = ['overview', 'calendar', 'performance', 'trends'] as const;
-export type FitnessTab = (typeof FITNESS_TABS)[number];
-
-/** The tab an address names; the first when it names none or an unknown one. */
-export function fitnessTabFor(route: Route): FitnessTab {
-  const tab = queryValue(route, 'tab');
-  return (FITNESS_TABS as readonly string[]).includes(tab ?? '')
-    ? (tab as FitnessTab)
-    : FITNESS_TABS[0];
-}
-
-/**
- * Which toolbar controls a tab shows. A control appears only where it governs a panel: the
- * range sets the window of the overview, performance and trends panels, the sport picks the
- * zone and curve reads, and the calendar holds fixed windows.
- */
-export function fitnessControls(tab: FitnessTab): { range: boolean; sport: boolean } {
-  return {
-    range: tab !== 'calendar',
-    sport: tab === 'performance' || tab === 'trends',
-  };
-}
-
 export type WellnessDay = {
   date: string;
   hrv: number | null;
@@ -306,4 +291,53 @@ export function wellnessLanes(days: readonly WellnessDay[]): WellnessLane[] {
     lane('sleep', (day) => (day.sleepSecs === null ? null : day.sleepSecs / 3600)),
     lane('weight', (day) => day.weight),
   ].filter((entry) => entry.values.some((value) => Number.isFinite(value)));
+}
+
+export type ThresholdLane = { key: 'eftp' | 'pace'; unit: string; values: number[] };
+
+type ThresholdHistory = Pick<
+  Methods['settings.thresholdHistory']['result'],
+  'eftp' | 'thresholdPaces'
+>;
+
+/** The metres a pace is counted over and its unit, for a sport that reads as a pace; null for any other. */
+export function paceUnit(sport: string, metric: boolean): { metres: number; unit: string } | null {
+  if (sport === 'Run') {
+    return metric ? { metres: 1000, unit: 'min/km' } : { metres: 1609.344, unit: 'min/mi' };
+  }
+  if (sport === 'Swim') {
+    return metric ? { metres: 100, unit: 'min/100 m' } : { metres: 91.44, unit: 'min/100 yd' };
+  }
+  return null;
+}
+
+/**
+ * The cycling eFTP and the threshold pace over the wellness days, one value per day and NaN where
+ * the read holds none. A day the read names outside the wellness days is not drawn. The pace lane
+ * is the page sport's readings in minutes per the unit of the athlete's system, and a sport that
+ * reads no pace has none. Of two readings on a day, the later is drawn.
+ */
+export function thresholdLanes(
+  days: readonly string[],
+  history: ThresholdHistory,
+  sport: string,
+  metric: boolean
+): ThresholdLane[] {
+  const onDays = (values: Map<string, number>) => days.map((day) => values.get(day) ?? Number.NaN);
+  const eftp = new Map<string, number>();
+  history.eftp.historyDays.forEach((day, i) => {
+    const point = history.eftp.history[i];
+    if (point) eftp.set(day, point.value);
+  });
+  const lanes: ThresholdLane[] = [{ key: 'eftp', unit: 'W', values: onDays(eftp) }];
+  const pace = paceUnit(sport, metric);
+  if (pace) {
+    const minutes = new Map<string, number>();
+    for (const reading of history.thresholdPaces) {
+      if (reading.sport !== sport) continue;
+      minutes.set(dayOfWall(reading.date), pace.metres / reading.pace.speed / 60);
+    }
+    lanes.push({ key: 'pace', unit: pace.unit, values: onDays(minutes) });
+  }
+  return lanes;
 }

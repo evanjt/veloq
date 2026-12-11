@@ -172,19 +172,19 @@ describeWithChromium('the connect screenshot tool', () => {
   }, 900_000);
 
   it('fails the run, naming the capture it repeats, when two captures draw the same PNG', async () => {
-    const backup = ROUTES['settings-backup'] as Capture;
+    const backup = ROUTES['library-backup'] as Capture;
     const report = await captureScreenshots({
       out,
-      routes: ['settings-backup', 'settings-backup-again'],
-      captures: { 'settings-backup': backup, 'settings-backup-again': { ...backup } },
+      routes: ['library-backup', 'library-backup-again'],
+      captures: { 'library-backup': backup, 'library-backup-again': { ...backup } },
       sizes: [{ width: 1280, height: 800 }],
       chromium: chromium as string,
     });
     expect(report.failed.map((failure) => `${failure.name} ${failure.scheme}`)).toEqual([
-      'settings-backup-again light',
-      'settings-backup-again dark',
+      'library-backup-again light',
+      'library-backup-again dark',
     ]);
-    expect(report.failed[0]?.message).toContain('settings-backup');
+    expect(report.failed[0]?.message).toContain('library-backup');
     expect(exitStatus(report)).toBe(1);
   }, 120_000);
 

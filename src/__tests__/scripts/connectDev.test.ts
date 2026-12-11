@@ -49,10 +49,14 @@ interface Reply {
   text: () => Promise<string>;
 }
 
-/** Jest's environment replaces `fetch`, so the server is asked over `node:http`. */
+/**
+ * Jest's environment replaces `fetch`, so the server is asked over `node:http`. Each request opens
+ * its own connection: a reused keep-alive connection can be one the server has closed while idle,
+ * and a request sent on it is reset.
+ */
 const get = (path: string): Promise<Reply> =>
   new Promise((done, fail) => {
-    httpGet(new URL(path, dev.url), (res) => {
+    httpGet(new URL(path, dev.url), { agent: false }, (res) => {
       let body = '';
       res.on('data', (chunk) => (body += chunk));
       res.on('end', () => done({ status: res.statusCode ?? 0, text: async () => body }));
@@ -102,6 +106,14 @@ describe('connect dev server', () => {
 
     expect((await get('/?phone=nonsense')).status).toBe(400);
     expect((await get('/__dev/shim.js?phone=nonsense')).status).toBe(400);
+  });
+
+  it('answers a request after the server has closed an idle connection', async () => {
+    expect((await get('/__dev/reload.js')).status).toBe(200);
+    // Holds the event loop past the server's default keep-alive timeout of 5 s, so the server
+    // closes the idle connection before the next request is sent.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6_000);
+    expect((await get('/__dev/reload.js')).status).toBe(200);
   });
 
   it('refuses a path outside the build', async () => {

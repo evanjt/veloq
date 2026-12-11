@@ -63,6 +63,9 @@ appId: ${APP_ID}
             id: "param-slider-${KEY}"
           direction: LEFT
           duration: 700
+# The first result can land during the drag and lowers the sheet to its summary.
+- runFlow:
+    file: expand-preview-sheet.yaml
 - copyTextFrom:
     id: "param-edit-${KEY}"
 - assertTrue:

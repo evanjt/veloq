@@ -13,12 +13,22 @@ export function NavLink(props: {
   tab?: string;
   /** Shown as the browser's tooltip, for a link whose label is hidden. */
   title?: string | undefined;
+  /** The keys that open the link, drawn at its right and named to assistive technology. */
+  keys?: string | undefined;
 }) {
   return (
     <KitNavLink
       href={props.href}
       label={props.label}
       leftSection={props.icon}
+      rightSection={
+        props.keys ? (
+          <span className="chord" aria-hidden="true">
+            {props.keys}
+          </span>
+        ) : undefined
+      }
+      aria-keyshortcuts={props.keys}
       active={props.current}
       aria-current={props.current ? 'page' : undefined}
       data-tab={props.tab}

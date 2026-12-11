@@ -68,7 +68,7 @@ function streams(overrides: StreamArrays = {}): ActivityStreams {
 describe('why buildChartData has nothing to draw', () => {
   const configs = { power: powerConfig() } as Record<ChartTypeId, ChartConfig>;
 
-  it('names a missing distance stream when the axis is distance and time exists', () => {
+  vaultIt('names a missing distance stream when the axis is distance and time exists', () => {
     const result = buildChartData(
       streams({ distance: [] }),
       ['power'],
@@ -200,7 +200,7 @@ describe('laneReadout at rest', () => {
     expect(result.value).toBe('');
   });
 
-  it('skips NaN and Infinity values', () => {
+  vaultIt('skips NaN and Infinity values', () => {
     const result = idle(
       powerConfig(),
       streams({ watts: [100, NaN, 200, Infinity, -Infinity] }),
@@ -425,7 +425,7 @@ describe('thinning keeps a short spike', () => {
     expect(Math.max(...result.chartData.map((p) => p.power))).toBe(SPIKE_PEAK);
   });
 
-  it('keeps a run of missing samples as a break in the line', () => {
+  vaultIt('keeps a run of missing samples as a break in the line', () => {
     const gappy = watts.map((v, i) => (i >= 1000 && i < 1100 ? NaN : v));
     const streams = streamsFromArrays({ time, watts: gappy });
     const result = buildChartData(streams, ['power'], configs, true, 'time', 300);
@@ -448,14 +448,14 @@ describe('minMaxBuckets', () => {
     expect(minMaxBuckets(x, [5, 5, 9, 5, 1, 5, 5, 5], 1)).toEqual([0, 2, 4, 7]);
   });
 
-  it('keeps one missing sample per span so the line breaks', () => {
+  vaultIt('keeps one missing sample per span so the line breaks', () => {
     const x = Array.from({ length: 12 }, (_, i) => i);
     const values = [1, 1, NaN, NaN, NaN, 1, 1, 1, 1, 1, 1, 1];
     const kept = minMaxBuckets(x, values, 2);
     expect(kept.filter((i) => Number.isNaN(values[i]))).toEqual([2]);
   });
 
-  it('returns nothing for an empty stream and the whole of a short one', () => {
+  vaultIt('returns nothing for an empty stream and the whole of a short one', () => {
     expect(minMaxBuckets([], [], 300)).toEqual([]);
     expect(minMaxBuckets([0, 1, 2], [3, 4, 5], 3)).toEqual([0, 1, 2]);
   });
@@ -465,8 +465,142 @@ describe('minMaxBuckets', () => {
     expect(minMaxBuckets(x, [3, 8, 2, 3, 3, 6], 2)).toEqual([0, 1, 2, 5]);
   });
 
-  it('carries a sample with a non-finite x into the span before it', () => {
+  vaultIt('carries a sample with a non-finite x into the span before it', () => {
     const x = [0, 1, NaN, 3, 4, 5];
     expect(minMaxBuckets(x, [1, 1, 9, 1, 1, 1], 1)).toEqual([0, 2, 5]);
+  });
+});
+
+describe('interval band placement', () => {
+  /**
+   * Scenario: intervals.icu indexes its intervals into the stream as it sent it,
+   * and both stream readers drop every sample whose `latlng` is missing before
+   * the chart ever sees it. A band placed by raw index therefore lands one
+   * sample later for every dropped sample before it. Measured on 60 activities:
+   * 328 of 876 band edges displaced, median 167 s, worst 1855 s.
+   *
+   * Expected behaviour: a band is placed by the interval's elapsed seconds,
+   * looked up in the reduced `time` series, which reproduced all 876 edges
+   * exactly on that corpus. The raw index stays as the fallback for a body that
+   * carries no seconds.
+   */
+
+  /**
+   * Ten seconds recorded, four of them without a fix. The reader keeps the six
+   * with coordinates, so raw index 8 is reduced index 4.
+   */
+  function reducedStreams(): ActivityStreams {
+    return streamsFromArrays({
+      time: [0, 1, 2, 3, 8, 9],
+      distance: [0, 10, 20, 30, 80, 90],
+    });
+  }
+
+  /** Any field may be missing, as a body from the API sometimes leaves one out. */
+  function interval(over: {
+    [K in keyof ActivityInterval]?: ActivityInterval[K] | undefined;
+  }): ActivityInterval {
+    return {
+      id: 1,
+      kind: FfiIntervalKind.Work,
+      startIndex: 8,
+      endIndex: 9,
+      startTime: 8,
+      endTime: 9,
+      distance: 10,
+      movingTime: 1,
+      averageSpeed: 10,
+      ...over,
+    } as ActivityInterval;
+  }
+
+  describe('where an interval band lands when samples were dropped', () => {
+    it('places the band at the second the athlete rode, not the raw index', () => {
+      const bands = computeIntervalBands([interval({})], 6, reducedStreams(), 'time', true, 'Ride');
+
+      expect(bands[0].startX).toBe(8);
+      expect(bands[0].endX).toBe(9);
+    });
+
+    it('reads the distance axis at the index the seconds lookup returned', () => {
+      const bands = computeIntervalBands(
+        [interval({})],
+        6,
+        reducedStreams(),
+        'distance',
+        true,
+        'Ride'
+      );
+
+      expect(bands[0].startX).toBe(0.08);
+      expect(bands[0].endX).toBe(0.09);
+    });
+
+    it('places a clean activity exactly where it does today', () => {
+      const clean = streamsFromArrays({ time: [0, 1, 2, 3, 4], distance: [0, 10, 20, 30, 40] });
+
+      const bands = computeIntervalBands(
+        [interval({ startIndex: 1, endIndex: 3, startTime: 1, endTime: 3 })],
+        5,
+        clean,
+        'time',
+        true,
+        'Ride'
+      );
+
+      expect(bands[0].startX).toBe(1);
+      expect(bands[0].endX).toBe(3);
+    });
+
+    it('takes the nearest sample when the second itself was dropped', () => {
+      const bands = computeIntervalBands(
+        [interval({ startTime: 5, endTime: 9, startIndex: 5, endIndex: 9 })],
+        6,
+        reducedStreams(),
+        'time',
+        true,
+        'Ride'
+      );
+
+      expect(bands[0].startX).toBe(8);
+      expect(bands[0].endX).toBe(9);
+    });
+
+    it('falls back to the raw index for an interval with no seconds', () => {
+      const bands = computeIntervalBands(
+        [interval({ startTime: undefined, endTime: undefined, startIndex: 1, endIndex: 2 })],
+        6,
+        reducedStreams(),
+        'time',
+        true,
+        'Ride'
+      );
+
+      expect(bands[0].startX).toBe(1);
+      expect(bands[0].endX).toBe(2);
+    });
+
+    it('still renders on the distance axis when the body carries no time series', () => {
+      const noTime = streamsFromArrays({ distance: [0, 10, 20, 30, 80, 90] });
+
+      const bands = computeIntervalBands([interval({})], 6, noTime, 'distance', true, 'Ride');
+
+      expect(bands).toHaveLength(1);
+      expect(bands[0].endX).toBe(0.09);
+    });
+
+    it('ends the last interval on the final sample when its seconds run past the stream', () => {
+      const bands = computeIntervalBands(
+        [interval({ startTime: 2, endTime: 400, startIndex: 2, endIndex: 400 })],
+        6,
+        reducedStreams(),
+        'time',
+        true,
+        'Ride'
+      );
+
+      expect(bands[0].startX).toBe(2);
+      expect(bands[0].endX).toBe(9);
+    });
   });
 });

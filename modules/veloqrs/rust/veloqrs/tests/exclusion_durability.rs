@@ -331,6 +331,7 @@ fn a_per_lap_exclusion_survives_a_recut_that_changes_the_lap_count() {
 /// in the section's times. A trim cannot reach this, since a pass over the
 /// whole line runs every stretch of it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_lap_exclusion_does_not_move_onto_a_lone_traversal_far_from_it_after_a_recut() {
     let dir = TempDir::new().unwrap();
     let corpus = corpus();
@@ -420,6 +421,7 @@ fn a_per_lap_exclusion_survives_a_reattach() {
 /// must keep their exclusions too. The catalogue save may not treat the
 /// junction rows as disposable.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_exclusion_survives_a_redetect() {
     let dir = TempDir::new().unwrap();
     let (mut engine, sid, member) = engine_with_excludable(&dir);
@@ -438,6 +440,7 @@ fn an_exclusion_survives_a_redetect() {
 
 /// Per-lap state must also ride across a re-detect of the same set.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_per_lap_exclusion_survives_a_redetect() {
     let dir = TempDir::new().unwrap();
     let (mut engine, sid, lap) = engine_with_lapped_member(&dir);
@@ -462,6 +465,7 @@ fn a_per_lap_exclusion_survives_a_redetect() {
 /// through the capture and reapply carry, not the attach path. The excluded
 /// lap lands on one rebuilt row and does not widen to the whole activity.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_lap_exclusion_survives_a_detection_save_that_changes_the_row_count() {
     let dir = TempDir::new().unwrap();
     let (mut engine, sid, lap) = engine_with_lapped_member(&dir);
@@ -570,6 +574,7 @@ fn an_exclusion_survives_a_reference_change() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn excluding_refreshes_the_performance_panel() {
     let dir = TempDir::new().unwrap();
     let (mut engine, sid, member) = engine_with_excludable(&dir);
@@ -591,6 +596,7 @@ fn excluding_refreshes_the_performance_panel() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn including_refreshes_the_performance_panel() {
     let dir = TempDir::new().unwrap();
     let (mut engine, sid, member) = engine_with_excludable(&dir);

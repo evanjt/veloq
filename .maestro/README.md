@@ -22,10 +22,11 @@ Flows are organized into tiers via tags. CI runs different tiers based on the ev
 
 | Tier | Tag | When | Purpose |
 |------|-----|------|---------|
-| **tier0** | `tier0` | Every push | Smoke test, app launches |
-| **tier1** | `tier1` | Every push | Critical path, auth, navigation |
+| **core** | `core` | Every push to main | The gate: 15 flows, one per screen kind the app has |
+| **tier0** | `tier0` | On request | Smoke test, app launches |
+| **tier1** | `tier1` | On request | Critical path, auth, navigation |
 | **tier2** | `tier2` | PRs to main | Feature coverage, all screens |
-| **tier3** | `tier3` | Nightly / manual | Stress tests, rapid interactions |
+| **tier3** | `tier3` | On request | Stress tests, rapid interactions |
 | **tier4** | `tier4` | Manual only | Tag sweep for screenshot flows that need no input |
 | **tier5** | `tier5` | Run by path | Flows that need inputs or device setup, run through their own script |
 
@@ -44,7 +45,8 @@ Flows are organized into tiers via tags. CI runs different tiers based on the ev
 | Command | Tiers | Description |
 |---------|-------|-------------|
 | `npm run maestro:smoke` | tier0 | Basic app launch + demo mode |
-| `npm run maestro:gate` | tier0+tier1 | Smoke + critical path |
+| `npm run maestro:gate` | core, excluding `flaky` | The gate set |
+| `npm run maestro:core` | core, excluding `flaky` | The gate set, by its tag |
 | `npm run maestro:test` | tier0+tier1+tier2 | Full regression suite |
 | `npm run maestro:stress` | tier3 | Stress tests only |
 | `npm run maestro:screenshots` | tier4 | Screenshot sweep (no flow is tier4 today) |
@@ -63,7 +65,7 @@ scripts/with-maestro.sh test .maestro/navigation-main-tabs.yaml
 ### Run by Tag
 
 ```bash
-scripts/with-maestro.sh test .maestro/ --include-tags=tier0,tier1
+scripts/with-maestro.sh test .maestro/ --include-tags=core
 ```
 
 ## Shared Helpers
@@ -101,9 +103,7 @@ Usage in a flow:
 | Flow | Tier | Purpose |
 |------|------|---------|
 | `smoke.yaml` | tier0 | Basic app launch, demo mode entry |
-| `critical-path.yaml` | tier1 | Full navigation through all tabs |
 | `auth-demo-mode.yaml` | tier1 | Demo mode authentication flow |
-| `auth-api-key-validation.yaml` | tier1 | API key error handling |
 
 ### Navigation (tier2)
 
@@ -128,18 +128,19 @@ Usage in a flow:
 | `route-detail.yaml` | tier2 | Route detail navigation |
 | `section-detail.yaml` | tier2 | Section detail navigation |
 | `section-rename.yaml` | tier2 | Section rename flow |
-| `activity-charts.yaml` | tier2 | Activity chart rendering |
+| `activity-chart-types.yaml` | core, tier2, pack-activity | Every chart type, invalid-value checks and ten rounds of rapid toggling on one activity |
+| `activity-detail-overview.yaml` | tier2, pack-activity | Scroll, map, chart scrub, zones row, interval table and the section encounter cards of one activity |
+| `activity-sections-tab.yaml` | tier2, pack-activity | The sections tab: long-press highlight and scrub, clipped card Hide, swipe-to-hide and the `?tab=` links |
 | `activity-card-stats.yaml` | tier2 | Activity card statistics |
-| `activity-gpx-export.yaml` | tier2 | GPX export button |
+| `activity-gpx-export-validation.yaml` | tier3, pack-activity | GPX export, alone because it leaves the app for the share sheet |
 | `activity-section-matches.yaml` | tier2 | Section matches on activity |
 | `stats-power-curve.yaml` | tier2 | Power curve display |
-| `data-verification.yaml` | tier2 | Data display verification |
+| `data-verification.yaml` | tier2, pack-data | Invalid-value checks across home, fitness, routes and one activity; it spans screens, so it joins no activity group |
 
 ### Settings (tier2)
 
 | Flow | Tier | Purpose |
 |------|------|---------|
-| `settings-theme.yaml` | tier2 | Theme switching |
 | `settings-logout.yaml` | tier2 | Logout returns to login |
 | `settings-cache.yaml` | tier2 | Cache clear button |
 | `settings-language.yaml` | tier2 | Language options |
@@ -148,18 +149,14 @@ Usage in a flow:
 
 | Flow | Tier | Purpose |
 |------|------|---------|
-| `map-comprehensive.yaml` | tier2 | Full map functionality |
+| `regional-map-toggles.yaml` | core, tier2 | Layer toggles and repeated toggling |
+| `map-style-switching.yaml` | tier2 | Map styles, heatmap trace colour, route and section lines, world zoom, compass |
 | `map-timeline.yaml` | tier2 | Map timeline scrubbing |
 
 ### Stress Tests (tier3)
 
 | Flow | Tier | Purpose |
 |------|------|---------|
-| `stress-activity-cycling.yaml` | tier3 | Rapid activity switching |
-| `stress-activity-sections.yaml` | tier3 | Section loading under stress |
-| `stress-chart-scrubbing.yaml` | tier3 | Rapid chart scrubbing |
-| `stress-map-toggles.yaml` | tier3 | Map toggle stress test |
-| `stress-navigation-rapid.yaml` | tier3 | Rapid navigation switching |
 | `stress-timeline-scrub.yaml` | tier3 | Timeline scrubbing performance |
 
 ### Screenshots (tier4)
@@ -259,10 +256,10 @@ locked and every later step then fails on a missing `control-pause`.
 
 E2E tests run in `.github/workflows/e2e-gate.yml` (after every push to main,
 called by `build.yml` on the production apps that push built, with
-`APP_ID=com.veloq.app`) and `.github/workflows/e2e.yml` (daily at 03:00 UTC, and
-by dispatch, on the development build):
+`APP_ID=com.veloq.app`) and `.github/workflows/e2e.yml` (by dispatch only, on the
+development build):
 
-- **Every push to main**: tier0 + tier1 on Android, excluding `flaky`, each
+- **Every push to main**: the 15 `core` flows on Android, excluding `flaky`, each
   failed flow retried once. The quarantined `flaky` flows run in the same job
   as a non-blocking check.
 - **Pushes touching a map surface**: the `pack-map` flows run on Android in an
@@ -273,7 +270,7 @@ by dispatch, on the development build):
   `pack-map` flows run on an iOS simulator too, from the production simulator app
   the push's iOS build makes. A dependency bump that breaks the iOS map changes
   nothing else.
-- **Daily, or dispatched with a tier list**: tier0 to tier3 on both platforms.
+- **Dispatched, with a tier list**: tier0 to tier3 on both platforms.
   Android runs as one job. iOS runs as shards by pack, narrowed by tier where
   one pack is too slow, each inside an hour. The shard list sits in the
   `e2e-ios` matrix in `e2e.yml`.

@@ -63,14 +63,24 @@ fn three_rides(dir: &TempDir) -> PersistentEngine {
 fn the_preview_counts_only_the_rides_the_radius_reaches() {
     let dir = TempDir::new().unwrap();
     let engine = three_rides(&dir);
+    // (label, radius in metres, rides the radius touches)
+    let cases = [
+        (
+            "the_preview_counts_only_the_rides_the_radius_reaches",
+            100.0,
+            1,
+        ),
+        ("the_off_position_reaches_nothing", 0.0, 0),
+    ];
+    for (label, radius, touched) in cases {
+        let preview = engine
+            .export_privacy_preview(HOME_LAT, HOME_LNG, radius)
+            .expect("preview");
 
-    let preview = engine
-        .export_privacy_preview(HOME_LAT, HOME_LNG, 100.0)
-        .expect("preview");
-
-    assert_eq!(preview.with_track, 3);
-    assert_eq!(preview.touched, 1);
-    assert_eq!(preview.dropped, 0);
+        assert_eq!(preview.with_track, 3, "{label}");
+        assert_eq!(preview.touched, touched, "{label}");
+        assert_eq!(preview.dropped, 0, "{label}");
+    }
 }
 
 #[test]
@@ -89,20 +99,6 @@ fn widening_the_radius_reaches_more_rides() {
     assert_eq!(tight.touched, 1);
     assert_eq!(wide.touched, 2);
     assert_eq!(wide.with_track, tight.with_track);
-}
-
-#[test]
-fn the_off_position_reaches_nothing() {
-    let dir = TempDir::new().unwrap();
-    let engine = three_rides(&dir);
-
-    let preview = engine
-        .export_privacy_preview(HOME_LAT, HOME_LNG, 0.0)
-        .expect("preview");
-
-    assert_eq!(preview.with_track, 3);
-    assert_eq!(preview.touched, 0);
-    assert_eq!(preview.dropped, 0);
 }
 
 #[test]

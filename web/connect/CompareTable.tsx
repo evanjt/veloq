@@ -1,14 +1,17 @@
-// The compare table: one column per compared activity, a row per figure, the
-// best value in each row marked.
+// The compare table: one row per compared activity in its compare colour, a column per figure,
+// the best value in each column marked.
 
 import { useTranslation } from 'react-i18next';
 
 import { compareColour, compareRows, MAX_COMPARED, type Pass } from './compare';
 import type { Card, Detail } from './feedReads';
+import { dayTextOf } from './format';
 import { useTableLabels } from './tableLabels';
 import { DataTable, type Column } from './ui';
 
-/** One column per compared activity, the best value in each row marked. */
+type Compared = { card: Card; at: number };
+
+/** One row per compared activity, the best value in each figure's column marked. */
 export function CompareTable(props: {
   cards: Card[];
   details: Readonly<Record<string, Detail | undefined>>;
@@ -19,23 +22,28 @@ export function CompareTable(props: {
 }) {
   const { t } = useTranslation();
   const labels = useTableLabels();
-  const rows = compareRows(props.cards, props.details, props.passes);
-  const columns: Column<(typeof rows)[number]>[] = [
+  const figures = compareRows(props.cards, props.details, props.passes);
+  const rows: Compared[] = props.cards.map((card, at) => ({ card, at }));
+  const columns: Column<Compared>[] = [
     {
-      key: 'fact',
-      header: '',
-      label: t('connectPage.compare.fact'),
-      cellProps: () => ({ 'data-fact': true }),
-      cell: (row) => t(row.label),
-    },
-    ...props.cards.map((card, at) => ({
-      key: card.id,
-      header: <a href={`#/activity/${encodeURIComponent(card.id)}`}>{card.name}</a>,
-      label: card.name,
+      key: 'activity',
+      header: t('connectPage.compare.activity'),
       clip: true,
-      headerClass: `compare-${compareColour(at)}`,
-      cellProps: (row: (typeof rows)[number]) => ({ 'data-best': row.cells[at]?.best }),
-      cell: (row: (typeof rows)[number]) => row.cells[at]?.text,
+      primary: true,
+      cellProps: (row) => ({ className: `compare-${compareColour(row.at)}`, title: row.card.name }),
+      cell: (row) => <a href={`#/activity/${encodeURIComponent(row.card.id)}`}>{row.card.name}</a>,
+    },
+    {
+      key: 'date',
+      header: t('connectPage.columns.date'),
+      cell: (row) => (row.card.startDateLocal ? dayTextOf(row.card.startDateLocal) : null),
+    },
+    ...figures.map((figure) => ({
+      key: figure.label,
+      header: t(figure.label),
+      numeric: true,
+      cellProps: (row: Compared) => ({ 'data-best': figure.cells[row.at]?.best }),
+      cell: (row: Compared) => figure.cells[row.at]?.text,
     })),
   ];
   return (
@@ -55,9 +63,10 @@ export function CompareTable(props: {
           label={t('connectPage.compare.heading', { count: props.cards.length })}
           tableId="compare"
           labels={labels}
+          bar="selection"
           columns={columns}
           rows={rows}
-          rowKey={(row) => row.label}
+          rowKey={(row) => row.card.id}
         />
       </div>
     </section>

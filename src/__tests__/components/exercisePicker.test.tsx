@@ -6,7 +6,8 @@
  */
 
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Keyboard } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ExercisePicker } from '@/features/strength/components/ExercisePicker';
 
@@ -142,5 +143,34 @@ describe('the exercise picker', () => {
     await fireEvent.press(screen.getByTestId('body-biceps'));
     await fireEvent.press(screen.getByTestId('body-chest'));
     expect(keys()).toEqual(['barbell_bench_press']);
+  });
+
+  it('gives the body pair up while the keyboard is open, so the results show above the keyboard', async () => {
+    const listeners = new Map<string, (() => void)[]>();
+    const addListener = jest.spyOn(Keyboard, 'addListener').mockImplementation(((
+      name: string,
+      listener: () => void
+    ) => {
+      listeners.set(name, [...(listeners.get(name) ?? []), listener]);
+      return { remove: () => {} };
+    }) as never);
+    const emit = (name: 'keyboardDidShow' | 'keyboardDidHide') =>
+      act(() => (listeners.get(name) ?? []).forEach((listener) => listener()));
+
+    try {
+      await render(<ExercisePicker gender="male" onPick={jest.fn()} />);
+      expect(screen.getByTestId('body-biceps')).toBeTruthy();
+
+      emit('keyboardDidShow');
+      expect(screen.queryByTestId('body-biceps')).toBeNull();
+      await fireEvent.changeText(screen.getByTestId('picker-search'), 'curl');
+      expect(keys()).toEqual(['barbell_curl', 'dumbbell_curl']);
+
+      emit('keyboardDidHide');
+      expect(screen.getByTestId('body-biceps')).toBeTruthy();
+      expect(keys()).toEqual(['barbell_curl', 'dumbbell_curl']);
+    } finally {
+      addListener.mockRestore();
+    }
   });
 });

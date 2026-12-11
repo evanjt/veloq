@@ -1,12 +1,9 @@
 /**
- * Scenario: the landing gate ran the vault suites, nextest, clippy, the Android JVM build, the
- * detector suites, lint, format and every style guard, so a one-line landing held the queue for
- * seven to ten minutes and every job paid the same run before reporting.
- * Expected behaviour: the gate judges only that the merged tree builds and keeps data safe. A
- * landing plans the type check and the data-safety guards, and adds `cargo check` of the engine
- * when it touches Rust, and the migration checksum test when it touches a migration, the schema or
- * the checksum golden. `--list-guards` names the commit hook's guards: every whole-tree one, and the
- * path-scoped ones whose paths the landing touches.
+ * Scenario: the land gate planned guards, Jest, lib tests and a job mode that the lander's landing
+ * gate never runs, so tickets against them changed nothing that ran.
+ * Expected behaviour: the gate plans `types`, and `rust-check` when a path under the engine, the
+ * lockfile or `.cargo` changes. `--canary` plans the whole-suite lanes. A failing lane is printed
+ * as `--- gate: <lane> failed`.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -31,322 +28,188 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-const ENGINE_SRC = 'modules/veloqrs/rust/veloqrs/src';
-const ENGINE_FILE = `${ENGINE_SRC}/lib.rs`;
-const LIB_TESTS = 'cargo nextest run -p veloqrs --lib';
-
 function write(root: string, path: string, text: string): void {
   mkdirSync(dirname(join(root, path)), { recursive: true });
   writeFileSync(join(root, path), text);
 }
 
-function commit(root: string, message: string): void {
-  runGit(['add', '-A'], root);
-  runGit(['commit', '-q', '-m', message], root);
-}
-
-function fixture(): { root: string; base: string } {
+function fixture(): string {
   const root = mkdtempSync(join(tmpdir(), 'land-gate-lanes-'));
   roots.push(root);
-  mkdirSync(join(root, 'scripts'));
-  for (const script of ['land-gate.sh', 'bounded-step.sh', 'run-guards.mjs']) {
+  mkdirSync(join(root, 'scripts/lib'), { recursive: true });
+  for (const script of [
+    'land-gate.sh',
+    'bounded-step.sh',
+    'gate-tracematch.sh',
+    'gate-lane-env.sh',
+    'gate-oom.sh',
+    'ci-required.mjs',
+    'ci-areas.mjs',
+    'judge-against-main.mjs',
+    'lib/judge-against-main.js',
+  ]) {
     cpSync(join(ROOT, 'scripts', script), join(root, 'scripts', script));
   }
-  cpSync(join(ROOT, 'scripts/lib'), join(root, 'scripts/lib'), { recursive: true });
-  write(root, ENGINE_FILE, 'pub fn one() {}\n');
-  write(root, `${ENGINE_SRC}/persistence/activities.rs`, 'pub fn a() {}\n');
-  write(root, `${ENGINE_SRC}/net/import/mod.rs`, 'pub fn b() {}\n');
-  write(root, 'src/features/feature.ts', 'export const feature = 1;\n');
-  write(root, 'web/connect/pages/Page.tsx', 'export const Page = () => null;\n');
-  write(root, 'modules/widget/android/src/Worker.kt', 'class Worker\n');
-  write(root, 'modules/veloqrs/rust/tracematch/src/lib.rs', '// detector\n');
-  write(root, 'src/plugins/withWidget.js', 'module.exports = {};\n');
+  write(root, 'README.txt', 'one\n');
   runGit(['init', '-q', '-b', 'main'], root);
-  commit(root, 'Base');
-  const base = runGit(['rev-parse', 'HEAD'], root).trim();
-  runGit(['checkout', '-q', '-b', 'landing'], root);
-  return { root, base };
+  runGit(['add', '-A'], root);
+  runGit(['commit', '-q', '-m', 'Base'], root);
+  runGit(['checkout', '-q', '-b', 'job'], root);
+  return root;
 }
 
-function plan(
-  root: string,
-  flag: '--list-lanes' | '--list-guards',
-  base: string,
-  env: Record<string, string> = {}
-): string[] {
-  const run = spawnSync('sh', ['scripts/land-gate.sh', flag, base], {
+function run(root: string, args: string[], env: Record<string, string> = {}) {
+  const clean = gitFreeEnv();
+  for (const key of Object.keys(clean)) if (key.startsWith('VELOQ_LAND_')) delete clean[key];
+  return spawnSync('sh', ['scripts/land-gate.sh', ...args], {
     cwd: root,
-    env: { ...gitFreeEnv(), ...env },
+    env: { ...clean, ...env },
     encoding: 'utf8',
     timeout: 60_000,
   });
-  expect(run.stderr).toBe('');
-  expect(run.status).toBe(0);
-  return run.stdout.split('\n').filter(Boolean);
 }
 
-function guardKinds(): Map<string, string> {
-  const run = spawnSync(process.execPath, ['scripts/run-guards.mjs', '--set', 'all', '--json'], {
-    cwd: ROOT,
-    encoding: 'utf8',
-    env: gitFreeEnv(),
-  });
-  expect(run.status).toBe(0);
-  const guards = JSON.parse(run.stdout) as { name: string; kind: string }[];
-  return new Map(guards.map((guard) => [guard.name, guard.kind]));
+function lanes(root: string, args: string[], env: Record<string, string> = {}): string[] {
+  const result = run(root, ['--list-lanes', ...args], env);
+  expect(result.stderr).toBe('');
+  expect(result.status).toBe(0);
+  return result.stdout.split('\n').filter(Boolean);
 }
 
-describe('the landing gate plans only the build and data-safety lanes', () => {
-  it('plans the type check, the guards and the Jest suites for a TypeScript change', () => {
-    const { root, base } = fixture();
-    write(root, 'src/features/feature.ts', 'export const feature = 2;\n');
-    commit(root, 'Change the feature');
-
-    expect(plan(root, '--list-lanes', base)).toEqual([
-      'types',
-      'guards',
-      'jest',
-      'jest: scripts/land-jest.sh',
-    ]);
+describe('the landing gate plans the type check, and cargo check on a Rust path', () => {
+  it('plans types alone for a TypeScript path', () => {
+    expect(lanes(fixture(), [], { VELOQ_LAND_PATHS: 'src/a.ts' })).toEqual(['types']);
   });
 
-  it('adds cargo check of the engine for a Rust change, and no test or lint lane', () => {
-    const { root, base } = fixture();
-    write(root, ENGINE_FILE, 'pub fn one() {}\npub fn two() {}\n');
-    commit(root, 'Change the engine');
+  it.each(['modules/veloqrs/rust/veloqrs/src/lib.rs', 'Cargo.lock', '.cargo/config.toml'])(
+    'adds rust-check for %s',
+    (path) => {
+      expect(lanes(fixture(), [], { VELOQ_LAND_PATHS: `src/a.ts ${path}` })).toEqual([
+        'types',
+        'rust-check',
+      ]);
+    }
+  );
 
-    expect(plan(root, '--list-lanes', base)).toEqual([
-      'types',
-      'guards',
-      'rust-check',
-      'rust-lib-tests',
-      'rust-check: cargo check -p veloqrs',
-      `rust-lib-tests: ${LIB_TESTS}`,
-    ]);
+  it('reads the paths one per line, as the lander gives them', () => {
+    const paths = 'src/a.ts\nmodules/veloqrs/rust/veloqrs/src/lib.rs\n';
+    expect(lanes(fixture(), [], { VELOQ_LAND_PATHS: paths })).toEqual(['types', 'rust-check']);
   });
 
-  it('runs only the lib tests of the modules a Rust change touches', () => {
-    const { root, base } = fixture();
-    write(root, `${ENGINE_SRC}/persistence/activities.rs`, 'pub fn a() {}\npub fn c() {}\n');
-    write(root, `${ENGINE_SRC}/net/import/mod.rs`, 'pub fn b() {}\npub fn d() {}\n');
-    commit(root, 'Change two modules');
+  it('plans from the diff against the landing base when no paths are given', () => {
+    const root = fixture();
+    const base = runGit(['rev-parse', 'HEAD'], root).trim();
+    write(root, 'modules/veloqrs/rust/veloqrs/src/lib.rs', 'pub fn one() {}\n');
+    runGit(['add', '-A'], root);
+    runGit(['commit', '-q', '-m', 'Change the engine'], root);
 
-    expect(plan(root, '--list-lanes', base)).toContain(
-      `rust-lib-tests: ${LIB_TESTS} --no-tests=pass -E 'test(/^(net::import::|persistence::activities::)/)'`
-    );
+    expect(lanes(root, [], { VELOQ_LAND_BASE: base })).toEqual(['types', 'rust-check']);
   });
 
-  it('runs the tests of the module a test file beside it belongs to', () => {
-    const { root, base } = fixture();
-    write(root, `${ENGINE_SRC}/persistence/tests/climb_bests.rs`, '#[test]\nfn a() {}\n');
-    commit(root, 'Change a test file');
-
-    expect(plan(root, '--list-lanes', base)).toContain(
-      `rust-lib-tests: ${LIB_TESTS} --no-tests=pass -E 'test(/^(persistence::climb_bests::)/)'`
-    );
-  });
-
-  it('runs no lib tests for a landing that touches no Rust source file', () => {
-    const { root, base } = fixture();
-    write(root, `${ENGINE_SRC}/migrations/0000_fixture.sql`, 'changed\n');
-    commit(root, 'Change a migration');
-
-    expect(plan(root, '--list-lanes', base)).not.toContain('rust-lib-tests');
-  });
-
-  it('plans no native, detector or vault lane for the paths that once fed them', () => {
-    const { root, base } = fixture();
-    write(root, 'modules/widget/android/src/Worker.kt', 'class Worker2\n');
-    write(root, 'modules/veloqrs/rust/tracematch/src/lib.rs', '// detector moved\n');
-    write(root, 'src/plugins/withWidget.js', 'module.exports = { a: 1 };\n');
-    commit(root, 'Change the native and detector paths');
-
-    expect(plan(root, '--list-lanes', base)).toEqual([
-      'types',
-      'guards',
-      'jest',
-      'rust-check',
-      'jest: scripts/land-jest.sh',
-      'rust-check: cargo check -p veloqrs',
-    ]);
-  });
-
-  it.each([
-    'modules/veloqrs/rust/veloqrs/src/migrations/0000_fixture.sql',
-    'modules/veloqrs/rust/veloqrs/src/persistence/schema.rs',
-    'modules/veloqrs/rust/veloqrs/tests/fixtures/migration_checksums.txt',
-  ])('adds the migration checksum lane when a landing touches %s', (path) => {
-    const { root, base } = fixture();
-    write(root, path, 'changed\n');
-    commit(root, 'Change the migration data');
-
-    const libLane = path.endsWith('.rs');
-    expect(plan(root, '--list-lanes', base)).toEqual([
-      'types',
-      'guards',
-      'rust-check',
-      ...(libLane ? ['rust-lib-tests'] : []),
-      'migration-checksums',
-      'rust-check: cargo check -p veloqrs',
-      ...(libLane
-        ? [`rust-lib-tests: ${LIB_TESTS} --no-tests=pass -E 'test(/^(persistence::schema::)/)'`]
-        : []),
-      "migration-checksums: cargo nextest run -p veloqrs --features synthetic --test migration -E 'test(/migration_checksums::/)'",
-    ]);
-  });
-
-  it('leaves the migration checksum lane out of an engine change that touches no migration', () => {
-    const { root, base } = fixture();
-    write(root, ENGINE_FILE, 'pub fn one() {}\npub fn five() {}\n');
-    commit(root, 'Change the engine only');
-
-    expect(plan(root, '--list-lanes', base)).not.toContain('migration-checksums');
-  });
-
-  it("judges a job's uncommitted Rust edit as a landing would", () => {
-    const { root, base } = fixture();
-    write(root, ENGINE_FILE, 'pub fn one() {}\npub fn three() {}\n');
-
-    expect(plan(root, '--list-lanes', base)).toContain('rust-check');
-  });
-
-  it('names data-safety, correctness and style guards, nothing else', () => {
-    const { root, base } = fixture();
-    write(root, 'web/connect/pages/Page.tsx', 'export const Page = () => <button />;\n');
-    write(root, ENGINE_FILE, 'pub fn one() {}\npub fn four() {}\n');
-    write(root, 'src/features/feature.ts', 'export const feature = 3;\n');
-    commit(root, 'Touch every area');
-
-    const kinds = guardKinds();
-    const names = plan(root, '--list-guards', base);
-
-    expect(names.length).toBeGreaterThan(0);
-    for (const name of names) expect(['data', 'correctness', 'style']).toContain(kinds.get(name));
-    expect(names).not.toContain('check:oauth-proxy-types');
-  });
-
-  it('names every commit guard that names no paths, whatever the landing touches', () => {
-    const { root, base } = fixture();
-    write(root, 'README.txt', 'changed\n');
-    commit(root, 'Change a note');
-
-    const commitGuards = JSON.parse(
-      spawnSync(process.execPath, ['scripts/run-guards.mjs', '--set', 'commit', '--json'], {
-        cwd: ROOT,
-        encoding: 'utf8',
-        env: gitFreeEnv(),
-      }).stdout
-    ) as { name: string; paths?: string[] }[];
-    const wholeTree = commitGuards.filter((g) => (g.paths ?? []).length === 0).map((g) => g.name);
-    const names = plan(root, '--list-guards', base);
-
-    expect(wholeTree.length).toBeGreaterThan(0);
-    for (const name of wholeTree) expect(names).toContain(name);
-  });
-
-  it("names the auth worker's typecheck when a landing touches its link routes", () => {
-    const { root, base } = fixture();
-    write(root, 'oauth-proxy/src/link/worker.ts', 'export const worker = 1;\n');
-    commit(root, 'Change the link routes');
-
-    expect(plan(root, '--list-guards', base)).toContain('check:oauth-proxy-types');
+  it('plans no guard, Jest or lib-test lane, and has no guard listing', () => {
+    const root = fixture();
+    const planned = lanes(root, [], { VELOQ_LAND_PATHS: 'src/a.ts scripts/b.mjs' });
+    expect(planned).toEqual(['types']);
+    expect(run(root, ['--list-guards']).status).not.toBe(0);
   });
 });
 
-describe("the landing gate inside a job, on a build's paths, and its failure summary", () => {
-  it('plans the whole lib suite and the whole Jest run for a job whose change touches one module', () => {
-    const { root, base } = fixture();
-    write(root, `${ENGINE_SRC}/persistence/activities.rs`, 'pub fn a() {}\npub fn c() {}\n');
-    commit(root, 'Change one module');
-
-    const lanes = plan(root, '--list-lanes', base, { VELOQ_JOB_GATE: '1' });
-
-    expect(lanes).toContain(`rust-lib-tests: ${LIB_TESTS}`);
-    expect(plan(root, '--list-lanes', base)).toContain(
-      `rust-lib-tests: ${LIB_TESTS} --no-tests=pass -E 'test(/^(persistence::activities::)/)'`
-    );
+describe('the canary plans the whole-suite lanes, one Jest lane per CI zone', () => {
+  it('lists every lane whatever the paths are, with no lane in the host zone', () => {
+    expect(lanes(fixture(), ['--canary'])).toEqual([
+      'types',
+      'jest-Pacific/Kiritimati',
+      'jest-America/Los_Angeles',
+      'rust-tests',
+      'cargo-audit',
+    ]);
   });
 
-  it('runs every Jest suite of the core projects for a job', () => {
-    const { root, base } = fixture();
-    write(root, 'src/features/feature.ts', 'export const feature = 2;\n');
-    commit(root, 'Change the feature');
-
-    expect(plan(root, '--list-lanes', base, { VELOQ_JOB_GATE: '1' })).toContain(
-      'jest: scripts/land-jest.sh --all'
+  it('takes its zones from the list in scripts/ci-required.mjs', () => {
+    const root = fixture();
+    const path = join(root, 'scripts/ci-required.mjs');
+    writeFileSync(
+      path,
+      readFileSync(path, 'utf8').replace(
+        "export const ZONES = ['Pacific/Kiritimati', 'America/Los_Angeles'];",
+        "export const ZONES = ['Asia/Kolkata'];"
+      )
     );
+
+    expect(lanes(root, ['--canary'])).toEqual([
+      'types',
+      'jest-Asia/Kolkata',
+      'rust-tests',
+      'cargo-audit',
+    ]);
   });
 
-  it('plans the lanes from the paths a build changed when the head has no diff from the base', () => {
-    const { root } = fixture();
-    const head = runGit(['rev-parse', 'HEAD'], root).trim();
-
-    const lanes = plan(root, '--list-lanes', head, {
-      VELOQ_LAND_PATHS: `${ENGINE_SRC}/persistence/activities.rs\n`,
-    });
-
-    expect(lanes).toContain(
-      `rust-lib-tests: ${LIB_TESTS} --no-tests=pass -E 'test(/^(persistence::activities::)/)'`
-    );
-    expect(plan(root, '--list-lanes', head)).toEqual(['types', 'guards']);
-  });
-
-  it('writes the failing Jest test and its error to the summary, and not the passing suites', () => {
-    const { root, base } = fixture();
-    write(root, 'src/features/feature.ts', 'export const feature = 2;\n');
-    commit(root, 'Change the feature');
-    for (const [path, text] of Object.entries({
-      'scripts/provision-job-tree.sh': '#!/bin/sh\nexit 0\n',
-      'scripts/format-landing.sh': '#!/bin/sh\nexit 0\n',
-      'scripts/run-guards.mjs': '',
-      'node_modules/.bin/tsc': '#!/bin/sh\nexit 0\n',
-      'scripts/land-jest.sh': [
-        '#!/bin/sh',
-        "cat <<'LOG'",
-        'PASS src/a.test.ts',
-        'FAIL src/b.test.ts',
-        '  ● ratio › rounds half up',
-        '',
-        '    expect(received).toBe(expected)',
-        '',
-        '    Expected: 3',
-        '    Received: 2',
-        '',
-        'Test Suites: 1 failed, 1 passed, 2 total',
-        'Snapshots:   2 passed, 2 total',
-        'LOG',
-        'exit 1',
-        '',
-      ].join('\n'),
-    })) {
-      write(root, path, text);
-      runGit(['update-index', '--chmod=+x', '--add', path], root);
-    }
+  it('runs the tooling project in the first zone only, each zone once', () => {
+    const root = fixture();
+    write(root, 'scripts/provision-job-tree.sh', '#!/bin/sh\nexit 0\n');
+    write(root, 'scripts/land-jest.sh', '#!/bin/sh\necho "$TZ $*" >>"$JEST_CALLS"\n');
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
     for (const path of [
       'scripts/provision-job-tree.sh',
-      'scripts/format-landing.sh',
       'scripts/land-jest.sh',
       'node_modules/.bin/tsc',
     ]) {
       chmodSync(join(root, path), 0o755);
     }
-    const summary = join(root, 'summary.txt');
+    const calls = join(root, 'jest-calls.txt');
 
-    const run = spawnSync('sh', ['scripts/land-gate.sh'], {
-      cwd: root,
-      env: { ...gitFreeEnv(), VELOQ_LAND_BASE: base, VELOQ_LAND_SUMMARY: summary },
-      encoding: 'utf8',
-      timeout: 60_000,
-    });
+    run(root, ['--canary'], { JEST_CALLS: calls });
 
-    expect(run.status).toBe(1);
-    const text = readFileSync(summary, 'utf8');
-    expect(text).toContain('--- gate: jest failed');
-    expect(text).toContain('● ratio › rounds half up');
-    expect(text).toContain('Expected: 3');
-    expect(text).toContain('Received: 2');
-    expect(text).not.toContain('Snapshots');
-    expect(text).not.toContain('PASS src/a.test.ts');
-    expect(run.stdout).toContain('--- gate: jest failed');
+    const recorded = readFileSync(calls, 'utf8').split('\n').filter(Boolean).sort();
+    expect(recorded).toEqual([
+      'America/Los_Angeles --no-tooling --all',
+      'Pacific/Kiritimati --tooling --all',
+    ]);
+  });
+});
+
+describe('the Jest lanes are bounded by the suite they run', () => {
+  const bounds = (args: string[], env: Record<string, string> = {}): string[] => {
+    const result = run(fixture(), ['--list-bounds', ...args], env);
+    expect(result.status).toBe(0);
+    return result.stdout.split('\n').filter((entry) => entry.startsWith('jest-'));
+  };
+
+  it('gives the canary, which runs every core suite, an hour', () => {
+    expect(bounds(['--canary'])).toEqual([
+      'jest-Pacific/Kiritimati 3600',
+      'jest-America/Los_Angeles 3600',
+    ]);
+  });
+
+  it('lets a Jest bound override the default, and the step bound override both', () => {
+    expect(bounds(['--canary'], { VELOQ_JEST_TIMEOUT: '7200' })[0]).toBe(
+      'jest-Pacific/Kiritimati 7200'
+    );
+    expect(bounds(['--canary'], { VELOQ_STEP_TIMEOUT: '5', VELOQ_JEST_TIMEOUT: '7200' })[0]).toBe(
+      'jest-Pacific/Kiritimati 5'
+    );
+  });
+});
+
+describe('a failing lane is named', () => {
+  it('prints the lane and the tail of its log, and exits non-zero', () => {
+    const root = fixture();
+    write(root, 'scripts/provision-job-tree.sh', '#!/bin/sh\nexit 0\n');
+    write(root, 'scripts/format-landing.sh', '#!/bin/sh\nexit 0\n');
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\necho "src/a.ts: error TS2322"\nexit 2\n');
+    for (const path of [
+      'scripts/provision-job-tree.sh',
+      'scripts/format-landing.sh',
+      'node_modules/.bin/tsc',
+    ]) {
+      chmodSync(join(root, path), 0o755);
+    }
+
+    const result = run(root, [], { VELOQ_LAND_PATHS: 'src/a.ts' });
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('--- gate: types failed');
+    expect(result.stdout).toContain('error TS2322');
   });
 });

@@ -31,7 +31,37 @@ export type HistorySession = {
   date: number;
   bestSet: { weight: number | null; repetitions: number | null };
   estimatedOneRepMax: number | null;
+  /** Weight times repetitions over the session's sets, in the athlete's unit. */
+  volume: number;
 };
+
+/** The figure the compare chart draws: the one-rep estimate, the best set's weight or the volume. */
+export type CompareMetric = 'oneRepMax' | 'bestSet' | 'volume';
+
+export const COMPARE_METRICS: readonly CompareMetric[] = ['oneRepMax', 'bestSet', 'volume'];
+
+/** The metric the chart opens on, which the address leaves out. */
+const DEFAULT_METRIC: CompareMetric = 'oneRepMax';
+
+/** The metric a `metric` query value names; an absent or unknown value is the one-rep estimate. */
+export function readCompareMetric(value: string | null): CompareMetric {
+  return COMPARE_METRICS.find((metric) => metric === value) ?? DEFAULT_METRIC;
+}
+
+/** The `metric` query value for a metric: none for the default. */
+export function writeCompareMetric(metric: CompareMetric): string | null {
+  return metric === DEFAULT_METRIC ? null : metric;
+}
+
+/**
+ * A session's figure for a metric, or null where it has none. A session with no weight moved no
+ * volume, so it is a gap in the volume line rather than a zero.
+ */
+export function compareMetricValue(session: HistorySession, metric: CompareMetric): number | null {
+  if (metric === 'oneRepMax') return session.estimatedOneRepMax;
+  if (metric === 'bestSet') return session.bestSet.weight;
+  return session.volume > 0 ? session.volume : null;
+}
 
 /** One compared exercise and the sessions the engine listed for it, newest first. */
 export type ExerciseHistory = {

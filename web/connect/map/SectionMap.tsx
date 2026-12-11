@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { MapPane, type MapHandle } from './MapPane';
 import { MapLayersPanel, useMapStyle } from './MapControls';
 import type { QueryClient } from '../query';
-import { boundsOf } from './activityLayers';
+import { boundsOf, type LngLat } from './activityLayers';
 import { boundsOfGeoText, rowOfFeature } from './routeLayers';
 import {
   boundsEditorSpec,
@@ -19,6 +19,14 @@ import {
   type CandidateLine,
 } from './sectionLayers';
 import type { Handle } from '../sectionBounds';
+import {
+  boundsOfStretch,
+  lineOfGeoText,
+  overlayDots,
+  stretchOf,
+  withOverlayDots,
+  type MapOverlay,
+} from './overlayLayers';
 
 /** Ends dragged on the map: where they are, what they are called, and who hears them move. */
 export type BoundsEditor = {
@@ -50,6 +58,8 @@ export function SectionMap(props: {
   editor?: BoundsEditor | null;
   /** Names the map for assistive technology; a page with several maps names each apart. */
   label?: string;
+  /** The effort overlay's dots at the chart's cursor and the stretch its brush covers. */
+  overlay?: MapOverlay | null;
 }) {
   const { t } = useTranslation();
   const { queries, id } = props;
@@ -72,14 +82,18 @@ export function SectionMap(props: {
   }, [queries, id]);
 
   // The start and finish of the section's line, from the same text the map draws it from.
-  const [ends, setEnds] = useState<{ id: string; marks: GeoJSON.FeatureCollection } | null>(null);
+  const [ends, setEnds] = useState<{
+    id: string;
+    marks: GeoJSON.FeatureCollection;
+    line: LngLat[];
+  } | null>(null);
   useEffect(() => {
     let current = true;
     queries.fetch('geo.section', { sectionId: id, maxPoints: 0, packed: false } as never).then(
       (answer) => {
         const text = (answer as { text?: unknown } | null)?.text;
         if (current && typeof text === 'string') {
-          setEnds({ id, marks: sectionEndsOfGeoText(text) });
+          setEnds({ id, marks: sectionEndsOfGeoText(text), line: lineOfGeoText(text) });
         }
       },
       () => undefined
@@ -89,6 +103,24 @@ export function SectionMap(props: {
     };
   }, [queries, id]);
   const marks = ends?.id === id ? ends.marks : null;
+  const line = useMemo(() => (ends?.id === id ? ends.line : []), [ends, id]);
+  const overlay = props.overlay ?? null;
+  const dotsKey = (overlay?.dots ?? []).map((dot) => `${dot.colour}:${dot.share}`).join(',');
+  const dots = useMemo(
+    () => overlayDots(base, line, overlay),
+    // The dots are rebuilt each render; their key says what they hold.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [base, line, dotsKey]
+  );
+  const rangeKey = overlay?.range ? `${overlay.range.from}:${overlay.range.to}` : '';
+  const brushed = useMemo(
+    () =>
+      overlay?.range
+        ? boundsOfStretch(stretchOf(line, overlay.range.from, overlay.range.to))
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [line, rangeKey]
+  );
 
   const selectedKey = props.selected.join('\n');
   const versionsKey = props.versions.join(',');
@@ -105,7 +137,8 @@ export function SectionMap(props: {
         props.versions,
         marks
       );
-      return editorView ? boundsEditorSpec(drawn, editorView, base) : drawn;
+      const edited = editorView ? boundsEditorSpec(drawn, editorView, base) : drawn;
+      return dots.features.length > 0 ? withOverlayDots(edited, base, dots) : edited;
     },
     // `selected` and `versions` are rebuilt each render; their keys say what they hold.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -119,6 +152,7 @@ export function SectionMap(props: {
       versionsKey,
       editorView,
       marks,
+      dots,
     ]
   );
   const editor = props.editor ?? null;
@@ -146,7 +180,15 @@ export function SectionMap(props: {
       base={base}
       terrain={terrain}
       spec={spec}
-      camera={framed ? { bounds: framed } : fit?.id === id ? { bounds: fit.bounds } : {}}
+      camera={
+        framed
+          ? { bounds: framed }
+          : brushed
+            ? { bounds: brushed }
+            : fit?.id === id
+              ? { bounds: fit.bounds }
+              : {}
+      }
       queries={queries}
       highlightedIds={[]}
       handles={handles}

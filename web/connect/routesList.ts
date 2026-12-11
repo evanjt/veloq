@@ -58,6 +58,19 @@ export const COLUMNLESS_SORTS: Record<Kind, readonly string[]> = {
   sections: ['signature'],
 };
 
+/**
+ * The sport families the routes list offers a chip for, the ones the engine's list filter
+ * resolves to a whole family: it matches any sport of the family of the one it is asked for.
+ */
+export const ROUTE_FAMILIES = ['ride', 'run', 'foot'] as const;
+export type RouteFamily = (typeof ROUTE_FAMILIES)[number];
+
+/** The sport the engine is asked for to match a family: its first member. */
+const FAMILY_ASKED: Record<RouteFamily, string> = { ride: 'Ride', run: 'Run', foot: 'Walk' };
+
+const isFamily = (text: string | null): text is RouteFamily =>
+  (ROUTE_FAMILIES as readonly (string | null)[]).includes(text);
+
 export type ListState = {
   kind: Kind;
   sort: string;
@@ -65,6 +78,8 @@ export type ListState = {
   descending: boolean;
   search: string;
   chips: Chip[];
+  /** The one sport family the list is narrowed to, or null for every sport. */
+  family: RouteFamily | null;
   status: Status;
   selected: string | null;
   /** The passes the athlete selected to compare, in selection order; fewer than two is none. */
@@ -87,6 +102,7 @@ export function opening(kind: Kind, selected: string | null = null): ListState {
     descending: firstDescending(sort),
     search: '',
     chips: [],
+    family: null,
     status: 'active',
     selected,
     ids: [],
@@ -173,7 +189,7 @@ export function queryFor(page: PageState, at = 0): Query {
       recentRecordDays: 0,
       recentRecordMinOutings: 0,
     },
-    groupSportType: null,
+    groupSportType: routes.family ? FAMILY_ASKED[routes.family] : null,
     sectionSportType: null,
   };
 }
@@ -208,6 +224,11 @@ export function toggled(state: ListState, chip: Chip): ListState {
   return { ...state, chips };
 }
 
+/** The family chip turned on, or off when it is the one already on: one family at a time. */
+export function withFamily(state: ListState, family: RouteFamily): ListState {
+  return { ...state, family: state.family === family ? null : family };
+}
+
 /**
  * The address for the page: `#/routes` or `#/sections` with each list's sort,
  * search and chips in the query. The text of the list in focus is the page's filter, `q`; the
@@ -221,6 +242,7 @@ export function toRoute(page: PageState): Route {
   const rsort = formatOrder(orderOf(routes), openingOrder('routes'));
   if (rsort !== null) query.push(['rsort', rsort]);
   if (routes.search !== '') query.push([focus === 'routes' ? FILTER_KEY : 'rq', routes.search]);
+  if (routes.family) query.push(['sport', routes.family]);
   const ssort = formatOrder(orderOf(sections), openingOrder('sections'));
   if (ssort !== null) query.push(['ssort', ssort]);
   if (sections.search !== '') {
@@ -271,6 +293,7 @@ export function fromRoute(route: Route): PageState | null {
       ...sortState('routes', 'rsort'),
       search: value(focus === 'routes' ? FILTER_KEY : 'rq') ?? '',
       chips: [],
+      family: isFamily(value('sport')) ? (value('sport') as RouteFamily) : null,
       status: 'active',
       selected: selected('routes'),
       ids: focus === 'routes' && ids.length >= 2 ? ids : [],
@@ -280,6 +303,7 @@ export function fromRoute(route: Route): PageState | null {
       ...sortState('sections', 'ssort'),
       search: value(focus === 'sections' ? FILTER_KEY : 'sq') ?? '',
       chips: CHIPS.filter((chip) => named.includes(chip)),
+      family: null,
       status,
       selected: selected('sections'),
       ids: focus === 'sections' && ids.length >= 2 ? ids : [],

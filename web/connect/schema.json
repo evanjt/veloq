@@ -573,7 +573,7 @@
       },
       "clock": [],
       "hold": "held",
-      "description": "The speed, heart rate, power and cadence of up to ten chosen attempts at one route on the distance grid of its representative's track, with that track's elevation profile.",
+      "description": "The speed, heart rate, power, cadence and time gap behind the leading one of up to ten chosen attempts at one route on the distance grid of its representative's track, with that track's elevation profile.",
       "params": {
         "$ref": "#/$defs/FfiLinkSeriesAsk"
       },
@@ -686,7 +686,7 @@
       },
       "clock": [],
       "hold": "held",
-      "description": "The speed, heart rate, power and cadence of up to ten chosen laps of one section on the lap curves' distance grid, with the line's elevation profile.",
+      "description": "The speed, heart rate, power, cadence and time gap behind the leading one of up to ten chosen laps of one section on the lap curves' distance grid, with the line's elevation profile.",
       "params": {
         "$ref": "#/$defs/FfiLinkSeriesAsk"
       },
@@ -3458,6 +3458,10 @@
           },
           "description": "Sections where this activity currently holds the best record"
         },
+        "preview": {
+          "$ref": "#/$defs/FfiActivityPreview",
+          "description": "What a map sheet previews of this page: its record sections and times."
+        },
         "maxHr": {
           "type": "number",
           "description": "The max HR this activity's heart rate is read against: the top of its\nown zones, then the sport setting for its type, then 190. The stat card\nand the zones chart both divide by it.",
@@ -3596,6 +3600,7 @@
         "highlights",
         "sectionTraces",
         "prSectionIds",
+        "preview",
         "maxHr",
         "maxHrSource",
         "hrZones",
@@ -4281,6 +4286,22 @@
       ],
       "additionalProperties": false,
       "description": "How much of an activity's ground no earlier activity had covered, counted\nin z17 tiles. It is coverage of a fixed grid, not metres of new road."
+    },
+    "FfiActivityPreview": {
+      "type": "object",
+      "properties": {
+        "records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiPreviewRecord"
+          }
+        }
+      },
+      "required": [
+        "records"
+      ],
+      "additionalProperties": false,
+      "description": "What a map sheet previews of an activity's page: the sections where it\nholds the record."
     },
     "FfiActivityProvenance": {
       "type": "string",
@@ -5863,7 +5884,7 @@
           "items": {
             "$ref": "#/$defs/FfiPlannedEvent"
           },
-          "description": "Empty under the weeks grain."
+          "description": "Under the weeks grain each event comes without its steps, step bar and\ndescription."
         }
       },
       "required": [
@@ -8257,13 +8278,25 @@
           "items": {
             "$ref": "#/$defs/FfiFeedFlagFilter"
           }
+        },
+        "importRun": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Only the rides the import run with this id stored, those stored beside\na candidate among them. None narrows nothing."
         }
       },
       "required": [
         "figures",
         "sports",
         "devices",
-        "flags"
+        "flags",
+        "importRun"
       ],
       "additionalProperties": false,
       "description": "What a feed read narrows by beyond the window, the search, the sport\nfamilies and the size bounds. Empty lists narrow nothing."
@@ -10393,6 +10426,18 @@
             }
           ],
           "unit": "varies"
+        },
+        "timeGap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiFloat32Array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Seconds behind the leading chosen lap at each grid point, NaN where the\nlap's clock does not reach.",
+          "unit": "second"
         }
       },
       "required": [
@@ -10402,7 +10447,8 @@
         "speed",
         "heartRate",
         "power",
-        "cadence"
+        "cadence",
+        "timeGap"
       ],
       "additionalProperties": false,
       "description": "One lap's streams on its own axis, which runs from the far end of the line\nfor a reverse lap. A point is NaN where the lap has no sample, and a stream\nthe activity does not hold, or that was not asked for, is `None`."
@@ -10413,7 +10459,8 @@
         "speed",
         "heartRate",
         "power",
-        "cadence"
+        "cadence",
+        "timeGap"
       ],
       "description": "A stream a lap's series can be read from."
     },
@@ -12952,7 +12999,8 @@
       "properties": {
         "rides": {
           "type": "number",
-          "description": "The rides the export would keep."
+          "description": "The rides the export would keep.",
+          "unit": "count"
         },
         "bytes": {
           "type": "number",
@@ -14306,6 +14354,37 @@
       "additionalProperties": false,
       "description": "What `import.commit`, `import.confirm`, `import.cancel` and `import.status`\nare asked: which import, by the id `import.begin` answered."
     },
+    "FfiLinkImportRow": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "sportType": {
+          "type": "string"
+        },
+        "date": {
+          "$ref": "#/$defs/WholeNumber",
+          "description": "Unix seconds."
+        },
+        "outcome": {
+          "type": "string",
+          "description": "`stored`, or `duplicate` for a ride stored although more than one row\ncould be it."
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "sportType",
+        "date",
+        "outcome"
+      ],
+      "additionalProperties": false,
+      "description": "One ride an import stored, as the result table draws it."
+    },
     "FfiLinkImportStatus": {
       "type": "object",
       "properties": {
@@ -14389,6 +14468,24 @@
             "type": "string"
           },
           "description": "The keys of the stored rows that are counted in `ambiguous`."
+        },
+        "runId": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The import run the job is, the id `feed.page` narrows to by\n`filters.importRun`. None before a scan has made one."
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLinkImportRow"
+          },
+          "description": "The first few hundred rides the job stored, newest start first, each\nwith what a table needs to sort and draw it."
         }
       },
       "required": [
@@ -14405,7 +14502,9 @@
         "current",
         "failures",
         "storedKeys",
-        "ambiguousKeys"
+        "ambiguousKeys",
+        "runId",
+        "rows"
       ],
       "additionalProperties": false,
       "description": "What `import.status` answers: where one import stands and what its job has\nwalked. `state` is `idle` for an id the phone does not hold, `receiving`\nwhile its bytes arrive, `scanning`, `scanned` once its preview can be read,\nthen `running`, `done` or `stopped` once the athlete confirmed it. A stopped\nimport says why in `stopped`: `cancelled`, `unreadable` or `unstorable`."
@@ -19837,6 +19936,39 @@
       "additionalProperties": false,
       "description": "Pace trend data (critical speed for running/swimming)."
     },
+    "FfiPagePreview": {
+      "type": "object",
+      "properties": {
+        "best": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiPreviewEffort"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The faster of the two directions' bests."
+        },
+        "latest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiPreviewEffort"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The attempt with the newest date."
+        }
+      },
+      "required": [
+        "best",
+        "latest"
+      ],
+      "additionalProperties": false,
+      "description": "The best and the latest attempt a map sheet previews, from the read that\nserves the page itself."
+    },
     "FfiPeriodComparison": {
       "type": "object",
       "properties": {
@@ -20722,6 +20854,28 @@
       "additionalProperties": false,
       "description": "A ranked riding area: one connected region of the user's library."
     },
+    "FfiPreviewEffort": {
+      "type": "object",
+      "properties": {
+        "activityId": {
+          "type": "string"
+        },
+        "activityName": {
+          "type": "string"
+        },
+        "timeSeconds": {
+          "type": "number",
+          "unit": "second"
+        }
+      },
+      "required": [
+        "activityId",
+        "activityName",
+        "timeSeconds"
+      ],
+      "additionalProperties": false,
+      "description": "One attempt a map sheet previews under a page's head figures."
+    },
     "FfiPreviewPool": {
       "type": "object",
       "properties": {
@@ -20742,6 +20896,24 @@
       ],
       "additionalProperties": false,
       "description": "What the run had to detect over."
+    },
+    "FfiPreviewRecord": {
+      "type": "object",
+      "properties": {
+        "sectionName": {
+          "type": "string"
+        },
+        "timeSeconds": {
+          "type": "number",
+          "unit": "second"
+        }
+      },
+      "required": [
+        "sectionName",
+        "timeSeconds"
+      ],
+      "additionalProperties": false,
+      "description": "A section where an activity holds the record, with its time there."
     },
     "FfiPreviewTrack": {
       "type": "object",
@@ -24339,6 +24511,10 @@
             }
           ],
           "description": "The same for the reverse direction."
+        },
+        "preview": {
+          "$ref": "#/$defs/FfiPagePreview",
+          "description": "What a map sheet previews of the page: its best and latest attempt."
         }
       },
       "required": [
@@ -24361,7 +24537,8 @@
         "scatterFocus",
         "recordProgression",
         "forwardLine",
-        "reverseLine"
+        "reverseLine",
+        "preview"
       ],
       "additionalProperties": false,
       "description": "The section detail reads that need lap times, all for one sport and one\nrange, so no two figures on the screen disagree about which laps count."
@@ -28526,14 +28703,15 @@
     "FfiFeedFigureBounds.min",
     "FfiFeedFigureRange.max",
     "FfiFeedFigureRange.min",
+    "FfiFeedFilters.importRun",
     "FfiFeedSum.sum",
     "FfiLibraryRow.withOriginal",
     "FfiLibraryRow.withStreams",
     "FfiLibraryRow.withTrack",
     "FfiLibraryRow.year",
     "FfiLinkCurveCheckpointWindow.change",
-    "FfiLinkExportEstimate.rides",
     "FfiLinkImportStatus.ambiguous",
+    "FfiLinkImportStatus.runId",
     "FfiLinkLeanRow.cadence",
     "FfiLinkLeanRow.effort",
     "FfiLinkLeanRow.feel",

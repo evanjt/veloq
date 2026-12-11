@@ -66,6 +66,7 @@ jest.mock('@/features/settings', () => ({
     '@/features/settings/stores/NotificationPreferencesStore'
   ).useNotificationPreferences,
   useLastBackupTimestamp: () => null,
+  useBackupPausedForKey: () => false,
   useGarminConnectorState: () => null,
   useExperimental: () => false,
   useAutoBackupEnabled: () => true,

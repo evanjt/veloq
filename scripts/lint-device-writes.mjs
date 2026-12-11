@@ -296,7 +296,9 @@ if (moved.length === 0) {
 }
 
 console.error('A device write site moved. For each file below, say in DEVICE_WRITES in');
-console.error('src/__tests__/bugs/wipeLibraryForgetsTheBackupCarrier.test.ts whether the wipe');
+console.error(
+  'src/__tests__/lib/backup.wipeLibraryForgetsTheBackupCarrier.test.ts whether the wipe'
+);
 console.error('deletes what it writes or keeps it and why, then record the count:\n');
 for (const [file, now, listed] of moved) {
   console.error(`  ${file}  ${now}, listed ${listed}`);

@@ -27,7 +27,24 @@ const NOT_LOADED = [
   /^v\d+\//,
 ];
 
+/** Headroom a written ceiling keeps over its measured size, in per cent. */
+const HEADROOM_PERCENT = 2;
+const KIB = 1024;
+
 export const gzipSize = (bytes) => gzipSync(bytes, { level: 9 }).length;
+
+/**
+ * The ceiling table `--print` writes: each measured size plus the headroom, rounded up to a whole
+ * KiB. The headroom lets a small change pass without a new table, so a ceiling caps growth.
+ */
+export function ceilingTable(sizes) {
+  return Object.fromEntries(
+    Object.entries(sizes).map(([part, bytes]) => [
+      part,
+      Math.ceil((bytes * (100 + HEADROOM_PERCENT)) / (100 * KIB)) * KIB,
+    ])
+  );
+}
 
 const attributes = (tag, name) => new RegExp(`\\b${name}="([^"]+)"`).exec(tag)?.[1];
 

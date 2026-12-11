@@ -8,7 +8,8 @@
 # the card, so it bounds nothing. Before a result nothing sits under
 # the card, so the control panel's own bottom edge bounds it and a row counts
 # as in view once it is on screen. A run adds its progress under the card, so
-# any run in flight ends first. Each
+# any run in flight ends first, and the sheet is raised again, since the first result
+# lowers it to its summary and the card is not in view there. Each
 # scroll step is about one row: on a short screen with a result the card holds
 # two rows, and a swipe to the screen edge carries the middle row straight past
 # the top. The steps start at 54% and 62% of the screen height, which is inside
@@ -19,6 +20,8 @@ appId: ${APP_ID}
     notVisible:
       id: "preview-progress"
     timeout: 300000
+- runFlow:
+    file: expand-preview-sheet.yaml
 - repeat:
     while:
       notVisible:

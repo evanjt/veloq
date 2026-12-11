@@ -60,7 +60,7 @@ describe('seriesSummary', () => {
     );
   });
 
-  it('spans only the plotted days when the ends are missing', () => {
+  vaultIt('spans only the plotted days when the ends are missing', () => {
     expect(seriesSummary(tide([null, 12, 18, null]), t)).toBe(
       'Tide height, 2 Mar to 3 Mar: latest 18 cm, range 12 cm to 18 cm, average 15 cm.'
     );
@@ -126,17 +126,20 @@ describe('partsSummary', () => {
 });
 
 describe('seriesTable', () => {
-  it('has one row per plotted day, the unit in each header, and the absent mark for a gap', () => {
-    const ebb = { ...tide([5, null, 9]), name: 'Ebb' };
-    const flow = { ...tide([null, null, 2]), name: 'Flow', unit: undefined };
-    const table = seriesTable('Harbour', 'Day', [ebb, flow]);
-    expect(table.title).toBe('Harbour');
-    expect(table.columns).toEqual(['Day', 'Ebb (cm)', 'Flow']);
-    expect(table.rows).toEqual([
-      { key: '1 Mar', cells: ['1 Mar', '5 cm', ABSENT] },
-      { key: '3 Mar', cells: ['3 Mar', '9 cm', '2 cm'] },
-    ]);
-  });
+  vaultIt(
+    'has one row per plotted day, the unit in each header, and the absent mark for a gap',
+    () => {
+      const ebb = { ...tide([5, null, 9]), name: 'Ebb' };
+      const flow = { ...tide([null, null, 2]), name: 'Flow', unit: undefined };
+      const table = seriesTable('Harbour', 'Day', [ebb, flow]);
+      expect(table.title).toBe('Harbour');
+      expect(table.columns).toEqual(['Day', 'Ebb (cm)', 'Flow']);
+      expect(table.rows).toEqual([
+        { key: '1 Mar', cells: ['1 Mar', '5 cm', ABSENT] },
+        { key: '3 Mar', cells: ['3 Mar', '9 cm', '2 cm'] },
+      ]);
+    }
+  );
 
   vaultIt('has no rows for an empty series', () => {
     expect(seriesTable('Harbour', 'Day', [tide([])]).rows).toEqual([]);

@@ -14,6 +14,7 @@ import { Kbd } from '../ui/Kbd';
 const GROUPS = [
   { group: 'shell', title: 'connectPage.keys.shell' },
   { group: 'page', title: 'connectPage.keys.page' },
+  { group: 'selection', title: 'connectPage.keys.selection' },
 ] as const;
 
 function Row({ entry, t }: { entry: SheetEntry; t: (key: SheetEntry['label']) => string }) {
@@ -25,7 +26,7 @@ function Row({ entry, t }: { entry: SheetEntry; t: (key: SheetEntry['label']) =>
         ))}
         {entry.chord ? (
           <>
-            {' · '}
+            {entry.keys.length > 0 ? ' · ' : null}
             {entry.chord.map((key, at) => (
               <Kbd key={at}>{key}</Kbd>
             ))}

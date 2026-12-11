@@ -5,6 +5,7 @@
 import { SPORT_FAMILY_MEMBERS, type SportFamily } from '@/shared/native/sportTaxonomy.generated';
 
 import { queryValue, type Route, write } from '../router';
+import { feedQuery, readFeedQuery } from '../table';
 import { periodQuery, readPeriod, type Period } from '../period';
 import { orderKey } from '../tableOrder';
 import type { PageBase } from './style';
@@ -25,8 +26,11 @@ export type LineFeature = {
   geometry: { type: 'LineString'; coordinates: [number, number][] };
 };
 
-export const LAYERS = ['heatmap', 'routes', 'sections', 'starts'] as const;
+export const LAYERS = ['heatmap', 'routes', 'sections', 'starts', 'tracks'] as const;
 export type Layer = (typeof LAYERS)[number];
+
+/** The layers an address that names none shows; `tracks` is chosen, never assumed. */
+export const DEFAULT_LAYERS: readonly Layer[] = ['heatmap', 'routes', 'sections', 'starts'];
 
 /** The distance bands, as the engine's `MapDistanceBand` spells them. */
 export const BANDS = ['all', 'xShort', 'short', 'medium', 'long'] as const;
@@ -60,6 +64,8 @@ export type MapState = {
    * `point:<lng>,<lat>` for a click on the heatmap.
    */
   selected: string | null;
+  /** The activities ticked in the list, in the order they were chosen; empty writes nothing. */
+  chosen: string[];
   /** The activity list's order as the address writes it, `column:asc|desc`; null for the default. */
   sort: string | null;
   list: ListKind;
@@ -85,9 +91,10 @@ export const DEFAULT_MAP: Readonly<MapState> = Object.freeze({
   range: null,
   sports: [],
   band: 'all',
-  layers: [...LAYERS],
+  layers: [...DEFAULT_LAYERS],
   needle: '',
   selected: null,
+  chosen: [],
   sort: null,
   list: 'activities',
   view: null,
@@ -109,10 +116,11 @@ export function mapQuery(state: MapState): [string, string][] {
   if (state.sports.length) query.push(['sport', state.sports.join(',')]);
   if (state.band !== 'all') query.push(['band', state.band]);
   const layers = LAYERS.filter((layer) => state.layers.includes(layer));
-  if (!sameLayers(layers, LAYERS))
+  if (!sameLayers(layers, DEFAULT_LAYERS))
     query.push(['layers', layers.length ? layers.join(',') : 'none']);
   if (state.needle) query.push(['q', state.needle]);
   if (selectionRef(state.selected)) query.push(['selected', state.selected as string]);
+  if (state.chosen.length) query.push(['chosen', writeChosen(state.chosen)]);
   if (state.sort) query.push([orderKey(ACTIVITY_LIST), state.sort]);
   if (state.list !== 'activities') query.push(['list', state.list]);
   if (state.view) {
@@ -126,6 +134,21 @@ export function mapQuery(state: MapState): [string, string][] {
   if (state.until) query.push(['until', state.until]);
   if (!state.panel) query.push(['panel', 'closed']);
   return query;
+}
+
+/** The Activities address for the map's range, sports and search. */
+export function activitiesHash(state: MapState): string {
+  const base = readFeedQuery({ screen: 'activities', id: null, query: [] });
+  return write({
+    screen: 'activities',
+    id: null,
+    query: feedQuery({
+      ...base,
+      range: state.range,
+      search: state.needle,
+      filters: { ...base.filters, sports: state.sports },
+    }),
+  });
 }
 
 /** The map's hash for a state. */
@@ -143,9 +166,12 @@ export function readMapQuery(route: Route): MapState {
     sports: (get('sport') ?? '').split(',').filter(Boolean),
     band: BANDS.find((band) => band === get('band')) ?? 'all',
     layers:
-      layers === null ? [...LAYERS] : LAYERS.filter((layer) => layers.split(',').includes(layer)),
+      layers === null
+        ? [...DEFAULT_LAYERS]
+        : LAYERS.filter((layer) => layers.split(',').includes(layer)),
     needle: get('q') ?? '',
     selected: selectionRef(selected) ? selected : null,
+    chosen: readChosen(get('chosen')),
     sort: get(orderKey(ACTIVITY_LIST)),
     list: LISTS.find((list) => list === get('list')) ?? 'activities',
     view: readViewport(get('view')),
@@ -157,6 +183,44 @@ export function readMapQuery(route: Route): MapState {
     panel: get('panel') !== 'closed',
   };
 }
+
+/** The `chosen` query value: each id escaped so an id holding a comma stays one id. */
+const writeChosen = (ids: readonly string[]) => ids.map(encodeURIComponent).join(',');
+
+/** The ids a `chosen` value names: no repeats, none empty, none that do not decode. */
+function readChosen(value: string | null): string[] {
+  const ids: string[] = [];
+  for (const part of (value ?? '').split(',')) {
+    let id: string;
+    try {
+      id = decodeURIComponent(part);
+    } catch {
+      continue;
+    }
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * The chosen ids that the loaded list holds, in the order they were chosen. While the list has
+ * not loaded (`null`) the set stands, so a reload does not lose it before the rows arrive.
+ */
+export function keepKnown(
+  ids: readonly string[],
+  rows: readonly { activityId: string }[] | null
+): string[] {
+  if (rows === null) return [...ids];
+  const known = new Set(rows.map((row) => row.activityId));
+  return ids.filter((id) => known.has(id));
+}
+
+/** Most chosen activities whose tracks are drawn, as many as the compare colours. */
+export const MAX_TRACKED = 10;
+
+/** The chosen ids whose tracks draw; past the cap none do and the start marks alone are lit. */
+export const trackedIds = (ids: readonly string[]): string[] =>
+  ids.length <= MAX_TRACKED ? [...ids] : [];
 
 function dayOrNull(text: string | null): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(text ?? '') ? text : null;
@@ -404,6 +468,29 @@ export function inView<A extends MapActivity>(box: Box, all: MapContents<A>): Ma
     routes: all.routes.filter((line) => lineMeets(line, box)),
     sections: all.sections.filter((line) => lineMeets(line, box)),
   };
+}
+
+/** From this zoom the tracks layer hands over to each filtered activity's full track. */
+export const FULL_TRACK_ZOOM = 15;
+/** The most full tracks drawn at once; more in view keeps the tracks layer's coarse lines. */
+export const FULL_TRACK_LIMIT = 50;
+
+/**
+ * The filtered activities drawn as full tracks: those whose bounds meet the viewport, newest
+ * first, from zoom 15 and while no more than 50 are in view. Empty otherwise.
+ */
+export function fullTrackIds(
+  activities: readonly (MapActivity & { date: number })[],
+  view: Box | null,
+  zoom: number | null
+): string[] {
+  if (view === null || zoom === null || zoom < FULL_TRACK_ZOOM) return [];
+  const held = inView(view, { activities: [...activities], routes: [], sections: [] }).activities;
+  if (held.length > FULL_TRACK_LIMIT) return [];
+  return held
+    .slice()
+    .sort((a, b) => b.date - a.date)
+    .map((activity) => activity.activityId);
 }
 
 /** The bounds of the lines and activities listed, or null when there are none. */

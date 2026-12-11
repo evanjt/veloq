@@ -1,64 +1,71 @@
-// The settings hub: a list of the phone's screens beside the chosen one, each
-// readable pane showing the phone's values.
+// Settings on the sectioned pattern: the section list at the left and the shown section beside it,
+// each readable section a card of form rows showing the phone's values. `#/settings` opens on the
+// first section.
 
-import type { ParseKeys } from 'i18next';
-import { Fragment, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useThemeChoice, type ThemeChoice } from '../appearance';
+import { LANGUAGE_NAMES, chooseLanguage } from '../i18n';
+import { usePageActionsRegistered } from '../paletteActions';
+import { useSingleKeyShortcuts } from '../shortcuts';
+import { useCollapsedChoice } from '../shell/Sidebar';
 import { DetectionPane } from '../DetectionPane';
-import { ExportPane } from '../ExportPane';
-import { GarminPane } from '../GarminPane';
-import { ImportPane } from '../ImportPane';
-import { openSink } from '../archiveSink';
-import { exportDay, exportFileName } from '../exportArchive';
 import { ThresholdsPane } from '../ThresholdsPane';
-import { deviceLines } from '../link';
+import { DevicesPane } from '../DevicesPane';
 import {
   DETECTION_SCREEN,
-  GARMIN_SCREEN,
   PREFERENCE_SCREENS,
-  IMPORT_EXPORT_HREF,
-  IMPORT_EXPORT_SCREEN,
   LINK_SCREEN,
-  PANE_NOTE,
-  PROFILE_SCREEN,
+  KEPT_LABELS,
   SCREEN_SETTINGS,
-  SETTINGS_GROUPS,
+  SETTINGS_SECTIONS,
+  SETTING_ROWS,
+  THIS_BROWSER_SCREEN,
   THRESHOLDS_SCREEN,
-  measurementKey,
-  profileRows,
-  syncStateKey,
+  matchCounts,
+  searchRows,
+  settingRowHref,
+  type SettingRow,
   pane,
   paneControls,
   isPreferenceScreen,
   metricNameKey,
   preferenceNameKey,
   readsScreen,
+  shownSection,
   type Pane,
   type PreferenceScreen,
 } from '../settings';
 import { useSportName } from '../names';
 import { usePageName } from '../shell/pageName';
 import { ReadNotice } from '../shell/StatePanes';
+import { Facts } from '../settingsParts';
 import { useSettingsReads, type SettingsReads } from '../settingsReads';
-import { Card as Panel, Select, Skeleton, WriteReason } from '../ui';
+import {
+  Card as Panel,
+  EmptyState,
+  SectionList,
+  SegmentedControl,
+  Select,
+  Skeleton,
+  Switch,
+  TextField,
+  WriteReason,
+} from '../ui';
 import { LinkPane } from '../LinkPane';
 import { useSavedWrite } from '../useSavedWrite';
 import type { PageProps } from './types';
 
-/** A definition list of the facts that have a value. */
-function Facts({ id, facts }: { id: string; facts: [label: string, value: string | null][] }) {
+/** A section's card: its name as the pane's one heading, then its rows. */
+function SectionCard({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <dl id={id} className="settings-facts">
-      {facts
-        .filter(([, value]) => value)
-        .map(([label, value]) => (
-          <Fragment key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </Fragment>
-        ))}
-    </dl>
+    <Panel label={title} className="settings-card">
+      <h2 id="settings-title" className="panel-title">
+        {title}
+      </h2>
+      {children}
+    </Panel>
   );
 }
 
@@ -71,7 +78,7 @@ function SettingControls({ screen, reads }: { screen: string; reads: Readonly<Se
   // The row the last write came from, so a refusal is shown under the control it belongs to.
   const [writtenAt, setWrittenAt] = useState<string | null>(null);
   return (
-    <Panel label={t('connectPage.screens.settings')}>
+    <>
       <WriteReason reason={why} />
       <ul id="settings-rows" className="settings-list">
         {controls.map((control) => {
@@ -84,7 +91,14 @@ function SettingControls({ screen, reads }: { screen: string; reads: Readonly<Se
             return known ? t(known.label) : value;
           };
           return (
-            <li key={control.key} className="settings-row">
+            <li
+              key={control.key}
+              id={`setting-row-${SETTING_ROWS.find((row) => row.key === control.key)?.id ?? control.key}`}
+              tabIndex={-1}
+              className="settings-row"
+              data-kit={control.kind === 'choice' ? undefined : 'field'}
+              data-beside={control.kind === 'choice' ? undefined : true}
+            >
               {control.kind === 'choice' ? (
                 <Select
                   id={`setting-${control.key}`}
@@ -128,7 +142,9 @@ function SettingControls({ screen, reads }: { screen: string; reads: Readonly<Se
                 />
               ) : (
                 <>
-                  <span className="settings-label">{label}</span>
+                  <span className="settings-label" data-field-label>
+                    {label}
+                  </span>
                   <span className="settings-value">
                     {control.value === null
                       ? t('connectPage.settings.notSet')
@@ -140,49 +156,7 @@ function SettingControls({ screen, reads }: { screen: string; reads: Readonly<Se
           );
         })}
       </ul>
-    </Panel>
-  );
-}
-
-/** The library's state on the phone: sync, what is downloaded, the cache and detection. */
-function LibraryStatus({ reads }: { reads: Readonly<SettingsReads> }) {
-  const { t } = useTranslation();
-  const coverage = reads['status.coverage'];
-  const cache = reads['status.cache'];
-  const jobs = reads['status.backgroundJobs'];
-  const sync = reads['status.sync'];
-  return (
-    <Facts
-      id="settings-status"
-      facts={[
-        [
-          t('connectPage.settings.sync'),
-          sync
-            ? syncStateKey(sync.state)
-              ? t(syncStateKey(sync.state) as ParseKeys)
-              : sync.state
-            : null,
-        ],
-        [
-          t('connectPage.settings.activitiesOnPhone'),
-          coverage && coverage.upstream > 0 ? `${coverage.fetched} of ${coverage.upstream}` : null,
-        ],
-        [
-          t('connectPage.settings.tracksOnPhone'),
-          coverage && coverage.tracksUpstream > 0
-            ? `${coverage.tracksStored} of ${coverage.tracksUpstream}`
-            : null,
-        ],
-        [
-          t('connectPage.settings.streamCache'),
-          cache ? `${(cache.streamStoreBytes / 1e6).toFixed(1)} MB` : null,
-        ],
-        [
-          t('connectPage.settings.awaitingDetection'),
-          jobs?.detectionAwaiting == null ? null : String(jobs.detectionAwaiting),
-        ],
-      ]}
-    />
+    </>
   );
 }
 
@@ -190,46 +164,21 @@ function LibraryStatus({ reads }: { reads: Readonly<SettingsReads> }) {
  * What the phone holds for a readable screen, read-only, or nothing when the
  * page does not read that screen's values.
  */
-function ScreenReadout({ screen, reads }: { screen: string; reads: Readonly<SettingsReads> }) {
-  const { t } = useTranslation();
-  if (screen === PROFILE_SCREEN) return <Profile reads={reads} />;
+function ScreenReadout({
+  screen,
+  reads,
+  onUnlink,
+}: {
+  screen: string;
+  reads: Readonly<SettingsReads>;
+  onUnlink?: () => void;
+}) {
   if (isPreferenceScreen(screen)) return <Preferences screen={screen} reads={reads} />;
   if (screen in SCREEN_SETTINGS) return <SettingControls screen={screen} reads={reads} />;
   if (screen === 'linked-devices') {
-    const devices = reads['status.linkedDevices'];
-    return (
-      <ul id="settings-devices">
-        {(devices ? deviceLines(devices) : []).map((line, at) => (
-          <li key={at}>
-            {line.thisBrowser
-              ? t('connectPage.settings.deviceThisBrowser', { name: line.name })
-              : line.name}
-          </li>
-        ))}
-      </ul>
-    );
+    return <DevicesPane answer={reads['status.linkedDevices']} onUnlink={onUnlink} />;
   }
-  if (screen === 'backup-settings') {
-    return (
-      <>
-        <Facts
-          id="settings-backup"
-          facts={[
-            [
-              t('connectPage.settings.backup'),
-              reads['status.backup'] ? t('connectPage.settings.backupSetUp') : null,
-            ],
-          ]}
-        />
-        <p>
-          <a id="settings-backup-export" href={IMPORT_EXPORT_HREF}>
-            {t('connectPage.settings.saveLibraryLink')}
-          </a>
-        </p>
-      </>
-    );
-  }
-  return <LibraryStatus reads={reads} />;
+  return null;
 }
 
 /** The map, summary card and notification choices, each as a named fact. */
@@ -324,97 +273,235 @@ function Preferences({
   );
 }
 
-/** The athlete's profile, each value with where the page got it and where it is changed. */
-function Profile({ reads }: { reads: Readonly<SettingsReads> }) {
+/** Where a row is kept, in words. */
+function KeptNote({ row }: { row: SettingRow }) {
   const { t } = useTranslation();
-  const rows = profileRows(reads['settings.profile'], reads['settings.get']?.values);
-  const labels = {
-    name: t('connectPage.settings.name'),
-    units: t('connectPage.settings.units'),
-    weight: t('connectPage.settings.weight'),
-  };
   return (
-    <table id="settings-profile" className="settings-table">
-      <thead>
-        <tr>
-          <th scope="col">{t('connectPage.settings.columns.setting')}</th>
-          <th scope="col">{t('connectPage.settings.columns.value')}</th>
-          <th scope="col">{t('connectPage.settings.columns.source')}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => {
-          const value =
-            row.key === 'units'
-              ? t(measurementKey(row.value === 'imperial' ? 'feet' : 'meters') as ParseKeys)
-              : row.value;
-          return (
-            <tr key={row.key}>
-              <th scope="row">{labels[row.key]}</th>
-              <td>{value}</td>
-              <td className="settings-source">
-                {row.source === 'phone'
-                  ? t('connectPage.settings.source.phone')
-                  : t('connectPage.settings.source.intervals')}
-                {row.link ? (
-                  <>
-                    {' '}
-                    <a href={`#/settings/${row.link}`}>{t('connectPage.settings.changeIn')}</a>
-                  </>
-                ) : null}
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <span id={`kept-${row.id}`} className="settings-kept">
+      {t('connectPage.settings.kept.label', { place: t(KEPT_LABELS[row.kept]) })}
+    </span>
   );
 }
 
-/** The phone's settings hub as a list on the left and the chosen screen on the right. */
+/** The four choices this browser keeps, each through the owner that writes its one key. */
+function ThisBrowserPane() {
+  const { t, i18n } = useTranslation();
+  const [theme, chooseTheme] = useThemeChoice();
+  const [shortcuts, setShortcuts] = useSingleKeyShortcuts();
+  const [collapsed, setCollapsed] = useCollapsedChoice();
+  const rowOf = (id: string) => SETTING_ROWS.find((row) => row.id === id) as SettingRow;
+  const rows = (id: string, label: string, control: ReactNode) => (
+    <li id={`setting-row-${id}`} tabIndex={-1} className="settings-row">
+      <span className="settings-label" data-field-label>
+        {label}
+      </span>
+      {control}
+      <KeptNote row={rowOf(id)} />
+    </li>
+  );
+  return (
+    <>
+      <p className="note">{t('connectPage.settings.browser.note')}</p>
+      <ul id="settings-rows" className="settings-list">
+        {rows(
+          'theme',
+          t('connectPage.settings.values.theme'),
+          <SegmentedControl<ThemeChoice>
+            hideLabel
+            id="browser-theme"
+            label={t('connectPage.settings.values.theme')}
+            value={theme}
+            options={[
+              { value: 'system', label: t('connectPage.settings.options.system') },
+              { value: 'light', label: t('connectPage.settings.options.light') },
+              { value: 'dark', label: t('connectPage.settings.options.dark') },
+            ]}
+            onChange={chooseTheme}
+          />
+        )}
+        {rows(
+          'language',
+          t('connectPage.settings.values.language'),
+          <Select
+            hideLabel
+            id="browser-language"
+            label={t('connectPage.settings.values.language')}
+            value={i18n.language}
+            options={Object.entries(LANGUAGE_NAMES).map(([value, label]) => ({ value, label }))}
+            onChange={(tag) => void chooseLanguage(i18n, tag)}
+          />
+        )}
+        {rows(
+          'shortcuts',
+          t('connectPage.settings.browser.shortcuts'),
+          <Switch
+            id="browser-shortcuts"
+            label={t('connectPage.settings.browser.shortcuts')}
+            checked={shortcuts}
+            onChange={setShortcuts}
+          />
+        )}
+        {rows(
+          'sidebar',
+          t('connectPage.settings.browser.sidebar'),
+          <Switch
+            id="browser-sidebar"
+            label={t('connectPage.settings.browser.sidebar')}
+            checked={collapsed}
+            onChange={setCollapsed}
+          />
+        )}
+      </ul>
+    </>
+  );
+}
+
+/** Each row's label and value as the page shows them, for the search to read. */
+function useRowWords(reads: Readonly<SettingsReads>) {
+  const { t, i18n } = useTranslation();
+  const [theme] = useThemeChoice();
+  const [shortcuts] = useSingleKeyShortcuts();
+  const [collapsed] = useCollapsedChoice();
+  const onOff = (on: boolean) =>
+    t(on ? 'connectPage.settings.search.on' : 'connectPage.settings.search.off');
+  return (row: SettingRow): { label: string; value: string | null } => {
+    const label = t(row.label);
+    switch (row.id) {
+      case 'theme':
+        return { label, value: t(`connectPage.settings.options.${theme}`) };
+      case 'language':
+        return {
+          label,
+          value: LANGUAGE_NAMES[i18n.language as keyof typeof LANGUAGE_NAMES] ?? i18n.language,
+        };
+      case 'shortcuts':
+        return { label, value: onOff(shortcuts) };
+      case 'sidebar':
+        return { label, value: onOff(collapsed) };
+      default: {
+        const control = paneControls('display-settings', reads['settings.get']).find(
+          (candidate) => candidate.key === row.key
+        );
+        if (!control?.value) return { label, value: null };
+        const option =
+          control.kind === 'choice' && control.options.find((o) => o.value === control.value);
+        return { label, value: option ? t(option.label) : control.value };
+      }
+    }
+  };
+}
+
+/** The rows a search found, each with its value, where it is kept and a link to its section. */
+function SearchResults({
+  rows,
+  words,
+}: {
+  rows: readonly SettingRow[];
+  words: (row: SettingRow) => { label: string; value: string | null };
+}) {
+  const { t } = useTranslation();
+  if (rows.length === 0) {
+    return (
+      <div id="settings-no-match">
+        <EmptyState
+          title={t('connectPage.settings.search.noMatch')}
+          detail={t('connectPage.settings.search.noMatchDetail')}
+        />
+      </div>
+    );
+  }
+  return (
+    <ul
+      id="settings-results"
+      className="settings-list"
+      aria-label={t('connectPage.settings.search.results')}
+    >
+      {rows.map((row) => {
+        const { label, value } = words(row);
+        return (
+          <li key={row.id} id={`setting-row-${row.id}`} className="settings-row">
+            <span className="settings-label">{label}</span>
+            <span className="settings-value">{value ?? t('connectPage.settings.notSet')}</span>
+            <KeptNote row={row} />
+            <a href={settingRowHref(row)}>{t('connectPage.settings.search.open')}</a>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Settings as the section list on the left and the shown section on the right. */
 function SettingsPane({
   id,
+  focusRow,
   reads,
   transfer,
 }: {
   id: string | null;
+  /** The row an address asked to open focused, if any. */
+  focusRow: string | null;
   reads: Readonly<SettingsReads>;
   transfer: PageProps;
 }) {
   const { t } = useTranslation();
+  const screen = shownSection(id);
+  const [query, setQuery] = useState('');
+  const words = useRowWords(reads);
+  const searching = query.trim() !== '';
+  const found = searchRows(query, words);
+  const counts = matchCounts(found);
+  usePageActionsRegistered([
+    {
+      id: 'settings-search',
+      label: t('connectPage.settings.search.label'),
+      run: () => document.getElementById('settings-search')?.focus(),
+    },
+  ]);
+  useEffect(() => {
+    if (!focusRow) return;
+    const target =
+      document.getElementById(`setting-row-${focusRow}`) ??
+      document.getElementById('settings-title');
+    target?.focus();
+  }, [screen, focusRow]);
   return (
     <section id="settings" className="settings-page">
-      <nav id="settings-list" aria-label={t('connectPage.screens.settings')}>
-        {SETTINGS_GROUPS.map((group, at) => {
-          const labelId = `settings-group-${at}`;
-          return (
-            <div
-              key={group.title}
-              className="settings-group"
-              role="group"
-              aria-labelledby={labelId}
-            >
-              <div id={labelId} className="settings-group-title">
-                {t(group.title)}
-              </div>
-              <ul>
-                {group.rows.map((row) => (
-                  <li key={row.screen}>
-                    <a href={`#/settings/${row.screen}`} aria-current={id === row.screen}>
-                      {t(row.title)}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
-        <p id="settings-phone-only" className="note">
-          {t('connectPage.settings.phoneOnlyLine')}
-        </p>
-      </nav>
+      <div className="settings-side">
+        <TextField
+          id="settings-search"
+          type="search"
+          label={t('connectPage.settings.search.label')}
+          value={query}
+          onChange={setQuery}
+        />
+        <SectionList
+          id="settings-list"
+          label={t('connectPage.screens.settings')}
+          sections={SETTINGS_SECTIONS.map((row) => ({
+            href: `#/settings/${row.screen}`,
+            label: searching ? `${t(row.title)} (${counts[row.screen] ?? 0})` : t(row.title),
+          }))}
+          current={`#/settings/${screen}`}
+          foot={
+            <p id="settings-phone-only" className="note">
+              {t('connectPage.settings.phoneOnlyLine')}
+            </p>
+          }
+        />
+      </div>
       <div id="settings-pane" className="settings-form">
-        <SettingsBody shown={pane(id)} screen={id} reads={reads} transfer={transfer} />
+        {searching ? (
+          <SearchResults rows={found} words={words} />
+        ) : (
+          <SettingsBody
+            shown={pane(screen)}
+            screen={screen}
+            named={id !== null && id !== ''}
+            reads={reads}
+            transfer={transfer}
+          />
+        )}
       </div>
     </section>
   );
@@ -423,45 +510,33 @@ function SettingsPane({
 function SettingsBody({
   shown,
   screen,
+  named,
   reads,
   transfer,
 }: {
   shown: Pane;
-  screen: string | null;
+  screen: string;
+  /** Whether the address names the section; `#/settings` keeps the page's own title. */
+  named: boolean;
   reads: Readonly<SettingsReads>;
   transfer: PageProps;
 }) {
   const { t } = useTranslation();
-  // The top bar names the pane, so the crumb above it reads Settings and the title reads the pane.
+  // The top bar names the section, so the crumb above it reads Settings and the title the section.
   usePageName(
-    shown.kind === 'readable' || shown.kind === 'phone'
-      ? t(shown.title)
-      : shown.kind === 'unknown'
-        ? t('connectPage.settings.notOnBrowser')
-        : null
+    !named
+      ? null
+      : shown.kind === 'readable' || shown.kind === 'phone'
+        ? t(shown.title)
+        : t('connectPage.settings.notOnBrowser')
   );
-  if (shown.kind === 'readable' && screen === IMPORT_EXPORT_SCREEN) {
+  if (shown.kind === 'readable' && screen === THIS_BROWSER_SCREEN) {
     return (
       <>
-        <h3 id="settings-title" className="panel-title">
+        <h2 id="settings-title" tabIndex={-1} className="panel-title">
           {t(shown.title)}
-        </h3>
-        <ImportPane
-          upload={transfer.snapshot.upload}
-          notice={transfer.snapshot.writeNotice}
-          importArchive={transfer.session.importArchive}
-          stopImport={transfer.session.stopImport}
-          confirmImport={transfer.session.confirmImport}
-        />
-        <ExportPane
-          libraryExport={transfer.snapshot.libraryExport}
-          exportLibrary={async (options) => {
-            const day = exportDay(new Date());
-            // The save picker needs the click, so the file is chosen before the phone is asked.
-            const sink = await openSink(exportFileName(options.form, day)).catch(() => null);
-            if (sink) await transfer.session.exportLibrary(options, sink);
-          }}
-        />
+        </h2>
+        <ThisBrowserPane />
       </>
     );
   }
@@ -485,16 +560,6 @@ function SettingsBody({
       </>
     );
   }
-  if (shown.kind === 'readable' && screen === GARMIN_SCREEN) {
-    return (
-      <>
-        <h2 id="settings-title" className="panel-title">
-          {t(shown.title)}
-        </h2>
-        <GarminPane />
-      </>
-    );
-  }
   if (shown.kind === 'readable' && screen === THRESHOLDS_SCREEN) {
     return (
       <>
@@ -508,11 +573,12 @@ function SettingsBody({
   if (shown.kind === 'readable') {
     return (
       <>
-        <h2 id="settings-title" className="panel-title">
-          {t(shown.title)}
-        </h2>
         {shown.note ? <p className="note">{t(shown.note)}</p> : null}
-        {screen && readsScreen(screen) ? <ScreenReadout screen={screen} reads={reads} /> : null}
+        <SectionCard title={t(shown.title)}>
+          {readsScreen(screen) ? (
+            <ScreenReadout screen={screen} reads={reads} onUnlink={transfer.session.unlink} />
+          ) : null}
+        </SectionCard>
       </>
     );
   }
@@ -527,31 +593,13 @@ function SettingsBody({
       </>
     );
   }
-  if (shown.kind === 'unknown') {
-    return (
-      <>
-        <h2 id="settings-title" className="panel-title">
-          {t('connectPage.settings.notOnBrowser')}
-        </h2>
-        <p>{t('connectPage.settings.notOnBrowserBody')}</p>
-      </>
-    );
-  }
   return (
-    <div className="settings-landing">
+    <>
       <h2 id="settings-title" className="panel-title">
-        {t('connectPage.settings.pick')}
+        {t('connectPage.settings.notOnBrowser')}
       </h2>
-      <p className="note">{t(PANE_NOTE)}</p>
-      <Panel label={t('connectPage.settings.profile')}>
-        <h3>{t('connectPage.settings.profile')}</h3>
-        <Profile reads={reads} />
-      </Panel>
-      <Panel label={t('connectPage.settings.libraryStatus')}>
-        <h3>{t('connectPage.settings.libraryStatus')}</h3>
-        <LibraryStatus reads={reads} />
-      </Panel>
-    </div>
+      <p>{t('connectPage.settings.notOnBrowserBody')}</p>
+    </>
   );
 }
 
@@ -572,7 +620,12 @@ export function SettingsPage(props: PageProps) {
       {loading && Object.keys(reads).length === 0 && !first ? (
         <Skeleton lines={6} label={t('connectPage.read.loading')} />
       ) : null}
-      <SettingsPane id={route.id} reads={reads} transfer={props} />
+      <SettingsPane
+        id={route.id}
+        focusRow={route.query.find(([name]) => name === 'row')?.[1] ?? null}
+        reads={reads}
+        transfer={props}
+      />
     </>
   );
 }

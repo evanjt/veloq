@@ -333,6 +333,7 @@ fn assert_no_activity_removed(
 // ============================================================================
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn scenario_a_cold_start_90d_baseline() {
     let cfg = LifecycleConfig {
         bucket_a_count: 60,
@@ -360,6 +361,7 @@ fn scenario_a_cold_start_90d_baseline() {
 // ============================================================================
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn scenario_b_expand_to_1y_baseline() {
     let cfg = LifecycleConfig {
         bucket_a_count: 60,
@@ -391,6 +393,7 @@ fn scenario_b_expand_to_1y_baseline() {
 // only ever appends members on an add, so the expand no longer removes an
 // activity or regresses the count.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn scenario_b_expand_to_1y_stable() {
     let cfg = LifecycleConfig {
         bucket_a_count: 60,
@@ -427,6 +430,7 @@ fn scenario_b_expand_to_1y_stable() {
 // ============================================================================
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn scenario_c_single_add_baseline() {
     let cfg = LifecycleConfig {
         bucket_a_count: 60,
@@ -463,6 +467,7 @@ fn scenario_c_single_add_baseline() {
 // the corridors it traverses. `assert_single_add_stability` holds on the damped
 // `get_sections()` view.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn scenario_c_single_add_stable() {
     let cfg = LifecycleConfig {
         bucket_a_count: 60,
@@ -490,6 +495,7 @@ fn scenario_c_single_add_stable() {
 // ============================================================================
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn scenario_d_small_batch_baseline() {
     let cfg = LifecycleConfig {
         bucket_a_count: 60,
@@ -526,6 +532,7 @@ fn scenario_d_small_batch_baseline() {
 // the batch is through an event the ledger recorded for it this step. A
 // member dropped from a section whose line did not move is a silent loss.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn scenario_d_small_batch_stable() {
     let cfg = LifecycleConfig {
         bucket_a_count: 60,
@@ -768,6 +775,7 @@ const DEBOUNCE: usize = tracematch::sections::DEFAULT_K as usize;
 // still never builds it; the suite runs in 19 s in release, measured
 // 2026-09-13 on a busy machine.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn scenario_f_full_converges_to_incremental_baseline() {
     let corpus = LifecycleCorpus::generate(&expansion_config());
 
@@ -1021,11 +1029,13 @@ fn backfill_ends_on_one_detect(kill_after: Option<usize>) {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn scenario_g_a_backfill_conditioned_while_it_downloads_ends_on_one_detect() {
     backfill_ends_on_one_detect(None);
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn scenario_g_a_backfill_killed_after_its_third_run_resumes_onto_one_detect() {
     backfill_ends_on_one_detect(Some(3));
 }

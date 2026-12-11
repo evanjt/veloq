@@ -2,6 +2,55 @@ import { buildStreamPrefixes, windowGain } from '@/features/recording/lib/stream
 import { useRecordingStore, streamTotals } from '@/features/recording/stores/RecordingStore';
 import { elevationOver } from '@/features/recording/lib/elevationChange';
 import type { RecordingGpsPoint } from '@/types';
+import { AppState } from 'react-native';
+import * as Location from 'expo-location';
+import { useRecordingLiveStore } from '@/features/recording/stores/RecordingLiveStore';
+import {
+  installRecordingSession,
+  ensureLocationWatch,
+} from '@/features/recording/lib/recordingSession';
+import {
+  refreshLiveActivity,
+  beginLiveActivity,
+  finishLiveActivity,
+} from '@/features/recording/lib/liveActivity/controller';
+import { composeRouteOutline, ROUTE_OUTLINE_MAX_POINTS } from '@/shared/geo/routePreview';
+import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
+jest.mock('@/shared/storage', () => ({
+  getSetting: jest.fn(async () => null),
+  setSetting: jest.fn(async () => {}),
+  removeSetting: jest.fn(async () => {}),
+}));
+jest.mock('expo-modules-core', () => ({
+  ...jest.requireActual('expo-modules-core'),
+  requireOptionalNativeModule: jest.fn(() => mockNative),
+}));
+jest.mock('@/features/recording/lib/recordingNotification', () => ({
+  nameRecordingChannel: jest.fn(),
+  installRecordingNotificationActions: jest.fn(() => jest.fn()),
+  updateRecordingNotification: jest.fn(),
+  clearRecordingNotification: jest.fn(),
+}));
+jest.mock('@/features/recording/lib/storage/recordingBackup', () => ({
+  buildRecordingBackup: jest.fn(() => ({ startTime: 1 })),
+  saveRecordingBackup: jest.fn(),
+  clearRecordingBackup: jest.fn(),
+}));
+jest.mock('expo-location', () => ({
+  ...jest.requireActual('expo-location'),
+  Accuracy: { BestForNavigation: 6 },
+  ActivityType: { Fitness: 3 },
+  getForegroundPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
+  watchPositionAsync: jest.fn(async () => ({ remove: jest.fn() })),
+  startLocationUpdatesAsync: jest.fn(async () => undefined),
+  stopLocationUpdatesAsync: jest.fn(async () => undefined),
+  hasStartedLocationUpdatesAsync: jest.fn(async () => true),
+}));
+jest.mock('expo-task-manager', () => ({
+  ...jest.requireActual('expo-task-manager'),
+  defineTask: jest.fn(),
+  isTaskRegisteredAsync: jest.fn(async () => true),
+}));
 
 const EMPTY = {
   time: [],
@@ -1051,5 +1100,489 @@ describe('RecordingStore', () => {
       expect(useRecordingStore.getState().rawSpeed?.value).toBe(1);
       expect(useRecordingStore.getState()._lastRawFix?.latitude).toBe(rawFix(0, 0, null).latitude);
     });
+  });
+});
+
+const started = Location.startLocationUpdatesAsync as jest.Mock;
+
+const hasStarted = Location.hasStartedLocationUpdatesAsync as jest.Mock;
+
+const watchPosition = Location.watchPositionAsync as jest.Mock;
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 30; i++) await Promise.resolve();
+}
+
+describe('coldStartForegroundRace', () => {
+  // Scenario: a widget, tile, shortcut or Siri phrase cold-starts the app straight
+  // into the recording screen. On a release build that is fast enough to run the
+  // session's effects before Android has resumed the activity, and Android then
+  // refuses the foreground location service.
+  //
+  // Expected behaviour: nothing assumes the session began in the foreground. The
+  // session reads the real app state, a refused service is recognised as refused
+  // rather than taken on trust, it is retried on the transition into `active`, and
+  // a start that never recovers says so instead of reading as a weak GPS signal.
+
+  describe('a cold start that beats the foreground transition', () => {
+    let uninstall: () => void;
+    let listener: ((state: string) => void) | null = null;
+
+    function install(currentState: string) {
+      listener = null;
+      jest.spyOn(AppState, 'addEventListener').mockImplementation(((
+        _event: string,
+        next: (state: string) => void
+      ) => {
+        listener = next;
+        return { remove: jest.fn() };
+      }) as never);
+      Object.defineProperty(AppState, 'currentState', {
+        value: currentState,
+        configurable: true,
+      });
+      uninstall = installRecordingSession();
+    }
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      hasStarted.mockResolvedValue(true);
+      useRecordingStore.getState().reset();
+      useRecordingLiveStore.getState().reset();
+    });
+
+    afterEach(() => {
+      uninstall?.();
+      useRecordingStore.getState().reset();
+      jest.restoreAllMocks();
+    });
+
+    it('does not start the screen watch before the activity is resumed', async () => {
+      install('background');
+      useRecordingStore.getState().startRecording('Ride', 'gps');
+      await settle();
+      expect(watchPosition).not.toHaveBeenCalled();
+    });
+
+    it('starts it on the transition into active, not on a timer', async () => {
+      install('background');
+      useRecordingStore.getState().startRecording('Ride', 'gps');
+      await settle();
+      listener?.('active');
+      await settle();
+      expect(watchPosition).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries a refused service on that transition, which needs the real state', async () => {
+      install('background');
+      hasStarted.mockResolvedValue(false);
+      useRecordingStore.getState().startRecording('Ride', 'gps');
+      await settle();
+      expect(started).toHaveBeenCalledTimes(1);
+
+      hasStarted.mockResolvedValue(true);
+      listener?.('active');
+      await settle();
+      expect(started).toHaveBeenCalledTimes(2);
+      expect(useRecordingLiveStore.getState().backgroundTrackingFailed).toBe(false);
+    });
+
+    it('does not take a silent refusal for a start, which is how a ride records nothing', async () => {
+      install('active');
+      // expo-location logs the refusal and resolves, so the promise is no signal.
+      hasStarted.mockResolvedValue(false);
+      useRecordingStore.getState().startRecording('Ride', 'gps');
+      await settle();
+      expect(useRecordingLiveStore.getState().backgroundTrackingFailed).toBe(true);
+    });
+
+    it('does not re-arm a service that is already running', async () => {
+      install('active');
+      useRecordingStore.getState().startRecording('Ride', 'gps');
+      await settle();
+      listener?.('background');
+      listener?.('active');
+      await settle();
+      expect(started).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('a refused start is not a weak signal', () => {
+    vaultIt('outranks the GPS warning and says something else', () => {
+      const { selectStatusMessage } =
+        require('@/features/recording/lib/statusSlot') as typeof import('@/features/recording/lib/statusSlot');
+      const message = selectStatusMessage({
+        backgroundTrackingWarning: 'Could not start GPS tracking. Try pausing and resuming.',
+        gpsWarning: 'Waiting for GPS signal. Move outdoors for a better fix.',
+        sensorIssue: null,
+        splitBanner: null,
+      });
+      expect(message).toMatchObject({
+        kind: 'background',
+        text: 'Could not start GPS tracking. Try pausing and resuming.',
+      });
+    });
+  });
+});
+
+describe('duplicateForegroundWatch', () => {
+  // Scenario: the session and the screen effect both arm the location watch on
+  // the same status change, and each awaits the permission check first.
+  //
+  // Expected behaviour: one watch. The `if (watch) return` guard is read before
+  // either await resolves, so both calls used to pass it and the second
+  // subscription was never held and never removed, leaving a foreground GPS
+  // watch running for the life of the process.
+
+  describe('the foreground location watch', () => {
+    let uninstall: (() => void) | undefined;
+    let listener: ((state: string) => void) | null = null;
+    let removals: jest.Mock[] = [];
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      removals = [];
+      watchPosition.mockImplementation(async () => {
+        const remove = jest.fn();
+        removals.push(remove);
+        return { remove };
+      });
+      listener = null;
+      jest.spyOn(AppState, 'addEventListener').mockImplementation(((
+        _event: string,
+        next: (state: string) => void
+      ) => {
+        listener = next;
+        return { remove: jest.fn() };
+      }) as never);
+      Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+      useRecordingStore.getState().reset();
+      useRecordingLiveStore.getState().reset();
+      uninstall = installRecordingSession();
+    });
+
+    afterEach(() => {
+      uninstall?.();
+      useRecordingStore.getState().reset();
+      jest.restoreAllMocks();
+    });
+
+    it('is armed once when two callers arm it together', async () => {
+      useRecordingStore.getState().startRecording('Ride', 'gps');
+      // The screen effect arms it on the same status change the session did.
+      void ensureLocationWatch();
+      await settle();
+
+      expect(watchPosition).toHaveBeenCalledTimes(1);
+    });
+
+    vaultIt('is armed once when three callers arm it together', async () => {
+      useRecordingStore.getState().startRecording('Ride', 'gps');
+      void ensureLocationWatch();
+      void ensureLocationWatch();
+      await settle();
+
+      expect(watchPosition).toHaveBeenCalledTimes(1);
+    });
+
+    it('removes a watch that landed after the app went to the background', async () => {
+      const remove = jest.fn();
+      const held: { release?: () => void } = {};
+      watchPosition.mockImplementationOnce(
+        () =>
+          new Promise<{ remove: jest.Mock }>((resolve) => {
+            held.release = () => resolve({ remove });
+          })
+      );
+
+      useRecordingStore.getState().startRecording('Ride', 'gps');
+      await settle();
+      listener?.('background');
+      await settle();
+      held.release?.();
+      await settle();
+
+      expect(remove).toHaveBeenCalled();
+    });
+
+    it('removes the one watch it holds when the app goes to the background', async () => {
+      useRecordingStore.getState().startRecording('Ride', 'gps');
+      void ensureLocationWatch();
+      await settle();
+      listener?.('background');
+      await settle();
+
+      expect(removals).toHaveLength(1);
+      expect(removals[0]).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+const START = 1_000_000;
+
+function startIndoor() {
+  useRecordingStore.setState({
+    status: 'recording',
+    mode: 'indoor',
+    startTime: START,
+    latestSensor: { heartrate: null, power: null, cadence: null, speed: null },
+    streams: {
+      time: [],
+      latlng: [],
+      altitude: [],
+      speed: [],
+      distance: [],
+      heartrate: [],
+      power: [],
+      cadence: [],
+    } as never,
+  });
+}
+
+function sampleAt(offsetMs: number) {
+  jest.spyOn(Date, 'now').mockReturnValue(START + offsetMs);
+  useRecordingStore.getState().addIndoorSample();
+}
+
+describe('indoorSpeedDistance', () => {
+  // Scenario: an indoor run records with a foot pod, or with heart rate alone.
+  //
+  // Expected behaviour: distance accumulates from the fresh speed over the elapsed
+  // time, and a missing or stale speed is stored as no reading, never as 0 m/s.
+
+  beforeEach(startIndoor);
+  afterEach(() => jest.restoreAllMocks());
+
+  it('accumulates indoor distance from a fresh speed sensor', () => {
+    jest.spyOn(Date, 'now').mockReturnValue(START);
+    useRecordingStore.getState().setSensorSample('speed', 3);
+    sampleAt(0 + 1);
+    sampleAt(1000);
+    const { distance } = useRecordingStore.getState().streams;
+    expect(distance).toHaveLength(2);
+    expect(distance[0]).toBe(0);
+    expect(distance[1]).toBeCloseTo((3 * (1000 - 1)) / 1000, 5);
+  });
+
+  it('stores an absent speed sensor as a missing value, not 0 m/s', () => {
+    sampleAt(1000);
+    const { speed, distance } = useRecordingStore.getState().streams;
+    expect(speed[0] === null || Number.isNaN(speed[0])).toBe(true);
+    expect(distance).toEqual([0]);
+  });
+
+  it('stores a stale speed as missing and adds no distance', () => {
+    jest.spyOn(Date, 'now').mockReturnValue(START);
+    useRecordingStore.getState().setSensorSample('speed', 3);
+    sampleAt(1000);
+    sampleAt(60_000);
+    const { speed, distance } = useRecordingStore.getState().streams;
+    expect(Number.isNaN(speed[1] as number) || speed[1] === null).toBe(true);
+    expect(distance[1]).toBe(distance[0]);
+  });
+});
+
+const mockNative = {
+  addListener: jest.fn(() => ({ remove: () => {} })),
+  isSupported: jest.fn(() => true),
+  start: jest.fn(() => 'activity-1'),
+  update: jest.fn(),
+  end: jest.fn(),
+  endAll: jest.fn(),
+};
+
+/** An array that says how many of its elements were looked at. */
+function countingTrack(length: number): { track: [number, number][]; reads: () => number } {
+  let reads = 0;
+  const raw: [number, number][] = Array.from({ length }, (_, i) => [
+    46.0 + i * 0.00001,
+    7.0 + i * 0.00001,
+  ]);
+  const track = new Proxy(raw, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads += 1;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  return { track, reads: () => reads };
+}
+
+function ride(track: [number, number][]): void {
+  useRecordingStore.getState().startRecording('Ride', 'gps');
+  useRecordingStore.setState({
+    startTime: Date.now() - 300_000,
+    streams: { ...useRecordingStore.getState().streams, latlng: track, distance: [12_345] },
+  });
+}
+
+describe('liveActivityTraceStride', () => {
+  // Scenario: a five-hour ride refreshes the Live Activity card every five
+  // seconds, and the card draws a 150-point outline of the track so far.
+  // Expected behaviour: building the card reads a sample of the track, not all
+  // of it. The store already holds `[lat, lng]` pairs, so a projection into
+  // objects is one throwaway object per fix for the 150 the outline keeps.
+
+  describe('the live activity card samples the track', () => {
+    beforeEach(() => {
+      finishLiveActivity();
+      jest.clearAllMocks();
+      useRecordingStore.getState().reset();
+    });
+
+    it('reads a sample of a long ride, not every fix', () => {
+      const { track, reads } = countingTrack(10_000);
+      ride(track);
+      beginLiveActivity();
+
+      expect(mockNative.start).toHaveBeenCalled();
+      // The outline keeps 150 points and adds the last one, so a couple of
+      // hundred reads is the sample. Ten thousand is a copy of the ride.
+      expect(reads()).toBeLessThan(ROUTE_OUTLINE_MAX_POINTS * 3);
+    });
+
+    it('reads a sample on every refresh too, not just the first build', () => {
+      const { track, reads } = countingTrack(10_000);
+      ride(track);
+      beginLiveActivity();
+      const afterStart = reads();
+      refreshLiveActivity();
+
+      expect(mockNative.update).toHaveBeenCalled();
+      expect(reads() - afterStart).toBeLessThan(ROUTE_OUTLINE_MAX_POINTS * 3);
+    });
+
+    it('draws the same outline from pairs as from points', () => {
+      const pairs: [number, number][] = Array.from({ length: 400 }, (_, i) => [
+        46.0 + i * 0.0001,
+        7.0 + i * 0.0002,
+      ]);
+      const points = pairs.map(([latitude, longitude]) => ({ latitude, longitude }));
+
+      expect(composeRouteOutline(pairs)).toEqual(composeRouteOutline(points));
+    });
+
+    it('skips a pair whose numbers are not finite, the same as a point', () => {
+      const pairs: [number, number][] = [
+        [46.0, 7.0],
+        [NaN, 7.1],
+        [46.2, 7.2],
+      ];
+      const outline = composeRouteOutline(pairs, 10);
+
+      expect(outline?.points).toHaveLength(2);
+    });
+
+    it('draws the origin placeholders of positionless samples as no point', () => {
+      const placed: [number, number][] = [
+        [46.0, 7.0],
+        [46.1, 7.1],
+        [46.2, 7.2],
+      ];
+      const padded: [number, number][] = [[0, 0], [0, 0], ...placed, [0, 0]];
+
+      expect(composeRouteOutline(padded, 10)).toEqual(composeRouteOutline(placed, 10));
+    });
+
+    vaultIt('has nothing to draw from a single pair', () => {
+      expect(composeRouteOutline([[46.0, 7.0]])).toBeNull();
+    });
+  });
+});
+
+const permission = Location.getForegroundPermissionsAsync as jest.Mock;
+
+const startService = Location.startLocationUpdatesAsync as jest.Mock;
+
+describe('locationWatchAfterStop', () => {
+  // Scenario: the rider stops the ride while the location watch is still waiting on the permission
+  // check that arms it.
+  //
+  // Expected behaviour: nothing is started once the session has stopped. The check used to be read
+  // once on entry, so the late arrival started the foreground service and its supervisor for a ride
+  // that no longer existed, and nothing was left to stop them.
+
+  describe('arming the location watch for a stopped session', () => {
+    let uninstall: (() => void) | undefined;
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      jest.spyOn(AppState, 'addEventListener').mockImplementation((() => ({
+        remove: jest.fn(),
+      })) as never);
+      Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+      useRecordingStore.getState().reset();
+      useRecordingLiveStore.getState().reset();
+      uninstall = installRecordingSession();
+    });
+
+    afterEach(() => {
+      uninstall?.();
+      useRecordingStore.getState().reset();
+      jest.restoreAllMocks();
+    });
+
+    it('starts no service when the ride ends before the permission check answers', async () => {
+      let answer: (value: { status: string }) => void = () => undefined;
+      permission.mockImplementationOnce(
+        () => new Promise<{ status: string }>((resolve) => (answer = resolve))
+      );
+
+      useRecordingStore.getState().startRecording('Ride', 'gps');
+      await settle();
+      useRecordingStore.getState().reset();
+      answer({ status: 'granted' });
+      await settle();
+
+      expect(startService).not.toHaveBeenCalled();
+    });
+  });
+});
+
+const withoutScope = () => useUploadPermissionStore.getState().recordingWithoutScope;
+
+describe('rideWithoutScopeEnds', () => {
+  // Scenario: an athlete without upload access takes a ride past the warning,
+  // then the ride ends unsaved or upload access arrives.
+  // Expected behaviour: the "recorded without scope" mark belongs to that one
+  // ride, so it is gone once the ride ends or write access is granted, and the
+  // next ride's save is free to upload.
+
+  beforeEach(() => {
+    useUploadPermissionStore.getState().reset();
+    useUploadPermissionStore.getState().setFromOAuthScope('ACTIVITY:READ');
+    useUploadPermissionStore.getState().continueWithoutScope();
+  });
+
+  it('forgets the mark when an OAuth upgrade grants write access', () => {
+    useUploadPermissionStore.getState().setFromOAuthScope('ACTIVITY:READ,ACTIVITY:WRITE');
+    expect(withoutScope()).toBe(false);
+  });
+
+  it('keeps the mark when a scope answer still lacks write access', () => {
+    useUploadPermissionStore.getState().setFromOAuthScope('ACTIVITY:READ,WELLNESS:READ');
+    expect(withoutScope()).toBe(true);
+  });
+
+  it('forgets the mark when write permission is set granted', () => {
+    useUploadPermissionStore.getState().setHasWritePermission(true);
+    expect(withoutScope()).toBe(false);
+  });
+
+  it('keeps the mark when write permission is set denied', () => {
+    useUploadPermissionStore.getState().setHasWritePermission(false);
+    expect(withoutScope()).toBe(true);
+  });
+
+  it('forgets the mark when the ride it belongs to is discarded', () => {
+    useRecordingStore.getState().startRecording('Ride', 'gps');
+    useRecordingStore.getState().stopRecording();
+    useRecordingStore.getState().reset();
+    expect(withoutScope()).toBe(false);
+  });
+
+  it('keeps the mark through the start of the ride it was given for', () => {
+    useRecordingStore.getState().startRecording('Ride', 'gps');
+    expect(withoutScope()).toBe(true);
+    useRecordingStore.getState().reset();
   });
 });

@@ -181,3 +181,65 @@ fn an_unrecognised_method_is_stored_as_unknown() {
         .unwrap();
     assert_eq!(method_of(&engine, "2026-03-02"), None);
 }
+
+fn sleep_day(date: &str, secs: i64) -> HealthPlatformDay {
+    HealthPlatformDay {
+        date: date.into(),
+        hrv: None,
+        hrv_method: None,
+        resting_hr: None,
+        weight: None,
+        sleep_secs: Some(secs.into()),
+    }
+}
+
+fn sleep_of(engine: &PersistentEngine, date: &str) -> Option<i64> {
+    engine
+        .db
+        .query_row(
+            "SELECT sleep_secs FROM wellness WHERE date = ?",
+            [date],
+            |r| r.get::<_, Option<f64>>(0),
+        )
+        .unwrap()
+        .map(|s| s as i64)
+}
+
+#[test]
+fn a_platform_sleep_total_is_replaced_by_the_platform_s_corrected_total() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .upsert_health_platform_wellness(&[sleep_day("2026-03-01", 50_400)])
+        .unwrap();
+    engine
+        .upsert_health_platform_wellness(&[sleep_day("2026-03-01", 25_200)])
+        .unwrap();
+    assert_eq!(sleep_of(&engine, "2026-03-01"), Some(25_200));
+}
+
+#[test]
+fn an_intervals_icu_sleep_total_is_never_replaced_by_a_platform() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .upsert_wellness(&[server_day("2026-03-01", None)])
+        .unwrap();
+    engine
+        .upsert_health_platform_wellness(&[sleep_day("2026-03-01", 10_000)])
+        .unwrap();
+    assert_eq!(sleep_of(&engine, "2026-03-01"), Some(25_200));
+}
+
+#[test]
+fn a_platform_total_replaced_by_intervals_icu_stays_intervals_icu() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .upsert_health_platform_wellness(&[sleep_day("2026-03-01", 50_400)])
+        .unwrap();
+    engine
+        .upsert_wellness(&[server_day("2026-03-01", None)])
+        .unwrap();
+    engine
+        .upsert_health_platform_wellness(&[sleep_day("2026-03-01", 10_000)])
+        .unwrap();
+    assert_eq!(sleep_of(&engine, "2026-03-01"), Some(25_200));
+}

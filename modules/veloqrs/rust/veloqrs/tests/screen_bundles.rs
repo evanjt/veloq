@@ -355,6 +355,29 @@ fn test_activity_detail_pr_sections_require_a_rival() {
     assert!(!bundle.pr_section_ids.contains(&"cust1".to_string()));
 }
 
+/// Scenario: an activity holds the record on one section and only a custom
+/// section otherwise.
+///
+/// Expected behaviour: the read's preview names each record section with this
+/// activity's time on it, and nothing for a section it holds no record on.
+#[test]
+fn test_activity_detail_preview_lists_the_record_sections_with_their_times() {
+    let _serial_state = crate::serial_state();
+    let s = populated();
+    let bundle = s.engine.activity_detail_data("a1", 2);
+    let encounter = bundle
+        .encounters
+        .iter()
+        .find(|e| e.section_id == "auto1" && e.is_pr)
+        .expect("a1's record encounter");
+
+    assert_eq!(bundle.preview.records.len(), 1);
+    let record = &bundle.preview.records[0];
+    assert_eq!(record.section_name, encounter.section_name);
+    assert_eq!(record.time_seconds, encounter.lap_time);
+    assert!(bundle.encounters.iter().any(|e| e.section_id == "cust1"));
+}
+
 #[test]
 fn test_activity_detail_first_reverse_section_outing_has_no_pr() {
     let _serial_state = crate::serial_state();
@@ -1991,35 +2014,35 @@ fn insights_computes_performances_for_a_section_visited_this_week() {
 }
 
 #[test]
-fn test_insights_partial_laps_have_no_recent_record() {
-    let _serial_state = crate::serial_state();
-    let s = populated_with_pr_candidate(1_700_150_000);
-    s.raw
-        .execute(
+fn test_insights_pr_candidates_that_are_not_fresh_records_have_no_recent_record() {
+    // (label, populated at, row change, window end)
+    let cases = [
+        (
+            "test_insights_partial_laps_have_no_recent_record",
+            1_700_150_000,
             "UPDATE section_activities SET direction = 'partial' WHERE section_id = 'auto1'",
-            [],
-        )
-        .unwrap();
-    let bundle = s
-        .engine
-        .insights_data(&insights_params_ending(1_700_200_000));
-    assert!(bundle.recent_prs.is_empty());
-}
-
-#[test]
-fn test_insights_first_reverse_outing_has_no_recent_record() {
-    let _serial_state = crate::serial_state();
-    let s = populated_with_pr_candidate(1_700_850_000);
-    s.raw
-        .execute(
+            1_700_200_000,
+        ),
+        (
+            "test_insights_first_reverse_outing_has_no_recent_record",
+            1_700_850_000,
             "UPDATE section_activities SET direction = 'reverse', lap_time = 150.0 WHERE section_id = 'auto1' AND activity_id = 'a3'",
-            [],
-        )
-        .unwrap();
-    let bundle = s
-        .engine
-        .insights_data(&insights_params_ending(1_700_900_000));
-    assert!(bundle.recent_prs.is_empty());
+            1_700_900_000,
+        ),
+        (
+            "test_insights_tied_best_has_no_recent_record",
+            1_700_150_000,
+            "UPDATE section_activities SET lap_time = 200.0 WHERE section_id = 'auto1' AND activity_id = 'a3'",
+            1_700_200_000,
+        ),
+    ];
+    for (label, populated_at, change, window_end) in cases {
+        let _serial_state = crate::serial_state();
+        let s = populated_with_pr_candidate(populated_at);
+        s.raw.execute(change, []).unwrap();
+        let bundle = s.engine.insights_data(&insights_params_ending(window_end));
+        assert!(bundle.recent_prs.is_empty(), "{label}");
+    }
 }
 
 /// Scenario: a section holds a fresh forward record and an older, faster
@@ -2058,22 +2081,6 @@ fn a_fresh_record_in_one_direction_is_not_hidden_by_a_faster_old_one_in_the_othe
         .map(|pr| pr.best_time)
         .collect();
     assert_eq!(times, vec![190.0]);
-}
-
-#[test]
-fn test_insights_tied_best_has_no_recent_record() {
-    let _serial_state = crate::serial_state();
-    let s = populated_with_pr_candidate(1_700_150_000);
-    s.raw
-        .execute(
-            "UPDATE section_activities SET lap_time = 200.0 WHERE section_id = 'auto1' AND activity_id = 'a3'",
-            [],
-        )
-        .unwrap();
-    let bundle = s
-        .engine
-        .insights_data(&insights_params_ending(1_700_200_000));
-    assert!(bundle.recent_prs.is_empty());
 }
 
 #[test]
@@ -2769,31 +2776,28 @@ fn test_section_detail_preserves_custom_source_slice() {
 }
 
 #[test]
-fn test_section_detail_skips_corrupt_point_density_blob() {
-    let _serial_state = crate::serial_state();
-    let s = populated();
-    s.raw
-        .execute(
+fn test_section_detail_skips_a_corrupt_point_density_column() {
+    // (label, row change)
+    let cases = [
+        (
+            "test_section_detail_skips_corrupt_point_density_blob",
             "UPDATE sections SET point_density_blob = x'ff' WHERE id = 'auto1'",
-            [],
-        )
-        .expect("corrupt point density");
-
-    assert!(s.engine.section_detail_data("auto1").section.is_none());
-}
-
-#[test]
-fn test_section_detail_skips_corrupt_point_density_json() {
-    let _serial_state = crate::serial_state();
-    let s = populated();
-    s.raw
-        .execute(
+        ),
+        (
+            "test_section_detail_skips_corrupt_point_density_json",
             "UPDATE sections SET point_density_json = 'broken' WHERE id = 'auto1'",
-            [],
-        )
-        .expect("corrupt point density json");
+        ),
+    ];
+    for (label, change) in cases {
+        let _serial_state = crate::serial_state();
+        let s = populated();
+        s.raw.execute(change, []).expect("corrupt point density");
 
-    assert!(s.engine.section_detail_data("auto1").section.is_none());
+        assert!(
+            s.engine.section_detail_data("auto1").section.is_none(),
+            "{label}"
+        );
+    }
 }
 
 /// The ledger and the excluded laps are keyed on the section id alone, so a

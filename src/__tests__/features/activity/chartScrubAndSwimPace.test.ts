@@ -43,7 +43,7 @@ function scrub(id: keyof typeof CHART_CONFIGS, index: number, isMetric = true) {
 }
 
 describe('the scrub chip over a missing sample', () => {
-  it.each(['heartrate', 'power', 'cadence', 'speed', 'pace', 'gap'] as const)(
+  vaultIt.each(['heartrate', 'power', 'cadence', 'speed', 'pace', 'gap'] as const)(
     'reads the absent mark for %s at a null sample',
     (id) => {
       expect(scrub(id, 1)).toBe(ABSENT);
@@ -58,13 +58,13 @@ describe('the scrub chip over a missing sample', () => {
     expect(scrub('pace', 0)).toBe('5:33');
   });
 
-  it('keeps a stop at 0 and a dropout at NaN in the pace stream', () => {
+  vaultIt('keeps a stop at 0 and a dropout at NaN in the pace stream', () => {
     const pace = CHART_CONFIGS.pace.getStream?.(streamsWithGap()) ?? [];
     expect(pace[2]).toBe(0);
     expect(Number.isNaN(pace[1])).toBe(true);
   });
 
-  it('reads the absent mark over a stop and a crawl, for pace, GAP and swim pace', () => {
+  vaultIt('reads the absent mark over a stop and a crawl, for pace, GAP and swim pace', () => {
     const streams = streamsOf({
       velocity_smooth: [3, 3, 0, 0.05],
       gap: [3, 3, 0, 0.05].map((v) => paceMinutesFromSample(v)),
@@ -97,7 +97,7 @@ describe('the scrub chip over a missing sample', () => {
     expect(formatScrubValue(CHART_CONFIGS.pace, pace[1], true)).toBe(ABSENT);
   });
 
-  it('draws a stopped pace sample as NaN and leaves the speed point finite', () => {
+  vaultIt('draws a stopped pace sample as NaN and leaves the speed point finite', () => {
     const streams = streamsOf({ distance: [0, 3, 6, 9], velocity_smooth: [3, 3, 0, 0] });
     const { chartData } = buildChartData(
       streams,
@@ -112,7 +112,7 @@ describe('the scrub chip over a missing sample', () => {
     expect(Number.isFinite(chartData[2].speed)).toBe(true);
   });
 
-  it('reads the absent mark for an index past the end of the stream', () => {
+  vaultIt('reads the absent mark for an index past the end of the stream', () => {
     expect(formatScrubValue(CHART_CONFIGS.heartrate, undefined, true)).toBe(ABSENT);
   });
 });
@@ -206,7 +206,7 @@ describe('the idle lane readout formats as the scrub does', () => {
     }
   });
 
-  it('reads the absent mark where the formatter gives nothing, as the scrub does', () => {
+  vaultIt('reads the absent mark where the formatter gives nothing, as the scrub does', () => {
     const blank = { ...CHART_CONFIGS.heartrate, formatValue: () => '' };
     const configs = { heartrate: blank } as unknown as Record<ChartTypeId, ChartConfig>;
     const chip = idleChip(configs, streamsOf({ heartrate: [150, 150] }), 'heartrate');
@@ -250,7 +250,7 @@ describe('the idle pace readout over a run with stops', () => {
     expect(idleChip(swim, streams, 'pace', false)?.value).toBe('1:31');
   });
 
-  it('reads the absent mark for a pace with no moving sample', () => {
+  vaultIt('reads the absent mark for a pace with no moving sample', () => {
     const chip = idleChip(CHART_CONFIGS, streamsOf({ velocity_smooth: [0, 0.05] }), 'pace');
     expect(chip?.value).toBe(ABSENT);
   });

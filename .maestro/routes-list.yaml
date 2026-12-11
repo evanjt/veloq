@@ -3,6 +3,7 @@
 
 appId: ${APP_ID}
 tags:
+  - core
   - tier2
   - pack-routes
 ---
@@ -21,3 +22,23 @@ tags:
 - takeScreenshot: "screenshots/routes-list-loaded"
 
 - takeScreenshot: "screenshots/routes-list-complete"
+
+# Open one route and check its detail screen
+- scrollUntilVisible:
+    element:
+      id: "route-row-0"
+    direction: DOWN
+    timeout: 10000
+    speed: 40
+    optional: true
+
+- tapOn:
+    id: "route-row-0"
+
+- extendedWaitUntil:
+    visible:
+      id: "route-detail-screen"
+    timeout: 10000
+
+- assertVisible:
+    id: "route-detail-stats"

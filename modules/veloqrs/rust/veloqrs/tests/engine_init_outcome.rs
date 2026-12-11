@@ -56,6 +56,7 @@ fn a_database_that_opens_records_opened() {
 #[test]
 fn a_locked_database_records_busy_and_opens_on_the_retry() {
     let _serial_state = crate::serial_state();
+    let _short_wait = crate::ShortOpenWait::new();
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let tmp = TempDir::new().unwrap();
     let db_path = tmp.path().join("routes.db");

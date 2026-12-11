@@ -3,6 +3,7 @@
 
 appId: ${APP_ID}
 tags:
+  - core
   - tier2
   - pack-recording-long
 onFlowComplete:

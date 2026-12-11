@@ -62,7 +62,11 @@
       "note": "Network access and the connectivity check that decides when to sync. They carry no user data of their own."
     },
     {
-      "carriers": ["permission:FOREGROUND_SERVICE", "permission:VIBRATE", "backgroundMode:fetch"],
+      "carriers": [
+        "permission:FOREGROUND_SERVICE",
+        "permission:VIBRATE",
+        "backgroundMode:fetch"
+      ],
       "note": "Keep a recording running, give haptic feedback and refresh the widgets from data already on the device."
     },
     {
@@ -83,10 +87,14 @@
       {
         "category": "Identifiers",
         "type": "User ID",
-        "purposes": ["App Functionality"],
+        "purposes": [
+          "App Functionality"
+        ],
         "linked": true,
         "tracking": false,
-        "holds": ["athleteId"],
+        "holds": [
+          "athleteId"
+        ],
         "carriers": [
           "backgroundMode:remote-notification",
           "permission:POST_NOTIFICATIONS",
@@ -96,10 +104,14 @@
       {
         "category": "Identifiers",
         "type": "Device ID",
-        "purposes": ["App Functionality"],
+        "purposes": [
+          "App Functionality"
+        ],
         "linked": true,
         "tracking": false,
-        "holds": ["pushToken"],
+        "holds": [
+          "pushToken"
+        ],
         "carriers": [
           "backgroundMode:remote-notification",
           "permission:POST_NOTIFICATIONS",
@@ -110,13 +122,17 @@
     "notCollected": [
       {
         "what": "Nextcloud link scan",
-        "carriers": ["plugin:expo-camera"],
+        "carriers": [
+          "plugin:expo-camera"
+        ],
         "reason": "onDevice",
         "note": "The camera reads a QR code on the device. No image leaves it."
       },
       {
         "what": "Backup shared into the app",
-        "carriers": ["plugin:expo-sharing"],
+        "carriers": [
+          "plugin:expo-sharing"
+        ],
         "reason": "onDevice",
         "note": "A backup another app shares into this one is read and restored on the device. Nothing leaves it."
       },
@@ -128,25 +144,33 @@
       },
       {
         "what": "Donations",
-        "carriers": ["plugin:react-native-iap"],
+        "carriers": [
+          "plugin:react-native-iap"
+        ],
         "reason": "onDevice",
         "note": "Billing stays with Apple and Google. The app sends no purchase off the device."
       },
       {
         "what": "Sign-in tokens",
-        "carriers": ["plugin:expo-secure-store"],
+        "carriers": [
+          "plugin:expo-secure-store"
+        ],
         "reason": "onDevice",
         "note": "The intervals.icu token is kept in the device keychain or keystore."
       },
       {
         "what": "intervals.icu sign-in page",
-        "carriers": ["plugin:expo-web-browser"],
+        "carriers": [
+          "plugin:expo-web-browser"
+        ],
         "reason": "athletesOwnAccount",
         "note": "The athlete signs in on intervals.icu's own page. The credentials go to the athlete's account and never reach the app."
       },
       {
         "what": "iCloud Drive backups",
-        "carriers": ["plugin:react-native-cloud-storage"],
+        "carriers": [
+          "plugin:react-native-cloud-storage"
+        ],
         "reason": "athletesOwnAccount",
         "note": "On iPhone this build writes none to iCloud Drive. It reads, for a restore, the backups earlier versions wrote to the Veloq folder in the athlete's own iCloud Drive, and it reaches no server of ours."
       },
@@ -164,9 +188,28 @@
       },
       {
         "what": "Health and Fitness",
-        "carriers": ["backgroundMode:bluetooth-central", "plugin:react-native-ble-plx"],
+        "carriers": [
+          "backgroundMode:bluetooth-central",
+          "plugin:react-native-ble-plx"
+        ],
         "reason": "athletesOwnAccount",
         "note": "Heart rate, power and cadence from paired sensors are uploaded only to the athlete's own intervals.icu account."
+      },
+      {
+        "what": "Health Connect imports",
+        "carriers": [
+          "backgroundMode:processing",
+          "plugin:react-native-health-connect",
+          "permission:health.READ_DISTANCE",
+          "permission:health.READ_ELEVATION_GAINED",
+          "permission:health.READ_EXERCISE",
+          "permission:health.READ_EXERCISE_ROUTES",
+          "permission:health.READ_HEART_RATE",
+          "permission:health.READ_POWER",
+          "permission:health.READ_SPEED"
+        ],
+        "reason": "onDevice",
+        "note": "Exercise sessions are read from the platform health store and imported into the library on the device. Nothing leaves it."
       }
     ]
   },
@@ -185,11 +228,15 @@
       {
         "category": "Personal info",
         "type": "User IDs",
-        "purposes": ["App functionality"],
+        "purposes": [
+          "App functionality"
+        ],
         "optional": true,
         "shared": false,
         "ephemeral": false,
-        "holds": ["athleteId"],
+        "holds": [
+          "athleteId"
+        ],
         "carriers": [
           "backgroundMode:remote-notification",
           "permission:POST_NOTIFICATIONS",
@@ -199,11 +246,15 @@
       {
         "category": "Device or other IDs",
         "type": "Device or other IDs",
-        "purposes": ["App functionality"],
+        "purposes": [
+          "App functionality"
+        ],
         "optional": true,
         "shared": false,
         "ephemeral": false,
-        "holds": ["pushToken"],
+        "holds": [
+          "pushToken"
+        ],
         "carriers": [
           "backgroundMode:remote-notification",
           "permission:POST_NOTIFICATIONS",
@@ -213,7 +264,9 @@
       {
         "category": "Location",
         "type": "Precise location",
-        "purposes": ["App functionality"],
+        "purposes": [
+          "App functionality"
+        ],
         "optional": true,
         "shared": false,
         "ephemeral": false,
@@ -229,24 +282,33 @@
       {
         "category": "Health and fitness",
         "type": "Fitness info",
-        "purposes": ["App functionality"],
+        "purposes": [
+          "App functionality"
+        ],
         "optional": true,
         "shared": false,
         "ephemeral": false,
         "holds": [],
-        "carriers": ["backgroundMode:bluetooth-central", "plugin:react-native-ble-plx"]
+        "carriers": [
+          "backgroundMode:bluetooth-central",
+          "plugin:react-native-ble-plx"
+        ]
       }
     ],
     "notCollected": [
       {
         "what": "Nextcloud link scan",
-        "carriers": ["plugin:expo-camera"],
+        "carriers": [
+          "plugin:expo-camera"
+        ],
         "reason": "onDevice",
         "note": "The camera reads a QR code on the device. No image leaves it."
       },
       {
         "what": "Backup shared into the app",
-        "carriers": ["plugin:expo-sharing"],
+        "carriers": [
+          "plugin:expo-sharing"
+        ],
         "reason": "onDevice",
         "note": "A backup another app shares into this one is read and restored on the device. Nothing leaves it."
       },
@@ -258,25 +320,33 @@
       },
       {
         "what": "Donations",
-        "carriers": ["plugin:react-native-iap"],
+        "carriers": [
+          "plugin:react-native-iap"
+        ],
         "reason": "onDevice",
         "note": "Billing stays with Apple and Google. The app sends no purchase off the device."
       },
       {
         "what": "Sign-in tokens",
-        "carriers": ["plugin:expo-secure-store"],
+        "carriers": [
+          "plugin:expo-secure-store"
+        ],
         "reason": "onDevice",
         "note": "The intervals.icu token is kept in the device keychain or keystore."
       },
       {
         "what": "intervals.icu sign-in page",
-        "carriers": ["plugin:expo-web-browser"],
+        "carriers": [
+          "plugin:expo-web-browser"
+        ],
         "reason": "athletesOwnAccount",
         "note": "The athlete signs in on intervals.icu's own page. The credentials go to the athlete's account and never reach the app."
       },
       {
         "what": "iCloud Drive backups",
-        "carriers": ["plugin:react-native-cloud-storage"],
+        "carriers": [
+          "plugin:react-native-cloud-storage"
+        ],
         "reason": "athletesOwnAccount",
         "note": "On iPhone this build writes none to iCloud Drive. It reads, for a restore, the backups earlier versions wrote to the Veloq folder in the athlete's own iCloud Drive, and it reaches no server of ours."
       },
@@ -285,6 +355,22 @@
         "carriers": [],
         "reason": "athletesOwnAccount",
         "note": "On Android, at the athlete's request after a Google sign-in, the backup goes to a hidden app folder in the athlete's own Google Drive under the drive.appdata scope. It reaches no server of ours and holds no credentials, activities or streams."
+      },
+      {
+        "what": "Health Connect imports",
+        "carriers": [
+          "backgroundMode:processing",
+          "plugin:react-native-health-connect",
+          "permission:health.READ_DISTANCE",
+          "permission:health.READ_ELEVATION_GAINED",
+          "permission:health.READ_EXERCISE",
+          "permission:health.READ_EXERCISE_ROUTES",
+          "permission:health.READ_HEART_RATE",
+          "permission:health.READ_POWER",
+          "permission:health.READ_SPEED"
+        ],
+        "reason": "onDevice",
+        "note": "Exercise sessions are read from the platform health store and imported into the library on the device. Nothing leaves it."
       }
     ]
   }

@@ -15,14 +15,14 @@ import { join } from 'node:path';
 
 import { gitFreeEnv, initFixtureRepo } from '../__shared__/gitFixture';
 
-const SCRIPT = join(__dirname, '../../../scripts/lint-service-name.mjs');
+const SCRIPT = join(__dirname, '../../../scripts/lint-prose.mjs');
 
 // Assembled so this file does not hold the spelling it tests for.
 const CAPITALISED = ['Intervals', 'icu'].join('.');
 
 function runGuard(root: string): { status: number; output: string } {
   try {
-    const output = execFileSync('node', [SCRIPT, '--root', root], {
+    const output = execFileSync('node', [SCRIPT, '--rule', 'service-name', '--root', root], {
       env: gitFreeEnv(),
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],

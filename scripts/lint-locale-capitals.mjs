@@ -24,6 +24,10 @@ const ACRONYMS = new Map([
   ['GPS', 'the satellite positioning system'],
   ['FTP', 'functional threshold power'],
   ['HRV', 'heart rate variability'],
+  [
+    'SDNN',
+    'standard deviation of normal-to-normal intervals, the HRV method a health platform stores',
+  ],
   ['RHR', 'resting heart rate'],
   ['LTHR', 'lactate threshold heart rate'],
   ['CTL', 'chronic training load'],

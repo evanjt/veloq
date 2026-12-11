@@ -25,7 +25,7 @@ describe('areaFillsFromZero', () => {
     expect(areaFillsFromZero([-5, 100])).toBe(false);
   });
 
-  it('draws no fill on an empty or non-finite domain', () => {
+  vaultIt('draws no fill on an empty or non-finite domain', () => {
     expect(areaFillsFromZero([0, 0])).toBe(false);
     expect(areaFillsFromZero([0, Number.NaN])).toBe(false);
     expect(areaFillsFromZero([0, Number.POSITIVE_INFINITY])).toBe(false);

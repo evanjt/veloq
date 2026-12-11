@@ -1,5 +1,6 @@
-// The compare page's map: every compared track as a line layer over the base map, through the
-// shared map pane. The pointer over a track lights that id, as a swatch or a chart line does.
+// The compare page's map: every compared line, an activity's track or a section, as a line layer
+// over the base map, through the shared map pane. The pointer over a line lights that id, as a
+// swatch or a chart line does.
 
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,12 +18,15 @@ export function CompareMap(props: {
   tracks: Readonly<Record<string, readonly LatLng[] | undefined>>;
   lit: string | null;
   onLit: (id: string | null) => void;
+  /** Where each compared line is read from, for a set of something other than activities. */
+  lineUrl?: (id: string) => string;
 }) {
   const { t } = useTranslation();
   const { base, setBase, terrain, setTerrain } = useMapStyle();
+  const { lineUrl } = props;
   const spec = useMemo(
-    () => compareMapSpec(base, props.compare, props.lit),
-    [base, props.compare, props.lit]
+    () => compareMapSpec(base, props.compare, props.lit, lineUrl),
+    [base, props.compare, props.lit, lineUrl]
   );
   const box = boundsOf(
     props.compare.map((entry) =>

@@ -1,51 +1,56 @@
 #!/bin/sh
-# The one gate a build passes. The lander runs it on each batch in its kept
-# tree, and a job runs it before reporting DONE, so a build that passes here
-# lands unless a build landed in between changed what it touches.
+# The landing gate and the canary the lander runs. The `gate` and `canary` facts call this script,
+# so what each runs is written here and nowhere else.
 #
-# It judges whether the merged tree builds and keeps stored data safe: the type check, the
-# commit hook's correctness and data-safety guards, the style guards a hand landing runs, the core Jest suites the changed files reach
-# (scripts/land-jest.sh) and, when the landing touches Rust, `cargo check` of the engine, plus the
-# lib tests of the Rust modules it changes, the migration checksum test when it touches a
-# migration, the schema or the checksum golden. A guard that names paths runs only when the landing touches one of them. A job commits with no hook, so
-# a commit guard left out here would reach main unjudged and refuse every later commit. Lint,
-# format and every other suite, the vault included, run in CI on push. Running
-# them here held each landing for seven to ten minutes, and landings queue behind each other.
+# The gate proves the merged tree builds: `tsc -b`, and `cargo check` of the engine when the
+# landing touches Rust. It runs no guard, no Jest suite and no engine test. CI runs those on push,
+# and the canary runs them after each landed batch.
 #
-# The generated link files and bindings follow from the merged tree, so at a
-# landing they are regenerated and committed over the batch, and the commit
-# lands with it. Refusing them sent a correct build back for a whole new job.
-#
-# Usage: scripts/land-gate.sh
-#        scripts/land-gate.sh --list-guards [BASE]
-#        scripts/land-gate.sh --list-lanes [BASE]
-# `--list-guards` prints the guards a landing on BASE runs and exits, before anything is built.
-# `--list-lanes [BASE]` prints the lanes it runs, one per line, selected by the paths the landing touches,
-# and the command the rust-check lane runs, the same way.
-# VELOQ_PROVISION_TIMEOUT bounds provisioning in seconds; past it the gate refuses. Each other
-# Node step runs bounded the same way, from its own default in seconds, and VELOQ_STEP_TIMEOUT
-# replaces every one of those bounds.
-# VELOQ_LAND_BASE: the head the batch merged onto, set by the lander.
-# Three variables are read when set, and each unset leaves the gate as described above.
-# VELOQ_JOB_GATE=1: the gate runs inside a job, on the job's own slot beside other jobs, so it runs
-# its whole suites: every engine lib test, every core Jest project and every guard, not the lanes
-# the changed paths select. The serial landing gate keeps its scoped lanes.
-# VELOQ_LAND_PATHS: the paths a build changed, separated by whitespace, for a head gated alone on
-# that build's behalf. The lanes are planned from them and not from the diff against the base.
-# VELOQ_LAND_SUMMARY: a file the gate writes each failing lane's failing blocks to (each failing
-# Jest test's header and the first lines of its error, each failed guard's block, each failing
-# nextest test and its panic line, the type errors), before the lanes' tails.
-# Unset, the gate runs as a job's: against the commit the branch was created at (the merge base
-# with main when the branch has no reflog), over the
-# working tree, and committing nothing. Its guards judge the working tree too:
-# the work is staged for their run (scripts/stage-job-work.sh) and the index put
-# back after.
+# Usage: scripts/land-gate.sh [--canary] [--list-lanes [BASE]]
+#   (none)         the gate lanes
+#   --canary       the whole-suite lanes: `tsc -b`, the core Jest suites once in each CI zone, the
+#                  engine lib and migration tests and `cargo audit`. The zones are ZONES in
+#                  scripts/ci-required.mjs. The first zone also runs the tooling project. Each
+#                  failing lane prints `--- gate: <lane> failed`.
+#   --list-lanes   print the lanes and exit, before anything is built
+#   --list-bounds  print each Jest lane's bound and the link-file regeneration's, in seconds, and
+#                  exit
+# VELOQ_LAND_BASE: the head the batch was carried onto. Unset, the merge base with main.
+# VELOQ_LAND_PATHS: the paths the build changes, whitespace separated. Unset, the diff against the
+# base plus untracked files.
+# Provisioning is bounded by VELOQ_PROVISION_TIMEOUT seconds. Each other step is bounded from its
+# own default, and VELOQ_STEP_TIMEOUT replaces every one of those bounds. A Jest lane runs the
+# whole core suite in the canary, so its default there is 3600 seconds, not the gate's 900;
+# VELOQ_JEST_TIMEOUT replaces that default.
 set -eu
 export LANG=en_AU.UTF-8
 # shellcheck source=bounded-step.sh
 . "$(dirname "$0")/bounded-step.sh"
 trap bounded_reap EXIT
 trap 'exit 1' HUP INT TERM
+
+canary=
+list=
+bounds=
+base_arg=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --canary) canary=yes ;;
+    --list-bounds) bounds=yes ;;
+    --list-lanes)
+      list=yes
+      if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then
+        base_arg=$2
+        shift
+      fi
+      ;;
+    *)
+      echo "usage: scripts/land-gate.sh [--canary] [--list-lanes [BASE]] [--list-bounds]" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
 
 # step LABEL DEFAULT_SECONDS COMMAND...: one step under its bound. A step that outlives it is
 # killed with everything it started, and the gate refuses naming the step.
@@ -67,121 +72,68 @@ step() {
 
 cd "$(git rev-parse --show-toplevel)"
 landing=${VELOQ_LAND_BASE:+yes}
-base=${VELOQ_LAND_BASE:-$(git merge-base HEAD main 2>/dev/null || true)}
-# A job's checkout does not move its local main, so the merge base reaches every file changed since
-# main was last updated. The commit the branch was created at is the start of the job's own change.
-job_base() {
-  branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
-  start=
-  if [ -n "$branch" ]; then
-    start=$(git reflog show --format=%H "$branch" 2>/dev/null | tail -n 1 || true)
-  fi
-  if [ -n "$start" ] && git merge-base --is-ancestor "$start" HEAD 2>/dev/null; then
-    echo "$start"
-  else
-    echo "$base"
-  fi
-}
-if [ -z "$landing" ]; then base=$(job_base); fi
-if [ "${1:-}" = --list-lanes ] && [ -n "${2:-}" ]; then base=$2; fi
-export VELOQ_MERGE_BASE="$base"
-
-if [ "${1:-}" = --list-lanes ]; then
-  base=${2:-$base}
-  export VELOQ_MERGE_BASE="$base"
-fi
-
-if [ "${1:-}" = --list-guards ]; then
-  VELOQ_MERGE_BASE="${2:-$base}"
-  export VELOQ_MERGE_BASE
-  exec node scripts/run-guards.mjs --set landing --planned
-fi
-
+base=${base_arg:-${VELOQ_LAND_BASE:-$(git merge-base HEAD main 2>/dev/null || true)}}
 if [ -n "${VELOQ_LAND_PATHS:-}" ]; then
   changed=$(printf '%s\n' "$VELOQ_LAND_PATHS" | tr -s ' \t' '\n\n' | grep . | sort -u || true)
-  export VELOQ_LAND_PATHS="$changed"
 elif [ -n "$base" ]; then
   changed=$( (git diff --name-only "$base"; git ls-files --others --exclude-standard) | sort -u)
 else
   changed=$(git ls-files)
 fi
-job_gate=
-if [ "${VELOQ_JOB_GATE:-}" = 1 ]; then job_gate=yes; fi
-# A changed set above this size means the base is not the start of the change (a squashed main shares
-# no usable history with a branch cut from an older head), so the gate refuses rather than plan lanes
-# over thousands of unrelated files.
-max_changed=${LAND_GATE_MAX_CHANGED:-1500}
-count=$(printf '%s\n' "$changed" | grep -c . || true)
-if [ "$count" -gt "$max_changed" ]; then
-  echo "gate: $count files changed since ${base:-the start of history}, above the $max_changed the gate judges (LAND_GATE_MAX_CHANGED)." >&2
-  echo "gate: the base is not the start of this change, so cut the branch from the published head of main or name the landing base." >&2
-  exit 1
-fi
 touches() { printf '%s\n' "$changed" | grep -Eq "$1"; }
 
-# Two branches that pass alone can break together, and that is what the gate is here to catch: a
-# merged tree that no longer builds for the next job and the next device build, or that loses
-# stored data. Lint and format never break a build.
-RUST_COMMAND='cargo check -p veloqrs'
 RUST_PATHS='^(modules/veloqrs/|Cargo\.lock|\.cargo/)'
-# A conflicting merge can resolve the checksum golden wrongly, or edit a shipped migration, and
-# `cargo check` judges neither, so the checksum test runs when a landing touches the migrations,
-# the schema or the golden itself.
-# A broken lib test in a module a landing changes reached main unseen, because `cargo check` builds
-# no tests. The lane runs the engine's lib tests of the modules whose source files changed: a file
-# `a/b.rs` or `a/b/mod.rs` selects the tests under `a::b::`, and `lib.rs` or `main.rs` selects them all.
-# A test file `a/tests/b.rs` is the `tests` module of `a/b.rs`, so it selects `a::b::` too.
-RUST_SRC='modules/veloqrs/rust/veloqrs/src/'
-RUST_LIB_PATHS="^${RUST_SRC}.*\\.rs\$"
-rust_lib_command() {
-  modules=$(printf '%s\n' "$changed" | grep -E "$RUST_LIB_PATHS" | sed "s|^${RUST_SRC}||; s|\\.rs\$||; s|/mod\$||" | sed -E 's#(^|/)tests/([^/]+)$#\1\2#' | sort -u)
-  if [ -n "$job_gate" ] || printf '%s\n' "$modules" | grep -Eqx '(lib|main)'; then
-    echo 'cargo nextest run -p veloqrs --lib'
-    return
-  fi
-  alternation=$(printf '%s\n' "$modules" | sed 's|/|::|g; s|$|::|' | paste -sd'|')
-  # A module whose tests all sit in the vault selects only ignored ones, which is nothing to run.
-  echo "cargo nextest run -p veloqrs --lib --no-tests=pass -E 'test(/^($alternation)/)'"
-}
-MIGRATION_PATHS='^modules/veloqrs/rust/veloqrs/(src/migrations/|src/persistence/schema\.rs$|tests/fixtures/migration_checksums\.txt$)'
-MIGRATION_FILTER='test(/migration_checksums::/)'
-MIGRATION_COMMAND="cargo nextest run -p veloqrs --features synthetic --test migration -E '$MIGRATION_FILTER'"
 
-# The core Jest suites a landing reaches run when it changes a script or source file, so a failure
-# only the merged tree shows is the gate's and not a later push's.
-JEST_PATHS='\.(js|jsx|ts|tsx|mjs|cjs)$'
-JEST_COMMAND='scripts/land-jest.sh'
-if [ -n "$job_gate" ]; then JEST_COMMAND='scripts/land-jest.sh --all'; fi
+# The canary's Jest lanes take the zones from the list CI runs, so the two cannot drift. The first
+# zone runs the tooling project, and each other zone runs the app and dom projects alone, so the
+# tooling suites run once per canary.
+JEST_ZONES=
+tooling_zone=
+if [ -n "$canary" ]; then
+  JEST_ZONES=$(node -e "import('./scripts/ci-required.mjs').then((m) => console.log(m.ZONES.join(' ')))") ||
+    { echo "gate: cannot read ZONES from scripts/ci-required.mjs, so no canary ran" >&2; exit 1; }
+  tooling_zone=${JEST_ZONES%% *}
+fi
 
 planned_lanes() {
   echo types
-  echo guards
-  if touches "$JEST_PATHS"; then echo jest; fi
-  if touches "$RUST_PATHS"; then echo rust-check; fi
-  if touches "$RUST_LIB_PATHS"; then echo rust-lib-tests; fi
-  if touches "$MIGRATION_PATHS"; then echo migration-checksums; fi
+  if [ -n "$canary" ]; then
+    for zone in $JEST_ZONES; do echo "jest-$zone"; done
+    echo rust-tests
+    echo cargo-audit
+  elif touches "$RUST_PATHS"; then
+    echo rust-check
+  fi
 }
 
-if [ "${1:-}" = --list-lanes ]; then
-  planned_lanes
-  if touches "$JEST_PATHS"; then printf 'jest: %s\n' "$JEST_COMMAND"; fi
-  if touches "$RUST_PATHS"; then printf 'rust-check: %s\n' "$RUST_COMMAND"; fi
-  if touches "$RUST_LIB_PATHS"; then printf 'rust-lib-tests: %s\n' "$(rust_lib_command)"; fi
-  if touches "$MIGRATION_PATHS"; then printf 'migration-checksums: %s\n' "$MIGRATION_COMMAND"; fi
+# The bound a Jest lane gets: the canary runs every core suite, the gate only what a landing reaches.
+if [ -n "$canary" ]; then jest_default=3600; else jest_default=900; fi
+jest_bound=${VELOQ_JEST_TIMEOUT:-$jest_default}
+# The bound the link-file regeneration gets. Measured by hand under a load average of 240 to 350:
+# 433 seconds with 287 crates compiled from an empty target, 317 seconds in a fresh tree whose
+# crates came from the compiler cache. The 300-second bound this replaces refused a sound landing,
+# so this is about four times the longest run.
+regenerate_default=1800
+
+if [ -n "$bounds" ]; then
+  for name in $(planned_lanes); do
+    case $name in jest-*) echo "$name ${VELOQ_STEP_TIMEOUT:-$jest_bound}" ;; esac
+  done
+  echo "regenerate-link-files ${VELOQ_STEP_TIMEOUT:-$regenerate_default}"
   exit 0
 fi
 
-# A tree is provisioned when it has no install, and a kept tree again when what provisioning reads
-# moved: the lockfile, the engine pin or the generated bindings. A tree also when the main checkout's
-# install has gained a package its links lack, which a tree provisioned before that install changed
-# never sees otherwise. A provisioning that fails, or finishes with no install,
-# refuses here and says so, rather than the gate failing later at a step that needs the install. A
-# check that does not answer in time provisions too, which is bounded in turn.
+if [ -n "$list" ]; then
+  planned_lanes
+  exit 0
+fi
+
+# Cargo resolves its config from the ancestors of the tree, so the caller links it there.
+# A tree is provisioned when it has no install, and again when the main checkout's install has
+# gained a package its links lack. A check that does not answer in time provisions too.
 links_stale=0
 run_step "${VELOQ_STEP_TIMEOUT:-60}" scripts/provision-job-tree.sh --stale || links_stale=$?
-if [ ! -x node_modules/.bin/tsc ] || { [ -n "$landing" ] &&
-  touches '^(package-lock\.json|modules/veloqrs/rust/tracematch|modules/veloqrs/src/generated/)'; } ||
-  [ "$links_stale" -ne 0 ]; then
+if [ ! -x node_modules/.bin/tsc ] || [ "$links_stale" -ne 0 ]; then
   provision_status=0
   run_step "${VELOQ_PROVISION_TIMEOUT:-900}" scripts/provision-job-tree.sh >/dev/null || provision_status=$?
   case $provision_status in
@@ -201,119 +153,96 @@ if [ ! -x node_modules/.bin/tsc ] || { [ -n "$landing" ] &&
   fi
 fi
 
-GENERATED='web/connect/methods.json python/veloq-link/src/veloq_link/methods.json modules/veloqrs/rust/veloqrs/examples/link/vectors.json web/connect/schema.d.ts web/connect/schema.json docs/api/index.html modules/veloqrs/src/generated'
-if touches '^(modules/veloqrs/|web/connect/|Cargo\.lock)'; then
-  step 'regenerating the link files' 300 node scripts/regenerate-link-files.mjs
-  # shellcheck disable=SC2086
-  if [ -n "$landing" ] && [ -n "$(git status --porcelain -- $GENERATED)" ]; then
-    # shellcheck disable=SC2086
-    git add -- $GENERATED
-    git -c core.hooksPath=/dev/null commit --quiet -m 'Regenerate the engine bindings over the merged tree'
-    echo "gate: regenerated the generated files over the batch and committed them"
-  fi
-fi
+# The engine submodule at its pin comes before any lane. A tree that cannot have it fails here as
+# the gate's own fault (exit 75), not as a test.
+step 'the tracematch submodule' 600 scripts/gate-tracematch.sh
 
-# At a landing the batch's files are formatted and committed over it before the
-# lanes read the tree, so a layout-only difference lands rather than refusing it.
-if [ -n "$landing" ]; then
-  scripts/format-landing.sh "$base"
+if [ -z "$canary" ]; then
+  GENERATED='web/connect/methods.json python/veloq-link/src/veloq_link/methods.json modules/veloqrs/rust/veloqrs/examples/link/vectors.json web/connect/schema.d.ts web/connect/schema.json docs/api/index.html modules/veloqrs/src/generated'
+  if touches '^(modules/veloqrs/|web/connect/|Cargo\.lock)'; then
+    step 'regenerating the link files' "$regenerate_default" node scripts/regenerate-link-files.mjs
+    # The generated files follow from the merged tree, so a landing commits them over the batch.
+    # shellcheck disable=SC2086
+    if [ -n "$landing" ] && [ -n "$(git status --porcelain -- $GENERATED)" ]; then
+      # shellcheck disable=SC2086
+      git add -- $GENERATED
+      git -c core.hooksPath=/dev/null commit --quiet -m 'Regenerate the engine bindings over the merged tree'
+      echo "gate: regenerated the generated files over the batch and committed them"
+    fi
+  fi
+  # The batch's files are formatted and committed over it before the lanes read the tree, so a
+  # layout-only difference lands rather than refusing it.
+  if [ -n "$landing" ]; then
+    scripts/format-landing.sh "$base"
+  fi
 fi
 
 logs=$(mktemp -d)
 trap 'bounded_reap; rm -rf "$logs"' EXIT
 
-# Independent checks run side by side. The gate is the one serial step every
-# landing waits on, so its wall clock is the fleet's throughput.
+# Independent checks run side by side, so the wall clock is the slowest lane's.
 lane() {
   name=$1
   shift
-  ("$@") >"$logs/$name" 2>&1 &
+  ("$@") >"$logs/$(printf %s "$name" | tr / _)" 2>&1 &
   echo "$name $!" >>"$logs/.pids"
 }
 
+# The test lanes run through the lane wrapper: no global git config, as in CI, and workers capped
+# from the free memory so the OOM killer is not what ends them.
+LANE_ENV="$PWD/scripts/gate-lane-env.sh"
 types() { step 'the type check' 900 npx tsc -b; }
-# The guards read the index. A job's work is on disk until the job commits it, so a job stages
-# that work for its guard run and restores the index after. A landing's work is already committed.
-guards() {
-  if [ -n "$job_gate" ]; then
-    # Every guard, whatever the paths: with no base the runner skips none.
-    VELOQ_MERGE_BASE= GUARD_WORKERS=${GUARD_WORKERS:-12} scripts/stage-job-work.sh node scripts/run-guards.mjs --set landing
-  elif [ -n "$landing" ]; then
-    GUARD_WORKERS=${GUARD_WORKERS:-12} node scripts/run-guards.mjs --set landing
-  else
-    GUARD_WORKERS=${GUARD_WORKERS:-12} scripts/stage-job-work.sh node scripts/run-guards.mjs --set landing
-  fi
-}
-jest_lane() { step 'the core Jest suites' 900 "$JEST_COMMAND"; }
 rust_check() {
   cd modules/veloqrs/rust
-  $RUST_COMMAND
+  cargo check -p veloqrs
 }
-rust_lib_tests() {
+jest_zone() {
+  zone=$1
+  shift
+  step "the core Jest suites in $zone" "$jest_bound" env "TZ=$zone" "$LANE_ENV" scripts/land-jest.sh "$@"
+}
+rust_tests() {
   cd modules/veloqrs/rust
-  eval "$(rust_lib_command)"
+  "$LANE_ENV" cargo nextest run -p veloqrs --lib
+  "$LANE_ENV" cargo nextest run -p veloqrs --features synthetic --test migration
 }
-migration_checksums() {
-  cd modules/veloqrs/rust
-  cargo nextest run -p veloqrs --features synthetic --test migration -E "$MIGRATION_FILTER"
-}
+cargo_audit() { "$LANE_ENV" scripts/gate-cargo-audit.sh cargo audit --deny warnings; }
 
 for name in $(planned_lanes); do
   case $name in
-    jest) lane jest jest_lane ;;
-    rust-check) lane rust-check rust_check ;;
-    rust-lib-tests) lane rust-lib-tests rust_lib_tests ;;
-    migration-checksums) lane migration-checksums migration_checksums ;;
-    *) lane "$name" "$name" ;;
+    types) lane "$name" types ;;
+    rust-check) lane "$name" rust_check ;;
+    jest-*)
+      zone=${name#jest-}
+      if [ "$zone" = "$tooling_zone" ]; then flag=--tooling; else flag=--no-tooling; fi
+      lane "$name" jest_zone "$zone" "$flag" --all
+      ;;
+    rust-tests) lane "$name" rust_tests ;;
+    cargo-audit) lane "$name" cargo_audit ;;
   esac
 done
 
 failed=''
+killed=''
 while read -r name pid; do
-  wait "$pid" || failed="$failed $name"
+  lane_status=0
+  wait "$pid" || lane_status=$?
+  if [ "$lane_status" -ne 0 ]; then
+    failed="$failed $name"
+    if scripts/gate-oom.sh "$logs/$(printf %s "$name" | tr / _)" "$lane_status"; then killed="$killed $name"; fi
+  fi
 done <"$logs/.pids"
 
 [ -z "$failed" ] && exit 0
 
-# failing_blocks LANE LOG: the part of a lane's log that names what failed.
-failing_blocks() {
-  case $1 in
-    jest)
-      awk '
-        /^(PASS|Test Suites:|Tests:|Snapshots:|Time:|Ran all)/ { on = 0 }
-        /^FAIL / { print; on = 0; next }
-        /^  ● Console/ { on = 0; next }
-        /^  ● / { print ""; print; on = 1; shown = 0; next }
-        on && shown < 12 { print; shown++ }
-      ' "$2"
-      ;;
-    guards)
-      awk '
-        /^--- .* failed/ { on = 1; shown = 0 }
-        /^--- .* timed out/ { on = 1; shown = 0 }
-        /^run-guards: [0-9]+ of / { on = 0 }
-        on && shown < 25 { print; shown++ }
-      ' "$2"
-      ;;
-    types) grep -E 'error TS[0-9]+' "$2" || true ;;
-    rust-lib-tests | migration-checksums)
-      grep -E '^ *(FAIL|SIGABRT|SIGSEGV|TIMEOUT) |panicked at' -A1 "$2" | grep -v '^--$' || true
-      ;;
-    *) ;;
-  esac
-}
-if [ -n "${VELOQ_LAND_SUMMARY:-}" ]; then
-  : >"$VELOQ_LAND_SUMMARY"
-  for name in $failed; do
-    blocks=$(failing_blocks "$name" "$logs/$name")
-    if [ -n "$blocks" ]; then
-      printf -- '--- gate: %s failed\n%s\n' "$name" "$blocks" >>"$VELOQ_LAND_SUMMARY"
-    fi
-  done
-fi
-# The failing lanes last, so the tail the lander keeps on a sent-back build is theirs.
+# The failing lanes last, so the tail kept on a sent-back build is theirs.
 for name in $failed; do
   echo "--- gate: $name failed"
-  tail -n 40 "$logs/$name"
+  tail -n 40 "$logs/$(printf %s "$name" | tr / _)"
 done
+# A lane the OOM killer ended says nothing about the build, so the failure is reported as such.
+if [ -n "$killed" ]; then
+  echo "gate: out of memory ended${killed}, which is the gate's fault and not the build's, so run it again" >&2
+  exit 75
+fi
 exit 1

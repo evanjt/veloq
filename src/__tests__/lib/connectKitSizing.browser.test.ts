@@ -61,41 +61,19 @@ describeWithChromium('the connect page draws its kit at the sizes the kit gives 
   });
 
   it(
-    'draws every calendar year at the width of its drawing, not the width of its card',
-    async () => {
-      await connect.evaluate(`location.hash = '#/fitness?tab=calendar'`);
-      await connect.until(
-        `document.querySelectorAll('figure.calendar svg').length > 0`,
-        TIMEOUT_MS
-      );
-      const widths = await connect.evaluate<{ rendered: number; drawn: number }[]>(
-        `[...document.querySelectorAll('figure.calendar svg')].map((svg) => ({
-          rendered: svg.getBoundingClientRect().width,
-          drawn: Number(svg.getAttribute('width')),
-        }))`
-      );
-      expect(widths.length).toBeGreaterThan(0);
-      for (const { rendered, drawn } of widths) {
-        expect(Math.abs(rendered - drawn)).toBeLessThanOrEqual(1);
-      }
-    },
-    TIMEOUT_MS
-  );
-
-  it(
-    'starts the feed summary tiles at the top of the feed',
+    'starts the feed page header at the top of the feed',
     async () => {
       await connect.evaluate(`location.hash = '#/activities'`);
       await connect.until(
-        `document.querySelector('#summary [data-kit=stat-label]') !== null`,
+        `document.querySelector('#library [data-kit=page-header] [data-kit=chip-count]') !== null`,
         TIMEOUT_MS
       );
-      const [summary, library] = await connect.evaluate<number[]>(
-        `[document.getElementById('summary'), document.getElementById('library')].map(
+      const [header, library] = await connect.evaluate<number[]>(
+        `[document.querySelector('#library [data-kit=page-header]'), document.getElementById('library')].map(
           (el) => el.getBoundingClientRect().top
         )`
       );
-      expect(summary - library).toBeLessThanOrEqual(1);
+      expect(header - library).toBeLessThanOrEqual(1);
     },
     TIMEOUT_MS
   );

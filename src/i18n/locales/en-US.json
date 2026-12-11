@@ -145,6 +145,11 @@
     "cancelledTitle": "Import canceled. What was stored stays."
   },
   "connectPage": {
+    "builder": {
+      "figures": {
+        "normalisedPower": "Normalized power"
+      }
+    },
     "activity": {
       "steps": "Neighboring activities"
     },
@@ -153,6 +158,40 @@
     },
     "selectionExport": {
       "cancelled": "Export canceled. Nothing was saved."
+    },
+    "explore": {
+      "figure": {
+        "normalisedPower": "Normalized power"
+      }
+    },
+    "facts": {
+      "normalisedPower": "Normalized power"
+    },
+    "panels": {
+      "years": "Years",
+      "year": "Year",
+      "passes": "Passes",
+      "activities": "Activities",
+      "bestTime": "Best",
+      "record": "Record",
+      "splits": "Splits per 100 m",
+      "splitRange": "Split",
+      "median": "Median",
+      "spread": "Quartile range",
+      "movesWith": "What moves with the time",
+      "variable": "Variable",
+      "correlation": "Correlation",
+      "pairs": "Pairs",
+      "efficiency": "Efficiency trend",
+      "improving": "Improving",
+      "flat": "Flat",
+      "worsening": "Worsening",
+      "hrChange": "Heart rate change",
+      "efforts": "Efforts",
+      "experimental": "Experimental",
+      "heartRate": "Heart rate",
+      "power": "Power",
+      "climb": "Climb"
     }
   }
 }

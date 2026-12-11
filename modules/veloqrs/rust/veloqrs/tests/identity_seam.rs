@@ -642,11 +642,13 @@ where
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn accept_relinquishes_and_survives_resync() {
     run_promotion_case("accept", true, |e, id, _| e.accept_section(id));
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn trim_relinquishes_and_survives_resync() {
     run_promotion_case("trim", true, |e, id, fp| {
         let len = fp.polyline_point_count as u32;
@@ -691,6 +693,7 @@ fn disable_relinquishes_and_survives_resync() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn delete_relinquishes_and_survives_resync() {
     run_promotion_case("delete", false, |e, id, _| e.delete_section(id));
 }
@@ -701,6 +704,7 @@ fn delete_relinquishes_and_survives_resync() {
 /// collides nor resurrects the secondary id, and the primary is the only
 /// section on its ground.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn merge_relinquishes_both_identities() {
     let (mut engine, _dir) = fresh_engine();
     let ground_a = corridor_ground(0.0);
@@ -862,6 +866,7 @@ fn mirror_rows_equal_pure_grounds() {
 /// rows byte-unchanged, custom and accepted still on the read path, the
 /// disabled corridor absent, and the live corridor keeping its id.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn durable_rows_never_collide() {
     let (mut engine, dir) = fresh_engine();
     let east = [0.0, 1_500.0, 3_000.0, 4_500.0, 6_000.0];

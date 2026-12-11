@@ -1,9 +1,7 @@
 /**
- * Scenario: builds landed through the gate while core Jest suites failed on the merged tree,
- * because the gate ran no suite and nothing was pushed for CI to run them.
- * Expected behaviour: the gate plans a `jest` lane whenever the landing changes a JavaScript or
- * TypeScript file, and `scripts/land-jest.sh` runs the core suites those files reach and exits
- * non-zero when one fails. A landing that changes no such file plans no jest lane.
+ * Scenario: core Jest suites failed on a merged tree that nothing had run them against.
+ * Expected behaviour: `scripts/land-jest.sh` runs the core suites the changed files reach and
+ * exits non-zero when one fails.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -11,6 +9,7 @@ import {
   cpSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -43,7 +42,7 @@ function fixture(): { root: string; base: string } {
   const root = mkdtempSync(join(tmpdir(), 'land-gate-jest-'));
   roots.push(root);
   mkdirSync(join(root, 'scripts'));
-  for (const script of ['land-gate.sh', 'land-jest.sh', 'bounded-step.sh']) {
+  for (const script of ['land-jest.sh']) {
     cpSync(join(ROOT, 'scripts', script), join(root, 'scripts', script));
   }
   symlinkSync(realpathSync(join(ROOT, 'node_modules')), join(root, 'node_modules'));
@@ -90,7 +89,7 @@ function runLane(root: string, base: string) {
   });
 }
 
-describe('the landing gate runs the core suites a landing reaches', () => {
+describe('the Jest lane runs the core suites a change reaches', () => {
   it('fails when a changed source file breaks a suite that imports it', () => {
     const { root, base } = fixture();
     write(root, 'src/total.js', 'exports.total = (a, b) => a - b;\n');
@@ -120,31 +119,77 @@ describe('the landing gate runs the core suites a landing reaches', () => {
   });
 });
 
-describe('the gate plans the jest lane from the paths a landing touches', () => {
-  function lanes(root: string, base: string): string[] {
-    const run = spawnSync('sh', ['scripts/land-gate.sh', '--list-lanes', base], {
+describe('the tooling project runs only when the landing touches a path it tests', () => {
+  /** `npx` stub that records its arguments, so the lane's project selection is read without running Jest. */
+  function selected(root: string, base: string, args: string[]): string {
+    mkdirSync(join(root, 'stub'), { recursive: true });
+    write(root, 'stub/npx', '#!/bin/sh\necho "$@" > "$STUB_OUT"\n');
+    spawnSync('chmod', ['+x', join(root, 'stub/npx')]);
+    const out = join(root, 'stub/out.txt');
+    const env = gitFreeEnv();
+    for (const key of Object.keys(env)) if (key.endsWith('_LAND_BASE')) delete env[key];
+    delete env.VELOQ_JEST_PROJECTS;
+    const run = spawnSync('sh', ['scripts/land-jest.sh', ...args], {
       cwd: root,
-      env: gitFreeEnv(),
+      env: {
+        ...gitFreeEnv(env),
+        PATH: `${join(root, 'stub')}:${env.PATH ?? ''}`,
+        STUB_OUT: out,
+        VELOQ_MERGE_BASE: base,
+      },
       encoding: 'utf8',
-      timeout: 60_000,
     });
     expect(run.status).toBe(0);
-    return run.stdout.split('\n').filter(Boolean);
+    return readFileSync(out, 'utf8');
   }
 
-  it('plans it for a changed TypeScript or JavaScript file', () => {
+  it('selects app and dom for a source change', () => {
     const { root, base } = fixture();
-    write(root, 'src/total.js', 'exports.total = (a, b) => b + a;\n');
-    commit(root, 'Reorder total');
+    write(root, 'src/a.ts', 'export const a = 1;\n');
+    commit(root, 'Add a');
 
-    expect(lanes(root, base)).toContain('jest');
+    expect(selected(root, base, [])).toMatch(/--selectProjects app dom --/);
   });
 
-  it('plans none for a change to prose alone', () => {
+  it('adds tooling for a change under scripts', () => {
     const { root, base } = fixture();
-    write(root, 'notes.txt', 'text\n');
-    commit(root, 'Add notes');
+    write(root, 'scripts/b.mjs', 'export const b = 1;\n');
+    commit(root, 'Add b');
 
-    expect(lanes(root, base)).not.toContain('jest');
+    expect(selected(root, base, [])).toMatch(/--selectProjects app dom tooling --/);
+  });
+
+  it('adds tooling when package.json changes', () => {
+    const { root, base } = fixture();
+    write(root, 'package.json', '{}\n');
+    commit(root, 'Add manifest');
+
+    expect(selected(root, base, ['--all'])).toMatch(/--selectProjects app dom tooling --/);
+  });
+
+  it('leaves tooling out of --all when no tooling path changed', () => {
+    const { root, base } = fixture();
+    write(root, 'src/a.ts', 'export const a = 1;\n');
+    commit(root, 'Add a');
+
+    expect(selected(root, base, ['--all'])).toMatch(/--selectProjects app dom --/);
+  });
+
+  it('selects tooling under --tooling even when no tooling path changed', () => {
+    const { root, base } = fixture();
+    write(root, 'src/a.ts', 'export const a = 1;\n');
+    commit(root, 'Add a');
+
+    expect(selected(root, base, ['--tooling', '--all'])).toMatch(
+      /--selectProjects app dom tooling --/
+    );
+  });
+
+  it('never selects tooling under --no-tooling, even when scripts changed', () => {
+    const { root, base } = fixture();
+    write(root, 'scripts/b.mjs', 'export const b = 1;\n');
+    commit(root, 'Add b');
+
+    expect(selected(root, base, ['--no-tooling', '--all'])).toMatch(/--selectProjects app dom --/);
   });
 });

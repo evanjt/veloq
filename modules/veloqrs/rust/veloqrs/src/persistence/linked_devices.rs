@@ -1023,12 +1023,31 @@ mod tests {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_connected_browser_reads_when_its_connection_came_up() {
-        let up = vec![
-            ("aa".to_owned(), 1_700_000_100),
-            ("bb".to_owned(), 1_700_000_200),
+    fn a_connected_browser_reads_the_earliest_open_connection() {
+        // (label, open connections as (browser, came up), browser read, expected)
+        let cases: Vec<(&str, Vec<(String, i64)>, &str, Option<f64>)> = vec![
+            (
+                "a_connected_browser_reads_when_its_connection_came_up",
+                vec![
+                    ("aa".to_owned(), 1_700_000_100),
+                    ("bb".to_owned(), 1_700_000_200),
+                ],
+                "bb",
+                Some(1_700_000_200.0),
+            ),
+            (
+                "a_browser_with_two_open_connections_reads_the_earlier",
+                vec![
+                    ("aa".to_owned(), 1_700_000_100),
+                    ("aa".to_owned(), 1_700_000_300),
+                ],
+                "aa",
+                Some(1_700_000_100.0),
+            ),
         ];
-        assert_eq!(connected_since(&up, "bb"), Some(1_700_000_200.0));
+        for (label, up, browser, expected) in cases {
+            assert_eq!(connected_since(&up, browser), expected, "{label}");
+        }
     }
 
     #[test]
@@ -1037,16 +1056,6 @@ mod tests {
         let up = vec![("aa".to_owned(), 1_700_000_100)];
         assert_eq!(connected_since(&up, "cc"), None);
         assert_eq!(connected_since(&[], "aa"), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_browser_with_two_open_connections_reads_the_earlier() {
-        let up = vec![
-            ("aa".to_owned(), 1_700_000_100),
-            ("aa".to_owned(), 1_700_000_300),
-        ];
-        assert_eq!(connected_since(&up, "aa"), Some(1_700_000_100.0));
     }
 
     #[test]

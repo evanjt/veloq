@@ -126,6 +126,7 @@ fn lines_of(engine: &mut PersistentEngine, ids: &[String]) -> Vec<Vec<GpsPoint>>
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn clearing_the_blob_does_not_lose_an_exact_line() {
     let (dir, mut engine) = detected();
     let path = dir.path().join("droppable.db");
@@ -209,6 +210,7 @@ fn clearing_the_blob_keeps_a_named_exact_corridor_resolved() {
 /// The in-memory catalogue is rebuilt by `load`, not by the per-id read, so it
 /// has to rebuild from the triple too.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_loaded_catalogue_rebuilds_its_lines_too() {
     let (dir, mut engine) = detected();
     let path = dir.path().join("droppable.db");
@@ -240,6 +242,7 @@ fn the_loaded_catalogue_rebuilds_its_lines_too() {
 
 /// The flat read the UI uses goes through the same rebuild.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_flat_polyline_read_rebuilds_as_well() {
     let (dir, engine) = detected();
     let path = dir.path().join("droppable.db");
@@ -268,6 +271,7 @@ fn the_flat_polyline_read_rebuilds_as_well() {
 /// A cleared blob with no stream behind it is a section with no line, not a
 /// panic and not a load that takes the catalogue with it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_rebuild_with_no_stream_left_degrades_to_an_empty_line() {
     let (dir, mut engine) = detected();
     let path = dir.path().join("droppable.db");
@@ -338,6 +342,7 @@ fn a_rebuild_with_no_stream_left_degrades_to_an_empty_line() {
 /// A range that no longer indexes its stream is refused, not clamped into a
 /// different line that would read as real geometry.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_range_past_the_end_of_the_stream_is_refused() {
     let (dir, engine) = detected();
     let path = dir.path().join("droppable.db");
@@ -370,6 +375,7 @@ fn a_range_past_the_end_of_the_stream_is_refused() {
 /// bundle. A rebuild that only reached the per-id path would leave the map
 /// blank while every single-section read looked right.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_routes_bundle_rebuilds_its_encoded_lines() {
     let (dir, mut engine) = detected();
     let path = dir.path().join("droppable.db");
@@ -399,6 +405,7 @@ fn the_routes_bundle_rebuilds_its_encoded_lines() {
 /// before it applies anything else, so a cleared cache would quietly cost the
 /// section every other field the refresh carries.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_refresh_after_the_clear_still_applies_the_row() {
     let (dir, mut engine) = detected();
     let path = dir.path().join("droppable.db");

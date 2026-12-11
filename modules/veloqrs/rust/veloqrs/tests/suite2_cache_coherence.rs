@@ -172,6 +172,7 @@ fn create_custom(engine: &mut PersistentEngine, corpus: &LifecycleCorpus) -> Str
 /// never wiped, so the wipe-rebuild cannot touch it. This is the behaviour stable
 /// identity gives every user-honoured section.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn custom_section_survives_resync_intact() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();
@@ -222,6 +223,7 @@ fn delete_section_cascade_is_enforced() {
 /// member of. The junction rows cascade on the activity_id foreign key, so no
 /// section keeps a phantom member with an inflated visit_count.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn gate_remove_activity_purges_section_membership() {
     let (mut engine, _dir, id) = cold();
     let victim = engine.get_section(&id).unwrap().activity_ids[0].clone();
@@ -240,6 +242,7 @@ fn gate_remove_activity_purges_section_membership() {
 /// only hides: the ground stays a detection prior, so the section stays in the
 /// in-memory catalogue and the visible readers are what must agree.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn gate_supersede_section_stays_consistent_across_caches() {
     let (mut engine, _dir, id) = cold();
     cover_with_custom(&mut engine, &id);
@@ -256,6 +259,7 @@ fn gate_supersede_section_stays_consistent_across_caches() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn restoring_a_superseded_section_makes_it_visible_again() {
     let (mut engine, _dir, id) = cold();
     cover_with_custom(&mut engine, &id);
@@ -271,6 +275,7 @@ fn restoring_a_superseded_section_makes_it_visible_again() {
 /// A disabled section must be consistently hidden across caches: in-memory
 /// consumers must not act on a section the user hid.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn gate_disable_section_stays_consistent_across_caches() {
     let (mut engine, _dir, id) = cold();
     engine.disable_section(&id).expect("disable");
@@ -288,6 +293,7 @@ fn gate_disable_section_stays_consistent_across_caches() {
 /// A red here means a lap (and a possible PR) is still built for an activity
 /// whose GPS track is gone.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn gate_remove_activity_drops_performance_record() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();
@@ -317,6 +323,7 @@ fn gate_remove_activity_drops_performance_record() {
 /// can join it. `index_new_activity` scans `get_sections()`, so a custom section
 /// missing from that cache would have its membership frozen at creation.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn gate_custom_section_reaches_in_memory_matcher() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();

@@ -128,6 +128,7 @@ fn sport_map(corpus: &LifecycleCorpus) -> HashMap<String, String> {
 /// `merge_user_sections` moves the rows then deletes the donor's remainder, so
 /// no `section_activities` row points at a deleted section.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn merge_leaves_no_orphaned_junction_rows() {
     let corpus = corpus();
     let (mut engine, dir) = fresh_engine();
@@ -160,6 +161,7 @@ fn merge_leaves_no_orphaned_junction_rows() {
 /// primary's rides, with no ride from outside the two members. That is the merge being recorded as durable user intent and
 /// stable identity stopping the wipe from undoing it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn merge_survives_resync() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();
@@ -213,6 +215,7 @@ fn merge_survives_resync() {
 /// v1 failure the redesign targets; flip to a live guard if the detector already
 /// holds.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn near_duplicate_corridors_stay_disjoint() {
     let corpus = corpus();
     let ride_main = ground_fp(corpus.corridors[0].polyline.clone());
@@ -246,6 +249,7 @@ fn near_duplicate_corridors_stay_disjoint() {
 /// under a nonsensical PR. The per-sport comparison view is a leaderboard-layer
 /// split of these members, not a second section, so it is not gated here.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_cross_sport_corridor_is_one_section_headed_by_its_own_traffic() {
     let corpus = corpus();
     let smap = sport_map(&corpus);
@@ -319,6 +323,7 @@ fn track(snap: &SectionSnapshot, corridor: &SectionFingerprint) -> Option<(Strin
 /// are only being added. A red here is a section silently shedding traversals
 /// as it grows.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn unpinned_corridor_never_loses_visits_as_it_grows() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();
@@ -363,6 +368,7 @@ fn unpinned_corridor_never_loses_visits_as_it_grows() {
 /// carries the id with the corridor, so a growing set adds sections instead of
 /// reshuffling ids off their ground.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn unpinned_evolution_keeps_identity() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();
@@ -390,6 +396,7 @@ fn unpinned_evolution_keeps_identity() {
 /// `delete_section` records a durable `section_intents` row before the row
 /// delete, and the emitter suppresses that ground on every later detect.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn deleted_corridor_stays_deleted() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();

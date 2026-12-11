@@ -73,6 +73,7 @@ jest.mock('@/features/settings', () => ({
   useGarminConnectorState: () => null,
   useExperimental: () => false,
   useAutoBackupEnabled: () => true,
+  useBackupPausedForKey: () => false,
   ActivityHistoryRow: () => null,
   EditScreensRow: () => null,
   OfflineRow: jest.requireActual('@/features/settings/components/OfflineRow').OfflineRow,

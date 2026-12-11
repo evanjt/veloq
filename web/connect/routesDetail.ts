@@ -4,7 +4,8 @@
 // computes every figure; this only places and orders what it answered.
 
 import type { CurveBandPoint } from './charts/Chart';
-import { rangeDays } from './period';
+import { floatsOf } from './link';
+import { rangeDays, type Period } from './period';
 import type { FfiTrendBandPoint, Methods } from './schema';
 import { SECTION_PERIOD } from './sectionDetail';
 
@@ -100,6 +101,12 @@ export type Attempt = {
   /** Seconds. */
   movingTime: number;
   isBest: boolean;
+  /** Beats per minute; null where the activity recorded none. */
+  avgHr: number | null;
+  /** Watts; null where the activity recorded none. */
+  avgPower: number | null;
+  /** Metres climbed over the attempt. */
+  elevationGain: number;
 };
 
 export const ATTEMPT_COLUMNS = ['name', 'date', 'time', 'gap', 'rank', 'speed'] as const;
@@ -230,4 +237,122 @@ export function pickedSideOf(
   const row = rows.find((candidate) => candidate.activityId === picked);
   const time = referenceTimeOf(rows, reference?.id ?? null);
   return row && time !== null ? sideOf(row.movingTime, time) : null;
+}
+
+/** The experimental panels the phone has turned on. */
+export type PanelSwitches = { efficiency: boolean; correlations: boolean };
+
+export type YearRow = {
+  year: number;
+  traversals: number;
+  activities: number;
+  /** Seconds, the best time of the direction on view that year; null with none. */
+  bestTime: number | null;
+  /** The year's best outing is the one holding the direction's record. */
+  record: boolean;
+};
+
+export type SplitRow = {
+  fromM: number;
+  toM: number;
+  /** Seconds over the split, as the engine's summary holds them. */
+  median: number;
+  lower: number;
+  upper: number;
+};
+
+export type MoverRow = {
+  variable: string;
+  r: number;
+  n: number;
+  low: number;
+  high: number;
+};
+
+export type EfficiencyRow = {
+  sportType: string;
+  direction: NonNullable<Performance['efficiencyTrend']>['direction'];
+  hrChangeBpm: number;
+  effortCount: number;
+};
+
+/**
+ * What the detail pages draw below the chart, placed from the read as it came. The years keep the
+ * summary's order, the splits and movers are the direction on view's, and each experimental panel
+ * is null while its switch is off.
+ */
+export function panelsOf(
+  performance: Performance,
+  direction: 'forward' | 'reverse',
+  on: PanelSwitches
+): {
+  years: YearRow[];
+  splits: SplitRow[];
+  movesWith: MoverRow[] | null;
+  efficiency: EfficiencyRow | null;
+} {
+  const summary = performance.calendarSummary;
+  const record = (direction === 'forward' ? summary?.forwardPr : summary?.reversePr) ?? null;
+  const years = (summary?.years ?? []).map((entry) => {
+    const best = entry[direction];
+    return {
+      year: entry.year,
+      traversals: entry.traversalCount,
+      activities: entry.activityCount,
+      bestTime: best?.bestTime ?? null,
+      record: best !== null && record !== null && best.bestActivityId === record.bestActivityId,
+    };
+  });
+
+  const found = performance.curves?.[direction]?.splitSummary ?? null;
+  const step = performance.curves?.splitStepM ?? 0;
+  const splits = found
+    ? Array.from(floatsOf(found.medianSecs), (median, at) => ({
+        fromM: at * step,
+        toM: (at + 1) * step,
+        median,
+        lower: floatsOf(found.lowerQuartileSecs)[at] ?? NaN,
+        upper: floatsOf(found.upperQuartileSecs)[at] ?? NaN,
+      }))
+    : [];
+
+  const side = direction === 'forward' ? 'same' : 'reverse';
+  const movesWith = on.correlations
+    ? performance.correlations
+        .filter((row) => row.direction === side && 'mover' in row.result)
+        .map((row) => ({
+          variable: row.variable,
+          ...('mover' in row.result ? row.result.mover : { r: 0, n: 0, low: 0, high: 0 }),
+        }))
+        .sort((a, b) => Math.abs(b.r) - Math.abs(a.r))
+    : null;
+
+  const trend = on.efficiency ? performance.efficiencyTrend : null;
+  const efficiency = trend
+    ? {
+        sportType: trend.sportType,
+        direction: trend.direction,
+        hrChangeBpm: trend.hrChangeBpm,
+        effortCount: trend.effortCount,
+      }
+    : null;
+  return { years, splits, movesWith, efficiency };
+}
+
+/** The window a year row opens the page on: that calendar year, whole. */
+export function yearPeriod(year: number): Period {
+  return { kind: 'custom', from: `${year}-01-01`, to: `${year}-12-31` };
+}
+
+export type ExtraAttemptColumn = 'heartRate' | 'power' | 'climb';
+
+/** The extra attempt columns at least one attempt has a figure for, in table order. */
+export function extraAttemptColumns(
+  rows: readonly { avgHr: number | null; avgPower: number | null; elevationGain: number }[]
+): ExtraAttemptColumn[] {
+  const found: ExtraAttemptColumn[] = [];
+  if (rows.some((row) => row.avgHr !== null)) found.push('heartRate');
+  if (rows.some((row) => row.avgPower !== null)) found.push('power');
+  if (rows.some((row) => row.elevationGain > 0)) found.push('climb');
+  return found;
 }

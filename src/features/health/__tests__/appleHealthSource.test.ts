@@ -13,6 +13,7 @@ import {
   disableAppleWellness,
   enableAppleWellness,
   readAppleHealthIfEnabled,
+  connectAppleHealth,
   registerAppleHealthReader,
   registerAppleWellnessReader,
   removeAppleHealth,
@@ -42,6 +43,31 @@ jest.mock('../lib/appleHealthWellnessNative', () => ({
   nativeAppleWellness: null,
   requestAppleWellnessAccess: (...a: unknown[]) => mockAccess(...a),
 }));
+const mockHealthAccess = jest.fn();
+const mockRead = jest.fn();
+const mockStoreSession = jest.fn();
+// A build without the native module, unless a case sets `mockNativeState.present` before the
+// source module loads.
+jest.mock('../lib/appleHealthNative', () => {
+  const mockNativeState = { present: false };
+  return {
+    mockNativeState,
+    get nativeAppleHealth() {
+      return mockNativeState.present ? { readPage: (...a: unknown[]) => mockRead(...a) } : null;
+    },
+    get appleHealthEngine() {
+      return mockNativeState.present
+        ? {
+            storeHealthSession: (...a: unknown[]) => mockStoreSession(...a),
+            removeHealthSession: jest.fn(),
+          }
+        : {};
+    },
+    get requestAppleHealthAccess() {
+      return mockNativeState.present ? undefined : (...a: unknown[]) => mockHealthAccess(...a);
+    },
+  };
+});
 jest.mock('../lib/appleHealthWellnessState', () => ({
   appleWellnessStore: {
     load: (...a: unknown[]) => mockWellnessStore.load(...a),
@@ -55,12 +81,11 @@ jest.mock('../lib/appleHealthWellnessState', () => ({
 let rows: FfiLibrarySourceEntry[];
 
 const platform = {
-  routeGranted: jest.fn(async () => false),
   readPage: jest.fn(async () => ({
-    added: [],
-    deletedUuids: [],
-    nextAnchor: 'a1',
-    hasMore: false,
+    sessions: [] as string[],
+    deleted: [] as string[],
+    anchor: 'a1',
+    more: false,
   })),
 };
 const wellnessPlatform = {
@@ -191,5 +216,59 @@ describe('Apple Health as a library source', () => {
       await disableAppleWellness();
       expect(mockWellnessStore.setEnabled).toHaveBeenLastCalledWith(false);
     });
+  });
+});
+
+describe('connectAppleHealth', () => {
+  it('adds the source only once the sheet was answered', async () => {
+    mockHealthAccess.mockResolvedValueOnce(false);
+    expect(await connectAppleHealth()).toBe(false);
+    expect(settings.addLibrarySource).not.toHaveBeenCalled();
+
+    mockHealthAccess.mockResolvedValueOnce(true);
+    expect(await connectAppleHealth()).toBe(true);
+    expect(settings.addLibrarySource).toHaveBeenCalledWith(FfiSourceKind.AppleHealth, null, null);
+  });
+});
+
+/**
+ * Scenario: the build holds the native Apple Health module and the source is
+ * connected, with no reader registered by the app.
+ *
+ * Expected behaviour: the open or pull read goes through the native page read
+ * and stores each session text in the engine.
+ */
+describe('a build with the native module', () => {
+  const nativeState = (): { present: boolean } =>
+    jest.requireMock<{ mockNativeState: { present: boolean } }>('../lib/appleHealthNative')
+      .mockNativeState;
+  let readNative: typeof readAppleHealthIfEnabled;
+
+  // The reader is chosen when the source module loads, so each case loads it afresh.
+  beforeEach(() => {
+    mockWellnessStore.isEnabled.mockResolvedValue(false);
+    nativeState().present = true;
+    jest.isolateModules(() => {
+      readNative = require('../lib/appleHealthSource').readAppleHealthIfEnabled;
+    });
+  });
+
+  afterEach(() => {
+    nativeState().present = false;
+  });
+
+  it('reads a connected source through the native module without a registered reader', async () => {
+    jest
+      .mocked(settings.getLibrarySources)
+      .mockReturnValue([{ kind: FfiSourceKind.AppleHealth, enabled: true, addedAt: 1 }] as never);
+    mockRead.mockResolvedValue({
+      sessions: ['{"recordId":"w1"}'],
+      deleted: [],
+      anchor: 'n',
+      more: false,
+    });
+    expect(await readNative()).toBe(true);
+    expect(mockStoreSession).toHaveBeenCalledWith('apple-health', '{"recordId":"w1"}');
+    expect(mockStore.save).toHaveBeenCalledWith('n');
   });
 });

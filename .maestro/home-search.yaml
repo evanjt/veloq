@@ -3,6 +3,7 @@
 
 appId: ${APP_ID}
 tags:
+  - core
   - tier2
   - pack-home
 ---
@@ -41,6 +42,23 @@ tags:
     timeout: 5000
 
 - takeScreenshot: "screenshots/home-search-filtered"
+
+# The sport filter chips stay on screen while a query is typed. Opening the
+# panel explicitly keeps them from depending on the focus event.
+- runFlow:
+    when:
+      notVisible:
+        id: "home-filter-ride"
+    commands:
+      - tapOn:
+          id: "home-filter-button"
+- extendedWaitUntil:
+    visible:
+      id: "home-filter-ride"
+    timeout: 10000
+- assertVisible:
+    id: "home-filter-run"
+- takeScreenshot: "screenshots/home-search-filter-chips"
 
 # Clear the search by erasing text, the field still focused
 - eraseText: 4

@@ -1441,6 +1441,19 @@ impl Governor {
         pause(wait).await;
     }
 
+    /// [`Self::backoff_pause`] for a caller on its own thread: waits out `wait`,
+    /// or counts it when this governor skips backoff waits.
+    pub(crate) fn backoff_pause_blocking(&self, wait: Duration) {
+        if self.skip_backoff_waits {
+            self.skipped_backoff_nanos.fetch_add(
+                u64::try_from(wait.as_nanos()).unwrap_or(u64::MAX),
+                std::sync::atomic::Ordering::SeqCst,
+            );
+            return;
+        }
+        std::thread::sleep(wait);
+    }
+
     /// Read every instant from `clock` rather than the wall clock, so a test
     /// can stand at a chosen time of day.
     pub fn with_clock(mut self, clock: fn() -> DateTime<Utc>) -> Self {

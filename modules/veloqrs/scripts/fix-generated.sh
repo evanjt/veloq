@@ -45,7 +45,7 @@ if [ -f android/src/main/java/com/veloq/VeloqrsModule.kt ]; then
 fi
 
 # The generator's own comments carry em dashes, which style.md bans and
-# `scripts/lint-em-dashes.mjs` refuses across the whole index. These files are
+# `scripts/lint-prose.mjs` refuses across the whole index. These files are
 # the generator's text rather than ours and are rewritten wholesale on every
 # regeneration, so they are fixed here rather than by hand or by an exemption
 # in a guard whose whole design is to have no exemption list. Spaced ones

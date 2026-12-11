@@ -242,5 +242,7 @@ provision_hooks() {
 }
 
 provision_submodules
+# The gate asks for the submodules alone, before its lanes.
+[ -z "${PROVISION_SUBMODULES_ONLY:-}" ] || exit 0
 provision_modules
 provision_hooks

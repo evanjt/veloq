@@ -22,7 +22,9 @@ import {
   Chip as ChipToggle,
   ChipGroup,
   DataTable,
+  ListFilter,
   Menu,
+  PageHeader,
   SegmentedControl,
   Skeleton,
   SplitPane,
@@ -31,12 +33,14 @@ import {
 import {
   CHIPS,
   COLUMNLESS_SORTS,
+  ROUTE_FAMILIES,
   STATUSES,
   fromRoute,
   queryFor,
   sortedBy,
   toRoute,
   toggled,
+  withFamily,
   type Chip,
   type ListState,
 } from '../routesList';
@@ -128,11 +132,8 @@ function ListColumn({
     id: row.id,
     label: row.name,
   }));
-  const [draft, setDraft] = useFilterDraft(state.search, (search) =>
-    onChange({ search, selected: null })
-  );
   const answered = useLastAnswered(read.value ?? undefined);
-  const filtering = state.search.trim() !== '' || state.chips.length > 0;
+  const filtering = state.search.trim() !== '' || state.chips.length > 0 || state.family !== null;
 
   const rows: Row[] = sections
     ? (answered?.sections ?? []).map((row) => ({
@@ -210,9 +211,9 @@ function ListColumn({
 
   return (
     <div id={`${state.kind}-list`} className="pane">
-      <Card label={label}>
-        <div className="filter-bar">
-          {sections ? (
+      <Card label={label} className="list-card">
+        {sections ? (
+          <div className="filter-bar">
             <>
               <SegmentedControl
                 label={t('connectPage.routes.statusLabel')}
@@ -239,8 +240,24 @@ function ListColumn({
                 ))}
               </ChipGroup>
             </>
-          ) : null}
-        </div>
+          </div>
+        ) : (
+          <div className="filter-bar">
+            <ChipGroup label={t('connectPage.library.sportLabel')}>
+              {ROUTE_FAMILIES.map((family) => (
+                <ChipToggle
+                  key={family}
+                  selected={state.family === family}
+                  onToggle={() =>
+                    onChange({ family: withFamily(state, family).family, selected: null })
+                  }
+                >
+                  {t(`connectPage.families.${family}`)}
+                </ChipToggle>
+              ))}
+            </ChipGroup>
+          </div>
+        )}
         {read.failed && read.error ? (
           <Refused
             error={read.error}
@@ -254,14 +271,11 @@ function ListColumn({
             label={label}
             tableId={`${state.kind}-list`}
             labels={tableLabels}
-            filter={{
-              id: 'search',
-              label: t(sections ? 'connectPage.filter.sections' : 'connectPage.filter.routes'),
-              clearLabel: t('connectPage.filter.clear'),
-              value: draft,
-              onChange: setDraft,
-              count: total === undefined || held === undefined ? null : filterCount(total, held),
-              countText: (count) => t('connectPage.filter.count', count),
+            header={{
+              count:
+                total === undefined || held === undefined
+                  ? ''
+                  : t('connectPage.filter.count', filterCount(total, held)),
             }}
             marker={{
               header: null,
@@ -283,7 +297,8 @@ function ListColumn({
                       title: t('connectPage.table.noMatch'),
                       detail: t('connectPage.table.noMatchDetail'),
                       clearLabel: t('connectPage.filter.clearAll'),
-                      onClear: () => onChange({ search: '', chips: [], selected: null }),
+                      onClear: () =>
+                        onChange({ search: '', chips: [], family: null, selected: null }),
                     },
                   }
                 : {}),
@@ -354,6 +369,10 @@ function RoutesList({ route }: { route: Route }) {
   };
   const style = useMapStyle();
   const [withSections, setWithSections] = useState(false);
+  // A new search drops the selection, as any change to the list does.
+  const [draft, setDraft] = useFilterDraft(page?.routes.search ?? '', (search) => {
+    if (page) go(toRoute({ ...page, routes: { ...page.routes, search } }));
+  });
   useEffect(
     () => registerShortcuts([{ keys: ['Esc'], label: 'connectPage.keys.close', group: 'page' }]),
     []
@@ -366,6 +385,17 @@ function RoutesList({ route }: { route: Route }) {
 
   return (
     <section id="routes-page" data-kind="routes">
+      <PageHeader
+        start={
+          <ListFilter
+            id="search"
+            label={t('connectPage.filter.routes')}
+            clearLabel={t('connectPage.filter.clear')}
+            value={draft}
+            onChange={setDraft}
+          />
+        }
+      />
       <SplitPane
         label={t('connectPage.routes.routes')}
         storageKey="connect.routes.listWidth"
@@ -382,22 +412,41 @@ function RoutesList({ route }: { route: Route }) {
           />
         }
         second={
-          <div id="map-slot" className="pane map-host" aria-label={t('connectPage.activity.map')}>
-            <RoutesMap
-              base={style.base}
-              terrain={style.terrain}
-              queries={queries}
-              target={{ kind: 'routes' }}
-              hoveredRow={hovered}
-              onHoverRow={setHovered}
-              askedTracks={[]}
-              selected={[]}
-              focused={selected}
-              onOpen={select}
-              withOther={withSections}
-              onOpenOther={(id) => go({ screen: 'sections', id: null, query: [['selected', id]] })}
-              onPickPass={() => undefined}
-            />
+          <div className="map-and-preview">
+            <div id="map-slot" className="pane map-host" aria-label={t('connectPage.activity.map')}>
+              <RoutesMap
+                base={style.base}
+                terrain={style.terrain}
+                queries={queries}
+                target={{ kind: 'routes' }}
+                hoveredRow={hovered}
+                onHoverRow={setHovered}
+                askedTracks={[]}
+                selected={[]}
+                focused={selected}
+                onOpen={select}
+                withOther={withSections}
+                onOpenOther={(id) =>
+                  go({ screen: 'sections', id: null, query: [['selected', id]] })
+                }
+                onPickPass={() => undefined}
+              />
+              <MapLayersPanel
+                base={style.base}
+                onBase={style.setBase}
+                terrain={style.terrain}
+                onTerrain={style.setTerrain}
+                show={[
+                  {
+                    id: 'sections',
+                    label: t('maps.layerSections'),
+                    swatch: sectionPalette[0],
+                    on: withSections,
+                    onToggle: setWithSections,
+                  },
+                ]}
+              />
+            </div>
             {selected ? (
               <SelectionCard
                 id="routes-selection"
@@ -408,21 +457,6 @@ function RoutesList({ route }: { route: Route }) {
                 <Preview kind="route" id={selected} />
               </SelectionCard>
             ) : null}
-            <MapLayersPanel
-              base={style.base}
-              onBase={style.setBase}
-              terrain={style.terrain}
-              onTerrain={style.setTerrain}
-              show={[
-                {
-                  id: 'sections',
-                  label: t('maps.layerSections'),
-                  swatch: sectionPalette[0],
-                  on: withSections,
-                  onToggle: setWithSections,
-                },
-              ]}
-            />
           </div>
         }
       />

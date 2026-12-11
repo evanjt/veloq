@@ -35,14 +35,24 @@ import { useBrush } from './useBrush';
 import { useChartKeys } from './useChartKeys';
 import { useMeasure, useWidth } from './useSize';
 
+/** One line of a lane that overlays several, such as one activity among those compared. */
+export type LaneLine = {
+  key: string;
+  name: string;
+  colour: string;
+  values: readonly number[];
+};
+
 export type LaneSeries = {
   key: string;
   name: string;
   unit: string;
   /** A CSS colour from the stream tokens. */
   colour: string;
-  /** One value per shared sample; a gap is NaN. */
+  /** One value per shared sample; a gap is NaN. Unused when the lane has `overlays`. */
   values: readonly number[];
+  /** Lines drawn together on the lane's one scale, in place of `values`; each reads out under its name. */
+  overlays?: readonly LaneLine[];
   /** Fill under the line, for a quantity whose area reads as an amount. */
   fill?: boolean;
   /** Pin the low end of the scale at or below zero. */
@@ -71,6 +81,8 @@ export type LanesProps = {
   onRange?: (range: IndexRange | null) => void;
   /** A range the page sets from outside, such as a chosen interval; it zooms the lanes to it until it is null or the zoom is reset. */
   focus?: IndexRange | null;
+  /** Spans lit on every lane without zooming, such as laps chosen with a lap between them. */
+  bands?: readonly IndexRange[];
   label: string;
   /** Written in the readout for a lane with no value at the sample. */
   none: string;
@@ -84,6 +96,10 @@ export type LanesProps = {
 };
 
 const DEFAULT_MAX_POINTS = 400;
+
+/** The lines a lane draws: its overlays, else its own values. */
+const linesOf = (lane: LaneSeries): readonly LaneLine[] =>
+  lane.overlays ?? [{ key: lane.key, name: lane.name, colour: lane.colour, values: lane.values }];
 
 const plain = (value: number) => String(Math.round(value * 10) / 10);
 
@@ -156,7 +172,12 @@ export function Lanes(props: LanesProps) {
   const picks = visibleIndexes(xs, domain[0], domain[1], props.maxPoints ?? DEFAULT_MAX_POINTS);
 
   const axes: ValueAxis[] = lanes.map((lane) =>
-    valueAxis(finiteIn(lane.values, picks), lane.zero ?? false, 3, lane.axisUnit)
+    valueAxis(
+      linesOf(lane).flatMap((line) => finiteIn(line.values, picks)),
+      lane.zero ?? false,
+      3,
+      lane.axisUnit
+    )
   );
   const formats = lanes.map((lane) => lane.format ?? plain);
   const tickFormats = lanes.map((lane, n) =>
@@ -205,14 +226,23 @@ export function Lanes(props: LanesProps) {
 
   const inRange = xs.flatMap((x, i) => (x >= domain[0] && x <= domain[1] ? [i] : []));
   const table = chartTable(
-    [props.xTitle, ...lanes.map((lane) => `${lane.name} (${lane.unit})`)],
+    [
+      props.xTitle,
+      ...lanes.flatMap((lane) =>
+        linesOf(lane).map((line) =>
+          lane.overlays ? `${lane.name} ${line.name} (${lane.unit})` : `${lane.name} (${lane.unit})`
+        )
+      ),
+    ],
     inRange,
     (i) => [
       props.xFormat(xs[i] ?? NaN),
-      ...lanes.map((lane, n) => {
-        const v = lane.values[i];
-        return v !== undefined && Number.isFinite(v) ? (formats[n] ?? plain)(v) : null;
-      }),
+      ...lanes.flatMap((lane, n) =>
+        linesOf(lane).map((line) => {
+          const v = line.values[i];
+          return v !== undefined && Number.isFinite(v) ? (formats[n] ?? plain)(v) : null;
+        })
+      ),
     ]
   );
   const firstShown = inRange[0];
@@ -255,10 +285,14 @@ export function Lanes(props: LanesProps) {
       : [
           (props.xHeading ?? props.xFormat)(xs[at] ?? NaN),
           ...lanes.map((lane, n) => {
-            const v = lane.values[at ?? 0];
-            const shown =
-              v !== undefined && Number.isFinite(v) ? (formats[n] ?? plain)(v) : props.none;
-            return `${lane.name} ${shown}${shown === props.none ? '' : ` ${lane.unit}`}`;
+            const write = (name: string, v: number | undefined) => {
+              const shown =
+                v !== undefined && Number.isFinite(v) ? (formats[n] ?? plain)(v) : props.none;
+              return `${name} ${shown}${shown === props.none ? '' : ` ${lane.unit}`}`;
+            };
+            return lane.overlays
+              ? `${lane.name}: ${lane.overlays.map((line) => write(line.name, line.values[at ?? 0])).join(', ')}`
+              : write(lane.name, lane.values[at ?? 0]);
           }),
         ];
   const readout = at === null ? ' ' : lines.join(' · ');
@@ -314,15 +348,17 @@ export function Lanes(props: LanesProps) {
               const box = stack.lanes[n]?.box;
               const axis = axes[n];
               if (!box || !axis) return null;
-              const points = picks.map((i) => {
-                const v = lane.values[i];
-                return v !== undefined && Number.isFinite(v)
-                  ? { x: xScale.position(xs[i] ?? NaN), y: yOf(v, axis, box) }
-                  : null;
-              });
-              const drawn = runs(points);
+              const drawn = linesOf(lane).map((line) =>
+                runs(
+                  picks.map((i) => {
+                    const v = line.values[i];
+                    return v !== undefined && Number.isFinite(v)
+                      ? { x: xScale.position(xs[i] ?? NaN), y: yOf(v, axis, box) }
+                      : null;
+                  })
+                )
+              );
               const baseline = yOf(Math.max(axis.low, 0), axis, box);
-              const dot = at === null ? undefined : lane.values[at];
               return (
                 <g key={lane.key} className="lane" data-lane={lane.key}>
                   {n > 0 ? (
@@ -344,27 +380,56 @@ export function Lanes(props: LanesProps) {
                     measure={measure}
                   />
                   <g clipPath={`url(#${clip})`}>
-                    {lane.fill
-                      ? drawn.runs.map((group, g) => (
-                          <path
-                            key={g}
-                            className="mark-area"
-                            d={areaPath(group, baseline)}
-                            fill={lane.colour}
-                          />
-                        ))
-                      : null}
-                    <path className="mark-line" d={drawn.line} fill="none" stroke={lane.colour} />
+                    {(props.bands ?? []).map((band) => {
+                      const left = xScale.position(xs[band.from] ?? NaN);
+                      const right = xScale.position(xs[band.to] ?? NaN);
+                      return Number.isFinite(left) && Number.isFinite(right) ? (
+                        <rect
+                          key={`${band.from}-${band.to}`}
+                          className="lane-band"
+                          x={Math.min(left, right)}
+                          y={box.top}
+                          width={Math.abs(right - left)}
+                          height={box.bottom - box.top}
+                        />
+                      ) : null;
+                    })}
+                    {linesOf(lane).map((line, l) => (
+                      <g key={line.key}>
+                        {lane.fill
+                          ? (drawn[l]?.runs ?? []).map((group, g) => (
+                              <path
+                                key={g}
+                                className="mark-area"
+                                d={areaPath(group, baseline)}
+                                fill={line.colour}
+                              />
+                            ))
+                          : null}
+                        <path
+                          className="mark-line"
+                          d={drawn[l]?.line ?? ''}
+                          fill="none"
+                          stroke={line.colour}
+                        />
+                      </g>
+                    ))}
                   </g>
-                  {dot !== undefined && Number.isFinite(dot) && atX !== null ? (
-                    <circle
-                      className="crosshair-dot"
-                      cx={atX}
-                      cy={yOf(dot, axis, box)}
-                      r={4}
-                      fill={lane.colour}
-                    />
-                  ) : null}
+                  {atX === null
+                    ? null
+                    : linesOf(lane).map((line) => {
+                        const dot = line.values[at ?? 0];
+                        return dot !== undefined && Number.isFinite(dot) ? (
+                          <circle
+                            key={line.key}
+                            className="crosshair-dot"
+                            cx={atX}
+                            cy={yOf(dot, axis, box)}
+                            r={4}
+                            fill={line.colour}
+                          />
+                        ) : null;
+                      })}
                 </g>
               );
             })}

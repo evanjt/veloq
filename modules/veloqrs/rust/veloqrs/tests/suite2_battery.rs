@@ -20,6 +20,7 @@ fn corpus() -> LifecycleCorpus {
 /// The assign-once identity layer carries the id with the corridor, so widening
 /// the sync window adds sections instead of renumbering them.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn battery_expand_preserves_identity() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();

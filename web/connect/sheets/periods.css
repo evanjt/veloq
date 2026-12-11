@@ -1,0 +1,57 @@
+#periods {
+  display: grid;
+  gap: var(--web-space-md);
+}
+
+#periods [data-range] {
+  display: flex;
+  align-items: center;
+  gap: var(--web-space-sm);
+}
+
+.periods-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.periods-table th,
+.periods-table td {
+  text-align: start;
+  padding: var(--web-space-xs) var(--web-space-sm);
+}
+
+.periods-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+.periods-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: var(--web-space-md);
+}
+
+.periods-pairs {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.periods-pairs td {
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+
+.periods-bar {
+  display: block;
+  height: var(--web-space-xs);
+  border-radius: var(--web-space-xs);
+}
+
+.periods-curves {
+  width: 100%;
+  height: auto;
+}
+
+.periods-tick {
+  fill: var(--colour-text-secondary);
+  font-size: 12px;
+}

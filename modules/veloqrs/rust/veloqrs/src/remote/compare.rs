@@ -82,7 +82,6 @@ fn default_points() -> u32 {
 #[derive(Debug, Clone, Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkCompareLine {
-    #[serde(rename = "type")]
     pub series: FfiLinkCompareType,
     pub values: FfiFloat32Array,
 }

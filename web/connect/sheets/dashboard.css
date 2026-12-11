@@ -1,0 +1,351 @@
+/* Every tab opens on the page header, so the panel below starts at the same place. */
+#fitness-page .fitness-head {
+  margin-top: var(--web-space-lg);
+}
+
+#fitness-page .panel {
+  background: var(--card);
+  border: var(--stroke-1) solid var(--border);
+  border-radius: var(--web-radius-lg);
+  padding: var(--web-space-sm-plus) var(--web-space-md);
+}
+
+#fitness-page h3 {
+  margin: 0 0 var(--web-space-sm);
+}
+
+#fitness-page figure {
+  margin: 0;
+}
+
+#fitness-page .chart svg {
+  touch-action: none;
+}
+
+#fitness-page .line-a,
+#fitness-page .line-b {
+  stroke-width: 2;
+}
+
+#fitness-page .line-a {
+  stroke: var(--colour-chart-series);
+}
+
+#fitness-page .line-b {
+  stroke: var(--colour-fatigue-atl);
+}
+
+#fitness-page .readout {
+  color: var(--text-muted);
+  min-height: 1.4em;
+  margin: var(--web-space-xs) 0 0;
+}
+
+:is(#fitness-page, #insights-page) .plain-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+:is(#fitness-page, #insights-page) .plain-table :is(th, td) {
+  text-align: left;
+  padding: var(--web-space-xs) var(--web-space-sm);
+  border-bottom: var(--stroke-1) solid var(--border);
+}
+
+#fitness-page .day {
+  width: 0.625rem;
+  height: 0.625rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--web-radius-sm);
+  background: var(--border);
+}
+
+#fitness-page .day.none {
+  background: transparent;
+}
+
+#fitness-page .day.level-1 {
+  opacity: 0.45;
+  background: var(--colour-chart-series);
+}
+
+#fitness-page .day.level-2 {
+  opacity: 0.65;
+  background: var(--colour-chart-series);
+}
+
+#fitness-page .day.level-3 {
+  opacity: 0.85;
+  background: var(--colour-chart-series);
+}
+
+#fitness-page .day.level-4 {
+  background: var(--colour-chart-series);
+}
+
+#fitness-page .plain-table th button {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+
+#insights-page .panel {
+  background: var(--card);
+  border: var(--stroke-1) solid var(--border);
+  border-radius: var(--web-radius-lg);
+  padding: var(--web-space-sm-plus) var(--web-space-md);
+}
+
+#insights-page figure {
+  margin: 0;
+}
+
+#insights-page .line-a {
+  stroke: var(--colour-chart-series);
+  stroke-width: 2;
+}
+
+#insights-page .readout {
+  color: var(--text-muted);
+  margin: var(--web-space-xs) 0 0;
+}
+
+#insights-page tbody tr {
+  cursor: pointer;
+}
+
+#insights-page tr[aria-selected='true'] {
+  background: var(--card);
+  outline: var(--stroke-1) solid var(--primary);
+}
+
+.insight-cards article {
+  padding: var(--web-space-sm-plus) var(--web-space-md);
+  border: var(--stroke-1) solid var(--border);
+  border-radius: var(--web-radius-lg);
+}
+
+.insight-cards h3 {
+  margin: 0 0 var(--web-space-xs);
+}
+
+/* The fitness dashboard: a strip of tiles, then cards on the page grid. */
+
+#fitness-tiles {
+  margin: var(--web-space-md) 0;
+}
+
+#insights-cards-anchor {
+  scroll-margin-top: var(--web-space-lg);
+}
+
+/* The insights page: links to the detail pages, a card grid beside a drawer, and the planned
+   events. */
+
+/* The link sits above the title button's overlay, so it takes its own click. */
+#insights-page .insight-cards .card-link {
+  position: relative;
+  color: var(--colour-action-link);
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+}
+
+#insights-page .cards-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--web-space-md);
+  align-items: start;
+  margin-bottom: var(--web-space-md);
+}
+
+#insights-page .cards-row.with-drawer {
+  grid-template-columns: minmax(0, 1fr) minmax(20rem, 28rem);
+}
+
+/* Every category flows into one grid; each card names its own category. */
+#insights-page .insight-cards {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+#insights-page .insight-cards .category {
+  margin: 0 0 var(--web-space-xs);
+  color: var(--text-muted);
+  font-size: var(--web-type-caption-size);
+}
+
+/* Cards are 17.5 to 22.5 rem wide. An empty track collapses, so a row starts at the left and
+   only the last row can be short. */
+#insights-page .insight-cards ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17.5rem, 22.5rem));
+  justify-content: start;
+  gap: var(--web-space-sm-plus);
+  margin: 0 0 var(--web-space-md);
+  padding: 0;
+  list-style: none;
+}
+
+#insights-page .insight-cards li {
+  display: flex;
+  min-width: 0;
+}
+
+/* Positioned, so the title button's overlay covers this card alone. */
+#insights-page .insight-cards article {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  border-radius: var(--web-radius-md);
+  font-size: var(--web-type-body-size);
+  line-height: var(--web-type-body-line);
+}
+
+#insights-page .insight-cards article:hover {
+  border-color: var(--primary);
+}
+
+#insights-page .insight-cards article[data-open] {
+  outline: var(--stroke-1) solid var(--primary);
+}
+
+#insights-page .insight-cards article .sentence {
+  margin: 0 0 var(--web-space-xs);
+  color: var(--colour-text-secondary);
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+}
+
+#insights-page #insight-drawer {
+  position: sticky;
+  top: var(--web-space-md);
+  min-width: 0;
+  padding: var(--web-space-sm-plus) var(--web-space-md);
+  background: var(--card);
+  border: var(--stroke-1) solid var(--border);
+  border-radius: var(--web-radius-md);
+}
+
+#insights-page #insight-drawer header {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--web-space-sm);
+}
+
+#insights-page #insight-drawer h3,
+#insights-page #insight-drawer h4 {
+  margin: 0 0 var(--web-space-xs);
+}
+
+#insights-page .figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  gap: var(--web-space-sm);
+  margin: 0;
+}
+
+#insights-page .figures dt {
+  color: var(--text-muted);
+  font-size: var(--web-type-caption-size);
+  line-height: var(--web-type-caption-line);
+}
+
+#insights-page .figures dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 56.25rem) {
+  #insights-page .cards-row.with-drawer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The overview: the tiles, the week, then each chart at the page's width, and the year to date
+   beside the decoupling list at the foot. */
+#fitness-page .fitness-overview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-md);
+  max-width: 125rem;
+  margin: var(--web-space-md) 0 var(--web-space-lg);
+  min-width: 0;
+}
+
+:is(#fitness-page, #insights-page) .plain-table [data-numeric] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#fitness-page .fitness-overview #fitness-tiles {
+  margin: 0;
+}
+
+/* A titled strip: its label, then the tiles in the rest of the row. */
+#fitness-page .fitness-strip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--web-space-sm-plus);
+}
+
+#fitness-page .fitness-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--web-space-md);
+  align-items: start;
+}
+
+@media (min-width: 75rem) {
+  #fitness-page .fitness-foot {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The opened activity sits beside whichever tab is showing. On a wide page it is a column that
+   stays in view as the page scrolls; below that it follows the tab. */
+#fitness-page .fitness-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--web-space-md);
+  align-items: start;
+}
+
+@media (min-width: 75rem) {
+  #fitness-page .fitness-layout[data-opened] {
+    grid-template-columns: minmax(0, 1fr) 22rem;
+  }
+
+  #fitness-page .fitness-opened {
+    position: sticky;
+    top: var(--web-space-md);
+  }
+}
+
+#insights-page .next-planned {
+  margin: var(--web-space-md) 0 0;
+}
+
+/* The year's figures in one row: label, figure and change, with no frame of their own. */
+#fitness-page .fitness-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--web-space-sm);
+  margin: 0;
+}
+
+#fitness-page .fitness-figures dd {
+  margin: 0;
+}
+
+#fitness-page .fitness-figures .figure {
+  font-size: var(--web-type-body-size);
+  line-height: var(--web-type-body-line);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

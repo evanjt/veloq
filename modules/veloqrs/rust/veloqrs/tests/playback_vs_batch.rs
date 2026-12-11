@@ -22,6 +22,7 @@ use crate::lifecycle_support::*;
 /// still form real corridors, so the contract stays live. The 60-activity
 /// version is the `playback_vs_batch_cost` bench.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn playback_converges_to_batch() {
     let corpus = LifecycleCorpus::generate(&LifecycleConfig {
         bucket_a_count: 24,

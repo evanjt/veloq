@@ -197,3 +197,37 @@ it('fails without a commit when a landed file prettier cannot parse', () => {
   expect(status).not.toBe(0);
   expect(head(root)).toBe(before);
 });
+
+describe('a prettier that crashes', () => {
+  /** A prettier stub that aborts on its first `crashes` runs, then formats as the real one does. */
+  function crashing(root: string, crashes: number): void {
+    rmSync(join(root, 'node_modules'));
+    const real = join(REPO, 'node_modules/.bin/prettier');
+    write(root, {
+      'node_modules/.bin/prettier': `#!/bin/sh
+n=$(cat ${root}/runs 2>/dev/null || echo 0)
+echo $((n + 1)) > ${root}/runs
+if [ "$n" -lt ${crashes} ]; then kill -ABRT $$; fi
+exec ${real} "$@"
+`,
+    });
+    chmodSync(join(root, 'node_modules/.bin/prettier'), 0o755);
+  }
+
+  it('is run once more, and the layout still lands', () => {
+    const root = fixture();
+    const base = landed(root, { 'src/b.ts': UNTIDY });
+    crashing(root, 1);
+    expect(run(root, 'scripts/format-landing.sh', [base]).status).toBe(0);
+    expect(read(root, 'src/b.ts')).toBe(TIDY);
+  });
+
+  it('is reported as the gate failing, exit 75, when it crashes twice', () => {
+    const root = fixture();
+    const base = landed(root, { 'src/b.ts': UNTIDY });
+    crashing(root, 2);
+    const { status, output } = run(root, 'scripts/format-landing.sh', [base]);
+    expect(status).toBe(75);
+    expect(output).toContain("the gate's fault");
+  });
+});

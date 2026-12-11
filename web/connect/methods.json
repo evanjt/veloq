@@ -422,7 +422,7 @@
     },
     {
       "clock": [],
-      "doc": "The speed, heart rate, power and cadence of up to ten chosen attempts at one route on the distance grid of its representative's track, with that track's elevation profile.",
+      "doc": "The speed, heart rate, power, cadence and time gap behind the leading one of up to ten chosen attempts at one route on the distance grid of its representative's track, with that track's elevation profile.",
       "hold": "held",
       "item": {
         "argument": "id",
@@ -515,7 +515,7 @@
     },
     {
       "clock": [],
-      "doc": "The speed, heart rate, power and cadence of up to ten chosen laps of one section on the lap curves' distance grid, with the line's elevation profile.",
+      "doc": "The speed, heart rate, power, cadence and time gap behind the leading one of up to ten chosen laps of one section on the lap curves' distance grid, with the line's elevation profile.",
       "hold": "held",
       "item": {
         "argument": "id",

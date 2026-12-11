@@ -57,7 +57,7 @@ describe('nearestScatterPointIndex', () => {
     expect(nearestScatterPointIndex(points, NEAR_TOP, [0, 100])).toBe(2);
   });
 
-  it('returns -1 for an empty set and for one with no drawable value', () => {
+  vaultIt('returns -1 for an empty set and for one with no drawable value', () => {
     expect(nearestScatterPointIndex([], NEAR_TOP, [0, 1])).toBe(-1);
     expect(nearestScatterPointIndex([{ x: 0, y: null }], NEAR_TOP, [0, 1])).toBe(-1);
   });

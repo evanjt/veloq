@@ -29,7 +29,7 @@ describe('parseHeartRate', () => {
     expect(parseHeartRate(new Uint8Array([0x16, 65, 0x10, 0x00, 0x40, 0x02]))).toBe(65);
   });
 
-  it('rejects truncated payloads', () => {
+  vaultIt('rejects truncated payloads', () => {
     expect(parseHeartRate(new Uint8Array([]))).toBeNull();
     expect(parseHeartRate(new Uint8Array([0x00]))).toBeNull();
     expect(parseHeartRate(new Uint8Array([0x01, 0x2c]))).toBeNull();
@@ -67,7 +67,7 @@ describe('parseCyclingPower', () => {
     expect(result?.crank).toEqual({ cumulativeRevs: 10, eventTime1024: 1024 });
   });
 
-  it('rejects truncated payloads', () => {
+  vaultIt('rejects truncated payloads', () => {
     expect(parseCyclingPower(new Uint8Array([0x00, 0x00]))).toBeNull();
   });
 });
@@ -99,7 +99,7 @@ describe('parseCsc', () => {
     expect(result?.crank).toEqual({ cumulativeRevs: 100, eventTime1024: 512 });
   });
 
-  it('rejects truncated payloads', () => {
+  vaultIt('rejects truncated payloads', () => {
     expect(parseCsc(new Uint8Array([]))).toBeNull();
     expect(parseCsc(new Uint8Array([0x01, 0x00]))).toBeNull();
   });
@@ -110,7 +110,7 @@ describe('parseBatteryLevel', () => {
     expect(parseBatteryLevel(new Uint8Array([82]))).toBe(82);
   });
 
-  it('rejects out-of-range and empty values', () => {
+  vaultIt('rejects out-of-range and empty values', () => {
     expect(parseBatteryLevel(new Uint8Array([101]))).toBeNull();
     expect(parseBatteryLevel(new Uint8Array([]))).toBeNull();
   });
@@ -153,7 +153,7 @@ describe('createCrankCadenceCalculator', () => {
     expect(calc.update({ cumulativeRevs: 103, eventTime1024: 2048 }, 6500)).toBe(0);
   });
 
-  it('rejects implausible cadence', () => {
+  vaultIt('rejects implausible cadence', () => {
     const calc = createCrankCadenceCalculator();
     calc.update({ cumulativeRevs: 0, eventTime1024: 0 }, 1000);
     // 100 revs in 1s = 6000 rpm - noise
@@ -185,12 +185,12 @@ describe('parseRsc', () => {
     });
   });
 
-  it('returns null for a frame too short to carry speed and cadence', () => {
+  vaultIt('returns null for a frame too short to carry speed and cadence', () => {
     expect(parseRsc(new Uint8Array([0x00]))).toBeNull();
     expect(parseRsc(new Uint8Array([0x00, 0x00, 0x03]))).toBeNull();
   });
 
-  it('returns null when flagged stride or distance is truncated', () => {
+  vaultIt('returns null when flagged stride or distance is truncated', () => {
     expect(parseRsc(new Uint8Array([0x01, 0x00, 0x03, 170, 105]))).toBeNull();
     expect(parseRsc(new Uint8Array([0x02, 0x00, 0x03, 170, 1, 2, 3]))).toBeNull();
   });

@@ -266,7 +266,7 @@ describe('a real session', () => {
     expect(RECORDING_FLOWS.length).toBeGreaterThan(0);
   });
 
-  it.each(['auth-api-key-validation.yaml', 'settings-support-iap.yaml', ...RECORDING_FLOWS])(
+  it.each(['auth-demo-mode.yaml', 'settings-support-iap.yaml', ...RECORDING_FLOWS])(
     '%s taps nothing and types nothing',
     (flow) => {
       const result = runFlow(flow, realSession());
@@ -279,12 +279,10 @@ describe('a real session', () => {
 });
 
 describe('a demo session', () => {
-  it('auth-api-key-validation still checks the key and re-enters demo mode', () => {
-    const result = runFlow('auth-api-key-validation.yaml', demoSession(true));
+  it('auth-demo-mode still enters demo mode from the login screen', () => {
+    const result = runFlow('auth-demo-mode.yaml', demoSession(true));
 
     expect(result.failed).toBeNull();
-    expect(result.inputs).toEqual(['invalid-test-key']);
-    expect(result.taps).toContain('login-apikey-button');
     expect(result.taps[result.taps.length - 1]).toBe('login-demo-button');
   });
 
@@ -307,5 +305,41 @@ describe('a demo session', () => {
 
   it.each(RECORDING_FLOWS)('%s still discards its own leftover recording', (flow) => {
     expect(runHook(flow, demoSession(true)).taps).toEqual(['(?i)discard']);
+  });
+});
+
+/**
+ * A demo session whose theme picker keeps one selected option. A tap on Dark
+ * selects it only when `persists` is true, so the flow's final check on the
+ * returned screen sees Dark selected, or System still selected. A healthy
+ * session shows no sync error banner.
+ */
+function themeSession(persists: boolean): Session {
+  const base = demoSession(true);
+  let selected = 'system';
+  return {
+    visible: (target) => {
+      const { id, selected: wantSelected } = target as Selector & { selected?: boolean };
+      if (id === 'sync-error-banner') return false;
+      if (wantSelected !== undefined) return (id === `theme-button-${selected}`) === wantSelected;
+      return base.visible(target);
+    },
+    tap: (target) => {
+      if (target.id === 'theme-button-dark' && persists) selected = 'dark';
+      base.tap(target);
+    },
+    launch: base.launch,
+  };
+}
+
+describe('settings-persistence checks the theme after navigating away', () => {
+  it('passes when the dark theme is still selected on return', () => {
+    expect(runFlow('settings-persistence.yaml', themeSession(true)).failed).toBeNull();
+  });
+
+  it('fails when the dark theme is not selected on return', () => {
+    expect(runFlow('settings-persistence.yaml', themeSession(false)).failed).toContain(
+      'theme-button-dark'
+    );
   });
 });

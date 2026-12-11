@@ -14,7 +14,7 @@
  * package's other calls play a fixed vibrator waveform that ignores that
  * setting, so Android never reaches them.
  *
- * `scripts/lint-haptics-owner.mjs` refuses any other import of the package.
+ * The ESLint config refuses any other import of the package.
  */
 
 import { Platform } from 'react-native';

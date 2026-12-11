@@ -31,6 +31,41 @@ pub const LEASE_GENERATION_KEY: &str = "lease_generation";
 /// What a key with no failures behind it waits before it can be asked again.
 const BACKOFF_BASE_MS: i64 = 1_000;
 
+#[cfg(not(test))]
+fn backoff_base_ms() -> i64 {
+    BACKOFF_BASE_MS
+}
+
+#[cfg(test)]
+static TEST_BACKOFF_BASE_MS: std::sync::atomic::AtomicI64 =
+    std::sync::atomic::AtomicI64::new(BACKOFF_BASE_MS);
+
+#[cfg(test)]
+fn backoff_base_ms() -> i64 {
+    TEST_BACKOFF_BASE_MS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Holds the backoff base at one millisecond until dropped, for a test that
+/// runs the engine's own in-run wait for a failed key to free and asserts on
+/// what follows, not on how long the production schedule takes.
+#[cfg(test)]
+pub(crate) struct ShortBackoff;
+
+#[cfg(test)]
+impl ShortBackoff {
+    pub(crate) fn hold() -> Self {
+        TEST_BACKOFF_BASE_MS.store(1, std::sync::atomic::Ordering::SeqCst);
+        Self
+    }
+}
+
+#[cfg(test)]
+impl Drop for ShortBackoff {
+    fn drop(&mut self) {
+        TEST_BACKOFF_BASE_MS.store(BACKOFF_BASE_MS, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// The longest any key waits, whatever its attempt count. An hour, matching
 /// the recording upload queue's own cap, which is the one durable queue this
 /// shape is generalised from.
@@ -41,7 +76,7 @@ const BACKOFF_CAP_MS: i64 = 60 * 60 * 1_000;
 /// A pure function of the count, so the schedule is read rather than spent:
 /// nothing in its tests takes an `Instant`.
 pub fn attempt_backoff_ms(attempts: u32) -> i64 {
-    BACKOFF_BASE_MS
+    backoff_base_ms()
         .saturating_mul(1i64 << attempts.min(32))
         .min(BACKOFF_CAP_MS)
 }
@@ -183,7 +218,14 @@ impl PersistentEngine {
     /// `next_pending_recording` takes its clock.
     pub fn claim_job(&self, key: &JobKey, now: i64) -> SqlResult<Claim> {
         let generation = self.lease_generation()?;
-        let tx = self.db.unchecked_transaction()?;
+        // Takes the write lock at the start. A transaction that read first and
+        // wrote after would hold a snapshot another connection's commit can
+        // make stale, which SQLite refuses at once without consulting the
+        // busy timeout, and the start that asked would be refused for good.
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.db,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
 
         let existing: Option<(u32, Option<i64>, i64)> = tx
             .query_row(
@@ -361,4 +403,60 @@ pub(crate) fn release_job_in(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod claim_contention_tests {
+    use super::*;
+    use rusqlite::Connection;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static WRITER: RefCell<Option<Connection>> = const { RefCell::new(None) };
+    }
+
+    /// Commits the other connection's write the first time the claim has to
+    /// wait for it, then lets the claim try again.
+    fn commit_the_writer_then_retry(_attempts: i32) -> bool {
+        WRITER.with(|writer| {
+            if let Some(conn) = writer.borrow_mut().take() {
+                conn.execute_batch("COMMIT").expect("commit");
+            }
+        });
+        true
+    }
+
+    /// Scenario: another connection holds the write lock when a claim starts
+    /// and commits while the claim waits for it.
+    /// Expected behaviour: the claim waits for the lock and takes the key. A
+    /// claim that read first and wrote after would hold a snapshot the commit
+    /// made stale, which SQLite refuses at once with "database is locked", and
+    /// the start that asked would be refused with nothing to ask again.
+    #[test]
+    fn a_claim_waits_out_a_writer_that_commits_under_it() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join("claim-contention.db");
+        let mut engine = PersistentEngine::new(path.to_str().expect("path")).expect("engine opens");
+
+        let other = Connection::open(&path).expect("second connection");
+        other
+            .execute_batch(
+                "BEGIN IMMEDIATE;
+                 CREATE TABLE IF NOT EXISTS claim_contention_scratch (n INTEGER);",
+            )
+            .expect("hold the write lock");
+        WRITER.with(|writer| *writer.borrow_mut() = Some(other));
+        engine
+            .db
+            .busy_handler(Some(commit_the_writer_then_retry))
+            .expect("busy handler");
+
+        let key = JobKey::new("detail", &["contended"]);
+        let claim = engine.claim_job(&key, 1_000);
+
+        assert!(
+            matches!(claim, Ok(Claim::Taken)),
+            "a claim met a committing writer: {claim:?}"
+        );
+    }
 }

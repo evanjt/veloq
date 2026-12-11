@@ -10,9 +10,15 @@
 import React from 'react';
 import { act, render } from '@testing-library/react-native';
 import { Text } from 'react-native';
-import { FfiPoolSwimState } from 'veloqrs';
+import {
+  FfiPoolSwimState,
+  type FfiActivityDetailData,
+  type FfiPoolSwim,
+  type FfiPoolUnit,
+} from 'veloqrs';
 
 import { useActivityDetailData } from '@/features/activity/hooks/useActivityDetailData';
+import { ffiActivityDetailData } from '../__shared__/ffiActivityDetailData';
 
 jest.mock('veloqrs', () =>
   require('../__shared__/veloqrsStub').withOverrides(
@@ -28,33 +34,33 @@ jest.mock('@/shared/native/engine', () => ({
   getEngine: () => mockGetEngine(),
 }));
 
-function detail(poolSwim: unknown) {
-  return {
-    activityCount: 1,
-    sectionCount: 0,
-    routeGroups: [],
-    matchedSections: [],
-    customSections: [],
-    encounters: [],
-    memberships: [],
-    highlights: { indicators: [], routeHighlights: [], newGround: [], strengthCards: [] },
-    sectionTraces: [],
-    prSectionIds: [],
-    poolSwim,
-  };
+function detail(poolSwim: FfiPoolSwim | undefined) {
+  return ffiActivityDetailData({ poolSwim });
 }
 
-const owed = { state: FfiPoolSwimState.Owed, lengths: [], strokeTotals: [] };
-const read = {
+const POOL_UNIT = 1 as FfiPoolUnit;
+const owed: FfiPoolSwim = {
+  state: FfiPoolSwimState.Owed,
+  poolUnit: POOL_UNIT,
+  lengths: [],
+  strokeTotals: [],
+};
+const read: FfiPoolSwim = {
   state: FfiPoolSwimState.Read,
   poolLengthM: 25,
+  poolUnit: POOL_UNIT,
   lengths: [{ index: 0, active: true, swolf: 43 }],
   strokeTotals: [],
 };
-const settled = { state: FfiPoolSwimState.NoLengths, lengths: [], strokeTotals: [] };
+const settled: FfiPoolSwim = {
+  state: FfiPoolSwimState.NoLengths,
+  poolUnit: POOL_UNIT,
+  lengths: [],
+  strokeTotals: [],
+};
 
 /** An engine whose detail read answers `answer()` and records its listeners. */
-function fakeEngine(answer: () => unknown) {
+function fakeEngine(answer: () => FfiActivityDetailData) {
   const listeners = new Map<string, ((payload: unknown) => void)[]>();
   const engine = {
     getActivityDetailData: jest.fn(() => answer()),
@@ -116,7 +122,7 @@ describe('the activity detail read of a pool swim', () => {
   });
 
   it('re-reads when the file of this swim is parsed, and not for another', async () => {
-    let answer: unknown = owed;
+    let answer: FfiPoolSwim | undefined = owed;
     const engine = fakeEngine(() => detail(answer));
     const screen = await render(<Probe id="swim" />);
     expect(screen.getByTestId('state')).toHaveTextContent(String(FfiPoolSwimState.Owed));

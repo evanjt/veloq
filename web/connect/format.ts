@@ -100,6 +100,13 @@ export const speedAxisUnit = (): { kind: 'linear'; factor: number } => ({
   factor: units === 'imperial' ? 3600 / METRES_PER_MILE : 3.6,
 });
 
+/** A speed in metres a second as a number in the unit `speedUnit` names, for an axis titled with it. */
+export const speedValue = (speed: number) =>
+  units === 'imperial' ? (speed * 3600) / METRES_PER_MILE : speed * 3.6;
+
+/** The unit `speedValue` writes a speed in. */
+export const speedUnit = () => (units === 'imperial' ? 'mph' : 'km/h');
+
 export const kmh = (speed: number | null | undefined) =>
   speed == null
     ? null
@@ -154,6 +161,39 @@ export function dayText(seconds: number): string {
 export function dayTextOf(day: string): string {
   const at = Date.parse(`${day.slice(0, 10)}T00:00:00Z`);
   return Number.isNaN(at) ? '' : dayText(at / 1000);
+}
+
+let calendarFormats: {
+  locale: string;
+  month: Intl.DateTimeFormat;
+  weekday: Intl.DateTimeFormat;
+  weekdayLong: Intl.DateTimeFormat;
+} | null = null;
+
+/** The calendar's month and weekday formatters for the page locale, built once per locale. */
+function calendarFormatsNow() {
+  if (calendarFormats?.locale !== locale) {
+    calendarFormats = {
+      locale,
+      month: new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+      weekday: new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }),
+      weekdayLong: new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }),
+    };
+  }
+  return calendarFormats;
+}
+
+const utcDay = (day: string) => new Date(`${day.slice(0, 10)}T00:00:00Z`);
+
+/** The month a `YYYY-MM-DD` day falls in, as a heading in the page locale: `October 2026`. */
+export function monthTitleOf(day: string): string {
+  return calendarFormatsNow().month.format(utcDay(day));
+}
+
+/** The weekday of a `YYYY-MM-DD` day in the page locale, short (`Mon`) or long (`Monday`). */
+export function weekdayOf(day: string, long = false): string {
+  const formats = calendarFormatsNow();
+  return (long ? formats.weekdayLong : formats.weekday).format(utcDay(day));
 }
 
 /** A moment in the phone's local time, as the page writes a start: `16 Aug 2026 06:05`. */

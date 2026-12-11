@@ -1,0 +1,170 @@
+flow	tags	last	steps	links	helpers	referencedBy
+.maestro/about-links.yaml	tier2,pack-settings	2026-11-09	26	veloq://about	helpers/setup-demo-mode.yaml helpers/open-link.yaml	scripts/measure-gate-phases.sh
+.maestro/activity-card-stats.yaml	tier2,pack-activity	2026-10-31	11		helpers/setup-demo-mode.yaml helpers/reveal.yaml	.maestro/README.md
+.maestro/activity-chart-types.yaml	tier2,pack-activity	2026-10-31	28	veloq://activity/demo-test-0	helpers/setup-demo-mode.yaml helpers/open-link.yaml helpers/reveal-chart-type.yaml	
+.maestro/activity-detail-scroll.yaml	tier2,pack-activity	2026-10-31	18	veloq://activity/demo-test-0	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/activity-gpx-export-validation.yaml	tier3,pack-activity	2026-12-04	11	veloq://activity/demo-test-0	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/activity-map-interactions.yaml	tier2,pack-map	2026-10-31	13	veloq://activity/demo-test-0	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/activity-map-long-press-highlight.yaml	tier2,pack-map	2026-12-09	14	veloq://activity/demo-test-0?tab=sections	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/activity-section-clipped-swipe.yaml	tier2,pack-activity	2026-11-16	28	veloq://activity/demo-test-0?tab=sections	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/activity-sections-scrub.yaml	tier2,pack-activity	2026-12-09	27	veloq://activity/demo-test-0?tab=sections	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/activity-zone-distributions.yaml	tier2,pack-activity	2026-12-04	12	veloq://activity/demo-test-0	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/auth-api-key-validation.yaml	tier1,pack-auth	2026-12-04	17			.maestro/README.md
+.maestro/auth-demo-mode.yaml	tier1,pack-auth	2026-12-04	15			.maestro/README.md
+.maestro/auth-token-refresh.yaml	tier2,pack-auth	2026-10-31	29		helpers/setup-demo-mode.yaml helpers/reveal.yaml helpers/navigate-to-settings.yaml	
+.maestro/backup-export-encrypted.yaml	tier3,pack-settings	2026-12-09	23	veloq://backup-settings	helpers/setup-demo-mode.yaml helpers/open-link.yaml helpers/save-recovery-key.yaml	.maestro/backup-import-recovery-key.yaml
+.maestro/backup-import-recovery-key.yaml		2026-12-06	10			.maestro/backup-export-encrypted.yaml
+.maestro/backup-local-now.yaml	tier3,pack-settings	2026-12-09	27	veloq://backup-settings	helpers/setup-demo-mode.yaml helpers/open-link.yaml helpers/save-recovery-key.yaml	
+.maestro/backup-now-sealed.yaml	tier3,pack-settings	2026-12-09	12	veloq://backup-settings	helpers/setup-demo-mode.yaml helpers/open-link.yaml helpers/save-recovery-key.yaml	
+.maestro/backup-recovery-key-gate.yaml	tier3,pack-settings	2026-12-09	20	veloq://backup-settings	helpers/setup-demo-mode.yaml helpers/open-link.yaml helpers/pass-device-lock-prompt.yaml helpers/go-back.yaml	
+.maestro/critical-path.yaml	tier1,pack-nav,flaky	2026-12-06	38	veloq://	helpers/setup-demo-mode.yaml helpers/reveal.yaml helpers/reveal-chart-type.yaml helpers/navigate-to-fitness.yaml helpers/navigate-to-map.yaml helpers/navigate-to-routes.yaml helpers/navigate-to-settings.yaml helpers/open-link.yaml	.maestro/README.md
+.maestro/dark-mode-contrast.yaml	tier3,pack-settings	2026-10-31	35	veloq://display-settings veloq:// veloq://activity/demo-test-0?tab=sections	helpers/setup-demo-mode.yaml helpers/open-link.yaml helpers/navigate-to-sections.yaml helpers/navigate-to-map.yaml helpers/open-map-layers.yaml	
+.maestro/data-values-activity.yaml	tier2,pack-data	2026-10-31	30	veloq://activity/demo-test-0	helpers/setup-demo-mode.yaml helpers/open-link.yaml helpers/reveal-chart-type.yaml	
+.maestro/data-values-fitness.yaml	tier2,pack-data	2026-12-06	22		helpers/setup-demo-mode.yaml helpers/navigate-to-fitness.yaml	
+.maestro/data-values-weekly-summary.yaml	tier2,pack-data	2026-12-04	13		helpers/setup-demo-mode.yaml helpers/navigate-to-fitness.yaml helpers/reveal.yaml	
+.maestro/data-verification.yaml	tier2,pack-data	2026-12-06	30	veloq://insights?tab=routes veloq://activity/demo-test-0	helpers/setup-demo-mode.yaml helpers/navigate-to-fitness.yaml helpers/reveal.yaml helpers/open-link.yaml	.maestro/README.md
+.maestro/debug-regenerate-notification.yaml	tier5	2026-12-03	15	veloq://about veloq://activity/${ACTIVITY_ID}	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/design-refs/nav/about.yaml		2026-12-09	18	veloq://about	go.yaml shot.yaml	
+.maestro/design-refs/nav/activity.yaml		2026-12-09	43	veloq://activity/demo-test-0 veloq://activity/demo-strength-push-0	go.yaml shot.yaml close.yaml	
+.maestro/design-refs/nav/backup.yaml		2026-12-09	23	veloq://backup-settings	go.yaml shot.yaml close.yaml ../../helpers/pass-device-lock-prompt.yaml	
+.maestro/design-refs/nav/close.yaml		2026-12-09	3			
+.maestro/design-refs/nav/detail-screens.yaml		2026-12-09	16	veloq://insights?tab=routes veloq://insights?tab=sections	go.yaml shot.yaml	
+.maestro/design-refs/nav/end-ride.yaml		2026-12-09	4		../../helpers/unlock-recording.yaml ../../helpers/end-recording.yaml ../../helpers/confirm-review-discard.yaml ../../helpers/discard-recording.yaml	
+.maestro/design-refs/nav/fitness.yaml		2026-12-09	33	veloq://fitness?tab=fitness veloq://fitness	go.yaml shot.yaml close.yaml	
+.maestro/design-refs/nav/go.yaml		2026-12-09	3	${LINK}	../../helpers/open-link.yaml	
+.maestro/design-refs/nav/insights.yaml		2026-12-09	31	veloq://insights?tab=insights veloq://insights?tab=strength veloq://insights?tab=sections veloq://insights?tab=routes	go.yaml shot.yaml close.yaml	
+.maestro/design-refs/nav/layer.yaml		2026-12-09	7		../../helpers/open-map-layers.yaml ../../helpers/close-map-layers.yaml	
+.maestro/design-refs/nav/login.yaml		2026-12-09	3	veloq://	go.yaml shot.yaml	
+.maestro/design-refs/nav/map.yaml		2026-12-09	22	veloq://map?activity=demo-test-1 veloq://map?activity=demo-test-0	go.yaml layer.yaml shot.yaml close.yaml	
+.maestro/design-refs/nav/preview.yaml		2026-12-09	6	veloq://settings	go.yaml ../../helpers/open-detection-preview.yaml shot.yaml	
+.maestro/design-refs/nav/recording-types.yaml		2026-12-09	19	veloq://	end-ride.yaml go.yaml ../../helpers/start-from-entry.yaml shot.yaml	
+.maestro/design-refs/nav/recording.yaml		2026-12-09	22	veloq://	end-ride.yaml go.yaml shot.yaml ../../helpers/start-from-entry.yaml ../../helpers/unlock-recording.yaml	
+.maestro/design-refs/nav/section-laps.yaml		2026-12-09	2	veloq://section/laps/s_-37735_16992	go.yaml shot.yaml	
+.maestro/design-refs/nav/settings.yaml		2026-12-09	30	veloq://settings	go.yaml shot.yaml	
+.maestro/design-refs/nav/sheets-settings.yaml		2026-12-09	16	veloq://display-settings veloq://cache-settings veloq://settings?historyRange=1 veloq://map	go.yaml shot.yaml close.yaml	
+.maestro/design-refs/nav/shot.yaml		2026-12-09	23			
+.maestro/design-refs/navigation.yaml		2026-12-09	14		nav/settings.yaml nav/about.yaml nav/backup.yaml nav/sheets-settings.yaml nav/activity.yaml nav/fitness.yaml nav/insights.yaml nav/map.yaml nav/preview.yaml nav/detail-screens.yaml nav/recording.yaml nav/recording-types.yaml nav/section-laps.yaml nav/login.yaml	
+.maestro/design-refs/screens/about.yaml		2026-12-09	1	veloq://about	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/account.yaml		2026-12-09	1	veloq://account	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/activity-id-not-found.yaml		2026-12-09	1	veloq://activity/nonexistent-id	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/activity-id-ride.yaml		2026-12-09	1	veloq://activity/demo-test-0	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/activity-id-run.yaml		2026-12-09	1	veloq://activity/demo-test-1	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/activity-id-strength.yaml		2026-12-09	1	veloq://activity/demo-strength-push-0	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/backup-settings.yaml		2026-12-09	1	veloq://backup-settings	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/cache-settings.yaml		2026-12-09	1	veloq://cache-settings	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/display-settings.yaml		2026-12-09	1	veloq://display-settings	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/notification-settings.yaml		2026-12-09	1	veloq://notification-settings	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/record.yaml		2026-12-09	1	veloq://record	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/recordings-id.yaml		2026-12-09	1	veloq://recordings/none	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/recordings.yaml		2026-12-09	1	veloq://recordings	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/summary-card-settings.yaml		2026-12-09	1	veloq://summary-card-settings	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/tabs-feed.yaml		2026-12-09	1	veloq://	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/tabs-fitness-week.yaml		2026-12-09	1	veloq://fitness?chart=week	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/tabs-fitness.yaml		2026-12-09	1	veloq://fitness?tab=fitness	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/tabs-insights-insights.yaml		2026-12-09	1	veloq://insights?tab=insights	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/tabs-insights-routes.yaml		2026-12-09	1	veloq://insights?tab=routes	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/tabs-insights-sections.yaml		2026-12-09	1	veloq://insights?tab=sections	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/tabs-insights-strength.yaml		2026-12-09	1	veloq://insights?tab=strength	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/tabs-map-activity.yaml		2026-12-09	1	veloq://map?activity=demo-test-0	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/tabs-map.yaml		2026-12-09	1	veloq://map	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/screens/tabs-settings.yaml		2026-12-09	1	veloq://settings	../../helpers/capture-design-ref.yaml	
+.maestro/design-refs/setup.yaml		2026-12-09	12	veloq://about veloq://display-settings	../helpers/setup-demo-mode.yaml ../helpers/open-link.yaml	
+.maestro/design-refs/theme-pass.yaml		2026-12-09	26		setup.yaml screens/tabs-feed.yaml screens/about.yaml screens/account.yaml screens/activity-id-not-found.yaml screens/activity-id-ride.yaml screens/activity-id-run.yaml screens/activity-id-strength.yaml screens/backup-settings.yaml screens/cache-settings.yaml screens/display-settings.yaml screens/notification-settings.yaml screens/record.yaml screens/recordings.yaml screens/recordings-id.yaml screens/summary-card-settings.yaml screens/tabs-fitness.yaml screens/tabs-fitness-week.yaml screens/tabs-insights-insights.yaml screens/tabs-insights-routes.yaml screens/tabs-insights-sections.yaml screens/tabs-insights-strength.yaml screens/tabs-map.yaml screens/tabs-map-activity.yaml screens/tabs-settings.yaml navigation.yaml	.maestro/design-refs.yaml
+.maestro/design-refs.yaml	tier5,design-refs	2026-12-09	2		design-refs/theme-pass.yaml	.maestro/design-refs/theme-pass.yaml
+.maestro/detection-preview-discard.yaml	tier2,pack-routes	2026-11-16	25		helpers/setup-demo-mode.yaml helpers/open-detection-preview.yaml helpers/expand-preview-sheet.yaml	
+.maestro/detection-preview-keep.yaml	tier2,pack-routes-long	2026-11-19	39		helpers/setup-demo-mode.yaml helpers/open-detection-preview.yaml helpers/scroll-preview-param-row.yaml helpers/expand-preview-sheet.yaml	
+.maestro/error-invalid-activity.yaml	tier2,pack-activity	2026-10-31	9	veloq://activity/this-does-not-exist veloq:// veloq://fitness	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/feed-card-indicators.yaml	tier1,pack-home	2026-10-31	27		helpers/setup-demo-mode.yaml helpers/reveal.yaml	
+.maestro/feed-chip-deep-link.yaml	tier1,pack-home	2026-10-31	11	veloq://activity/demo-test-0?tab=sections veloq:// veloq://activity/demo-test-0?tab=routes	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/first-sync-section-growth.yaml	real-account	2026-12-04	38	veloq://insights?tab=sections	helpers/open-link.yaml	
+.maestro/fitness-curves-zones.yaml	tier2,pack-fitness	2026-12-04	15		helpers/setup-demo-mode.yaml helpers/navigate-to-fitness.yaml	
+.maestro/fitness-metrics.yaml	tier2,pack-fitness	2026-12-06	12		helpers/setup-demo-mode.yaml helpers/navigate-to-fitness.yaml	.maestro/README.md
+.maestro/fitness-sport-filter.yaml	tier2,pack-fitness	2026-10-31	17		helpers/setup-demo-mode.yaml helpers/navigate-to-fitness.yaml	
+.maestro/fitness-time-range.yaml	tier2,pack-fitness	2026-12-03	10		helpers/setup-demo-mode.yaml helpers/navigate-to-fitness.yaml	.maestro/README.md
+.maestro/fitness-trends-open.yaml	tier2,pack-fitness	2026-12-04	8		helpers/setup-demo-mode.yaml helpers/navigate-to-fitness.yaml	
+.maestro/fitness-wellness-trends.yaml	tier2,pack-fitness	2026-10-31	8		helpers/setup-demo-mode.yaml helpers/navigate-to-fitness.yaml	
+.maestro/home-search.yaml	tier2,pack-home	2026-10-31	14		helpers/setup-demo-mode.yaml	
+.maestro/home-weekly-summary.yaml	tier2,pack-home	2026-12-04	36	veloq://	helpers/setup-demo-mode.yaml helpers/navigate-to-fitness.yaml helpers/reveal.yaml helpers/open-link.yaml	.maestro/README.md
+.maestro/input-section-rename-edge.yaml	tier2,pack-routes	2026-12-03	21		helpers/setup-demo-mode.yaml helpers/navigate-to-sections.yaml	
+.maestro/insights-display.yaml	tier2,pack-routes	2026-10-31	14	veloq://insights	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/insights-panel.yaml	tier2,pack-routes	2026-10-31	16	veloq://insights?tab=insights	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/jank/demo-library.yaml		2026-10-31	2			
+.maestro/jank/enter.yaml		2026-10-31	13			
+.maestro/jank/guard.yaml		2026-10-31	1			
+.maestro/jank/scroll.yaml		2026-10-31	4			
+.maestro/jank/signed-in-library.yaml		2026-10-31	2			
+.maestro/largest-text-size.yaml	tier5	2026-12-06	41	veloq://activity/demo-test-0 veloq://insights veloq:///settings	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/map-activity-popup.yaml	tier2,pack-map	2026-10-31	11	veloq://map?activity=demo-test-0 veloq://map?activity=demo-test-1	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/map-comprehensive.yaml	tier2,pack-map	2026-10-31	35		helpers/setup-demo-mode.yaml helpers/navigate-to-map.yaml helpers/open-map-layers.yaml	.maestro/README.md scripts/measure-ios-memory.sh
+.maestro/map-section-popup.yaml	tier2,pack-map	2026-12-06	27	veloq://insights?tab=sections	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/map-style-switching.yaml	tier2,pack-map	2026-10-31	12		helpers/setup-demo-mode.yaml helpers/navigate-to-map.yaml	
+.maestro/map-visual-validation.yaml	tier3,pack-map	2026-11-11	98	veloq://insights?tab=sections veloq://activity/demo-test-0 veloq://insights?tab=routes	helpers/setup-demo-mode.yaml helpers/open-link.yaml helpers/navigate-to-map.yaml helpers/open-map-layers.yaml	
+.maestro/measure/under-point-setup.yaml		2026-12-06	24	veloq://map?focus=demo-test-1	../helpers/setup-demo-mode.yaml ../helpers/unlock-developer-links.yaml ../helpers/open-link.yaml ../helpers/open-map-layers.yaml ../helpers/close-map-layers.yaml	scripts/measure-under-point.sh
+.maestro/navigation-deep-links.yaml	tier2,pack-nav	2026-10-31	28	veloq://fitness veloq://fitness?chart=week veloq://map veloq://insights veloq://routes veloq://settings veloq://activity/demo-test-0 veloq://activity/nonexistent-id veloq://	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/offline-sync.yaml	tier2,pack-nav	2026-10-31	18		helpers/setup-demo-mode.yaml helpers/reveal.yaml helpers/navigate-to-fitness.yaml	
+.maestro/open/enter.yaml		2026-10-31	16			scripts/measure-activity-open.sh scripts/measure-tab-first-visit.sh
+.maestro/preview-parameter-gestures.yaml	tier2,pack-routes-long	2026-11-16	20	veloq://detection-preview	helpers/setup-demo-mode.yaml helpers/open-link.yaml helpers/expand-preview-sheet.yaml helpers/drag-preview-slider.yaml	
+.maestro/pull-to-refresh.yaml	tier2,pack-nav	2026-10-31	11		helpers/setup-demo-mode.yaml helpers/reveal.yaml helpers/navigate-to-fitness.yaml	
+.maestro/recording-entry-response.yaml	tier2,pack-recording	2026-10-31	16		helpers/setup-demo-mode.yaml helpers/discard-recording.yaml helpers/choose-sport.yaml	
+.maestro/recording-library.yaml	tier2,pack-recording	2026-10-31	11		helpers/setup-demo-mode.yaml helpers/discard-recording.yaml helpers/go-back.yaml	
+.maestro/recording-live-metrics.yaml	tier2,pack-recording-long	2026-12-04	18		helpers/setup-demo-mode.yaml helpers/discard-recording.yaml helpers/choose-sport.yaml helpers/start-from-entry.yaml helpers/unlock-recording.yaml helpers/end-recording.yaml helpers/confirm-review-discard.yaml	
+.maestro/recording-lock-overlay.yaml	tier2,pack-recording	2026-11-24	28		helpers/setup-demo-mode.yaml helpers/discard-recording.yaml helpers/start-from-entry.yaml helpers/unlock-recording.yaml helpers/end-recording.yaml helpers/confirm-review-discard.yaml	
+.maestro/recording-manual-entry-submit.yaml	tier2,pack-recording-long	2026-12-04	23		helpers/setup-demo-mode.yaml helpers/discard-recording.yaml helpers/start-from-entry.yaml helpers/dismiss-keyboard.yaml helpers/confirm-review-discard.yaml	
+.maestro/recording-manual-entry.yaml	tier2,pack-recording	2026-12-04	15		helpers/setup-demo-mode.yaml helpers/discard-recording.yaml helpers/start-from-entry.yaml helpers/go-back.yaml	
+.maestro/recording-review.yaml	tier2,pack-recording	2026-10-31	27		helpers/setup-demo-mode.yaml helpers/discard-recording.yaml helpers/start-from-entry.yaml helpers/unlock-recording.yaml helpers/end-recording.yaml helpers/dismiss-keyboard.yaml helpers/scroll-review-to.yaml	
+.maestro/recording-sensor-settings.yaml	tier2,pack-recording	2026-12-03	15	veloq:///settings	helpers/setup-demo-mode.yaml helpers/discard-recording.yaml helpers/open-link.yaml helpers/go-back.yaml	
+.maestro/recording-settings.yaml	tier2,pack-recording	2026-12-03	23		helpers/setup-demo-mode.yaml helpers/discard-recording.yaml helpers/go-back.yaml	
+.maestro/recording-start-stop.yaml	tier2,pack-recording-long	2026-10-31	23		helpers/setup-demo-mode.yaml helpers/discard-recording.yaml helpers/start-from-entry.yaml helpers/unlock-recording.yaml helpers/end-recording.yaml helpers/scroll-review-to.yaml helpers/confirm-review-discard.yaml	scripts/ios-gate-remote.sh
+.maestro/recording-strength-session.yaml	tier2,pack-recording-long	2026-12-09	38	veloq://	helpers/setup-demo-mode.yaml helpers/discard-recording.yaml helpers/open-link.yaml helpers/start-from-entry.yaml	
+.maestro/regional-map-heatmap-trace-color.yaml	tier2,pack-map	2026-10-31	16		helpers/setup-demo-mode.yaml helpers/navigate-to-map.yaml helpers/open-map-layers.yaml	
+.maestro/regional-map-no-route-markers.yaml	tier2,pack-map	2026-10-31	16		helpers/setup-demo-mode.yaml helpers/navigate-to-map.yaml helpers/open-map-layers.yaml	
+.maestro/regional-map-sections-visible.yaml	tier2,pack-map	2026-10-31	13	veloq://insights?tab=sections	helpers/setup-demo-mode.yaml helpers/open-link.yaml helpers/navigate-to-map.yaml helpers/open-map-layers.yaml	
+.maestro/regional-map-toggles.yaml	tier2,pack-map	2026-10-31	23		helpers/setup-demo-mode.yaml helpers/navigate-to-map.yaml helpers/open-map-layers.yaml	.maestro/regional-map-sections-visible.yaml
+.maestro/regional-map-world-zoom-heatmap.yaml	tier2,pack-map	2026-10-31	11		helpers/setup-demo-mode.yaml helpers/navigate-to-map.yaml helpers/open-map-layers.yaml	
+.maestro/routes-list.yaml	tier2,pack-routes	2026-10-31	5		helpers/setup-demo-mode.yaml helpers/navigate-to-routes.yaml	.maestro/README.md
+.maestro/screen-compare.yaml	tier5,screen-compare	2026-10-31	4		helpers/setup-demo-mode.yaml helpers/capture-compare-screens.yaml	scripts/capture-screen-compare-android.sh scripts/capture-screen-compare-ios.sh scripts/screenshot-compare.mjs
+.maestro/section-change-card.yaml	tier1,pack-routes	2026-10-31	13		helpers/setup-demo-mode.yaml helpers/navigate-to-settings.yaml helpers/reveal.yaml	
+.maestro/section-clipped-swipe.yaml	tier2,pack-routes	2026-10-31	18		helpers/setup-demo-mode.yaml helpers/navigate-to-sections.yaml	
+.maestro/section-detail-time-range.yaml	tier2,pack-routes	2026-12-02	45	veloq://insights?tab=sections	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/section-encounter-cards.yaml	tier1,pack-routes	2026-10-31	11	veloq://activity/demo-test-0	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/section-exclude-lap.yaml	tier2,pack-routes-long	2026-12-09	35	veloq://activity/demo-test-8?tab=sections	helpers/setup-demo-mode.yaml helpers/open-link.yaml helpers/open-activity-section.yaml helpers/sheet-scroll-to.yaml helpers/go-back.yaml	
+.maestro/section-history.yaml	tier1,pack-routes	2026-12-02	13		helpers/setup-demo-mode.yaml helpers/navigate-to-sections.yaml helpers/sheet-scroll-to.yaml	
+.maestro/section-management.yaml	tier2,pack-routes	2026-12-06	20		helpers/setup-demo-mode.yaml helpers/navigate-to-routes.yaml	
+.maestro/section-record-mark.yaml	tier1,pack-routes	2026-10-31	7		helpers/setup-demo-mode.yaml helpers/navigate-to-sections.yaml	
+.maestro/section-swipe-hide.yaml	tier2,pack-routes	2026-10-31	16	veloq://activity/demo-test-0?tab=sections	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/settings-cache.yaml	tier2,pack-settings	2026-10-31	6	veloq://cache-settings	helpers/setup-demo-mode.yaml helpers/navigate-to-settings.yaml helpers/open-link.yaml	.maestro/README.md
+.maestro/settings-logout.yaml	tier2,pack-settings	2026-10-31	19		helpers/setup-demo-mode.yaml helpers/navigate-to-settings.yaml	.maestro/README.md
+.maestro/settings-notifications.yaml	tier2,pack-settings	2026-10-31	6	veloq://notification-settings	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/settings-persistence.yaml	tier2,pack-settings	2026-10-31	14	veloq://display-settings veloq://fitness	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/settings-profile-storage.yaml	tier2,pack-settings	2026-10-31	12	veloq://cache-settings	helpers/setup-demo-mode.yaml helpers/navigate-to-settings.yaml helpers/open-link.yaml	
+.maestro/settings-scroll.yaml	tier2,pack-settings	2026-12-03	9		helpers/setup-demo-mode.yaml helpers/navigate-to-settings.yaml	
+.maestro/settings-summary-card-config.yaml	tier2,pack-settings	2026-10-31	10	veloq://summary-card-settings veloq://	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/settings-support-iap.yaml	tier1,pack-settings	2026-10-31	48	veloq://settings veloq://debug veloq://	helpers/setup-demo-mode.yaml helpers/open-link.yaml helpers/unlock-developer-links.yaml	
+.maestro/settings-theme.yaml	tier2,pack-settings	2026-10-31	11	veloq://display-settings	helpers/setup-demo-mode.yaml helpers/open-link.yaml	.maestro/README.md
+.maestro/settings-units-toggle.yaml	tier2,pack-settings	2026-10-31	12	veloq://display-settings veloq://	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/smoke.yaml	tier0,pack-nav	2026-10-31	3		helpers/setup-demo-mode.yaml	.maestro/README.md
+.maestro/soak/activity-map.yaml	soak	2026-10-31	10	veloq://activity/${ACTIVITY}	launch.yaml ../helpers/open-link.yaml ../helpers/go-back.yaml	
+.maestro/soak/browse.yaml	soak	2026-10-31	19		launch.yaml ../helpers/go-back.yaml	
+.maestro/soak/feed.yaml	soak	2026-10-31	7		launch.yaml	
+.maestro/soak/heatmap.yaml	soak	2026-10-31	13	veloq://map	launch.yaml ../helpers/open-link.yaml ../helpers/open-map-layers.yaml	
+.maestro/soak/launch.yaml		2026-12-02	14			
+.maestro/soak/recording.yaml	soak	2026-10-31	14		launch.yaml ../helpers/discard-recording.yaml ../helpers/choose-sport.yaml ../helpers/start-from-entry.yaml ../helpers/unlock-recording.yaml ../helpers/end-recording.yaml	
+.maestro/soak/regional-map.yaml	soak	2026-10-31	10	veloq://map veloq://	launch.yaml ../helpers/open-link.yaml	
+.maestro/soak/routes.yaml	soak	2026-10-31	9	veloq://insights?tab=routes veloq://	launch.yaml ../helpers/open-link.yaml	
+.maestro/soak/section.yaml	soak	2026-10-31	16	veloq://map?section=${SECTION} veloq:// veloq://map?section=${SECTION_ALT}	launch.yaml ../helpers/open-link.yaml	
+.maestro/soak/terrain.yaml	soak	2026-10-31	11	veloq://activity/${ACTIVITY}	launch.yaml ../helpers/open-link.yaml ../helpers/go-back.yaml	
+.maestro/stats-power-curve.yaml	tier2,pack-fitness	2026-11-09	12		helpers/setup-demo-mode.yaml helpers/navigate-to-fitness.yaml	.maestro/README.md
+.maestro/storage-display.yaml	tier3,pack-settings	2026-10-31	8	veloq://cache-settings	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/store-capture.yaml	tier5	2026-12-09	156	veloq://display-settings veloq://account veloq://about veloq:// veloq://activity/demo-test-3 veloq://activity/demo-test-3?tab=sections veloq:///settings veloq://map?activity=demo-test-0 veloq://activity/demo-test-0 veloq://insights?tab=insights veloq://insights?tab=strength	helpers/setup-demo-mode.yaml helpers/open-link.yaml helpers/unlock-debug.yaml helpers/assert-debug-ui-absent.yaml helpers/store-shot.yaml helpers/navigate-to-routes.yaml helpers/open-activity-section.yaml helpers/go-back.yaml helpers/open-map-layers.yaml helpers/close-map-layers.yaml helpers/navigate-to-fitness.yaml helpers/discard-recording.yaml helpers/start-from-entry.yaml helpers/unlock-recording.yaml helpers/end-recording.yaml helpers/confirm-review-discard.yaml	scripts/lint-maestro-capture-debug.mjs scripts/lint-maestro-store-shots.mjs scripts/store-capture-ios.sh scripts/store-capture.sh scripts/store-screenshots.sh scripts/store-screenshots.ts scripts/store-shots.ts
+.maestro/strength-change-exercise.yaml	tier2,pack-activity	2026-12-04	10	veloq://activity/demo-strength-push-0	helpers/setup-demo-mode.yaml helpers/open-link.yaml	
+.maestro/strength-inline-panel.yaml	tier2,pack-activity	2026-10-31	20	veloq://insights?tab=strength	helpers/setup-demo-mode.yaml helpers/open-link.yaml	.maestro/store-capture.yaml
+.maestro/stress-activity-cycling.yaml	tier3,pack-stress	2026-10-31	20	veloq://activity/demo-test-0 veloq://activity/demo-test-1 veloq://activity/demo-test-2 veloq://activity/demo-test-3 veloq://activity/demo-test-4 veloq://	helpers/setup-demo-mode.yaml helpers/open-link.yaml	.maestro/README.md
+.maestro/stress-activity-sections.yaml	tier3,pack-stress	2026-10-31	11	veloq://activity/demo-test-0	helpers/setup-demo-mode.yaml helpers/open-link.yaml	.maestro/README.md
+.maestro/stress-chart-scrubbing-1.yaml	tier3,pack-stress-long	2026-11-16	15	veloq://activity/demo-test-0	helpers/setup-demo-mode.yaml helpers/open-link.yaml helpers/reveal-chart-type.yaml	
+.maestro/stress-chart-scrubbing-2.yaml	tier3,pack-stress-long	2026-11-16	15	veloq://activity/demo-test-0	helpers/setup-demo-mode.yaml helpers/open-link.yaml helpers/reveal-chart-type.yaml	
+.maestro/stress-map-toggles.yaml	tier3,pack-map	2026-10-31	18		helpers/setup-demo-mode.yaml helpers/navigate-to-map.yaml helpers/open-map-layers.yaml	.maestro/README.md scripts/measure-ios-memory.sh
+.maestro/stress-navigation-rapid.yaml	tier3,pack-stress	2026-10-31	28	veloq://fitness veloq://map veloq:// veloq://settings veloq://about veloq://insights veloq://activity/demo-test-0 veloq://activity/demo-test-1 veloq://activity/demo-test-2	helpers/setup-demo-mode.yaml helpers/open-link.yaml	.maestro/README.md
+.maestro/training-wellness-dashboard.yaml	tier2,pack-training	2026-10-31	7		helpers/setup-demo-mode.yaml helpers/navigate-to-fitness.yaml helpers/reveal.yaml	.maestro/README.md
+.maestro/upgrade/assert.yaml		2026-10-07	10			scripts/upgrade-test.sh
+.maestro/upgrade/seed.yaml		2026-10-07	15			scripts/capture-v12-fixture.sh scripts/upgrade-test.sh
+.maestro/v030-feature-tour.yaml	tier2,pack-nav	2026-12-09	76	veloq://activity/demo-test-0 veloq://cache-settings veloq://about	helpers/setup-demo-mode.yaml helpers/dismiss-keyboard.yaml helpers/open-link.yaml helpers/open-activity-section.yaml helpers/go-back.yaml helpers/navigate-to-map.yaml helpers/open-map-layers.yaml helpers/navigate-to-routes.yaml helpers/navigate-to-sections.yaml helpers/navigate-to-fitness.yaml helpers/reveal.yaml helpers/navigate-to-settings.yaml	

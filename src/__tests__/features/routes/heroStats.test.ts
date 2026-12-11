@@ -83,7 +83,7 @@ describe('a scope label', () => {
     expect(scopeLabels({ sport: 'Ride', sportsOffered: 3, range: 'all' }, t)).toEqual(['Ride']);
   });
 
-  it('is empty when nothing narrows the list', () => {
+  vaultIt('is empty when nothing narrows the list', () => {
     expect(scopeLabels({ sport: 'Ride', sportsOffered: 1, range: 'all' }, t)).toEqual([]);
     expect(scopeLabels({ sport: undefined, sportsOffered: 0, range: 'all' }, t)).toEqual([]);
   });

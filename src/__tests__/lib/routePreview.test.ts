@@ -87,7 +87,7 @@ describe('isPositioned', () => {
 });
 
 describe('normaliseTrackPoints', () => {
-  it('drops the origin placeholder and out-of-range points with the non-finite ones', () => {
+  vaultIt('drops the origin placeholder and out-of-range points with the non-finite ones', () => {
     const points = [
       { lat: 46.5, lng: 6.6 },
       { lat: 0, lng: 0 },

@@ -58,6 +58,74 @@ function lintClass(root: string, className: string, baseline: object = {}) {
 const COMPONENT = 'src/features/garden/PlotCard.tsx';
 
 describe('the style class ratchets', () => {
+  describe('the one guard over every class', () => {
+    const OTHER_FILE = 'src/features/garden/BedRow.tsx';
+    const CLEAN_FILE = 'src/features/garden/Legend.ts';
+
+    function lintAll(root: string) {
+      const baselineFile = path.join(root, 'baseline.json');
+      const geometryFile = path.join(root, 'geometry.json');
+      fs.writeFileSync(baselineFile, '{}');
+      fs.writeFileSync(geometryFile, '{}');
+      return run(LITERALS, [
+        '--root',
+        root,
+        '--baseline',
+        baselineFile,
+        '--geometry',
+        geometryFile,
+      ]);
+    }
+
+    const twoClasses = () =>
+      treeWith({
+        [COMPONENT]: `const s = StyleSheet.create({ label: { fontWeight: '600' } });\n`,
+        [OTHER_FILE]: 'const s = StyleSheet.create({ faded: { opacity: 0.7 } });\n',
+        [CLEAN_FILE]: 'export const none = 0;\n',
+      });
+
+    it('names each failing class with the rule it breaks and passes the rest', () => {
+      const result = lintAll(twoClasses());
+
+      expect(result.status).toBe(1);
+      expect(result.output).toContain('style-literals: font-weight');
+      expect(result.output).toContain('style-literals: opacity');
+      expect(result.output).toContain('a font weight written by hand');
+      expect(result.output).toContain('an opacity written by hand');
+      expect(result.output).not.toContain('style-literals: z-index');
+      expect(result.output).toContain(COMPONENT);
+      expect(result.output).toContain(OTHER_FILE);
+    });
+
+    it('parses each source file once however many classes judge it', () => {
+      const result = lintAll(twoClasses());
+
+      expect(result.output).toMatch(/^style literals: parsed 3 source files$/m);
+    });
+
+    it('passes a tree holding no literal', () => {
+      const result = lintAll(treeWith({ [CLEAN_FILE]: 'export const none = 0;\n' }));
+
+      expect(result.status).toBe(0);
+    });
+
+    it('lists one lint:style-literals guard and no per-class style guard', () => {
+      const listed = JSON.parse(
+        execFileSync(
+          'node',
+          [path.join(REPO, 'scripts/run-guards.mjs'), '--set', 'all', '--json'],
+          {
+            encoding: 'utf8',
+          }
+        )
+      ) as { name: string }[];
+      const names = listed.map((g) => g.name);
+
+      expect(names.filter((n) => n === 'lint:style-literals')).toHaveLength(1);
+      expect(names.filter((n) => /^lint:style-(?!literals$)/.test(n))).toEqual([]);
+    });
+  });
+
   it.each([
     ['font-weight', `const s = StyleSheet.create({ label: { fontWeight: '600' } });`],
     ['border-width', 'const s = StyleSheet.create({ edge: { borderWidth: 1 } });'],
@@ -68,7 +136,6 @@ describe('the style class ratchets', () => {
     ['line-height', 'const s = StyleSheet.create({ body: { lineHeight: 19 } });'],
     ['letter-spacing', 'const s = StyleSheet.create({ caps: { letterSpacing: 0.4 } });'],
     ['font-family', `const s = StyleSheet.create({ mono: { fontFamily: 'Courier' } });`],
-    ['font-style', `const s = StyleSheet.create({ aside: { fontStyle: 'italic' } });`],
     ['shadow', 'const s = StyleSheet.create({ lifted: { elevation: 4, shadowRadius: 3 } });'],
     ['alpha', 'const tint = colorWithOpacity(colors.primary, 0.12);'],
     [
@@ -477,14 +544,6 @@ describe('the style class ratchets', () => {
     expect(lintClass(style, 'shadow').status).toBe(1);
   });
 
-  it('counts only italic as a font style', () => {
-    const root = treeWith({
-      [COMPONENT]: `const s = StyleSheet.create({ plain: { fontStyle: 'normal' } });\n`,
-    });
-
-    expect(lintClass(root, 'font-style').status).toBe(0);
-  });
-
   it.each([
     ['a camera move', 'mapRef.current?.setCamera({ zoom: 12 }, 500);'],
     ['a camera fit', 'mapRef.current?.fitBounds(bounds, padding, 400);'],
@@ -662,11 +721,11 @@ describe('the style owner check', () => {
   it('fails a class whose guard the runner does not run', () => {
     const guards = fs
       .readFileSync(path.join(REPO, 'scripts/run-guards.mjs'), 'utf8')
-      .replace("name: 'lint:style-z-index'", "name: 'lint:style-layers-renamed'");
+      .replace("name: 'lint:style-literals'", "name: 'lint:style-literals-renamed'");
     const result = run_(ownerTree(PLAIN, { 'scripts/run-guards.mjs': guards }));
 
     expect(result.status).toBe(1);
-    expect(result.output).toContain('lint:style-z-index');
+    expect(result.output).toContain('lint:style-literals');
   });
 
   it('fails an owner the theme index does not export', () => {

@@ -10,7 +10,7 @@
  * The tags are spelled here rather than imported from the bindings, the same
  * reason `useEngineSubscription` spells its channel list: a consumer that wants
  * to name a failure should not pull the static native binding chain in for a
- * string. `src/__tests__/bindings/engineErrorTags.test.ts` reads the generated
+ * string. `src/__tests__/lib/engineError.test.ts` reads the generated
  * enum and fails if this list drifts from it.
  */
 

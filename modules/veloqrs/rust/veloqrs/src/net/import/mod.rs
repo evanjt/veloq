@@ -33,7 +33,7 @@ pub(crate) mod repair;
 mod scan;
 
 use crate::net::garmin::ingest::{
-    IngestError, Ingested, Kept, Prepared, finish_batch_for, link_to_row, prepare_activity,
+    IngestError, Ingested, Kept, Prepared, finish_batch, link_to_row, prepare_activity,
     prepare_file_listed, same_ride, settle,
 };
 use crate::net::garmin::wire::ListedActivity;
@@ -56,8 +56,12 @@ pub use scan::Scan;
 /// What the originals table calls a ride that came from a file.
 const ORIGIN: &str = "file";
 
-/// Stored files after which the batch is settled before the walk goes on.
+/// Entries after which the batch is written before the walk goes on.
 const FILES_PER_BATCH: usize = 100;
+
+/// Bytes of decoded rides a batch holds before it is written, so a batch of
+/// large files does not wait for a hundred of them.
+const BATCH_BYTES: usize = 16 * 1024 * 1024;
 
 /// Failures kept by name for the screen. The count is exact past this.
 const MAX_LISTED_FAILURES: usize = 200;
@@ -741,28 +745,20 @@ fn store_walked(
         }
         progress.seen += 1;
         let digest = (collection.expected)(index);
-        match settle_entry(
-            install,
-            run_id,
-            index,
-            entry,
-            digest.as_deref(),
-            &mut progress,
-            &mut batch,
-        ) {
-            Ok(()) => {}
-            Err(stop) => {
-                halt = Some(stop);
-                return ControlFlow::Break(());
-            }
-        }
-        if batch.keys.len() >= FILES_PER_BATCH {
-            batch.finish(install);
+        settle_entry(index, entry, digest.as_deref(), &mut progress, &mut batch);
+        if batch.is_full()
+            && let Err(stop) = batch.finish(install, Some(run_id), &mut progress)
+        {
+            halt = Some(stop);
+            return ControlFlow::Break(());
         }
         after_file(&progress);
         ControlFlow::Continue(())
     });
-    batch.finish(install);
+    let closed = batch.finish(install, Some(run_id), &mut progress);
+    if halt.is_none() {
+        halt = closed.err();
+    }
     batch.condition(install);
 
     match (walked, halt) {
@@ -791,27 +787,107 @@ fn end_run(install: u64, run_id: i64, ended: &Result<Progress, Box<(Halt, Progre
     }
 }
 
-/// Stored rows not yet settled.
+/// A decoded file waiting for its batch's transaction.
+struct Decoded {
+    key: String,
+    digest: String,
+    bytes: Vec<u8>,
+    prepared: Result<Prepared, IngestError>,
+}
+
+/// An entry walked and not yet written: its record, and what storing it takes
+/// when it is a ride to store.
+struct Pending {
+    record: EntryRecord,
+    decoded: Option<Decoded>,
+}
+
+/// Entries walked and not yet written. A batch commits its rows, their
+/// checkpoints on the run and what its rides owe the library as one
+/// transaction, so a kill leaves a whole batch or none of it.
 #[derive(Default)]
 struct Batch {
-    keys: Vec<String>,
+    pending: Vec<Pending>,
+    /// The bytes of the rides waiting in `pending`.
+    held: usize,
     tracked: u32,
     /// The names the collection's index files give its rides.
     index: sidecar::Index,
 }
 
 impl Batch {
-    /// Settle the stored rows and tell the feed they are there.
-    fn finish(&mut self, install: u64) {
-        if self.keys.is_empty() {
-            return;
+    fn push(&mut self, record: EntryRecord, decoded: Option<Decoded>) {
+        self.held += decoded.as_ref().map_or(0, |d| d.bytes.len());
+        self.pending.push(Pending { record, decoded });
+    }
+
+    fn is_full(&self) -> bool {
+        self.pending.len() >= FILES_PER_BATCH || self.held >= BATCH_BYTES
+    }
+
+    /// Write every pending entry and its checkpoint in one transaction, then
+    /// tell the feed the stored rides are there.
+    fn finish(
+        &mut self,
+        install: u64,
+        run_id: Option<i64>,
+        progress: &mut Progress,
+    ) -> Result<(), Halt> {
+        if self.pending.is_empty() {
+            return Ok(());
         }
-        let keys = std::mem::take(&mut self.keys);
-        if !finish_batch_for(install, &keys) {
-            log::warn!("veloqrs: [import] a batch was not settled: the engine closed");
-            return;
+        let pending = std::mem::take(&mut self.pending);
+        self.held = 0;
+        let now = now();
+        let mut stored_keys = Vec::new();
+        let mut tracked = 0u32;
+        let written = write(install, |e| {
+            crate::persistence::begin_write_txn(&e.db)?;
+            for entry in pending {
+                let Pending {
+                    mut record,
+                    decoded,
+                } = entry;
+                if let Some(decoded) = decoded {
+                    store_decoded(
+                        e,
+                        &mut record,
+                        decoded,
+                        progress,
+                        &mut stored_keys,
+                        &mut tracked,
+                    );
+                }
+                progress.current = Some(record.path.clone());
+                if let Some(run_id) = run_id
+                    && let Err(error) = import_runs::record_entry(&e.db, run_id, &record, now)
+                {
+                    // The ride is stored either way. Unrecorded, the entry is
+                    // read again by a resume and found held by its key.
+                    log::warn!(
+                        "veloqrs: [import] {} was not recorded: {error}",
+                        record.path
+                    );
+                }
+            }
+            finish_batch(e, &stored_keys);
+            crate::persistence::commit_write_txn(&e.db)
+        });
+        match written {
+            None => return Err(Halt::Unstorable),
+            Some(Err(e)) => {
+                log::warn!("veloqrs: [import] a batch was not written: {e}");
+                return Err(Halt::Unstorable);
+            }
+            Some(Ok(())) => {}
         }
-        crate::objects::observer::notify(crate::objects::observer::Announcement::ActivitiesStored);
+        self.tracked += tracked;
+        if !stored_keys.is_empty() {
+            crate::objects::observer::notify(
+                crate::objects::observer::Announcement::ActivitiesStored,
+            );
+        }
+        Ok(())
     }
 
     /// Note the tracked rows once for section detection and let it run.
@@ -884,48 +960,30 @@ fn unread(idx: u64, name: String, outcome: Outcome, reason: Option<String>) -> E
     }
 }
 
-/// Count entry `idx` and store what it is, then record it on run `run_id`,
-/// which moves the run past it. A file whose digest is not `expected`, when
-/// that is given, is failed unread.
+/// Count entry `idx` and read what it is, then queue it on the batch with its
+/// record, which moves run past it when the batch is written. A file whose
+/// digest is not `expected`, when that is given, is failed unread.
 fn settle_entry(
-    install: u64,
-    run_id: i64,
     idx: u64,
     entry: Entry,
     expected: Option<&str>,
     progress: &mut Progress,
     batch: &mut Batch,
-) -> Result<(), Halt> {
-    let record = match entry {
+) {
+    let (record, decoded) = match entry {
         Entry::Skipped { name } => {
             progress.skipped += 1;
-            unread(idx, name, Outcome::Unsupported, None)
+            (unread(idx, name, Outcome::Unsupported, None), None)
         }
         Entry::Fit { name, bytes } | Entry::OtherFormat { name, bytes } => match bytes {
             Err(reason) => {
                 note_failure(progress, &name, None, reason.clone());
-                unread(idx, name, Outcome::Unreadable, Some(reason))
+                (unread(idx, name, Outcome::Unreadable, Some(reason)), None)
             }
-            Ok(bytes) => store_file(install, idx, name, &bytes, expected, progress, batch)?,
+            Ok(bytes) => read_file(idx, name, bytes, expected, progress, &batch.index),
         },
     };
-    progress.current = Some(record.path.clone());
-    let now = now();
-    let written = write(install, |e| -> rusqlite::Result<()> {
-        let tx = e.db.unchecked_transaction()?;
-        import_runs::record_entry(&tx, run_id, &record, now)?;
-        tx.commit()
-    });
-    match written {
-        None => Err(Halt::Unstorable),
-        Some(Err(e)) => {
-            // The ride is stored either way. Unrecorded, the entry is read
-            // again by a resume and found held by its key.
-            log::warn!("veloqrs: [import] {} was not recorded: {e}", record.path);
-            Ok(())
-        }
-        Some(Ok(())) => Ok(()),
-    }
+    batch.push(record, decoded);
 }
 
 /// Decode `bytes` as the format they are: a GPX or TCX by the root element at
@@ -973,23 +1031,23 @@ fn facts_of(prepared: &Prepared) -> FileFacts {
     }
 }
 
-/// Store the file `name` holds, entry `idx` of the walk, and say what became
-/// of it. A file whose digest is not `expected`, when that is given, is failed
-/// and not stored.
-fn store_file(
-    install: u64,
+/// Read the file `name` holds, entry `idx` of the walk, as far as the library
+/// need not be written to: what it already holds or refuses is settled here,
+/// and a ride to store comes back decoded. A file whose digest is not
+/// `expected`, when that is given, is failed and not stored.
+fn read_file(
     idx: u64,
     name: String,
-    bytes: &[u8],
+    bytes: Vec<u8>,
     expected: Option<&str>,
     progress: &mut Progress,
-    batch: &mut Batch,
-) -> Result<EntryRecord, Halt> {
-    let digest = file_digest(bytes);
+    index: &sidecar::Index,
+) -> (EntryRecord, Option<Decoded>) {
+    let digest = file_digest(&bytes);
     if expected.is_some_and(|expected| expected != digest) {
         let reason = "the file changed since the import was scanned".to_string();
         note_failure(progress, &name, None, reason.clone());
-        return Ok(unread(idx, name, Outcome::Unreadable, Some(reason)));
+        return (unread(idx, name, Outcome::Unreadable, Some(reason)), None);
     }
     let key = file_source_key_of_digest(&digest);
     let mut record = EntryRecord {
@@ -1004,7 +1062,7 @@ fn store_file(
     };
     if holds(&key) || holds_source(&digest) {
         progress.already_stored += 1;
-        return Ok(record);
+        return (record, None);
     }
     if let Some(refused) = refused_before(&digest) {
         progress.not_activity += 1;
@@ -1012,39 +1070,62 @@ fn store_file(
         record.activity_id = None;
         record.reason = refused.reason;
         record.facts = refused.facts;
-        return Ok(record);
+        return (record, None);
     }
     if let Some(kind) =
-        crate::fit::file_type(bytes).filter(|kind| *kind != crate::fit::FILE_TYPE_ACTIVITY)
+        crate::fit::file_type(&bytes).filter(|kind| *kind != crate::fit::FILE_TYPE_ACTIVITY)
     {
         progress.not_activity += 1;
         record.outcome = Outcome::NotActivity;
         record.activity_id = None;
         record.reason = Some("the file is not an activity".to_string());
         record.facts.file_type = Some(crate::fit::file_type_name(kind));
-        return Ok(record);
+        return (record, None);
     }
     // The decode runs before the engine is taken, so the lock is held for the
     // writes alone.
-    let prepared = prepare_any(&key, &record.path, bytes, &batch.index);
+    let prepared = prepare_any(&key, &record.path, &bytes, index);
     if let Ok(prepared) = &prepared {
         record.facts = facts_of(prepared);
     }
+    let decoded = Decoded {
+        key,
+        digest,
+        bytes,
+        prepared,
+    };
+    (record, Some(decoded))
+}
+
+/// Write one decoded file inside the batch's transaction and say what became
+/// of it on its `record`. A stored ride's key joins `stored_keys`.
+fn store_decoded(
+    e: &mut crate::persistence::PersistentEngine,
+    record: &mut EntryRecord,
+    decoded: Decoded,
+    progress: &mut Progress,
+    stored_keys: &mut Vec<String>,
+    tracked: &mut u32,
+) {
+    let Decoded {
+        key,
+        digest,
+        bytes,
+        prepared,
+    } = decoded;
     let mut ambiguous = false;
-    let stored = write(install, |e| {
-        match same_ride(e, &prepared) {
-            Existing::One(row) => {
-                let known_as = (crate::persistence::ride_sources::FILE, digest.as_str());
-                return link_to_row(e, &row, ORIGIN, bytes, &prepared, known_as);
-            }
-            Existing::Ambiguous(_) => ambiguous = true,
-            Existing::Nothing => {}
+    let stored = match same_ride(e, &prepared) {
+        Existing::One(row) => {
+            let known_as = (crate::persistence::ride_sources::FILE, digest.as_str());
+            link_to_row(e, &row, ORIGIN, &bytes, &prepared, known_as)
         }
-        settle(e, &key, Kept::Table { source: ORIGIN }, bytes, prepared)
-    })
-    .ok_or(Halt::Unstorable)?;
+        found => {
+            ambiguous = matches!(found, Existing::Ambiguous(_));
+            settle(e, &key, Kept::Table { source: ORIGIN }, &bytes, prepared)
+        }
+    };
     match stored {
-        Ok(Ingested::Stored { tracked }) => {
+        Ok(Ingested::Stored { tracked: has_track }) => {
             progress.stored += 1;
             progress.ambiguous += u32::from(ambiguous);
             if progress.stored_keys.len() < MAX_LISTED_KEYS {
@@ -1053,8 +1134,8 @@ fn store_file(
             if ambiguous && progress.ambiguous_keys.len() < MAX_LISTED_KEYS {
                 progress.ambiguous_keys.push(key.clone());
             }
-            batch.keys.push(key);
-            batch.tracked += u32::from(tracked);
+            stored_keys.push(key);
+            *tracked += u32::from(has_track);
             record.outcome = if ambiguous {
                 Outcome::Ambiguous
             } else {
@@ -1068,16 +1149,15 @@ fn store_file(
             record.outcome = Outcome::Linked;
             record.activity_id = Some(to);
         }
-        Err(IngestError::EngineClosed) => return Err(Halt::Unstorable),
-        Err(e) => {
-            log::warn!("veloqrs: [import] {} did not store: {e}", record.path);
-            note_failure(progress, &record.path, Some(key), e.to_string());
+        Err(IngestError::EngineClosed) => {}
+        Err(error) => {
+            log::warn!("veloqrs: [import] {} did not store: {error}", record.path);
+            note_failure(progress, &record.path, Some(key), error.to_string());
             record.outcome = Outcome::Unreadable;
             record.activity_id = None;
-            record.reason = Some(e.to_string());
+            record.reason = Some(error.to_string());
         }
     }
-    Ok(record)
 }
 
 /// A fixture's take of the write lock, for the tests that read what a job

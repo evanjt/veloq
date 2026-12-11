@@ -2,7 +2,8 @@
  * Scenario: the athlete starts a Weight Training recording with no experimental feature
  * switched on.
  *
- * Expected behaviour: the strength recorder opens, not the manual duration form.
+ * Expected behaviour: the strength recorder opens, not the manual duration form. Every other
+ * manual sport, such as Yoga, still opens the manual entry form.
  */
 
 import React from 'react';
@@ -19,10 +20,11 @@ jest.mock('@tanstack/react-query', () => {
   return { ...actual, useQueryClient: () => queryClient };
 });
 jest.mock('@/shared/app/useAthlete', () => ({ useAthlete: () => ({ data: null }) }));
+let mockSport = 'WeightTraining';
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   Stack: { Screen: () => null },
-  useLocalSearchParams: () => ({ type: 'WeightTraining' }),
+  useLocalSearchParams: () => ({ type: mockSport }),
 }));
 jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false }),
@@ -64,6 +66,7 @@ jest.mock('@/features/recording', () =>
 );
 
 beforeEach(() => {
+  mockSport = 'WeightTraining';
   useRecordingStore.getState().reset();
   useAuthStore.setState({ athleteId: 'athlete-a', isAuthenticated: true });
   useDebugStore.setState({ experimentalFeatures: {} });
@@ -76,4 +79,12 @@ it('opens the strength recorder for Weight Training with every experimental swit
 
   expect(screen.getByTestId('strength-recorder')).toBeTruthy();
   expect(screen.queryByTestId('manual-entry')).toBeNull();
+});
+
+it('opens the manual entry form for Yoga, the sport the entry flows use', async () => {
+  mockSport = 'Yoga';
+  await render(<RecordingScreen />);
+
+  expect(screen.getByTestId('manual-entry')).toBeTruthy();
+  expect(screen.queryByTestId('strength-recorder')).toBeNull();
 });

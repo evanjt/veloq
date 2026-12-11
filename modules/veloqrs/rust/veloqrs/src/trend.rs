@@ -227,16 +227,20 @@ mod tests {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn inside_the_deadband_is_stable_in_both_directions() {
-        assert_eq!(classify_time(100.0, 99.0, TWO_PERCENT), Some(0));
-        assert_eq!(classify_time(100.0, 101.0, TWO_PERCENT), Some(0));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn exactly_the_deadband_is_stable() {
-        assert_eq!(classify_time(100.0, 98.0, TWO_PERCENT), Some(0));
-        assert_eq!(classify_time(100.0, 102.0, TWO_PERCENT), Some(0));
+    fn the_deadband_is_stable_in_both_directions() {
+        // (label, the two values read against a baseline of 100)
+        let cases = [
+            (
+                "inside_the_deadband_is_stable_in_both_directions",
+                [99.0, 101.0],
+            ),
+            ("exactly_the_deadband_is_stable", [98.0, 102.0]),
+        ];
+        for (label, values) in cases {
+            for value in values {
+                assert_eq!(classify_time(100.0, value, TWO_PERCENT), Some(0), "{label}");
+            }
+        }
     }
 
     #[test]

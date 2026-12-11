@@ -5,12 +5,20 @@
 # step's exit status comes back (124 or 137 when the bound killed it) rather than ending the
 # script, so the caller decides. The group is kept after the step ends, so a child that outlived
 # its parent is still reaped. The caller installs `bounded_reap` in its EXIT trap, and a
-# signal trap that exits, so that the EXIT trap runs.
+# signal trap that exits, so that the EXIT trap runs. `bounded_reap` returns once the group is gone,
+# or after killing what ignored the termination.
 group=
 bounded_reap() {
-  if [ -n "$group" ]; then
-    kill -TERM -- "-$group" 2>/dev/null || true
-  fi
+  [ -n "$group" ] || return 0
+  kill -TERM -- "-$group" 2>/dev/null || return 0
+  # A signal is delivered after the kill returns, and a tool may ignore it, so the group is
+  # waited on for two seconds and then killed outright: the caller exits with nothing of it left.
+  reaped=0
+  while kill -0 -- "-$group" 2>/dev/null && [ "$reaped" -lt 20 ]; do
+    sleep 0.1
+    reaped=$((reaped + 1))
+  done
+  kill -KILL -- "-$group" 2>/dev/null || true
 }
 
 run_step() {

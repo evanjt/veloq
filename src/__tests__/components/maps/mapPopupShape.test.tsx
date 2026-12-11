@@ -120,6 +120,7 @@ describe('map popups', () => {
           activityCount: 4,
           distanceMeters: 8400,
         }}
+        preview={{ elevationGainMeters: 0, best: null, latest: null }}
         bottom={0}
         onClose={jest.fn()}
         onViewDetails={jest.fn()}
@@ -129,5 +130,60 @@ describe('map popups', () => {
     expect(card.getByTestId('map-popup-stats')).toBeTruthy();
     expect(card.getByText('View details')).toBeTruthy();
     expect(card.getByText('8.4 km')).toBeTruthy();
+  });
+
+  it('show the route page head: climbing, best and latest effort, and the link to the page', async () => {
+    await render(
+      <RoutePopup
+        route={{ routeId: 'r1', name: 'Quarry loop', activityCount: 7, distanceMeters: 12000 }}
+        preview={{
+          elevationGainMeters: 240,
+          best: { timeSeconds: 840, activityName: 'Quarry loop' },
+          latest: { timeSeconds: 950, activityName: 'Dusk lap' },
+        }}
+        bottom={0}
+        onClose={jest.fn()}
+        onViewDetails={jest.fn()}
+      />
+    );
+    const card = within(screen.getByTestId('route-popup'));
+    expect(card.getByText('240 m')).toBeTruthy();
+    expect(card.getByTestId('route-popup-best')).toHaveTextContent('Best: 14:00 · Quarry loop');
+    expect(card.getByTestId('route-popup-latest')).toHaveTextContent(/15:50 · Dusk lap/);
+    expect(card.getByTestId('route-popup-view-details')).toBeTruthy();
+  });
+  it('show the section page head: best and latest effort, and the link to the page', async () => {
+    await render(
+      <SectionPopup
+        section={SECTION}
+        preview={{
+          best: { timeSeconds: 312, activityName: 'Lantern walk' },
+          latest: { timeSeconds: 330, activityName: 'Dusk lap' },
+        }}
+        bottom={0}
+        onClose={jest.fn()}
+        onViewDetails={jest.fn()}
+      />
+    );
+    const card = within(screen.getByTestId('section-popup'));
+    expect(card.getByTestId('section-popup-best')).toHaveTextContent('Best: 5:12 · Lantern walk');
+    expect(card.getByTestId('section-popup-latest')).toHaveTextContent(/5:30 · Dusk lap/);
+    expect(card.getByTestId('section-popup-view-details')).toBeTruthy();
+  });
+
+  it('show the sections where the activity holds the record, with its time on each', async () => {
+    await render(
+      <ActivityPopup
+        selected={SELECTED}
+        preview={{ records: [{ sectionName: 'Quarry climb', timeSeconds: 312 }] }}
+        bottom={0}
+        onZoom={jest.fn()}
+        onClose={jest.fn()}
+        onViewDetails={jest.fn()}
+      />
+    );
+    const card = within(screen.getByTestId('activity-popup'));
+    expect(card.getByTestId('activity-popup-record-0')).toHaveTextContent('Quarry climb: 5:12');
+    expect(card.getByTestId('activity-popup-view-details')).toBeTruthy();
   });
 });

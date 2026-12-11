@@ -275,6 +275,7 @@ fn geo_scenario(
 /// corner would renumber geography 1 wholesale. Identity is assigned once and
 /// carried with the ground, independent of what else the catalogue holds.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn distant_geography_must_not_reshuffle_ids() {
     let (g1a, g1b) = geo_scenario(46.37, 0x5150, "g2s_");
     assert_catalogue_populated("geo1 before the southern add", &g1a);
@@ -338,6 +339,7 @@ fn cross_order_snapshot(
 /// the heading from the members, so a carried row never keeps the label of
 /// its first assignment.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn shared_corridor_yields_one_section_with_stable_sport() {
     let (rides_first, ground) = cross_order_snapshot(8, 4, "c2a_", false);
     let (runs_first, _) = cross_order_snapshot(8, 4, "c2b_", true);
@@ -389,6 +391,7 @@ fn shared_corridor_yields_one_section_with_stable_sport() {
 /// re-minting it. The heading that candidate carries is gated separately by
 /// `shared_corridor_yields_one_section_with_stable_sport`.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn section_id_survives_sport_addition() {
     let (src, ground) = corridor_source(2, 11);
     let g = ground_fp(ground);
@@ -475,6 +478,7 @@ fn reverse_mix_snapshot(n: usize, prefix: &str) -> (SectionSnapshot, Vec<GpsPoin
 /// directions land in one section. A red is a direction-sensitive change
 /// reintroducing mirror duplicates.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn reverse_pass_reuses_forward_section() {
     let (snap, ground) = reverse_mix_snapshot(6, "c4g_");
     let g = ground_fp(ground);

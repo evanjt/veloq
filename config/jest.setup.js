@@ -165,3 +165,12 @@ beforeEach(() => {
   const { setBackupSealSource } = require('@/features/settings/lib/backupSeal');
   setBackupSealSource(async () => undefined);
 });
+
+// The preset makes `window` the global object, which has no event methods. A suite that swaps in a
+// stand-in window and restores this one before a queued unmount effect runs would otherwise make
+// that effect, and React's report of an uncaught error, throw inside whichever suite the worker
+// runs next. Inert methods let both finish.
+for (const name of ['addEventListener', 'removeEventListener']) {
+  if (typeof globalThis[name] !== 'function') globalThis[name] = () => undefined;
+}
+if (typeof globalThis.dispatchEvent !== 'function') globalThis.dispatchEvent = () => true;

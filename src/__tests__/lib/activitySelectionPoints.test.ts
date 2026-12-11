@@ -24,7 +24,7 @@ describe('selectionPoints', () => {
     );
   });
 
-  it('is empty for no selection, an unknown section or a range off the track', () => {
+  vaultIt('is empty for no selection, an unknown section or a range off the track', () => {
     expect(selectionPoints(null, track, portions)).toEqual([]);
     expect(selectionPoints({ kind: 'section', id: 'gone' }, track, portions)).toEqual([]);
     const off = { start: 20, end: 30 };

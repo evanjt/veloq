@@ -35,7 +35,7 @@ export function sheetEntries(
       .forEach((page, index) => {
         entries.push({
           group: 'pages',
-          keys: [digitOf(index)],
+          keys: digitOf(index) === '' ? [] : [digitOf(index)],
           chord: ['g', page.chord],
           label: page.title,
         });

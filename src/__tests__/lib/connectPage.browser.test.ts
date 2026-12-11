@@ -375,9 +375,9 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       ).toEqual(['Ridgeline loop', 'Harbour sprint']);
       expect(
         await connect.evaluate<string[]>(
-          `[...document.querySelectorAll('#feed-scroll tbody tr')].map((tr) => { const thumb = tr.querySelector('.thumb'); return thumb.tagName.toLowerCase() + ':' + thumb.dataset.sport + ':' + (thumb.querySelector('path')?.getAttribute('d')?.charAt(0) ?? thumb.textContent); })`
+          `[...document.querySelectorAll('#feed-scroll tbody tr')].map((tr) => tr.querySelector('.sport-dot').dataset.sport)`
         )
-      ).toEqual(['svg:ride:M', 'span:run:U']);
+      ).toEqual(['ride', 'run']);
       // Before any row is pointed at, the pane previews the newest activity.
       await connect.until(`document.querySelector('#detail-pane .preview .facts dt') !== null`);
       expect(await connect.evaluate(text('#detail-pane .preview .panel-title'))).toBe(
@@ -436,7 +436,7 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       expect(await connect.evaluate(text('#settings-title'))).toBe('Display');
       expect(
         await connect.evaluate(
-          `document.querySelector('#settings-list a[aria-current="true"]').textContent`
+          `document.querySelector('#settings-list a[aria-current="page"]').textContent`
         )
       ).toBe('Display');
 
@@ -477,7 +477,7 @@ describeWithChromium('the connect page in a headless Chromium', () => {
   );
 
   it(
-    'lays the activity page out in two columns at 1920 wide, the framed map staying in view while the charts scroll, and stacks them at 1280',
+    'lays the activity page out with the map beside the charts at 1920 wide, the key figures across the page under both, and stacks them at 1280',
     async () => {
       const ride = ACTIVITIES.find((a) => a.sport.gps) as DemoActivity;
       const geometry = `(() => {
@@ -523,16 +523,11 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       expect(lanes.right).toBeLessThanOrEqual(before.width);
       expect(before.tileCount).toBeGreaterThanOrEqual(3);
       expect(before.tileCount).toBeLessThanOrEqual(6);
-      expect((before.tiles as Box).top).toBeGreaterThanOrEqual(map.bottom);
-
-      await wide.evaluate(
-        `document.querySelector('#activity-tabs, #activity-main > :last-child').scrollIntoView({ block: 'end' })`
-      );
-      const after = await wide.evaluate<Geometry>(geometry);
-      expect((after.lanes as Box).top).toBeLessThan(lanes.top);
-      const scrolled = after.map as Box;
-      expect(scrolled.top).toBeGreaterThanOrEqual(0);
-      expect(scrolled.bottom).toBeLessThanOrEqual(after.height);
+      const tiles = before.tiles as Box;
+      expect(tiles.top).toBeGreaterThanOrEqual(map.bottom);
+      expect(tiles.top).toBeGreaterThanOrEqual(lanes.bottom);
+      expect(tiles.left).toBeLessThanOrEqual(map.left + 1);
+      expect(tiles.right).toBeGreaterThanOrEqual(lanes.right - 1);
 
       const narrow = await visit(await phoneScript('demo'), undefined, {
         width: 1280,
@@ -550,46 +545,37 @@ describeWithChromium('the connect page in a headless Chromium', () => {
   );
 
   it(
-    'fits the activity page to 1440 by 900, the side column unscrolled, the tab strip above the fold and the map in view after a 1000 px scroll',
+    'fits the activity page to 1440 by 900, the side column unscrolled, the map as tall as the charts beside it and the tab strip above the fold',
     async () => {
       const ride = ACTIVITIES.find((a) => a.sport.gps) as DemoActivity;
       const fit = await visit(await phoneScript('demo'), undefined, { width: 1440, height: 900 });
       await fit.until(CONNECTED);
       await fit.evaluate(`location.hash = '#/activity/${ride.id}'`);
       await fit.until(
-        `document.querySelector('#activity-map') !== null && document.querySelector('#activity-main [role=tablist]') !== null`
+        `document.querySelector('#activity-map') !== null && document.querySelector('#activity-page [role=tablist]') !== null`
       );
       const read = `(() => {
         const side = document.querySelector('#activity-side');
-        const tabs = document.querySelector('#activity-main [role=tablist]');
+        const tabs = document.querySelector('#activity-page [role=tablist]');
         const map = document.querySelector('#activity-map').getBoundingClientRect();
+        const main = document.querySelector('#activity-main').getBoundingClientRect();
         return {
           sideScrolls: side.scrollHeight > side.clientHeight,
           tabsTop: tabs.getBoundingClientRect().top,
-          mapTop: map.top,
-          mapBottom: map.bottom,
-          height: window.innerHeight,
+          mapHeight: map.height,
+          mainHeight: main.height,
         };
       })()`;
       type Fit = {
         sideScrolls: boolean;
         tabsTop: number;
-        mapTop: number;
-        mapBottom: number;
-        height: number;
+        mapHeight: number;
+        mainHeight: number;
       };
       const first = await fit.evaluate<Fit>(read);
       expect(first.sideScrolls).toBe(false);
       expect(first.tabsTop).toBeLessThan(900);
-
-      await fit.evaluate(`(() => {
-        let el = document.querySelector('#activity-columns');
-        while (el && el.scrollHeight <= el.clientHeight) el = el.parentElement;
-        (el ?? document.scrollingElement).scrollTop = 1000;
-      })()`);
-      const scrolled = await fit.evaluate<Fit>(read);
-      expect(scrolled.mapTop).toBeGreaterThanOrEqual(0);
-      expect(scrolled.mapBottom).toBeLessThanOrEqual(scrolled.height);
+      expect(Math.abs(first.mapHeight - first.mainHeight)).toBeLessThan(2);
     },
     TIMEOUT_MS
   );
@@ -708,7 +694,7 @@ describeWithChromium('the connect page in a headless Chromium', () => {
         await connect.evaluate<string[]>(
           `[document.querySelector('#setting-veloq-theme-preference').value, document.querySelector('#setting-veloq-unit-preference').value]`
         )
-      ).toEqual(['', 'imperial']);
+      ).toEqual(['system', 'imperial']);
 
       await connect.evaluate(`location.hash = '#/settings/linked-devices'`);
       await connect.until(`document.querySelectorAll('#settings-devices li').length === 2`);
@@ -718,7 +704,7 @@ describeWithChromium('the connect page in a headless Chromium', () => {
         )
       ).toEqual(['Laptop', 'Desk (this browser)']);
 
-      await connect.evaluate(`location.hash = '#/settings'`);
+      await connect.evaluate(`location.hash = '#/settings/profile-settings'`);
       await connect.until(`document.querySelector('#settings-profile tbody td') !== null`);
       expect(await connect.evaluate(text('#settings-profile tbody td'))).toBe('Sam');
       expect(

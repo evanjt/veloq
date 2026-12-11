@@ -183,7 +183,7 @@ mod tests {
             .collect()
     }
 
-    fn assert_matches_brute_force(route: &[GpsPoint], track: &[GpsPoint]) {
+    fn assert_matches_brute_force(label: &str, route: &[GpsPoint], track: &[GpsPoint]) {
         let config = tracematch::MatchConfig::default();
         let index = TrackIndex::new(Arc::new(track.to_vec()));
         take_distance_evaluations();
@@ -193,7 +193,7 @@ mod tests {
 
         assert!(
             (indexed - brute).abs() < 1e-6,
-            "indexed {indexed} m against brute force {brute} m"
+            "{label}: indexed {indexed} m against brute force {brute} m"
         );
         let indexed_percentage =
             amd_to_percentage(indexed, config.perfect_threshold, config.zero_threshold);
@@ -219,30 +219,63 @@ mod tests {
                 let ridden = recorded(&mut draw, &path, noise, count);
                 let other_count = (count * 9 / 10).max(2);
                 let again = recorded(&mut draw, &path, noise, other_count);
-                assert_matches_brute_force(&ridden, &again);
-                assert_matches_brute_force(&again, &ridden);
+                assert_matches_brute_force(
+                    "seeded_recordings_measure_what_brute_force_measures",
+                    &ridden,
+                    &again,
+                );
+                assert_matches_brute_force(
+                    "seeded_recordings_measure_what_brute_force_measures",
+                    &again,
+                    &ridden,
+                );
             }
         }
     }
 
     #[test]
-    fn a_track_at_seventy_degrees_measures_what_brute_force_measures() {
-        let mut draw = Draw(70);
-        let path = line(&mut draw, (70.0, 25.0), 45.0, 10.0, 2_100);
-        let ridden = recorded(&mut draw, &path, 20.0, 2_100);
-        let again = recorded(&mut draw, &path, 20.0, 1_700);
-        assert_matches_brute_force(&ridden, &again);
-        assert_matches_brute_force(&again, &ridden);
-    }
-
-    #[test]
-    fn a_long_east_west_track_measures_what_brute_force_measures() {
-        let mut draw = Draw(9_000);
-        let path = line(&mut draw, (60.0, 10.0), 90.0, 150.0, 2_100);
-        let ridden = recorded(&mut draw, &path, 25.0, 2_100);
-        let again = recorded(&mut draw, &path, 25.0, 1_900);
-        assert_matches_brute_force(&ridden, &again);
-        assert_matches_brute_force(&again, &ridden);
+    fn tracks_measure_what_brute_force_measures() {
+        // (label, seed, start, bearing, step, points, noise, points in the other ride)
+        let cases = [
+            (
+                "a_track_at_seventy_degrees_measures_what_brute_force_measures",
+                70,
+                (70.0, 25.0),
+                45.0,
+                10.0,
+                2_100,
+                20.0,
+                1_700,
+            ),
+            (
+                "a_long_east_west_track_measures_what_brute_force_measures",
+                9_000,
+                (60.0, 10.0),
+                90.0,
+                150.0,
+                2_100,
+                25.0,
+                1_900,
+            ),
+            (
+                "a_track_near_the_pole_measures_what_brute_force_measures",
+                89,
+                (89.5, 0.0),
+                0.0,
+                10.0,
+                1_000,
+                10.0,
+                800,
+            ),
+        ];
+        for (label, seed, start, bearing, step, count, noise, other_count) in cases {
+            let mut draw = Draw(seed);
+            let path = line(&mut draw, start, bearing, step, count);
+            let ridden = recorded(&mut draw, &path, noise, count);
+            let again = recorded(&mut draw, &path, noise, other_count);
+            assert_matches_brute_force(label, &ridden, &again);
+            assert_matches_brute_force(label, &again, &ridden);
+        }
     }
 
     #[test]
@@ -253,18 +286,16 @@ mod tests {
         assert!(path.iter().any(|point| point.longitude > 0.0));
         let ridden = recorded(&mut draw, &path, 15.0, 2_100);
         let again = recorded(&mut draw, &path, 15.0, 2_000);
-        assert_matches_brute_force(&ridden, &again);
-        assert_matches_brute_force(&again, &ridden);
-    }
-
-    #[test]
-    fn a_track_near_the_pole_measures_what_brute_force_measures() {
-        let mut draw = Draw(89);
-        let path = line(&mut draw, (89.5, 0.0), 0.0, 10.0, 1_000);
-        let ridden = recorded(&mut draw, &path, 10.0, 1_000);
-        let again = recorded(&mut draw, &path, 10.0, 800);
-        assert_matches_brute_force(&ridden, &again);
-        assert_matches_brute_force(&again, &ridden);
+        assert_matches_brute_force(
+            "a_track_across_the_antimeridian_measures_what_brute_force_measures",
+            &ridden,
+            &again,
+        );
+        assert_matches_brute_force(
+            "a_track_across_the_antimeridian_measures_what_brute_force_measures",
+            &again,
+            &ridden,
+        );
     }
 
     #[test]

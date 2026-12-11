@@ -60,7 +60,7 @@ describe('paintPreview', () => {
     });
   });
 
-  it('reads an empty payload as every route dropped, not as a crash', () => {
+  vaultIt('reads an empty payload as every route dropped, not as a crash', () => {
     const diff = paintPreview(routes, []);
 
     expect(diff.previewGroupCount).toBe(0);

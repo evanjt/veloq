@@ -29,7 +29,7 @@ import { feedPageAsk } from '../link';
 import { parse, type Route } from '../router';
 import { carryScope } from '../scope';
 import { opening, queryFor } from '../routesList';
-import { SETTINGS_GROUPS } from '../settings';
+import { SETTINGS_SECTIONS } from '../settings';
 import { stepIndex } from '../ui/behaviour';
 import { TextField } from '../ui/Controls';
 import { Dialog } from '../ui/Dialog';
@@ -198,7 +198,7 @@ function OpenPalette(props: PaletteProps) {
       label: t(page.title),
       route: props.route ? carryScope(props.route, parse(page.href)) : parse(page.href),
     }));
-    const settings: Found[] = SETTINGS_GROUPS.flatMap((group) => group.rows).map((row) => ({
+    const settings: Found[] = SETTINGS_SECTIONS.map((row) => ({
       id: `setting:${row.screen}`,
       kind: 'setting',
       label: t(row.title),

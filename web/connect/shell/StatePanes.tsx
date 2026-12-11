@@ -1,5 +1,6 @@
 // What the page shows while it is not connected: the pairing code, the banner
-// over the page while the link waits for the phone, the prompt to update it or
+// over the page while the link waits for the phone, the page's frame in
+// skeletons until a page can draw, the prompt to update it or
 // to reload the page, and the note a screen shows when the phone lacks its method.
 
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -146,6 +147,27 @@ export function LinkBanner({ state, onRetry }: { state: State; onRetry: () => vo
       <Button id="link-retry" variant="secondary" size="sm" onClick={onRetry}>
         {t('connectPage.link.retry')}
       </Button>
+    </div>
+  );
+}
+
+/**
+ * The page's frame in skeletons while the link is made and nothing is held: the header row, the
+ * list and the preview beside it, so the pane is the page's shape before the phone answers. The
+ * banner above names the wait, so the frame is hidden from assistive technology.
+ */
+export function LoadingFrame() {
+  const { t } = useTranslation();
+  const label = t('connectPage.read.loading');
+  return (
+    <div id="shell-loading" className="shell-loading" aria-hidden="true">
+      <div className="shell-loading-head">
+        <Skeleton lines={1} label={label} />
+      </div>
+      <div className="shell-loading-panes">
+        <Skeleton shape="rows" lines={8} label={label} />
+        <Skeleton shape="text" lines={4} label={label} />
+      </div>
     </div>
   );
 }

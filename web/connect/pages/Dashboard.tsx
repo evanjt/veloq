@@ -1,5 +1,5 @@
-// The fitness and insights pages. Each draws its own pane: fitness is the
-// tabbed page over one range and sport, insights is the grid of cards.
+// The fitness and insights pages. Each draws its own pane: fitness is one
+// page over one range, insights is the grid of cards.
 
 import { fitnessChoices, fitnessQuery } from '../dashboard';
 import { useFitness } from '../fitnessReads';
@@ -11,11 +11,10 @@ import type { PageProps } from './types';
 
 export function FitnessPage({ route }: PageProps) {
   const choices = fitnessChoices(route);
-  const panels = useFitness(choices.period, choices.sport);
+  const panels = useFitness(choices.period, choices.lastYear);
   return (
     <FitnessPane
       panels={panels}
-      route={route}
       choices={choices}
       onChoose={(next) => go(fitnessQuery(route, next))}
     />

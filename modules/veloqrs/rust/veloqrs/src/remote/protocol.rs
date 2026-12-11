@@ -2359,6 +2359,7 @@ pub struct FfiLinkExportBeginAsk {
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkExportEstimate {
     /// The rides the export would keep.
+    /// Unit: count.
     pub rides: u32,
     /// An upper estimate of the bytes the kept rides' entries take: the size of
     /// their stored rows and kept originals with a margin for the files built
@@ -2529,6 +2530,20 @@ pub struct FfiLinkImportFailure {
     pub reason: String,
 }
 
+/// One ride an import stored, as the result table draws it.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkImportRow {
+    pub key: String,
+    pub name: String,
+    pub sport_type: String,
+    /// Unix seconds.
+    pub date: crate::WholeNumber,
+    /// `stored`, or `duplicate` for a ride stored although more than one row
+    /// could be it.
+    pub outcome: String,
+}
+
 /// What `import.status` answers: where one import stands and what its job has
 /// walked. `state` is `idle` for an id the phone does not hold, `receiving`
 /// while its bytes arrive, `scanning`, `scanned` once its preview can be read,
@@ -2564,6 +2579,14 @@ pub struct FfiLinkImportStatus {
     /// The keys of the stored rows that are counted in `ambiguous`.
     #[serde(default)]
     pub ambiguous_keys: Vec<String>,
+    /// The import run the job is, the id `feed.page` narrows to by
+    /// `filters.importRun`. None before a scan has made one.
+    #[serde(default)]
+    pub run_id: Option<i64>,
+    /// The first few hundred rides the job stored, newest start first, each
+    /// with what a table needs to sort and draw it.
+    #[serde(default)]
+    pub rows: Vec<FfiLinkImportRow>,
 }
 
 /// What `fitness.screen` is asked: the spans the decoupling ride and the
@@ -3468,7 +3491,7 @@ pub const METHODS: &[Method] = &[
     },
     Method {
         name: "route.series",
-        doc: "The speed, heart rate, power and cadence of up to ten chosen attempts at one route on the distance grid of its representative's track, with that track's elevation profile.",
+        doc: "The speed, heart rate, power, cadence and time gap behind the leading one of up to ten chosen attempts at one route on the distance grid of its representative's track, with that track's elevation profile.",
         params: "FfiLinkSeriesAsk",
         result: "FfiLapSeriesRead",
         read: Some(
@@ -3538,7 +3561,7 @@ pub const METHODS: &[Method] = &[
     },
     Method {
         name: "section.series",
-        doc: "The speed, heart rate, power and cadence of up to ten chosen laps of one section on the lap curves' distance grid, with the line's elevation profile.",
+        doc: "The speed, heart rate, power, cadence and time gap behind the leading one of up to ten chosen laps of one section on the lap curves' distance grid, with the line's elevation profile.",
         params: "FfiLinkSeriesAsk",
         result: "FfiLapSeriesRead",
         read: Some(
@@ -7292,6 +7315,35 @@ fn import_status(conn: &Connection, ask: Value) -> Result<Value, String> {
     )?)
 }
 
+/// The rides named by `stored_keys` as table rows, newest start first. A key
+/// whose row is gone is left out.
+fn import_rows(
+    conn: &Connection,
+    stored_keys: &[String],
+    ambiguous_keys: &[String],
+) -> Vec<FfiLinkImportRow> {
+    let mut rows: Vec<FfiLinkImportRow> = stored_keys
+        .iter()
+        .filter_map(|key| {
+            let metrics = crate::persistence::activities::pooled::metrics_of(conn, key)?;
+            Some(FfiLinkImportRow {
+                key: key.clone(),
+                name: metrics.name.clone(),
+                sport_type: metrics.sport_type.clone(),
+                date: crate::WholeNumber(metrics.date),
+                outcome: if ambiguous_keys.contains(key) {
+                    "duplicate"
+                } else {
+                    "stored"
+                }
+                .to_owned(),
+            })
+        })
+        .collect();
+    rows.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| a.key.cmp(&b.key)));
+    rows
+}
+
 /// The status of an import at `stage`, its counts read from its run.
 fn import_status_of(
     conn: &Connection,
@@ -7341,7 +7393,10 @@ fn import_status_of(
             (state, progress)
         }
     };
+    let rows = import_rows(conn, &progress.stored_keys, &progress.ambiguous_keys);
     Ok(FfiLinkImportStatus {
+        rows,
+        run_id: progress.run_id,
         state: state.to_owned(),
         stopped: stopped.map(str::to_owned),
         detail,

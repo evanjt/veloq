@@ -1,0 +1,352 @@
+// The parts of the calendar pages the month and the week share: an item's line in a day, and the
+// side panel that opens an activity, a planned event or a whole day.
+import { useEffect, useRef, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import {
+  dayItems,
+  itemSelected,
+  pairRows,
+  planState,
+  type CalendarActivity,
+  type CalendarDay,
+  type CalendarScreen,
+  type DayItem,
+  type PlanState,
+  type PlannedEvent,
+  type Selected,
+} from '../calendarPage';
+import { clock, dayTextOf, km, plainNumber, weekdayOf } from '../format';
+import { useSportName } from '../names';
+import { Preview } from '../ObjectPreview';
+import { StepBar } from '../StepBar';
+import { Badge, Button, CloseButton, PreviewFrame, TitleButton } from '../ui';
+
+export const activityHref = (id: string) => `#/activity/${encodeURIComponent(id)}`;
+
+/** A stable key for an item in a list. */
+export function itemKey(item: DayItem): string {
+  return item.kind === 'event' ? `event-${item.event.id}` : `${item.kind}-${item.activity.id}`;
+}
+
+function itemName(item: DayItem): string {
+  return item.kind === 'event'
+    ? item.event.name
+    : item.kind === 'pair'
+      ? item.activity.name
+      : item.activity.name;
+}
+
+function itemTime(item: DayItem): string | null {
+  return item.kind === 'event' ? clock(item.event.movingTime) : clock(item.activity.movingTime);
+}
+
+/**
+ * An item's line: a mark that sets planned, done and paired apart by shape, its name and its time.
+ * A planned or paired item says so in words for assistive technology, which the mark does not
+ * reach, and a past workout nothing answered says so in words on the line.
+ */
+export function ItemText({
+  item,
+  todayDate,
+  pairs,
+}: {
+  item: DayItem;
+  todayDate: string;
+  pairs: ReadonlyMap<number, CalendarActivity>;
+}) {
+  const { t } = useTranslation();
+  const time = itemTime(item);
+  const state = item.kind === 'event' ? planState(item.event, todayDate, pairs) : null;
+  const mark = item.kind === 'event' ? '○' : item.kind === 'pair' ? '◉' : '●';
+  const word =
+    item.kind === 'pair'
+      ? t('connectPage.calendar.pairedItem')
+      : item.kind === 'event'
+        ? t('connectPage.calendar.planned')
+        : null;
+  return (
+    <>
+      <span className="calendar-item-mark" aria-hidden="true">
+        {mark}
+      </span>
+      {word ? <span className="visually-hidden">{`${word}: `}</span> : null}
+      <span className="calendar-item-name">{itemName(item)}</span>
+      {time ? <span className="calendar-item-time">{` ${time}`}</span> : null}
+      {state === 'unpaired' ? (
+        <span className="calendar-item-state">{` ${t('connectPage.calendar.noPaired')}`}</span>
+      ) : null}
+    </>
+  );
+}
+
+/** The panel's title: the activity's or the event's name, or the day. */
+function panelTitle(screen: CalendarScreen, selected: Selected): string | null {
+  if (selected.kind === 'day') return `${weekdayOf(selected.day, true)} ${dayTextOf(selected.day)}`;
+  for (const day of screen.days) {
+    if (selected.kind === 'activity') {
+      const found = day.activities.find((activity) => activity.id === selected.id);
+      if (found) return found.name;
+    } else {
+      const found = day.events.find((event) => event.id === selected.id);
+      if (found) return found.name;
+    }
+  }
+  return null;
+}
+
+export function SidePanel({
+  screen,
+  selected,
+  sports,
+  pairs,
+  onOpen,
+  onClose,
+}: {
+  screen: CalendarScreen;
+  selected: Selected;
+  sports: readonly string[];
+  pairs: ReadonlyMap<number, CalendarActivity>;
+  onOpen: (selected: Selected) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const heading = useRef<HTMLElement>(null);
+  const title = panelTitle(screen, selected) ?? t('connectPage.calendar.panel');
+  useEffect(() => {
+    heading.current?.focus();
+  }, [title]);
+  let body: ReactNode;
+  if (selected.kind === 'activity') {
+    body = <Preview kind="activity" id={selected.id} />;
+  } else if (selected.kind === 'event') {
+    const event = screen.days
+      .flatMap((day) => day.events)
+      .find((candidate) => candidate.id === selected.id);
+    body = event ? (
+      <EventPanel
+        event={event}
+        activity={pairs.get(event.id) ?? null}
+        state={planState(event, screen.today, pairs)}
+        onOpen={onOpen}
+      />
+    ) : (
+      <p className="calendar-note">{t('connectPage.calendar.notOnView')}</p>
+    );
+  } else {
+    const day = screen.days.find((candidate) => candidate.date === selected.day);
+    body = (
+      <DayPanel
+        day={day ?? null}
+        sports={sports}
+        pairs={pairs}
+        todayDate={screen.today}
+        onOpen={onOpen}
+      />
+    );
+  }
+  return (
+    <PreviewFrame id="calendar-panel" label={t('connectPage.calendar.panel')}>
+      <header className="calendar-panel-head">
+        {selected.kind === 'activity' ? (
+          <span className="calendar-panel-kind" ref={heading} tabIndex={-1}>
+            {t('connectPage.calendar.done')}
+          </span>
+        ) : (
+          <h3
+            id="calendar-panel-title"
+            ref={heading as React.RefObject<HTMLHeadingElement | null>}
+            tabIndex={-1}
+          >
+            {title}
+          </h3>
+        )}
+        <CloseButton
+          data-action="close"
+          label={t('connectPage.calendar.closePanel')}
+          onClick={onClose}
+        />
+      </header>
+      {body}
+    </PreviewFrame>
+  );
+}
+
+function DayPanel({
+  day,
+  sports,
+  pairs,
+  todayDate,
+  onOpen,
+}: {
+  day: CalendarDay | null;
+  sports: readonly string[];
+  pairs: ReadonlyMap<number, CalendarActivity>;
+  todayDate: string;
+  onOpen: (selected: Selected) => void;
+}) {
+  const { t } = useTranslation();
+  const items = day ? dayItems(day, sports, pairs) : [];
+  return (
+    <section className="calendar-day-panel" aria-labelledby="calendar-panel-title">
+      {items.length === 0 ? (
+        <p className="calendar-note">{t('connectPage.calendar.dayEmpty')}</p>
+      ) : (
+        <ul className="calendar-day-list">
+          {items.map((item) => (
+            <li key={itemKey(item)} className="calendar-item" data-kind={item.kind}>
+              <TitleButton onClick={() => onOpen(itemSelected(item))}>
+                <ItemText item={item} todayDate={todayDate} pairs={pairs} />
+              </TitleButton>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+const ABSOLUTE_UNITS = { watts: 'W', bpm: 'bpm' } as const;
+
+/**
+ * One target: in watts or beats when the plan carries a threshold to convert by, else as the plan
+ * wrote it, a range or one value in its own units.
+ */
+function targetText(target: PlannedEvent['lines'][number]['targets'][number]): string {
+  const range = (low: string, high: string) => (low === high ? low : `${low}–${high}`);
+  if (target.absolute) {
+    const { low, high, units } = target.absolute;
+    return `${range(String(Math.round(low)), String(Math.round(high)))} ${ABSOLUTE_UNITS[units]}`;
+  }
+  return `${range(plainNumber(target.low), plainNumber(target.high))} ${target.units}`;
+}
+
+const ROW_LABELS = {
+  time: 'connectPage.facts.time',
+  distance: 'connectPage.facts.distance',
+  load: 'connectPage.facts.trainingLoad',
+} as const;
+
+/** One figure of a pair as text; a null figure is a dash. */
+function pairFigure(key: 'time' | 'distance' | 'load', value: number | null): string {
+  if (value === null) return '–';
+  if (key === 'time') return clock(Math.abs(value)) ?? '–';
+  if (key === 'distance') return km(Math.abs(value)) ?? '–';
+  return String(Math.round(Math.abs(value)));
+}
+
+/** Planned and done side by side, with done less planned where the plan gives a figure. */
+function PairTable({ event, activity }: { event: PlannedEvent; activity: CalendarActivity }) {
+  const { t } = useTranslation();
+  return (
+    <table className="calendar-pair">
+      <thead>
+        <tr>
+          <th scope="col" />
+          <th scope="col">{t('connectPage.calendar.planned')}</th>
+          <th scope="col">{t('connectPage.calendar.done')}</th>
+          <th scope="col">{t('connectPage.calendar.difference')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {pairRows(event, activity).map((row) => (
+          <tr key={row.key} data-row={row.key}>
+            <th scope="row">{t(ROW_LABELS[row.key])}</th>
+            <td>{pairFigure(row.key, row.planned)}</td>
+            <td>{pairFigure(row.key, row.done)}</td>
+            <td>
+              {row.difference === null
+                ? '–'
+                : `${row.difference < 0 ? '−' : '+'}${pairFigure(row.key, row.difference)}`}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function EventPanel({
+  event,
+  activity,
+  state,
+  onOpen,
+}: {
+  event: PlannedEvent;
+  activity: CalendarActivity | null;
+  state: PlanState | null;
+  onOpen: (selected: Selected) => void;
+}) {
+  const { t } = useTranslation();
+  const sportName = useSportName();
+  return (
+    <section className="calendar-event" aria-labelledby="calendar-panel-title">
+      <Badge tone="neutral">{t(`connectPage.calendar.category.${event.category}`)}</Badge>
+      {state === 'planned' ? (
+        <p className="calendar-note calendar-plan-state">{t('connectPage.calendar.planned')}</p>
+      ) : null}
+      {state === 'unpaired' ? (
+        <div className="calendar-plan-state">
+          <p className="calendar-note">{t('connectPage.calendar.noPaired')}</p>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => onOpen({ kind: 'day', day: event.day })}
+          >
+            {t('connectPage.calendar.showDay')}
+          </Button>
+        </div>
+      ) : null}
+      {activity ? (
+        <>
+          <PairTable event={event} activity={activity} />
+          <a className="calendar-pair-link" href={activityHref(activity.id)}>
+            {activity.name}
+          </a>
+        </>
+      ) : state === 'paired' ? (
+        <p className="calendar-note">{t('connectPage.calendar.pairedMissing')}</p>
+      ) : null}
+      <dl className="calendar-facts">
+        <dt>{t('connectPage.calendar.colDay')}</dt>
+        <dd>{`${weekdayOf(event.day, true)} ${dayTextOf(event.day)}`}</dd>
+        <dt>{t('connectPage.fitness.sport')}</dt>
+        <dd>{sportName(event.sport)}</dd>
+        {event.movingTime !== null ? (
+          <>
+            <dt>{t('connectPage.calendar.plannedTime')}</dt>
+            <dd>{clock(event.movingTime)}</dd>
+          </>
+        ) : null}
+        {event.distance !== null ? (
+          <>
+            <dt>{t('connectPage.calendar.plannedDistance')}</dt>
+            <dd>{km(event.distance)}</dd>
+          </>
+        ) : null}
+        {event.trainingLoad !== null ? (
+          <>
+            <dt>{t('connectPage.calendar.plannedLoad')}</dt>
+            <dd>{Math.round(event.trainingLoad)}</dd>
+          </>
+        ) : null}
+      </dl>
+      <StepBar blocks={event.bar} />
+      {event.lines.length > 0 ? (
+        <ol className="calendar-lines">
+          {event.lines.map((line, at) => (
+            <li key={at} data-kind={line.kind}>
+              <span>{line.text}</span>
+              {line.targets.length > 0 ? (
+                <span className="calendar-line-targets">
+                  {line.targets.map(targetText).join(', ')}
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      {event.description ? <p className="calendar-description">{event.description}</p> : null}
+    </section>
+  );
+}

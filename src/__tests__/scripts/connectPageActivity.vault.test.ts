@@ -106,8 +106,19 @@ describe('the activity page data', () => {
         time: '5 min',
         distance: expect.stringContaining('2'),
         portion: { from: 0, to: 99 },
+        seconds: 300,
+        metres: 2760,
+        speed: null,
       },
-      { name: 'Recovery', time: '2 min', distance: '', portion: { from: 100, to: 150 } },
+      {
+        name: 'Recovery',
+        time: '2 min',
+        distance: '',
+        portion: { from: 100, to: 150 },
+        seconds: 120,
+        metres: null,
+        speed: null,
+      },
     ]);
     expect(facts.sections?.map((row) => row.id)).toEqual(['s1', 'c1']);
     expect(facts.sections?.[1]?.name).toBe('c1');

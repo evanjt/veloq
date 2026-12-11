@@ -1,0 +1,342 @@
+/**
+ * @jest-environment jsdom
+ *
+ * Scenario: the athlete opens the detection lab against the demo phone, moves a section slider,
+ * keeps or discards what they tried, and leaves with values that differ from the saved ones.
+ *
+ * Expected behaviour: a released slider asks the preview's start, progress and take in that
+ * order and writes no setting, and a released grouping control asks one grouping run; Keep, once confirmed, sends one section config write carrying the
+ * values under trial and nothing else; Discard sends no write; a start the phone refuses as busy
+ * says so; leaving with changed values asks first. The detection settings offer the lab only on a
+ * phone that lists the preview methods.
+ */
+
+import { act, fireEvent, screen, within } from '@testing-library/react';
+import { useEffect, useState } from 'react';
+
+import { DetectionPane } from '../../../web/connect/DetectionPane';
+import { DetectionLab } from '../../../web/connect/pages/DetectionLab';
+import { parse } from '../../../web/connect/router';
+import { ToastProvider } from '../../../web/connect/ui';
+import { QueryProvider } from '../../../web/connect/useRead';
+import { demoScript } from '../__shared__/connectDemoLibrary';
+import { fakePhone } from '../__shared__/connectPhone';
+import { answerAsk } from '../__shared__/connectPhoneShim';
+import { renderConnect } from '../__shared__/connectMantine';
+
+jest.mock('react-i18next', () => ({
+  ...jest.requireActual('react-i18next'),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-GB' } }),
+}));
+
+// The map draws through the renderer and the app's theme, which the dom project does not load; the
+// controls, the asks and the writes are what these tests drive.
+jest.mock('../../../web/connect/map/MapPane', () => ({
+  MapPane: (props: { children?: unknown }) => props.children ?? null,
+}));
+jest.mock('../../../web/connect/map/MapControls', () => ({
+  useMapStyle: () => ({ base: 'light', setBase: () => {}, terrain: false, setTerrain: () => {} }),
+  MapLayersPanel: () => null,
+}));
+jest.mock('../../../web/connect/map/labLayers', () => ({
+  sectionsLabSpec: () => ({ sources: {}, layers: [] }),
+  groupingLabSpec: () => ({ sources: {}, layers: [] }),
+  routesBox: () => null,
+  sectionsBox: () => null,
+}));
+
+const SCRIPT = demoScript({ browserFingerprint: 'a', phoneProof: 'b', phoneFingerprint: 'c' });
+
+const SETTING_WRITES = [
+  'detection.setSectionConfig',
+  'detection.setStrictness',
+  'detection.setEnabled',
+];
+const LAB_ASKS = [
+  'detection.previewStart',
+  'detection.previewProgress',
+  'detection.previewTake',
+  'detection.previewCancel',
+];
+
+function demoPhone(over: Record<string, unknown> = {}, methods?: readonly string[]) {
+  return fakePhone((method, params) => {
+    if (method in over) return over[method];
+    if (SETTING_WRITES.includes(method)) return {};
+    const answer = answerAsk(SCRIPT, method, params as Record<string, unknown>);
+    if (answer.error !== undefined) throw new Error(answer.error);
+    return answer.result;
+  }, methods);
+}
+
+/** The lab as the shell draws it: the route read from the address, again on every change. */
+function Shell() {
+  const [route, setRoute] = useState(() => parse(location.hash));
+  useEffect(() => {
+    const follow = () => setRoute(parse(location.hash));
+    window.addEventListener('hashchange', follow);
+    return () => window.removeEventListener('hashchange', follow);
+  }, []);
+  return route.screen === 'detection' ? <DetectionLab route={route} /> : null;
+}
+
+async function settle() {
+  for (let at = 0; at < 12; at += 1) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+}
+
+async function open(hash: string, phone = demoPhone()) {
+  history.replaceState(null, '', `${location.pathname}${hash}`);
+  renderConnect(
+    <QueryProvider client={phone.queries}>
+      <ToastProvider dismissLabel="Dismiss">
+        <Shell />
+      </ToastProvider>
+    </QueryProvider>
+  );
+  await settle();
+  return phone;
+}
+
+const labAsks = (phone: ReturnType<typeof demoPhone>) =>
+  phone.calls.map((call) => call.method).filter((method) => LAB_ASKS.includes(method));
+const settingWrites = (phone: ReturnType<typeof demoPhone>) =>
+  phone.calls.filter((call) => SETTING_WRITES.includes(call.method));
+
+async function release(field: string) {
+  const slider = document.querySelector(`#detection-lab-${field}-slider`)!;
+  const thumb = within(slider as HTMLElement).getByRole('slider');
+  await act(async () => {
+    fireEvent.keyDown(thumb, { key: 'ArrowRight' });
+  });
+  await settle();
+}
+
+describe('the detection lab page', () => {
+  it('opens on the live catalogue and runs nothing until a slider is released', async () => {
+    const phone = await open('#/detection');
+    expect(phone.callsOf('detection.previewCurrent')).toEqual([
+      { method: 'detection.previewCurrent', params: { lat: 46.2, lng: 7.35 } },
+    ]);
+    expect(labAsks(phone)).toEqual([]);
+    expect(document.querySelector('#detection-lab-map')?.getAttribute('data-state')).toBe(
+      'current'
+    );
+  });
+
+  it('asks start, progress and take in order on a released slider, and writes no setting', async () => {
+    const phone = await open('#/detection');
+    await release('minActivities');
+    expect(labAsks(phone)).toEqual([
+      'detection.previewStart',
+      'detection.previewProgress',
+      'detection.previewTake',
+    ]);
+    expect(phone.callsOf('detection.previewStart')[0]?.params).toEqual({
+      lat: 46.2,
+      lng: 7.35,
+      config: {
+        proximityThreshold: 50,
+        minSectionLength: 200,
+        maxSectionLength: 5_000,
+        minActivities: 4,
+        divergenceThreshold: 30,
+      },
+    });
+    expect(settingWrites(phone)).toEqual([]);
+    expect(location.hash).toBe('#/detection?minActivities=4');
+    expect(document.querySelector('#detection-lab-map')?.getAttribute('data-state')).toBe(
+      'complete'
+    );
+    expect(document.querySelectorAll('#detection-lab-changes tbody tr')).toHaveLength(1);
+  });
+
+  it('sends one section config write with the values under trial on Keep and Confirm', async () => {
+    const phone = await open('#/detection?minActivities=2');
+    await act(async () => {
+      fireEvent.click(document.querySelector('#detection-lab-keep')!);
+    });
+    expect(settingWrites(phone)).toEqual([]);
+    const dialog = screen.getByRole('dialog');
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'settings.previewKeep' }));
+    });
+    await settle();
+    expect(settingWrites(phone)).toEqual([
+      {
+        method: 'detection.setSectionConfig',
+        params: {
+          proximityThreshold: 50,
+          minSectionLength: 200,
+          maxSectionLength: 5_000,
+          minActivities: 2,
+          divergenceThreshold: 30,
+        },
+      },
+    ]);
+    expect(location.hash).toBe('#/detection');
+  });
+
+  it('writes nothing on Discard, drops the values under trial and returns to the live catalogue', async () => {
+    const phone = await open('#/detection?area=1027%3A162&minActivities=2');
+    expect(phone.callsOf('detection.previewStart')).toHaveLength(1);
+    await act(async () => {
+      fireEvent.click(document.querySelector('#detection-lab-discard')!);
+    });
+    await settle();
+    expect(settingWrites(phone)).toEqual([]);
+    expect(location.hash).toBe('#/detection?area=1027%3A162');
+    expect(phone.callsOf('detection.previewStart')).toHaveLength(1);
+    expect(document.querySelector('#detection-lab-map')?.getAttribute('data-state')).toBe(
+      'current'
+    );
+  });
+
+  it('says the phone is busy and keeps what it drew when the start is refused', async () => {
+    const phone = await open(
+      '#/detection',
+      demoPhone({ 'detection.previewStart': { outcome: 'busy', retryAtMs: null } })
+    );
+    await release('minActivities');
+    expect(labAsks(phone)).toEqual(['detection.previewStart']);
+    expect(document.querySelector('[data-notice="busy"]')?.textContent).toBe(
+      'connectPage.detectionLab.busy'
+    );
+    expect(document.querySelector('#detection-lab-map')?.getAttribute('data-state')).toBe(
+      'current'
+    );
+  });
+
+  it('asks one grouping run per released grouping control, and writes no setting', async () => {
+    const phone = await open('#/detection?mode=grouping');
+    expect(phone.callsOf('detection.groupingPreview').map((call) => call.params)).toEqual([
+      { strictness: { minMatchPct: 80, endpointThreshold: 50 } },
+    ]);
+    await release('endpointThreshold');
+    expect(phone.callsOf('detection.groupingPreview').map((call) => call.params)).toEqual([
+      { strictness: { minMatchPct: 80, endpointThreshold: 50 } },
+      { strictness: { minMatchPct: 80, endpointThreshold: 60 } },
+    ]);
+    expect(labAsks(phone)).toEqual([]);
+    expect(settingWrites(phone)).toEqual([]);
+    expect(location.hash).toBe('#/detection?mode=grouping&endpointThreshold=60');
+  });
+
+  it('asks before leaving with values that differ from the saved ones', async () => {
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+    await open('#/detection?minActivities=2');
+    await act(async () => {
+      history.replaceState(null, '', `${location.pathname}#/activities`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(confirm).toHaveBeenCalledWith('connectPage.detectionLab.leave');
+    expect(location.hash).toBe('#/detection?minActivities=2');
+    confirm.mockRestore();
+  });
+
+  it('draws the header with the subtitle and the mode switch at the end, and no values heading', async () => {
+    await open('#/detection');
+    const lab = document.querySelector('#detection-lab')!;
+    expect(lab.textContent).toContain('connectPage.detectionLab.subtitle');
+    expect(lab.querySelector('[data-kit="page-header-end"] #detection-lab-mode')).not.toBeNull();
+    expect(document.querySelector('#detection-lab-values-title')).toBeNull();
+    expect(document.querySelector('.lab-area-index')?.textContent).toBe('1');
+  });
+
+  it('keeps Keep disabled until a preview of the values under trial is drawn', async () => {
+    await open(
+      '#/detection?minActivities=2',
+      demoPhone({ 'detection.previewStart': { outcome: 'busy', retryAtMs: null } })
+    );
+    expect((document.querySelector('#detection-lab-keep') as HTMLButtonElement).disabled).toBe(
+      true
+    );
+  });
+
+  it('enables Keep once the preview of the values under trial is drawn', async () => {
+    await open('#/detection?minActivities=2');
+    expect((document.querySelector('#detection-lab-keep') as HTMLButtonElement).disabled).toBe(
+      false
+    );
+  });
+
+  it('draws the held notice above the map, outside the controls', async () => {
+    await open(
+      '#/detection?minActivities=2',
+      demoPhone({ 'detection.previewStart': { outcome: 'held', retryAtMs: null } })
+    );
+    const held = document.querySelector('[data-notice="held"]')!;
+    expect(held.closest('#detection-lab-hold')).not.toBeNull();
+    expect(held.closest('#detection-lab-controls')).toBeNull();
+  });
+
+  it('draws a running preview as a card over the map with a determinate bar', async () => {
+    await open(
+      '#/detection?minActivities=2',
+      demoPhone({
+        'detection.previewProgress': {
+          state: 'running',
+          phase: 'matching',
+          completed: 3,
+          total: 6,
+          percent: 50,
+        },
+      })
+    );
+    const card = document.querySelector('#detection-lab-map #detection-lab-progress')!;
+    expect(card).not.toBeNull();
+    expect(card.querySelector('progress')?.getAttribute('value')).toBe('50');
+    expect(document.querySelector('#detection-lab-controls #detection-lab-progress')).toBeNull();
+  });
+
+  it('draws the grouping legend over the map and the library count beside the new one', async () => {
+    await open('#/detection?mode=grouping');
+    const legend = document.querySelector('#detection-lab-map #detection-lab-legend')!;
+    expect(legend.querySelectorAll('li')).toHaveLength(3);
+    expect(document.querySelector('#detection-lab-grouping-counts li')?.textContent).toContain(
+      'connectPage.detectionLab.groupingNowThen'
+    );
+  });
+
+  vaultIt('leaves without asking when nothing differs from the saved values', async () => {
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+    await open('#/detection');
+    await act(async () => {
+      history.replaceState(null, '', `${location.pathname}#/activities`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(location.hash).toBe('#/activities');
+    confirm.mockRestore();
+  });
+});
+
+describe('the way into the lab from the detection settings', () => {
+  async function pane(methods?: readonly string[]) {
+    const phone = demoPhone({}, methods);
+    renderConnect(
+      <QueryProvider client={phone.queries}>
+        <ToastProvider dismissLabel="Dismiss">
+          <DetectionPane />
+        </ToastProvider>
+      </QueryProvider>
+    );
+    await settle();
+  }
+
+  it('offers Preview on the map on a phone that lists the preview methods', async () => {
+    await pane();
+    expect(document.querySelector('#detection-lab-entry')?.getAttribute('href')).toBe(
+      '#/detection'
+    );
+  });
+
+  it('offers no way in on a phone that does not list them', async () => {
+    await pane(['link.hello', 'detection.settings', 'detection.setSectionConfig']);
+    expect(document.querySelector('#detection-pane')).not.toBeNull();
+    expect(document.querySelector('#detection-lab-entry')).toBeNull();
+  });
+});

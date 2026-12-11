@@ -18,7 +18,7 @@ describe('boundsOfLngLat', () => {
     expect(box).toEqual({ sw: [6, 45], ne: [7, 46] });
   });
 
-  it('is null when no point is finite, and when there are none', () => {
+  vaultIt('is null when no point is finite, and when there are none', () => {
     expect(boundsOfLngLat([[Number.NaN, 1]])).toBeNull();
     expect(boundsOfLngLat([])).toBeNull();
   });

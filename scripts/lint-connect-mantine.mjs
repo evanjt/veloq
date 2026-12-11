@@ -7,8 +7,9 @@
 // `web/connect/` outside `web/connect/ui/`, and `ColorSchemeScript` in any of them.
 //
 // The kit's stylesheet is imported one component at a time in `web/connect/connect.css`, so the
-// page carries only what it draws. Refused: the whole `@mantine/core` stylesheet, and a component
-// the kit imports from `@mantine/core` whose own stylesheet connect.css does not import.
+// page carries only what it draws, or in a deferred sheet under `web/connect/sheets/` that the
+// component loads before it draws. Refused: the whole `@mantine/core` stylesheet in any of them,
+// and a component the kit imports from `@mantine/core` whose own stylesheet none of them imports.
 //
 // Usage: node scripts/lint-connect-mantine.mjs [--root DIR]
 
@@ -70,22 +71,33 @@ for (const path of view.files(join(root, SOURCE))) {
   }
 }
 
-const stylesheet = view
-  .files(join(root, SOURCE))
-  .find((path) => relative(root, path).split('\\').join('/') === STYLESHEET);
-if (stylesheet) {
-  const css = view.text(stylesheet);
-  css.split('\n').forEach((line, i) => {
-    if (/@import\s+(?:url\()?['"]@mantine\/core\/styles(?:\.layer)?\.css['"]/.test(line)) {
-      failures.push(
-        `${STYLESHEET}:${i + 1} imports the whole kit stylesheet. Import the component stylesheets under @mantine/core/styles/.`
-      );
-    }
-  });
+const SHEETS = 'web/connect/sheets/';
+const stylesheets = view.files(join(root, SOURCE)).filter((path) => {
+  const rel = relative(root, path).split('\\').join('/');
+  return rel === STYLESHEET || (rel.startsWith(SHEETS) && rel.endsWith('.css'));
+});
+const main = stylesheets.find((path) => relative(root, path).split('\\').join('/') === STYLESHEET);
+if (main) {
+  const css = stylesheets.map((path) => view.text(path)).join('\n');
+  for (const path of stylesheets) {
+    const rel = relative(root, path).split('\\').join('/');
+    view
+      .text(path)
+      .split('\n')
+      .forEach((line, i) => {
+        if (/@import\s+(?:url\()?['"]@mantine\/core\/styles(?:\.layer)?\.css['"]/.test(line)) {
+          failures.push(
+            `${rel}:${i + 1} imports the whole kit stylesheet. Import the component stylesheets under @mantine/core/styles/.`
+          );
+        }
+      });
+  }
   for (const [name, from] of kitComponents) {
     if (!existsSync(join(CORE_STYLES, `${name}.layer.css`))) continue;
     if (!css.includes(`@mantine/core/styles/${name}.layer.css`)) {
-      failures.push(`${STYLESHEET} ${name} has no import of its stylesheet, and ${from} draws it.`);
+      failures.push(
+        `${STYLESHEET} ${name} has no import of its stylesheet, here or in a sheet under ${SHEETS}, and ${from} draws it.`
+      );
     }
   }
 }

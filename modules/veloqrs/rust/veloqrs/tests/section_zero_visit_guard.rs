@@ -88,6 +88,7 @@ fn assert_no_visitless_rows(db: &Connection, after: &str) {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_section_whose_members_left_the_pool_is_not_persisted() {
     let (mut engine, _tmp, path) = engine_with_sections();
     let db = Connection::open(&path).expect("raw open");
@@ -117,6 +118,7 @@ fn a_section_whose_members_left_the_pool_is_not_persisted() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 #[should_panic(expected = "apply_sections_save was handed a section with no portions")]
 fn an_auto_section_with_no_portions_at_all_trips_the_contract() {
     let (mut engine, _tmp, _path) = engine_with_sections();
@@ -134,6 +136,7 @@ fn an_auto_section_with_no_portions_at_all_trips_the_contract() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_user_defined_section_with_no_portions_still_applies() {
     let (mut engine, _tmp, _path) = engine_with_sections();
 

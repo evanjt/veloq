@@ -149,6 +149,7 @@ fn drip_order_is_set_invariant() {
 /// untouched. Paired with `reingest_different_track_updates_catalogue`: a
 /// verbatim re-ingest must be inert, a genuine change must not be.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn reingest_same_id_is_idempotent() {
     let corpus = cold_only_corpus(COLD_N);
     let pool: Vec<&LifecycleActivity> = corpus.bucket_a.iter().collect();
@@ -186,6 +187,7 @@ fn reingest_same_id_is_idempotent() {
 /// and evicts the id from the processed set on a genuine change, so the next
 /// detect re-derives the touched sections instead of short-circuiting.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn reingest_different_track_updates_catalogue() {
     let corpus = cold_only_corpus(COLD_N);
     let pool: Vec<&LifecycleActivity> = corpus.bucket_a.iter().collect();
@@ -232,6 +234,7 @@ fn reingest_different_track_updates_catalogue() {
 /// evidence-purge view of the same rows is `remove_activity_purges_evidence` in
 /// suite2_lifecycle.)
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn remove_readd_roundtrips_through_effective_removal() {
     let corpus = cold_only_corpus(COLD_N);
     let pool: Vec<&LifecycleActivity> = corpus.bucket_a.iter().collect();
@@ -287,6 +290,7 @@ fn remove_readd_roundtrips_through_effective_removal() {
 /// guard is about storage, and catalogue equality is gated by
 /// `order_free_cold_batch`.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn duplicate_in_batch_collapses_storage() {
     let corpus = cold_only_corpus(COLD_N);
     let pool: Vec<&LifecycleActivity> = corpus.bucket_a.iter().collect();

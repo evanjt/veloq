@@ -220,6 +220,28 @@ describe('the container the runner starts', () => {
     expect(args).toEqual(expect.arrayContaining(['--cpuset-cpus', '6-11']));
   });
 
+  it('sizes compiler parallelism to the memory cap, so a native build is not killed for memory', () => {
+    const args: string[] = lib.dockerArgs(base);
+    expect(args).toEqual(expect.arrayContaining(['-e', 'CARGO_BUILD_JOBS=4']));
+    expect(args).toEqual(expect.arrayContaining(['-e', 'CMAKE_BUILD_PARALLEL_LEVEL=4']));
+  });
+
+  it('never runs more compilers than its CPU cap, and at least one', () => {
+    const few: string[] = lib.dockerArgs({ ...base, limits: { memory: '64g', cpus: '2' } });
+    expect(few).toContain('CARGO_BUILD_JOBS=2');
+    const small: string[] = lib.dockerArgs({ ...base, limits: { memory: '2g', cpus: '8' } });
+    expect(small).toContain('CARGO_BUILD_JOBS=1');
+  });
+
+  it('keeps a width the caller passes', () => {
+    const args: string[] = lib.dockerArgs({
+      ...base,
+      env: { CARGO_BUILD_JOBS: '3' },
+      passEnv: ['CARGO_BUILD_JOBS'],
+    });
+    expect(args.filter((a) => a.startsWith('CARGO_BUILD_JOBS='))).toEqual(['CARGO_BUILD_JOBS=3']);
+  });
+
   it('mounts the worktree for the copy back and the git directory read-only', () => {
     const args: string[] = lib.dockerArgs(base);
     const mounts = args.filter((_, i) => args[i - 1] === '-v');

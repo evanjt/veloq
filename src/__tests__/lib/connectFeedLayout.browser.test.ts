@@ -3,8 +3,9 @@
  * 1920 by 1080, and the preview's primary action is read in the light and the dark scheme.
  *
  * Expected behaviour: the rows begin high on the page, so the list is what the window shows:
- * the first row sits above 200 px at 1080 tall, at least 16 rows of 2.7 rem lie inside the window at 900 tall, and no placeholder asks for a pick; the preview pane shows an
- * activity from the first paint. The preview's primary action is a filled button whose label
+ * the first row sits above 200 px at 1080 tall, at least 20 rows lie inside the window at 900
+ * tall, each as tall as a Routes row, and no placeholder asks for a pick; the preview pane shows
+ * an activity from the first paint. The preview's primary action is a filled button whose label
  * takes the button's colour and reads at 4.5:1 or better on its fill.
  *
  * Runs with `npm run test:map-pages`, which needs a Chromium.
@@ -122,12 +123,20 @@ describeWithChromium('the activities page layout in a headless Chromium', () => 
   );
 
   it(
-    'shows at least 16 rows inside the window at 1440 by 900',
+    'shows at least 20 rows inside the window at 1440 by 900, each as tall as a Routes row',
     async () => {
       await openAt(1440, 900);
       const seen = await connect.evaluate<Rows>(ROWS);
       const inside = seen.rows.filter((row) => row.bottom <= seen.height).length;
-      expect(inside).toBeGreaterThanOrEqual(16);
+      expect(inside).toBeGreaterThanOrEqual(20);
+      const activityRow = seen.rows[0]!.bottom - seen.rows[0]!.top;
+
+      await connect.evaluate(`location.hash = '#/routes'`);
+      await connect.until(`document.querySelector('#routes-list tbody tr[data-row]') !== null`);
+      const routeRow = await connect.evaluate<number>(
+        `document.querySelector('#routes-list tbody tr[data-row]').getBoundingClientRect().height`
+      );
+      expect(activityRow).toBe(routeRow);
     },
     TIMEOUT_MS
   );

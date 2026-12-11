@@ -159,7 +159,7 @@ describe('preview camera bounds', () => {
     expect(second.sw[0]).toBeGreaterThan(first.ne[0]);
   });
 
-  it('drops non-finite points rather than framing them', () => {
+  vaultIt('drops non-finite points rather than framing them', () => {
     const broken: LngLat[] = [
       [Number.NaN, 46.947],
       [7.44, 46.945],

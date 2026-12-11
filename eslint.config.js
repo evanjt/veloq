@@ -114,6 +114,235 @@ const scaleSelectors = [
   arithmeticSpacingSelector,
 ];
 
+// One module owns each interaction below, and every other file under src reaches the
+// underlying call through it. Each ban is a message with the selectors and import paths that
+// refuse the call, and the owner's own block drops its ban.
+const callsPackage = (call, name) =>
+  `CallExpression[callee.name="${call}"][arguments.0.value="${name}"]`;
+const packageBan = (name, message) => ({
+  syntax: [
+    { selector: callsPackage('require', name), message },
+    { selector: `ImportExpression[source.value="${name}"]`, message },
+  ],
+  paths: [{ name, message }],
+});
+// A named import or re-export of `names` from a package. It is a selector and not a
+// `no-restricted-imports` entry because that rule also refuses `import * as RN`.
+const namedImportBan = (entries, message) => ({
+  syntax: entries.flatMap(([name, importNames]) =>
+    importNames.flatMap((imported) => [
+      {
+        selector: `ImportDeclaration[source.value="${name}"] > ImportSpecifier[imported.name="${imported}"]`,
+        message,
+      },
+      {
+        selector: `ExportNamedDeclaration[source.value="${name}"] > ExportSpecifier[local.name="${imported}"]`,
+        message,
+      },
+    ])
+  ),
+  paths: [],
+});
+const genericDialogText = (key, keys, message) => ({
+  selector: `CallExpression:matches([callee.name=/^(inform|confirmAction|chooseAction)$/], [callee.property.name=/^(inform|confirmAction|chooseAction)$/]) > ObjectExpression > Property[key.name="${key}"] > CallExpression:matches([callee.name="t"], [callee.property.name="t"])[arguments.0.value=/^(${keys})$/]`,
+  message,
+});
+const noticeMessage =
+  'Show a notice through src/shared/ui/Notice.tsx, not a Paper Snackbar: it announces on iOS and holds an action open under a screen reader.';
+// react-native's `name` component, imported under any name or read through a namespace import.
+// The value import is refused and a type-only import is not.
+const rnComponentBan = (name, message, { namedImports = true } = {}) => [
+  ...(namedImports
+    ? [
+        {
+          selector: `ImportDeclaration[source.value="react-native"][importKind!="type"] > ImportSpecifier[importKind!="type"][imported.name="${name}"]`,
+          message,
+        },
+      ]
+    : []),
+  { selector: `MemberExpression[property.name="${name}"]`, message },
+];
+const ownerBans = [
+  {
+    owners: ['src/shared/ui/dialog.ts'],
+    syntax: [
+      {
+        selector:
+          'CallExpression[callee.object.name="Alert"][callee.property.name=/^(alert|prompt)$/]',
+        message:
+          'Raise dialogs through src/shared/ui/dialog.ts, not Alert: it carries the dismissal and the button order Android needs.',
+      },
+      genericDialogText(
+        'title',
+        'common\\.error|alerts\\.error',
+        'Title the dialog for what failed, not a bare error.'
+      ),
+      genericDialogText(
+        'confirmLabel',
+        'common\\.confirm',
+        'Name the action on the confirm button, not Confirm.'
+      ),
+    ],
+    paths: [],
+  },
+  {
+    owners: ['src/shared/ui/FullWindowModal.tsx'],
+    ...namedImportBan(
+      [['react-native', ['Modal']]],
+      'Open modals through FullWindowModal (src/shared/ui/FullWindowModal.tsx), not Modal from react-native: a bare Modal draws under the status bar when a banner shows.'
+    ),
+  },
+  {
+    owners: ['src/shared/ui/Notice.tsx'],
+    syntax: [
+      ...namedImportBan([['react-native-paper', ['Snackbar']]], noticeMessage).syntax,
+      { selector: 'MemberExpression[property.name="Snackbar"]', message: noticeMessage },
+    ],
+    paths: [],
+  },
+  {
+    owners: ['src/shared/app/openExternal.ts'],
+    syntax: [
+      {
+        selector:
+          'CallExpression:matches([callee.name=/^(openURL|openBrowserAsync)$/], [callee.property.name=/^(openURL|openBrowserAsync)$/], [callee.property.value=/^(openURL|openBrowserAsync)$/])',
+        message:
+          'Open it with openExternal from src/shared/app/openExternal.ts: it sends a web page to the in-app browser and falls back when the system refuses a scheme.',
+      },
+    ],
+    paths: [],
+  },
+  {
+    owners: ['src/shared/ui/haptics.ts'],
+    ...packageBan(
+      'expo-haptics',
+      'Import haptics from src/shared/ui/haptics.ts, which fires on both platforms and swallows a rejected call.'
+    ),
+  },
+  {
+    owners: ['src/features/settings/lib/shareFile.ts'],
+    syntax: [
+      ...packageBan(
+        'expo-sharing',
+        'Share through src/features/settings/lib/shareFile.ts, which owns the save target, the file name and the iPad anchor.'
+      ).syntax,
+      {
+        selector:
+          'CallExpression:matches([callee.object.name="Share"], [callee.object.property.name="Share"])[callee.property.name="share"]',
+        message:
+          'Share through src/features/settings/lib/shareFile.ts, which owns the save target, the file name and the iPad anchor.',
+      },
+    ],
+    paths: packageBan(
+      'expo-sharing',
+      'Share through src/features/settings/lib/shareFile.ts, which owns the save target, the file name and the iPad anchor.'
+    ).paths,
+  },
+  {
+    owners: ['src/shared/ui/Switch.tsx'],
+    ...namedImportBan(
+      [
+        ['react-native', ['Switch']],
+        ['react-native-paper', ['Switch']],
+      ],
+      'Draw a switch with Switch or SwitchRow from src/shared/ui: they take their colours from the theme and require a name.'
+    ),
+  },
+  {
+    owners: ['src/shared/ui/ScreenRefreshControl.tsx'],
+    syntax: rnComponentBan(
+      'RefreshControl',
+      "Pull to refresh with ScreenRefreshControl from '@/shared/ui', which takes the theme's colours and the pull haptic."
+    ),
+    paths: [],
+  },
+  {
+    owners: ['src/shared/ui/Spinner.tsx', 'src/shared/ui/Button.tsx'],
+    syntax: rnComponentBan(
+      'ActivityIndicator',
+      "Draw Spinner from '@/shared/ui' with a label, or with inControl inside a control: it takes the theme's link colour and names what is loading."
+    ),
+    paths: [],
+  },
+  {
+    // No file draws Paper's indicator: Spinner draws the platform's own. A namespace read of it is
+    // refused by the ActivityIndicator ban above.
+    owners: [],
+    ...namedImportBan(
+      [['react-native-paper', ['ActivityIndicator']]],
+      "Draw Spinner from '@/shared/ui', which is the platform's own indicator, not Paper's ActivityIndicator."
+    ),
+  },
+  {
+    owners: ['src/shared/ui/TextField.tsx', 'src/shared/ui/SearchBar.tsx'],
+    syntax: [
+      ...[
+        'ImportDeclaration[source.value=/^react-native(-paper)?$/][importKind!="type"] > ImportSpecifier[importKind!="type"][imported.name="TextInput"]',
+        'MemberExpression[property.name="TextInput"]',
+      ].map((selector) => ({
+        selector,
+        message:
+          'Draw the field with TextField from @/shared/ui, which names it by its label; a search box is SearchBar.',
+      })),
+    ],
+    paths: [],
+  },
+];
+const ownerSyntax = (except) =>
+  ownerBans.filter((ban) => ban !== except).flatMap((ban) => ban.syntax);
+const ownerPaths = (except) =>
+  ownerBans.filter((ban) => ban !== except).flatMap((ban) => ban.paths);
+const veloqrsPath = {
+  group: ['**/modules/veloqrs/src/**'],
+  message: "Import from 'veloqrs', not a relative path into its source.",
+};
+const importRule = (except) => ['error', { paths: ownerPaths(except), patterns: [veloqrsPath] }];
+// The Jest worker reads its time zone once, when it starts, so an assignment inside a suite
+// changes neither Date nor Intl and the test passes on a UTC runner whatever the code does.
+const timezoneMessage =
+  'A Jest worker reads its time zone once, so assigning process.env.TZ changes nothing. Use atUtcOffset or installUtcOffset from src/__tests__/__shared__/fixedOffsetDate.ts.';
+const timezoneSelectors = [
+  {
+    selector:
+      'AssignmentExpression[left.object.object.name="process"][left.object.property.name="env"][left.computed=false][left.property.name="TZ"]',
+    message: timezoneMessage,
+  },
+  {
+    selector:
+      'AssignmentExpression[left.object.object.name="process"][left.object.property.name="env"][left.property.value="TZ"]',
+    message: timezoneMessage,
+  },
+];
+const themeSelectors = [hexSelector, templateHexSelector, ...scaleSelectors];
+const themeExempt = [
+  'src/theme/spacing.ts',
+  'src/theme/layout.ts',
+  'src/theme/typography.ts',
+  'src/theme/colors.ts',
+  'src/theme/colourTokens.generated.ts',
+  'src/theme/tokens.generated.ts',
+  // The drawing library's own part colours, copied as data.
+  'src/features/strength/lib/bodyPaths.generated.ts',
+  'src/theme/shadows.ts',
+];
+const paletteFiles = [
+  // Basemap JSON uses source colour values.
+  'src/features/maps/components/mapStyles.ts',
+  // Imagery line ramps are measured against aerial tiles.
+  'src/features/maps/lib/gradientLineColor.ts',
+  // Demo curves are seeded source data.
+  'src/shared/demo/fitness/**',
+  // Default heart-rate zones await the C108 token decision.
+  'src/features/fitness/stores/HRZonesStore.ts',
+];
+const notTestFiles = [
+  'src/__tests__/**',
+  'src/**/*.test.ts',
+  'src/**/*.test.tsx',
+  'src/**/*.d.ts',
+  'src/**/__mocks__/**',
+];
+
 // Type-aware rules (@typescript-eslint/no-unsafe-*) are deliberately absent: they
 // need full project type information, which costs minutes on this tree. `tsc
 // --noEmit` already runs in pre-commit and in CI.
@@ -207,57 +436,55 @@ module.exports = [
   {
     // Token definitions declare the scale. Consumers in src/theme are linted.
     files: ['src/**/*.ts', 'src/**/*.tsx'],
-    ignores: [
-      'src/__tests__/**',
-      'src/theme/spacing.ts',
-      'src/theme/layout.ts',
-      'src/theme/typography.ts',
-      'src/theme/colors.ts',
-      'src/theme/colourTokens.generated.ts',
-      'src/theme/tokens.generated.ts',
-      // The drawing library's own part colours, copied as data.
-      'src/features/strength/lib/bodyPaths.generated.ts',
-      'src/theme/shadows.ts',
-    ],
+    ignores: ['src/__tests__/**', ...themeExempt],
     rules: {
-      'no-restricted-syntax': ['error', hexSelector, templateHexSelector, ...scaleSelectors],
+      'no-restricted-syntax': ['error', ...themeSelectors, ...ownerSyntax()],
     },
+  },
+  {
+    files: themeExempt,
+    rules: { 'no-restricted-syntax': ['error', ...ownerSyntax()] },
+  },
+  {
+    // Tests, mocks and declaration files may import the owned modules' underlying calls to
+    // drive or mock them. The scale rules still read the ones outside src/__tests__.
+    files: notTestFiles,
+    ignores: ['src/__tests__/**'],
+    rules: { 'no-restricted-syntax': ['error', ...themeSelectors] },
+  },
+  {
+    files: ['src/__tests__/**'],
+    rules: { 'no-restricted-syntax': ['error', ...timezoneSelectors] },
   },
   {
     // The engine module is imported by its package name. A relative path into
     // its source resolves to a different tree than 'veloqrs' in a worktree.
     files: ['src/**/*.ts', 'src/**/*.tsx'],
     ignores: ['src/__tests__/**', 'src/**/*.test.ts', 'src/**/*.test.tsx'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              group: ['**/modules/veloqrs/src/**'],
-              message: "Import from 'veloqrs', not a relative path into its source.",
-            },
-          ],
-        },
-      ],
-    },
+    rules: { 'no-restricted-imports': importRule() },
+  },
+  {
+    // Mocks and declaration files stand in for the owned packages, so only the engine rule reads.
+    files: ['src/**/*.d.ts', 'src/**/__mocks__/**'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [veloqrsPath] }] },
   },
   {
     // These palettes serve external images or seeded data, outside the app theme.
-    files: [
-      // Basemap JSON uses source colour values.
-      'src/features/maps/components/mapStyles.ts',
-      // Imagery line ramps are measured against aerial tiles.
-      'src/features/maps/lib/gradientLineColor.ts',
-      // Demo curves are seeded source data.
-      'src/shared/demo/fitness/**',
-      // Default heart-rate zones await the C108 token decision.
-      'src/features/fitness/stores/HRZonesStore.ts',
-    ],
+    files: paletteFiles,
     rules: {
-      'no-restricted-syntax': ['error', ...scaleSelectors],
+      'no-restricted-syntax': ['error', ...scaleSelectors, ...ownerSyntax()],
     },
   },
+  // Each owner module is exempt from its own ban and keeps every other rule.
+  ...ownerBans
+    .filter((ban) => ban.owners.length > 0)
+    .map((ban) => ({
+      files: ban.owners,
+      rules: {
+        'no-restricted-syntax': ['error', ...themeSelectors, ...ownerSyntax(ban)],
+        'no-restricted-imports': importRule(ban),
+      },
+    })),
   {
     // Node scripts and Jest setup run outside the app bundle.
     files: [

@@ -12,7 +12,23 @@ import { useEffect, useState } from 'react';
 import { browserEnvironment, healFailedLoad } from './loader';
 
 /** The files under `sheets/`, by name without the extension. */
-export type DeferredSheet = 'datePicker' | 'slider' | 'strength';
+export type DeferredSheet =
+  | 'calendar'
+  | 'datePicker'
+  | 'slider'
+  | 'strength'
+  | 'explore'
+  | 'volume'
+  | 'zones'
+  | 'periods'
+  | 'dashboard'
+  | 'compare'
+  | 'activity'
+  | 'routes'
+  | 'sections'
+  | 'recordings'
+  | 'settings'
+  | 'library';
 
 const loads = new Map<DeferredSheet, Promise<void>>();
 const loaded = new Set<DeferredSheet>();

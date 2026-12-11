@@ -586,12 +586,32 @@ pub(crate) mod test_globals {
         let deadline = Instant::now() + Duration::from_secs(120);
         loop {
             match poll_detection_once() {
-                Ok(DetectionPoll::Idle) => return,
+                Ok(DetectionPoll::Idle) => break,
                 Ok(_) => std::thread::sleep(Duration::from_millis(25)),
                 Err(e) => panic!("drain failed: {:?}", e),
             }
             assert!(Instant::now() < deadline, "detection never went idle");
         }
+        // A finishing worker empties the slot and publishes its outcome first,
+        // then files the failure and gives the job key back. A start read in
+        // between is refused as in flight, so the drain is not done until the
+        // key is free.
+        while detect_key_held() {
+            std::thread::sleep(Duration::from_millis(10));
+            assert!(
+                Instant::now() < deadline,
+                "the detection key was never released"
+            );
+        }
+    }
+
+    fn detect_key_held() -> bool {
+        with_persistent_engine(|engine| {
+            let generation = engine.lease_generation().ok();
+            let row = engine.job_attempt(&crate::objects::detection::detect_key());
+            matches!((generation, row), (Some(g), Ok(Some(r))) if r.lease_gen == g)
+        })
+        .unwrap_or(false)
     }
 
     /// Wait for a detached elevation pass to release its slot. The pass holds

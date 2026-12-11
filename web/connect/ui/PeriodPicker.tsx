@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { usePageActionsRegistered } from '../paletteActions';
 import { periodLabel, PRESET_LABELS, PRESETS, type Period, type PresetId } from '../period';
 import { useSheet } from '../sheets';
 import { Button } from './Button';
@@ -18,6 +19,8 @@ export function PeriodPicker(props: {
   onChange: (value: Period) => void;
   /** Presets only this page offers, listed after the shared ones. */
   extras?: readonly PresetId[];
+  /** The button's label, where the picker adds a range and does not name the window. */
+  trigger?: string;
 }) {
   const { t, i18n } = useTranslation();
   const [choosing, setChoosing] = useState(false);
@@ -28,6 +31,14 @@ export function PeriodPicker(props: {
     ...(props.extras ?? []),
     'allTime',
   ];
+  // Each preset is offered to the palette by name, so a period is chosen without the menu.
+  usePageActionsRegistered(
+    ids.map((id) => ({
+      id: `period-${id}`,
+      label: `${t('connectPage.period.label')}: ${t(PRESET_LABELS[id])}`,
+      run: () => props.onChange({ kind: 'preset', id }),
+    }))
+  );
   const open = () => {
     setDraft(props.value?.kind === 'custom' ? [props.value.from, props.value.to] : [null, null]);
     setChoosing(true);
@@ -37,7 +48,7 @@ export function PeriodPicker(props: {
     <>
       <Menu
         label={t('connectPage.period.label')}
-        trigger={periodLabel(props.value, t, i18n.language)}
+        trigger={props.trigger ?? periodLabel(props.value, t, i18n.language)}
         items={[
           ...ids.map((id) => ({
             id,

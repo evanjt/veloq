@@ -2,7 +2,11 @@
    keep the map in view beside them, its height bound to the window and not to the
    tallest thing beside it. */
 
+/* The page header sits over the split, which takes the rest of the height. */
 #sections-page {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  row-gap: var(--web-space-sm-plus);
   margin-top: 0;
   --sections-viewport: calc(100vh - var(--web-layout-topbar) - 2 * var(--page-gutter));
 }
@@ -36,12 +40,18 @@
   margin: var(--web-space-xs) 0 var(--web-space-sm);
 }
 
+#sections-names .row-thumb {
+  display: inline-flex;
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--sport-other);
+}
+
 #sections-page .filter-bar {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   gap: var(--web-space-sm);
-  margin-bottom: var(--web-space-sm);
 }
 
 .review-notice {
@@ -49,21 +59,12 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--web-space-sm);
-  margin-bottom: var(--web-space-sm);
 }
 
 .section-badges {
   display: inline-flex;
   flex-wrap: wrap;
   gap: var(--web-space-xs);
-}
-
-[data-trend='faster'] {
-  color: var(--colour-success-text);
-}
-
-[data-trend='slower'] {
-  color: var(--colour-warning-text);
 }
 
 .section-header {
@@ -175,7 +176,7 @@
   color: var(--text);
 }
 
-/* The bounds editor over the section's tabs: the readouts, the choice of what the ends run
+/* The bounds editor in the chart's place: the readouts, the choice of what the ends run
    along, and Save, Reset and Cancel in one row. */
 #section-editor {
   display: flex;

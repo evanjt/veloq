@@ -82,7 +82,8 @@ export interface MapPaneProps {
   onHover?: (id: string | null) => void;
   /** Every pointer move over the map: what is under it and where, as `[lng, lat]`. */
   onMove?: (found: PickedFeature | null, at: [number, number]) => void;
-  onClick?: (feature: PickedFeature) => void;
+  /** A click on a feature; `toggle` is true while ctrl or cmd is held. */
+  onClick?: (feature: PickedFeature, toggle: boolean) => void;
   /**
    * A right-click on the map, with the feature under it or null. A feature takes the page's own
    * menu, so the browser's is held back; anywhere else it is left alone.
@@ -604,7 +605,11 @@ function LoadedMapPane(props: MapPaneProps) {
     };
     const click = (event: maplibregl.PointerEvent) => {
       const found = pick(event.point);
-      if (found) latest.current.onClick?.(found);
+      if (found) {
+        const held = (event as unknown as { originalEvent?: MouseEvent })
+          .originalEvent;
+        latest.current.onClick?.(found, Boolean(held?.ctrlKey || held?.metaKey));
+      }
       else latest.current.onPoint?.([event.lngLat.lng, event.lngLat.lat]);
     };
     const ask = (event: maplibregl.PointerEvent) => {

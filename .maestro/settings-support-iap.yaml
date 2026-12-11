@@ -19,6 +19,7 @@
 
 appId: ${APP_ID}
 tags:
+  - core
   # In the blocking gate core. It guards a shipped App Store rejection, so it
   # has to be able to fail the gate. The gate retries a failed flow on its own
   # from a clean launch, which covers the intermittent settings scroll and
@@ -226,17 +227,19 @@ onFlowComplete:
     direction: UP
     timeout: 20000
 
-- evalScript: |
-    ${var d = new Date(); d.setDate(d.getDate() - 31); output.supportExpectedDate = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);}
-
 - tapOn:
     id: "debug-support-preset-31d"
 
 # Prove the preset was applied before attributing a missing card to the app.
+# The shown date is the device's local date, and the host's clock can sit on
+# another day, so the value is checked for shape and not computed here. The
+# SupportCard check further down is what proves the preset took effect.
 - assertVisible:
     id: "debug-screen"
 - assertVisible:
-    text: "${output.supportExpectedDate}"
+    text: '\d{4}-\d{2}-\d{2}'
+    rightOf:
+      text: "Last shown"
 
 - takeScreenshot: "screenshots/support-debug-set-31d-ago"
 

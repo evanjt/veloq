@@ -66,6 +66,12 @@
   grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   gap: var(--web-space-sm);
   padding-block: var(--web-space-xs);
+  min-height: var(--web-size-row);
+}
+
+/* A scrolling table fills up to 70vh; its placeholder holds that box. */
+[data-kit='skeleton'][data-tall] {
+  min-height: 70vh;
 }
 
 /* A card grid: cards fill the width at roughly a card's size. */
@@ -288,6 +294,30 @@
   min-height: var(--web-size-control);
 }
 
+[data-kit='page-header'] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--web-space-sm-plus);
+  min-height: var(--web-size-control);
+}
+
+[data-kit='page-header-start'] {
+  flex: 1;
+  min-width: 0;
+}
+
+[data-kit='page-header-end'] {
+  display: flex;
+  align-items: center;
+  gap: var(--web-space-sm);
+  margin-left: auto;
+}
+
+[data-kit='preview-frame'] {
+  min-width: 0;
+}
+
 [data-kit='detail-steps'] {
   display: flex;
   gap: var(--web-space-xs);
@@ -388,4 +418,58 @@
   flex-direction: column;
   gap: var(--web-space-md);
   min-width: 0;
+}
+
+/* A sectioned page's one in-page navigation: a bordered column of section links, the shown one on
+   the hover ground, then one line of the page's own rule at its foot. */
+[data-kit='section-list'] {
+  position: sticky;
+  top: var(--web-space-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-sm);
+  width: var(--web-layout-sidebar);
+  padding: var(--web-space-sm);
+  background: var(--colour-surface);
+  border: var(--stroke-1) solid var(--colour-border);
+  border-radius: var(--web-radius-md);
+}
+
+[data-kit='section-list'] ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-xxs);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+[data-kit='section-list'] a {
+  display: flex;
+  align-items: center;
+  min-height: var(--web-size-row);
+  padding: 0 var(--web-space-sm);
+  border-radius: var(--web-radius-md);
+  color: var(--colour-text-secondary);
+  text-decoration: none;
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+}
+
+[data-kit='section-list'] a:is(:hover, [aria-current='page']) {
+  color: var(--colour-text-primary);
+  background: var(--colour-state-hover);
+}
+
+[data-kit='section-list'] a:focus-visible {
+  outline: var(--focus-width) solid var(--colour-focus-ring);
+  outline-offset: calc(-1 * var(--focus-offset));
+}
+
+[data-kit='section-list'] > :not(ul) {
+  margin: 0;
+  padding: 0 var(--web-space-sm);
+  color: var(--colour-text-tertiary);
+  font-size: var(--web-type-caption-size);
+  line-height: var(--web-type-caption-line);
 }

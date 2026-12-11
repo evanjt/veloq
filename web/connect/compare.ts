@@ -4,10 +4,11 @@
 
 import type { ParseKeys } from 'i18next';
 
-import type { ChartData } from './chart';
 import type { LatLng } from './fit';
 import { clock, km, kmh } from './format';
 import type { Card, Detail } from './feedReads';
+import { floatsOf } from './link';
+import type { Methods } from './schema';
 
 export const MAX_COMPARED = 10;
 
@@ -159,23 +160,6 @@ export function passTableRows<T extends PassRow>(
 ): (T & { colour: string | null })[] {
   const colours = new Map(set.map((entry) => [entry.id, entry.colour]));
   return rows.map((row) => ({ ...row, colour: colours.get(row.id) ?? null }));
-}
-
-/**
- * The activity chart's lines for a compared set, in selection order: one per
- * id whose streams carry `key`, each in the colour the table row has.
- */
-export function compareSeries(
-  set: readonly Compared[],
-  streams: Readonly<Record<string, ChartData | null | undefined>>,
-  key: string
-): (Compared & { data: ChartData })[] {
-  const lines: (Compared & { data: ChartData })[] = [];
-  for (const entry of set) {
-    const data = streams[entry.id];
-    if (data && data.series[key]) lines.push({ ...entry, data });
-  }
-  return lines;
 }
 
 /** A compared track: its vertices as latitude and longitude, with the colour its row has. */
@@ -350,6 +334,8 @@ export type RecordFacts = {
   id: string;
   name: string | null;
   sportType?: string | null;
+  /** The wall-clock start, as stored. */
+  startDateLocal?: string | null;
   distance: number | null;
   movingTime: number | null;
   elevationGain: number | null;
@@ -364,6 +350,7 @@ export function cardOfRecord(record: RecordFacts): Card {
     id: record.id,
     name: record.name?.trim() || record.id,
     ...(record.sportType ? { sportType: record.sportType } : {}),
+    ...(record.startDateLocal ? { startDateLocal: record.startDateLocal } : {}),
     distance: record.distance,
     movingTime: record.movingTime,
     elevationGain: record.elevationGain,
@@ -373,110 +360,125 @@ export function cardOfRecord(record: RecordFacts): Card {
   };
 }
 
-/** The grid `compareGrid` resamples the lines onto. */
-export const COMPARE_GRID_POINTS = 240;
+/** The streams the compare lanes can draw, in the order the chooser lists them. */
+export const COMPARE_SERIES = ['velocity', 'heartrate', 'watts', 'cadence', 'altitude'] as const;
 
-/** The compared lines of one series on one grid of x values: a line is null where it has no sample. */
-export type CompareGrid = {
-  xs: number[];
-  lines: { id: string; colour: string; values: (number | null)[] }[];
+export type CompareType = (typeof COMPARE_SERIES)[number];
+export type CompareAxis = 'distance' | 'time';
+export type CompareTab = 'series' | 'curves';
+export type CurveKind = 'power' | 'pace' | 'hr';
+
+export const CURVE_KINDS: readonly CurveKind[] = ['power', 'pace', 'hr'];
+
+/** What the compare page draws, all of it held in the address. */
+export type CompareView = {
+  axis: CompareAxis;
+  /** The lanes chosen, in the chooser's order; every stream when the address names none. */
+  series: CompareType[];
+  tab: CompareTab;
+  curve: CurveKind;
 };
 
 /**
- * The compared lines of one series resampled onto one evenly spaced x grid, which runs from the
- * smallest start to the largest end of the compared activities. A line is interpolated between its
- * own finite samples and is null outside its own range and across a gap, so a height and a length
- * mean the same thing against another's.
- */
-export function compareGrid(
-  lines: readonly (Compared & { data: ChartData })[],
-  axis: 'distance' | 'time',
-  key: string,
-  points = COMPARE_GRID_POINTS
-): CompareGrid {
-  const own = lines.map((line) => {
-    const xs = line.data[axis];
-    const values = line.data.series[key] ?? [];
-    const segments: [number, number][][] = [];
-    let open: [number, number][] | null = null;
-    values.forEach((value, at) => {
-      const x = xs[at];
-      if (!Number.isFinite(value) || x === undefined || !Number.isFinite(x)) {
-        open = null;
-        return;
-      }
-      if (!open) {
-        open = [];
-        segments.push(open);
-      }
-      open.push([x, value]);
-    });
-    return { line, segments };
-  });
-  const samples = own.flatMap((entry) => entry.segments.flat());
-  if (samples.length === 0) return { xs: [], lines: [] };
-  const low = Math.min(...samples.map(([x]) => x));
-  const high = Math.max(...samples.map(([x]) => x));
-  const count = high > low ? Math.max(2, points) : 1;
-  const xs = Array.from({ length: count }, (_, at) =>
-    count === 1 ? low : low + ((high - low) * at) / (count - 1)
-  );
-  return {
-    xs,
-    lines: own.map(({ line, segments }) => ({
-      id: line.id,
-      colour: line.colour,
-      values: xs.map((x) => {
-        const segment = segments.find((run) => {
-          const start = run[0];
-          const end = run[run.length - 1];
-          return start !== undefined && end !== undefined && x >= start[0] && x <= end[0];
-        });
-        const after = segment?.findIndex(([at]) => at >= x) ?? -1;
-        const to = segment?.[after];
-        if (!segment || !to) return null;
-        const from = segment[after - 1];
-        if (!from || to[0] === x) return to[1];
-        return from[1] + ((to[1] - from[1]) * (x - from[0])) / (to[0] - from[0]);
-      }),
-    })),
-  };
-}
-
-/** The series the shared chart can draw, in the order its picker lists them. */
-export const COMPARE_SERIES = ['velocity', 'heartrate', 'watts', 'cadence', 'altitude'] as const;
-
-/** The first of `COMPARE_SERIES` that some compared activity holds, or null. */
-export function firstSeries(
-  streams: Readonly<Record<string, ChartData | null | undefined>>
-): (typeof COMPARE_SERIES)[number] | null {
-  return (
-    COMPARE_SERIES.find((key) => Object.values(streams).some((data) => data?.series[key])) ?? null
-  );
-}
-
-export type CompareAxis = 'distance' | 'time';
-
-/** What the compare chart draws: its x axis and its series, which the address holds. */
-export type CompareView = { axis: CompareAxis; series: string | null };
-
-/**
- * The view an address names. A missing or unknown axis is distance, and a series that is missing,
- * unknown or not held by any compared activity is the first of `held` in the picker's order.
+ * The view an address names. A missing or unknown axis is distance, unknown or repeated streams
+ * are left out, and no stream named at all means every one, in the chooser's order.
  */
 export function readCompareView(
   axis: string | null,
   series: string | null,
-  held: readonly string[]
+  tab: string | null = null,
+  curve: string | null = null
 ): CompareView {
-  const first = COMPARE_SERIES.find((key) => held.includes(key)) ?? null;
-  const chosen = COMPARE_SERIES.find((key) => key === series && held.includes(key)) ?? first;
-  return { axis: axis === 'time' ? 'time' : 'distance', series: chosen };
+  const named = (series ?? '').split(',');
+  const chosen = COMPARE_SERIES.filter((key) => named.includes(key));
+  return {
+    axis: axis === 'time' ? 'time' : 'distance',
+    series: chosen.length > 0 ? chosen : [...COMPARE_SERIES],
+    tab: tab === 'curves' ? 'curves' : 'series',
+    curve: CURVE_KINDS.find((kind) => kind === curve) ?? 'power',
+  };
 }
 
 /** The query values a view writes, null where the default needs none, for `withQuery`. */
-export function compareViewQuery(view: CompareView): Record<'axis' | 'series', string | null> {
-  return { axis: view.axis === 'distance' ? null : view.axis, series: view.series };
+export function compareViewQuery(
+  view: CompareView
+): Record<'axis' | 'series' | 'tab' | 'curve', string | null> {
+  return {
+    axis: view.axis === 'distance' ? null : view.axis,
+    series: view.series.length === COMPARE_SERIES.length ? null : view.series.join(','),
+    tab: view.tab === 'series' ? null : view.tab,
+    curve: view.curve === 'power' ? null : view.curve,
+  };
+}
+
+/** The most points one grid may hold, which the engine caps at the same number. */
+export const MAX_GRID_POINTS = 2000;
+const GRID_STEP = 100;
+
+/** The grid points to ask for a chart `width` pixels wide: whole steps, so a small resize asks nothing new. */
+export function gridPoints(width: number): number {
+  const steps = Math.max(1, Math.ceil(width / GRID_STEP));
+  return Math.min(MAX_GRID_POINTS, steps * GRID_STEP);
+}
+
+/** The one `compare.series` ask for a set, the view's axis and every chosen stream. */
+export function compareSeriesAsk(ids: readonly string[], view: CompareView, points: number) {
+  return { ids: [...ids], axis: view.axis, types: [...view.series], points };
+}
+
+/** One lane: a stream, with each compared activity's values on the shared grid, NaN where it has none. */
+export type CompareLane = {
+  series: CompareType;
+  activities: (Compared & { values: number[] })[];
+};
+
+export type CompareLanes = {
+  xs: number[];
+  lanes: CompareLane[];
+  /** The streams each activity has no sample of in a lane that is drawn, by id. */
+  missing: Record<string, CompareType[]>;
+};
+
+/**
+ * The lanes an answer holds, in the order asked: a lane for each stream some activity has a sample
+ * of, each activity in the colour its row has. The values are kept as the engine wrote them, a
+ * gap as NaN. An activity the answer lacks, or holds no sample of a drawn lane, is named in `missing`.
+ */
+export function compareLanes(
+  answer: Pick<Methods['compare.series']['result'], 'xs' | 'activities'>,
+  set: readonly Compared[],
+  asked: readonly CompareType[]
+): CompareLanes {
+  const xs = Array.from(floatsOf(answer.xs));
+  if (xs.length === 0) return { xs: [], lanes: [], missing: {} };
+  const missing: Record<string, CompareType[]> = {};
+  const lanes: CompareLane[] = [];
+  for (const series of asked) {
+    const activities = set.map((entry) => {
+      const line = answer.activities
+        .find((activity) => activity.id === entry.id)
+        ?.lines.find((candidate) => candidate.series === series);
+      return { ...entry, values: line ? Array.from(floatsOf(line.values)) : [] };
+    });
+    if (!activities.some((entry) => entry.values.some(Number.isFinite))) continue;
+    lanes.push({ series, activities });
+    for (const entry of activities) {
+      if (!entry.values.some(Number.isFinite)) (missing[entry.id] ??= []).push(series);
+    }
+  }
+  return { xs, lanes, missing };
+}
+
+/** The id after `lit` stepped `step` places through `ids`, wrapping; the first or last from none. */
+export function steppedLit(
+  ids: readonly string[],
+  lit: string | null,
+  step: 1 | -1
+): string | null {
+  if (ids.length === 0) return null;
+  const at = lit === null ? -1 : ids.indexOf(lit);
+  if (at < 0) return (step === 1 ? ids[0] : ids[ids.length - 1]) ?? null;
+  return ids[(at + step + ids.length) % ids.length] ?? null;
 }
 
 /** The set with `id` added at the end; unchanged when it is held already or the set is at `max`. */

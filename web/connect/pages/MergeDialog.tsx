@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { epochDayKeyUtc } from '@/shared/format/format';
 
 import { km } from '../format';
-import { Button, Dialog } from '../ui';
+import { Alert, Button, Dialog } from '../ui';
 import type { Methods } from '../schema';
 
 const NO_NAME = 'connectPage.routes.unnamedSection';
@@ -25,30 +25,56 @@ export function MergeDialog({
   pending,
   onCancel,
   onConfirm,
+  swap,
+  refusal,
 }: {
   kept: { name: string | null; distanceMeters: number; visitCount: number };
   pending: MergePending | null;
   onCancel: () => void;
   onConfirm: () => void;
+  /**
+   * Where the merge is asked of two chosen sections rather than from one section's page: the
+   * section that leaves, and the way to keep it instead.
+   */
+  swap?: { onSwap: () => void };
+  /** The engine's refusal of a pair that cannot merge, shown in place of the preview. */
+  refusal?: string | null;
 }) {
   const { t } = useTranslation();
   return (
     <Dialog
-      open={pending !== null}
-      title={t('connectPage.sections.mergeTitle', {
-        name: pending?.candidate.name ?? t(NO_NAME),
-      })}
+      open={pending !== null || Boolean(refusal)}
+      title={
+        swap
+          ? t('connectPage.sections.mergeTitlePair', {
+              merged: pending?.candidate.name ?? t(NO_NAME),
+              kept: kept.name ?? t(NO_NAME),
+            })
+          : t('connectPage.sections.mergeTitle', {
+              name: pending?.candidate.name ?? t(NO_NAME),
+            })
+      }
       description={t('connectPage.sections.mergeBody', { count: pending?.dropped.length ?? 0 })}
       onClose={onCancel}
       actions={
         <>
           <Button onClick={onCancel}>{t('connectPage.sections.cancel')}</Button>
-          <Button variant="destructive" onClick={onConfirm}>
-            {t('connectPage.sections.merge')}
-          </Button>
+          {swap && !refusal ? (
+            <Button onClick={swap.onSwap}>
+              {t('connectPage.sections.mergeKeepOther', {
+                name: pending?.candidate.name ?? t(NO_NAME),
+              })}
+            </Button>
+          ) : null}
+          {refusal ? null : (
+            <Button variant="destructive" onClick={onConfirm}>
+              {t('connectPage.sections.merge')}
+            </Button>
+          )}
         </>
       }
     >
+      {refusal ? <Alert tone="error">{refusal}</Alert> : null}
       <p className="meta">
         {t('connectPage.sections.mergeKept', {
           name: kept.name ?? t(NO_NAME),

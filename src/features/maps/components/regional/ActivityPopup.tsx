@@ -9,7 +9,7 @@ import type { ActivityBoundsItem, ActivityMapData } from '@/types';
 import { useFocusOnAppear } from '@/shared/ui/useFocusOnAppear';
 import { motionSpring, motionTiming } from '@/shared/ui/reduceMotion';
 import { duration, iconSize } from '@/theme';
-import { MapPopup } from './MapPopup';
+import { MapPopup, type MapPopupEffort } from './MapPopup';
 
 const FADE_IN_MS = duration.instant;
 
@@ -19,8 +19,17 @@ export interface SelectedActivity {
   isLoading: boolean;
 }
 
+/** What the activity page leads with beyond the summary: the sections where it holds the record. */
+export interface MapActivityPreview {
+  records: { sectionName: string; timeSeconds: number }[];
+}
+
+const NO_PREVIEW: MapActivityPreview = { records: [] };
+
 interface ActivityPopupProps {
   selected: SelectedActivity | null;
+  /** The activity page's head, read by the caller from the page's own reads */
+  preview?: MapActivityPreview | undefined;
   bottom: number;
   /** Tallest the card may grow before its body scrolls */
   maxHeight?: number | undefined;
@@ -35,6 +44,7 @@ interface ActivityPopupProps {
  */
 export const ActivityPopup = memo(function ActivityPopup({
   selected,
+  preview = NO_PREVIEW,
   bottom,
   maxHeight,
   onZoom,
@@ -112,6 +122,12 @@ export const ActivityPopup = memo(function ActivityPopup({
     return null;
   }
 
+  const efforts: MapPopupEffort[] = preview.records.map((record, index) => ({
+    testID: `activity-popup-record-${index}`,
+    label: record.sectionName,
+    value: formatDuration(record.timeSeconds),
+  }));
+
   return (
     <MapPopup
       testID="activity-popup"
@@ -138,6 +154,7 @@ export const ActivityPopup = memo(function ActivityPopup({
           value: formattedDuration ? t('activity.movingTime', { duration: formattedDuration }) : '',
         },
       ]}
+      efforts={efforts}
       viewDetails={{
         testID: 'activity-popup-view-details',
         onPress: onViewDetails,

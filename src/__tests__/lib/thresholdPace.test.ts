@@ -38,7 +38,7 @@ describe('formatPaceText', () => {
 });
 
 describe('readEffectiveDay', () => {
-  it('takes today for an empty field', () => {
+  vaultIt('takes today for an empty field', () => {
     expect(readEffectiveDay('  ', '2026-06-17')).toBe('2026-06-17');
   });
 

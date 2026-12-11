@@ -1,9 +1,12 @@
-// A table's selection as one zip of the chosen format. Each selected row is asked of the phone's
-// own export method, the files it answers go into the archive, and a row with no file is named
-// in the outcome rather than dropped silently. The page builds no GPX or FIT of its own.
+// A table's selection as one zip of the chosen format. A selection of activities goes to the
+// export builder, which the phone writes as one archive, when the phone answers its estimate.
+// Otherwise each selected row is asked of the phone's own export method, the files it answers go
+// into the archive, and a row with no file is named in the outcome rather than dropped silently.
+// The page builds no GPX or FIT of its own.
 
 import { fitToSave, gpxToSave, type ActivityFitAnswer, type ActivityGpxAnswer } from './activity';
 import { saveBytes } from './download';
+import { exportBuilderHref } from './exportBuilder';
 import { bytesOf } from './link';
 import type { QueryClient } from './query';
 import type { FfiLinkFitFile, FfiLinkGpxFile } from './schema';
@@ -51,6 +54,22 @@ export function selectionListed(
   format: SelectionFormat
 ): boolean {
   return queries?.lists(METHODS[kind][format]) ?? false;
+}
+
+/**
+ * The export builder's address for a selection of more than one activity, on a phone that answers
+ * the builder's estimate; null when the selection is exported row by row: one activity, routes,
+ * sections, or a phone from before the builder.
+ */
+export function builderHrefOf(
+  queries: QueryClient,
+  kind: SelectionKind,
+  format: SelectionFormat,
+  rows: readonly SelectionRow[]
+): string | null {
+  if (kind !== 'activity' || !queries.lists('export.estimate')) return null;
+  const keys = rows.flatMap((row) => (row.id === null ? [] : [row.id]));
+  return keys.length > 1 ? exportBuilderHref(keys, format) : null;
 }
 
 /** The file the phone wrote for one row, or null when it wrote none. */

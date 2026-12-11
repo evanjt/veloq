@@ -1,5 +1,5 @@
-// The insights page's reads: the settings its cards depend on, then the bundle
-// over the windows those settings choose. A phone without the settings read
+// The insights page's reads: the settings its cards depend on and the bundle
+// over the windows those settings choose, asked together. A phone without the settings read
 // gets the defaults; one without the bundle read says so in the page.
 
 import {
@@ -21,18 +21,19 @@ export type InsightsRead = {
   retry: () => void;
 };
 
+/**
+ * Both reads go out in one round. The bundle is asked with the route switch
+ * on until the settings answer, and asked again only when they say it is off.
+ */
 export function useInsights(): InsightsRead {
   const settings = useRead('settings.get', { keys: INSIGHT_SETTING_KEYS });
-  const settled = !settings.loading;
-  const data = useRead(
-    'insights.data',
-    settled ? insightsAsk(insightsSettings(settings.data, '')) : null
-  );
+  const chosen = insightsSettings(settings.data, '');
+  const data = useRead('insights.data', insightsAsk(chosen));
   const held = settings.data !== undefined || data.data !== undefined;
   return {
     parts: held ? { settings: settings.data, data: data.data } : undefined,
     error: data.data === undefined ? data.error : null,
-    loading: !settled || data.loading,
+    loading: data.loading,
     retry: data.retry,
   };
 }

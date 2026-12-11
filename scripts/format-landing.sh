@@ -36,8 +36,24 @@ done <<EOF_FILES
 $files
 EOF_FILES
 
-node_modules/.bin/prettier --config config/.prettierrc --ignore-path config/.prettierignore \
-  --write --log-level warn "$@"
+# A prettier that dies of a signal (a core dump is 134) says nothing about the files, so it runs
+# once more, and a second crash is reported as the gate's failure (exit 75). An ordinary error
+# exit is the build's own.
+run_prettier() {
+  node_modules/.bin/prettier --config config/.prettierrc --ignore-path config/.prettierignore \
+    --write --log-level warn "$@"
+}
+prettier_status=0
+run_prettier "$@" || prettier_status=$?
+if [ "$prettier_status" -ge 128 ]; then
+  prettier_status=0
+  run_prettier "$@" || prettier_status=$?
+  if [ "$prettier_status" -ge 128 ]; then
+    echo "format-landing: prettier crashed twice (exit $prettier_status), which is the gate's fault and not the build's" >&2
+    exit 75
+  fi
+fi
+[ "$prettier_status" -eq 0 ] || exit "$prettier_status"
 
 if git diff --quiet -- "$@"; then
   exit 0

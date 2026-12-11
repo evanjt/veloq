@@ -375,7 +375,7 @@ fn only_free_space_limits_the_size_of_an_archive() {
     let refused = spools
         .begin_with_free(root.path(), FIRST, &big, Some(4 * gib))
         .unwrap_err();
-    assert!(refused.contains("free space"), "{refused}");
+    assert_eq!(refused, format!("{NO_ROOM}{} bytes free", 4 * gib));
 }
 
 /// Scenario: archives named as tars are offered.
@@ -604,11 +604,10 @@ fn a_begin_larger_than_free_space_less_the_margin_is_refused() {
     let mut spools = Spools::default();
 
     let tight = data.len() as u64 + FREE_SPACE_MARGIN - 1;
-    assert!(
-        spools
-            .begin_with_free(root.path(), FIRST, &ask, Some(tight))
-            .is_err()
-    );
+    let refused = spools
+        .begin_with_free(root.path(), FIRST, &ask, Some(tight))
+        .unwrap_err();
+    assert_eq!(refused, format!("no room on the phone: {tight} bytes free"));
     assert!(!spool_of(root.path(), &data).exists());
     assert!(spools.imports.is_empty());
 

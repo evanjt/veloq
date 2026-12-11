@@ -37,7 +37,7 @@ describe('pickRequestedAttempt', () => {
     expect(pickRequestedAttempt(points, 'other', 'forward')?.id).toBe('other-r');
   });
 
-  it('returns undefined for an activity not plotted', () => {
+  vaultIt('returns undefined for an activity not plotted', () => {
     expect(pickRequestedAttempt(points, 'missing', 'forward')).toBeUndefined();
   });
 });

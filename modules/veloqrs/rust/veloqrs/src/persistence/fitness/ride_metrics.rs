@@ -634,7 +634,7 @@ impl PersistentEngine {
         }
         let scored = scored_value.to_string();
         let row = crate::net::intervals::metrics_from_body(&scored, date, id)?;
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        crate::persistence::begin_write_txn(&self.db)?;
         let written = (|| {
             self.db.execute(
                 "UPDATE activity_bodies SET raw = ?2, updated_at = strftime('%s', 'now')
@@ -652,7 +652,7 @@ impl PersistentEngine {
         match written {
             Ok(()) => crate::persistence::commit_write_txn(&self.db)?,
             Err(error) => {
-                let _ = self.db.execute_batch("ROLLBACK");
+                crate::persistence::rollback_write_txn(&self.db);
                 return Err(error);
             }
         }

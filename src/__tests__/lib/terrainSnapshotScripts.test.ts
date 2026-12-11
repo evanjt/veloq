@@ -1,13 +1,4 @@
 import { runInNewContext } from 'node:vm';
-/**
- * Contract tests for the snapshot render script generator.
- *
- * Scenario: the same generator now produces two render modes - the 3D terrain
- * drape and a flat top-down basemap for feed cards without interesting terrain.
- * Expected behaviour: flat scripts contain no terrain/sky/hillshade injection,
- * carry pitch 0, and 3D output is unchanged by the flat flag's existence.
- */
-
 import {
   buildRenderSnapshotScript,
   snapshotRenderScript,
@@ -20,6 +11,18 @@ import type {
   SnapshotRequest,
   SnapshotStylesHeld,
 } from '@/features/maps/lib/htmlBuilders/terrainSnapshotScripts';
+import { bootWorkerPage } from '../__shared__/snapshotWorkerPage';
+import type { WorkerPage } from '../__shared__/snapshotWorkerPage';
+import type { TerrainCamera } from '@/features/maps/lib/cameraAngle';
+import type { MapStyleType } from '@/features/maps/components/mapStyles';
+/**
+ * Contract tests for the snapshot render script generator.
+ *
+ * Scenario: the same generator now produces two render modes - the 3D terrain
+ * drape and a flat top-down basemap for feed cards without interesting terrain.
+ * Expected behaviour: flat scripts contain no terrain/sky/hillshade injection,
+ * carry pitch 0, and 3D output is unchanged by the flat flag's existence.
+ */
 
 /**
  * What one request runs on the page: the page's render function, as the
@@ -416,5 +419,567 @@ describe('a request to a worker page that holds its style', () => {
     const held: SnapshotStylesHeld = new Map([['light', '{"version":8}']]);
 
     expect(registrations(buildRenderSnapshotScript(makeRequest(), 0, 1, held))).toBe(1);
+  });
+});
+
+describe('snapshot captures only complete picture', () => {
+  /**
+   * Scenario: the worker page captured a render whose tiles were still loading
+   * once five seconds had passed, captured a turned camera after two and a half
+   * whatever had arrived, and captured over one failed tile. MapLibre counts an
+   * errored tile as loaded, so a failure reaches the page only as an error event.
+   * A posted `snapshot` is saved as final and never asked for again.
+   *
+   * Expected behaviour: the page posts `snapshot` only for a render whose style
+   * has loaded with no counted tile error, and anything less is a
+   * `snapshotError`, which the host retries.
+   */
+
+  const camera: TerrainCamera = { center: [8.55, 47.45], zoom: 12, bearing: 0, pitch: 60 };
+
+  const request = (activityId = 'ride-dark'): SnapshotRequest => ({
+    activityId,
+    coordinates: [
+      [8.5, 47.4],
+      [8.6, 47.5],
+    ],
+    camera,
+    cameraPinned: true,
+    mapStyle: 'dark',
+  });
+
+  const tileError = (sourceId: string, status: number) => ({
+    sourceId,
+    error: { status, message: status === 0 ? 'Failed to fetch' : `HTTP ${status}` },
+  });
+
+  const results = (page: WorkerPage) =>
+    page.posted.filter((m) => m.type === 'snapshot' || m.type === 'snapshotError');
+
+  /** A first render that loads, so the next one on the same style takes the fast path. */
+  function warmFastPath(page: WorkerPage) {
+    page.render(request('ride-first'), 1);
+    jest.advanceTimersByTime(400);
+    expect(results(page)).toEqual([expect.objectContaining({ type: 'snapshot', gen: 1 })]);
+    page.map.getSource.mockImplementation((id: string) => (id === 'terrain' ? {} : null));
+  }
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  describe('a render still loading', () => {
+    it('is not captured at five seconds and fails at the hard timeout', () => {
+      const page = bootWorkerPage();
+      page.map.isStyleLoaded.mockReturnValue(false);
+
+      page.render(request(), 1);
+      jest.advanceTimersByTime(5400);
+      expect(results(page)).toEqual([]);
+
+      jest.advanceTimersByTime(700);
+      expect(results(page)).toEqual([expect.objectContaining({ type: 'snapshotError', gen: 1 })]);
+    });
+
+    it('fails on the fast path rather than being captured', () => {
+      const page = bootWorkerPage();
+      warmFastPath(page);
+      page.map.isStyleLoaded.mockReturnValue(false);
+
+      page.render(request(), 2);
+      jest.advanceTimersByTime(6100);
+
+      const second = results(page).slice(1);
+      expect(second).toEqual([expect.objectContaining({ type: 'snapshotError', gen: 2 })]);
+    });
+
+    it('fails at the render deadline after a turned camera whose new tiles never arrive', () => {
+      const page = bootWorkerPage();
+      const turned: TerrainCamera = { ...camera, bearing: 180 };
+      page.window._pickUnhiddenCamera = () => {
+        page.map.isStyleLoaded.mockReturnValue(false);
+        return turned;
+      };
+
+      page.render({ ...request(), cameraPinned: false }, 1);
+      jest.advanceTimersByTime(200);
+      expect(page.map.jumpTo).toHaveBeenLastCalledWith(
+        expect.objectContaining({ bearing: turned.bearing })
+      );
+      jest.advanceTimersByTime(5200);
+      expect(results(page)).toEqual([]);
+
+      jest.advanceTimersByTime(700);
+      expect(results(page)).toEqual([expect.objectContaining({ type: 'snapshotError', gen: 1 })]);
+    });
+
+    it('is captured once a turned camera has loaded', () => {
+      const page = bootWorkerPage();
+      page.window._pickUnhiddenCamera = () => {
+        page.map.isStyleLoaded.mockReturnValue(false);
+        setTimeout(() => page.map.isStyleLoaded.mockReturnValue(true), 3000);
+        return { ...camera, bearing: 180 };
+      };
+
+      page.render({ ...request(), cameraPinned: false }, 1);
+      jest.advanceTimersByTime(3600);
+
+      expect(results(page)).toEqual([expect.objectContaining({ type: 'snapshot', gen: 1 })]);
+    });
+  });
+
+  describe('a render with a failed tile', () => {
+    it('fails on one network error from the vector source', () => {
+      const page = bootWorkerPage();
+
+      page.render(request(), 1);
+      page.map.emit('error', tileError('openmaptiles', 0));
+      jest.advanceTimersByTime(400);
+
+      expect(results(page)).toEqual([
+        expect.objectContaining({ type: 'snapshotError', gen: 1, tileErrors: 1 }),
+      ]);
+    });
+
+    it('fails on one failed tile on the fast path', () => {
+      const page = bootWorkerPage();
+      warmFastPath(page);
+
+      page.render(request(), 2);
+      page.map.emit('error', tileError('terrain', 502));
+      jest.advanceTimersByTime(400);
+
+      expect(results(page).slice(1)).toEqual([
+        expect.objectContaining({ type: 'snapshotError', gen: 2, tileErrors: 1 }),
+      ]);
+    });
+
+    vaultIt.each(['terrain', 'openmaptiles', 'satellite-global'])(
+      'fails on a 404 from %s',
+      (sourceId) => {
+        const page = bootWorkerPage();
+
+        page.render(request(), 1);
+        page.map.emit('error', tileError(sourceId, 404));
+        jest.advanceTimersByTime(400);
+
+        expect(results(page)).toEqual([
+          expect.objectContaining({ type: 'snapshotError', gen: 1, tileErrors: 1 }),
+        ]);
+      }
+    );
+  });
+
+  it('captures a render that loaded with no error', () => {
+    const page = bootWorkerPage();
+
+    page.render(request(), 1);
+    jest.advanceTimersByTime(400);
+
+    expect(results(page)).toEqual([
+      expect.objectContaining({ type: 'snapshot', gen: 1, tileErrors: 0, tileThrottles: 0 }),
+    ]);
+  });
+});
+
+describe('snapshot gap probe reads background', () => {
+  /**
+   * Scenario: a satellite 3D preview was stored with a third of its frame drawn
+   * as the style's own `background` layer, a flat navy that MapLibre paints
+   * wherever no imagery tile drew. The gap probe looked for a hand-written blue
+   * range the navy falls outside, and only sampled the middle of the frame, so a
+   * whole frame of it, or a missing far corner, posted a finished `snapshot`.
+   *
+   * Expected behaviour: a 3D render samples a grid over the whole frame below
+   * the horizon, and three samples of the satellite style's background, or of
+   * pure black where a terrain tile failed, make it a `snapshotError`. On the
+   * light and dark styles bare land is drawn as the background, so a frame of it
+   * is a finished picture.
+   */
+
+  type Rgb = [number, number, number];
+
+  const WIDTH = 1080;
+  const HEIGHT = 720;
+
+  const SATELLITE_BACKGROUND: Rgb = [0x0a, 0x16, 0x28];
+  const DARK_BACKGROUND: Rgb = [0x0e, 0x0e, 0x0e];
+  const LIGHT_BACKGROUND: Rgb = [0xf8, 0xf4, 0xf0];
+  const BLACK: Rgb = [0, 0, 0];
+
+  /** Forest, field and scree, none of them near any style's background. */
+  function imagery(x: number, y: number): Rgb {
+    const shades: Rgb[] = [
+      [62, 88, 51],
+      [141, 128, 92],
+      [118, 116, 109],
+    ];
+    return shades[(Math.floor(x / 97) + Math.floor(y / 61)) % shades.length];
+  }
+
+  const request = (mapStyle: MapStyleType, pitch = 60): SnapshotRequest => ({
+    activityId: 'hike-ridge',
+    coordinates: [
+      [9.71, 46.52],
+      [9.78, 46.56],
+    ],
+    camera: { center: [9.745, 46.54], zoom: 12.5, bearing: 30, pitch },
+    cameraPinned: true,
+    mapStyle,
+  });
+
+  function capture(
+    mapStyle: MapStyleType,
+    pixelAt: (x: number, y: number) => Rgb,
+    pitch?: number
+  ): Record<string, unknown>[] {
+    jest.useFakeTimers();
+    try {
+      const page: WorkerPage = bootWorkerPage({ pixelAt });
+      page.render(request(mapStyle, pitch), 1);
+      jest.advanceTimersByTime(400);
+      return page.posted.filter((m) => m.type === 'snapshot' || m.type === 'snapshotError');
+    } finally {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
+  }
+
+  const finished = [expect.objectContaining({ type: 'snapshot', gen: 1 })];
+  const refused = [expect.objectContaining({ type: 'snapshotError', gen: 1 })];
+
+  /** The far top-left corner of the frame, where a pitched view's last tiles land. */
+  const inTopLeft = (x: number, y: number) => x / WIDTH + y / HEIGHT < 0.8;
+
+  describe('a satellite 3D render', () => {
+    it('is refused when every pixel is the style background', () => {
+      expect(capture('satellite', () => SATELLITE_BACKGROUND)).toEqual(refused);
+    });
+
+    it('is refused when the far top-left corner is the style background', () => {
+      const pixelAt = (x: number, y: number) =>
+        inTopLeft(x, y) ? SATELLITE_BACKGROUND : imagery(x, y);
+
+      expect(capture('satellite', pixelAt)).toEqual(refused);
+    });
+
+    it('is refused when a background a shade off the style colour covers the frame', () => {
+      const [r, g, b] = SATELLITE_BACKGROUND;
+
+      expect(capture('satellite', () => [r + 3, g - 3, b + 2])).toEqual(refused);
+    });
+
+    it('is finished when no pixel is the style background', () => {
+      expect(capture('satellite', imagery)).toEqual(finished);
+    });
+
+    it('is finished with two background samples, under the threshold of three', () => {
+      // The grid's top row sits at an eighth of the height, its columns at a
+      // tenth, three tenths and so on, so this covers its first two samples.
+      const pixelAt = (x: number, y: number) =>
+        y < HEIGHT / 4 && x < WIDTH * 0.4 ? SATELLITE_BACKGROUND : imagery(x, y);
+
+      expect(capture('satellite', pixelAt)).toEqual(finished);
+    });
+
+    it('does not count the sky above the horizon of a steep camera', () => {
+      // At pitch 80 under a 36.87 degree field of view the horizon crosses the
+      // frame about a quarter of the way down, so the grid's top row is sky.
+      const pixelAt = (x: number, y: number) =>
+        y < HEIGHT * 0.2 ? SATELLITE_BACKGROUND : imagery(x, y);
+
+      expect(capture('satellite', pixelAt, 80)).toEqual(finished);
+    });
+
+    it('counts the same row as ground at the pitch the feed draws', () => {
+      const pixelAt = (x: number, y: number) =>
+        y < HEIGHT * 0.2 ? SATELLITE_BACKGROUND : imagery(x, y);
+
+      expect(capture('satellite', pixelAt, 60)).toEqual(refused);
+    });
+  });
+
+  describe.each([
+    ['dark', DARK_BACKGROUND],
+    ['light', LIGHT_BACKGROUND],
+  ] as const)('a %s 3D render', (mapStyle, background) => {
+    it('is finished when every pixel is the style background, which is bare land', () => {
+      expect(capture(mapStyle, () => background)).toEqual(finished);
+    });
+
+    it('is finished when the far top-left corner is the style background', () => {
+      const pixelAt = (x: number, y: number) => (inTopLeft(x, y) ? background : imagery(x, y));
+
+      expect(capture(mapStyle, pixelAt)).toEqual(finished);
+    });
+
+    it('is refused when the far top-left corner is pure black, a failed terrain tile', () => {
+      const pixelAt = (x: number, y: number) => (inTopLeft(x, y) ? BLACK : imagery(x, y));
+
+      expect(capture(mapStyle, pixelAt)).toEqual(refused);
+    });
+
+    it('is finished when no pixel is a gap', () => {
+      expect(capture(mapStyle, imagery)).toEqual(finished);
+    });
+  });
+
+  it('refuses a satellite render whose far corner is pure black', () => {
+    const pixelAt = (x: number, y: number) => (inTopLeft(x, y) ? BLACK : imagery(x, y));
+
+    expect(capture('satellite', pixelAt)).toEqual(refused);
+  });
+});
+
+describe('snapshot light style fetch fails', () => {
+  /**
+   * Scenario: a light preview used to fetch the hosted style before it mounted
+   * anything, so a failed fetch left an empty map captured as a finished preview.
+   *
+   * Expected behaviour: the light style is bundled, so the page fetches nothing
+   * and mounts it in full on every render, offline included.
+   */
+
+  const request = (activityId: string): SnapshotRequest => ({
+    activityId,
+    coordinates: [
+      [8.5, 47.4],
+      [8.6, 47.5],
+    ],
+    camera: { center: [8.55, 47.45], zoom: 12, bearing: 0, pitch: 0 },
+    mapStyle: 'light',
+    flat: true,
+  });
+
+  async function settle(ms: number) {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    jest.advanceTimersByTime(ms);
+  }
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  it('mounts the bundled style without touching the network', async () => {
+    const fetch = jest.fn(() => Promise.reject(new Error('Network request failed')));
+    const page = bootWorkerPage({ fetch });
+
+    page.render(request('ride-1'), 1);
+    await settle(300);
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(page.map.setStyle).toHaveBeenCalledTimes(1);
+    expect(Object.keys(page.map.setStyle.mock.calls[0][0].sources).length).toBeGreaterThan(0);
+    expect(page.posted.some((m) => m.type === 'snapshotError')).toBe(false);
+  });
+
+  vaultIt('mounts the style in full again on the next light render', async () => {
+    const page = bootWorkerPage({ fetch: jest.fn() });
+
+    page.render(request('ride-1'), 1);
+    await settle(300);
+    page.render(request('ride-2'), 2);
+    await settle(300);
+
+    expect(page.map.setStyle.mock.calls.length).toBeGreaterThanOrEqual(1);
+    expect(page.map.setStyle.mock.calls[0][0].sources).toBeDefined();
+  });
+});
+
+describe('snapshot throttle belongs to one render', () => {
+  /**
+   * Scenario: the worker page counts 429 and 503 tile responses from boot and
+   * each render posted that running total, so one throttle early in a session
+   * made every later rejection report one and paused the whole pool again.
+   *
+   * Expected behaviour: a render reports only the throttles it saw itself.
+   */
+
+  const request = (mapStyle: SnapshotRequest['mapStyle']): SnapshotRequest => ({
+    activityId: `ride-${mapStyle}`,
+    coordinates: [
+      [8.5, 47.4],
+      [8.6, 47.5],
+    ],
+    camera: { center: [8.55, 47.45], zoom: 12, bearing: 0, pitch: 0 },
+    mapStyle,
+    flat: true,
+  });
+
+  const tileError = (status: number) => ({
+    sourceId: 'vector',
+    error: { status, message: `HTTP ${status}` },
+  });
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  // A render that counted tile errors rebuilds the map, so the next render of
+  // either style mounts its style on the new map and takes the full path.
+  it.each([
+    ['the same style', 'dark'],
+    ['another style', 'satellite'],
+  ] as const)(
+    'reports no throttle from a render after a throttled one, with %s',
+    (_case, secondStyle) => {
+      const page = bootWorkerPage();
+      const before = page.mapsBuilt();
+
+      page.render(request('dark'), 1);
+      page.map.emit('error', tileError(503));
+      page.map.emit('error', tileError(429));
+      jest.advanceTimersByTime(300);
+      expect(page.posted).toHaveLength(1);
+      expect(page.posted[0]).toMatchObject({ type: 'snapshotError', gen: 1, tileThrottles: 2 });
+
+      page.render(request(secondStyle), 2);
+      page.map.emit('error', tileError(500));
+      page.map.emit('error', tileError(500));
+      // The full path waits for idle after the style loads, then again once the
+      // route is on.
+      jest.advanceTimersByTime(20);
+      page.map.emit('idle');
+      page.map.emit('idle');
+      jest.advanceTimersByTime(300);
+
+      expect(page.mapsBuilt()).toBe(before + 2);
+      expect(page.map.setStyle).toHaveBeenCalledTimes(2);
+      expect(page.posted).toHaveLength(2);
+      expect(page.posted[1]).toMatchObject({
+        type: 'snapshotError',
+        gen: 2,
+        tileErrors: 2,
+        tileThrottles: 0,
+      });
+    }
+  );
+});
+
+describe('snapshot worker errored tile', () => {
+  /**
+   * Scenario: MapLibre keeps an errored tile in its source cache and fires no
+   * error for a tile that answered 404, so a render can finish with a hole and
+   * no event. A retry on the same map keeps that tile and never asks again.
+   *
+   * Expected behaviour: a render with an errored in-view tile posts no snapshot,
+   * and the retry runs on a rebuilt map.
+   */
+
+  const request: SnapshotRequest = {
+    activityId: 'ride-dark-3d',
+    coordinates: [
+      [8.5, 47.4],
+      [8.6, 47.5],
+    ],
+    camera: { center: [8.55, 47.45], zoom: 12, bearing: 0, pitch: 60 },
+    mapStyle: 'dark',
+  };
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  function finish(page: ReturnType<typeof bootWorkerPage>) {
+    jest.advanceTimersByTime(300);
+    page.map.emit('idle');
+    jest.advanceTimersByTime(2000);
+  }
+
+  it('refuses a picture with an errored tile that fired no error', () => {
+    const page = bootWorkerPage();
+    page.map.sourceTiles = { openmaptiles: ['loaded', 'errored'], terrain: ['loaded'] };
+
+    page.render(request, 1);
+    finish(page);
+
+    expect(page.posted.some((m) => m.type === 'snapshot')).toBe(false);
+    expect(page.posted[0]).toMatchObject({ type: 'snapshotError', gen: 1 });
+  });
+
+  it('ignores an errored tile of a regional satellite source', () => {
+    const page = bootWorkerPage();
+    page.map.sourceTiles = { 'satellite-regions': ['errored'], terrain: ['loaded'] };
+
+    page.render(request, 1);
+    finish(page);
+
+    expect(page.posted.some((m) => m.type === 'snapshot')).toBe(true);
+  });
+
+  it('rebuilds the map after an error with tile errors, so the retry asks again', () => {
+    const page = bootWorkerPage();
+    const before = page.mapsBuilt();
+
+    page.render(request, 1);
+    page.map.emit('error', {
+      sourceId: 'openmaptiles',
+      error: { status: 502, message: 'HTTP 502' },
+    });
+    finish(page);
+
+    expect(page.posted[0]).toMatchObject({ type: 'snapshotError', tileErrors: 1 });
+    expect(page.mapsBuilt()).toBe(before + 1);
+  });
+});
+
+describe('snapshot worker tile status', () => {
+  /**
+   * Scenario: under the native transport the interceptor answers a tile the host
+   * would not give with the status Rust hands it: 429 or 503 when the host asked
+   * to be left alone, 502 when it failed, 404 for a real refusal. Until then
+   * every one of them arrived as a 404, which the worker skipped as out of
+   * coverage, so its throttle backoff never fired on a handset.
+   *
+   * Expected behaviour: the worker counts each status for what it is.
+   *
+   * Scope: the page worker only, fed the error events the interceptor produces.
+   * The native side that chooses the status (the Rust fetch result and the
+   * Android and iOS interceptors) is not driven here.
+   */
+
+  const request: SnapshotRequest = {
+    activityId: 'ride-dark',
+    coordinates: [
+      [8.5, 47.4],
+      [8.6, 47.5],
+    ],
+    camera: { center: [8.55, 47.45], zoom: 12, bearing: 0, pitch: 0 },
+    mapStyle: 'dark',
+    flat: true,
+  };
+
+  const tileError = (status: number, sourceId = 'openmaptiles') => ({
+    sourceId,
+    error: { status, message: `HTTP ${status}` },
+  });
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  it.each([
+    [429, { tileErrors: 2, tileThrottles: 2 }],
+    [503, { tileErrors: 2, tileThrottles: 2 }],
+    [502, { tileErrors: 2, tileThrottles: 0 }],
+  ])('counts a %i from the interceptor', (status, counts) => {
+    const page = bootWorkerPage();
+
+    page.render(request, 1);
+    page.map.emit('error', tileError(status));
+    page.map.emit('error', tileError(status));
+    jest.advanceTimersByTime(300);
+
+    expect(page.posted[0]).toMatchObject({ type: 'snapshotError', gen: 1, ...counts });
   });
 });

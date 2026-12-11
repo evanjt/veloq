@@ -81,6 +81,7 @@ jest.mock('@/features/settings', () => ({
   useGarminConnectorState: () => null,
   useExperimental: () => false,
   useAutoBackupEnabled: () => true,
+  useBackupPausedForKey: () => false,
   ActivityHistoryRow: () => null,
   EditScreensRow: () => null,
   BackgroundJobsHeaderItem: jest.requireActual(

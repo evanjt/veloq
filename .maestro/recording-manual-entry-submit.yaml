@@ -3,6 +3,7 @@
 
 appId: ${APP_ID}
 tags:
+  - core
   - tier2
   - pack-recording-long
 onFlowComplete:
@@ -44,11 +45,12 @@ onFlowComplete:
     commands:
       - tapOn: "(?i)discard"
 
-# Weight training is a manual sport: Start opens its form rather than a clock.
+# Yoga is a manual sport: Start opens its form rather than a clock. Weight
+# training opens the strength session screen instead.
 - runFlow:
     file: helpers/start-from-entry.yaml
     env:
-      SPORT: WeightTraining
+      SPORT: Yoga
       ARMED: "false"
 
 - extendedWaitUntil:

@@ -54,7 +54,7 @@ describe('storageSegments', () => {
     expect(segments.map((s) => s.labelKey)).not.toContain('settings.storageOther');
   });
 
-  it('drops an empty store, so it neither takes a step nor counts towards the fold', () => {
+  vaultIt('drops an empty store, so it neither takes a step nor counts towards the fold', () => {
     const segments = storageSegments([
       category('settings.storageDatabase', 0),
       category('settings.storageHeatmap', 9),

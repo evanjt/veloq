@@ -122,27 +122,35 @@ fn a_ride_imported_after_the_switch_and_within_two_days_is_swapped_once() {
 }
 
 #[test]
-fn a_ride_imported_before_the_switch_is_left_alone() {
-    let store = Store::new(
-        Some("2026-10-26T09:00:00Z"),
-        vec![
-            ("i1", "2026-10-26T08:59:59Z"),
-            ("i2", "2026-10-26T09:00:00Z"),
-        ],
-    );
-    assert_eq!(run_with(&store, &[]), ["i2"]);
-}
-
-#[test]
-fn a_ride_imported_over_forty_eight_hours_ago_is_left_alone() {
-    let store = Store::new(
-        Some("2026-10-20T00:00:00Z"),
-        vec![
-            ("old", "2026-10-24T11:59:59Z"),
-            ("edge", "2026-10-24T12:00:00Z"),
-        ],
-    );
-    assert_eq!(run_with(&store, &[]), ["edge"]);
+fn rides_imported_outside_the_swap_window_are_left_alone() {
+    // (label, switch time, rides as (id, imported at), ids the swap sends)
+    let cases: Vec<(&str, Store, Vec<&str>)> = vec![
+        (
+            "a_ride_imported_before_the_switch_is_left_alone",
+            Store::new(
+                Some("2026-10-26T09:00:00Z"),
+                vec![
+                    ("i1", "2026-10-26T08:59:59Z"),
+                    ("i2", "2026-10-26T09:00:00Z"),
+                ],
+            ),
+            vec!["i2"],
+        ),
+        (
+            "a_ride_imported_over_forty_eight_hours_ago_is_left_alone",
+            Store::new(
+                Some("2026-10-20T00:00:00Z"),
+                vec![
+                    ("old", "2026-10-24T11:59:59Z"),
+                    ("edge", "2026-10-24T12:00:00Z"),
+                ],
+            ),
+            vec!["edge"],
+        ),
+    ];
+    for (label, store, sent) in cases {
+        assert_eq!(run_with(&store, &[]), sent, "{label}");
+    }
 }
 
 #[test]

@@ -74,6 +74,8 @@ export interface ExportOptions {
    * every sport. Left out of the ask when absent, since a phone without the field refuses it.
    */
   sports?: string[];
+  /** The activity keys of a selection to keep. Absent keeps every ride, and is left out the same way. */
+  keys?: string[];
 }
 
 /**

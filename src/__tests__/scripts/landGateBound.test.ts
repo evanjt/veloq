@@ -61,7 +61,13 @@ function fixture(): { root: string; pidFile: string } {
   roots.push(root);
   const pidFile = join(root, 'child.pid');
   mkdirSync(join(root, 'scripts'));
-  for (const name of ['land-gate.sh', 'bounded-step.sh']) {
+  for (const name of [
+    'land-gate.sh',
+    'bounded-step.sh',
+    'gate-tracematch.sh',
+    'gate-lane-env.sh',
+    'gate-oom.sh',
+  ]) {
     cpSync(join(ROOT, 'scripts', name), join(root, 'scripts', name));
   }
   write(
@@ -135,5 +141,38 @@ setInterval(() => {}, 1000);
     expect(run.status).not.toBe(0);
     expect(`${run.stdout}${run.stderr}`).toContain('regenerating the link files timed out');
     expect(survives(child)).toBe(false);
+  });
+});
+
+/**
+ * The longest run of the link-file regeneration measured by hand, in seconds, under a load average of
+ * 240 to 350: 433 with 287 crates compiled from an empty target, 317 in a fresh tree whose crates
+ * came from the compiler cache.
+ */
+const REGENERATE_MEASURED_WORST_SECONDS = 433;
+
+/**
+ * Scenario: the link-file regeneration needs more time than the gate gave it on a loaded host, so a
+ * landing that touched the engine was refused although no check failed.
+ * Expected behaviour: with no override set, the gate's bound for the regeneration is at least the
+ * longest measured run, and `--list-bounds` prints it.
+ */
+describe('land gate bounds the link-file regeneration above its measured worst case', () => {
+  it('gives the regeneration a default bound with headroom over the measured run', () => {
+    const { root } = fixture();
+    const env: NodeJS.ProcessEnv = { ...gitFreeEnv(), PATH: process.env.PATH ?? '' };
+    delete env.VELOQ_STEP_TIMEOUT;
+    const result = spawnSync('sh', ['scripts/land-gate.sh', '--list-bounds'], {
+      cwd: root,
+      env,
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+    expect(result.status).toBe(0);
+    const line = result.stdout
+      .split('\n')
+      .find((entry) => entry.startsWith('regenerate-link-files '));
+    expect(line).toBeDefined();
+    expect(Number(line?.split(' ')[1])).toBeGreaterThanOrEqual(REGENERATE_MEASURED_WORST_SECONDS);
   });
 });

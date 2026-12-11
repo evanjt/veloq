@@ -130,6 +130,12 @@ figure.chart .mark-area {
   opacity: 0.18;
 }
 
+figure.chart .lane-band {
+  fill: var(--primary);
+  opacity: 0.16;
+  pointer-events: none;
+}
+
 figure.chart .mark-dot {
   cursor: pointer;
   stroke: var(--card);
@@ -196,4 +202,3 @@ figure.chart .chart-toolbar {
   justify-content: flex-end;
   gap: var(--web-space-sm);
 }
-

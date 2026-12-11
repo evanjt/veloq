@@ -51,11 +51,24 @@ fn forms(ctl: f64, atl: f64) -> (i32, f64) {
 }
 
 #[test]
-fn a_positive_half_unit_day_has_one_form() {
+fn a_half_unit_day_or_a_whole_load_has_one_form() {
+    // (label, fitness, fatigue, expected summary, expected sparkline).
     // 51 - 40 = 11, where the unrounded difference 10.1 rounds to 10.
-    let (sparkline, summary) = forms(50.5, 40.4);
-    assert_eq!(summary, 11.0);
-    assert_eq!(sparkline, 11);
+    let cases = [
+        (
+            "a_positive_half_unit_day_has_one_form",
+            50.5,
+            40.4,
+            11.0,
+            11,
+        ),
+        ("whole_loads_agree_either_way", 50.0, 40.0, 10.0, 10),
+    ];
+    for (label, fitness, fatigue, summary_form, sparkline_form) in cases {
+        let (sparkline, summary) = forms(fitness, fatigue);
+        assert_eq!(summary, summary_form, "{label}");
+        assert_eq!(sparkline, sparkline_form, "{label}");
+    }
 }
 
 #[test]
@@ -64,13 +77,6 @@ fn a_negative_half_unit_day_has_one_form() {
     let (sparkline, summary) = forms(45.4, 50.6);
     assert_eq!(summary, -6.0);
     assert_eq!(sparkline, -6);
-}
-
-#[test]
-fn whole_loads_agree_either_way() {
-    let (sparkline, summary) = forms(50.0, 40.0);
-    assert_eq!(summary, 10.0);
-    assert_eq!(sparkline, 10);
 }
 
 #[test]

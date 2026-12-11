@@ -152,7 +152,7 @@ describe('the efficiency trend insight', () => {
 });
 
 describe('a generator with two points and no spread', () => {
-  it('leaves the period comparison delta absent', () => {
+  vaultIt('leaves the period comparison delta absent', () => {
     const insights = generatePeriodComparisonInsights(
       { count: 5, totalDuration: 20_000, totalDistance: 100_000, totalTss: 400 },
       { count: 4, totalDuration: 10_000, totalDistance: 60_000, totalTss: 200 },
@@ -176,7 +176,7 @@ describe('a generator with two points and no spread', () => {
     for (const insight of insights) expect(insight.meta?.signalDelta).toBeUndefined();
   });
 
-  it('leaves the section trend delta absent', () => {
+  vaultIt('leaves the section trend delta absent', () => {
     const insights = generateSectionTrendInsights(
       [
         {

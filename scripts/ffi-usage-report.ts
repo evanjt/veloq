@@ -5,7 +5,8 @@
  * Usage:
  *   npx tsx scripts/ffi-usage-report.ts
  *   npx tsx scripts/ffi-usage-report.ts --unused    # just the list
- *   npx tsx scripts/ffi-usage-report.ts --check     # exit 1 on an unlisted one
+ *   npx tsx scripts/ffi-usage-report.ts --check     # exit 1 on an unlisted one, in all three reaches
+ *   npx tsx scripts/ffi-usage-report.ts --orphans   # engine methods only tests call
  *   npx tsx scripts/ffi-usage-report.ts --areas     # the reach of each area
  *   npx tsx scripts/ffi-usage-report.ts --client    # per EngineClient method
  *   npx tsx scripts/ffi-usage-report.ts --json
@@ -20,6 +21,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+import { orphanFindings, orphanReportText } from './lib/engineOrphans.mjs';
 import { indexedSources as readIndex } from './lib/indexedSources.mjs';
 import {
   CLIENT_UNREACHED_ALLOWED,
@@ -289,33 +291,52 @@ function clientReport(): [string, number][] {
   return [...clientMethodReach(classSource, files)].sort((a, b) => a[1] - b[1]);
 }
 
+/** The refusal text for the client reach, empty when every unreached method is listed. */
+function clientRefusal(rows: [string, number][]): string[] {
+  const { unlisted, stale } = clientReachProblems(new Map(rows), CLIENT_UNREACHED_ALLOWED);
+  const out: string[] = [];
+  if (unlisted.length > 0) {
+    out.push('EngineClient methods no production code calls:');
+    for (const method of unlisted) out.push(`  - ${method}`);
+    out.push(
+      '',
+      'Delete each, with its delegate and any export left with no TypeScript',
+      'name, or add it to CLIENT_UNREACHED_ALLOWED in scripts/lib/ffiUsage.ts',
+      'with the reason it stays. A method whose caller moved onto a screen',
+      'read is a second reader of that fact waiting for its next caller.'
+    );
+  }
+  if (stale.length > 0) {
+    if (out.length > 0) out.push('');
+    out.push('CLIENT_UNREACHED_ALLOWED lists methods that are now called or gone:');
+    for (const method of stale) out.push(`  - ${method}`);
+    out.push('', 'Remove each entry, or the next method to lose its caller hides behind it.');
+  }
+  return out;
+}
+
+if (process.argv.includes('--orphans')) {
+  const found = orphanFindings(REPO);
+  console.log(orphanReportText(found));
+  if (process.argv.includes('--check') && found.problems.length > 0) {
+    console.error(found.problems.join('\n'));
+    process.exit(1);
+  }
+  process.exit(0);
+}
+
 if (process.argv.includes('--client')) {
   const rows = clientReport();
   const unreached = rows.filter(([, count]) => count === 0);
   if (process.argv.includes('--check')) {
-    const { unlisted, stale } = clientReachProblems(new Map(rows), CLIENT_UNREACHED_ALLOWED);
-    if (unlisted.length === 0 && stale.length === 0) {
+    const refusal = clientRefusal(rows);
+    if (refusal.length === 0) {
       console.log(
         `EngineClient reach: ${rows.length} methods, ${unreached.length} unreached and each listed.`
       );
       process.exit(0);
     }
-    if (unlisted.length > 0) {
-      console.error('EngineClient methods no production code calls:');
-      for (const method of unlisted) console.error(`  - ${method}`);
-      console.error('');
-      console.error('Delete each, with its delegate and any export left with no TypeScript');
-      console.error('name, or add it to CLIENT_UNREACHED_ALLOWED in scripts/lib/ffiUsage.ts');
-      console.error('with the reason it stays. A method whose caller moved onto a screen');
-      console.error('read is a second reader of that fact waiting for its next caller.');
-    }
-    if (stale.length > 0) {
-      if (unlisted.length > 0) console.error('');
-      console.error('CLIENT_UNREACHED_ALLOWED lists methods that are now called or gone:');
-      for (const method of stale) console.error(`  - ${method}`);
-      console.error('');
-      console.error('Remove each entry, or the next method to lose its caller hides behind it.');
-    }
+    console.error(refusal.join('\n'));
     process.exit(1);
   }
   console.log(`=== ENGINECLIENT METHODS (${rows.length}) ===\n`);
@@ -378,29 +399,44 @@ if (process.argv.includes('--areas')) {
 }
 
 if (process.argv.includes('--check')) {
-  if (unlisted.length === 0 && staleOwned.length === 0) {
+  const refusals: string[] = [];
+  if (unlisted.length > 0) {
+    refusals.push(
+      `${unlisted.length} FFI export(s) are exported from Rust and named by nothing, not even a delegate:`,
+      ...unlisted.map((u) => `  - ${u.key}`),
+      '',
+      'Either wire it up, delete it, or add it to OWNED_ELSEWHERE in',
+      'scripts/lib/ffiUsage.ts with the reason it has no caller here.'
+    );
+  }
+  if (staleOwned.length > 0) {
+    if (refusals.length > 0) refusals.push('');
+    refusals.push(
+      'OWNED_ELSEWHERE lists exports that are now called, delegated or gone:',
+      ...staleOwned.map((key) => `  - ${key}`),
+      '',
+      'Remove each entry, or the next export to lose its caller hides behind it.'
+    );
+  }
+  const clientRows = clientReport();
+  const clientRefused = clientRefusal(clientRows);
+  if (clientRefused.length > 0) {
+    if (refusals.length > 0) refusals.push('');
+    refusals.push(...clientRefused);
+  }
+  const orphans = orphanFindings(REPO);
+  if (orphans.problems.length > 0) {
+    if (refusals.length > 0) refusals.push('');
+    refusals.push('Engine methods only tests call, or none call:', ...orphans.problems);
+  }
+  if (refusals.length === 0) {
     console.log(
       `FFI usage guard: ${used.length} of ${usageReport.length} exports reach a screen, ` +
         `${delegated.length} reach the delegate layer and no further.`
     );
     process.exit(0);
   }
-  if (unlisted.length > 0) {
-    console.error(
-      `${unlisted.length} FFI export(s) are exported from Rust and named by nothing, not even a delegate:`
-    );
-    for (const u of unlisted) console.error(`  - ${u.key}`);
-    console.error('');
-    console.error('Either wire it up, delete it, or add it to OWNED_ELSEWHERE in');
-    console.error('scripts/lib/ffiUsage.ts with the reason it has no caller here.');
-  }
-  if (staleOwned.length > 0) {
-    if (unlisted.length > 0) console.error('');
-    console.error('OWNED_ELSEWHERE lists exports that are now called, delegated or gone:');
-    for (const key of staleOwned) console.error(`  - ${key}`);
-    console.error('');
-    console.error('Remove each entry, or the next export to lose its caller hides behind it.');
-  }
+  console.error(refusals.join('\n'));
   process.exit(1);
 }
 

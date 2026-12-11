@@ -28,7 +28,16 @@ export function fixture(files: Record<string, string>): string {
 }
 
 export function runRule(rule: string, root: string): { status: number; output: string } {
-  const args = [SCRIPT, '--rule', rule, '--root', root];
+  return runRules([rule], root);
+}
+
+/** The merged guard over the named rules, or over every rule when none is named. */
+export function runRules(
+  rules: string[],
+  root: string,
+  extra: string[] = []
+): { status: number; output: string } {
+  const args = [SCRIPT, ...rules.flatMap((rule) => ['--rule', rule]), '--root', root, ...extra];
   try {
     const output = execFileSync('node', args, {
       cwd: ROOT,

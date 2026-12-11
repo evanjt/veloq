@@ -157,6 +157,7 @@ fn restart_state() -> (String, String, usize, usize) {
 /// `load` brings the in-memory cache back with it. This is the floor the app
 /// stands on. A restart must not lose or mutate detected sections.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn restart_preserves_catalogue() {
     let _serial = serialise();
     let (before, after, e1_inmem, e2_inmem) = restart_state();
@@ -184,6 +185,7 @@ fn restart_preserves_catalogue() {
 /// reseed could not (a reseed sees only the final rows, losing the debounce and
 /// the tombstones). Fingerprint = the serialised registry, so equality is exact.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn identity_registries_survive_restart() {
     let _serial = serialise();
     let corpus = corpus();
@@ -231,6 +233,7 @@ fn identity_registries_survive_restart() {
 /// the same catalogue. If a finalize step starts editing the DB without updating
 /// the cache, this trips.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn apply_path_keeps_cache_coherent() {
     let _serial = serialise();
     let corpus = corpus();
@@ -254,6 +257,7 @@ fn apply_path_keeps_cache_coherent() {
 /// rather than left one section ahead. A red here is the seam reopening: an
 /// in-memory consumer acting on a section the user hid.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn cache_reflects_db_only_edits() {
     let _serial = serialise();
     let corpus = corpus();
@@ -344,6 +348,7 @@ fn read_during_write() -> (usize, usize, Vec<usize>) {
 /// `Vec::new()`. A count that is neither N0 nor N1 would mean a mid-transaction
 /// read. Kept as a live guard: if it ever fails, contention safety regressed.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn concurrent_reads_are_consistent() {
     let _serial = serialise();
     let (n0, n1, reads) = read_during_write();
@@ -405,6 +410,7 @@ fn racing_detect() -> (bool, bool, String, String, usize, Option<String>) {
 /// apply cannot collide on a UNIQUE id. A live guard on that wipe-rebuild
 /// crash-safety.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn racing_detect_does_not_corrupt() {
     let _serial = serialise();
     let (r1_ok, r2_ok, _sig1, _sig2, final_count, r2_err) = racing_detect();
@@ -465,6 +471,7 @@ fn crash_before_apply() -> (usize, usize, usize) {
 /// `add_activity` commits independently of detection, so nothing half-writes a
 /// section without an apply.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn crash_before_apply_recovers() {
     let _serial = serialise();
     let corpus = corpus();
@@ -489,6 +496,7 @@ fn crash_before_apply_recovers() {
 /// complete traversals among its rows once the apply has finished, so the
 /// reopen's coverage measuring has nothing left to move.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn stored_visit_counts_are_settled_before_the_first_reopen() {
     let _serial = serialise();
     let corpus = corpus();

@@ -69,7 +69,7 @@ it('accepts the day formatter and the timeline key, which own the ISO writing', 
 
 it('accepts a key the list names, and a page that writes its day through the formatter', () => {
   const { status } = run({
-    'web/connect/fitness.ts': `const dayOfWall = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10); // true-instant`,
+    'web/connect/fitness.ts': `export const dayOfWall = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10); // true-instant`,
     'web/connect/pages/Feed.tsx': `const cell = (card) => dayTextOf(card.startDateLocal);`,
   });
   expect(status).toBe(0);

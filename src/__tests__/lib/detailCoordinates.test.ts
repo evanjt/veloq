@@ -31,7 +31,7 @@ describe('resolveDetailCoordinates', () => {
     expect(resolveDetailCoordinates({ gpsTrack: [] })).toEqual([]);
   });
 
-  it('treats an empty stream as absent rather than as an answer', () => {
+  vaultIt('treats an empty stream as absent rather than as an answer', () => {
     const coords = resolveDetailCoordinates({
       streamLatLng: new Float64Array(0),
       gpsTrack: TRACK,

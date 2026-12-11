@@ -449,7 +449,8 @@ pub struct FfiDayLoad {
 pub enum FfiCalendarGrain {
     /// Each day's activities and planned events.
     Days,
-    /// Each day's load and activity count alone, for a window of a year.
+    /// Each day's load and activity count, and its planned events without their
+    /// steps, step bar and description, for a window of a year.
     Weeks,
 }
 
@@ -503,7 +504,8 @@ pub struct FfiCalendarDay {
     pub load: FfiDayLoad,
     /// Empty under the weeks grain.
     pub activities: Vec<FfiCalendarActivity>,
-    /// Empty under the weeks grain.
+    /// Under the weeks grain each event comes without its steps, step bar and
+    /// description.
     pub events: Vec<crate::persistence::calendar::FfiPlannedEvent>,
 }
 
@@ -3872,6 +3874,10 @@ pub struct FfiFeedFilters {
     /// Exact device names; any listed one matches.
     pub devices: Vec<String>,
     pub flags: Vec<FfiFeedFlagFilter>,
+    /// Only the rides the import run with this id stored, those stored beside
+    /// a candidate among them. None narrows nothing.
+    #[serde(default)]
+    pub import_run: Option<i64>,
 }
 
 impl FfiFeedFilters {
@@ -3881,6 +3887,7 @@ impl FfiFeedFilters {
             && self.sports.is_empty()
             && self.devices.is_empty()
             && self.flags.is_empty()
+            && self.import_run.is_none()
     }
 }
 
@@ -4802,6 +4809,8 @@ pub struct FfiActivityDetailData {
     pub section_traces: Vec<FfiSectionTrace>,
     /// Sections where this activity currently holds the best record
     pub pr_section_ids: Vec<String>,
+    /// What a map sheet previews of this page: its record sections and times.
+    pub preview: FfiActivityPreview,
     /// The max HR this activity's heart rate is read against: the top of its
     /// own zones, then the sport setting for its type, then 190. The stat card
     /// and the zones chart both divide by it.
@@ -5233,6 +5242,44 @@ pub struct FfiSectionSportCount {
     pub count: u32,
 }
 
+/// One attempt a map sheet previews under a page's head figures.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiPreviewEffort {
+    pub activity_id: String,
+    pub activity_name: String,
+    /// Unit: second.
+    pub time_seconds: f64,
+}
+
+/// The best and the latest attempt a map sheet previews, from the read that
+/// serves the page itself.
+#[derive(Debug, Clone, Default, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiPagePreview {
+    /// The faster of the two directions' bests.
+    pub best: Option<FfiPreviewEffort>,
+    /// The attempt with the newest date.
+    pub latest: Option<FfiPreviewEffort>,
+}
+
+/// A section where an activity holds the record, with its time there.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiPreviewRecord {
+    pub section_name: String,
+    /// Unit: second.
+    pub time_seconds: f64,
+}
+
+/// What a map sheet previews of an activity's page: the sections where it
+/// holds the record.
+#[derive(Debug, Clone, Default, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiActivityPreview {
+    pub records: Vec<FfiPreviewRecord>,
+}
+
 /// The section detail reads that need lap times, all for one sport and one
 /// range, so no two figures on the screen disagree about which laps count.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
@@ -5301,6 +5348,8 @@ pub struct FfiSectionPerformanceData {
     pub forward_line: Option<FfiDirectionLine>,
     /// The same for the reverse direction.
     pub reverse_line: Option<FfiDirectionLine>,
+    /// What a map sheet previews of the page: its best and latest attempt.
+    pub preview: FfiPagePreview,
 }
 
 /// Whose attempts a performance read answers: a section's laps, or a route's
@@ -5515,6 +5564,8 @@ pub enum FfiLapSeriesKind {
     HeartRate,
     Power,
     Cadence,
+    /// Seconds behind the leading chosen lap at each grid point.
+    TimeGap,
 }
 
 /// What the chosen laps of a section or route did along it, on the grid the
@@ -5566,6 +5617,10 @@ pub struct FfiLapSeries {
     pub power: Option<FfiFloat32Array>,
     /// Unit: varies.
     pub cadence: Option<FfiFloat32Array>,
+    /// Seconds behind the leading chosen lap at each grid point, NaN where the
+    /// lap's clock does not reach.
+    /// Unit: second.
+    pub time_gap: Option<FfiFloat32Array>,
 }
 
 /// A lap asked for with no series.

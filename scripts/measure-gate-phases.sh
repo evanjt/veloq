@@ -137,7 +137,7 @@ tree=$(./scripts/check-staged-tree.sh record)
 phase pre-commit staged-tree-record ./scripts/check-staged-tree.sh record
 phase pre-commit gate-audit sh -c './scripts/check-merge-format.sh && node scripts/run-guards.mjs --set commit'
 phase pre-commit gate-tsc npx tsc -b
-phase pre-commit gate-lint npm run lint
+phase pre-commit gate-lint ./scripts/check-staged-lint.sh
 phase pre-commit gate-test npm run test:changed
 phase pre-commit gate-rustfmt npm run lint:rust-fmt
 phase pre-commit gate-rusttests npm run lint:rust-tests

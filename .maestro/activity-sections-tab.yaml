@@ -1,0 +1,368 @@
+# Activity Sections Tab
+# The sections tab of one demo activity, in one pass: the long-press highlight
+# on the map, the long-press scrub on each row, a clipped card revealing its
+# Hide action when it returns to view, swipe-to-hide, and the `?tab=` links
+# the feed's chips follow. Each part starts from the home screen, so the sheet
+# is where a fresh open leaves it. The parts that hide a section run last.
+
+appId: ${APP_ID}
+tags:
+  - tier2
+  - pack-activity
+---
+- runFlow:
+    file: helpers/setup-demo-mode.yaml
+
+# Long-press section highlight: a long-press on a section row highlights that
+# section on the map with a white casing under the coloured line.
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://activity/demo-test-0?tab=sections"
+      TARGET: "activity-detail-screen"
+
+- extendedWaitUntil:
+    visible:
+      id: "activity-detail-screen"
+    timeout: 15000
+
+- tapOn:
+    id: "tab-sections"
+    optional: true
+
+- extendedWaitUntil:
+    visible:
+      id: "activity-sections-list"
+    timeout: 20000
+
+# A fresh demo library is still detecting its sections when the tab opens, and
+# the rows arrive when detection ends.
+- extendedWaitUntil:
+    visible:
+      id: "section-inline-plot-0"
+    timeout: 300000
+
+- takeScreenshot: "screenshots/long-press-before"
+
+# Hold-to-scrub sits on the row's sparkline, not the row: a press elsewhere on
+# the row is a tap and opens the section. The scrub ends when the press lifts,
+# so no release tap.
+- runFlow:
+    when:
+      visible:
+        id: "section-inline-sparkline-0"
+    commands:
+      - longPressOn:
+          id: "section-inline-sparkline-0"
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - takeScreenshot: "screenshots/long-press-released"
+      - assertVisible:
+          id: "activity-sections-list"
+
+- assertNotVisible:
+    text: "NaN"
+
+# Long-press scrub on each row. The Pan gesture activates after the long-press
+# delay and ends when the press lifts; a failure to activate would freeze or
+# throw. Which row highlights is tested in scrubHitTest.test.ts.
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://"
+      TARGET: "home-screen"
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://activity/demo-test-0?tab=sections"
+      TARGET: "activity-detail-screen"
+- extendedWaitUntil:
+    visible:
+      id: "activity-detail-screen"
+    timeout: 15000
+- tapOn:
+    id: "tab-sections"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "activity-sections-list"
+    timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: "section-inline-plot-0"
+    timeout: 20000
+
+# The sheet opens at its middle stop, where the third row sits under the
+# system gesture bar and a long-press there reaches the system rather than the
+# row. Drag the sheet up by its header so every pressed row is clear of it.
+- swipe:
+    start: 50%, 54%
+    end: 50%, 8%
+    duration: 600
+- waitForAnimationToEnd:
+    timeout: 2000
+
+- runFlow:
+    when:
+      visible:
+        id: "section-inline-sparkline-0"
+    commands:
+      - longPressOn:
+          id: "section-inline-sparkline-0"
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - takeScreenshot: "screenshots/sections-scrub-row-0"
+
+- runFlow:
+    when:
+      visible:
+        id: "section-inline-sparkline-1"
+    commands:
+      - longPressOn:
+          id: "section-inline-sparkline-1"
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - takeScreenshot: "screenshots/sections-scrub-row-1"
+
+- runFlow:
+    when:
+      visible:
+        id: "section-inline-sparkline-2"
+    commands:
+      - longPressOn:
+          id: "section-inline-sparkline-2"
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - takeScreenshot: "screenshots/sections-scrub-row-2"
+
+# Tap the tab already open to release any open state, then verify the list is
+# still rendered and hasn't corrupted values. A tap on the list itself lands on
+# a row and opens that section.
+- tapOn:
+    id: "tab-sections"
+- waitForAnimationToEnd:
+    timeout: 1000
+
+- assertVisible:
+    id: "activity-sections-list"
+- assertNotVisible:
+    text: "NaN"
+
+# A clipped encounter card must still reveal and perform its Hide action when
+# it returns to view.
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://"
+      TARGET: "home-screen"
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://activity/demo-test-0?tab=sections"
+      TARGET: "activity-detail-screen"
+- extendedWaitUntil:
+    visible:
+      id: "activity-detail-screen"
+    timeout: 15000
+- tapOn:
+    id: "tab-sections"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "activity-sections-list"
+    timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: "section-inline-plot-0"
+    timeout: 20000
+- repeat:
+    times: 4
+    commands:
+      - swipe:
+          start: 50%, 80%
+          end: 50%, 55%
+          duration: 500
+      - waitForAnimationToEnd
+- assertNotVisible:
+    id: "section-inline-plot-0"
+- assertNotVisible:
+    id: "section-inline-plot-1"
+# The list sits in the map sheet, and a drag down past the list's top lowers
+# the sheet and takes the cards below the fold, so the drags stop as soon as
+# the first card is back. Each starts low, inside the list rather than on the
+# tabs above it.
+- repeat:
+    while:
+      notVisible:
+        id: "section-inline-plot-0"
+    times: 12
+    commands:
+      - swipe:
+          start: 50%, 75%
+          end: 50%, 95%
+          duration: 500
+      - waitForAnimationToEnd
+# The loop stops when a sliver of the first card shows, and its centre is then
+# under the tabs. Short drags bring the card's top below the top of the list
+# before it is swiped, since a swipe from a centre under the tabs lands on the
+# tab strip. Maestro compares top edges for `below`.
+- repeat:
+    while:
+      notVisible:
+        id: "section-inline-plot-0"
+        below:
+          id: "activity-sections-list"
+    times: 8
+    commands:
+      - swipe:
+          start: 50%, 75%
+          end: 50%, 81%
+          duration: 500
+      - waitForAnimationToEnd
+# A flick keeps scrolling after the finger lifts, so the cards are only where
+# they will be swiped once the list has stopped.
+- waitForAnimationToEnd
+- assertVisible:
+    id: "section-inline-plot-0"
+    below:
+      id: "activity-sections-list"
+- assertVisible:
+    id: "section-inline-plot-1"
+# Swipe each card from its own centre, since a fixed height lands on the tab
+# bar on a taller screen.
+- swipe:
+    from:
+      id: "section-inline-plot-0"
+    direction: LEFT
+    duration: 800
+- assertVisible:
+    id: "section-swipe-remove"
+- swipe:
+    from:
+      id: "section-inline-plot-1"
+    direction: LEFT
+    duration: 800
+- assertVisible:
+    id: "section-swipe-remove"
+- assertNotVisible:
+    id: "section-swipe-remove"
+    index: 1
+- tapOn:
+    id: "section-swipe-remove"
+- assertNotVisible:
+    id: "section-swipe-remove"
+- assertVisible:
+    id: "activity-sections-list"
+
+# Swipe-to-hide: swiping left on a section card reveals the remove action, and
+# tapping it removes the section from the visible list. The row and the action
+# are found by id, since a fixed screen height and the action's copy both drift.
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://"
+      TARGET: "home-screen"
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://activity/demo-test-0?tab=sections"
+      TARGET: "activity-detail-screen"
+- extendedWaitUntil:
+    visible:
+      id: "activity-detail-screen"
+    timeout: 15000
+- tapOn:
+    id: "tab-sections"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "activity-sections-list"
+    timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: "section-inline-plot-0"
+    timeout: 20000
+
+- takeScreenshot: "screenshots/section-swipe-before"
+- runFlow:
+    when:
+      visible:
+        id: "section-inline-plot-0"
+    commands:
+      - swipe:
+          from:
+            id: "section-inline-plot-0"
+          direction: LEFT
+          duration: 800
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - takeScreenshot: "screenshots/section-swipe-revealed"
+      - tapOn:
+          id: "section-swipe-remove"
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - takeScreenshot: "screenshots/section-swipe-after-hide"
+      - assertVisible:
+          id: "activity-sections-list"
+
+- assertNotVisible:
+    text: "NaN"
+- assertNotVisible:
+    text: "Error"
+
+# Feed chip deep links: the section chip opens the sections tab and the route
+# chip the routes tab, through the `?tab=` search parameter.
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://"
+      TARGET: "home-screen"
+
+- extendedWaitUntil:
+    visible:
+      id: "home-activity-list"
+    timeout: 10000
+
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://activity/demo-test-0?tab=sections"
+      TARGET: "activity-detail-screen"
+
+- extendedWaitUntil:
+    visible:
+      id: "activity-detail-screen"
+    timeout: 15000
+
+- extendedWaitUntil:
+    visible:
+      id: "activity-sections-list"
+    timeout: 10000
+    optional: true
+
+- takeScreenshot: "screenshots/feed-chip-deep-link-sections-tab"
+
+# Go back by deep link, since Maestro's `back` command is unreliable on iOS
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://"
+      TARGET: "home-screen"
+
+- extendedWaitUntil:
+    visible:
+      id: "home-activity-list"
+    timeout: 10000
+
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://activity/demo-test-0?tab=routes"
+      TARGET: "activity-detail-screen"
+
+- extendedWaitUntil:
+    visible:
+      id: "activity-detail-screen"
+    timeout: 15000
+
+- takeScreenshot: "screenshots/feed-chip-deep-link-routes-tab"

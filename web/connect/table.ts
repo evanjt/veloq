@@ -9,78 +9,127 @@ import { queryValue, type Route } from './router';
 import { nextOrder } from './tableOrder';
 import { readIds, writeIds } from './compare';
 import { FILTER_KEY } from './ui/filterText';
+import { rootFontPx } from './ui/rootSize';
 import type { Card } from './feedReads';
-import type { FeedSortChoice, SportFamily } from './link';
+import {
+  FEED_SORT_KEYS,
+  type FeedFilters,
+  type FeedFlag,
+  type FeedFigure,
+  type FeedSortChoice,
+  type SportFamily,
+} from './link';
 
 export type Row = Card;
 
 export type ColumnKey =
-  'date' | 'name' | 'sport' | 'distance' | 'time' | 'climb' | 'load' | 'hr' | 'power';
+  | 'date'
+  | 'name'
+  | 'sport'
+  | 'distance'
+  | 'time'
+  | 'climb'
+  | 'load'
+  | 'hr'
+  | 'power'
+  | 'speed'
+  | 'maxHr'
+  | 'np'
+  | 'intensity'
+  | 'cadence'
+  | 'calories'
+  | 'temperature'
+  | 'elapsed'
+  | 'effort'
+  | 'feel';
 
 type Value = string | number | null | undefined;
 
-export const COLUMNS: {
+/** A column of the feed table and the figure a row carries for it. */
+export type FeedColumn = {
   key: ColumnKey;
   label: ParseKeys;
   numeric: boolean;
   value: (row: Row) => Value;
-}[] = [
+  /** The window width, in rem, from which the column is shown by default; none means never. */
+  shownFromRem: number | null;
+};
+
+const figure = (
+  key: ColumnKey,
+  label: ParseKeys,
+  value: (row: Row) => Value,
+  shownFromRem: number | null = null
+): FeedColumn => ({ key, label, numeric: true, value, shownFromRem });
+
+/** The window widths, in rem, that add the climb column and then heart rate and power. */
+const CLIMB_FROM_REM = 80;
+const ALL_FROM_REM = 100;
+
+/** Every figure a feed row carries, in the order the chooser lists them. */
+export const COLUMNS: FeedColumn[] = [
+  {
+    key: 'name',
+    label: 'connectPage.columns.name',
+    numeric: false,
+    value: (r) => r.name,
+    shownFromRem: 0,
+  },
   {
     key: 'date',
     label: 'connectPage.columns.date',
     numeric: false,
     value: (r) => r.startDateLocal,
+    shownFromRem: 0,
   },
-  { key: 'name', label: 'connectPage.columns.name', numeric: false, value: (r) => r.name },
-  { key: 'sport', label: 'connectPage.columns.sport', numeric: false, value: (r) => r.sportType },
   {
-    key: 'distance',
-    label: 'connectPage.columns.distance',
-    numeric: true,
-    value: (r) => r.distance,
+    key: 'sport',
+    label: 'connectPage.columns.sport',
+    numeric: false,
+    value: (r) => r.sportType,
+    shownFromRem: 0,
   },
-  { key: 'time', label: 'connectPage.columns.time', numeric: true, value: (r) => r.movingTime },
-  {
-    key: 'climb',
-    label: 'connectPage.columns.climb',
-    numeric: true,
-    value: (r) => r.elevationGain,
-  },
-  { key: 'load', label: 'connectPage.columns.load', numeric: true, value: (r) => r.trainingLoad },
-  { key: 'hr', label: 'connectPage.columns.hr', numeric: true, value: (r) => r.avgHr },
-  { key: 'power', label: 'connectPage.columns.power', numeric: true, value: (r) => r.avgPower },
+  figure('distance', 'connectPage.columns.distance', (r) => r.distance, 0),
+  figure('time', 'connectPage.columns.time', (r) => r.movingTime, 0),
+  figure('climb', 'connectPage.columns.climb', (r) => r.elevationGain, CLIMB_FROM_REM),
+  figure('load', 'connectPage.columns.load', (r) => r.trainingLoad, 0),
+  figure('hr', 'connectPage.columns.hr', (r) => r.avgHr, ALL_FROM_REM),
+  figure('power', 'connectPage.columns.power', (r) => r.avgPower, ALL_FROM_REM),
+  figure('speed', 'connectPage.builder.figures.averageSpeed', (r) => r.averageSpeed),
+  figure('maxHr', 'connectPage.builder.figures.maxHeartRate', (r) => r.maxHr),
+  figure('np', 'connectPage.builder.figures.normalisedPower', (r) => r.normalisedPower),
+  figure('intensity', 'connectPage.builder.figures.intensity', (r) => r.intensity),
+  figure('cadence', 'connectPage.builder.figures.cadence', (r) => r.cadence),
+  figure('calories', 'connectPage.builder.figures.calories', (r) => r.calories),
+  figure('temperature', 'connectPage.builder.figures.temperature', (r) => r.averageWeatherTemp),
+  figure('elapsed', 'connectPage.builder.figures.elapsedTime', (r) => r.elapsedTime),
+  figure('effort', 'connectPage.builder.figures.effort', (r) => r.effort),
+  figure('feel', 'connectPage.builder.figures.feel', (r) => r.feel),
 ];
 
-const NARROW_COLUMNS: readonly ColumnKey[] = ['date', 'name', 'sport', 'distance', 'time', 'load'];
-
-/** The window widths, in rem, that add the climb column and then every column. */
-const CLIMB_FROM_REM = 80;
-const ALL_FROM_REM = 100;
-
 /**
- * The columns a window of this width shows by default: six below 80 rem, climb added from 80 rem,
- * every column from 100 rem. The width is in pixels and `rootPx` is the root font size, so a larger
- * text size reaches each step at a wider window.
+ * The columns a window of this width hides by default. Every column stays in the chooser; the
+ * width only decides which start shown: six below 80 rem, climb added from 80 rem, heart rate and
+ * power from 100 rem, and the further figures never. The width is in pixels and `rootPx` is the
+ * root font size, so a larger text size reaches each step at a wider window.
  */
-export function columnsForWidth(width: number, rootPx = 16): ColumnKey[] {
+export function defaultHiddenColumns(width: number, rootPx = 16): ColumnKey[] {
   const rems = width / rootPx;
-  if (rems >= ALL_FROM_REM) return COLUMNS.map((c) => c.key);
-  if (rems >= CLIMB_FROM_REM)
-    return COLUMNS.map((c) => c.key).filter((k) => NARROW_COLUMNS.includes(k) || k === 'climb');
-  return [...NARROW_COLUMNS];
+  return COLUMNS.filter((c) => c.shownFromRem === null || rems < c.shownFromRem).map((c) => c.key);
+}
+
+/** The columns a window of this width shows by default. */
+export function columnsForWidth(width: number, rootPx = 16): ColumnKey[] {
+  const hidden = defaultHiddenColumns(width, rootPx);
+  return COLUMNS.map((c) => c.key).filter((k) => !hidden.includes(k));
 }
 
 export type Sort = { column: ColumnKey; dir: 'asc' | 'desc' };
 
-/** The columns the engine orders by; sport, heart rate and power have no engine key. */
-export const FEED_SORTABLE: readonly ColumnKey[] = [
-  'date',
-  'name',
-  'distance',
-  'time',
-  'climb',
-  'load',
-];
+/** The columns the engine orders by, from its key table; sport has none. */
+export const FEED_SORTABLE: readonly ColumnKey[] = COLUMNS.map((c) => c.key).filter(
+  (key) => key in FEED_SORT_KEYS
+);
 
 /** The order the engine serves with no sort asked for. */
 const DEFAULT_SORT: Sort = { column: 'date', dir: 'desc' };
@@ -126,7 +175,122 @@ export type FeedQuery = {
   /** Inclusive moving time bounds in seconds, null when unset. */
   minMovingTime: number | null;
   maxMovingTime: number | null;
+  /** The shown columns in order, or null when the address names none and the browser's choice stands. */
+  columns: ColumnKey[] | null;
+  /** The stored-figure, sport, device and flag filters the builder holds. */
+  filters: FeedFilters;
 };
+
+/** The filter list with nothing in it. */
+export const NO_FILTERS: FeedFilters = {
+  figures: [],
+  sports: [],
+  devices: [],
+  flags: [],
+  importRun: null,
+};
+
+/** Every stored figure the engine narrows by, in the order the builder lists them. */
+export const FEED_FIGURES: readonly FeedFigure[] = [
+  'climb',
+  'load',
+  'intensity',
+  'averageHeartRate',
+  'maxHeartRate',
+  'averagePower',
+  'normalisedPower',
+  'averageSpeed',
+  'cadence',
+  'calories',
+  'temperature',
+  'elapsedTime',
+  'effort',
+  'feel',
+];
+
+/** Every flag the engine narrows by, in the order the builder lists them. */
+export const FEED_FLAGS: readonly FeedFlag[] = [
+  'indoor',
+  'hasPower',
+  'hasHeartRate',
+  'hasTrack',
+  'hiddenFromHeatmap',
+  'needsAttention',
+];
+
+/** Whether a filter list holds nothing. */
+export const noFilters = (filters: FeedFilters): boolean =>
+  filters.figures.length + filters.sports.length + filters.devices.length + filters.flags.length ===
+    0 && filters.importRun === null;
+
+/** A figure bound in the address: empty or not a finite number reads as unset. */
+function readFigureBound(text: string | undefined): number | null | undefined {
+  if (text === undefined || text.trim() === '') return null;
+  const value = Number(text);
+  return Number.isFinite(value) ? value : undefined;
+}
+
+function writeFilters(filters: FeedFilters): [string, string][] {
+  const query: [string, string][] = [];
+  if (filters.figures.length)
+    query.push([
+      'figures',
+      filters.figures.map((f) => `${f.figure}:${f.min ?? ''}:${f.max ?? ''}`).join(','),
+    ]);
+  if (filters.sports.length)
+    query.push(['sports', filters.sports.map(encodeURIComponent).join(',')]);
+  if (filters.devices.length)
+    query.push(['devices', filters.devices.map(encodeURIComponent).join(',')]);
+  if (filters.flags.length)
+    query.push(['flags', filters.flags.map((f) => `${f.flag}:${f.wanted ? 1 : 0}`).join(',')]);
+  if (filters.importRun !== null) query.push(['importRun', String(filters.importRun)]);
+  return query;
+}
+
+function readNames(text: string | null): string[] {
+  const names: string[] = [];
+  for (const part of (text ?? '').split(',')) {
+    if (part === '') continue;
+    let name: string;
+    try {
+      name = decodeURIComponent(part);
+    } catch {
+      continue;
+    }
+    if (!names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
+function readFilters(get: (key: string) => string | null): FeedFilters {
+  const figures: FeedFilters['figures'] = [];
+  for (const part of (get('figures') ?? '').split(',')) {
+    const [name, low, high] = part.split(':');
+    const figure = FEED_FIGURES.find((f) => f === name);
+    const min = readFigureBound(low);
+    const max = readFigureBound(high);
+    if (!figure || min === undefined || max === undefined) continue;
+    if (min === null && max === null) continue;
+    if (figures.some((held) => held.figure === figure)) continue;
+    figures.push({ figure, min, max });
+  }
+  const flags: FeedFilters['flags'] = [];
+  for (const part of (get('flags') ?? '').split(',')) {
+    const [name, wanted] = part.split(':');
+    const flag = FEED_FLAGS.find((f) => f === name);
+    if (!flag || (wanted !== '0' && wanted !== '1')) continue;
+    if (flags.some((held) => held.flag === flag)) continue;
+    flags.push({ flag, wanted: wanted === '1' });
+  }
+  const run = Number(get('importRun'));
+  return {
+    figures,
+    sports: readNames(get('sports')),
+    devices: readNames(get('devices')),
+    flags,
+    importRun: get('importRun') !== null && Number.isSafeInteger(run) && run > 0 ? run : null,
+  };
+}
 
 /** The hash keys of the four bounds, each in metres or seconds whatever unit the athlete reads. */
 const BOUND_KEYS = ['minDistance', 'maxDistance', 'minMovingTime', 'maxMovingTime'] as const;
@@ -148,8 +312,23 @@ const FAMILY_KEYS: readonly string[] = [
   'other',
 ];
 
-/** The feed's state as hash query pairs; a default is not written. */
-export function feedQuery(state: FeedQuery): [string, string][] {
+/** The columns the window at its current width shows by default. */
+export function viewportColumns(): ColumnKey[] {
+  return columnsForWidth(globalThis.innerWidth || 1440, rootFontPx());
+}
+
+/** Whether two column lists hold the same columns in the same order. */
+export const sameColumns = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((key, at) => key === b[at]);
+
+/**
+ * The feed's state as hash query pairs; a default is not written. The shown columns are written
+ * only when they differ from `defaults`, the set the window's width shows.
+ */
+export function feedQuery(
+  state: FeedQuery,
+  defaults: readonly ColumnKey[] = viewportColumns()
+): [string, string][] {
   const query: [string, string][] = [];
   query.push(...periodQuery(state.range));
   if (state.families.length) query.push(['sport', state.families.join(',')]);
@@ -162,7 +341,21 @@ export function feedQuery(state: FeedQuery): [string, string][] {
     const bound = state[key];
     if (bound !== null) query.push([key, String(bound)]);
   }
+  if (state.columns && !sameColumns(state.columns, defaults))
+    query.push(['columns', state.columns.join(',')]);
+  query.push(...writeFilters(state.filters));
   return query;
+}
+
+/** The shown columns named in the address: known ones in their order, null when none is left. */
+function readColumns(text: string | null): ColumnKey[] | null {
+  const keys = COLUMNS.map((c) => c.key);
+  const named: ColumnKey[] = [];
+  for (const part of (text ?? '').split(',')) {
+    const key = keys.find((k) => k === part);
+    if (key && !named.includes(key)) named.push(key);
+  }
+  return named.length ? named : null;
 }
 
 /** The feed's state in a route's query; anything unknown reads as the default. */
@@ -186,6 +379,8 @@ export function readFeedQuery(route: Route): FeedQuery {
     maxDistance: readBound(get('maxDistance')),
     minMovingTime: readBound(get('minMovingTime')),
     maxMovingTime: readBound(get('maxMovingTime')),
+    columns: readColumns(get('columns')),
+    filters: readFilters(get),
   };
 }
 

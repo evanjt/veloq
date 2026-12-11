@@ -1611,8 +1611,20 @@ mod upstream_resolution_tests {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_local_key_with_no_stored_server_id_names_nothing_upstream() {
-        assert_eq!(resolve_upstream("local-ab12", None), None);
+    fn a_key_with_no_stored_server_id_names_nothing_upstream() {
+        let cases = [
+            (
+                "a_local_key_with_no_stored_server_id_names_nothing_upstream",
+                "local-ab12",
+            ),
+            (
+                "an_imported_key_with_no_stored_server_id_names_nothing_upstream",
+                "src-file-a",
+            ),
+        ];
+        for (label, key) in cases {
+            assert_eq!(resolve_upstream(key, None), None, "{label}");
+        }
     }
 
     #[test]
@@ -1628,12 +1640,6 @@ mod upstream_resolution_tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_server_key_with_no_row_falls_back_to_itself() {
         assert_eq!(resolve_upstream("i5", None), Some("i5".to_string()));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_imported_key_with_no_stored_server_id_names_nothing_upstream() {
-        assert_eq!(resolve_upstream("src-file-a", None), None);
     }
 }
 
@@ -4251,9 +4257,11 @@ impl CalendarFlight {
 
 pub(crate) struct CalendarFlights;
 
-static CALENDAR_FLIGHTS: std::sync::LazyLock<
-    std::sync::Mutex<std::collections::HashMap<(String, String), std::sync::Arc<CalendarFlight>>>,
-> = std::sync::LazyLock::new(Default::default);
+type CalendarFlightMap =
+    std::sync::Mutex<std::collections::HashMap<(String, String), std::sync::Arc<CalendarFlight>>>;
+
+static CALENDAR_FLIGHTS: std::sync::LazyLock<CalendarFlightMap> =
+    std::sync::LazyLock::new(Default::default);
 
 impl CalendarFlights {
     /// The fetch for `key`, and whether this caller is the one to run it.
@@ -7472,7 +7480,7 @@ mod tests {
         );
     }
 
-    fn assert_first_use_across_windows(offsets: &[i64]) {
+    fn assert_first_use_across_windows(label: &str, offsets: &[i64]) {
         let _serial = crate::test_globals::serial_global_state();
         let _engine_dir = crate::test_globals::init_global_engine("sync_first_use_rest_days.db");
         let today = chrono::Local::now().date_naive();
@@ -7562,23 +7570,26 @@ mod tests {
         assert_eq!(
             names.get(3),
             Some(&format!("activities {oldest} limit {FIRST_USE_ACTIVITIES}")),
-            "first-use request crosses rest days: {names:?}"
+            "{label}: first-use request crosses rest days: {names:?}"
         );
         for i in 0..FIRST_USE_ACTIVITIES {
             let id = format!("r{i}");
             crate::persistence::with_persistent_engine(|engine| {
-                assert!(engine.get_activity_body(&id).is_some(), "{id} detail");
+                assert!(
+                    engine.get_activity_body(&id).is_some(),
+                    "{label}: {id} detail"
+                );
                 assert!(
                     engine
                         .get_stream_body(&id, DETAIL_STREAM_TYPES_KEY)
                         .expect("streams")
                         .is_some(),
-                    "{id} streams"
+                    "{label}: {id} streams"
                 );
-                assert!(engine.get_gps_track(&id).is_some(), "{id} track");
+                assert!(engine.get_gps_track(&id).is_some(), "{label}: {id} track");
                 assert!(
                     engine.get_interval_body(&id).expect("intervals").is_some(),
-                    "{id} intervals"
+                    "{label}: {id} intervals"
                 );
             })
             .expect("engine");
@@ -7587,21 +7598,28 @@ mod tests {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn first_use_readies_five_across_rest_days() {
-        assert_first_use_across_windows(&[0, 1, 3, 4, 6, 9]);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn first_use_readies_five_with_a_single_day_head() {
-        assert_first_use_across_windows(&[0, 2, 3, 5, 7, 9]);
+    fn first_use_readies_five_across_rest_days_and_single_day_heads() {
+        // (label, activity offsets in days back from today)
+        let cases: [(&str, &[i64]); 2] = [
+            (
+                "first_use_readies_five_across_rest_days",
+                &[0, 1, 3, 4, 6, 9],
+            ),
+            (
+                "first_use_readies_five_with_a_single_day_head",
+                &[0, 2, 3, 5, 7, 9],
+            ),
+        ];
+        for (label, offsets) in cases {
+            assert_first_use_across_windows(label, offsets);
+        }
     }
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn first_use_readies_five_with_a_collapsed_head() {
         let offsets: Vec<i64> = (0..31).map(|i| i * 2).collect();
-        assert_first_use_across_windows(&offsets);
+        assert_first_use_across_windows("first_use_readies_five_with_a_collapsed_head", &offsets);
     }
 
     /// The five's bodies come before the window behind them and survive its
@@ -12506,16 +12524,32 @@ mod body_count_tests {
 
         #[test]
         #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn a_day_with_an_activity_does_not_reowe_the_all_time_window_the_next_day() {
-            let engine = engine_fetched_on(vec![on_day("a", "Ride", "2026-10-01")], "2026-10-01");
-            assert_eq!(due(&engine, "2026-10-02"), vec![]);
-        }
-
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn a_rollover_that_moves_no_activity_across_an_edge_owes_nothing() {
-            let engine = engine_fetched_on(vec![on_day("a", "Ride", "2026-09-30")], "2026-10-01");
-            assert_eq!(due(&engine, "2026-10-05"), vec![]);
+        fn a_window_with_no_activity_to_leave_owes_nothing() {
+            // (label, activity day, day the family was fetched, day it is read)
+            let cases = [
+                (
+                    "a_day_with_an_activity_does_not_reowe_the_all_time_window_the_next_day",
+                    "2026-10-01",
+                    "2026-10-01",
+                    "2026-10-02",
+                ),
+                (
+                    "a_rollover_that_moves_no_activity_across_an_edge_owes_nothing",
+                    "2026-09-30",
+                    "2026-10-01",
+                    "2026-10-05",
+                ),
+                (
+                    "a_family_with_no_activity_in_either_window_owes_nothing",
+                    "2020-01-01",
+                    "2026-10-01",
+                    "2026-12-31",
+                ),
+            ];
+            for (label, day, fetched, read_on) in cases {
+                let engine = engine_fetched_on(vec![on_day("a", "Ride", day)], fetched);
+                assert_eq!(due(&engine, read_on), vec![], "{label}");
+            }
         }
 
         #[test]
@@ -12946,16 +12980,22 @@ mod body_count_tests {
 
         #[test]
         #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn an_activity_retyped_out_of_its_family_refetches_the_old_family() {
+        fn an_activity_retyped_across_or_within_its_family_sweeps_the_power_curve_twice() {
+            // (label, type the second activity is retyped to)
+            let cases = [
+                (
+                    "an_activity_retyped_out_of_its_family_refetches_the_old_family",
+                    "Run",
+                ),
+                (
+                    "an_activity_retyped_within_its_family_adds_no_extra_sweep",
+                    "VirtualRide",
+                ),
+            ];
             let _guard = serial_global_state();
-            assert_eq!(ride_power_sweep_hits("Run"), 2);
-        }
-
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn an_activity_retyped_within_its_family_adds_no_extra_sweep() {
-            let _guard = serial_global_state();
-            assert_eq!(ride_power_sweep_hits("VirtualRide"), 2);
+            for (label, retype_to) in cases {
+                assert_eq!(ride_power_sweep_hits(retype_to), 2, "{label}");
+            }
         }
 
         #[test]

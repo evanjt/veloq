@@ -1,18 +1,12 @@
 /**
- * Scenario: the connect page draws each feed row's track from the preview
- * line the phone sends with the page.
+ * Scenario: the connect page draws a track from the preview line the phone sends.
  *
- * Expected behaviour: a row with a line renders an SVG path fit to the
- * thumbnail with start and end marks. A row with no line, or a line that is
- * a single point, renders the sport mark instead.
+ * Expected behaviour: the line is fit to the thumbnail's box, north up, and an empty or
+ * single-point line draws nothing. A sport names its family.
  */
 
-import type React from 'react';
-
-import { Thumbnail } from '../../../web/connect/pages/Feed';
 import { THUMB, sportMark, trackShape } from '../../../web/connect/preview';
 import vectors from '../../../modules/veloqrs/rust/veloqrs/tests/fixtures/track_codec_vectors.json';
-import type { Card } from '../../../web/connect/feedReads';
 
 type Case = { name: string; bytes: number[] };
 
@@ -24,21 +18,8 @@ function previewOf(name: string): string {
 
 const ELEVATED = 'every point carries elevation';
 
-function card(extra: Partial<Card>): Card {
-  return { id: 'a1', sportType: 'Ride', hasGps: true, ...extra } as Card;
-}
-
 function numbersIn(path: string): number[] {
   return (path.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
-}
-
-type Drawn = { type: string; props: Record<string, unknown> };
-
-/** Thumbnail is a pure function of its props, so its element is read directly. */
-function drawn(element: React.ReactElement<{ card: Card; preview: string | undefined }>): Drawn {
-  return (Thumbnail as (props: { card: Card; preview: string | undefined }) => Drawn)(
-    element.props
-  );
 }
 
 describe('trackShape', () => {
@@ -69,34 +50,6 @@ describe('trackShape', () => {
   it('draws nothing for an empty or single-point line', () => {
     expect(trackShape(previewOf('empty'))).toBeNull();
     expect(trackShape(previewOf('single point without elevation'))).toBeNull();
-  });
-});
-
-describe('Thumbnail', () => {
-  it('renders a path fit to its bounds for a row with a line', () => {
-    const el = drawn(<Thumbnail card={card({})} preview={previewOf(ELEVATED)} />);
-    expect(el.type).toBe('svg');
-    expect(el.props.viewBox).toBe(`0 0 ${THUMB} ${THUMB}`);
-    const [path, start, end] = el.props.children as Drawn[];
-    expect(String(path?.props.d).startsWith('M')).toBe(true);
-    expect(start?.props.className).toBe('thumb-start');
-    expect(end?.props.className).toBe('thumb-end');
-  });
-
-  it('renders the sport mark for a row with no line', () => {
-    const el = drawn(
-      <Thumbnail card={card({ hasGps: false, sportType: 'Run' })} preview={undefined} />
-    );
-    expect(el.type).toBe('span');
-    expect(el.props.className).toBe('thumb thumb-sport');
-    expect(el.props['data-sport']).toBe('run');
-  });
-
-  it('renders the sport mark when the line cannot be drawn', () => {
-    const el = drawn(
-      <Thumbnail card={card({})} preview={previewOf('single point without elevation')} />
-    );
-    expect(el.type).toBe('span');
   });
 });
 

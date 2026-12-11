@@ -208,43 +208,53 @@ fn fatigue_is_flat_inside_the_deadband() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn form_is_flat_in_the_metric_and_the_entry_when_the_engine_says_flat_whatever_the_sparkline_did() {
+fn form_follows_the_engine_glyph_and_its_own_judgement() {
+    // (label, form, engine glyph, form sparkline, direction, verdict).
     // The engine rounds sparklines to whole numbers, so a rise is 10 to 12 here.
-    let d = data(
-        WidgetWellnessSummary {
-            form: Some(11.0),
-            form_trend: glyph("→"),
-            fitness: Some(50.0),
-            ..Default::default()
-        },
-        FfiWellnessSparklines {
-            form: vec![10, 12],
-            ..sparklines()
-        },
-    );
-    let s = snapshot(&d);
-    assert_judged(&s.metrics.form, "flat", "flat");
-    assert_entry(&entry(&s, "form"), "flat", "flat");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn form_moves_with_no_judgement_when_the_engine_draws_a_direction() {
-    let d = data(
-        WidgetWellnessSummary {
-            form: Some(12.0),
-            form_trend: glyph("↑"),
-            fitness: Some(50.0),
-            ..Default::default()
-        },
-        FfiWellnessSparklines {
-            form: vec![9, 12],
-            ..sparklines()
-        },
-    );
-    let s = snapshot(&d);
-    assert_judged(&s.metrics.form, "up", "moved");
-    assert_entry(&entry(&s, "form"), "up", "moved");
+    let cases = [
+        (
+            "form_is_flat_in_the_metric_and_the_entry_when_the_engine_says_flat_whatever_the_sparkline_did",
+            11.0,
+            "→",
+            vec![10, 12],
+            "flat",
+            "flat",
+        ),
+        (
+            "form_moves_with_no_judgement_when_the_engine_draws_a_direction",
+            12.0,
+            "↑",
+            vec![9, 12],
+            "up",
+            "moved",
+        ),
+    ];
+    for (label, form, trend, sparkline, dir, verdict) in cases {
+        let d = data(
+            WidgetWellnessSummary {
+                form: Some(form),
+                form_trend: glyph(trend),
+                fitness: Some(50.0),
+                ..Default::default()
+            },
+            FfiWellnessSparklines {
+                form: sparkline,
+                ..sparklines()
+            },
+        );
+        let s = snapshot(&d);
+        let form_entry = entry(&s, "form");
+        assert_eq!(
+            (s.metrics.form.trend_dir, s.metrics.form.verdict),
+            (dir, verdict),
+            "{label}"
+        );
+        assert_eq!(
+            (form_entry.trend_dir, form_entry.verdict),
+            (dir, verdict),
+            "{label}"
+        );
+    }
 }
 
 #[test]
@@ -378,16 +388,31 @@ fn with_run_pace(latest: f64, previous: f64, g: &str) -> FfiWidgetSnapshotData {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_faster_pace_draws_as_an_improvement_from_the_engine_glyph() {
-    let s = snapshot(&with_run_pace(3.5, 3.3, "↑"));
-    assert_entry(&entry(&s, "thresholdPace"), "up", "improved");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_slower_pace_draws_as_a_decline() {
-    let s = snapshot(&with_run_pace(3.1, 3.3, "↓"));
-    assert_entry(&entry(&s, "thresholdPace"), "down", "declined");
+fn a_pace_change_draws_from_the_engine_glyph() {
+    // (label, latest pace, previous pace, engine glyph, direction, verdict)
+    let cases = [
+        (
+            "a_faster_pace_draws_as_an_improvement_from_the_engine_glyph",
+            3.5,
+            3.3,
+            "↑",
+            "up",
+            "improved",
+        ),
+        (
+            "a_slower_pace_draws_as_a_decline",
+            3.1,
+            3.3,
+            "↓",
+            "down",
+            "declined",
+        ),
+    ];
+    for (label, latest, previous, g, dir, verdict) in cases {
+        let s = snapshot(&with_run_pace(latest, previous, g));
+        let pace = entry(&s, "thresholdPace");
+        assert_eq!((pace.trend_dir, pace.verdict), (dir, verdict), "{label}");
+    }
 }
 
 #[test]

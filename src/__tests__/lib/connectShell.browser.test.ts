@@ -3,10 +3,11 @@
  * a page by its hash, in a 1440 by 900 window.
  *
  * Expected behaviour: the top bar is 48 px and names the screen on view with a
- * breadcrumb, not the tab it sits under: an activity shows its own name under
- * Activities, the routes list shows Routes, the live session sits under Strength. The sidebar is 232 px with Training,
- * Analysis and Library groups, collapses to 56 px, and keeps that choice in the
- * browser. The language, the linked phone and unlink live in the account menu,
+ * trail, not the tab it sits under: an activity shows its own name under
+ * Training and Activities, the routes list shows Routes under Training, the live
+ * session sits under Strength once. The sidebar is 232 px with the site map's
+ * Training, Analysis and Strength groups and each entry's chord, collapses to
+ * 56 px with the chord in each tooltip, and keeps that choice in the browser. The language, the linked phone and unlink live in the account menu,
  * and no page has a footer. Exactly one element scrolls, the content pane, on
  * every page that is a long list or a long page.
  *
@@ -88,14 +89,15 @@ describeWithChromium('the connect page shell in a headless Chromium', () => {
       const shown = ACTIVITIES.find((each) => each.id === SHOWN_ACTIVITY);
       await connect.evaluate(`location.hash = '#/activity/${SHOWN_ACTIVITY}'`);
       await connect.until(`${text('#topbar h1')} === ${JSON.stringify(shown?.name)}`);
-      expect(await connect.evaluate(text('#breadcrumb li:first-child'))).toBe('Activities');
+      expect(await connect.evaluate(text('#breadcrumb li:first-child'))).toBe('Training');
+      expect(await connect.evaluate(text('#breadcrumb li:last-child'))).toBe('Activities');
       expect(
-        await connect.evaluate(`document.querySelector('#breadcrumb li:first-child a')?.hash`)
+        await connect.evaluate(`document.querySelector('#breadcrumb li:last-child a')?.hash`)
       ).toBe('#/activities');
 
       await connect.evaluate(`location.hash = '#/routes'`);
       await connect.until(`${text('#topbar h1')} === 'Routes'`);
-      expect(await connect.evaluate(`document.getElementById('breadcrumb') === null`)).toBe(true);
+      expect(await connect.evaluate(text('#breadcrumb ol'))).toBe('Training');
 
       await connect.evaluate(`location.hash = '#/live'`);
       await connect.until(`${text('#topbar h1')} === 'Live session'`);
@@ -147,8 +149,8 @@ describeWithChromium('the connect page shell in a headless Chromium', () => {
       await connect.until(`document.querySelectorAll('#feed-scroll tbody tr').length > 20`);
       expect(await connect.evaluate(SCROLLERS)).toEqual(['content']);
 
-      await connect.evaluate(`location.hash = '#/fitness?tab=calendar'`);
-      await connect.until(`document.querySelector('#months tbody tr') !== null`);
+      await connect.evaluate(`location.hash = '#/fitness'`);
+      await connect.until(`document.querySelector('#fitness-tiles') !== null`);
       expect(await connect.evaluate(SCROLLERS)).toEqual(['content']);
     },
     TIMEOUT_MS
@@ -175,9 +177,9 @@ describeWithChromium('the connect page shell in a headless Chromium', () => {
       await connect.until(`document.querySelector('#map-list thead th') !== null`);
       const side = await connect.evaluate<Pinned>(`(() => {
         const pane = document.querySelector('.map-list-table');
-        const spacer = document.createElement('div');
-        spacer.style.height = '2000px';
-        pane.append(spacer);
+        const spacer = document.createElement('tr');
+        spacer.innerHTML = '<td style="height:2000px"></td>';
+        pane.querySelector('tbody').append(spacer);
         return 0;
       })()`);
       expect(side).toBe(0);
@@ -189,7 +191,7 @@ describeWithChromium('the connect page shell in a headless Chromium', () => {
   );
 
   it(
-    'draws a 48 px top bar over a 232 px sidebar of three groups that collapses to 56 px and stays so',
+    'draws a 48 px top bar over a 232 px sidebar of the site map groups, each entry with its chord, that collapses to 56 px and stays so',
     async () => {
       const box = (selector: string) =>
         connect.evaluate<{ width: number; height: number }>(
@@ -201,26 +203,29 @@ describeWithChromium('the connect page shell in a headless Chromium', () => {
         await connect.evaluate<string[]>(
           `[...document.querySelectorAll('#rail .group-title')].map((h) => h.textContent)`
         )
-      ).toEqual(['Training', 'Analysis', 'Library']);
+      ).toEqual(['Training', 'Analysis', 'Strength']);
       expect(
         await connect.evaluate<string[]>(
-          `[...document.querySelectorAll('#rail a')].map((a) => a.textContent)`
+          `[...document.querySelectorAll('#rail a[data-tab]')].map((a) => a.querySelector('.label').textContent + ' ' + a.querySelector('.chord').textContent)`
         )
       ).toEqual([
-        'Activities',
-        'Map',
-        'Routes',
-        'Sections',
-        'Fitness',
-        'Insights',
-        'Strength',
-        'Workouts',
-        'Recordings',
-        'Settings',
+        'Activities g f',
+        'Map g m',
+        'Routes g r',
+        'Sections g s',
+        'Recordings g d',
+        'Fitness g t',
+        'Insights g i',
+        'Strength g x',
+        'Workouts g w',
+        'Settings g c',
       ]);
 
       await connect.evaluate(`document.getElementById('sidebar-toggle').click()`);
       await connect.until(`document.querySelector('#rail').getBoundingClientRect().width === 56`);
+      expect(
+        await connect.evaluate(`document.querySelector('#rail a[data-tab="map"]').title`)
+      ).toBe('Map   g m');
       expect(await connect.evaluate(`localStorage.getItem('veloq-connect-sidebar')`)).toBe(
         'collapsed'
       );
@@ -532,11 +537,15 @@ describeWithChromium('the map and routes pages in a content pane under 1100 px',
       await connect.evaluate(`location.hash = '#/map'`);
       await connect.until(`document.querySelector('#map-list thead th') !== null`);
       const stacked = await boxes(['#content', '#map-list', '#map-stage']);
-      const pane = stacked['#content'] as Box;
+      // The pane's vertical scrollbar takes width from the layout, so the pane is as wide as its
+      // client area, not its border box, which clientWidth rounds to whole pixels.
+      const pane = {
+        width: await connect.evaluate<number>(`document.getElementById('content').clientWidth`),
+      };
       const list = stacked['#map-list'] as Box;
       const stage = stacked['#map-stage'] as Box;
-      expect(stage.width).toBe(pane.width);
-      expect(list.width).toBe(pane.width);
+      expect(Math.abs(stage.width - pane.width)).toBeLessThan(1);
+      expect(Math.abs(list.width - pane.width)).toBeLessThan(1);
       expect(stage.top).toBeGreaterThanOrEqual(list.bottom);
       expect(stage.bottom - stage.top).toBeGreaterThan(200);
     },

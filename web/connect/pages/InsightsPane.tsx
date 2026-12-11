@@ -1,24 +1,30 @@
 // The insights page: a grid of the cards the phone's own insights list shows
-// (made by the same generators from the phone's reply, grouped by category),
-// the planned events of the coming fortnight, and links to the pages that hold
-// the detail. A click on a card's title opens the card in a drawer beside the
-// grid with its history, supporting data and method.
+// (made by the same generators from the phone's reply), then the next planned
+// workout with a link to the calendar. A card states its finding once: its kind,
+// a headline, one sentence and one link to the page that owns the finding. A click
+// on the headline opens the card in a drawer beside the grid with what the face
+// does not say: its caption, history, supporting figures and method.
 
-import { Card, CloseButton, LinkButton, PageGrid, Skeleton, TitleButton } from '../ui';
+import { Card, CloseButton, PageGrid, Skeleton, TitleButton } from '../ui';
 import type { ReadError } from '../query';
 import { ReadNotice } from '../shell/StatePanes';
-import { DataTable } from '../ui/DataTable';
-import { tableFileName } from '../ui/tableCsv';
 import { useEffect, useMemo, useRef } from 'react';
+import { usePageActionsRegistered } from '../paletteActions';
 import { useTranslation } from 'react-i18next';
 
 import type { InsightHistory } from '@/features/insights/types';
 
-import { LineChart, clock } from './FitnessPane';
-import { dayText } from '../format';
+import { LineChart } from './FitnessPane';
+import { dayText, dayTextOf } from '../format';
 import { go, write } from '../router';
-import { useTableLabels } from '../tableLabels';
-import { hasHistory, insightHref, seeAllRoute, type PlannedEvent } from '../insightsPage';
+import { eventRoute } from '../calendarPage';
+import {
+  hasHistory,
+  insightHref,
+  nextWorkout,
+  seeAllRoute,
+  type PlannedEvent,
+} from '../insightsPage';
 import { insightsOf, insightsSettings, type Insight, type InsightsParts } from '../insights';
 
 /** The series a card's history draws, or none for a map line or a card without one. */
@@ -62,6 +68,17 @@ function CardSeries({ insight }: { insight: Insight }) {
  */
 const titleId = (cardId: string) => `insight-title-${cardId}`;
 
+/**
+ * The one link a card carries: the list a category's findings gather in, else the page of the
+ * finding's own subject, else none.
+ */
+function cardLink(insight: Insight): { href: string; seeAll: boolean } | null {
+  const list = seeAllRoute(insight.category);
+  if (list) return { href: write(list), seeAll: true };
+  const href = insightHref(insight.navigationTarget);
+  return href ? { href, seeAll: false } : null;
+}
+
 function CardTile({
   insight,
   open,
@@ -72,7 +89,7 @@ function CardTile({
   onOpenCard: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const seeAll = seeAllRoute(insight.category);
+  const link = cardLink(insight);
   return (
     <li data-category={insight.category} data-priority={insight.priority}>
       <Card
@@ -80,16 +97,9 @@ function CardTile({
         className="panel card"
         data={{ history: hasHistory(insight) || undefined, open: open || undefined }}
       >
-        <header className="card-head">
-          <p className="category" data-role="category">
-            {t(`connectPage.insights.category.${insight.category}` as never)}
-          </p>
-          {seeAll ? (
-            <LinkButton size="sm" href={write(seeAll)}>
-              {t('connectPage.insights.seeAll')}
-            </LinkButton>
-          ) : null}
-        </header>
+        <p className="category" data-role="category">
+          {t(`connectPage.insights.category.${insight.category}` as never)}
+        </p>
         <h3>
           <TitleButton
             stretched
@@ -100,8 +110,12 @@ function CardTile({
             {insight.title}
           </TitleButton>
         </h3>
-        {insight.subtitle ? <p className="subtitle">{insight.subtitle}</p> : null}
-        <p className="line">{insight.line}</p>
+        <p className="sentence">{insight.line}</p>
+        {link ? (
+          <a className="card-link" href={link.href} aria-describedby={titleId(insight.id)}>
+            {link.seeAll ? t('connectPage.insights.seeAll') : t('connectPage.insights.openSubject')}
+          </a>
+        ) : null}
       </Card>
     </li>
   );
@@ -133,7 +147,10 @@ export function Cards({
   );
 }
 
-/** The drawer beside the grid: one card's history, its figures and its method. */
+/**
+ * The drawer beside the grid: one card's caption, history, figures and method. The sentence and
+ * the link stay on the card's face, which is still in view beside it.
+ */
 function Drawer({ insight, onClose }: { insight: Insight; onClose: () => void }) {
   const { t } = useTranslation();
   const support = insight.supportingData;
@@ -151,18 +168,12 @@ function Drawer({ insight, onClose }: { insight: Insight; onClose: () => void })
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
-  const href = insightHref(insight.navigationTarget);
   return (
     <aside id="insight-drawer" aria-label={insight.title}>
       <header>
         <h3 ref={heading} tabIndex={-1}>
           {insight.title}
         </h3>
-        {href ? (
-          <a data-action="open-subject" href={href}>
-            {t('connectPage.insights.openSubject')}
-          </a>
-        ) : null}
         <CloseButton
           data-action="close"
           label={t('connectPage.insights.closeCard', { title: insight.title })}
@@ -170,7 +181,6 @@ function Drawer({ insight, onClose }: { insight: Insight; onClose: () => void })
         />
       </header>
       {insight.subtitle ? <p className="subtitle">{insight.subtitle}</p> : null}
-      <p className="line">{insight.line}</p>
       {insight.body ? <p className="body">{insight.body}</p> : null}
       <CardSeries insight={insight} />
       {points.length > 0 ? (
@@ -221,53 +231,27 @@ function Drawer({ insight, onClose }: { insight: Insight; onClose: () => void })
   );
 }
 
-/** The calendar events of the coming fortnight, in the order the phone sent them. */
-function PlannedEvents({ events }: { events: PlannedEvent[] }) {
+/**
+ * The next planned workout of the coming fortnight, in one line that opens it on the calendar,
+ * which holds the plan in full.
+ */
+function NextPlanned({ events }: { events: PlannedEvent[] }) {
   const { t } = useTranslation();
-  const labels = useTableLabels();
+  const next = nextWorkout(events);
   return (
-    <section className="panel">
-      <h3>{t('connectPage.insights.planned')}</h3>
-      {events.length === 0 ? (
-        <p id="planned-empty">{t('connectPage.insights.nothingPlannedAhead')}</p>
+    <p id="insights-next-planned" className="next-planned">
+      {next ? (
+        <>
+          {t('connectPage.insights.nextPlanned', { name: next.name, day: dayTextOf(next.day) })}{' '}
+          <a href={write(eventRoute(next))}>{t('connectPage.insights.openCalendar')}</a>
+        </>
       ) : (
-        <DataTable
-          tableClassName="plain-table"
-          label={t('connectPage.insights.planned')}
-          tableId="planned-events"
-          exportName={tableFileName('planned-events')}
-          labels={labels}
-          columns={[
-            {
-              key: 'day',
-              header: t('connectPage.insights.colDay'),
-              cell: (e: PlannedEvent) => e.day,
-            },
-            {
-              key: 'name',
-              header: t('connectPage.insights.colEvent'),
-              clip: true,
-              cell: (e) => e.name,
-            },
-            { key: 'sport', header: t('connectPage.fitness.sport'), cell: (e) => e.sport },
-            {
-              key: 'time',
-              header: t('connectPage.insights.colPlannedTime'),
-              numeric: true,
-              cell: (e) => (e.movingTime === null ? '' : clock(e.movingTime)),
-            },
-            {
-              key: 'load',
-              header: t('connectPage.insights.colLoad'),
-              numeric: true,
-              cell: (e) => (e.trainingLoad === null ? '' : Math.round(e.trainingLoad)),
-            },
-          ]}
-          rows={events}
-          rowKey={(e) => String(e.id)}
-        />
+        <>
+          {t('connectPage.insights.nothingPlanned')}{' '}
+          <a href="#/calendar">{t('connectPage.insights.openCalendar')}</a>
+        </>
       )}
-    </section>
+    </p>
   );
 }
 
@@ -288,7 +272,7 @@ export function InsightsPane({
   /** The id of the card open in the drawer. */
   openCard: string | null;
   onOpenCard: (id: string | null) => void;
-  /** The planned events of the coming fortnight, once the phone has answered. */
+  /** The planned events of the coming fortnight, once the phone has answered; the next workout is named. */
   planned: PlannedEvent[] | undefined;
 }) {
   const { t, i18n } = useTranslation();
@@ -302,6 +286,14 @@ export function InsightsPane({
     [parts?.data, settings, t]
   );
   const data = parts?.data;
+  // Each card is reached by its title from the palette, as a click on the card opens it.
+  usePageActionsRegistered(
+    insights.map((insight) => ({
+      id: `insight-${insight.id}`,
+      label: insight.title,
+      run: () => onOpenCard(insight.id),
+    }))
+  );
   const openInsight = insights.find((each) => each.id === openCard);
   const shown = useRef<string | null>(null);
   useEffect(() => {
@@ -341,7 +333,7 @@ export function InsightsPane({
             )}
             {openInsight ? <Drawer insight={openInsight} onClose={() => onOpenCard(null)} /> : null}
           </div>
-          <PlannedEvents events={planned ?? []} />
+          <NextPlanned events={planned ?? []} />
         </>
       )}
     </section>

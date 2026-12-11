@@ -1694,14 +1694,33 @@ fn a_run_carries_distance_moving_time_and_pace_per_kilometre() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_run_reads_its_pace_per_mile_for_an_imperial_athlete() {
-    let mut raw = with_sport("TrailRun", |a| {
-        a.distance = 10_000.0;
-        a.moving_time = 3000;
-    });
-    raw.is_metric = false;
-    let latest = latest_of(&raw);
-    assert_eq!(stat_pairs(&latest)[2], ("pace", "8:03 /mi"));
+fn an_imperial_athlete_reads_pace_per_mile_or_per_hundred_yards() {
+    // (label, sport, distance in metres, moving time in seconds, expected pace)
+    let cases = [
+        (
+            "a_run_reads_its_pace_per_mile_for_an_imperial_athlete",
+            "TrailRun",
+            10_000.0,
+            3000,
+            "8:03 /mi",
+        ),
+        (
+            "a_swim_reads_its_pace_per_hundred_yards_for_an_imperial_athlete",
+            "OpenWaterSwim",
+            1500.0,
+            1800,
+            "1:50 /100 yd",
+        ),
+    ];
+    for (label, sport, distance, moving_time, pace) in cases {
+        let mut raw = with_sport(sport, |a| {
+            a.distance = distance;
+            a.moving_time = moving_time;
+        });
+        raw.is_metric = false;
+        let latest = latest_of(&raw);
+        assert_eq!(stat_pairs(&latest)[2], ("pace", pace), "{label}");
+    }
 }
 
 #[test]
@@ -1719,18 +1738,6 @@ fn a_swim_carries_distance_moving_time_and_pace_per_hundred_metres() {
             ("pace", "2:00 /100 m"),
         ]
     );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_swim_reads_its_pace_per_hundred_yards_for_an_imperial_athlete() {
-    let mut raw = with_sport("OpenWaterSwim", |a| {
-        a.distance = 1500.0;
-        a.moving_time = 1800;
-    });
-    raw.is_metric = false;
-    let latest = latest_of(&raw);
-    assert_eq!(stat_pairs(&latest)[2], ("pace", "1:50 /100 yd"));
 }
 
 #[test]

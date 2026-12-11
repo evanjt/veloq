@@ -189,6 +189,7 @@ fn write_garmin_vitals(
             resting_hr = excluded.resting_hr,
             weight = excluded.weight,
             sleep_secs = excluded.sleep_secs,
+            sleep_source = NULL,
             sleep_score = excluded.sleep_score,
             raw = excluded.raw,
             vitals_source = excluded.vitals_source,
@@ -272,6 +273,7 @@ impl PersistentEngine {
                     resting_hr = excluded.resting_hr,
                     weight = excluded.weight,
                     sleep_secs = excluded.sleep_secs,
+                    sleep_source = NULL,
                     sleep_score = excluded.sleep_score,
                     soreness = excluded.soreness,
                     fatigue = excluded.fatigue,
@@ -338,7 +340,8 @@ impl PersistentEngine {
 
     /// Store the days a health platform measured. Each field fills a day only
     /// where the day holds none: a value intervals.icu served, or an earlier
-    /// platform write, is never replaced, and what the platform cannot give
+    /// platform write, is never replaced, except a sleep total a platform
+    /// wrote, which its corrected total replaces, and what the platform cannot give
     /// (load, scores, self-report) stays empty. The HRV's method is stored
     /// with the HRV it describes.
     pub fn upsert_health_platform_wellness(&mut self, days: &[HealthPlatformDay]) -> SqlResult<()> {
@@ -349,8 +352,11 @@ impl PersistentEngine {
         {
             let mut stmt = tx.prepare(
                 "INSERT INTO wellness (
-                    date, hrv, hrv_method, resting_hr, weight, sleep_secs, updated_at
-                 ) VALUES (?, ?, ?, ?, ?, ?, strftime('%s', 'now'))
+                    date, hrv, hrv_method, resting_hr, weight, sleep_secs, sleep_source,
+                    updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?,
+                    CASE WHEN ?6 IS NULL THEN NULL ELSE 'platform' END,
+                    strftime('%s', 'now'))
                  ON CONFLICT(date) DO UPDATE SET
                     hrv_method = CASE WHEN wellness.hrv IS NULL
                                       THEN excluded.hrv_method
@@ -358,7 +364,16 @@ impl PersistentEngine {
                     hrv = COALESCE(wellness.hrv, excluded.hrv),
                     resting_hr = COALESCE(wellness.resting_hr, excluded.resting_hr),
                     weight = COALESCE(wellness.weight, excluded.weight),
-                    sleep_secs = COALESCE(wellness.sleep_secs, excluded.sleep_secs),
+                    -- A total a platform wrote is replaced by its corrected one,
+                    -- any other is kept.
+                    sleep_source = CASE
+                        WHEN wellness.sleep_secs IS NULL
+                          OR (wellness.sleep_source IS NOT NULL AND excluded.sleep_secs IS NOT NULL)
+                        THEN excluded.sleep_source ELSE wellness.sleep_source END,
+                    sleep_secs = CASE
+                        WHEN wellness.sleep_secs IS NULL
+                          OR (wellness.sleep_source IS NOT NULL AND excluded.sleep_secs IS NOT NULL)
+                        THEN excluded.sleep_secs ELSE wellness.sleep_secs END,
                     updated_at = excluded.updated_at",
             )?;
             for day in days {
@@ -1428,19 +1443,27 @@ mod tests {
     }
 
     #[test]
-    fn a_rising_second_half_trends_up() {
-        assert_eq!(
-            hrv_verdict(&[40.0, 41.0, 55.0, 56.0, 55.0], true).map(|(l, _, _)| l),
-            Some("trendingUp")
-        );
-    }
-
-    #[test]
-    fn a_falling_second_half_trends_down() {
-        assert_eq!(
-            hrv_verdict(&[60.0, 59.0, 45.0, 44.0, 45.0], true).map(|(l, _, _)| l),
-            Some("trendingDown")
-        );
+    fn a_second_half_that_moves_past_the_floor_trends_with_it() {
+        // (label, five days of HRV, expected label)
+        let cases: [(&str, [f64; 5], &str); 2] = [
+            (
+                "a_rising_second_half_trends_up",
+                [40.0, 41.0, 55.0, 56.0, 55.0],
+                "trendingUp",
+            ),
+            (
+                "a_falling_second_half_trends_down",
+                [60.0, 59.0, 45.0, 44.0, 45.0],
+                "trendingDown",
+            ),
+        ];
+        for (label, window, expected) in cases {
+            assert_eq!(
+                hrv_verdict(&window, true).map(|(l, _, _)| l),
+                Some(expected),
+                "{label}"
+            );
+        }
     }
 
     #[test]

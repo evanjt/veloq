@@ -6,16 +6,34 @@
 /** One file to import and the path it was found under. */
 export type DroppedEntry = { path: string; file: File };
 
-const READABLE_SUFFIXES = ['.zip', '.gz', '.fit', '.gpx', '.tcx'];
+/** The names the phone's import reads, the one list the picker, a drop and a refusal read. */
+const READABLE_SUFFIXES = ['.zip', '.gz', '.tar', '.tgz', '.fit', '.gpx', '.tcx'];
 
-/** Whether the phone's import reads a file of this name: a zip, a gzip, a FIT, GPX or TCX file. */
-export const isReadableName = (name: string) => {
+/** A track file the phone reads inside an archive, and alone only when it lists the method below. */
+const TRACK_SUFFIXES = ['.gpx', '.tcx'];
+
+/**
+ * The method a phone lists once its import reads a lone GPX or TCX file: the scan that answers
+ * `import.preview` came after it, so every phone that lists the preview reads one.
+ */
+export const LONE_TRACKS_METHOD = 'import.preview';
+
+const endsWithOne = (name: string, suffixes: readonly string[]) => {
   const lower = name.toLowerCase();
-  return READABLE_SUFFIXES.some((suffix) => lower.endsWith(suffix));
+  return suffixes.some((suffix) => lower.endsWith(suffix));
 };
+
+/** Whether the phone's import reads a file of this name: an archive, a FIT, GPX or TCX file. */
+export const isReadableName = (name: string) => endsWithOne(name, READABLE_SUFFIXES);
 
 /** The `accept` list of the file picker. */
 export const READABLE_ACCEPT = READABLE_SUFFIXES.join(',');
+
+/** Whether `entries` are one GPX or TCX file, which goes to the phone as it is. */
+export const isLoneTrack = (entries: readonly DroppedEntry[]) => {
+  const [only] = entries;
+  return entries.length === 1 && only !== undefined && endsWithOne(only.file.name, TRACK_SUFFIXES);
+};
 
 // The slice of the browser's file system entry API the walk uses.
 type Entry = {
@@ -104,6 +122,9 @@ async function crc32(file: Blob): Promise<number> {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+const LOCAL_HEADER = 30;
+const CENTRAL_HEADER = 46;
+const END_RECORD = 22;
 const MAX_ENTRIES = 0xffff;
 const MAX_ZIP32 = 0xffffffff;
 const UTF8_NAME = 0x0800;
@@ -130,7 +151,7 @@ export async function bundleEntries(entries: readonly DroppedEntry[]): Promise<F
   for (const { path, file } of entries) {
     const name = encoder.encode(path);
     const crc = await crc32(file);
-    const local = header(30 + name.length, (view) => {
+    const local = header(LOCAL_HEADER + name.length, (view) => {
       view.setUint32(0, 0x04034b50, true);
       view.setUint16(4, 20, true);
       view.setUint16(6, UTF8_NAME, true);
@@ -139,8 +160,8 @@ export async function bundleEntries(entries: readonly DroppedEntry[]): Promise<F
       view.setUint32(22, file.size, true);
       view.setUint16(26, name.length, true);
     });
-    local.set(name, 30);
-    const entry = header(46 + name.length, (view) => {
+    local.set(name, LOCAL_HEADER);
+    const entry = header(CENTRAL_HEADER + name.length, (view) => {
       view.setUint32(0, 0x02014b50, true);
       view.setUint16(4, 20, true);
       view.setUint16(6, 20, true);
@@ -151,14 +172,14 @@ export async function bundleEntries(entries: readonly DroppedEntry[]): Promise<F
       view.setUint16(28, name.length, true);
       view.setUint32(42, offset, true);
     });
-    entry.set(name, 46);
+    entry.set(name, CENTRAL_HEADER);
     central.push(entry);
     parts.push(local, file);
     offset += local.length + file.size;
     if (offset > MAX_ZIP32) throw new BundleTooLarge('over 4 GiB');
   }
   const directorySize = central.reduce((sum, entry) => sum + entry.length, 0);
-  const end = header(22, (view) => {
+  const end = header(END_RECORD, (view) => {
     view.setUint32(0, 0x06054b50, true);
     view.setUint16(8, entries.length, true);
     view.setUint16(10, entries.length, true);
@@ -166,6 +187,25 @@ export async function bundleEntries(entries: readonly DroppedEntry[]): Promise<F
     view.setUint32(16, offset, true);
   });
   return new File([...parts, ...central, end], BUNDLE_NAME, { type: 'application/zip' });
+}
+
+/**
+ * The bytes [`bundleEntries`] lays `entries` out in, known before any file is read: each entry's
+ * local header, name and bytes, its central directory record and name, and the end record.
+ */
+export function bundleSize(entries: readonly DroppedEntry[]): number {
+  const encoder = new TextEncoder();
+  return entries.reduce(
+    (sum, { path, file }) =>
+      sum + LOCAL_HEADER + CENTRAL_HEADER + 2 * encoder.encode(path).length + file.size,
+    END_RECORD
+  );
+}
+
+/** The bytes the phone is sent for `entries`: a single file as it is, several as one bundle. */
+export function sendSize(entries: readonly DroppedEntry[]): number {
+  const [only] = entries;
+  return entries.length === 1 && only ? only.file.size : bundleSize(entries);
 }
 
 /**

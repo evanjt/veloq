@@ -92,7 +92,7 @@ describe('useRecordingMetrics', () => {
   // Empty / no data
   // -------------------------------------------------------------------------
 
-  it('returns all zeros when streams are empty', async () => {
+  vaultIt('returns all zeros when streams are empty', async () => {
     setStoreState({
       status: 'recording',
       activityType: 'Ride',
@@ -520,7 +520,7 @@ describe('useRecordingMetrics', () => {
   // Null/undefined handling in streams
   // -------------------------------------------------------------------------
 
-  it('treats missing stream values as 0 via nullish coalescing', async () => {
+  vaultIt('treats missing stream values as 0 via nullish coalescing', async () => {
     // Simulate sparse streams where some arrays are shorter
     const streams: RecordingStreams = {
       time: [0, 30],
@@ -694,7 +694,7 @@ describe("useRecordingMetrics reads the store's running totals", () => {
 
   // The recorded stream starts at the first point, which outdoors waits for a
   // GPS fix, so a connected strap has a number well before the stream does.
-  it('reads the live heart rate while the stream is still empty', async () => {
+  vaultIt('reads the live heart rate while the stream is still empty', async () => {
     setStoreState({
       status: 'recording',
       activityType: 'Ride',
@@ -709,7 +709,7 @@ describe("useRecordingMetrics reads the store's running totals", () => {
     expect(result.current.heartrate).toBe(142);
   });
 
-  it('reads the live power and cadence while the stream is still empty', async () => {
+  vaultIt('reads the live power and cadence while the stream is still empty', async () => {
     setStoreState({
       status: 'recording',
       activityType: 'Ride',

@@ -42,7 +42,7 @@ const ENGINE_ONLY_KEYS = new Map([
     'Engine sync state for the Apple Health read: a wipe clears it and the next read starts over, so no stored value predates it',
   ],
   [
-    'apple_health.wellness_since',
+    'apple_health.wellness_read_from',
     'Engine sync state for the Apple Health wellness read: a wipe clears it and the next read starts over, so no stored value predates it',
   ],
   [
@@ -69,6 +69,7 @@ const ENGINE_ONLY_KEYS = new Map([
   ],
   ['__last_backup_failure', 'Engine backup diagnostic'],
   ['__backup_owed_carriers', 'Engine backup state: the carriers still owed the last zip'],
+  ['__backup_waiting_on_key', 'Engine backup state: runs are held until the recovery key is saved'],
   ['__backup_owed_objects', 'Engine backup state: the ride packs each carrier is still owed'],
   ['__pack_restore_owed', 'Engine restore state: the ride packs a carrier still owes this restore'],
   ['__last_backup_by_destination', 'Engine backup history, per destination'],

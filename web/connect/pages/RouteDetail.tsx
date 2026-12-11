@@ -33,6 +33,7 @@ import {
 import {
   ATTEMPT_COLUMNS,
   attemptsOf,
+  extraAttemptColumns,
   pressedAttempts,
   rankedAttempts,
   routePageAsks,
@@ -41,11 +42,13 @@ import {
   trendBandOf,
   type Attempt,
   type AttemptColumn,
+  type ExtraAttemptColumn,
   type Performance,
   type RankedAttempt,
   type RouteAttempts,
   type Side,
 } from "../routesDetail";
+import { DetailPanels } from "./DetailPanels";
 import { RoutesMap } from "../map/RoutesMap";
 import { HOVER_TRACK_MS, withAsked } from "../map/routeLayers";
 import {
@@ -100,6 +103,9 @@ import { useQueries } from "../useRead";
 import { useBatch } from "../useBatch";
 import type { Editor } from "../useEdit";
 import { Refused, useRouteRead } from "./routePanes";
+import { EffortOverlay, useOverlayKeys } from "./EffortOverlay";
+import { seriesOf, type ChosenLap, type OverlaySeries } from "../effortOverlay";
+import type { MapOverlay } from "../map/overlayLayers";
 import { courseMenu } from "./CourseExports";
 import { useSingleExport } from "../useSingleExport";
 
@@ -131,6 +137,9 @@ export function attemptsOfModel(model: RouteModel): Attempt[] {
     speed: p.speed,
     movingTime: p.movingTime,
     isBest: p.activityId === best,
+    avgHr: p.avgHr,
+    avgPower: p.avgPower,
+    elevationGain: p.elevationGain,
   }));
 }
 
@@ -161,13 +170,16 @@ export function pickedSide(
 /** A duration as the table writes it; empty for none. */
 const clock = (seconds: number) => clockOf(seconds) ?? "";
 
-export type View = "time" | "spread" | "delta";
-export const VIEWS: readonly View[] = ["time", "spread", "delta"];
+export type View = "time" | "spread" | "delta" | "overlay";
+export const VIEWS: readonly View[] = ["time", "spread", "delta", "overlay"];
 
-/** The view the address names, the over-time view when it names none the page has. */
-export const viewOf = (route: Route): View => {
+/** The read the overlay view draws from; a phone that does not list it has three views. */
+const SERIES_READ = "route.series";
+
+/** The view the address names, the over-time view when it names none of `views`. */
+export const viewOf = (route: Route, views: readonly View[] = VIEWS): View => {
   const named = queryValue(route, "view");
-  return VIEWS.find((view) => view === named) ?? "time";
+  return views.find((view) => view === named) ?? "time";
 };
 
 /** The chart for one view of the attempts: each reads what the engine answered and none computes a figure. */
@@ -411,6 +423,8 @@ function AttemptsTable({
   onSelect,
   onHover,
   onExclude,
+  onOverlay,
+  missing,
   reference,
 }: {
   /** The attempt the route is measured against now, which an undo returns to. */
@@ -424,6 +438,10 @@ function AttemptsTable({
   onSelect: (ids: string[]) => void;
   onHover: (id: string | null) => void;
   onExclude: (ids: string[]) => void;
+  /** Opens the overlay view of the selected attempts; null where the phone has no such read. */
+  onOverlay: (() => void) | null;
+  /** The attempts, by activity, the overlay's chosen series is missing from. */
+  missing: readonly string[];
   id: string;
   editor: Editor;
 }) {
@@ -465,6 +483,31 @@ function AttemptsTable({
     defaultHidden: column === "speed",
     cell: cells[column],
   }));
+  // Heart rate, power and climbing sit in the Columns control, offered where an attempt has them.
+  const extras = extraAttemptColumns(rows);
+  const extraCells: Record<ExtraAttemptColumn, [string, Column<Row>["cell"]]> = {
+    heartRate: [
+      t("connectPage.panels.heartRate"),
+      (row) => (row.avgHr === null ? "–" : String(Math.round(row.avgHr))),
+    ],
+    power: [
+      t("connectPage.panels.power"),
+      (row) => (row.avgPower === null ? "–" : String(Math.round(row.avgPower))),
+    ],
+    climb: [
+      t("connectPage.panels.climb"),
+      (row) => `${Math.round(row.elevationGain)} m`,
+    ],
+  };
+  for (const extra of extras) {
+    columns.push({
+      key: extra,
+      header: extraCells[extra][0],
+      numeric: true,
+      defaultHidden: true,
+      cell: extraCells[extra][1],
+    });
+  }
   const rowActions = (row: Row) => {
     const lastIds = lastAttemptIds(
       rows.map((entry) => ({ activityId: entry.activityId, date: entry.date })),
@@ -523,6 +566,7 @@ function AttemptsTable({
           header: null,
           label: t("connectPage.table.colour"),
           cell: (row) => {
+            if (missing.includes(row.activityId)) return "–";
             const colour = set.find(
               (entry) => entry.id === row.activityId,
             )?.colour;
@@ -544,6 +588,7 @@ function AttemptsTable({
         onRowHover={(row) => onHover(row?.activityId ?? null)}
         bulkActions={[
           compareAction<Row>(t, {
+            label: t("connectPage.overlay.compareActivities"),
             max: MAX_COMPARED,
             href: (chosen) =>
               compareHref(
@@ -552,6 +597,16 @@ function AttemptsTable({
                 { route: id },
               ),
           }),
+          ...(onOverlay
+            ? [
+                {
+                  key: "overlay",
+                  label: t("connectPage.overlay.show"),
+                  max: MAX_COMPARED,
+                  run: () => onOverlay(),
+                },
+              ]
+            : []),
           {
             key: "exclude",
             disabledReason: editor.blocked ? t(editor.blocked) : undefined,
@@ -724,7 +779,23 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
   const { run: exportRun } = useSingleExport();
   const detail = model.detail.value;
   usePageName(detail?.group?.customName);
-  const view = viewOf(route);
+  const overlayListed = queries.lists(SERIES_READ);
+  const view = viewOf(
+    route,
+    overlayListed ? VIEWS : VIEWS.filter((entry) => entry !== "overlay"),
+  );
+  const series = seriesOf(queryValue(route, "series"));
+  const [mapOverlay, setMapOverlay] = useState<MapOverlay | null>(null);
+  // The chosen attempts the overlay's series is missing from, which the table marks with a dash.
+  const [missingActivities, setMissingActivities] = useState<readonly string[]>([]);
+  const openOverlay = (next: OverlaySeries | null) =>
+    go(
+      withQuery(route, {
+        view: "overlay",
+        ...(next === null ? {} : { series: next === "speed" ? null : next }),
+      }),
+    );
+  useOverlayKeys(overlayListed, openOverlay);
   const orderText = queryValue(route, "psort");
   // The attempts selected in the table, on the chart or on the map are one selection.
   const [selected, setSelected] = useState<string[]>(() =>
@@ -810,8 +881,16 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
     time: t("connectPage.routes.viewTime"),
     spread: t("connectPage.routes.viewSpread"),
     delta: t("connectPage.routes.viewDelta"),
+    overlay: t("connectPage.overlay.view"),
   };
   const attempts = attemptsOfModel(model);
+  // A route's attempt is the lap at start index 0 of its activity.
+  const chosenLaps: ChosenLap[] = selected.flatMap((activityId) => {
+    const row = attempts.find((attempt) => attempt.activityId === activityId);
+    return row
+      ? [{ activityId, startIndex: 0, name: `${dayText(row.date)} ${row.name}` }]
+      : [];
+  });
   const exports = courseMenu(t, queries, "route", id, null, exportRun);
   return (
     <DetailPage
@@ -888,6 +967,7 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
                   : [...selected, activityId],
               )
             }
+            overlay={view === "overlay" ? mapOverlay : null}
           />
         </>
       }
@@ -899,7 +979,10 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
               id="route-views"
               label={t("connectPage.routes.views")}
               value={view}
-              options={VIEWS.map((key) => ({
+              options={(overlayListed
+                ? VIEWS
+                : VIEWS.filter((entry) => entry !== "overlay")
+              ).map((key) => ({
                 value: key,
                 label: viewNames[key],
               }))}
@@ -921,16 +1004,31 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
               }
             />
           </ChartControls>
-          <RouteChart
-            model={model}
-            view={view}
-            direction={direction}
-            selected={selected}
-            picked={picked}
-            onPick={(activityId) => select([activityId])}
-            onAt={setHovered}
-            onRange={setBrushed}
-          />
+          {view === "overlay" ? (
+            <EffortOverlay
+              method={SERIES_READ}
+              id={id}
+              sportType={null}
+              chosen={chosenLaps}
+              series={series}
+              onSeries={(next) => openOverlay(next)}
+              onMap={setMapOverlay}
+              onMissing={(laps) => setMissingActivities(laps.map((lap) => lap.activityId))}
+              switchId="route-series"
+              xTitle={t("connectPage.routes.axisDistance")}
+            />
+          ) : (
+            <RouteChart
+              model={model}
+              view={view}
+              direction={direction}
+              selected={selected}
+              picked={picked}
+              onPick={(activityId) => select([activityId])}
+              onAt={setHovered}
+              onRange={setBrushed}
+            />
+          )}
         </>
       }
     >
@@ -956,11 +1054,22 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
             onSelect={select}
             onHover={setHovered}
             onExclude={(ids) => void change(ids, true)}
+            onOverlay={overlayListed ? () => openOverlay(null) : null}
+            missing={missingActivities}
           />
         )
       ) : (
         <Skeleton label={t("connectPage.routes.reading")} />
       )}
+      {model.performance.value ? (
+        <DetailPanels
+          performance={model.performance.value}
+          direction={direction}
+          onYear={(next) =>
+            go(withQuery(route, periodChanges(next, SECTION_PERIOD)))
+          }
+        />
+      ) : null}
       {detail.excludedAttempts.length > 0 ? (
         <ExcludedTable
           rows={detail.excludedAttempts}

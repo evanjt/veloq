@@ -33,6 +33,7 @@ fn versions_of(engine: &PersistentEngine, sid: &str) -> Vec<i64> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn geometry_versions_increment_and_round_trip_exactly() {
     let (mut engine, _dir) = fresh_engine();
     let first = poly(0);
@@ -60,6 +61,7 @@ fn geometry_versions_increment_and_round_trip_exactly() {
 /// Expected behaviour: survivors are exactly the birth geometry, the
 /// milestone, the pinned version, and the newest three.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn retention_keeps_birth_milestones_pin_and_newest_three() {
     let (mut engine, _dir) = fresh_engine();
     for seed in 1..=4 {
@@ -165,6 +167,7 @@ fn history_events_append_in_order_and_read_back() {
 /// Expected behaviour: events, versions, and the pin read back from the DB
 /// alone, the layer holds no in-memory state to lose.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn history_geometry_and_pin_survive_restart() {
     let (mut engine, dir) = fresh_engine();
     engine
@@ -230,6 +233,7 @@ fn engine_with_ride() -> (PersistentEngine, tempfile::TempDir, Vec<GpsPoint>) {
 /// A version sliced whole from a stored stream is that slice, so the ledger
 /// keeps the triple and not a second copy of the line.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_exact_version_is_stored_as_its_reference_and_not_as_a_blob() {
     let (mut engine, dir, stored) = engine_with_ride();
     let line = stored[20..60].to_vec();
@@ -251,6 +255,7 @@ fn an_exact_version_is_stored_as_its_reference_and_not_as_a_blob() {
 
 /// An averaged line is no activity's slice, so it has nowhere else to live.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_consensus_version_keeps_its_blob() {
     let (mut engine, dir) = fresh_engine();
     let line = poly(3);
@@ -269,6 +274,7 @@ fn a_consensus_version_keeps_its_blob() {
 /// A triple that does not reproduce the line is not a cache of it, whatever
 /// the caller believed. The blob stays, so the version still restores.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_triple_that_does_not_reproduce_the_line_keeps_its_blob() {
     let (mut engine, dir, stored) = engine_with_ride();
     let line = stored[20..60].to_vec();
@@ -290,6 +296,7 @@ fn a_triple_that_does_not_reproduce_the_line_keeps_its_blob() {
 /// A reference to a stream that is not stored cannot be re-sliced, so the line
 /// is kept as it was.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_reference_to_an_unstored_stream_keeps_its_blob() {
     let (mut engine, dir) = fresh_engine();
     let line = poly(4);
@@ -308,6 +315,7 @@ fn a_reference_to_an_unstored_stream_keeps_its_blob() {
 /// A version whose stream has gone reads as unrestorable. A wrong line would
 /// be worse than no line: the ledger is what a revert trusts.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_exact_version_whose_stream_is_gone_is_unrestorable_rather_than_wrong() {
     let (mut engine, dir, stored) = engine_with_ride();
     let line = stored[20..60].to_vec();
@@ -335,6 +343,7 @@ fn an_exact_version_whose_stream_is_gone_is_unrestorable_rather_than_wrong() {
 /// Retention counts an exact version like any other, so dropping the blob does
 /// not change which versions survive.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn dropping_the_blob_does_not_change_what_retention_keeps() {
     let (mut engine, _dir, stored) = engine_with_ride();
     for start in 0..8u32 {

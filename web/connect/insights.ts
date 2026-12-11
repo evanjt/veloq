@@ -89,6 +89,20 @@ export function insightsSettings(
   };
 }
 
+/** The section and route panels the phone's experimental switches turn on. */
+export function experimentalPanels(values: SettingValues | undefined): {
+  efficiency: boolean;
+  correlations: boolean;
+} {
+  const held = new Map((values?.values ?? []).map((entry) => [entry.key, entry.value]));
+  const features = parsed(held.get('veloq-experimental')).features;
+  const read = (name: string) =>
+    features && typeof features === 'object'
+      ? (features as Record<string, unknown>)[name] === true
+      : false;
+  return { efficiency: read('efficiencyTrends'), correlations: read('sectionCorrelations') };
+}
+
 /** The ask for the insights bundle, with the windows the phone asks for. */
 export function insightsAsk(settings: InsightsSettings): Methods['insights.data']['params'] {
   return insightsParamsFor(settings.routeMatchingOn) as Methods['insights.data']['params'];

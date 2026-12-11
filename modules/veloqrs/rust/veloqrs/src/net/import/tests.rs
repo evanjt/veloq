@@ -195,6 +195,45 @@ fn each_settled_batch_tells_the_feed_before_the_job_ends() {
     assert!(heard >= 2, "the closing batch announces too: {heard}");
 }
 
+/// Scenario: a collection of exactly one batch is imported.
+///
+/// Expected behaviour: the batch's rows, their identities, laps, failures and
+/// the run's entry checkpoints commit together, so the engine's connection
+/// commits a handful of times for the whole job and not several per file.
+#[test]
+fn a_batch_of_files_commits_once_with_its_checkpoints() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static COMMITS: AtomicUsize = AtomicUsize::new(0);
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_one_commit.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    for i in 0..FILES_PER_BATCH {
+        let offset = i64::try_from(i).unwrap() * 7_200;
+        write(files.path(), &format!("ride-{i:03}.fit"), &ride_at(offset));
+    }
+    COMMITS.store(0, Ordering::SeqCst);
+    test_engine(install, |e| {
+        e.db.commit_hook(Some(|| {
+            COMMITS.fetch_add(1, Ordering::SeqCst);
+            false
+        }))
+        .unwrap();
+    })
+    .unwrap();
+
+    let progress = run(install, files.path());
+
+    test_engine(install, |e| e.db.commit_hook(None::<fn() -> bool>).unwrap()).unwrap();
+    assert_eq!(progress.stored as usize, FILES_PER_BATCH, "{progress:#?}");
+    assert_eq!(keys(install).len(), FILES_PER_BATCH);
+    let commits = COMMITS.load(Ordering::SeqCst);
+    assert!(
+        commits <= 6,
+        "{commits} commits for {FILES_PER_BATCH} files, one batch"
+    );
+}
+
 /// Scenario: the same collection is imported again.
 ///
 /// Expected behaviour: nothing new is stored, every ride that was stored is
@@ -1276,7 +1315,7 @@ fn an_interval_body_that_arrives_after_the_file_withdraws_a_track_it_contradicts
     assert!(body_kept);
 }
 
-fn assert_file_of_other_count_is_refused(db: &str, server_records: u32) {
+fn assert_file_of_other_count_is_refused(label: &str, db: &str, server_records: u32) {
     let _serial = crate::test_globals::serial_global_state();
     let _dir = crate::test_globals::init_global_engine(db);
     let install = crate::persistence::engine_install();
@@ -1286,15 +1325,16 @@ fn assert_file_of_other_count_is_refused(db: &str, server_records: u32) {
 
     run(install, files.path());
 
-    assert_eq!(track_points(install, "i77"), None);
-    assert!(series_rows(install, "i77").is_empty());
+    assert_eq!(track_points(install, "i77"), None, "{label}");
+    assert!(series_rows(install, "i77").is_empty(), "{label}");
     assert_eq!(
         check_of(install, "i77"),
         Some(crate::persistence::FileTrackCheck {
             file_records: 30,
             server_records: Some(server_records),
             supplied: false,
-        })
+        }),
+        "{label}"
     );
 }
 
@@ -1303,13 +1343,23 @@ fn assert_file_of_other_count_is_refused(db: &str, server_records: u32) {
 ///
 /// Expected behaviour: the file is not used and the row records the mismatch.
 #[test]
-fn a_file_with_fewer_records_than_the_server_is_not_used_and_is_recorded() {
-    assert_file_of_other_count_is_refused("import_fewer_records.db", 31);
-}
-
-#[test]
-fn a_file_with_more_records_than_the_server_is_not_used_and_is_recorded() {
-    assert_file_of_other_count_is_refused("import_more_records.db", 29);
+fn a_file_with_another_record_count_than_the_server_is_not_used_and_is_recorded() {
+    // (label, database, records the server counts)
+    let cases = [
+        (
+            "a_file_with_fewer_records_than_the_server_is_not_used_and_is_recorded",
+            "import_fewer_records.db",
+            31,
+        ),
+        (
+            "a_file_with_more_records_than_the_server_is_not_used_and_is_recorded",
+            "import_more_records.db",
+            29,
+        ),
+    ];
+    for (label, db, server_records) in cases {
+        assert_file_of_other_count_is_refused(label, db, server_records);
+    }
 }
 
 /// Scenario: a collection holds one GPX with heart rate in an extension and
@@ -1521,13 +1571,14 @@ fn run_on_disk(install: u64) -> (String, i64, i64, i64, i64) {
     .unwrap()
 }
 
-/// Scenario: an import of thirty files is killed after the tenth, the engine
-/// closing under it as a process death leaves it, and the library is opened
-/// again by the next launch.
+/// Scenario: an import of two batches of files is killed after the first
+/// batch is written, the engine closing under it as a process death leaves it,
+/// and the library is opened again by the next launch.
 ///
-/// Expected behaviour: the run row still says running at entry ten with ten
-/// stored, its ten entries and their digests survive, and the next import of
-/// the same collection goes on from there and ends the same run done at thirty.
+/// Expected behaviour: the run row still says running at the end of the first
+/// batch with its rides stored, its entries and their digests survive, and the
+/// next import of the same collection goes on from there and ends the same run
+/// done at the whole collection.
 #[test]
 fn a_killed_import_leaves_its_run_at_the_entry_it_reached() {
     let _serial = crate::test_globals::serial_global_state();
@@ -1535,16 +1586,18 @@ fn a_killed_import_leaves_its_run_at_the_entry_it_reached() {
     let db_path = dir.path().join("import_killed.db");
     let install = crate::persistence::engine_install();
     let files = TempDir::new().unwrap();
-    for i in 0..30 {
+    let first = u32::try_from(FILES_PER_BATCH).unwrap();
+    let total = usize::try_from(first * 2).unwrap();
+    for i in 0..i64::from(first) * 2 {
         write(
             files.path(),
-            &format!("ride-{i:02}.fit"),
+            &format!("ride-{i:03}.fit"),
             &ride_at(i * 3_600),
         );
     }
 
     let killed = import_with(install, files.path(), &AtomicBool::new(false), |progress| {
-        if progress.seen == 10 {
+        if progress.seen == first {
             crate::persistence::clear_persistent_engine();
         }
     });
@@ -1558,7 +1611,13 @@ fn a_killed_import_leaves_its_run_at_the_entry_it_reached() {
     let install = crate::persistence::engine_install();
     assert_eq!(
         run_on_disk(install),
-        ("running".to_string(), 10, 10, 10, 10),
+        (
+            "running".to_string(),
+            i64::from(first),
+            i64::from(first),
+            i64::from(first),
+            i64::from(first)
+        ),
         "the run survives the kill where it stood"
     );
     let read = |install: u64| {
@@ -1572,33 +1631,48 @@ fn a_killed_import_leaves_its_run_at_the_entry_it_reached() {
         .unwrap()
     };
     let killed = read(install);
-    assert_eq!((killed.seen, killed.stored, killed.total), (10, 10, None));
-    assert_eq!(killed.current.as_deref(), Some("ride-09.fit"));
+    assert_eq!(
+        (killed.seen, killed.stored, killed.total),
+        (first, first, None)
+    );
+    assert_eq!(
+        killed.current.as_deref(),
+        Some(format!("ride-{:03}.fit", first - 1).as_str())
+    );
 
     let resumed = run(install, files.path());
-    assert_eq!(resumed.seen, 20, "the eleventh entry is the first one read");
-    assert_eq!(keys(install).len(), 30);
+    assert_eq!(
+        resumed.seen, first,
+        "the entry after the first batch is the first one read"
+    );
+    assert_eq!(keys(install).len(), total);
     assert_eq!(
         run_on_disk(install),
-        ("done".to_string(), 30, 30, 30, 30),
+        (
+            "done".to_string(),
+            i64::from(first) * 2,
+            i64::from(first) * 2,
+            i64::from(first) * 2,
+            i64::from(first) * 2
+        ),
         "the resumed job finishes the same run"
     );
     let finished = read(install);
     assert_eq!(
         (finished.seen, finished.stored, finished.total),
-        (30, 30, Some(30)),
+        (first * 2, first * 2, Some(first * 2)),
         "the screen reads the whole run, not the job that finished it"
     );
-    assert_eq!(finished.stored_keys.len(), 30);
+    assert_eq!(finished.stored_keys.len(), total);
 }
 
-/// Kill an import of `files` after its tenth entry, the engine closing under it
-/// as a process death leaves it, and open the library again as the next launch
-/// does. Returns the install the reopened library has.
-fn kill_after_ten(files: &Path, db_path: &Path) -> u64 {
+/// Kill an import of `files` once its first batch is written, the engine closing
+/// under it as a process death leaves it, and open the library again as the
+/// next launch does. Returns the install the reopened library has.
+fn kill_after_first_batch(files: &Path, db_path: &Path) -> u64 {
     let install = crate::persistence::engine_install();
     let killed = import_with(install, files, &AtomicBool::new(false), |progress| {
-        if progress.seen == 10 {
+        if usize::try_from(progress.seen).unwrap() == FILES_PER_BATCH {
             crate::persistence::clear_persistent_engine();
         }
     });
@@ -1625,12 +1699,13 @@ fn runs_on_disk(install: u64) -> Vec<(String, Option<String>)> {
     .unwrap()
 }
 
-/// Scenario: an import of thirty files is killed after the tenth, and the next
-/// launch opens the library and asks for an import left running to go on.
+/// Scenario: an import of two batches of files is killed after the first, and
+/// the next launch opens the library and asks for an import left running to
+/// go on.
 ///
 /// Expected behaviour: the job starts on its own from the run's next entry,
-/// with no pick: the same run reads the last twenty files, finishes done with
-/// thirty stored and none held, and a second ask finds nothing left running.
+/// with no pick: the same run reads the second batch, finishes done with every
+/// ride stored and none held, and a second ask finds nothing left running.
 #[test]
 fn an_import_left_running_resumes_at_launch_from_its_next_entry() {
     use crate::ffi_types::FfiImportPhase;
@@ -1638,14 +1713,16 @@ fn an_import_left_running_resumes_at_launch_from_its_next_entry() {
     let dir = crate::test_globals::init_global_engine("import_launch_resume.db");
     let db_path = dir.path().join("import_launch_resume.db");
     let files = TempDir::new().unwrap();
-    for i in 0..30 {
+    let first = u32::try_from(FILES_PER_BATCH).unwrap();
+    let total = usize::try_from(first * 2).unwrap();
+    for i in 0..i64::from(first) * 2 {
         write(
             files.path(),
-            &format!("ride-{i:02}.fit"),
+            &format!("ride-{i:03}.fit"),
             &ride_at(i * 3_600),
         );
     }
-    let install = kill_after_ten(files.path(), &db_path);
+    let install = kill_after_first_batch(files.path(), &db_path);
     assert_eq!(run_on_disk(install).0, "running");
 
     let resumed = resume_left_running(install);
@@ -1653,10 +1730,16 @@ fn an_import_left_running_resumes_at_launch_from_its_next_entry() {
     assert_eq!(resumed.as_deref(), Some(files.path()));
     let ended = wait_until_ended();
     assert_eq!(ended.phase, FfiImportPhase::Done);
-    assert_eq!(keys(install).len(), 30);
+    assert_eq!(keys(install).len(), total);
     assert_eq!(
         run_on_disk(install),
-        ("done".to_string(), 30, 30, 30, 30),
+        (
+            "done".to_string(),
+            i64::from(first) * 2,
+            i64::from(first) * 2,
+            i64::from(first) * 2,
+            i64::from(first) * 2
+        ),
         "the run the kill left is the one that finishes"
     );
     let held = test_engine(install, |e| {
@@ -1666,7 +1749,7 @@ fn an_import_left_running_resumes_at_launch_from_its_next_entry() {
         .unwrap()
     })
     .unwrap();
-    assert_eq!(held, (0, 1), "no entry before the eleventh was read again");
+    assert_eq!(held, (0, 1), "no entry of the first batch was read again");
     assert_eq!(
         resume_left_running(install),
         None,
@@ -1674,13 +1757,13 @@ fn an_import_left_running_resumes_at_launch_from_its_next_entry() {
     );
 }
 
-/// Scenario: a scanned collection of thirty new rides is confirmed, the
-/// process dies after the tenth is stored, and the next launch opens the
-/// library and asks for an import left running to go on.
+/// Scenario: a scanned collection of two batches of new rides is confirmed,
+/// the process dies after the first batch is written, and the next launch
+/// opens the library and asks for an import left running to go on.
 ///
 /// Expected behaviour: the confirm goes on by itself on the same run, stores
-/// the last twenty without reading the first ten again, and ends done with
-/// thirty stored; a second ask finds nothing left running.
+/// the second batch without reading the first again, and ends done with every
+/// ride stored; a second ask finds nothing left running.
 #[test]
 fn a_confirm_left_running_resumes_at_launch_on_its_scanned_run() {
     use crate::ffi_types::FfiImportPhase;
@@ -1689,21 +1772,23 @@ fn a_confirm_left_running_resumes_at_launch_on_its_scanned_run() {
     let db_path = dir.path().join("import_launch_confirm.db");
     let install = crate::persistence::engine_install();
     let files = TempDir::new().unwrap();
-    for i in 0..30 {
+    let first = u32::try_from(FILES_PER_BATCH).unwrap();
+    let total = usize::try_from(first * 2).unwrap();
+    for i in 0..i64::from(first) * 2 {
         write(
             files.path(),
-            &format!("ride-{i:02}.fit"),
+            &format!("ride-{i:03}.fit"),
             &ride_at(i * 3_600),
         );
     }
     let scanned = scan_of(install, files.path(), Origin::Picker);
-    assert_eq!(scanned.scan.counts.new, 30);
+    assert_eq!(scanned.scan.counts.new, first * 2);
     let killed = confirm_as(
         install,
         scanned.scan.run_id,
         &AtomicBool::new(false),
         |progress| {
-            if progress.seen == 10 {
+            if progress.seen == first {
                 crate::persistence::clear_persistent_engine();
             }
         },
@@ -1716,14 +1801,14 @@ fn a_confirm_left_running_resumes_at_launch_on_its_scanned_run() {
     );
     let install = crate::persistence::engine_install();
     assert_eq!(run_on_disk(install).0, "running");
-    assert_eq!(keys(install).len(), 10);
+    assert_eq!(keys(install).len(), FILES_PER_BATCH);
 
     let resumed = resume_left_running(install);
 
     assert_eq!(resumed.as_deref(), Some(files.path()));
     let ended = wait_until_ended();
     assert_eq!(ended.phase, FfiImportPhase::Done);
-    assert_eq!(keys(install).len(), 30);
+    assert_eq!(keys(install).len(), total);
     let runs = test_engine(install, |e| {
         e.db.query_row(
             "SELECT count(*), max(id), max(state), max(stored) FROM import_runs",
@@ -1742,7 +1827,12 @@ fn a_confirm_left_running_resumes_at_launch_on_its_scanned_run() {
     .unwrap();
     assert_eq!(
         runs,
-        (1, scanned.scan.run_id, "done".to_string(), 30),
+        (
+            1,
+            scanned.scan.run_id,
+            "done".to_string(),
+            i64::from(first) * 2
+        ),
         "the scanned run is the one that finishes, with no ride counted twice"
     );
     assert_eq!(resume_left_running(install), None);
@@ -1761,10 +1851,11 @@ fn an_import_left_running_whose_files_moved_is_stopped_not_walked() {
     let db_path = dir.path().join("import_launch_gone.db");
     let make = |name: &str, from: i64| {
         let files = TempDir::new().unwrap();
-        for i in 0..20 {
+        for i in 0..FILES_PER_BATCH * 2 {
+            let i = i64::try_from(i).unwrap();
             write(
                 files.path(),
-                &format!("{name}-{i:02}.fit"),
+                &format!("{name}-{i:03}.fit"),
                 &ride_at(from + i * 3_600),
             );
         }
@@ -1772,17 +1863,17 @@ fn an_import_left_running_whose_files_moved_is_stopped_not_walked() {
     };
 
     let gone = make("ride", 0);
-    let install = kill_after_ten(gone.path(), &db_path);
+    let install = kill_after_first_batch(gone.path(), &db_path);
     drop(gone);
     assert_eq!(resume_left_running(install), None);
     assert_eq!(
         runs_on_disk(install),
         vec![("stopped".to_string(), Some("files gone".to_string()))]
     );
-    assert_eq!(keys(install).len(), 10);
+    assert_eq!(keys(install).len(), FILES_PER_BATCH);
 
     let changed = make("other", 500_000);
-    let install = kill_after_ten(changed.path(), &db_path);
+    let install = kill_after_first_batch(changed.path(), &db_path);
     write(changed.path(), "ride-added.fit", &ride_at(900_000));
     assert_eq!(
         resume_left_running(install),
@@ -1795,7 +1886,11 @@ fn an_import_left_running_whose_files_moved_is_stopped_not_walked() {
         ("stopped".to_string(), Some("files changed".to_string()))
     );
     assert_eq!(runs_on_disk(install).len(), 2, "no new run was opened");
-    assert_eq!(keys(install).len(), 20, "nothing past the kill was stored");
+    assert_eq!(
+        keys(install).len(),
+        FILES_PER_BATCH * 2,
+        "nothing past the kill was stored"
+    );
     assert_eq!(resume_left_running(install), None);
 }
 
@@ -2170,28 +2265,30 @@ fn the_file_of_a_removed_ride_is_scanned_as_new() {
 }
 
 /// Scenario: a scanned archive is confirmed, and its job is cancelled after
-/// the first ride, then confirmed again.
+/// the first batch, then confirmed again.
 ///
-/// Expected behaviour: the second confirm goes on from the ride after the one
-/// stored and stores each new ride once.
+/// Expected behaviour: the second confirm goes on from the ride after the
+/// batch stored and stores each new ride once.
 #[test]
 fn a_cancelled_confirm_goes_on_where_it_stopped() {
     let _serial = crate::test_globals::serial_global_state();
     let _dir = crate::test_globals::init_global_engine("import_scan_resume.db");
     let install = crate::persistence::engine_install();
     let files = TempDir::new().unwrap();
-    for i in 0..4 {
-        write(files.path(), &format!("ride-{i}.fit"), &ride_at(i * 3_600));
+    let first = FILES_PER_BATCH;
+    for i in 0..first + 3 {
+        let offset = i64::try_from(i).unwrap() * 3_600;
+        write(files.path(), &format!("ride-{i}.fit"), &ride_at(offset));
     }
     let scanned = scan_of(install, files.path(), Origin::Picker);
     let cancel = AtomicBool::new(false);
     let stopped = confirm_as(install, scanned.scan.run_id, &cancel, |progress| {
-        if progress.stored == 1 {
+        if usize::try_from(progress.stored).unwrap() == first {
             cancel.store(true, Ordering::SeqCst);
         }
     });
     assert!(matches!(stopped, Err(halted) if halted.0 == Halt::Cancelled));
-    assert_eq!(keys(install).len(), 1);
+    assert_eq!(keys(install).len(), first);
 
     let mut seen = 0;
     let finished = confirm_as(
@@ -2204,9 +2301,13 @@ fn a_cancelled_confirm_goes_on_where_it_stopped() {
     )
     .expect("the confirm finished");
 
-    assert_eq!(seen, 3, "the stored ride is not read again");
-    assert_eq!(keys(install).len(), 4);
-    assert_eq!(finished.stored, 4, "{finished:#?}");
+    assert_eq!(seen, 3, "the stored batch is not read again");
+    assert_eq!(keys(install).len(), first + 3);
+    assert_eq!(
+        usize::try_from(finished.stored).unwrap(),
+        first + 3,
+        "{finished:#?}"
+    );
 }
 
 /// Scenario: an archive of 3,000 files the library has read before.

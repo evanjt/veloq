@@ -198,10 +198,21 @@ const alreadyHeldJob: Methods['import.status']['result'] = {
   failures: [],
   storedKeys: [],
   ambiguousKeys: [],
+  runId: null,
+  rows: [],
 };
 
 /** What the phone's scan of a sent archive found, as `import.preview` answers it. */
 export type ImportPreview = NonNullable<Methods['import.preview']['result']['preview']>;
+
+/**
+ * The phase an import ends in: the athlete's own stop is `cancelled`, a stop the phone made
+ * (`unreadable`, `unstorable`) is `stopped`, and anything else is `finished`.
+ */
+export function importEndPhase(job: Methods['import.status']['result']): Upload['phase'] {
+  if (job.stopped === 'cancelled') return 'cancelled';
+  return job.stopped ? 'stopped' : 'finished';
+}
 
 /** What is drawn. A new object on every change. */
 /**
@@ -222,6 +233,7 @@ export type Upload = {
     | 'previewed'
     | 'importing'
     | 'finished'
+    | 'stopped'
     | 'cancelled'
     | 'failed';
   /** Set while `waiting` because the phone refused a write as away from the front. */
@@ -1174,11 +1186,14 @@ export function createSession(env: Environment): Session {
     change({ code: null, libraryChanges: 0, missingMethod: null, held: false });
   }
 
+  // The methods below call this rather than `this.subscribe`, since a page hands them on unbound.
+  function subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  }
+
   return {
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
+    subscribe,
     get: () => snapshot,
     dispatch,
     async start() {
@@ -1339,7 +1354,7 @@ export function createSession(env: Environment): Session {
               resolve();
               return;
             }
-            const stop = this.subscribe(() => {
+            const stop = subscribe(() => {
               if (snapshot.state.name !== 'connected') return;
               stop();
               resolve();
@@ -1359,7 +1374,7 @@ export function createSession(env: Environment): Session {
             continue;
           }
           const stop = new AbortController();
-          const watch = this.subscribe(() => {
+          const watch = subscribe(() => {
             if (mine !== generation || snapshot.state.name !== 'connected') stop.abort();
           });
           const onStop = () => stop.abort();
@@ -1425,7 +1440,7 @@ export function createSession(env: Environment): Session {
               show({ phase: 'scanning' });
               const scanned = await settled(['receiving', 'scanning'], false);
               if (scanned.state !== 'scanned') {
-                show({ phase: cancelled ? 'cancelled' : 'finished', job: scanned });
+                show({ phase: cancelled ? 'cancelled' : importEndPhase(scanned), job: scanned });
                 return;
               }
               const { preview } = await asking.ask('import.preview', {
@@ -1454,7 +1469,7 @@ export function createSession(env: Environment): Session {
             if (before.state === 'scanned') await asking.ask('import.confirm', { importId: id });
             show({ phase: 'importing' });
             const job = await settled(['scanned', 'running'], true);
-            show({ phase: job.stopped === 'cancelled' ? 'cancelled' : 'finished', job });
+            show({ phase: importEndPhase(job), job });
             return;
           } catch (error) {
             if (cancelled) {
@@ -1514,7 +1529,7 @@ export function createSession(env: Environment): Session {
             resolve();
             return;
           }
-          const stop = this.subscribe(() => {
+          const stop = subscribe(() => {
             if (snapshot.state.name !== 'connected') return;
             stop();
             resolve();
@@ -1527,7 +1542,7 @@ export function createSession(env: Environment): Session {
           continue;
         }
         const stop = new AbortController();
-        const watch = this.subscribe(() => {
+        const watch = subscribe(() => {
           if (mine !== generation || snapshot.state.name !== 'connected') stop.abort();
         });
         try {

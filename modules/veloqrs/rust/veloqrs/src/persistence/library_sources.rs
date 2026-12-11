@@ -316,12 +316,14 @@ pub struct FfiWellnessSource {
 }
 
 /// The one owner of which kinds serve wellness, in the order they win when
-/// both are connected, and whether each serves self-report. A Garmin key
-/// serves its vitals and no self-report. Files and recorded rides carry none.
+/// several are connected, and whether each serves self-report. A Garmin key
+/// and the phone's Apple Health store serve vitals and no self-report. Files
+/// and recorded rides carry none.
 pub fn wellness_source(conn: &Connection) -> rusqlite::Result<FfiWellnessSource> {
-    const SERVING: [(FfiSourceKind, bool); 2] = [
+    const SERVING: [(FfiSourceKind, bool); 3] = [
         (FfiSourceKind::Intervals, true),
         (FfiSourceKind::Garmin, false),
+        (FfiSourceKind::AppleHealth, false),
     ];
     for (kind, self_report) in SERVING {
         if is_enabled(conn, kind)? {

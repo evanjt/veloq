@@ -8,7 +8,15 @@ import { useTranslation } from 'react-i18next';
 
 import { MapPane, type MapHandle } from './MapPane';
 import type { BoundsEditor } from './SectionMap';
-import { boundsOf } from './activityLayers';
+import { boundsOf, type LngLat } from './activityLayers';
+import {
+  boundsOfStretch,
+  lineOfGeoText,
+  overlayDots,
+  stretchOf,
+  withOverlayDots,
+  type MapOverlay,
+} from './overlayLayers';
 import { boundsEditorSpec } from './sectionLayers';
 import type { Handle } from '../sectionBounds';
 import type { QueryClient } from '../query';
@@ -98,6 +106,8 @@ export function RoutesMap(props: {
   brushed?: readonly string[];
   /** A list line was clicked: open its detail. */
   onOpen: (id: string) => void;
+  /** A ctrl or cmd click on a list line: toggle that row in the chosen set. Absent, it opens. */
+  onToggle?: (id: string) => void;
   /** Draw the other list's lines beneath this one's. */
   withOther?: boolean;
   /** A line of the other list was clicked: open it on its own page. */
@@ -111,6 +121,8 @@ export function RoutesMap(props: {
   /** The base map and terrain the page chose; without them the map follows the colour scheme. */
   base?: PageBase;
   terrain?: boolean;
+  /** On a route, the effort overlay's dots at the chart's cursor and the stretch its brush covers. */
+  overlay?: MapOverlay | null;
 }) {
   const { t } = useTranslation();
   const { queries, target } = props;
@@ -121,6 +133,8 @@ export function RoutesMap(props: {
   const key =
     target.kind + ('id' in target ? `:${target.id}` : '') + (focused ? `@${focused}` : '');
   const [fit, setFit] = useState<{ key: string; bounds: maplibregl.Bounds } | null>(null);
+  // A route's own line, read from the text the camera fits to, which the overlay places dots on.
+  const [line, setLine] = useState<{ key: string; positions: LngLat[] } | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -130,6 +144,9 @@ export function RoutesMap(props: {
         const text = (answer as { text?: unknown } | null)?.text;
         const box = typeof text === 'string' ? boundsOfGeoText(text) : null;
         if (current && box) setFit({ key, bounds: box });
+        if (current && target.kind === 'route' && typeof text === 'string') {
+          setLine({ key, positions: lineOfGeoText(text) });
+        }
       },
       () => undefined
     );
@@ -146,12 +163,30 @@ export function RoutesMap(props: {
   const brushedKey = (props.brushed ?? []).join('\n');
   const pickedKey = props.picked ? `${props.picked.id}:${props.picked.side}` : '';
   const editorView = props.editor?.view ?? null;
+  const positions = useMemo(() => (line?.key === key ? line.positions : []), [line, key]);
+  const overlay = target.kind === 'route' ? (props.overlay ?? null) : null;
+  const dotsKey = (overlay?.dots ?? []).map((dot) => `${dot.colour}:${dot.share}`).join(',');
+  const dots = useMemo(
+    () => overlayDots(base, positions, overlay),
+    // The dots are rebuilt each render; their key says what they hold.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [base, positions, dotsKey]
+  );
+  const rangeKey = overlay?.range ? `${overlay.range.from}:${overlay.range.to}` : '';
+  const brushedBounds = useMemo(
+    () =>
+      overlay?.range
+        ? boundsOfStretch(stretchOf(positions, overlay.range.from, overlay.range.to))
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [positions, rangeKey]
+  );
   const spec = useMemo(
     () => {
       const drawn = drawnSpec(base, target, { ...props, hoveredRow: lit });
-      return editorView && target.kind === 'section'
-        ? boundsEditorSpec(drawn, editorView, base)
-        : drawn;
+      const edited =
+        editorView && target.kind === 'section' ? boundsEditorSpec(drawn, editorView, base) : drawn;
+      return dots.features.length > 0 ? withOverlayDots(edited, base, dots) : edited;
     },
     // `target`, `selected` and `picked` are rebuilt each render; their keys say what they hold.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -165,6 +200,7 @@ export function RoutesMap(props: {
       pickedKey,
       brushedKey,
       editorView,
+      dots,
     ]
   );
   const editor = target.kind === 'section' ? (props.editor ?? null) : null;
@@ -191,7 +227,15 @@ export function RoutesMap(props: {
       base={base}
       terrain={props.terrain ?? false}
       spec={spec}
-      camera={framed ? { bounds: framed } : fit?.key === key ? { bounds: fit.bounds } : {}}
+      camera={
+        framed
+          ? { bounds: framed }
+          : brushedBounds
+            ? { bounds: brushedBounds }
+            : fit?.key === key
+              ? { bounds: fit.bounds }
+              : {}
+      }
       queries={queries}
       highlightedIds={lists && lit ? [lit] : []}
       {...(focused ? { overlays: cardsOver } : {})}
@@ -205,7 +249,7 @@ export function RoutesMap(props: {
         if (target.kind === 'section') props.onHoverRow(rowOfFeature(found));
         else if (lists) props.onHoverRow(found && !otherLineOpens(found) ? found.id : null);
       }}
-      onClick={(feature) => {
+      onClick={(feature, toggle) => {
         const opened = otherLineOpens(feature);
         if (opened) {
           props.onOpenOther?.(opened);
@@ -213,6 +257,10 @@ export function RoutesMap(props: {
         }
         const id = rowOfFeature(feature);
         if (!id) return;
+        if (toggle && target.kind === 'sections' && props.onToggle) {
+          props.onToggle(id);
+          return;
+        }
         if (target.kind === 'routes' || target.kind === 'sections') props.onOpen(id);
         else if (target.kind === 'section' || target.kind === 'route') props.onPickPass(id);
       }}

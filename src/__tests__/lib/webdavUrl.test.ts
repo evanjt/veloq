@@ -74,7 +74,7 @@ describe('webdavUrlProblem', () => {
     }
   });
 
-  it('names a blank or unparseable address', () => {
+  vaultIt('names a blank or unparseable address', () => {
     expect(webdavUrlProblem('')).toBe('empty');
     expect(webdavUrlProblem('   ')).toBe('empty');
     expect(webdavUrlProblem('cloud.example.com/dav')).toBe('invalid');

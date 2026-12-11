@@ -12,6 +12,7 @@ const en = resolvedLocale('en-AU');
  * Expected behaviour: every string these three components draw comes from a
  * key, the reference locale carries it (and so every locale, through
  * translations.test.ts), and the fallback note says default rather than random.
+ * That a component calls `t` with a key the bundle holds is lint-translation-keys.mjs.
  */
 
 const LOCALES = path.join(__dirname, '../../i18n/locales');
@@ -56,14 +57,5 @@ describe('the strength and pattern strings', () => {
     const note = lookup(en as Record<string, unknown>, 'strength.bodyTypeDefault') as string;
 
     expect(note.toLowerCase()).not.toContain('random');
-  });
-
-  it('draws the exercise table totals label from a key', () => {
-    const source = fs.readFileSync(
-      path.join(__dirname, '../../features/strength/components/ExerciseTable.tsx'),
-      'utf8'
-    );
-    expect(source).not.toMatch(/>\s*Total\s*</);
-    expect(source).toContain("t('strength.totalLabel')");
   });
 });

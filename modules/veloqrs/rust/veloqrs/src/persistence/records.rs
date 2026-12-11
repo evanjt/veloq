@@ -635,8 +635,21 @@ mod tests {
     }
 
     #[test]
-    fn matching_the_best_time_is_not_a_record() {
-        assert!(!is_personal_record(612.4, Some(612.4)));
+    fn a_time_that_does_not_beat_the_best_is_not_a_record() {
+        // (label, time, best)
+        let cases = [
+            ("matching_the_best_time_is_not_a_record", 612.4, 612.4),
+            // 0.4 % of a 30 minute climb is 7 seconds. The old section rule called
+            // that a PR, the route rule did not.
+            (
+                "a_relative_band_does_not_reopen_on_long_efforts",
+                1807.0,
+                1800.0,
+            ),
+        ];
+        for (label, time, best) in cases {
+            assert!(!is_personal_record(time, Some(best)), "{label}");
+        }
     }
 
     #[test]
@@ -650,17 +663,35 @@ mod tests {
         assert!(!is_personal_record(612.4, None));
     }
 
+    /// Expected behaviour: the near miss the retired 0.5 % band called a record
+    /// is not one at either end of the range it was built to serve.
     #[test]
-    fn a_whole_second_off_the_best_is_not_a_record() {
-        assert!(!is_personal_record(613.0, Some(612.0)));
-        assert!(!is_personal_record(1801.0, Some(1800.0)));
-    }
-
-    #[test]
-    fn a_relative_band_does_not_reopen_on_long_efforts() {
-        // 0.4 % of a 30 minute climb is 7 seconds. The old section rule called
-        // that a PR, the route rule did not.
-        assert!(!is_personal_record(1807.0, Some(1800.0)));
+    fn a_whole_second_off_the_best_or_a_near_miss_is_not_a_record() {
+        // (label, time, best)
+        let cases = [
+            ("a_whole_second_off_the_best_is_not_a_record", 613.0, 612.0),
+            (
+                "a_whole_second_off_the_best_is_not_a_record",
+                1801.0,
+                1800.0,
+            ),
+            (
+                "a_near_miss_is_not_a_record_at_any_length_of_effort",
+                5.0,
+                4.99,
+            ),
+            (
+                "a_near_miss_is_not_a_record_at_any_length_of_effort",
+                1800.0,
+                1799.0,
+            ),
+        ];
+        for (label, time, best) in cases {
+            assert!(
+                !is_personal_record(time, Some(best)),
+                "{label}: {time} against {best}"
+            );
+        }
     }
 
     #[test]
@@ -703,14 +734,6 @@ mod tests {
             90.0,
             rival_of(90.0, Some(90.0), Some(90.0))
         ));
-    }
-
-    /// Expected behaviour: the near miss the retired 0.5 % band called a record
-    /// is not one at either end of the range it was built to serve.
-    #[test]
-    fn a_near_miss_is_not_a_record_at_any_length_of_effort() {
-        assert!(!is_personal_record(5.0, Some(4.99)));
-        assert!(!is_personal_record(1800.0, Some(1799.0)));
     }
 
     #[test]

@@ -182,6 +182,7 @@ fn metrics_for(a: &LifecycleActivity, moving_time: u32) -> ActivityMetrics {
 /// catalogues match to the byte. A red is a seed-dependent value (the Union-Find
 /// root) leaking back into the id.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn route_snapshot_is_byte_stable_across_engines() {
     let corpus = route_corpus(COLD_N);
     let (mut e1, _d1) = fresh_engine();
@@ -219,6 +220,7 @@ fn corpus_activity<'a>(corpus: &'a LifecycleCorpus, id: &str) -> &'a LifecycleAc
 /// id. A positional id would be re-keyed whenever a lower-id member joins,
 /// orphaning everything stored against it (the representative and name below).
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn route_identity_survives_resync() {
     let corpus = route_corpus(COLD_N);
     let (mut engine, _dir) = fresh_engine();
@@ -254,6 +256,7 @@ fn route_identity_survives_resync() {
 /// so it holds whatever the group id is. A red here means the pick was lost and
 /// the representative fell back to the fresh medoid.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn route_representative_survives_resync() {
     let corpus = route_corpus(COLD_N);
     let (mut engine, _dir) = fresh_engine();
@@ -292,6 +295,7 @@ fn route_representative_survives_resync() {
 /// lose the name from every surface. Stable identity is what keeps the two
 /// lookups agreeing. The in-memory surface is gated separately below.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn route_name_row_survives_resync_under_the_stable_id() {
     let corpus = route_corpus(COLD_N);
     let (mut engine, _dir) = fresh_engine();
@@ -357,6 +361,7 @@ fn route_name_survives_resync() {
 /// `processed_activity_ids`, so the section pipeline's short-circuit cannot
 /// freeze it. Membership-anchored, so it follows the route across the regroup.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn route_membership_not_frozen() {
     let corpus = route_corpus(COLD_N);
     let (mut engine, _dir) = fresh_engine();
@@ -390,6 +395,7 @@ fn route_membership_not_frozen() {
 /// Expected behaviour: two runs of a route at the same moving time leave
 /// neither of them a record. Equalling the best is not beating it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn route_highlights_do_not_award_a_pr_for_a_tie() {
     let corpus = route_corpus(COLD_N);
     let (mut engine, _dir) = fresh_engine();
@@ -456,6 +462,7 @@ fn route_highlights_do_not_award_a_pr_for_a_tie() {
 ///     in CLAUDE.md), verified here rather than a fixed third-attempt value,
 ///     which the direction-bucket split inside the function makes brittle.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn route_highlights_trend_is_running_average_safe() {
     let corpus = route_corpus(COLD_N);
     let (mut engine, _dir) = fresh_engine();

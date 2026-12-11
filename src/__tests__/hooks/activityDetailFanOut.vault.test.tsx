@@ -1,6 +1,6 @@
 /**
- * Scenario: the activity detail screen reads the engine once, through
- * `getActivityDetailData`.
+ * Scenario: the activity detail screen reads the engine once, through the
+ * activity detail read.
  * Expected behaviour: every hook the screen mounts takes its slice of that
  * bundle as pre-computed input and makes no engine read of its own.
  */

@@ -172,6 +172,7 @@ fn is_remeasured(m: &Measured) -> bool {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_second_apply_over_unchanged_ground_keeps_every_measure() {
     let mut a = applied_corpus();
     a.engine.backfill_section_coverage();
@@ -200,6 +201,7 @@ fn a_second_apply_over_unchanged_ground_keeps_every_measure() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_replaced_track_clears_only_its_own_rows() {
     let mut a = applied_corpus();
     a.engine.backfill_section_coverage();

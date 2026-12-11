@@ -82,7 +82,7 @@ describe('regenerating the link files at a landing', () => {
   const LISTED = spawnSync(
     'bash',
     ['-c', `. "${LIB}"; printf '%s\\n' "\${GENERATED_LINK_FILES[@]}"`],
-    { encoding: 'utf8' }
+    { env: gitFreeEnv(), encoding: 'utf8' }
   )
     .stdout.trim()
     .split('\n');

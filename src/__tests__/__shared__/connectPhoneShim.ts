@@ -74,6 +74,8 @@ export interface DaysLibrary {
   rows: { date: string }[];
   /** Fields of the answer that hold one entry per row, in the rows' order, cut to the window with them. */
   alongside?: Record<string, unknown[]>;
+  /** A field of spans of days, `start` to `end` inclusive, cut to those the window touches. */
+  spans?: { field: string; rows: { start: string; end: string }[] };
   rest: Record<string, unknown>;
 }
 
@@ -217,6 +219,14 @@ export function daysFor(library: DaysLibrary, ask: Record<string, unknown>) {
   for (const key in library.rest) answer[key] = library.rest[key];
   for (const key in alongside) answer[key] = alongside[key];
   answer[library.field] = rows;
+  if (library.spans) {
+    const touched: unknown[] = [];
+    for (let at = 0; at < library.spans.rows.length; at++) {
+      const span = library.spans.rows[at] as { start: string; end: string };
+      if (span.end >= oldest && span.start <= newest) touched.push(span);
+    }
+    answer[library.spans.field] = touched;
+  }
   return answer;
 }
 
@@ -356,6 +366,15 @@ export function answerAsk(
   if (windowed && windowed.days && windowed.days[method]) {
     return { result: daysFor(windowed.days[method] as DaysLibrary, params || {}) };
   }
+  // An estimate of a selection answers the selection's share of the library's rides and bytes.
+  const named = params && Array.isArray(params.keys) ? params.keys.length : 0;
+  if (method === 'export.estimate' && named > 0) {
+    const whole = script.results[method] as { rides: number; bytes: number };
+    const rides = Math.min(whole.rides, named);
+    return {
+      result: { rides, bytes: Math.round((whole.bytes / Math.max(1, whole.rides)) * rides) },
+    };
+  }
   return { result: script.results[method] };
 }
 
@@ -418,6 +437,8 @@ export function instrument(script: Script): string {
     if (this.onclose) this.onclose();
   };
   FakeChannel.prototype.send = function(text) {
+    // An upload's bytes go as binary frames, which the scripted phone takes and answers nothing.
+    if (typeof text !== 'string') return;
     var ask = JSON.parse(text);
     this.sent.push(ask);
     if ((script.silent || []).indexOf(ask.method) !== -1) return;

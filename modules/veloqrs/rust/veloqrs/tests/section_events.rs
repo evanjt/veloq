@@ -401,6 +401,7 @@ fn stretch_rides_in_lane(
 /// A road joined by later through rides keeps its original sections when
 /// enough earlier outings start or end at the join.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_join_where_outings_start_and_end_keeps_both_sections() {
     let (mut engine, _dir) = fresh_engine();
     let near = stretch_rides("near", 0.0, 350.0, 9, 0);
@@ -442,6 +443,7 @@ fn a_join_where_outings_start_and_end_keeps_both_sections() {
 /// cuts at, so the stretches merge. The whole road stays under the detector's
 /// section length cap, or it would be cut into two again.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_merge_names_the_survivor() {
     let (mut engine, _dir) = fresh_engine();
     let near = stretch_rides("near", 0.0, 350.0, 9, 0);
@@ -503,6 +505,7 @@ fn a_merge_names_the_survivor() {
 /// the row, re-matches the junction, pins the section there, and records
 /// it, so the next re-cut holds the line the user chose.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn revert_swaps_the_stored_version_into_the_section_row() {
     let (mut engine, _dir) = fresh_engine();
     let rides = corridor_rides("ca", 0.0, 9, 0);
@@ -555,6 +558,7 @@ fn revert_swaps_the_stored_version_into_the_section_row() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_revert_to_a_missing_version_is_refused() {
     let (mut engine, _dir) = fresh_engine();
     let rides = corridor_rides("ca", 0.0, 9, 0);
@@ -788,6 +792,7 @@ fn a_promotion_mutation_drops_the_pin() {
 
 /// Accept all promotes every auto row, so a pinned one is taken over too.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn accept_all_drops_the_pin() {
     let (mut engine, _dir) = fresh_engine();
     let rides = corridor_rides("cb", 0.0, 9, 0);
@@ -809,6 +814,7 @@ fn accept_all_drops_the_pin() {
 /// The merged-away secondary leaves no pin row for an id that is gone, and
 /// the primary's pin goes with the promotion.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn merge_drops_both_pins() {
     let (mut engine, _dir) = fresh_engine();
     let rides_a = corridor_rides("ma", 0.0, 9, 0);
@@ -878,6 +884,7 @@ fn a_named_section_survives_a_recut_of_its_ground() {
 /// holds a `renamed` row whose `to` is the numbered label, and a later retirement does not
 /// read the removed name.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn removing_a_named_corridor_records_the_name_change() {
     let (mut engine, _dir) = fresh_engine();
     let rides = corridor_rides("ca", 0.0, 9, 0);
@@ -910,6 +917,7 @@ fn removing_a_named_corridor_records_the_name_change() {
 /// already covers. Expected behaviour: the auto section is hidden behind the
 /// drawn one and the ledger holds the `superseded` pair on both ids.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_drawn_section_over_an_auto_section_writes_the_superseded_pair() {
     let (mut engine, _dir) = fresh_engine();
     let rides = corridor_rides("ca", 0.0, 9, 0);
@@ -975,6 +983,7 @@ fn visible_ids(engine: &veloqrs::PersistentEngine) -> Vec<String> {
 /// detected catalogue followed by a re-detect shows only the drawn
 /// section on that ground.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_preferred_drawn_section_keeps_the_auto_section_hidden_through_detects_and_a_wipe() {
     let (mut engine, _dir) = fresh_engine();
     let rides = corridor_rides("ca", 0.0, 9, 0);
@@ -1006,6 +1015,7 @@ fn a_preferred_drawn_section_keeps_the_auto_section_hidden_through_detects_and_a
 /// the auto one, a detect over new rides keeps the auto section live and
 /// the drawn one gone, and a wipe and re-detect does not bring it back.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_preferred_auto_section_keeps_the_drawn_one_retired_through_detects_and_a_wipe() {
     let (mut engine, _dir) = fresh_engine();
     let rides = corridor_rides("ca", 0.0, 9, 0);

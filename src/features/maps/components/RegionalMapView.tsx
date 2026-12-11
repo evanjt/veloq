@@ -47,6 +47,9 @@ import {
   SectionPopup,
   RoutePopup,
   type MapRouteSummary,
+  type MapRoutePreview,
+  type MapSectionPreview,
+  type MapActivityPreview,
   MapControlStack,
   ClusterCountOverlay,
   type ClusterCountOverlayRef,
@@ -91,6 +94,12 @@ import { useSetOwnParams } from '@/shared/app/useSetOwnParams';
 const NO_SECTIONS: MapSection[] = [];
 
 interface RegionalMapViewProps {
+  /** Reads the section page's head for the section whose sheet is open, null while none is */
+  useSectionPreview?: (sectionId: string | null) => MapSectionPreview;
+  /** Reads the activity page's head for the activity whose sheet is open, null while none is */
+  useActivityPreview?: (activityId: string | null) => MapActivityPreview;
+  /** Reads the route page's head for the route whose sheet is open, null while none is */
+  useRoutePreview?: (routeId: string | null) => MapRoutePreview;
   /** Activities to display */
   activities: ActivityBoundsItem[];
   /** Routes the map can draw, which decides whether the routes button shows */
@@ -119,7 +128,17 @@ interface RegionalMapViewProps {
   mapLabel?: string | undefined;
 }
 
+const NO_ROUTE_PREVIEW: MapRoutePreview = { elevationGainMeters: 0, best: null, latest: null };
+const NO_SECTION_PREVIEW: MapSectionPreview = { best: null, latest: null };
+const withoutSectionPreview = (): MapSectionPreview => NO_SECTION_PREVIEW;
+const NO_ACTIVITY_PREVIEW: MapActivityPreview = { records: [] };
+const withoutActivityPreview = (): MapActivityPreview => NO_ACTIVITY_PREVIEW;
+const withoutRoutePreview = (): MapRoutePreview => NO_ROUTE_PREVIEW;
+
 export function RegionalMapView({
+  useRoutePreview = withoutRoutePreview,
+  useSectionPreview = withoutSectionPreview,
+  useActivityPreview = withoutActivityPreview,
   activities,
   routeCount = 0,
   routeLines,
@@ -215,6 +234,9 @@ export function RegionalMapView({
     if (!selectedRouteId) return null;
     return routeLines?.routes.find((route) => route.routeId === selectedRouteId) ?? null;
   }, [routeLines, selectedRouteId]);
+  const routePreview = useRoutePreview(selectedRoute?.routeId ?? null);
+  const sectionPreview = useSectionPreview(selectedSection?.id ?? null);
+  const activityPreview = useActivityPreview(selected?.activity.id ?? null);
   const surfaceRef = useRef<MapSurfaceRef>(null);
 
   // The map tab's focus drives the surface: leaving the tab unmounts the map surface,
@@ -720,6 +742,7 @@ export function RegionalMapView({
       {selected ? (
         <ActivityPopup
           selected={selected}
+          preview={activityPreview}
           bottom={popupFloor}
           maxHeight={popupHeight}
           onZoom={handleZoomToActivity}
@@ -730,6 +753,7 @@ export function RegionalMapView({
       {selectedSection ? (
         <SectionPopup
           section={selectedSection}
+          preview={sectionPreview}
           bottom={popupFloor}
           maxHeight={popupHeight}
           onClose={() => select({ kind: 'empty' })}
@@ -742,6 +766,7 @@ export function RegionalMapView({
       {selectedRoute ? (
         <RoutePopup
           route={selectedRoute}
+          preview={routePreview}
           bottom={popupFloor}
           maxHeight={popupHeight}
           onClose={() => select({ kind: 'empty' })}

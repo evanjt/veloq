@@ -46,7 +46,11 @@ export {
 export { applyOpenedFile, receiveOpenedFile } from './lib/openedBackup';
 export { runLaunchRestores } from './lib/launchRestore';
 export { resumeImportAtLaunch } from './lib/importResume';
-export { useLastBackupTimestamp, useAutoBackupEnabled } from './hooks/useLastBackupTimestamp';
+export {
+  useLastBackupTimestamp,
+  useAutoBackupEnabled,
+  useBackupPausedForKey,
+} from './hooks/useLastBackupTimestamp';
 export { resumeRecordImport, type ExportForm } from './lib/backup';
 export { ExportFormSheet } from './components/ExportFormSheet';
 export { PairingAskSheet, type PairingAnswer, type PairingAsk } from './components/PairingAskSheet';

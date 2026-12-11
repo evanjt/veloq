@@ -1346,18 +1346,25 @@ mod privacy_trim_tests {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_track_that_never_approaches_home_is_untouched() {
-        let track: Vec<GpsPoint> = [800.0, 1200.0, 1500.0].iter().map(|m| north(*m)).collect();
+    fn a_track_the_trim_does_not_reach_is_untouched() {
+        // (label, trim radius in metres, track points in metres north of home)
+        let cases: [(&str, f64, [f64; 3]); 2] = [
+            (
+                "a_track_that_never_approaches_home_is_untouched",
+                100.0,
+                [800.0, 1200.0, 1500.0],
+            ),
+            (
+                "a_radius_of_zero_is_exactly_the_old_behaviour",
+                0.0,
+                [5.0, 10.0, 400.0],
+            ),
+        ];
+        for (label, radius, metres) in cases {
+            let track: Vec<GpsPoint> = metres.iter().map(|m| north(*m)).collect();
 
-        assert_eq!(trim(100.0).apply(&track).unwrap(), track);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_radius_of_zero_is_exactly_the_old_behaviour() {
-        let track: Vec<GpsPoint> = [5.0, 10.0, 400.0].iter().map(|m| north(*m)).collect();
-
-        assert_eq!(trim(0.0).apply(&track).unwrap(), track);
+            assert_eq!(trim(radius).apply(&track).unwrap(), track, "{label}");
+        }
     }
 
     #[test]

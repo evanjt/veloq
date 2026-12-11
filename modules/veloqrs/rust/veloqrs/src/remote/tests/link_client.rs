@@ -180,8 +180,9 @@ impl Relay for Down {
 /// the certificate the relay's phone presented.
 fn listener_for(phone: &Arc<Phone>, relay: &InProcess, saved: &Saved) -> Listener {
     *phone.direct.lock().unwrap() = Some((saved.phone.clone(), saved.secret));
-    Listener::open(
+    Listener::open_on_ports(
         loopback(),
+        [0],
         relay.certificate.clone(),
         phone.clone(),
         phone.clone(),
@@ -233,6 +234,7 @@ fn settings() -> Settings {
         version: "test".into(),
         phone_address: None,
         direct_only: false,
+        direct_wait: Duration::from_secs(3),
         endpoints: Endpoints::default(),
     }
 }
@@ -376,8 +378,9 @@ fn a_client_holding_the_listeners_address_reconnects_with_a_relay_that_fails_and
 fn a_fresh_client_given_the_listeners_address_pairs_with_the_relay_down_and_reads() {
     let phone = Phone::new();
     let certificate = certificate();
-    let listener = Listener::open(
+    let listener = Listener::open_on_ports(
         loopback(),
+        [0],
         certificate.clone(),
         phone.clone(),
         phone.clone(),
@@ -452,6 +455,7 @@ fn direct_only_with_no_listener_open_fails_naming_the_address_and_never_calls_th
     let mut down = Down { calls: 0 };
     let only = Settings {
         direct_only: true,
+        direct_wait: Duration::from_millis(300),
         ..settings()
     };
 

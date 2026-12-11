@@ -32,7 +32,7 @@ describe('createPendingRequests', () => {
     expect(pending.size()).toBe(2);
   });
 
-  it('settles every waiting caller with its own empty answer on abandon', async () => {
+  vaultIt('settles every waiting caller with its own empty answer on abandon', async () => {
     const pending = createPendingRequests();
     const ids: string[] = [];
     const features = pending.open<GeoJSON.Feature[]>([], (id) => ids.push(id));
@@ -76,7 +76,7 @@ describe('createPendingRequests', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
 
-    it('hands a request the page never answers its empty answer', async () => {
+    vaultIt('hands a request the page never answers its empty answer', async () => {
       const pending = createPendingRequests(2000);
       const features = pending.open<number[]>([], () => {});
       const zoom = pending.open<number | null>(null, () => {});

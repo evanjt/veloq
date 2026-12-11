@@ -90,7 +90,7 @@ impl PersistentEngine {
         }
         let rows: Vec<&ActivityMetrics> = metrics.iter().collect();
 
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        crate::persistence::begin_write_txn(&self.db)?;
 
         let result = self.write_activity_metrics(&rows, false);
         let unplaced = match result {
@@ -99,7 +99,7 @@ impl PersistentEngine {
                 unplaced
             }
             Err(e) => {
-                let _ = self.db.execute_batch("ROLLBACK");
+                crate::persistence::rollback_write_txn(&self.db);
                 return Err(e);
             }
         };

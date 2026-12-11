@@ -69,14 +69,14 @@ fn flat_streams(seed: f64) -> serde_json::Value {
 }
 
 fn fast_transport(base: String) -> Transport {
-    let gov = Arc::new(Governor::new(1000, Box::new(NoopPolicy)));
+    let gov = Arc::new(Governor::new(1000, Box::new(NoopPolicy)).without_backoff_waits());
     Transport::with_governor(base, AuthMethod::ApiKey("k"), gov).expect("transport")
 }
 
 /// The same transport carrying an OAuth token, so the auth method a 401
 /// arrives under is a variable the tests can set.
 fn fast_oauth_transport(base: String) -> Transport {
-    let gov = Arc::new(Governor::new(1000, Box::new(NoopPolicy)));
+    let gov = Arc::new(Governor::new(1000, Box::new(NoopPolicy)).without_backoff_waits());
     Transport::with_governor(base, AuthMethod::Bearer("t"), gov).expect("transport")
 }
 
@@ -306,6 +306,7 @@ fn the_queue_is_the_not_yet_fetched_set_and_shrinks_as_work_lands() {
 /// A pass that could not finish resumes from the column, and does not re-fetch
 /// what already landed.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_interrupted_pass_resumes_and_does_not_redo_completed_work() {
     let _serial_state = super::serial_state();
     let (_dir, _path) = seeded_engine(&["a1", "a2", "a3"]);
@@ -372,6 +373,7 @@ fn an_interrupted_pass_resumes_and_does_not_redo_completed_work() {
 /// Detection is held off for the whole conversion, no run holds the global
 /// handle while tracks are landing, and it resumes when the pass ends.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn detection_is_suspended_for_the_whole_pass_and_released_at_the_end() {
     let _serial_state = super::serial_state();
     let ids: Vec<String> = (0..12).map(|i| format!("a{}", i)).collect();
@@ -420,6 +422,7 @@ fn detection_is_suspended_for_the_whole_pass_and_released_at_the_end() {
 /// The release is structural, so a pass that cannot proceed leaves detection
 /// working rather than wedged off.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn detection_is_released_when_the_pass_fails() {
     let _serial_state = super::serial_state();
     let (_dir, _path) = seeded_engine(&["a1", "a2"]);
@@ -450,6 +453,7 @@ fn detection_is_released_when_the_pass_fails() {
 /// One re-cut for the whole conversion, and it starts only after the last
 /// activity.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn exactly_one_detect_fires_and_it_fires_at_the_end() {
     let _serial_state = super::serial_state();
     // More activities than one batch, so the conditioning cadence would have
@@ -553,6 +557,7 @@ fn upstream_without_altitude_records_unavailable_and_is_not_retried() {
 /// One failed request costs its own activity and nothing else, and leaves that
 /// activity exactly as it was.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_single_network_failure_does_not_sink_the_pass() {
     let _serial_state = super::serial_state();
     let (_dir, _path) = seeded_engine(&["a1", "a2", "a3"]);
@@ -621,6 +626,7 @@ fn an_empty_response_is_recorded_unavailable_on_the_first_ask() {
 /// The re-ingest must not cost a section its traversal links: the activities
 /// upsert updates the row in place, so nothing cascades.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn section_links_survive_the_reingest() {
     let _serial_state = super::serial_state();
     let (_dir, path) = seeded_engine(&["a1"]);
@@ -669,6 +675,7 @@ fn section_links_survive_the_reingest() {
 /// A detection run already in flight when the pass ends is driven to its end
 /// and the re-cut still fires, rather than being silently cancelled behind it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_standing_detection_run_does_not_cancel_the_recut() {
     let _serial_state = super::serial_state();
     let (_dir, _path) = seeded_engine(&["a1", "a2"]);
@@ -1077,6 +1084,7 @@ fn the_cutover_runs_once_the_newest_slice_has_elevation_and_the_pass_carries_on(
 ///
 /// Expected behaviour: the cutover runs before the pass asks for anything.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_slice_already_decided_at_launch_cuts_before_the_first_request() {
     use std::sync::atomic::Ordering::SeqCst;
     let _serial_state = super::serial_state();
@@ -1140,12 +1148,28 @@ fn a_partial_pass_leaves_the_cutover_owed() {
         then.status(500);
     });
 
-    let run = run_backfill(&fast_transport(server.base_url()));
+    let governor = Arc::new(Governor::new(1000, Box::new(NoopPolicy)).without_backoff_waits());
+    let transport =
+        Transport::with_governor(server.base_url(), AuthMethod::ApiKey("k"), governor.clone())
+            .expect("transport");
+    let run = run_backfill(&transport);
     let BackfillRun::Finished(outcome) = run else {
         panic!("expected a finished pass, got {:?}", run);
     };
     assert_eq!(backfill_progress().phase, BACKFILL_PHASE_PARTIAL);
     assert_eq!(outcome.detects_started, 0, "a partial pass must not cut");
+    // The re-ask rounds are counted, not slept, so the schedule stays observable.
+    let rounds: Duration = veloqrs::net::elevation_backfill::backfill_retry_delays()
+        .iter()
+        .sum();
+    // The refused track is asked three times (the walk and two rounds), each
+    // through the transport's own 400 + 800 + 1600 ms retry ladder.
+    let asks_ladders = Duration::from_millis((400 + 800 + 1600) * 3);
+    assert!(
+        governor.skipped_backoff() >= rounds + asks_ladders,
+        "the re-ask rounds waited for real: {:?} skipped",
+        governor.skipped_backoff()
+    );
 
     assert_eq!(
         archived_rows(&path),
@@ -1162,6 +1186,7 @@ fn a_partial_pass_leaves_the_cutover_owed() {
 /// The second drained pass. A backfill that runs again after the migration has
 /// completed must not archive over the snapshot the restore reads from.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_second_drained_pass_does_not_re_archive_over_the_first_snapshot() {
     let _serial_state = super::serial_state();
     let ids: Vec<String> = (0..4).map(|i| format!("ride_{i}")).collect();
@@ -1552,6 +1577,7 @@ fn re_asking_never_reports_more_progress_than_the_queue_held() {
 /// Without this the pass ends "failed", the settings line says the update
 /// could not run, and the dead session stands until something else asks.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_rejected_credential_parks_the_sync_service() {
     let _serial_state = super::serial_state();
     let (_dir, _path) = seeded_engine(&["a1", "a2"]);
@@ -1583,6 +1609,7 @@ fn a_rejected_credential_parks_the_sync_service() {
 /// The park is auth-method agnostic by decision. What an API-key session then
 /// does with it is a separate question, not this test's.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_api_key_401_parks_the_service_too() {
     let _serial_state = super::serial_state();
     let (_dir, _path) = seeded_engine(&["a1"]);
@@ -1606,6 +1633,7 @@ fn an_api_key_401_parks_the_service_too() {
 /// answers, and the session stands. The pass still fails, because the track it
 /// wanted was refused, but nobody is signed out over it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_single_401_does_not_sign_the_athlete_out() {
     let _serial_state = super::serial_state();
     let (_dir, _path) = seeded_engine(&["a1"]);
@@ -1637,6 +1665,7 @@ fn a_single_401_does_not_sign_the_athlete_out() {
 
 /// A confirmation the server cannot answer confirms nothing either.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_confirmation_that_errors_leaves_the_session_alone() {
     let _serial_state = super::serial_state();
     let (_dir, _path) = seeded_engine(&["a1"]);
@@ -1664,6 +1693,7 @@ fn a_confirmation_that_errors_leaves_the_session_alone() {
 /// A connection that is gone says nothing about the credential, so the pass
 /// gives up without signing anybody out.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_connectivity_failure_leaves_the_session_alone() {
     let _serial_state = super::serial_state();
     let (_dir, _path) = seeded_engine(&["a1", "a2"]);
@@ -1686,6 +1716,7 @@ fn a_connectivity_failure_leaves_the_session_alone() {
 
 /// Neither does a pass that works.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_clean_pass_leaves_the_session_alone() {
     let _serial_state = super::serial_state();
     let (_dir, _path) = seeded_engine(&["a1"]);
@@ -1826,6 +1857,7 @@ fn stored_track(id: &str) -> Vec<GpsPoint> {
 /// alone and splices it onto the points it already holds. Nothing about the
 /// track moves, so the catalogue derived from it is not invalidated.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn elevation_is_spliced_onto_the_stored_track_and_the_coordinates_do_not_move() {
     let _serial_state = super::serial_state();
     let (_dir, _path) = seeded_engine(&["a1"]);
@@ -1880,6 +1912,7 @@ fn elevation_is_spliced_onto_the_stored_track_and_the_coordinates_do_not_move() 
 /// re-processed the activity. That is the one case where the whole track is
 /// fetched again and replaced, and the catalogue has to be re-derived from it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_track_whose_sample_count_moved_upstream_is_fetched_whole() {
     let _serial_state = super::serial_state();
     let (_dir, _path) = seeded_engine(&["a1"]);
@@ -2056,6 +2089,7 @@ fn a_pass_whose_library_has_no_altitude_upstream_still_cuts() {
 /// earlier pass elevated tracks and died before its cut, and the pass that
 /// finishes the queue makes good on it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_pass_finishing_an_earlier_pass_still_cuts() {
     let _serial_state = super::serial_state();
     let (_dir, _path) = seeded_engine(&["a1", "a2"]);

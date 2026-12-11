@@ -174,3 +174,72 @@ describe('connecting Health Connect', () => {
     expect(screen.queryByTestId('source-add-healthConnect')).toBeNull();
   });
 });
+
+const mockConnect = jest.fn(async () => true);
+const mockEnableWellness = jest.fn(async () => true);
+const mockDisableWellness = jest.fn(async () => undefined);
+const mockWellnessOn = jest.fn(async () => false);
+jest.mock('@/features/health', () => ({
+  pullHealthConnect: jest.fn(),
+  requestHealthConnectAccess: () => mockRequestAccess(),
+  enableAppleWellness: () => mockEnableWellness(),
+  disableAppleWellness: () => mockDisableWellness(),
+  isAppleWellnessOn: () => mockWellnessOn(),
+  connectAppleHealth: () => mockConnect(),
+}));
+
+describe('connecting Apple Health', () => {
+  const originalOs = Platform.OS;
+  afterEach(() => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => originalOs });
+  });
+  function onPlatform(os: 'android' | 'ios') {
+    Object.defineProperty(Platform, 'OS', { configurable: true, get: () => os });
+  }
+
+  it('offers the row on iOS and connects the source when it is pressed', async () => {
+    onPlatform('ios');
+    render(<SourcesList />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('source-add-appleHealth'));
+    });
+
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds no source when Health access is not given', async () => {
+    onPlatform('ios');
+    mockConnect.mockResolvedValueOnce(false);
+    render(<SourcesList />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('source-add-appleHealth'));
+    });
+
+    expect(screen.queryByTestId('source-row-appleHealth')).toBeNull();
+  });
+
+  it('is absent on Android', () => {
+    onPlatform('android');
+    render(<SourcesList />);
+    expect(screen.queryByTestId('source-add-appleHealth')).toBeNull();
+  });
+
+  it('turns wellness on, then off, from the connected source', async () => {
+    onPlatform('ios');
+    library = [...library, entry(FfiSourceKind.AppleHealth, undefined)];
+    render(<SourcesList />);
+    const row = await screen.findByTestId('source-wellness-appleHealth');
+
+    await act(async () => {
+      fireEvent.press(row);
+    });
+    expect(mockEnableWellness).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('source-wellness-appleHealth'));
+    });
+    expect(mockDisableWellness).toHaveBeenCalledTimes(1);
+  });
+});

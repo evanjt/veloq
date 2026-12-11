@@ -39,7 +39,7 @@ const PROBE_KEYS: [&str; 21] = [
 
 /// The columns every matched read selects first, before its own: the body,
 /// then the metrics name, sport, distance and moving time. [`Matcher::columns`]
-/// follows them, so a read's own columns start at index 8.
+/// follows them, so a read's own columns start at index 9.
 pub(crate) const FACT_PREFIX: &str = "b.raw, m.name, m.sport_type, m.distance, m.moving_time";
 
 /// What the matcher reads of one activity.
@@ -51,6 +51,7 @@ pub(crate) struct Facts {
     probe: Vec<Value>,
     heatmap_hidden: bool,
     sync_failed: bool,
+    in_import_run: bool,
 }
 
 impl Facts {
@@ -58,7 +59,7 @@ impl Facts {
         &self.sport
     }
 
-    /// The facts of the row, columns 0 to 7. None when the body will not
+    /// The facts of the row, columns 0 to 8. None when the body will not
     /// parse and the metrics row is missing: such a row matches nothing.
     pub(crate) fn read(row: &Row<'_>) -> rusqlite::Result<Option<Facts>> {
         let probe = row
@@ -67,6 +68,7 @@ impl Facts {
             .unwrap_or_default();
         let heatmap_hidden = row.get::<_, i64>(6)? != 0;
         let sync_failed = row.get::<_, i64>(7)? != 0;
+        let in_import_run = row.get::<_, i64>(8)? != 0;
         let (name, sport, distance, moving_time) = match (
             row.get::<_, Option<String>>(1)?,
             row.get::<_, Option<String>>(2)?,
@@ -95,6 +97,7 @@ impl Facts {
             probe,
             heatmap_hidden,
             sync_failed,
+            in_import_run,
         }))
     }
 
@@ -179,9 +182,10 @@ impl<'q> Matcher<'q> {
             || !filters.flags.is_empty()
     }
 
-    /// The three columns after [`FACT_PREFIX`]: the probe, whether the
-    /// heatmap hides the row and whether its last sync failed. A column the
-    /// filter does not read is a constant.
+    /// The four columns after [`FACT_PREFIX`]: the probe, whether the
+    /// heatmap hides the row, whether its last sync failed and whether the
+    /// import run the filter names stored it. A column the filter does not
+    /// read is a constant.
     pub(crate) fn columns(&self) -> String {
         let probe = if self.needs_probe() {
             let paths: Vec<String> = PROBE_KEYS.iter().map(|k| format!("'$.{k}'")).collect();
@@ -202,7 +206,19 @@ impl<'q> Matcher<'q> {
         } else {
             "0"
         };
-        format!("{probe}, {hidden}, {failed}")
+        // The key a stored file's row takes is the file prefix and the head of
+        // its digest, which the run's entries hold whole.
+        let in_run = match self.query.filters.import_run {
+            Some(run) => format!(
+                "EXISTS (SELECT 1 FROM import_entries e
+                         WHERE e.run_id = {run} AND e.outcome IN ('stored', 'ambiguous')
+                           AND '{prefix}' || substr(e.sha256, 1, {digits}) = b.activity_id)",
+                prefix = crate::persistence::origin::FILE_KEY_PREFIX,
+                digits = crate::persistence::origin::FILE_KEY_DIGEST_HEX,
+            ),
+            None => "1".to_owned(),
+        };
+        format!("{probe}, {hidden}, {failed}, {in_run}")
     }
 
     /// Whether the activity passes every narrowing. `with_families` false
@@ -212,6 +228,7 @@ impl<'q> Matcher<'q> {
         let query = self.query;
         let filters = &query.filters;
         query.admits_size(facts.distance, facts.moving_time)
+            && (filters.import_run.is_none() || facts.in_import_run)
             && (!with_families
                 || query.sport_families.is_empty()
                 || query

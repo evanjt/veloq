@@ -14,6 +14,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { contactSheet } from './lib/contactSheet';
+import { exportBuilderHref } from '../web/connect/exportBuilder';
 import { phoneScript } from '../src/__tests__/__shared__/connectPhoneScripts';
 import {
   COMPARED_RIDES,
@@ -70,6 +71,10 @@ export type Capture = {
   hash?: string;
   /** A phone that never answers, or answers with a failure, instead of the demo library. */
   phone?: 'unpaired' | 'failing' | 'behind';
+  /** Methods the phone takes and never answers, so the page shows its waiting state for them. */
+  silent?: string[];
+  /** Answers given in place of the demo library's, by method, for a state the library never reaches. */
+  answers?: Record<string, unknown>;
   /** Opens each shot in a browser of its own, so no storage from an earlier shot is shown. */
   fresh?: true;
   /** An expression true once the screen has drawn its content. */
@@ -84,6 +89,36 @@ export type Capture = {
 };
 
 const has = (selector: string) => `document.querySelector(${JSON.stringify(selector)}) !== null`;
+
+/**
+ * Chooses the first `count` rows of a table: a click on the first, then, once the page has drawn
+ * that, a shift-click on the last.
+ */
+const chooseRows = (table: string, count: number) => {
+  const rows = JSON.stringify(`${table} tbody tr[data-row]`);
+  return `(() => { const rows = () => document.querySelectorAll(${rows}); rows()[0]?.click(); setTimeout(() => rows()[${count - 1}]?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })), 300); })()`;
+};
+
+/**
+ * The lane chart's SVG group, which the activity-coloured capture hovers. The chart's More menu
+ * renders an icon SVG earlier in the same container, so a bare `svg` reaches the icon.
+ */
+export const LANE_CHART = '#activity-lanes svg[role="group"]';
+
+/** Three activity files dragged over the page's body as `type`, a drag entering it or a drop. */
+const filesOver = (type: 'dragenter' | 'drop') =>
+  `(() => { const files = new DataTransfer(); for (const [name, size] of [['morning.fit', 412000], ['evening.fit', 388000], ['commute.gpx', 96000]]) files.items.add(new File([new Uint8Array(size)], name)); document.body.dispatchEvent(new DragEvent(${JSON.stringify(type)}, { dataTransfer: files, bubbles: true, cancelable: true })); })()`;
+
+/**
+ * Three files dropped on the import centre and started, with Start or Confirm pressed as each step
+ * draws it, until `stop` holds. The confirm is looked for first, since Start stays in the page.
+ */
+const importThrough = (stop: string) =>
+  `${filesOver('drop')}; const press = setInterval(() => { (document.querySelector('#import-confirm') ?? document.querySelector('#import-start'))?.click(); if (${stop}) clearInterval(press); }, 200)`;
+
+/** The detection lab's slider the captures release, one step up by its arrow key. */
+const LAB_SLIDER = '#detection-lab-minActivities-slider';
+const RELEASE_LAB_SLIDER = `document.querySelector(${JSON.stringify(`${LAB_SLIDER} [role="slider"]`)})?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`;
 
 /** Every page, by the name its files carry. Each ready check reads an id the screen renders. */
 export const ROUTES: Record<string, Capture> = {
@@ -126,7 +161,7 @@ export const ROUTES: Record<string, Capture> = {
       do: `document.querySelector('#activity-map #map-layers button').click();
         setTimeout(() => {
           [...document.querySelectorAll('#activity-colour button')].at(-1)?.click();
-          const svg = document.querySelector('#activity-lanes svg');
+          const svg = document.querySelector(${JSON.stringify(LANE_CHART)});
           const box = svg.getBoundingClientRect();
           svg.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: box.left + box.width / 2, clientY: box.top + 40 }));
         }, 400)`,
@@ -137,13 +172,30 @@ export const ROUTES: Record<string, Capture> = {
     hash: `#/activity/${UNTRACKED_ACTIVITY}`,
     ready: `${has('#activity-columns[data-map="none"]')} && document.querySelectorAll('#activity-tiles li').length > 2`,
   },
-  fitness: { hash: '#/fitness', ready: has('#fitness-tiles') },
-  'fitness-calendar': { hash: '#/fitness?tab=calendar', ready: has('#months tbody tr') },
-  'fitness-performance': {
-    hash: '#/fitness?tab=performance',
-    ready: has('#fitness-page figure.chart'),
+  // The library's last month: done and planned on their days, today marked, the week totals.
+  calendar: {
+    hash: '#/calendar/2026-11',
+    ready: `document.querySelectorAll('#calendar-grid .calendar-item').length > 10`,
   },
-  'fitness-trends': { hash: '#/fitness?tab=trends', ready: has('#fitness-page figure.chart') },
+  // A planned workout open in the side panel with its step bar and lines.
+  'calendar-panel': {
+    hash: '#/calendar/2026-11?item=event%3A1',
+    ready: has('#calendar-panel .step-bar'),
+  },
+  // A month the plan was never fetched for, while the fetch is out: the done training stays.
+  'calendar-fetching': {
+    hash: '#/calendar/2026-03',
+    silent: ['calendar.fetchWindow'],
+    ready: `${has('#calendar-fetching')} && ${has('#calendar-grid .calendar-item')}`,
+  },
+  // The year of the library's last month: a bar for each week done and planned, the projection and the markers.
+  'calendar-year': {
+    hash: '#/calendar/2026',
+    ready: `${has('#calendar-year .calendar-year-done')} && ${has('#calendar-year .calendar-year-marker')}`,
+  },
+  // A month before the library with nothing done or planned.
+  'calendar-empty': { hash: '#/calendar/2025-06', ready: has('#calendar-empty') },
+  fitness: { hash: '#/fitness', ready: has('#fitness-tiles') },
   insights: { hash: '#/insights', ready: has('#insight-cards article') },
   map: {
     hash: '#/map',
@@ -168,9 +220,10 @@ export const ROUTES: Record<string, Capture> = {
   },
   routes: { hash: '#/routes', ready: has('#routes-list tbody tr') },
   sections: { hash: '#/sections', ready: has('#sections-list tbody tr') },
+  // Settings opens on its first section.
   settings: {
     hash: '#/settings',
-    ready: has('#settings-profile tbody tr'),
+    ready: has('#settings-zones-Ride tbody tr'),
   },
   'settings-display': {
     hash: '#/settings/display-settings',
@@ -189,9 +242,165 @@ export const ROUTES: Record<string, Capture> = {
     hash: '#/settings/thresholds-settings',
     ready: has('#settings-zones-Ride tbody tr'),
   },
-  'settings-backup': {
-    hash: '#/settings/backup-settings',
+  // The detection lab on the live catalogue of the first riding area.
+  'detection-lab': {
+    hash: '#/detection',
+    ready: `${has('#detection-lab-areas li')} && ${has('#detection-lab-map[data-state="current"]')}`,
+  },
+  // A slider released while the phone has not yet said where the run stands.
+  'detection-lab-running': {
+    hash: '#/detection',
+    fresh: true,
+    silent: ['detection.previewProgress'],
+    ready: has(`${LAB_SLIDER} [role="slider"]`),
+    then: { do: RELEASE_LAB_SLIDER, until: has('#detection-lab-progress') },
+  },
+  // A slider released while the phone holds detection back.
+  'detection-lab-held': {
+    hash: '#/detection',
+    fresh: true,
+    answers: { 'detection.previewStart': { outcome: 'held', retryAtMs: null } },
+    ready: has(`${LAB_SLIDER} [role="slider"]`),
+    then: { do: RELEASE_LAB_SLIDER, until: has('[data-notice="held"]') },
+  },
+  'detection-lab-grouping': {
+    hash: '#/detection?mode=grouping',
+    ready: has('#detection-lab-grouping-counts'),
+  },
+  // Library opens on Status; Backup is one of its sections.
+  library: { hash: '#/library', ready: has('#settings-status dd') },
+  'library-backup': {
+    hash: '#/library/backup',
     ready: has('#settings-backup dd'),
+  },
+  // The import centre empty, with three files dropped elsewhere on the page and waiting for Start,
+  // and for a browser linked without the import right.
+  'library-import': { hash: '#/library/import', ready: has('#import-file-choose') },
+  'library-import-queued': {
+    hash: '#/library/import',
+    ready: has('#import-file-choose'),
+    then: { do: filesOver('drop'), until: has('#import-queue') },
+  },
+  'library-import-no-right': {
+    hash: '#/library/import',
+    answers: {
+      'status.linkedDevices': {
+        devices: [
+          {
+            id: '1',
+            name: 'Studio laptop',
+            createdAt: 1,
+            lastSeenAt: null,
+            expiresAt: 2_592_001,
+            connectedSince: 2,
+            kind: 'browser',
+            scope: ['read'],
+          },
+        ],
+        thisBrowser: '1',
+      },
+    },
+    ready: has('#import-no-right'),
+  },
+  // Three files sent, scanned, confirmed and imported: two stored, one beside a possible duplicate,
+  // and one that failed with the phone's reason.
+  'library-import-done': {
+    hash: '#/library/import',
+    answers: {
+      'import.status': {
+        state: 'done',
+        stopped: null,
+        detail: null,
+        seen: 4,
+        stored: 3,
+        alreadyStored: 0,
+        failed: 1,
+        otherFormat: 0,
+        skipped: 0,
+        ambiguous: 1,
+        current: null,
+        failures: [{ name: 'trips/broken.fit', key: null, reason: 'no records in the file' }],
+        storedKeys: COMPARED_RIDES.slice(0, 3),
+        ambiguousKeys: COMPARED_RIDES.slice(2, 3),
+      },
+    },
+    ready: has('#import-file-choose'),
+    then: {
+      do: importThrough(has('#import-result-table')),
+      until: `document.querySelectorAll('#import-result-table a.import-activity').length === 3 && [...document.querySelectorAll('#import-result-table a.import-activity')].every((link) => !link.textContent.startsWith('i'))`,
+    },
+  },
+  // Three files sent, and the phone holds the import before its first byte: the bar drawn against the size.
+  'library-import-sending': {
+    hash: '#/library/import',
+    silent: ['import.begin'],
+    ready: has('#import-file-choose'),
+    then: {
+      do: importThrough(
+        `(document.querySelector('#import-status')?.textContent ?? '').startsWith('Sent ')`
+      ),
+      until: `(document.querySelector('#import-status')?.textContent ?? '').startsWith('Sent ')`,
+    },
+  },
+  // Three files scanned and confirmed: the phone walks them, and the file it is on is named beside the count.
+  'library-import-importing': {
+    hash: '#/library/import',
+    answers: {
+      'import.status': {
+        state: 'scanned',
+        stopped: null,
+        detail: null,
+        seen: 2,
+        stored: 1,
+        alreadyStored: 0,
+        failed: 0,
+        otherFormat: 0,
+        skipped: 0,
+        ambiguous: 0,
+        current: 'evening.fit',
+        failures: [],
+        storedKeys: COMPARED_RIDES.slice(0, 1),
+        ambiguousKeys: [],
+      },
+    },
+    ready: has('#import-file-choose'),
+    then: { do: importThrough(has('#import-walked')), until: has('#import-walked') },
+  },
+  // The phone could not read the archive, so the import stopped with nothing walked and nothing stored.
+  'library-import-stopped': {
+    hash: '#/library/import',
+    answers: {
+      'import.status': {
+        state: 'stopped',
+        stopped: 'unreadable',
+        detail: null,
+        seen: 0,
+        stored: 0,
+        alreadyStored: 0,
+        failed: 0,
+        otherFormat: 0,
+        skipped: 0,
+        ambiguous: 0,
+        current: null,
+        failures: [],
+        storedKeys: [],
+        ambiguousKeys: [],
+      },
+    },
+    ready: has('#import-file-choose'),
+    then: { do: importThrough(has('#import-counts')), until: has('#import-counts') },
+  },
+  // Files dragged over a page that is not the import centre.
+  'page-drop': {
+    hash: '#/activities',
+    ready: `document.querySelectorAll('#feed-scroll tbody tr').length > 5`,
+    then: { do: filesOver('dragenter'), until: has('#page-drop') },
+  },
+  // The export builder over the whole library, and opened from a selection of three rides as GPX.
+  'library-export': { hash: '#/library/export', ready: has('#export-estimate-rides') },
+  'library-export-selection': {
+    hash: exportBuilderHref(COMPARED_RIDES, 'gpx'),
+    ready: has('#export-selection') + ' && ' + has('#export-estimate-rides'),
   },
   route: { hash: '#/route/route-0', ready: has('#route-attempts tbody tr[data-row]') },
   // A view of the route's attempts chosen by the chart's view switch, and an attempt chosen in the table.
@@ -219,11 +428,24 @@ export const ROUTES: Record<string, Capture> = {
       until: `document.querySelector('#route-attempts tr[aria-selected="true"]') !== null`,
     },
   },
+  // Four attempts chosen in the table, drawn along the route over its elevation profile.
+  'route-overlay': {
+    hash: '#/route/route-0?view=overlay',
+    ready: has('#route-attempts tbody tr[data-row]'),
+    then: {
+      do: chooseRows('#route-attempts', 4),
+      until: `document.querySelectorAll('#detail-chart path.mark-line[data-series]').length === 4`,
+    },
+  },
   'sections-selected': {
     hash: '#/sections?selected=section-0',
     ready: has('#sections-selection .panel-title'),
   },
   'sections-retired': { hash: '#/sections?view=retired', ready: has('#sections-list tbody tr') },
+  'sections-names': {
+    hash: '#/sections?view=names',
+    ready: has('#sections-list tbody tr[data-row]'),
+  },
   // The review queue: the notice names the sections awaiting acceptance, and Show them lists only
   // those in the table. Accept all is not pressed, since it accepts them at once.
   'sections-review': {
@@ -250,6 +472,15 @@ export const ROUTES: Record<string, Capture> = {
     ready: has('#section-compare-tiles figure.chart'),
   },
   section: { hash: '#/section/section-0', ready: has('#section-header') },
+  // Three laps chosen in the table, drawn along the section over its elevation profile.
+  'section-overlay': {
+    hash: '#/section/section-0?view=overlay',
+    ready: has('#section-laps tbody tr[data-row]'),
+    then: {
+      do: chooseRows('#section-laps', 3),
+      until: `document.querySelectorAll('#detail-chart path.mark-line[data-series]').length === 3`,
+    },
+  },
   // The ends of the section's line as two grips on the map, with the length and grade between them.
   'section-edit-bounds': {
     hash: '#/section/section-0',
@@ -295,7 +526,7 @@ export const ROUTES: Record<string, Capture> = {
       until: 'true',
     },
   },
-  // The ledger sits below the laps table, so the tabs are brought to the top of the shot.
+  // The ledger is a tab beside the laps, so the tabs are brought to the top of the shot.
   'section-history': {
     hash: '#/section/section-0?tab=history',
     ready: has('#detail-body .history li'),
@@ -339,6 +570,17 @@ export const ROUTES: Record<string, Capture> = {
   },
   live: { hash: '#/live', ready: has('#live-sets-table tbody tr') },
   pairing: { phone: 'unpaired', fresh: true, ready: has('#pair #code') },
+  // An address no page is built for, inside the shell.
+  'not-found': { hash: '#/volumez', ready: has('#not-found [data-kit="state"]') },
+  // The account menu open over the activities page.
+  'account-menu': {
+    hash: '#/activities',
+    ready: `document.querySelectorAll('#feed-scroll tbody tr').length > 5`,
+    then: {
+      do: `document.querySelector('#account button')?.click()`,
+      until: has('#account-menu'),
+    },
+  },
   // Every read the phone is asked fails, and each panel says so in place while the link stays up.
   errors: {
     phone: 'failing',
@@ -404,7 +646,15 @@ export async function clippedBadges(page: ConnectPage): Promise<string[]> {
 const describeViolation = (violation: Violation) =>
   `${violation.id} (${violation.impact}): ${violation.help}, at ${violation.targets.join('; ')}`;
 
-const scriptFor = (kind: Capture['phone']): Promise<Script> => phoneScript(kind ?? 'demo');
+const scriptFor = async (capture: Capture): Promise<Script> => {
+  const script = await phoneScript(capture.phone ?? 'demo');
+  const answered = capture.answers
+    ? { ...script, results: { ...script.results, ...capture.answers } }
+    : script;
+  return capture.silent
+    ? { ...answered, silent: [...(answered.silent ?? []), ...capture.silent] }
+    : answered;
+};
 
 const settle = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -496,7 +746,7 @@ export async function captureScreenshots(options: Options): Promise<Report> {
     shared = await launchConnectBrowser(executable, built.dir);
     for (const name of names) {
       const capture = captures[name] as Capture;
-      const script = await scriptFor(capture.phone);
+      const script = await scriptFor(capture);
       for (const size of sizes) {
         for (const scheme of SCHEMES) {
           const browser = capture.fresh

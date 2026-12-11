@@ -3,7 +3,7 @@
 // page, how a typed query ranks the entries, how the hits fall into groups and
 // which items were opened last. Pure, so a test drives it without a browser.
 
-import { NAV, type NavKey } from './pages';
+import { CHORD_ONLY, NAV, type NavKey } from './pages';
 import { FEED, inField, parse, write, type Press, type Route } from './router';
 import { carryScope } from './scope';
 import { fold, withFilterText } from './ui/filterText';
@@ -32,9 +32,12 @@ export const CHORDS: Readonly<Record<string, NavKey>> = Object.fromEntries(
   NAV_ENTRIES.map((entry) => [entry.chord, entry.key])
 );
 
-/** The digit that goes to each sidebar page: 1 to 9 in the sidebar's order, then 0 for the tenth. */
+/**
+ * The digit that goes to each sidebar page: 1 to 9 in the sidebar's order, then 0 for the tenth.
+ * A page past the tenth has no digit, and its `g` chord is the only key.
+ */
 export function digitOf(index: number): string {
-  return String((index + 1) % 10);
+  return index < 10 ? String((index + 1) % 10) : '';
 }
 
 /** The page a digit goes to, in the sidebar's order, or null. */
@@ -47,12 +50,12 @@ export const CHORD_WINDOW_MS = 1000;
 
 /** The page a letter after `g` jumps to, or null. */
 export function chordTarget(letter: string): NavKey | null {
-  return CHORDS[letter] ?? null;
+  return CHORDS[letter] ?? CHORD_ONLY.find((entry) => entry.chord === letter)?.key ?? null;
 }
 
 /** The address of a sidebar page. */
 export function pageHref(key: NavKey, from?: Route): string {
-  for (const group of NAV) {
+  for (const group of [...NAV, { entries: CHORD_ONLY }]) {
     const entry = group.entries.find((candidate) => candidate.key === key);
     if (entry) return from ? write(carryScope(from, parse(entry.href))) : entry.href;
   }

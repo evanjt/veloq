@@ -202,6 +202,8 @@ mod migration_ride_sources;
 #[path = "../migration_library_sources.rs"]
 mod migration_library_sources;
 
+#[path = "../migration_wellness_sleep_source.rs"]
+mod migration_wellness_sleep_source;
 #[path = "../migration_wellness_vitals_source.rs"]
 mod migration_wellness_vitals_source;
 

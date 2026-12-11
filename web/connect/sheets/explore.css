@@ -1,0 +1,79 @@
+#explore {
+  display: grid;
+  gap: var(--web-space-md);
+}
+
+.explore-body {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+  gap: var(--web-space-md);
+}
+
+.explore-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--web-space-md);
+}
+
+.explore-chart .mark-dot.hot {
+  stroke: var(--colour-text-primary);
+}
+
+.explore-chart svg {
+  touch-action: none;
+}
+
+.explore-table tr[data-hot] {
+  background: var(--colour-state-hover);
+}
+
+#curves {
+  display: grid;
+  gap: var(--web-space-md);
+}
+
+.curves-body {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
+  gap: var(--web-space-md);
+}
+
+.curves-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--web-space-md);
+  list-style: none;
+  padding: 0;
+}
+
+.curves-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--web-space-xs);
+}
+
+.curves-legend .swatch {
+  width: var(--web-space-md);
+  height: var(--web-space-xs);
+}
+
+.curves-legend li[data-empty] {
+  opacity: var(--opacity-muted, 0.6);
+}
+
+.curves-table td[data-best] {
+  font-weight: var(--font-weight-strong, 600);
+}
+
+.curves-table td[data-window] {
+  cursor: pointer;
+}
+
+.curve-set svg {
+  touch-action: none;
+}
+
+.curve-set .mark-line[data-active] {
+  stroke-width: var(--stroke-2);
+}

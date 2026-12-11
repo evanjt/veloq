@@ -251,6 +251,10 @@ export type FfiActivityDetailDataItem = {
    */
   prSectionIds: string[];
   /**
+   * What a map sheet previews of this page: its record sections and times.
+   */
+  preview: FfiActivityPreview;
+  /**
    * The max HR this activity's heart rate is read against: the top of its
    * own zones, then the sport setting for its type, then 190. The stat card
    * and the zones chart both divide by it.
@@ -699,6 +703,14 @@ export type FfiActivityNewGround = {
    * Unit: count.
    */
   newTiles: number;
+};
+
+/**
+ * What a map sheet previews of an activity's page: the sections where it
+ * holds the record.
+ */
+export type FfiActivityPreview = {
+  records: FfiPreviewRecord[];
 };
 
 /**
@@ -1422,7 +1434,8 @@ export type FfiCalendarDay = {
    */
   activities: FfiCalendarActivity[];
   /**
-   * Empty under the weeks grain.
+   * Under the weeks grain each event comes without its steps, step bar and
+   * description.
    */
   events: FfiPlannedEvent[];
 };
@@ -2683,6 +2696,11 @@ export type FfiFeedFilters = {
    */
   devices: string[];
   flags: FfiFeedFlagFilter[];
+  /**
+   * Only the rides the import run with this id stored, those stored beside
+   * a candidate among them. None narrows nothing.
+   */
+  importRun: number | null;
 };
 
 /**
@@ -3993,12 +4011,18 @@ export type FfiLapSeries = {
    * Unit: varies.
    */
   cadence: FfiFloat32Array | null;
+  /**
+   * Seconds behind the leading chosen lap at each grid point, NaN where the
+   * lap's clock does not reach.
+   * Unit: second.
+   */
+  timeGap: FfiFloat32Array | null;
 };
 
 /**
  * A stream a lap's series can be read from.
  */
-export type FfiLapSeriesKind = 'speed' | 'heartRate' | 'power' | 'cadence';
+export type FfiLapSeriesKind = 'speed' | 'heartRate' | 'power' | 'cadence' | 'timeGap';
 
 /**
  * A lap asked for with no series.
@@ -5277,6 +5301,7 @@ export type FfiLinkExportBytes = {
 export type FfiLinkExportEstimate = {
   /**
    * The rides the export would keep.
+   * Unit: count.
    */
   rides: number;
   /**
@@ -6001,6 +6026,24 @@ export type FfiLinkImportRef = {
 };
 
 /**
+ * One ride an import stored, as the result table draws it.
+ */
+export type FfiLinkImportRow = {
+  key: string;
+  name: string;
+  sportType: string;
+  /**
+   * Unix seconds.
+   */
+  date: WholeNumber;
+  /**
+   * `stored`, or `duplicate` for a ride stored although more than one row
+   * could be it.
+   */
+  outcome: string;
+};
+
+/**
  * What `import.status` answers: where one import stands and what its job has
  * walked. `state` is `idle` for an id the phone does not hold, `receiving`
  * while its bytes arrive, `scanning`, `scanned` once its preview can be read,
@@ -6050,6 +6093,16 @@ export type FfiLinkImportStatus = {
    * The keys of the stored rows that are counted in `ambiguous`.
    */
   ambiguousKeys: string[];
+  /**
+   * The import run the job is, the id `feed.page` narrows to by
+   * `filters.importRun`. None before a scan has made one.
+   */
+  runId: number | null;
+  /**
+   * The first few hundred rides the job stored, newest start first, each
+   * with what a table needs to sort and draw it.
+   */
+  rows: FfiLinkImportRow[];
 };
 
 /**
@@ -8656,6 +8709,21 @@ export type FfiPaceTrend = {
 };
 
 /**
+ * The best and the latest attempt a map sheet previews, from the read that
+ * serves the page itself.
+ */
+export type FfiPagePreview = {
+  /**
+   * The faster of the two directions' bests.
+   */
+  best: FfiPreviewEffort | null;
+  /**
+   * The attempt with the newest date.
+   */
+  latest: FfiPreviewEffort | null;
+};
+
+/**
  * One period measured against another, on whichever total both carry.
  *
  * The card's threshold test is the reader's: this says how far apart the two
@@ -9113,12 +9181,35 @@ export type FfiPreviewCentre = {
 };
 
 /**
+ * One attempt a map sheet previews under a page's head figures.
+ */
+export type FfiPreviewEffort = {
+  activityId: string;
+  activityName: string;
+  /**
+   * Unit: second.
+   */
+  timeSeconds: number;
+};
+
+/**
  * What the run had to detect over.
  */
 export type FfiPreviewPool = {
   activities: number;
   empty: number;
   unreadable: number;
+};
+
+/**
+ * A section where an activity holds the record, with its time there.
+ */
+export type FfiPreviewRecord = {
+  sectionName: string;
+  /**
+   * Unit: second.
+   */
+  timeSeconds: number;
 };
 
 /**
@@ -11078,6 +11169,10 @@ export type FfiSectionPerformanceData = {
    * The same for the reverse direction.
    */
   reverseLine: FfiDirectionLine | null;
+  /**
+   * What a map sheet previews of the page: its best and latest attempt.
+   */
+  preview: FfiPagePreview;
 };
 
 /**

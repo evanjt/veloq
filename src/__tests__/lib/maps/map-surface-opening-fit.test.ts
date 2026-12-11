@@ -135,7 +135,7 @@ describe('opening fit of a surface built before it has a size', () => {
     expect(calls.fitBounds.length).toBe(before + 1);
   });
 
-  it('does not fit on a resize that leaves the container empty', () => {
+  vaultIt('does not fit on a resize that leaves the container empty', () => {
     const { calls, resize } = runPage({ bounds: BOUNDS, padding: PADDING, padCamera: true }, EMPTY);
 
     resize({ clientWidth: 360, clientHeight: 0 });

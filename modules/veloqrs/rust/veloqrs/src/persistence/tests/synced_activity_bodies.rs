@@ -207,6 +207,7 @@ fn test_feed_page_narrows_by_figure_device_and_flag() {
                 wanted: true,
             }],
             sports: Vec::new(),
+            import_run: None,
         },
     };
 

@@ -218,30 +218,37 @@ fn removing_a_corridor_updates_the_next_unfiltered_list_read() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn renaming_a_smaller_split_piece_keeps_the_live_trunk_name() {
-    let _serial_state = super::serial_state();
-    let dir = TempDir::new().unwrap();
-    seed_overlapping_auto_sections(&dir, 0..42, 42..60);
-    assert_eq!(summary_name("s_large").as_deref(), Some(NAMED));
+fn renaming_a_section_inside_another_keeps_the_longer_name() {
+    // (label, large section's points, small section's points, name given to the small one)
+    let cases = [
+        (
+            "renaming_a_smaller_split_piece_keeps_the_live_trunk_name",
+            0..42,
+            42..60,
+            "Lower climb",
+        ),
+        (
+            "renaming_a_nested_short_section_keeps_the_long_name",
+            0..60,
+            15..35,
+            "Short climb",
+        ),
+    ];
+    for (label, large_range, small_range, small_name) in cases {
+        let _serial_state = super::serial_state();
+        let dir = TempDir::new().unwrap();
+        seed_overlapping_auto_sections(&dir, large_range, small_range);
+        assert_eq!(summary_name("s_large").as_deref(), Some(NAMED), "{label}");
 
-    name_it("s_small", Some("Lower climb"));
+        name_it("s_small", Some(small_name));
 
-    assert_eq!(summary_name("s_large").as_deref(), Some(NAMED));
-    assert_eq!(summary_name("s_small").as_deref(), Some("Lower climb"));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn renaming_a_nested_short_section_keeps_the_long_name() {
-    let _serial_state = super::serial_state();
-    let dir = TempDir::new().unwrap();
-    seed_overlapping_auto_sections(&dir, 0..60, 15..35);
-    assert_eq!(summary_name("s_large").as_deref(), Some(NAMED));
-
-    name_it("s_small", Some("Short climb"));
-
-    assert_eq!(summary_name("s_large").as_deref(), Some(NAMED));
-    assert_eq!(summary_name("s_small").as_deref(), Some("Short climb"));
+        assert_eq!(summary_name("s_large").as_deref(), Some(NAMED), "{label}");
+        assert_eq!(
+            summary_name("s_small").as_deref(),
+            Some(small_name),
+            "{label}"
+        );
+    }
 }
 
 #[test]

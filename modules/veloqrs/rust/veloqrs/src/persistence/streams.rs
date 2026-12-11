@@ -481,11 +481,11 @@ impl PersistentEngine {
         // One transaction for the body. A series per autocommit paid an fsync
         // apiece under the engine lock, and the prune paid another, so an
         // activity with four series held every screen read out five times.
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        crate::persistence::begin_write_txn(&self.db)?;
         match self.write_activity_streams(activity_id, raw, index) {
             Ok(()) => super::commit_write_txn(&self.db)?,
             Err(e) => {
-                let _ = self.db.execute_batch("ROLLBACK");
+                crate::persistence::rollback_write_txn(&self.db);
                 return Err(e);
             }
         }

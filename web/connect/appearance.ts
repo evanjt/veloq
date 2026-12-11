@@ -76,6 +76,13 @@ export function onThemeChange(listen: (choice: ThemeChoice) => void): () => void
   return () => void listeners.delete(listen);
 }
 
+/** The choice as it is now, redrawn when any control changes it; applies nothing on its own. */
+export function useThemeChoice(): [ThemeChoice, (choice: ThemeChoice) => void] {
+  const [theme, setChoice] = useState<ThemeChoice>(readTheme);
+  useEffect(() => onThemeChange(setChoice), []);
+  return [theme, setTheme];
+}
+
 /**
  * The page's choice and the setter that keeps it in the browser and applies it.
  * The choice starts from the browser's kept value, so a visit opens as it was left.

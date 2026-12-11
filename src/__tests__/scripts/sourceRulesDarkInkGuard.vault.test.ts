@@ -422,40 +422,22 @@ describe('one-back', () => {
 });
 
 describe('one-text-field', () => {
-  const OWNERS = {
-    'src/shared/ui/TextField.tsx': "import { TextInput } from 'react-native';\n",
-    'src/shared/ui/SearchBar.tsx': "import {\n  Pressable,\n  TextInput,\n} from 'react-native';\n",
-  };
-
-  it('fails a form drawing its own input from either library', () => {
+  it('passes when both owners exist', () => {
     const root = fixture({
-      ...OWNERS,
-      'src/features/harbour/MooringForm.tsx':
-        "import React from 'react';\nimport {\n  View,\n  TextInput,\n} from 'react-native';\n",
-      'src/app/berth.tsx': "import { Text, TextInput as Field } from 'react-native-paper';\n",
-    });
-
-    const { status, output } = runRule('one-text-field', root);
-
-    expect(status).toBe(1);
-    expect(output).toContain('src/features/harbour/MooringForm.tsx:2');
-    expect(output).toContain('src/app/berth.tsx:1');
-  });
-
-  it('passes the two owners, a type-only import and the test tree', () => {
-    const root = fixture({
-      ...OWNERS,
-      'src/features/harbour/useMooring.ts':
-        "import { Keyboard, type TextInput } from 'react-native';\nimport type { TextInputProps } from 'react-native';\n",
-      'src/__tests__/mooring.test.tsx': "import { TextInput } from 'react-native';\n",
+      'src/shared/ui/TextField.tsx': 'export {};\n',
+      'src/shared/ui/SearchBar.tsx': 'export {};\n',
     });
 
     expect(runRule('one-text-field', root).status).toBe(0);
   });
 
-  it('fails when the field it owns is gone', () => {
-    const { status } = runRule('one-text-field', fixture({ 'src/a.ts': 'export {};\n' }));
+  it('fails when an owner is gone, naming it', () => {
+    const { status, output } = runRule(
+      'one-text-field',
+      fixture({ 'src/shared/ui/TextField.tsx': 'export {};\n' })
+    );
 
     expect(status).toBe(1);
+    expect(output).toContain('src/shared/ui/SearchBar.tsx');
   });
 });

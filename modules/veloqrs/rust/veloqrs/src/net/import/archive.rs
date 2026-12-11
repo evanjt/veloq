@@ -7,8 +7,9 @@
 
 use std::path::Path;
 
-use super::{Batch, Progress, store_file};
+use super::{Batch, Progress, read_file};
 use crate::persistence::archive_import::{FitOutcome, Prepared, RideImport, import_rides};
+use crate::persistence::import_runs::Outcome;
 
 /// Store the rides of the archive at `path` into the library open at
 /// `install`, after its record is restored.
@@ -27,30 +28,30 @@ pub(crate) fn rides(install: u64, path: &Path, prepared: &Prepared) -> Result<Ri
     let mut batch = Batch::default();
     let mut closed = false;
     let done = import_rides(&conn, path, prepared, &mut |name, bytes| {
-        let (stored, held) = (progress.stored, progress.already_stored);
         // A library export is restored rather than walked as a run, so the
         // entry's record has nowhere to go.
-        let filed = store_file(
-            install,
+        let (record, decoded) = read_file(
             0,
             name.to_string(),
-            bytes,
+            bytes.to_vec(),
             None,
             &mut progress,
-            &mut batch,
+            &batch.index,
         );
-        if filed.is_err() {
+        let outcome = match &decoded {
+            Some(decoded) if decoded.prepared.is_ok() => FitOutcome::Stored,
+            Some(_) => FitOutcome::Refused,
+            None if record.outcome == Outcome::Held => FitOutcome::Skipped,
+            None => FitOutcome::Refused,
+        };
+        batch.push(record, decoded);
+        if batch.is_full() && batch.finish(install, None, &mut progress).is_err() {
             closed = true;
-            FitOutcome::Refused
-        } else if progress.stored > stored {
-            FitOutcome::Stored
-        } else if progress.already_stored > held {
-            FitOutcome::Skipped
-        } else {
-            FitOutcome::Refused
+            return FitOutcome::Refused;
         }
+        outcome
     })?;
-    batch.finish(install);
+    closed |= batch.finish(install, None, &mut progress).is_err();
     batch.condition(install);
     if closed {
         return Err("The library closed during the import".to_string());

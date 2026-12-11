@@ -1,23 +1,27 @@
 // The detection settings pane: the phone's route matching switch, its two
 // grouping numbers and its five section parameters. Each control asks its
 // write and reads `detection.settings` again, so the pane shows what the
-// phone holds; a refusal shows the engine's own message.
+// phone holds; a refusal shows the engine's own message. A phone that lists the
+// preview methods also offers the detection lab, where a value is tried on the
+// map before it is kept.
 
-import { Alert, Skeleton, Switch, TextField, WriteReason } from './ui';
+import { Alert, LinkButton, Skeleton, Switch, TextField, WriteReason } from './ui';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ParseKeys } from 'i18next';
 
+import { labHref, labListed } from './detectionLab';
 import { DETECTION_FIELDS, detectionWrite, enabledWrite } from './detectionSettings';
 import type { DetectionSettings } from './detectionSettings';
 import { ReadNotice } from './shell/StatePanes';
-import { useRead } from './useRead';
+import { useQueries, useRead } from './useRead';
 import { useSavedWrite } from './useSavedWrite';
 
 type Notice = { key: ParseKeys } | null;
 
 export function DetectionPane() {
   const { t } = useTranslation();
+  const queries = useQueries();
   const read = useRead('detection.settings', {} as never);
   const { save, refusal, clearRefusal, blocked } = useSavedWrite(['detection.settings']);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -56,11 +60,14 @@ export function DetectionPane() {
     [save]
   );
 
-  if (read.error && !held) return <ReadNotice
+  if (read.error && !held)
+    return (
+      <ReadNotice
         error={read.error}
         subject={t('connectPage.read.subject.detection')}
         onRetry={read.retry}
-      />;
+      />
+    );
   if (!held) {
     return (
       <div id="detection-loading">
@@ -86,6 +93,13 @@ export function DetectionPane() {
       </div>
       <p className="note">{t('connectPage.settings.detection.enabledNote')}</p>
       {held.enabled ? null : <p className="note">{t('settings.routeMatchingOff')}</p>}
+      {labListed((method) => queries.lists(method)) ? (
+        <p className="settings-row">
+          <LinkButton id="detection-lab-entry" href={labHref()}>
+            {t('connectPage.detectionLab.previewOnMap')}
+          </LinkButton>
+        </p>
+      ) : null}
       <ul className="settings-list">
         {DETECTION_FIELDS.map((field) => {
           const draft = drafts[field.key] ?? String(field.read(held));

@@ -6,7 +6,8 @@
  * Expected behaviour: a part over its ceiling fails naming the part, its size and its ceiling; a
  * part at or under it passes; the sum has its own ceiling; a built file no part claims fails; a
  * chunk reached only by a dynamic import is not counted against the first open, and neither is a
- * stylesheet the page names for a deferred page or component to add with itself.
+ * stylesheet the page names for a deferred page or component to add with itself. The table the
+ * `--print` mode writes gives each part headroom over its measured size, so a small change passes.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -175,5 +176,27 @@ describe('the connect page first-open budgets', () => {
   it('does not count the other locales, the source maps or the licences', () => {
     const { sizes } = run(build(), {});
     expect(sizes.locale).toBe(size(noise('en', 400)));
+  });
+
+  vaultIt('writes each ceiling 2 % over its measured size, rounded up to a whole KiB', () => {
+    expect(inNode<Budgets>('m.ceilingTable(input)', { script: 10000, renderer: 0 })).toEqual({
+      script: 10240,
+      renderer: 0,
+    });
+  });
+
+  vaultIt('passes a part one byte over its measured size when the table gives it headroom', () => {
+    const first = run(build(), {});
+    const budgets = inNode<Budgets>('m.ceilingTable(input)', first.sizes);
+    const grown = run(build({ 'boot-DDD.js': noise('boot', 1001) }), budgets);
+    expect(grown.sizes.script).toBeGreaterThan(first.sizes.script);
+    expect(grown.problems).toEqual([]);
+  });
+
+  vaultIt('fails a part that grows past its headroom', () => {
+    const first = run(build(), {});
+    const budgets = inNode<Budgets>('m.ceilingTable(input)', first.sizes);
+    const grown = run(build({ 'boot-DDD.js': noise('boot', 20000) }), budgets);
+    expect(grown.problems).toContainEqual(expect.stringMatching(/^script is \d+ bytes gzip, over/));
   });
 });

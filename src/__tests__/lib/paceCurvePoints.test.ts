@@ -21,7 +21,7 @@ describe('paceCurveSamples', () => {
     expect(samples).toHaveLength(1);
   });
 
-  it('drops only non-positive or missing values', () => {
+  vaultIt('drops only non-positive or missing values', () => {
     const samples = paceCurveSamples({
       distances: [100, 0, 300, 400],
       times: [30, 30, 0, 100],
@@ -30,7 +30,7 @@ describe('paceCurveSamples', () => {
     expect(samples.map((s) => s.distance)).toEqual([100]);
   });
 
-  it('returns nothing for a missing or empty curve', () => {
+  vaultIt('returns nothing for a missing or empty curve', () => {
     expect(paceCurveSamples(null)).toEqual([]);
     expect(paceCurveSamples({ distances: [], times: [], pace: [] })).toEqual([]);
   });

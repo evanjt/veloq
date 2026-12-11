@@ -264,7 +264,11 @@ mod tests {
 
     fn maker(server: &MockServer) -> impl FnOnce(String) -> GarminClient + '_ {
         move |key| {
-            let gov = Arc::new(Governor::new(1000, Box::new(NoopPolicy)));
+            let gov = Arc::new(
+                Governor::new(1000, Box::new(NoopPolicy))
+                    .with_garmin_gap(std::time::Duration::ZERO)
+                    .without_backoff_waits(),
+            );
             GarminClient::with_governor(server.base_url(), key, gov)
         }
     }

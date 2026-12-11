@@ -92,7 +92,7 @@ describe('rankingFactors', () => {
     expect(f?.change).toBe('0%');
   });
 
-  it('marks an absent change unavailable, with no percentage and no basis', () => {
+  vaultIt('marks an absent change unavailable, with no percentage and no basis', () => {
     const f = factor(ranking(), 'improvement');
     expect(f?.change).toBeUndefined();
     expect(f?.basis).toBeUndefined();

@@ -123,10 +123,14 @@ import { useQueries, useRead } from "../useRead";
 import type { QueryClient } from "../query";
 import type { Methods } from "../schema";
 import { useBoundsEditing } from "./SectionBoundsEditor";
+import { EffortOverlay, useOverlayKeys } from "./EffortOverlay";
+import { lapKey, seriesOf, type ChosenLap, type OverlaySeries } from "../effortOverlay";
+import type { MapOverlay } from "../map/overlayLayers";
 import { courseMenu } from "./CourseExports";
 import { useSingleExport } from "../useSingleExport";
 import { MergeDialog } from "./MergeDialog";
 import { StatusBadges } from "./SectionParts";
+import { DetailPanels } from "./DetailPanels";
 import { statusOf } from "../sectionsList";
 
 type Detail = Methods["section.detail"]["result"];
@@ -134,13 +138,34 @@ type Section = NonNullable<Detail["section"]>;
 
 const NO_NAME = "connectPage.routes.unnamedSection";
 
-type View = "time" | "spread" | "delta";
-const VIEWS: readonly View[] = ["time", "spread", "delta"];
+type View = "time" | "spread" | "delta" | "overlay";
+const VIEWS: readonly View[] = ["time", "spread", "delta", "overlay"];
 
-/** The chart view the address names, over time when it names none the page has. */
-const viewOf = (route: Route): View => {
+/** The read the overlay view draws from; a phone that does not list it has three views. */
+const SERIES_READ = "section.series";
+
+/** The views the page offers: the overlay only where the phone lists its read. */
+const viewsOf = (overlay: boolean): readonly View[] =>
+  overlay ? VIEWS : VIEWS.filter((view) => view !== "overlay");
+
+/** The chart view the address names, over time when it names none the page offers. */
+const viewOf = (route: Route, views: readonly View[]): View => {
   const named = queryValue(route, "view");
-  return VIEWS.find((view) => view === named) ?? "time";
+  return views.find((view) => view === named) ?? "time";
+};
+
+/** A lap row as the overlay names it: its activity, where it starts, and its date and name. */
+const chosenOf = (row: LapRow): ChosenLap => ({
+  activityId: row.activityId,
+  startIndex: row.startIndex,
+  name: `${dayText(row.date)} ${row.activityName}`,
+});
+
+/** The activities of the chosen laps, each once, in the order the laps were chosen. */
+const activitiesOf = (laps: readonly ChosenLap[]): string[] => {
+  const found: string[] = [];
+  for (const lap of laps) if (!found.includes(lap.activityId)) found.push(lap.activityId);
+  return found;
 };
 
 export function SectionDetailPage({ route }: { route: Route }) {
@@ -203,16 +228,33 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
   const asked = queryValue(route, "dir");
   const chooseDirection = (next: Direction) =>
     change({ dir: next === "forward" ? null : next });
-  const view = viewOf(route);
-  // The laps selected in the table: their activities are drawn on the map in their own colours.
+  const overlayListed = phone.lists(SERIES_READ);
+  const views = viewsOf(overlayListed);
+  const view = viewOf(route, views);
+  const series = seriesOf(queryValue(route, "series"));
+  // The laps selected in the table: the overlay draws them, and their activities are drawn on the
+  // map in their own colours.
   const [selected, setSelected] = useState<{
     id: string;
-    activities: readonly string[];
+    laps: readonly ChosenLap[];
   }>({
     id,
-    activities: [],
+    laps: [],
   });
-  const compared = selected.id === id ? selected.activities : [];
+  const chosenLaps = useMemo(
+    () => (selected.id === id ? selected.laps : []),
+    [selected, id],
+  );
+  const compared = useMemo(() => activitiesOf(chosenLaps), [chosenLaps]);
+  const [mapOverlay, setMapOverlay] = useState<MapOverlay | null>(null);
+  // The chosen laps the overlay's series is missing from, which the table marks with a dash.
+  const [missingLaps, setMissingLaps] = useState<readonly string[]>([]);
+  const openOverlay = (next: OverlaySeries | null) =>
+    change({
+      view: "overlay",
+      ...(next === null ? {} : { series: next === "speed" ? null : next }),
+    });
+  useOverlayKeys(overlayListed && !editing.active, openOverlay);
   const [managing, setManaging] = useState(false);
   const onlyCompared = compared.length === 1 ? (compared[0] ?? null) : null;
   const referenceActivity = useMemo(() => {
@@ -237,6 +279,7 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
     time: t("connectPage.sections.overTime"),
     spread: t("connectPage.sections.spread"),
     delta: t("connectPage.sections.aheadBehind"),
+    overlay: t("connectPage.overlay.view"),
   };
   return (
     <DetailPage
@@ -267,7 +310,6 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
                     onClose={() => setManaging(false)}
                   />
                 ) : null}
-                {editing.panel}
                 {batch.refusal ? (
                   <Alert tone="error">{batch.refusal}</Alert>
                 ) : null}
@@ -291,60 +333,82 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
             change({ tab: "merge", candidate: candidateId })
           }
           editor={editing.map}
+          overlay={view === "overlay" ? mapOverlay : null}
         />
       }
       chart={
-        <>
-          <ChartControls>
-            <SegmentedControl
-              id="section-views"
-              label={t("connectPage.sections.views")}
-              value={view}
-              options={VIEWS.map((key) => ({
-                value: key,
-                label: viewNames[key],
-              }))}
-              onChange={(next) =>
-                change({ view: next === "time" ? null : next })
-              }
-            />
-            {sports.length > 1 ? (
+        editing.active ? (
+          editing.panel
+        ) : (
+          <>
+            <ChartControls>
               <SegmentedControl
-                label={t("connectPage.sections.sport")}
-                value={chosenSport ?? ""}
-                options={sports.map((entry) => ({
-                  value: entry.sportType,
-                  label: `${t(`activityTypes.${entry.sportType}` as never, { defaultValue: entry.sportType })} (${entry.count})`,
+                id="section-views"
+                label={t("connectPage.sections.views")}
+                value={view}
+                options={views.map((key) => ({
+                  value: key,
+                  label: viewNames[key],
                 }))}
-                onChange={(sport) => change({ sport })}
+                onChange={(next) =>
+                  change({ view: next === "time" ? null : next })
+                }
               />
-            ) : null}
-            <PeriodPicker
-              value={period}
-              onChange={(next) => change(periodChanges(next, SECTION_PERIOD))}
-            />
-          </ChartControls>
-          <Reading read={performance} subject="connectPage.read.subject.section">
-            {(loaded) => {
-              const props = {
-                performance: loaded,
-                asked,
-                choose: chooseDirection,
-              };
-              if (view === "spread") return <Spread {...props} />;
-              if (view === "delta") {
-                return (
-                  <AheadBehind
-                    {...props}
-                    selected={compared}
-                    onChangeReference={() => setManaging(true)}
-                  />
-                );
-              }
-              return <OverTime {...props} onAt={setHoveredActivity} />;
-            }}
-          </Reading>
-        </>
+              {sports.length > 1 ? (
+                <SegmentedControl
+                  label={t("connectPage.sections.sport")}
+                  value={chosenSport ?? ""}
+                  options={sports.map((entry) => ({
+                    value: entry.sportType,
+                    label: `${t(`activityTypes.${entry.sportType}` as never, { defaultValue: entry.sportType })} (${entry.count})`,
+                  }))}
+                  onChange={(sport) => change({ sport })}
+                />
+              ) : null}
+              <PeriodPicker
+                value={period}
+                onChange={(next) => change(periodChanges(next, SECTION_PERIOD))}
+              />
+            </ChartControls>
+            {view === "overlay" ? (
+              <EffortOverlay
+                method={SERIES_READ}
+                id={id}
+                sportType={chosenSport}
+                chosen={chosenLaps}
+                series={series}
+                onSeries={(next) => openOverlay(next)}
+                onMap={setMapOverlay}
+                onMissing={(laps) => setMissingLaps(laps.map(lapKey))}
+                switchId="section-series"
+                xTitle={t("connectPage.sections.alongSection", {
+                  unit: distanceUnit(),
+                })}
+              />
+            ) : (
+            <Reading read={performance} subject="connectPage.read.subject.section">
+              {(loaded) => {
+                const props = {
+                  performance: loaded,
+                  asked,
+                  choose: chooseDirection,
+                };
+                if (view === "spread") return <Spread {...props} />;
+                if (view === "delta") {
+                  return (
+                    <AheadBehind
+                      {...props}
+                      selected={compared}
+                      onChangeReference={() => setManaging(true)}
+                    />
+                  );
+                }
+                return <OverTime {...props} onAt={setHoveredActivity} />;
+              }}
+            </Reading>
+            )}
+          </>
+        )
       }
     >
       {section ? (
@@ -353,15 +417,10 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
             {(loaded) => (
               <>
                 <Stats performance={loaded} />
-                <Laps
-                  id={id}
+                <DetailPanels
                   performance={loaded}
-                  excluded={data?.excludedActivityIds ?? []}
-                  batch={batch}
-                  phone={phone}
-                  onHover={setHoveredActivity}
-                  route={route}
-                  onSelect={(activities) => setSelected({ id, activities })}
+                  direction={directionOf(loaded, asked)[0]}
+                  onYear={(next) => change(periodChanges(next, SECTION_PERIOD))}
                 />
               </>
             )}
@@ -370,6 +429,25 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
             nowrap
             label={t("connectPage.sections.tabs")}
             items={[
+              {
+                id: "laps",
+                label: t("connectPage.sections.laps"),
+                // The read's loading and failure are told once, above the tabs.
+                panel: performance.data ? (
+                  <Laps
+                    id={id}
+                    performance={performance.data}
+                    excluded={data?.excludedActivityIds ?? []}
+                    batch={batch}
+                    phone={phone}
+                    onHover={setHoveredActivity}
+                    route={route}
+                    onSelect={(laps) => setSelected({ id, laps: laps.map(chosenOf) })}
+                    onOverlay={overlayListed ? () => openOverlay(null) : null}
+                    missingLaps={missingLaps}
+                  />
+                ) : null,
+              },
               {
                 id: "history",
                 label: t("connectPage.sections.history"),
@@ -498,8 +576,10 @@ function Header({
         <Button
           key="edit-bounds"
           size="sm"
+          // While the editor is open the button is held, and the editor says why.
+          disabled={onEditBounds === null}
           disabledReason={
-            onEditBounds === null || section.disabled
+            section.disabled
               ? t("connectPage.sections.editBoundsDisabled")
               : undefined
           }
@@ -981,18 +1061,17 @@ function AheadBehind({
   );
 }
 
+/** The laps with these ids, in the order they were chosen. */
+function rowsOf(rows: readonly LapRow[], ids: readonly string[]): LapRow[] {
+  return ids.flatMap((id) => rows.filter((row) => row.id === id));
+}
+
 /** The activities of the laps with these ids, each once, in the order the laps were chosen. */
 function rowActivities(
   rows: readonly LapRow[],
   ids: readonly string[],
 ): string[] {
-  const found: string[] = [];
-  for (const id of ids) {
-    const activity = rows.find((row) => row.id === id)?.activityId;
-    if (activity !== undefined && !found.includes(activity))
-      found.push(activity);
-  }
-  return found;
+  return activitiesOf(rowsOf(rows, ids).map(chosenOf));
 }
 
 function Laps({
@@ -1004,6 +1083,8 @@ function Laps({
   onHover,
   route,
   onSelect,
+  onOverlay,
+  missingLaps,
 }: {
   id: string;
   performance: Performance;
@@ -1013,8 +1094,12 @@ function Laps({
   onHover: (activityId: string | null) => void;
   /** Its `ids` query value holds the selected laps, so a reload or a shared link keeps them. */
   route: Route;
-  /** Told the activities of the selected laps, in selection order, for the map to draw. */
-  onSelect: (activities: readonly string[]) => void;
+  /** Told the selected laps, in selection order, for the overlay and the map to draw. */
+  onSelect: (laps: readonly LapRow[]) => void;
+  /** Opens the overlay view of the selected laps; null where the phone has no such read. */
+  onOverlay: (() => void) | null;
+  /** The laps, by key, the overlay's chosen series is missing from. */
+  missingLaps: readonly string[];
 }) {
   const { t } = useTranslation();
   const labels = useTableLabels("traversals");
@@ -1038,7 +1123,7 @@ function Laps({
     [built, order.column, order.descending],
   );
   useEffect(() => {
-    if (chosen.length > 0) onSelect(rowActivities(rows, chosen));
+    if (chosen.length > 0) onSelect(rowsOf(rows, chosen));
     // Told once, when the page opens with laps already in its address.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1061,6 +1146,7 @@ function Laps({
   const writeReason = batch.blocked ? t(batch.blocked) : undefined;
   const bulk: BulkAction<LapRow>[] = [
     compareAction<LapRow>(t, {
+      label: t("connectPage.overlay.compareActivities"),
       max: MAX_COMPARED,
       href: (picked) => {
         const found = new Map<string, number>();
@@ -1069,6 +1155,16 @@ function Laps({
         return compareHref([...found.keys()], [...found.values()]);
       },
     }),
+    ...(onOverlay
+      ? [
+          {
+            key: "overlay",
+            label: t("connectPage.overlay.show"),
+            max: MAX_COMPARED,
+            run: () => onOverlay(),
+          },
+        ]
+      : []),
     {
       key: "setReference",
       disabledReason: writeReason,
@@ -1264,6 +1360,7 @@ function Laps({
           header: null,
           label: t("connectPage.table.colour"),
           cell: (row) => {
+            if (missingLaps.includes(lapKey(row))) return "–";
             const colour = together.find(
               (entry) => entry.id === row.activityId,
             )?.colour;
@@ -1275,7 +1372,7 @@ function Laps({
         onSelectionChange={(picked) => {
           const keys = picked.map((row) => row.id);
           setHeld({ id, keys });
-          onSelect(rowActivities(rows, keys));
+          onSelect(rowsOf(rows, keys));
           go(
             withQuery(route, {
               ids: writeSelection(keys.slice(0, MAX_COMPARED)),

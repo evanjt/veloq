@@ -2482,6 +2482,7 @@ where
         crate::persistence::sections::pace_gap::stamp_step_gains(steps, sport_type.as_deref());
     }
 
+    let preview = page_preview(&performances);
     let mut data = crate::FfiSectionPerformanceData {
         best_forward_is_record,
         best_reverse_is_record,
@@ -2509,6 +2510,7 @@ where
         record_progression,
         forward_line: None,
         reverse_line: None,
+        preview,
     };
     crate::persistence::sections::pace_text::stamp_detail(&mut data);
     data.forward_line = crate::persistence::sections::ranking::direction_line(
@@ -2526,6 +2528,43 @@ where
         true,
     );
     data
+}
+
+/// The best and latest attempt a map sheet previews: the faster of the two
+/// directions' bests, and the attempt with the newest date.
+pub(crate) fn page_preview(result: &crate::SectionPerformanceResult) -> crate::FfiPagePreview {
+    let effort = |r: &crate::SectionPerformanceRecord| crate::FfiPreviewEffort {
+        activity_id: r.activity_id.clone(),
+        activity_name: r.activity_name.clone(),
+        time_seconds: r.best_time,
+    };
+    let best = [&result.best_forward_record, &result.best_reverse_record]
+        .into_iter()
+        .flatten()
+        .min_by(|a, b| a.best_time.total_cmp(&b.best_time));
+    let latest = result.records.iter().max_by_key(|r| r.activity_date.0);
+    crate::FfiPagePreview {
+        best: best.map(effort),
+        latest: latest.map(effort),
+    }
+}
+
+/// What a map sheet previews of an activity's page: each record encounter on a
+/// section the page draws, with the activity's time there.
+pub(crate) fn activity_preview(
+    encounters: &[crate::FfiSectionEncounter],
+    pr_section_ids: &[String],
+) -> crate::FfiActivityPreview {
+    crate::FfiActivityPreview {
+        records: encounters
+            .iter()
+            .filter(|e| e.is_pr && pr_section_ids.contains(&e.section_id))
+            .map(|e| crate::FfiPreviewRecord {
+                section_name: e.section_name.clone(),
+                time_seconds: e.lap_time,
+            })
+            .collect(),
+    }
 }
 
 /// Whether the best a direction shows is that direction's record: the same lap
@@ -4169,6 +4208,8 @@ pub mod pooled {
             .map(|(section_id, _)| section_id.clone())
             .collect();
 
+        let preview = super::activity_preview(&encounters, &pr_section_ids);
+
         let memberships: Vec<crate::FfiActivityMembership> =
             routes::activity_route_memberships(conn, activity_id)
                 .into_iter()
@@ -4225,6 +4266,7 @@ pub mod pooled {
             },
             section_traces,
             pr_section_ids,
+            preview,
             max_hr,
             max_hr_source,
             hr_zones: super::activity_hr_zones_from(conn, activity_id),
@@ -5718,7 +5760,8 @@ pub mod pooled {
     /// A week is read whole whatever part of it the window covers, so its totals
     /// are the ones `insights_data` reads for that week. The week still running
     /// is judged against the same part of the week before, as the weekly card
-    /// judges it. The weeks grain leaves each day's activities and events out.
+    /// judges it. The weeks grain leaves each day's activities out and keeps its planned
+    /// events without their steps, step bar and description.
     pub fn calendar_screen_data(
         conn: &Connection,
         ask: &crate::FfiCalendarScreenAsk,
@@ -5826,11 +5869,23 @@ pub mod pooled {
                     crate::persistence::fitness::derivations::day_load(&key, &[])
                 }),
                 activities: activities.remove(&key).unwrap_or_default(),
-                events: if with_activities {
-                    events.iter().filter(|e| e.day == key).cloned().collect()
-                } else {
-                    Vec::new()
-                },
+                events: events
+                    .iter()
+                    .filter(|e| e.day == key)
+                    .cloned()
+                    .map(|event| {
+                        if with_activities {
+                            event
+                        } else {
+                            crate::persistence::calendar::FfiPlannedEvent {
+                                lines: Vec::new(),
+                                bar: Vec::new(),
+                                description: None,
+                                ..event
+                            }
+                        }
+                    })
+                    .collect(),
                 date: key,
             });
             date += Duration::days(1);
@@ -5996,6 +6051,43 @@ mod tests {
             direction: "same".to_string(),
             section_distance: 1000.0,
         }
+    }
+
+    /// Scenario: a page whose forward best is 300 s and whose reverse best is
+    /// 280 s, with the newest attempt a forward one.
+    ///
+    /// Expected behaviour: the preview's best is the faster direction's and its
+    /// latest is the newest attempt, whichever direction it ran; an empty page
+    /// previews neither.
+    #[test]
+    fn the_page_preview_names_the_faster_direction_and_the_newest_attempt() {
+        let forward = lap_record(30, 300.0);
+        let mut reverse = lap_record(20, 280.0);
+        reverse.direction = "reverse".to_string();
+        let newest = lap_record(2, 320.0);
+        let result = crate::SectionPerformanceResult {
+            records: vec![forward.clone(), reverse.clone(), newest.clone()],
+            best_forward_record: Some(forward),
+            best_reverse_record: Some(reverse.clone()),
+            forward_stats: None,
+            reverse_stats: None,
+        };
+        let preview = super::page_preview(&result);
+        let best = preview.best.expect("best");
+        assert_eq!(best.activity_id, reverse.activity_id);
+        assert_eq!(best.time_seconds, 280.0);
+        let latest = preview.latest.expect("latest");
+        assert_eq!(latest.activity_id, newest.activity_id);
+        assert_eq!(latest.time_seconds, 320.0);
+
+        let empty = super::page_preview(&crate::SectionPerformanceResult {
+            records: Vec::new(),
+            best_forward_record: None,
+            best_reverse_record: None,
+            forward_stats: None,
+            reverse_stats: None,
+        });
+        assert!(empty.best.is_none() && empty.latest.is_none());
     }
 
     /// Scenario: a one-month range over a section with older laps.

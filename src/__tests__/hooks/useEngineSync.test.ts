@@ -106,7 +106,7 @@ function settled(lastError?: string): SyncStatus {
   };
 }
 
-describe('useEngineSync', () => {
+describe('sync starts, library reads and widget writes issued by useEngineSync', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockStatus = null;

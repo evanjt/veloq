@@ -20,6 +20,7 @@ import {
   ManagePanel,
   PageGrid,
   SegmentedControl,
+  SplitPane,
   StatStrip,
   StatTile,
   Tabs,
@@ -40,6 +41,7 @@ import {
   portionHolds,
   rowsInRange,
   statGroups,
+  rangeGroups,
   keyFigures,
   type DetailData,
   type StatGroup,
@@ -63,13 +65,33 @@ import { exerciseKey, type PickerRow } from '../workoutBuilder';
 import { usePageName } from '../shell/pageName';
 import type { PageProps } from './types';
 import { ActivityMap } from '../map/ActivityMap';
+import { newSectionPoint } from '../sectionsList';
 import { CreateSectionPanel } from './CreateSection';
 import { numberSections, type TrackColour } from '../map/activityLayers';
-import { CompareFigures, useCompareReads } from '../CompareFigures';
-import { compareSet, lastAttemptIds, readIds, writeIds, type Compared } from '../compare';
+import { CompareFigures, useCompareLanes, useCompareReads } from '../CompareFigures';
+import {
+  compareSet,
+  lastAttemptIds,
+  readCompareView,
+  readIds,
+  writeIds,
+  type Compared,
+} from '../compare';
 import { registerNeighbours } from '../listHandle';
 import { registerShortcuts } from '../shortcuts';
 import { go, queryValue, withQuery, write, type Route } from '../router';
+import {
+  LAP_COLUMNS,
+  lapSpans,
+  lapsRange,
+  readLapOrder,
+  readLaps,
+  readRange,
+  writeLapOrder,
+  writeSelection,
+  type LapColumn,
+} from '../lapSelection';
+import { nextOrder, orderRows, sortProp } from '../tableOrder';
 import { attemptsAsk, type RouteAttempts } from '../routesDetail';
 
 /** A row in the right column that opens another page. */
@@ -115,6 +137,10 @@ export type Facts = {
     heartRate?: string;
     pace?: string;
     portion?: { from: number; to: number };
+    /** What the columns order by: seconds, metres and the mean speed in metres a second. */
+    seconds?: number | null;
+    metres?: number | null;
+    speed?: number | null;
     /** The zone the row is coloured by, from its mean power or heart rate. */
     band?: number;
   }[];
@@ -282,12 +308,15 @@ export function ActivityPage(props: {
   };
   const facts = props.facts ?? {};
   const [litSection, setLitSection] = useState<string | null>(null);
-  const [range, setRange] = useState<IndexRange | null>(null);
-  const [pickedLap, setPickedLap] = useState<string | null>(null);
+  const held = props.route ?? EMPTY_ROUTE;
+  const [range, setRange] = useState<IndexRange | null>(() => readRange(held));
+  const [chosenLaps, setChosenLaps] = useState<string[]>(() => readLaps(held));
   // While a section is being cut the range is its ends, whatever sets it.
   const [creating, setCreating] = useState(
     queryValue(props.route ?? EMPTY_ROUTE, 'create') === '1'
   );
+  // The point a map entry asked to open on; read once, so dragging the grips never re-centres it.
+  const [focus] = useState(() => (creating ? newSectionPoint(props.route ?? EMPTY_ROUTE) : null));
   const [managing, setManaging] = useState(false);
   // The activity against its last attempts on its route, opened in place, and why it did not open.
   // The address holds it as `compare`, so a reload or a shared link opens it again.
@@ -321,17 +350,18 @@ export function ActivityPage(props: {
       : null;
   const samples = data?.time.length ?? 0;
   // A brush or a reset on the charts is not an interval any longer.
-  const publishRange = (next: IndexRange | null) => {
-    setPickedLap(null);
+  // The range, the chosen laps and the order are kept in the address, so a link opens the same view.
+  const choose = (laps: string[], next: IndexRange | null) => {
+    setChosenLaps(laps);
     setRange(next);
     props.onRange?.(next);
+    if (props.route) go(writeSelection(props.route, { laps, range: next }));
   };
-  const pickLap = (key: string | null, portion: IndexRange | undefined) => {
-    const next = key === null || !portion ? null : portion;
-    setPickedLap(next ? key : null);
-    setRange(next);
-    props.onRange?.(next);
-  };
+  const publishRange = (next: IndexRange | null) => choose([], next);
+  const portions = (facts.intervals ?? []).map((lap) => lap.portion);
+  const spans = lapSpans(portions, chosenLaps);
+  const apart = range === null && spans.length > 1 ? spans : undefined;
+  const chooseLaps = (keys: string[]) => choose(keys, lapsRange(portions, keys));
   const [colourBy, setColourBy] = useState<ColourBy>('none');
   const colourChoices = useMemo(() => colourChoicesOf(data, detailData), [data, detailData]);
   const colour = useMemo<TrackColour | null>(() => {
@@ -360,105 +390,122 @@ export function ActivityPage(props: {
       {managing && props.queries ? (
         <ManageActivity id={props.id} onClose={() => setManaging(false)} />
       ) : null}
+      {showMap ? null : <KeyFigures groups={summary} />}
       <div id="activity-columns" data-map={showMap ? 'track' : 'none'}>
-        <div id="activity-side">
-          {showMap && props.queries ? (
-            <div id="activity-map">
-              <ActivityMap
-                id={props.id}
-                revision={props.revision ?? 0}
-                queries={props.queries}
+        <SplitPane
+          label={t('connectPage.activity.map')}
+          storageKey="activity-split"
+          defaultRem={34}
+          minRem={20}
+          maxRem={60}
+          stackBelow={1100}
+          collapsed={!showMap}
+          first={
+            <div id="activity-side">
+              {showMap && props.queries ? (
+                <div id="activity-map">
+                  <ActivityMap
+                    id={props.id}
+                    revision={props.revision ?? 0}
+                    queries={props.queries}
+                    position={position}
+                    onPosition={publish}
+                    litSection={litSection}
+                    onLitSection={setLitSection}
+                    compare={compareSet(compared ?? [])}
+                    range={range}
+                    {...(apart ? { ranges: apart } : {})}
+                    colour={colour}
+                    colourControl={
+                      colourChoices.length > 0 ? (
+                        <SegmentedControl
+                          hideLabel
+                          id="activity-colour"
+                          label={t('connectPage.activity.colourBy')}
+                          value={colourBy}
+                          options={[
+                            {
+                              value: 'none',
+                              label: t('connectPage.activity.colourNone'),
+                            },
+                            ...colourChoices.map((entry) => ({
+                              value: entry.value,
+                              label: t(entry.label),
+                            })),
+                          ]}
+                          onChange={setColourBy}
+                        />
+                      ) : undefined
+                    }
+                    focus={focus}
+                    create={
+                      creating
+                        ? {
+                            labels: {
+                              start: t('connectPage.activity.createStartHandle'),
+                              end: t('connectPage.activity.createEndHandle'),
+                            },
+                            onRange: publishRange,
+                          }
+                        : null
+                    }
+                  />
+                </div>
+              ) : null}
+              {creating && props.queries && data ? (
+                <CreateSectionPanel
+                  id={props.id}
+                  sport={record?.sportType ?? ''}
+                  distance={data.distance}
+                  range={range}
+                  queries={props.queries}
+                  onRange={publishRange}
+                  onClose={() => setCreating(false)}
+                />
+              ) : null}
+            </div>
+          }
+          second={
+            <div id="activity-main">
+              {compared ? (
+                <ActivityCompare set={compareSet(compared)} onClose={() => setCompared(null)} />
+              ) : null}
+              {compareNote ? (
+                <p id="activity-compare-note" role="status">
+                  {t(compareNote)}
+                </p>
+              ) : null}
+              <ActivityLanes
+                data={data}
+                cadenceUnit={detail?.cadenceUnit}
+                series={props.series}
                 position={position}
                 onPosition={publish}
-                litSection={litSection}
-                onLitSection={setLitSection}
-                compare={compareSet(compared ?? [])}
-                range={range}
-                colour={colour}
-                colourControl={
-                  colourChoices.length > 0 ? (
-                    <SegmentedControl
-                      hideLabel
-                      id="activity-colour"
-                      label={t('connectPage.activity.colourBy')}
-                      value={colourBy}
-                      options={[
-                        {
-                          value: 'none',
-                          label: t('connectPage.activity.colourNone'),
-                        },
-                        ...colourChoices.map((entry) => ({
-                          value: entry.value,
-                          label: t(entry.label),
-                        })),
-                      ]}
-                      onChange={setColourBy}
-                    />
-                  ) : undefined
-                }
-                create={
-                  creating
-                    ? {
-                        labels: {
-                          start: t('connectPage.activity.createStartHandle'),
-                          end: t('connectPage.activity.createEndHandle'),
-                        },
-                        onRange: publishRange,
-                      }
-                    : null
-                }
+                onRange={publishRange}
+                focus={chosenLaps.length === 0 ? null : range}
+                {...(apart ? { bands: apart } : {})}
               />
+              {props.queries && range ? <RangeFigures id={props.id} range={range} /> : null}
             </div>
-          ) : null}
-          {creating && props.queries && data ? (
-            <CreateSectionPanel
-              id={props.id}
-              sport={record?.sportType ?? ''}
-              distance={data.distance}
-              range={range}
-              queries={props.queries}
-              onRange={publishRange}
-              onClose={() => setCreating(false)}
-            />
-          ) : (
-            <KeyFigures groups={summary} />
-          )}
-        </div>
-        <div id="activity-main">
-          {compared ? (
-            <ActivityCompare set={compareSet(compared)} onClose={() => setCompared(null)} />
-          ) : null}
-          {compareNote ? (
-            <p id="activity-compare-note" role="status">
-              {t(compareNote)}
-            </p>
-          ) : null}
-          <ActivityLanes
-            data={data}
-            cadenceUnit={detail?.cadenceUnit}
-            series={props.series}
-            position={position}
-            onPosition={publish}
-            onRange={publishRange}
-            range={range}
-            focus={pickedLap === null ? null : range}
-          />
-          <ActivityTabs
-            activityId={props.id}
-            facts={facts}
-            summary={summary}
-            detailData={detailData}
-            exercises={props.exercises}
-            range={range}
-            pickedLap={pickedLap}
-            onPickLap={pickLap}
-            position={position}
-            lit={litSection}
-            onLit={setLitSection}
-          />
-          <Notes notes={facts.notes} />
-        </div>
+          }
+        />
       </div>
+      {showMap ? <KeyFigures groups={summary} /> : null}
+      <ActivityTabs
+        activityId={props.id}
+        facts={facts}
+        summary={summary}
+        detailData={detailData}
+        exercises={props.exercises}
+        range={range}
+        chosen={chosenLaps}
+        onChoose={chooseLaps}
+        route={props.route}
+        position={position}
+        lit={litSection}
+        onLit={setLitSection}
+      />
+      <Notes notes={facts.notes} />
     </section>
   );
 }
@@ -483,6 +530,8 @@ function routeIdOf(detailData: DetailData | undefined, id: string): string | nul
 function ActivityCompare(props: { set: readonly Compared[]; onClose: () => void }) {
   const { t } = useTranslation();
   const reads = useCompareReads(props.set.map((entry) => entry.id));
+  const [view, setView] = useState(() => readCompareView(null, null));
+  const lanes = useCompareLanes(props.set, view);
   return (
     <section id="activity-compare" aria-label={t('connectPage.activity.compareLast')}>
       <Button size="sm" onClick={props.onClose}>
@@ -495,7 +544,7 @@ function ActivityCompare(props: { set: readonly Compared[]; onClose: () => void 
           onRetry={reads.retry}
         />
       ) : null}
-      <CompareFigures set={props.set} reads={reads} />
+      <CompareFigures set={props.set} reads={reads} lanes={lanes} view={view} onView={setView} />
     </section>
   );
 }
@@ -618,6 +667,7 @@ const GROUP_LABELS = {
   speed: 'connectPage.activity.group.speed',
   heartRate: 'connectPage.activity.group.heartRate',
   power: 'connectPage.activity.group.power',
+  cadence: 'connectPage.activity.group.cadence',
   load: 'connectPage.activity.group.load',
   energy: 'connectPage.activity.group.energy',
   conditions: 'connectPage.activity.group.conditions',
@@ -643,6 +693,11 @@ const STAT_LABELS = {
   temperature: 'connectPage.facts.temperature',
   wind: 'connectPage.facts.wind',
   newGround: 'connectPage.facts.newGround',
+  descent: 'connectPage.facts.descent',
+  averageGrade: 'connectPage.facts.averageGrade',
+  normalisedPower: 'connectPage.facts.normalisedPower',
+  averagePace: 'connectPage.facts.averagePace',
+  averageCadence: 'connectPage.facts.averageCadence',
 } as const satisfies Record<StatKey, ParseKeys>;
 
 function KeyFigures({ groups }: { groups: StatGroup[] }) {
@@ -693,8 +748,9 @@ function ActivityTabs(props: {
   detailData: DetailData | undefined;
   exercises: FfiExerciseSession | undefined;
   range: IndexRange | null;
-  pickedLap: string | null;
-  onPickLap: (key: string | null, portion: IndexRange | undefined) => void;
+  chosen: string[];
+  onChoose: (keys: string[]) => void;
+  route: Route | undefined;
   position: Position | null;
   lit: string | null;
   onLit: (id: string | null) => void;
@@ -709,7 +765,14 @@ function ActivityTabs(props: {
     items.push({
       id: 'intervals',
       label: t('connectPage.activity.intervals'),
-      panel: <Laps laps={facts.intervals} picked={props.pickedLap} onPick={props.onPickLap} />,
+      panel: (
+        <Laps
+          laps={facts.intervals}
+          chosen={props.chosen}
+          onChoose={props.onChoose}
+          route={props.route}
+        />
+      ),
     });
   }
   if (facts.zones?.length) {
@@ -865,20 +928,41 @@ const MAX_HR_SOURCES = {
   default: 'connectPage.activity.maxHrSource.default',
 } as const satisfies Record<DetailData['maxHrSource'], ParseKeys>;
 
-/** Choosing a row brushes its range on the charts and the map; choosing it again lifts the brush. */
+const LAP_VALUES = {
+  time: (lap) => lap.seconds,
+  distance: (lap) => lap.metres,
+  power: (lap) => (lap.power === undefined ? null : Number(lap.power)),
+  heartRate: (lap) => (lap.heartRate === undefined ? null : Number(lap.heartRate)),
+  pace: (lap) => (lap.speed && lap.speed > 0 ? 1 / lap.speed : null),
+} as const satisfies Record<
+  LapColumn,
+  (lap: NonNullable<Facts['intervals']>[number]) => number | null | undefined
+>;
+
+/**
+ * The laps, chosen as any Connect table is: a click picks one, shift extends and ctrl adds. The
+ * laps that run on from one another are one range on the charts and the map; a choice with a lap
+ * missing between them lights none and each lap keeps its own row. A column head orders the rows
+ * and the charts keep time order.
+ */
 function Laps({
   laps,
-  picked,
-  onPick,
+  chosen,
+  onChoose,
+  route,
 }: {
   laps: NonNullable<Facts['intervals']>;
-  picked: string | null;
-  onPick: (key: string | null, portion: IndexRange | undefined) => void;
+  chosen: string[];
+  onChoose: (keys: string[]) => void;
+  route: Route | undefined;
 }) {
   const { t } = useTranslation();
   type Row = NonNullable<Facts['intervals']>[number] & { key: string };
-  const rows: Row[] = laps.map((lap, at) => ({ ...lap, key: String(at) }));
-  const columns: Column<Row>[] = [
+  const order = route ? readLapOrder(route) : null;
+  const ridden: Row[] = laps.map((lap, at) => ({ ...lap, key: String(at) }));
+  const rows = order ? orderRows(ridden, order, (row, column) => LAP_VALUES[column](row)) : ridden;
+  const sortable = new Set<string>(LAP_COLUMNS);
+  const base: Column<Row>[] = [
     {
       key: 'name',
       header: t('connectPage.activity.intervals'),
@@ -912,6 +996,7 @@ function Laps({
         cell: (row) => row[field] ?? '',
       })),
   ];
+  const columns = base.map((column) => ({ ...column, sortable: sortable.has(column.key) }));
   return (
     <DataTable
       label={t('connectPage.activity.intervals')}
@@ -921,9 +1006,33 @@ function Laps({
       rowProps={(row) => ({
         'data-zone': row.band === undefined ? undefined : String(row.band),
       })}
-      selectedKey={picked}
-      onRowClick={(row) => onPick(picked === row.key ? null : row.key, row.portion)}
+      selectable
+      selectedKeys={chosen}
+      onSelectionChange={(picked) => onChoose(picked.map((row) => row.key))}
+      {...(order ? { sort: sortProp(order) } : {})}
+      onSort={(key) => {
+        if (!route) return;
+        const column = key as LapColumn;
+        go(writeLapOrder(route, nextOrder(order ?? { column, descending: true }, column, false)));
+      }}
     />
+  );
+}
+
+/**
+ * The engine's figures for the brushed samples or the laps that run on from one another, in the
+ * page's own stat groups. Nothing is drawn without a range, and nothing is worked out here.
+ */
+export function RangeFigures({ id, range }: { id: string; range: IndexRange }) {
+  const { t } = useTranslation();
+  const read = useRead('activity.range', { id, from: range.from, to: range.to });
+  const groups = rangeGroups(read.data?.range);
+  if (groups.length === 0) return null;
+  return (
+    <div id="range-readout" role="status" aria-label={t('connectPage.activity.range')}>
+      <h2>{t('connectPage.activity.range')}</h2>
+      <StatGroups groups={groups} />
+    </div>
   );
 }
 

@@ -32,6 +32,13 @@ interface MapPopupStat {
   value?: string;
 }
 
+export interface MapPopupEffort {
+  testID: string;
+  label: string;
+  /** The time, then the attempt's name and date */
+  value: string;
+}
+
 interface MapPopupAction {
   testID: string;
   onPress: () => void;
@@ -45,6 +52,8 @@ interface MapPopupProps {
   title: string;
   subtitle?: string;
   stats: MapPopupStat[];
+  /** Lines under the stats, each a labelled effort the page behind the card leads with */
+  efforts?: MapPopupEffort[];
   closeLabel: string;
   onClose: () => void;
   viewDetails?: MapPopupAction | undefined;
@@ -65,6 +74,7 @@ export const MapPopup = memo(function MapPopup({
   title,
   subtitle,
   stats,
+  efforts,
   closeLabel,
   onClose,
   viewDetails,
@@ -141,6 +151,11 @@ export const MapPopup = memo(function MapPopup({
               </Stack>
             ))}
           </View>
+          {efforts?.map((effort) => (
+            <Txt key={effort.testID} testID={effort.testID} role="caption" tone="secondary">
+              {`${effort.label}: ${effort.value}`}
+            </Txt>
+          ))}
         </ScrollView>
       </Card>
     </Animated.View>

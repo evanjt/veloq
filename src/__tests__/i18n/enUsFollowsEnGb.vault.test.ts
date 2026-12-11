@@ -18,6 +18,9 @@ const enUS = resolvedLocale('en-US');
 
 /** Spelling that simply differs between the orthographies. */
 const SPELLING = [
+  'connectPage.builder.figures.normalisedPower',
+  'connectPage.explore.figure.normalisedPower',
+  'connectPage.facts.normalisedPower',
   'experimental.climbingBests.blurb',
   'about.openSource',
   'about.thirdPartyLicenses',

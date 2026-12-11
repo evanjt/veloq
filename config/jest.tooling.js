@@ -17,35 +17,30 @@ const toolingDirectories = ['src/__tests__/scripts/'];
 
 /** Tooling suites that sit beside app suites, by repository path. */
 const toolingSuites = [
+  'src/__tests__/androidHealthConnectDeclaration.test.ts',
   'src/__tests__/bindings/ffiBindingValidation.test.ts',
-  'src/__tests__/bugs/androidBundleStaleness.test.ts',
-  'src/__tests__/bugs/commitGateExitCode.test.ts',
-  'src/__tests__/bugs/commitIndexGuard.test.ts',
-  'src/__tests__/bugs/conflictedMergeRunsMergeGates.test.ts',
-  'src/__tests__/bugs/connectScreenshotsLint.test.ts',
-  'src/__tests__/bugs/detectorOrderingLintExitCode.test.ts',
-  'src/__tests__/bugs/e2eGateShards.test.ts',
-  'src/__tests__/bugs/expoLocationAltitudeGuard.test.ts',
-  'src/__tests__/bugs/fixGeneratedIdempotent.test.ts',
-  'src/__tests__/bugs/foreignConverterCursor.test.ts',
-  'src/__tests__/bugs/landBranchOffTheRefRace.test.ts',
-  'src/__tests__/bugs/retiredHistoryRefusedAtMerge.test.ts',
-  'src/__tests__/bugs/landedRangeGates.test.ts',
-  'src/__tests__/bugs/podSourceLinkGuard.test.ts',
-  'src/__tests__/bugs/maestroWrapperDevice.test.ts',
-  'src/__tests__/bugs/mergeTestTargets.test.ts',
-  'src/__tests__/bugs/moduleLinkGuard.test.ts',
-  'src/__tests__/bugs/sportTaxonomyGenerated.test.ts',
-  'src/__tests__/bugs/stagedTreeGuard.test.ts',
-  'src/__tests__/bugs/submodulePointerGuard.test.ts',
-  'src/__tests__/bugs/suiteDeviceDeath.test.ts',
-  'src/__tests__/bugs/suiteRealAccountAndBinary.test.ts',
-  'src/__tests__/bugs/tracematchLockfileGuard.test.ts',
-  'src/__tests__/bugs/unifiedConfigGenerated.test.ts',
+  'src/__tests__/lib/connectScreenshotsLint.test.ts',
   'src/__tests__/lib/headlessLaunchers.test.ts',
   'src/__tests__/lib/storeMetadataChangelog.test.ts',
   'src/__tests__/lib/storePrivacyDeclarations.test.ts',
+  'src/__tests__/plugins/withIosPushExtension.test.ts',
   'src/__tests__/plugins/withStoreKitConfiguration.test.ts',
 ];
 
-module.exports = { toolingDirectories, toolingSuites };
+const toolingRoots = 'scripts|config|\\.husky|\\.github|\\.maestro';
+
+/**
+ * A path under a tooling directory, written as code rather than prose: at the
+ * repository root, reached through `../`, or inside a module as
+ * `modules/<name>/scripts/`.
+ */
+const toolingPath = new RegExp(
+  `(\\.\\./|['"\`])(${toolingRoots})(/|['"\`])|modules/[\\w-]+/scripts/`
+);
+
+/** Whether a suite's code (comments already removed) names a tooling path. */
+function namesToolingDirectory(source) {
+  return toolingPath.test(source);
+}
+
+module.exports = { toolingDirectories, toolingSuites, namesToolingDirectory };

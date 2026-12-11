@@ -278,6 +278,175 @@ fn the_import_status_names_the_rows_it_stored() {
     assert!(status["ambiguousKeys"].is_array(), "{got}");
 }
 
+/// An engine holding three rides an import stored under file keys, the first
+/// two cleanly and the last beside a candidate, one held ride the import
+/// linked, and a run of those entries.
+fn engine_with_import_run() -> (PersistentEngine, i64) {
+    use crate::persistence::import_runs::{
+        self, EntryRecord, FileFacts, Origin, Outcome, RunState,
+    };
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let digests = ["aa", "bb", "cc", "dd"].map(|pair| pair.repeat(32));
+    let key = |digest: &str| crate::persistence::origin::file_source_key_of_digest(digest);
+    engine
+        .upsert_activity_bodies_with_metrics(&[
+            (
+                key(&digests[0]),
+                1_736_940_000,
+                r#"{"id":"x","type":"Ride","name":"Hill repeats","moving_time":3600}"#.into(),
+            ),
+            (
+                key(&digests[1]),
+                1_737_040_000,
+                r#"{"id":"x","type":"Run","name":"Canal loop","moving_time":1800}"#.into(),
+            ),
+            (
+                key(&digests[2]),
+                1_736_840_000,
+                r#"{"id":"x","type":"Swim","name":"Lane swim","moving_time":2400}"#.into(),
+            ),
+            (
+                "held-before".into(),
+                1_736_740_000,
+                r#"{"id":"x","type":"Ride","name":"Older ride","moving_time":900}"#.into(),
+            ),
+        ])
+        .expect("bodies");
+    let (run_id, _) = import_runs::open_run(
+        &engine.db,
+        Origin::Link,
+        None,
+        "collection",
+        "rides.zip",
+        10,
+    )
+    .expect("run");
+    let entry = |idx: u64, digest: &str, outcome: Outcome| EntryRecord {
+        idx,
+        path: format!("{idx}.fit"),
+        size: Some(10),
+        sha256: Some(digest.to_owned()),
+        outcome,
+        activity_id: None,
+        reason: None,
+        facts: FileFacts::default(),
+    };
+    for (idx, (digest, outcome)) in [
+        (&digests[0], Outcome::Stored),
+        (&digests[1], Outcome::Stored),
+        (&digests[2], Outcome::Ambiguous),
+        (&digests[3], Outcome::Linked),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        import_runs::record_entry(&engine.db, run_id, &entry(idx as u64, digest, outcome), 11)
+            .expect("entry");
+    }
+    import_runs::end_run(&engine.db, run_id, RunState::Done, None, 12).expect("end");
+    (engine, run_id)
+}
+
+/// Scenario: a finished import stored three rides and the page draws them in
+/// a table it can sort.
+///
+/// Expected behaviour: the status answers each stored row with its key, name,
+/// start, sport and outcome, newest start first, so the page reads nothing per
+/// row; the file that only linked to a held ride is not among them.
+#[test]
+fn the_import_status_answers_each_stored_row_with_its_name_start_and_sport() {
+    let (engine, run_id) = engine_with_import_run();
+    let status = import_status_of(
+        &engine.db,
+        Some(crate::remote::import::Stage::Scanned {
+            run_id,
+            confirmed: true,
+        }),
+    )
+    .expect("status");
+    let rows: Vec<(String, i64, String, String)> = status
+        .rows
+        .iter()
+        .map(|row| {
+            (
+                row.name.clone(),
+                row.date.0,
+                row.sport_type.clone(),
+                row.outcome.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            (
+                "Canal loop".into(),
+                1_737_040_000,
+                "Run".into(),
+                "stored".into()
+            ),
+            (
+                "Hill repeats".into(),
+                1_736_940_000,
+                "Ride".into(),
+                "stored".into()
+            ),
+            (
+                "Lane swim".into(),
+                1_736_840_000,
+                "Swim".into(),
+                "duplicate".into()
+            ),
+        ]
+    );
+    assert_eq!(status.rows[0].key, status.stored_keys[1]);
+    assert_eq!(status.run_id, Some(run_id));
+}
+
+/// Scenario: the page opens the rides one import added in the activity list.
+///
+/// Expected behaviour: `feed.page` narrowed to the run answers exactly the
+/// rides the run stored, the one it stored beside a candidate included and the
+/// one it only linked left out, and a run no row belongs to answers none.
+#[test]
+fn the_feed_page_filtered_to_an_import_run_answers_the_rides_it_stored() {
+    let (engine, run_id) = engine_with_import_run();
+    let ask = |run: i64| {
+        let request = json!({
+            "id": 9,
+            "method": "feed.page",
+            "params": {
+                "lean": true,
+                "filters": {
+                    "figures": [], "sports": [], "devices": [], "flags": [],
+                    "importRun": run
+                }
+            }
+        });
+        reply(&engine, &request.to_string())
+    };
+    let got = ask(run_id);
+    assert_eq!(got["result"]["matchedCount"], 3, "{got}");
+    let mut names: Vec<String> = got["result"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_str().unwrap().to_owned())
+        .collect();
+    names.sort();
+    let mut expected: Vec<String> = engine_with_import_run_keys();
+    expected.sort();
+    assert_eq!(names, expected);
+    let none = ask(run_id + 100);
+    assert_eq!(none["result"]["matchedCount"], 0, "{none}");
+}
+
+fn engine_with_import_run_keys() -> Vec<String> {
+    ["aa", "bb", "cc"]
+        .map(|pair| crate::persistence::origin::file_source_key_of_digest(&pair.repeat(32)))
+        .to_vec()
+}
+
 /// Scenario: a page asks where an import stands without naming which.
 ///
 /// Expected behaviour: the status is keyed by the import id `import.begin`

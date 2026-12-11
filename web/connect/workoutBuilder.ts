@@ -255,18 +255,6 @@ export function fromGroup(group: Methods['strength.groups']['result']['groups'][
   return { ...blankDraft(), exercises: group.exercises.map((exercise) => ({ ...exercise })) };
 }
 
-/**
- * What starting another draft does to the one being built: it replaces it when nothing in it
- * differs from what it started as, and asks first when it holds changes the replacement would lose.
- */
-export function replaceDraft(
-  draft: Draft,
-  started: Draft,
-  next: Draft
-): { kind: 'replace'; draft: Draft } | { kind: 'ask' } {
-  return isChanged(draft, started) ? { kind: 'ask' } : { kind: 'replace', draft: next };
-}
-
 /** What a draft still lacks before it can be saved: a name, an exercise. */
 export const missingFields = (draft: Draft): ('name' | 'exercises')[] => [
   ...(draft.name.trim() === '' ? (['name'] as const) : []),

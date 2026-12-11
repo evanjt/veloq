@@ -60,7 +60,7 @@ describe('scaleFor', () => {
     expect(s(5)).toBe(150);
   });
 
-  it('maps a zero-width domain to the range start rather than NaN', () => {
+  vaultIt('maps a zero-width domain to the range start rather than NaN', () => {
     const s = scaleFor([7, 7], [100, 200]);
     expect(s(7)).toBe(100);
     expect(s(9)).toBe(100);
@@ -225,7 +225,7 @@ describe('projectRuns', () => {
       bounds
     ).map((run) => run.map((p) => p.yValue));
 
-  it('splits at a missing sample so the line breaks there', () => {
+  vaultIt('splits at a missing sample so the line breaks there', () => {
     expect(runsFor([1, NaN, 2, 3])).toEqual([[1], [2, 3]]);
   });
 
@@ -238,11 +238,11 @@ describe('projectRuns', () => {
     expect(runsFor([])).toEqual([]);
   });
 
-  it('opens or closes no empty run at a missing first or last sample', () => {
+  vaultIt('opens or closes no empty run at a missing first or last sample', () => {
     expect(runsFor([NaN, 1, 2, null])).toEqual([[1, 2]]);
   });
 
-  it('treats consecutive missing samples as one break', () => {
+  vaultIt('treats consecutive missing samples as one break', () => {
     expect(runsFor([1, 2, undefined, NaN, null, 3, 4])).toEqual([
       [1, 2],
       [3, 4],

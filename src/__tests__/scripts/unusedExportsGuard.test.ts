@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { gitFreeEnv } from '../__shared__/gitFixture';
 
-const script = join(__dirname, '../../../scripts/lint-unused-exports.mjs');
+const script = join(__dirname, '../../../scripts/lint-import-graph.mjs');
 
 function fixture(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), 'unused-exports-'));
@@ -20,7 +20,7 @@ function fixture(files: Record<string, string>): string {
 }
 
 function runGuard(root: string) {
-  const run = spawnSync('node', [script, '--root', root], {
+  const run = spawnSync('node', [script, '--rule', 'unused-exports', '--root', root], {
     encoding: 'utf8',
     env: gitFreeEnv(),
   });

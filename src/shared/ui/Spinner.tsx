@@ -4,8 +4,8 @@
  * react-native's `ActivityIndicator` is the platform's own: the system
  * indicator on iOS and the Material indeterminate circle on Android. Paper's
  * draws a Material arc on both, which put a second spinner style on iOS, so a
- * wait is drawn here, `lint-source-rules.mjs --rule paper-spinner` refuses
- * Paper's and `--rule bare-spinner` refuses react-native's anywhere else.
+ * wait is drawn here, and the ESLint owner bans refuse Paper's indicator
+ * everywhere and react-native's anywhere else.
  *
  * Drawn in the theme's link colour unless the ground it sits on asks for
  * another, such as a map or an image. A spinner standing alone names what is

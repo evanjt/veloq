@@ -1528,7 +1528,7 @@ fn re_ask(
     re_ask_with(
         first,
         |delay| {
-            std::thread::sleep(delay);
+            session.transport().governor().backoff_pause_blocking(delay);
             true
         },
         |queue| drain_queue(install, session, queue, false),

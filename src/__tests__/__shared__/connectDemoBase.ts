@@ -605,7 +605,12 @@ function routeLines(): string {
     features: LOOPS.map((line, index) => ({
       type: 'Feature',
       id: `route-${index}`,
-      properties: { number: index + 1, name: ROUTE_NAMES[index], palette: index },
+      properties: {
+        id: `route-${index}`,
+        number: index + 1,
+        name: ROUTE_NAMES[index],
+        palette: index,
+      },
       geometry: { type: 'LineString', coordinates: line.map(([la, lo]) => [lo, la]) },
     })),
   });
@@ -777,6 +782,10 @@ export const SETTINGS: Result<'settings.get'> = {
   values: [
     { key: 'veloq-unit-preference', value: 'metric' },
     { key: 'veloq-theme-preference', value: null },
+    {
+      key: 'veloq-experimental',
+      value: JSON.stringify({ features: { efficiencyTrends: true, sectionCorrelations: true } }),
+    },
   ],
   refused: [],
 };
@@ -1281,7 +1290,7 @@ export function baseResults() {
           expiresAt: 2_592_001,
           connectedSince: 2,
           kind: 'browser',
-          scope: ['read'],
+          scope: ['read', 'edit', 'import'],
         },
         {
           id: '2',

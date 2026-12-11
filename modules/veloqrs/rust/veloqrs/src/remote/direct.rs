@@ -290,9 +290,24 @@ impl Listener {
         links: Arc<dyn DirectLinks>,
         setup: Duration,
     ) -> std::io::Result<Self> {
+        let ports = (0..=PORT_TRIES).map(|offset| DIRECT_PORT + offset);
+        Self::open_on_ports(ip, ports, cert, gate, links, setup)
+    }
+
+    /// Bind a socket to `ip` on the first of `ports` that is free, and listen
+    /// on it. Port 0 is a port the system picks outside the range that
+    /// [`open`](Self::open) scans from [`DIRECT_PORT`], so no scan can take it.
+    pub(super) fn open_on_ports(
+        ip: IpAddr,
+        ports: impl IntoIterator<Item = u16>,
+        cert: DtlsCert,
+        gate: Arc<dyn Gate>,
+        links: Arc<dyn DirectLinks>,
+        setup: Duration,
+    ) -> std::io::Result<Self> {
         let mut bound = None;
-        for offset in 0..=PORT_TRIES {
-            match UdpSocket::bind(SocketAddr::new(ip, DIRECT_PORT + offset)) {
+        for port in ports {
+            match UdpSocket::bind(SocketAddr::new(ip, port)) {
                 Ok(socket) => {
                     bound = Some(socket);
                     break;

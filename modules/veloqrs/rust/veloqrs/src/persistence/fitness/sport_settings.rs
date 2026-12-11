@@ -895,19 +895,36 @@ mod tests {
     }
 
     #[test]
-    fn a_date_between_two_files_answers_the_earlier_file() {
-        let conn = settings_db();
-        record_file_thresholds(&conn, "Ride", 10 * DAY, &read(240.0, 170.0)).unwrap();
-        record_file_thresholds(&conn, "Ride", 20 * DAY, &read(251.0, 177.0)).unwrap();
-
-        assert_eq!(
-            thresholds_for(&conn, "Ride", 15 * DAY).ftp.map(|t| t.value),
-            Some(240.0)
-        );
-        assert_eq!(
-            thresholds_for(&conn, "Ride", 10 * DAY).ftp.map(|t| t.value),
-            Some(240.0)
-        );
+    fn a_date_between_or_before_figures_answers_the_file_it_falls_under() {
+        // (label, files recorded in order as (days back, FTP, HR),
+        //  reads as (days back, expected FTP))
+        let cases: Vec<(&str, Vec<(i64, f64, f64)>, Vec<(i64, f64)>)> = vec![
+            (
+                "a_date_between_two_files_answers_the_earlier_file",
+                vec![(10, 240.0, 170.0), (20, 251.0, 177.0)],
+                vec![(15, 240.0), (10, 240.0)],
+            ),
+            (
+                "an_older_file_ingested_late_does_not_replace_a_newer_figure",
+                vec![(20, 251.0, 177.0), (10, 240.0, 170.0)],
+                vec![(30, 251.0), (12, 240.0)],
+            ),
+        ];
+        for (label, files, reads) in cases {
+            let conn = settings_db();
+            for (days, ftp, hr) in files {
+                record_file_thresholds(&conn, "Ride", days * DAY, &read(ftp, hr)).unwrap();
+            }
+            for (days, expected) in reads {
+                assert_eq!(
+                    thresholds_for(&conn, "Ride", days * DAY)
+                        .ftp
+                        .map(|t| t.value),
+                    Some(expected),
+                    "{label}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -954,22 +971,6 @@ mod tests {
         assert_eq!(
             crate::persistence::settings::setting_from(&conn, FILE_KEY).unwrap(),
             once
-        );
-    }
-
-    #[test]
-    fn an_older_file_ingested_late_does_not_replace_a_newer_figure() {
-        let conn = settings_db();
-        record_file_thresholds(&conn, "Ride", 20 * DAY, &read(251.0, 177.0)).unwrap();
-        record_file_thresholds(&conn, "Ride", 10 * DAY, &read(240.0, 170.0)).unwrap();
-
-        assert_eq!(
-            thresholds_for(&conn, "Ride", 30 * DAY).ftp.map(|t| t.value),
-            Some(251.0)
-        );
-        assert_eq!(
-            thresholds_for(&conn, "Ride", 12 * DAY).ftp.map(|t| t.value),
-            Some(240.0)
         );
     }
 

@@ -289,3 +289,68 @@ export function menuTargets(
   const chosen = new Set(selected);
   return order.filter((entry) => chosen.has(entry));
 }
+
+const orderStorageKey = (table: string) => `veloq-connect-column-order:${table}`;
+
+/** The column keys this browser put in order in one table; null when nothing valid is kept. */
+export function readColumnOrder(storage: TableStorage | null, table: string): string[] | null {
+  if (!storage) return null;
+  try {
+    const stored = storage.getItem(orderStorageKey(table));
+    if (stored === null) return null;
+    const parsed: unknown = JSON.parse(stored);
+    return Array.isArray(parsed)
+      ? parsed.filter((key): key is string => typeof key === 'string')
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps the column order of one table; a full or refused store is not an error. */
+export function writeColumnOrder(
+  storage: TableStorage | null,
+  table: string,
+  order: readonly string[]
+) {
+  try {
+    storage?.setItem(orderStorageKey(table), JSON.stringify(order));
+  } catch {
+    // The order then lasts only this visit.
+  }
+}
+
+/**
+ * The columns in the order a table shows them: the kept order with columns this build no longer
+ * has dropped, then every column the kept order does not name in its natural place, and the
+ * pinned column first whatever was kept.
+ */
+export function applyColumnOrder(
+  kept: readonly string[] | null,
+  all: readonly string[],
+  pinned?: string
+): string[] {
+  const known = new Set(all);
+  const order: string[] = [];
+  for (const key of [...(kept ?? []), ...all]) {
+    if (known.has(key) && !order.includes(key)) order.push(key);
+  }
+  if (pinned === undefined || !known.has(pinned)) return order;
+  return [pinned, ...order.filter((key) => key !== pinned)];
+}
+
+/** The order with `key` moved to where `target` sits; the pinned column never moves. */
+export function moveColumnTo(
+  order: readonly string[],
+  key: string,
+  target: string,
+  pinned?: string
+): string[] {
+  const from = order.indexOf(key);
+  const to = order.indexOf(target);
+  if (from < 0 || to < 0 || key === pinned || target === pinned) return [...order];
+  const next = [...order];
+  next.splice(from, 1);
+  next.splice(to, 0, key);
+  return next;
+}

@@ -30,7 +30,8 @@ export type StatDelta = {
   size?: (magnitude: number) => string;
 };
 
-function deltaText(change: number, size?: (magnitude: number) => string) {
+/** A change written with its sign, and whether it rose, fell or held. */
+export function deltaText(change: number, size?: (magnitude: number) => string) {
   const magnitude = Math.abs(change);
   const shown = size ? size(magnitude) : magnitude.toFixed(1);
   const flat = size ? change === 0 : Number(shown) === 0;

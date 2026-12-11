@@ -10,6 +10,7 @@
 import { act, renderHook } from '@testing-library/react-native';
 
 import { useActivityDetailData } from '@/features/activity/hooks/useActivityDetailData';
+import { ffiActivityDetailData } from '../__shared__/ffiActivityDetailData';
 
 jest.mock('veloqrs', () =>
   require('../__shared__/veloqrsStub').withOverrides({
@@ -34,21 +35,7 @@ function engineReporting(failure: () => { message: string; failedAt: number } | 
       (listeners[event] ??= new Set()).add(listener);
       return () => listeners[event]?.delete(listener);
     },
-    getActivityDetailData: jest.fn(() => ({
-      activityCount: 1,
-      sectionCount: 0,
-      routeGroups: [],
-      matchedSections: [],
-      customSections: [],
-      encounters: [],
-      memberships: [],
-      highlights: { indicators: [], routeHighlights: [], newGround: [], strengthCards: [] },
-      sectionTraces: [],
-      prSectionIds: [],
-      hrZones: [],
-      ledgerChanges: [],
-      syncFailure: failure(),
-    })),
+    getActivityDetailData: jest.fn(() => ffiActivityDetailData({ syncFailure: failure() })),
   };
   const emit = (event: string, payload?: unknown) =>
     act(() => listeners[event]?.forEach((listener) => listener(payload)));

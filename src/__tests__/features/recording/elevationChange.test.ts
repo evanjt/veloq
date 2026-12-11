@@ -28,7 +28,7 @@ describe('elevationOver', () => {
     expect(totals.loss).toBeCloseTo(loss, 9);
   });
 
-  it('skips a missing reading without resetting the level', () => {
+  vaultIt('skips a missing reading without resetting the level', () => {
     expect(elevationOver([100, NaN, 104, null, undefined, 108])).toEqual(
       elevationOver([100, 104, 108])
     );

@@ -36,7 +36,7 @@ describe('map surface registry', () => {
     offB();
   });
 
-  it('does not release a surface twice across two trim levels', () => {
+  vaultIt('does not release a surface twice across two trim levels', () => {
     const a = surface();
     const off = registerReleasableSurface(a);
 
@@ -76,7 +76,7 @@ describe('map surface registry', () => {
     expect(a.rebuild).not.toHaveBeenCalled();
   });
 
-  it('keeps going when one surface throws', () => {
+  vaultIt('keeps going when one surface throws', () => {
     const broken = {
       release: jest.fn(() => {
         throw new Error('page gone');
@@ -140,7 +140,7 @@ describe('map surface registry', () => {
     offShown();
   });
 
-  it('neither releases a held surface twice nor rebuilds it on a trim cycle', () => {
+  vaultIt('neither releases a held surface twice nor rebuilds it on a trim cycle', () => {
     const covered = surface();
     const shown = surface();
     const offCovered = registerReleasableSurface(covered);

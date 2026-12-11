@@ -51,7 +51,7 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 if [ "${#FLOWS[@]}" -eq 0 ]; then
-  FLOWS=("$ROOT/.maestro/map-comprehensive.yaml" "$ROOT/.maestro/stress-map-toggles.yaml")
+  FLOWS=("$ROOT/.maestro/regional-map-toggles.yaml" "$ROOT/.maestro/map-style-switching.yaml")
 fi
 
 # Seconds for the map to finish loading before a reading.

@@ -65,6 +65,37 @@
   padding-inline: var(--web-space-sm);
 }
 
+/* The head of a list pane: the filter row, the views, then the table's bar as the count line. */
+[data-kit='list-header'] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-sm);
+}
+
+[data-kit='list-header-views'] {
+  display: flex;
+  align-items: center;
+  gap: var(--web-space-xs);
+}
+
+[data-kit='list-header-views'] > [role='radiogroup'] {
+  flex: 1;
+  min-width: 0;
+}
+
+[data-kit='list-header'] [data-kit='table-bar'] {
+  padding-inline: 0;
+}
+
+/* The filter row of a list of activities: it wraps in a narrow pane and runs on one line in a
+   wide one. */
+[data-kit='filter-row'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--web-space-sm);
+}
+
 [data-kit='table-bulk'] {
   display: flex;
   flex-wrap: wrap;
@@ -181,17 +212,32 @@
 
 /* A clipped cell takes the width the other columns leave it, so its text ends in an
    ellipsis rather than widening the table past its pane. It never goes below the name column,
-   so a name stays readable, and a table wider than its pane scrolls sideways. */
+   or the narrower floor a pane sets in `--table-clip-min`, so a name stays readable, and a table
+   wider than its pane scrolls sideways. */
 [data-kit='table'] :is(th, td)[data-clip] {
   width: 100%;
   max-width: 0;
-  min-width: var(--web-layout-name-column);
+  min-width: var(--table-clip-min, var(--web-layout-name-column));
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 [data-kit='table'] tbody tr {
   height: var(--web-size-row);
+}
+
+/* The foot row stays in view under the rows while the page scrolls through them, on the pane's
+   own bottom edge as the header sits on its top. Its cells are the count and, under each column
+   a total reads, the figure. */
+[data-kit='table'] :is([data-kit='table-foot'], [data-kit='table-total']) {
+  position: sticky;
+  bottom: var(--ui-table-sticky-bottom, 0);
+  z-index: var(--layer-sticky);
+  height: var(--web-size-row);
+  padding: var(--web-space-xs-plus) var(--web-space-sm-plus);
+  border-top: var(--stroke-1) solid var(--colour-border-strong);
+  background: var(--colour-surface);
+  color: var(--colour-text-secondary);
 }
 
 /* A row that opens its page shows a pointer, and its primary link is stretched over the
@@ -372,4 +418,16 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* The first column that carries a row's link stays in view when the table scrolls sideways. */
+[data-kit='table'] :is(th, td)[data-pinned] {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--colour-surface);
+}
+
+[data-kit='table'] th[data-dragging] {
+  opacity: 0.5;
 }

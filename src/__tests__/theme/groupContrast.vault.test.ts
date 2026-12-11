@@ -14,7 +14,7 @@
  */
 
 import * as palette from '@/theme/colors';
-import { GROUP_KINDS, GROUP_UNDER_BAR, type PairSpec } from '@/theme/groupKinds';
+import { GROUP_KINDS, GROUP_UNDER_BAR, type PairSpec } from '../__shared__/groupKinds';
 
 /** WCAG 2.2 AA: 1.4.3 for text, 1.4.11 for a non-text mark. */
 const BARS = { text: 4.5, mark: 3 } as const;

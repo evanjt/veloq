@@ -1,7 +1,7 @@
-// A list's filter field for the table toolbar: a funnel, a field labelled as a filter, a clear
-// button once it holds text, and the "N of M" count in a polite live region. It is the one
-// control a collection page filters its rows with; the page keeps the text in the address. The
-// field is the component kit's.
+// A list's filter field for the table toolbar or a page header: a funnel, a field labelled as a
+// filter, a clear button once it holds text, and the "N of M" count in a polite live region
+// unless the list's count line says it. It is the one control a collection page filters its rows
+// with; the page keeps the text in the address. The field is the component kit's.
 
 import { CloseButton, TextInput } from '@mantine/core';
 
@@ -14,9 +14,12 @@ export type ListFilterProps = {
   clearLabel: string;
   value: string;
   onChange: (value: string) => void;
-  /** Null while the phone has not answered, so the count never reads as a zero it was never given. */
-  count: FilterCount | null;
-  countText: (count: FilterCount) => string;
+  /**
+   * Null while the phone has not answered, so the count never reads as a zero it was never given.
+   * Left out where the list's count line says the count instead.
+   */
+  count?: FilterCount | null;
+  countText?: (count: FilterCount) => string;
   /** False when the page already draws one search landmark, so the table adds no second. */
   landmark?: boolean;
 };
@@ -61,9 +64,11 @@ export function ListFilter(props: ListFilterProps) {
           )
         }
       />
-      <span data-kit="filter-count" aria-live="polite">
-        {props.count ? props.countText(props.count) : ''}
-      </span>
+      {props.countText ? (
+        <span data-kit="filter-count" aria-live="polite">
+          {props.count ? props.countText(props.count) : ''}
+        </span>
+      ) : null}
     </div>
   );
 }

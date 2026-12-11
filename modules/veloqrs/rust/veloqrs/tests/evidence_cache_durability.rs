@@ -162,6 +162,7 @@ fn a_restart_decodes_evidence_on_first_read_once() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_restart_under_another_config_starts_cold() {
     let dir = TempDir::new().unwrap();
     let mut first = seeded(&dir);
@@ -192,6 +193,7 @@ fn a_restart_under_another_config_starts_cold() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_unreadable_blob_starts_cold_without_failing_the_open() {
     let dir = TempDir::new().unwrap();
     let mut first = seeded(&dir);
@@ -242,6 +244,7 @@ fn an_invalidation_takes_the_stored_row_with_it() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_warm_add_lands_on_the_same_catalogue_as_a_cold_one() {
     // The tail is two outings of the ride corridor, which join sections
     // their ground already holds, and one off every corridor. An outing that
@@ -286,6 +289,7 @@ fn a_warm_add_lands_on_the_same_catalogue_as_a_cold_one() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_config_change_drops_the_evidence_it_invalidates() {
     let pool = corpus();
 
@@ -340,6 +344,7 @@ fn a_config_change_drops_the_evidence_it_invalidates() {
 /// cluster dirty, so a fold that kept them would reuse a cut the lift veto
 /// made blind to the times.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_time_stream_landing_late_drops_the_evidence_cut_without_it() {
     let dir = TempDir::new().unwrap();
     let pool = corpus();

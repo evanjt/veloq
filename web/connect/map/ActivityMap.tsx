@@ -48,6 +48,8 @@ export function ActivityMap(props: {
   compare: readonly { id: string; colour: string }[];
   /** The first and last sample a chart brush covers, or null when the zoom is reset. */
   range?: { from: number; to: number } | null;
+  /** Several spans lit together, such as laps chosen with a lap between them; they take the place of `range`. */
+  ranges?: readonly { from: number; to: number }[];
   /** The streams the line is coloured by, or null for the solid line. */
   colour?: TrackColour | null;
   /** The control that chooses what colours the line, shown under Colour by in the Layers panel. */
@@ -57,6 +59,8 @@ export function ActivityMap(props: {
     labels: Record<Handle, string>;
     onRange: (range: { from: number; to: number }) => void;
   } | null;
+  /** A point to open on, at a zoom, in place of the whole ride; the camera then stays there. */
+  focus?: { at: [number, number]; zoom: number | null } | null;
 }) {
   const { t } = useTranslation();
   const { id, queries, revision } = props;
@@ -136,10 +140,12 @@ export function ActivityMap(props: {
   const endpoints = useMemo(() => endpointsData(positions), [positions]);
   const colour = props.colour ?? null;
   const gradient = useMemo(() => (colour ? trackLine(colour, base) : null), [colour, base]);
+  const ranges = props.ranges ?? [];
+  const rangesKey = ranges.map((one) => `${one.from}-${one.to}`).join('.');
   const rangeData = useMemo(
-    () => rangeLine(samples, range),
+    () => rangeLine(samples, ranges.length > 0 ? ranges : range),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [samples, range?.from, range?.to]
+    [samples, range?.from, range?.to, rangesKey]
   );
   const spec = useMemo(
     () =>
@@ -172,18 +178,26 @@ export function ActivityMap(props: {
   );
   const creating = props.create ?? null;
   const cutting = creating !== null;
+  const focus = props.focus ?? null;
+  const focusKey = focus ? `${focus.at.join(',')}|${focus.zoom ?? ''}` : '';
   const bounds = useMemo(() => {
+    if (focus) {
+      return {
+        center: focus.at as unknown as maplibregl.LngLat,
+        ...(focus.zoom !== null && { zoom: focus.zoom }),
+      };
+    }
     // The camera stays on the whole ride while grips are dragged, or it would follow them.
     const zoomed = creating
-      ? undefined
-      : (rangeData.features[0]?.geometry as GeoJSON.LineString | undefined);
+      ? []
+      : rangeData.features.map((one) => (one.geometry as GeoJSON.LineString).coordinates as LngLat[]);
     const box = boundsOf([
-      zoomed ? (zoomed.coordinates as LngLat[]) : positions,
+      ...(zoomed.length > 0 ? zoomed : [positions]),
       ...compared.map((entry) => others[entry.id] ?? []),
     ]);
     return box ? { bounds: [box[0][0], box[0][1], box[1][0], box[1][1]] as maplibregl.Bounds } : {};
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [positions, others, comparedKey, rangeData, cutting]);
+  }, [positions, others, comparedKey, rangeData, cutting, focusKey]);
 
   const whole = { start: 0, end: Math.max(0, samples.length - 1) };
   const span = props.range

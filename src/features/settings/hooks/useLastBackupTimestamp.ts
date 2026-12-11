@@ -1,9 +1,13 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 
 import { settings } from 'veloqrs';
 
-import { isAutoBackupEnabled } from '@/features/settings/lib/autobackup';
+import {
+  isAutoBackupEnabled,
+  isBackupPausedForRecoveryKey,
+  subscribeBackupPausedForKey,
+} from '@/features/settings/lib/autobackup';
 
 /**
  * When the last backup ran, from the engine's backup screen read, once each time the screen appears. Undefined
@@ -45,4 +49,21 @@ export function useAutoBackupEnabled(): boolean | undefined {
   );
 
   return enabled;
+}
+
+/**
+ * Whether automatic backup is held until the recovery key is saved. A scheduled
+ * run has no screen to report to, so the settings row follows the pause as it
+ * starts and lifts rather than when the screen is focused.
+ */
+export function useBackupPausedForKey(): boolean {
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    const read = () => setPaused(isBackupPausedForRecoveryKey());
+    read();
+    return subscribeBackupPausedForKey(read);
+  }, []);
+
+  return paused;
 }

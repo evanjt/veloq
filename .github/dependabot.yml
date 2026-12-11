@@ -110,6 +110,24 @@ updates:
       - dependency-name: "rstar"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
+  - package-ecosystem: "gomod"
+    directory: "/modules/veloqrs/rust/veloqrs/examples/link/go"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    groups:
+      gomod-patch:
+        update-types: ["patch"]
+
+  - package-ecosystem: "cargo"
+    directory: "/measure/wasm-probe/shell"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    groups:
+      probe-cargo-patch:
+        update-types: ["patch"]
+
   - package-ecosystem: "bundler"
     directory: "/config/fastlane"
     schedule:

@@ -12,7 +12,7 @@ describe('previewLineOf', () => {
     expect(line.altitude).toEqual([410, 425.5]);
   });
 
-  it('marks a placed point without elevation as NaN, keeping the others aligned', () => {
+  vaultIt('marks a placed point without elevation as NaN, keeping the others aligned', () => {
     const line = previewLineOf([
       { latitude: 46.2, longitude: 7.3, elevation: 410 },
       { latitude: 46.21, longitude: 7.31 },
@@ -54,7 +54,7 @@ describe('previewLineFromStreams', () => {
     expect(line.altitude).toEqual([410, 430]);
   });
 
-  it('keeps a non-finite elevation as NaN on its own point', () => {
+  vaultIt('keeps a non-finite elevation as NaN on its own point', () => {
     const line = previewLineFromStreams([46.2, 7.3, 46.21, 7.31, 46.22, 7.32], [410, NaN, 430]);
 
     expect(line.altitude).toEqual([410, NaN, 430]);

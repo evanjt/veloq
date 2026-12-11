@@ -35,4 +35,4 @@ Dane treningowe zostają na Twoim urządzeniu, bez analityki i śledzenia. Opcjo
 
 Obsługuje jazdę na rowerze, bieg, pływanie i ponad 20 typów aktywności. Wypróbuj wbudowany tryb demo, aby poznać aplikację bez konta.
 
-Wymaga konta intervals.icu do danych na żywo. Wymaga systemu Android 7.0 lub nowszego. Brak powiązań z intervals.icu.
+Wymaga konta intervals.icu do danych na żywo. Wymaga systemu Android 8.0 lub nowszego. Brak powiązań z intervals.icu.

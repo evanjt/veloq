@@ -140,7 +140,7 @@ jobs:
   # ============================================
   # A push to main or to a ci/** branch builds each platform once, and the gate
   # drives those apps,
-  # the ones that ship: the tier0 and tier1 flows on an Android emulator, the
+  # the ones that ship: the core flows on an Android emulator, the
   # map flows when a push touches a map surface, and the map flows on an iOS
   # simulator when it touches a map surface or a native module. Nothing else
   # starts a native build on a push. A release tag, a dispatch and a pull

@@ -11,11 +11,11 @@ describe('finiteExtent', () => {
     expect(finiteExtent([3, 1, 4, 1, 5])).toEqual({ min: 1, max: 5 });
   });
 
-  it('skips non-finite samples rather than poisoning the extent', () => {
+  vaultIt('skips non-finite samples rather than poisoning the extent', () => {
     expect(finiteExtent([NaN, 2, Infinity, 8, -Infinity])).toEqual({ min: 2, max: 8 });
   });
 
-  it('returns null when nothing is finite', () => {
+  vaultIt('returns null when nothing is finite', () => {
     expect(finiteExtent([])).toBeNull();
     expect(finiteExtent([NaN, Infinity])).toBeNull();
   });

@@ -36,20 +36,22 @@ fn engine_with(dir: &TempDir, activities: usize) -> PersistentEngine {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_fresh_library_owes_a_detect_for_every_activity() {
-    let dir = TempDir::new().unwrap();
-    let engine = engine_with(&dir, 5);
+fn a_library_owes_a_detect_for_each_activity_it_holds() {
+    // (label, activities in the library, detects owed)
+    let cases = [
+        ("a_fresh_library_owes_a_detect_for_every_activity", 5, 5),
+        ("an_empty_library_owes_nothing", 0, 0),
+    ];
+    for (label, activities, owed) in cases {
+        let dir = TempDir::new().unwrap();
+        let engine = engine_with(&dir, activities);
 
-    assert_eq!(engine.activities_awaiting_detection().unwrap(), 5);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_empty_library_owes_nothing() {
-    let dir = TempDir::new().unwrap();
-    let engine = engine_with(&dir, 0);
-
-    assert_eq!(engine.activities_awaiting_detection().unwrap(), 0);
+        assert_eq!(
+            engine.activities_awaiting_detection().unwrap(),
+            owed,
+            "{label}"
+        );
+    }
 }
 
 /// The count is the point of the item: it has to survive the relaunch that

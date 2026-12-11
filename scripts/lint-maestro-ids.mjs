@@ -63,7 +63,7 @@ export function collectTestIds(files) {
     for (const m of source.matchAll(/\b\w*[Tt]estID="([^"]+)"/g)) literals.add(m[1]);
 
     // `rowTestIDPrefix="pool-stroke-row-"` gives each row the prefix and its index.
-    for (const m of source.matchAll(/\b\w*TestIDPrefix="([^"]+)"/g)) {
+    for (const m of source.matchAll(/\b\w*[Tt]estIDPrefix="([^"]+)"/g)) {
       const escaped = m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       patterns.push({ pattern: new RegExp(`^${escaped}[^\\s]+$`), source: m[1], file });
     }

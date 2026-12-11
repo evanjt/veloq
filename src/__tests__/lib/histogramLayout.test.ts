@@ -69,7 +69,7 @@ describe('layoutHistogram', () => {
     expect(countTicks.at(-1)).toEqual({ count: 3, y: 10 });
   });
 
-  it('keeps an empty bin as a zero-height bar so the axis stays even', () => {
+  vaultIt('keeps an empty bin as a zero-height bar so the axis stays even', () => {
     const { bars } = layoutHistogram(histogram([2, 0, 1]), FRAME);
 
     expect(bars.map((bar) => bar.height)).toEqual([100, 0, 50]);
@@ -124,7 +124,7 @@ describe('layoutHistogram', () => {
     expect(binForTime(140.1)).toBeNull();
   });
 
-  it('survives a single bin and an empty one', () => {
+  vaultIt('survives a single bin and an empty one', () => {
     expect(layoutHistogram(histogram([4]), FRAME).bars).toHaveLength(1);
     const empty = layoutHistogram(histogram([]), FRAME);
     expect(empty.bars).toEqual([]);

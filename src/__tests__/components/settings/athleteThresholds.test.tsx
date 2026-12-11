@@ -18,6 +18,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { useUnitPreference } from '@/shared/app/UnitPreferenceStore';
 import { AthleteThresholds } from '@/features/settings/components/AthleteThresholds';
+import { formatLocalDate } from '@/shared/time/localDay';
 
 jest.mock('react-i18next', () => require('../../__shared__/i18nMock').keysOnly());
 jest.mock('veloqrs', () => require('../../__shared__/veloqrsStub').withOverrides({ settings: {} }));
@@ -45,6 +46,9 @@ const figure = (
 });
 
 const DEFAULT_POWER = [55, 75, 90, 105, 120, 150, 999];
+
+// The local day of the fixed clock, which is the 18th in zones east of UTC+12.
+const TODAY = formatLocalDate(new Date());
 
 function screen(
   ftp: ReturnType<typeof figure>,
@@ -112,7 +116,7 @@ describe('AthleteThresholds', () => {
         'Ride',
         ThresholdField.Ftp,
         265,
-        '2026-06-17'
+        TODAY
       )
     );
     expect(mockSettings.setThresholdOverride).toHaveBeenCalledTimes(1);
@@ -157,7 +161,7 @@ describe('AthleteThresholds', () => {
     fireEvent.press(getByTestId('athlete-thresholds-done'));
     await waitFor(() => expect(mockSettings.setThresholdOverride).toHaveBeenCalledTimes(1));
     const [sport, field, value, day] = mockSettings.setThresholdOverride.mock.calls[0];
-    expect([sport, field, day]).toEqual(['Ride', ThresholdField.ThresholdPace, '2026-06-17']);
+    expect([sport, field, day]).toEqual(['Ride', ThresholdField.ThresholdPace, TODAY]);
     expect(value).toBeCloseTo(3.7037, 3);
   });
 
@@ -174,7 +178,7 @@ describe('AthleteThresholds', () => {
     const input = await findByTestId('threshold-Ride-Ftp');
     expect(queryByTestId('threshold-Ride-Ftp-day')).toBeNull();
     fireEvent.changeText(input, '265');
-    expect((await findByTestId('threshold-Ride-Ftp-day')).props.value).toBe('2026-06-17');
+    expect((await findByTestId('threshold-Ride-Ftp-day')).props.value).toBe(TODAY);
     fireEvent.changeText(getByTestId('threshold-Ride-Ftp-day'), '2026-01-01');
     fireEvent.press(getByTestId('athlete-thresholds-done'));
     await waitFor(() =>

@@ -1,40 +1,57 @@
-// The exercises compare view: two to four strength exercises named by the address, each one's
-// one-rep estimate and best-set weight over time on shared axes, and their sessions in one table
-// interleaved by date with the exercise named on each row.
+// The exercises compare view: two to four strength exercises named by the address as chips with an
+// Add menu, one chart of the figure the address names (the one-rep estimate, the best set or the
+// session volume) for each exercise on shared axes, a table of each exercise's records, and their
+// sessions in one table interleaved by date with the exercise named on each row.
 
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Chart } from '../charts/Chart';
 import { compareLineColour } from '../charts/colours';
-import { CompareAdd } from '../CompareAdd';
-import { CompareLegend } from '../CompareLegend';
+import { CompareExport, CompareLegend } from '../CompareLegend';
 import { compareColour, droppedPast, withAdded, withoutCompared, writeIds } from '../compare';
 import {
+  COMPARE_METRICS,
   MAX_EXERCISES,
+  compareMetricValue,
   exerciseSeries,
   interleaveSessions,
+  readCompareMetric,
   readExerciseIds,
+  writeCompareMetric,
+  type CompareMetric,
   type ComparedSession,
   type ExerciseHistory,
-  type ExerciseLine,
 } from '../exerciseCompare';
 import { queryValue, replaceRoute, withQuery, write } from '../router';
 import type { Methods } from '../schema';
+import { useSheet } from '../sheets';
 import { ReadNotice } from '../shell/StatePanes';
 import { useTableLabels } from '../tableLabels';
-import { Card, CardHeader, DataTable, EmptyState, LinkButton, type Column } from '../ui';
+import {
+  Card,
+  CardHeader,
+  DataTable,
+  EmptyState,
+  LinkButton,
+  Menu,
+  SegmentedControl,
+  type Column,
+} from '../ui';
 import { settledNow, wallSeconds } from '../fitness';
 import { useRead, useReads, useRetryFailed } from '../useRead';
 import { bestSetText } from './Exercise';
-import { dayText } from '../format';
+import { dayText, groupedNumber } from '../format';
 import type { PageProps } from './types';
 
 type Detail = Methods['strength.exercise']['result'];
 
+/** One compared exercise's records, a row of the records table. */
+type RecordRow = { id: string; name: string; detail: Detail | undefined };
+
 export function ExerciseComparePage({ route }: PageProps) {
   const { t } = useTranslation();
   const labels = useTableLabels();
+  const styled = useSheet('strength');
   const ids = readExerciseIds(queryValue(route, 'ids'));
   const dropped = droppedPast(queryValue(route, 'ids'), MAX_EXERCISES);
   const asks = ids.map((id) => ({
@@ -44,36 +61,42 @@ export function ExerciseComparePage({ route }: PageProps) {
   const reads = useReads(asks);
   const retry = useRetryFailed(asks, reads);
 
-  const [needle, setNeedle] = useState('');
+  // The candidates are the exercises done before, most recent first, as the picker ranks them.
   const matches = useRead('strength.picker', {
     equipment: [],
     region: null,
     muscle: null,
-    query: needle.trim(),
+    query: '',
     afterCategory: null,
     afterName: null,
     nowWallSeconds: wallSeconds(settledNow()),
   });
-  const seen = new Set<string>();
+  const seen = new Set<string>(ids);
   const candidates = (matches.data?.rows ?? []).flatMap((row) => {
     const id = String(row.category);
-    if (seen.has(id)) return [];
+    if (row.lastDoneDays === null || seen.has(id)) return [];
     seen.add(id);
-    return [{ id, name: row.displayName }];
+    return [{ id, label: row.displayName }];
   });
-  const adder = (
-    <CompareAdd
-      label={t('connectPage.compare.addExercise')}
-      needle={needle}
-      onNeedle={setNeedle}
-      candidates={candidates}
-      taken={ids}
-      max={MAX_EXERCISES}
-      onAdd={(id) =>
-        replaceRoute(withQuery(route, { ids: writeIds(withAdded(ids, id, MAX_EXERCISES)) }))
-      }
-    />
-  );
+  const adder =
+    ids.length >= MAX_EXERCISES || candidates.length === 0 ? null : (
+      <Menu
+        size="sm"
+        label={t('connectPage.compare.addExercise')}
+        trigger={t('connectPage.compare.addExercise')}
+        items={candidates.map((candidate) => ({
+          id: candidate.id,
+          label: candidate.label,
+          onSelect: () =>
+            replaceRoute(
+              withQuery(route, { ids: writeIds(withAdded(ids, candidate.id, MAX_EXERCISES)) })
+            ),
+        }))}
+      />
+    );
+
+  // The page's rules sit in the strength pages' sheet, which the compare route does not fetch.
+  if (!styled) return null;
 
   if (ids.length < 2) {
     return (
@@ -86,7 +109,7 @@ export function ExerciseComparePage({ route }: PageProps) {
             </LinkButton>
           }
         />
-        {adder}
+        <div id="compare-add">{adder}</div>
       </section>
     );
   }
@@ -98,15 +121,42 @@ export function ExerciseComparePage({ route }: PageProps) {
   // Every read answers for the same athlete, so the first to arrive names the unit.
   const symbol = (reads.find((read) => read?.data)?.data as Detail | undefined)?.weightSymbol ?? '';
   const colourOf = new Map(ids.map((id, at) => [id, compareLineColour(compareColour(at))]));
-  const oneRep = exerciseSeries(history, (session) => session.estimatedOneRepMax);
-  const weight = exerciseSeries(history, (session) => session.bestSet.weight);
+  const metric = readCompareMetric(queryValue(route, 'metric'));
+  const metricName = (value: CompareMetric) =>
+    value === 'oneRepMax'
+      ? t('connectPage.strength.colOneRepMax')
+      : value === 'bestSet'
+        ? t('connectPage.strength.colBestSet')
+        : t('connectPage.strength.colVolume', { unit: symbol });
+  const data = exerciseSeries(history, (session) => compareMetricValue(session, metric));
   const failed = reads.find((read) => read?.error);
+  const sessions = interleaveSessions(history);
+  const activities = [...new Map(sessions.map((row) => [row.activityId, row])).values()];
+  const title = metricName(metric);
 
-  const chart = (title: string, data: { dates: number[]; series: ExerciseLine[] }) => {
-    if (data.dates.length === 0) return null;
-    return (
-      <Card label={title}>
-        <CardHeader title={title} />
+  const chart = (
+    <Card id="compare-chart" label={title}>
+      <CardHeader
+        title={title}
+        actions={
+          <SegmentedControl
+            id="compare-metric"
+            label={t('connectPage.compare.metric')}
+            hideLabel
+            value={metric}
+            options={COMPARE_METRICS.map((value) => ({
+              value,
+              label: value === 'volume' ? t('connectPage.compare.volume') : metricName(value),
+            }))}
+            onChange={(value) =>
+              replaceRoute(withQuery(route, { metric: writeCompareMetric(value) }))
+            }
+          />
+        }
+      />
+      {data.dates.length === 0 ? (
+        <EmptyState title={t('connectPage.strength.unknownExercise')} />
+      ) : (
         <Chart
           kind="line"
           categories={data.dates.map((date) => dayText(date))}
@@ -122,9 +172,60 @@ export function ExerciseComparePage({ route }: PageProps) {
           empty={t('connectPage.strength.unknownExercise')}
           none="–"
         />
-      </Card>
-    );
-  };
+      )}
+    </Card>
+  );
+
+  const records: RecordRow[] = ids.map((id, at) => ({
+    id,
+    name: history[at]?.name ?? id,
+    detail: reads[at]?.data as Detail | undefined,
+  }));
+  const recordColumns: Column<RecordRow>[] = [
+    {
+      key: 'exercise',
+      header: t('connectPage.strength.exercise'),
+      clip: true,
+      cell: (row) => row.name,
+    },
+    {
+      key: 'best',
+      header: t('strength.bestSet'),
+      numeric: true,
+      cell: (row) =>
+        row.detail?.records.bestSet
+          ? bestSetText(
+              row.detail.records.bestSet.bestSet,
+              (count) => t('connectPage.strength.bestSetReps', { count }),
+              symbol
+            )
+          : '',
+    },
+    {
+      key: 'max',
+      header: t('strength.estimatedOneRepMax'),
+      numeric: true,
+      cell: (row) =>
+        row.detail?.records.oneRepMax
+          ? `${groupedNumber(row.detail.records.oneRepMax.value)} ${symbol}`
+          : '',
+    },
+    {
+      key: 'volume',
+      header: t('strength.bestVolume'),
+      numeric: true,
+      cell: (row) =>
+        row.detail?.records.bestVolume
+          ? `${groupedNumber(row.detail.records.bestVolume.value)} ${symbol}`
+          : '',
+    },
+    {
+      key: 'sessions',
+      header: t('connectPage.strength.colSessions'),
+      numeric: true,
+      cell: (row) => (row.detail ? String(row.detail.sessions.length) : ''),
+    },
+  ];
 
   const columns: Column<ComparedSession>[] = [
     { key: 'date', header: t('connectPage.strength.colDate'), cell: (row) => dayText(row.date) },
@@ -166,30 +267,46 @@ export function ExerciseComparePage({ route }: PageProps) {
           {t('connectPage.compare.droppedItems', { names: dropped.join(', '), max: MAX_EXERCISES })}
         </p>
       ) : null}
-      <CompareLegend
-        entries={ids.map((id, at) => ({
-          id,
-          name: history[at]?.name ?? id,
-          colour: compareColour(at),
-          href: write({ screen: 'exercise', id, query: [] }),
-        }))}
-        onRemove={(id) =>
-          replaceRoute(withQuery(route, { ids: writeIds(withoutCompared(ids, [], id).ids) }))
-        }
-      />
-      {adder}
+      <div id="compare-chosen">
+        <CompareLegend
+          entries={ids.map((id, at) => ({
+            id,
+            name: history[at]?.name ?? id,
+            colour: compareColour(at),
+            href: write({ screen: 'exercise', id, query: [] }),
+          }))}
+          onRemove={(id) =>
+            replaceRoute(withQuery(route, { ids: writeIds(withoutCompared(ids, [], id).ids) }))
+          }
+        />
+        <div id="compare-add">{adder}</div>
+        <CompareExport
+          kind="activity"
+          rows={activities.map((row) => ({ id: row.activityId, label: row.activityName }))}
+        />
+      </div>
       {failed?.error ? (
         <ReadNotice error={failed.error} subject={t('connectPage.compare.title')} onRetry={retry} />
       ) : null}
-      {chart(t('connectPage.strength.colOneRepMax'), oneRep)}
-      {chart(t('connectPage.strength.colBestSet'), weight)}
+      {chart}
+      <Card label={t('connectPage.strength.exercises')}>
+        <CardHeader title={t('connectPage.strength.exercises')} />
+        <DataTable
+          label={t('connectPage.strength.exercises')}
+          labels={labels}
+          columns={recordColumns}
+          rows={records}
+          rowKey={(row) => row.id}
+          href={(row) => write({ screen: 'exercise', id: row.id, query: [] })}
+        />
+      </Card>
       <Card label={t('connectPage.compare.figures')}>
         <DataTable
           label={t('connectPage.compare.figures')}
           tableId="exercise-compare-sessions"
           labels={labels}
           columns={columns}
-          rows={interleaveSessions(history)}
+          rows={sessions}
           rowKey={(row) => `${row.exerciseId}:${row.activityId}`}
           href={(row) => write({ screen: 'activity', id: row.activityId, query: [] })}
         />

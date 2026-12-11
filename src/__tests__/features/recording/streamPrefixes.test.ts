@@ -93,7 +93,7 @@ describe('windowAverage', () => {
     }
   });
 
-  it('answers null for a window that carries no reading at all', () => {
+  vaultIt('answers null for a window that carries no reading at all', () => {
     const prefixes = buildStreamPrefixes(streams([100, 100, 100], [0, 0, 0]));
 
     expect(windowAverage(prefixes.hrSum, prefixes.hrCount, prefixes, 0, 2)).toBeNull();
@@ -107,7 +107,7 @@ describe('windowAverage', () => {
 });
 
 describe('power with coasting', () => {
-  it('counts a 0 W reading and skips a missing one', () => {
+  vaultIt('counts a 0 W reading and skips a missing one', () => {
     const prefixes = buildStreamPrefixes({
       altitude: [0, 0, 0, 0],
       heartrate: [0, 0, 0, 0],

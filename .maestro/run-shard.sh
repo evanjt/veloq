@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run one shard of the scheduled sweep through run-suite.sh.
+# Run one shard of the E2E sweep through run-suite.sh.
 #
 # Usage: run-shard.sh <report.xml> <debug-dir>
 #

@@ -326,6 +326,9 @@ fn run_worker() {
     }
 }
 
+/// The cross-process tests below re-execute this test and the next as their
+/// children, so both run wherever those parents run: an ignored child prints no
+/// digest and fails its parent.
 #[test]
 fn a_replayed_history_fills_the_catalogue_with_ids() {
     let _serial_state = super::serial_state();

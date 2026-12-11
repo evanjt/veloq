@@ -16,7 +16,9 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 use tracematch::GpsPoint;
 use veloqrs::objects::DetectionManager;
-use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
+use veloqrs::persistence::persistent_engine_ffi::{
+    persistent_engine_init, persistent_engine_init_without_owed_work,
+};
 use veloqrs::persistence::with_persistent_engine;
 
 fn line_track(jitter: f64) -> Vec<GpsPoint> {
@@ -162,10 +164,13 @@ fn stored_blob(db: &std::path::Path, id: &str) -> Vec<u8> {
         .expect("stored blob")
 }
 
+/// Opens without the owed work: the repair pass an opened library starts takes
+/// an unreadable track out so its download is owed, which would race the
+/// detection run these tests read the unreadable rows through.
 fn seeded(library: i32) -> (TempDir, std::path::PathBuf) {
     let dir = TempDir::new().expect("tempdir");
     let path = dir.path().join("routes.db");
-    assert!(persistent_engine_init(
+    assert!(persistent_engine_init_without_owed_work(
         path.to_str().expect("utf-8 path").to_string()
     ));
     (0..library).for_each(store);

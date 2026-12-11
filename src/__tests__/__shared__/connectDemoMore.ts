@@ -392,6 +392,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
         ? []
         : [{ sectionId: `section-${route}`, encodedCoords: encodeTrack(sectionPart(route)) }],
     prSectionIds: [],
+    preview: { records: [] },
     maxHr: MAX_HR,
     maxHrSource: 'sportSettings',
     hrZones: zoneBands(a),
@@ -585,7 +586,16 @@ function deltaCurves(
       })),
       missing: [],
       peakDeltaSecs: Math.max(...lines.flat().map(Math.abs)),
-      splitSummary: null,
+      splitSummary: {
+        medianSecs: singles(range(10).map((k) => (reference.time / 10) * (1 + 0.04 * Math.sin(k)))),
+        lowerQuartileSecs: singles(
+          range(10).map((k) => (reference.time / 10) * (0.97 + 0.04 * Math.sin(k)))
+        ),
+        upperQuartileSecs: singles(
+          range(10).map((k) => (reference.time / 10) * (1.03 + 0.04 * Math.sin(k)))
+        ),
+        laps: range(attempts.length),
+      },
       typicalDeltaSecs: singles(
         range(CURVE_POINTS).map((k) => median(others.map((line) => line[k] as number)))
       ),
@@ -597,9 +607,10 @@ function deltaCurves(
 }
 
 /**
- * The streams of up to ten attempts along a line on the grid the delta curves use: each attempt's
+ * The streams of the attempts along a line on the grid the delta curves use: each attempt's
  * speed holds its average with a gentle swell, heart rate drifts up with the effort, and the line
- * climbs to a crest and falls away.
+ * climbs to a crest and falls away. One script answers every ask, so it holds every attempt and the
+ * page picks the laps it chose.
  */
 function lapSeries(
   attempts: Attempt[],
@@ -608,6 +619,7 @@ function lapSeries(
 ): Result<'section.series'> {
   const grid = range(CURVE_POINTS);
   const share = (k: number) => k / (CURVE_POINTS - 1);
+  const quickest = Math.min(...attempts.map((attempt) => attempt.time));
   return {
     gridStepM: distance / (CURVE_POINTS - 1),
     lengthM: distance,
@@ -615,7 +627,7 @@ function lapSeries(
       elevationM: singles(grid.map((k) => 120 + 60 * Math.sin(share(k) * Math.PI))),
       gradePercent: singles(grid.map((k) => 8 * Math.cos(share(k) * Math.PI))),
     },
-    laps: attempts.slice(0, 10).map((attempt, index) => {
+    laps: attempts.map((attempt, index) => {
       const mean = distance / Math.max(1, attempt.time);
       return {
         activityId: attempt.a.id,
@@ -625,6 +637,7 @@ function lapSeries(
         heartRate: singles(grid.map((k) => 128 + 22 * share(k) + 3 * Math.sin(k + index))),
         power: singles(grid.map((k) => 190 + 40 * Math.sin(share(k) * 5 + index))),
         cadence: singles(grid.map((k) => 84 + 6 * Math.sin(share(k) * 3 + index))),
+        timeGap: singles(grid.map((k) => (attempt.time - quickest) * share(k))),
       };
     }),
     missing: [],
@@ -852,11 +865,34 @@ function performanceData(
       },
       reverse: null,
     },
-    correlations: [],
+    correlations: [
+      {
+        direction: 'same',
+        variable: 'ctl',
+        familySize: 2,
+        result: { mover: { r: -0.42, n: 18, low: -0.7, high: -0.05 } },
+      },
+      {
+        direction: 'same',
+        variable: 'hrv',
+        familySize: 2,
+        result: { inconclusive: { r: 0.12, n: 18, low: -0.35, high: 0.55 } },
+      },
+    ],
     correlationFloor: 0.3,
     curves: attempts.length > 1 ? deltaCurves(attempts, distance) : null,
     curvesPending: false,
-    efficiencyTrend: null,
+    efficiencyTrend: {
+      sectionId: 'demo-section',
+      sportType: 'Run',
+      sectionName: 'Demo section',
+      points: [],
+      trendSlope: -0.002,
+      direction: 'improving',
+      hrChangeBpm: -2.5,
+      effortCount: attempts.length,
+      signalDelta: null,
+    },
     scatterFocus: { forward: null, reverse: null },
     recordProgression: { forward: progression, reverse: [] },
     forwardLine: best
@@ -873,6 +909,7 @@ function performanceData(
         }
       : null,
     reverseLine: null,
+    preview: { best: null, latest: null },
   };
 }
 
@@ -1604,14 +1641,127 @@ const RECORDINGS: Result<'recordings.list'>['recordings'] = [
 
 // ── Calendar ──
 
-/** The library's last whole week, Monday to Sunday, with its activities on their days. */
+type CalendarEvent = Result<'calendar.screen'>['days'][number]['events'][number];
+
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** The days the demo calendar holds: from before the library starts to two months past its end. */
+const CALENDAR_FIRST = LIBRARY_END - 400 * DAY;
+const CALENDAR_LAST = LIBRARY_END + 60 * DAY;
+
+/** The days the source has been asked for, so a month outside them is fetched before it is trusted. */
+const PLANNED_WINDOW = {
+  oldest: isoDay(LIBRARY_END - 60 * DAY),
+  newest: isoDay(LIBRARY_END + 30 * DAY),
+};
+
+/** A planned ride with the threshold workout's steps, on the day `offset` days from the library's end. */
+function plannedRide(
+  id: number,
+  name: string,
+  offset: number,
+  seconds: number,
+  load: number,
+  paired: string | null
+): CalendarEvent {
+  const threshold = plannedEvents().events[0] as CalendarEvent;
+  return {
+    ...threshold,
+    id,
+    name,
+    day: isoDay(LIBRARY_END + offset * DAY),
+    movingTime: seconds,
+    trainingLoad: load,
+    pairedActivityId: paired,
+    description: null,
+    fitness: null,
+    fatigue: null,
+  };
+}
+
+/** A planned event with no steps: a run, a session, a note or a race. */
+function plannedPlain(
+  id: number,
+  name: string,
+  offset: number,
+  sport: string,
+  category: CalendarEvent['category'],
+  seconds: number | null,
+  load: number | null
+): CalendarEvent {
+  return {
+    id,
+    name,
+    day: isoDay(LIBRARY_END + offset * DAY),
+    sport,
+    category,
+    target: null,
+    movingTime: seconds,
+    trainingLoad: load,
+    lines: [],
+    bar: [],
+    pairedActivityId: null,
+    distance: null,
+    description: null,
+    fitness: null,
+    fatigue: null,
+  };
+}
+
+/**
+ * The plan the demo calendar holds: the last three rides of the library's final four weeks, each
+ * answering a planned ride; two planned workouts that went unanswered; and the coming fortnight,
+ * one day of it crowded past what a cell lists.
+ */
+function calendarEvents(): CalendarEvent[] {
+  const recentRides = newestFirst
+    .filter((a) => a.sport.type === 'Ride' && a.start > LIBRARY_END - 28 * DAY)
+    .slice(0, 3);
+  const answered = recentRides.map((a, at) =>
+    plannedRide(
+      10 + at,
+      'Planned endurance',
+      Math.round((Date.parse(`${isoLocal(a.start).slice(0, 10)}T00:00:00Z`) - LIBRARY_END) / DAY),
+      a.seconds,
+      Math.round(a.load),
+      a.id
+    )
+  );
+  const upcoming = plannedEvents().events.map((event) => event as CalendarEvent);
+  return [
+    ...answered,
+    plannedPlain(20, 'Long run', -16, 'Run', 'workout', 5_400, 85),
+    plannedRide(21, 'Recovery spin', -9, 2_700, 25, null),
+    ...upcoming,
+    plannedRide(30, 'Endurance ride', 3, 7_200, 90, null),
+    plannedPlain(31, 'Easy run', 3, 'Run', 'workout', 2_400, 30),
+    plannedPlain(32, 'Core session', 3, 'WeightTraining', 'workout', 1_800, 20),
+    plannedPlain(33, 'Bike fit', 3, 'Ride', 'note', null, null),
+    plannedPlain(34, 'Tempo run', 5, 'Run', 'workout', 3_000, 55),
+  ];
+}
+
+/**
+ * The demo library's calendar over every day it holds: each day's activities and planned events,
+ * and each Monday-to-Sunday week with its totals against the week before. The scripted phone cuts
+ * it to the window asked.
+ */
 function calendarScreen(): Result<'calendar.screen'> {
-  const sunday = LIBRARY_END;
-  const monday = sunday - 6 * DAY;
-  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  const days = range(7).map((offset) => {
-    const date = iso(monday + offset * DAY);
-    const held = ACTIVITIES.filter((a) => isoLocal(a.start).startsWith(date));
+  const events = calendarEvents();
+  const pairedWith = new Map(
+    events.flatMap((event) =>
+      event.pairedActivityId === null ? [] : [[event.pairedActivityId, event.id] as const]
+    )
+  );
+  const byDay = new Map<string, DemoActivity[]>();
+  for (const a of ACTIVITIES) {
+    const date = isoLocal(a.start).slice(0, 10);
+    byDay.set(date, [...(byDay.get(date) ?? []), a]);
+  }
+  const count = Math.round((CALENDAR_LAST - CALENDAR_FIRST) / DAY) + 1;
+  const days = range(count).map((offset) => {
+    const date = isoDay(CALENDAR_FIRST + offset * DAY);
+    const held = byDay.get(date) ?? [];
     const loaded = held.filter((a) => a.load > 0);
     return {
       date,
@@ -1631,9 +1781,9 @@ function calendarScreen(): Result<'calendar.screen'> {
         distance: a.distance,
         trainingLoad: a.load,
         hasTrack: a.sport.gps,
-        plannedEventId: null,
+        plannedEventId: pairedWith.get(a.id) ?? null,
       })),
-      events: [],
+      events: events.filter((event) => event.day === date),
     };
   });
   const trend = (current: number, previous: number) => ({
@@ -1641,34 +1791,46 @@ function calendarScreen(): Result<'calendar.screen'> {
     percent: previous === 0 ? null : Math.round(((current - previous) / previous) * 100),
     change: current - previous,
   });
-  const current = stats(monday, sunday + DAY);
-  const previous = stats(monday - 7 * DAY, monday);
-  return {
-    today: iso(sunday),
-    firstWeekday: 1,
-    plannedWindow: null,
-    days,
-    weeks: [
-      {
-        start: iso(monday),
-        end: iso(sunday),
-        partial: false,
-        plannedDuration: 0,
-        plannedLoad: 0,
-        comparison: {
-          current: { startTs: seconds(monday), endTs: seconds(sunday + DAY) - 1 },
-          previous: { startTs: seconds(monday - 7 * DAY), endTs: seconds(monday) - 1 },
-          currentStats: current,
-          previousStats: previous,
-          count: trend(current.count, previous.count),
-          duration: trend(current.totalDuration, previous.totalDuration),
-          distance: trend(current.totalDistance, previous.totalDistance),
-          load: trend(current.totalTss, previous.totalTss),
-          currentCoverage: 'loaded',
-          previousCoverage: 'loaded',
-        },
+  // The first Monday on or before the first day held.
+  const firstMonday = CALENDAR_FIRST - ((new Date(CALENDAR_FIRST).getUTCDay() + 6) % 7) * DAY;
+  const weekCount = Math.ceil((CALENDAR_LAST + DAY - firstMonday) / (7 * DAY));
+  const weeks = range(weekCount).map((at) => {
+    const monday = firstMonday + at * 7 * DAY;
+    const sunday = monday + 6 * DAY;
+    const planned = events.filter(
+      (event) =>
+        (event.category === 'workout' || event.category === 'race') &&
+        event.day >= isoDay(monday) &&
+        event.day <= isoDay(sunday)
+    );
+    const current = stats(monday, sunday + DAY);
+    const previous = stats(monday - 7 * DAY, monday);
+    return {
+      start: isoDay(monday),
+      end: isoDay(sunday),
+      partial: monday <= LIBRARY_END && LIBRARY_END < sunday,
+      plannedDuration: planned.reduce((sum, event) => sum + (event.movingTime ?? 0), 0),
+      plannedLoad: planned.reduce((sum, event) => sum + (event.trainingLoad ?? 0), 0),
+      comparison: {
+        current: { startTs: seconds(monday), endTs: seconds(sunday + DAY) - 1 },
+        previous: { startTs: seconds(monday - 7 * DAY), endTs: seconds(monday) - 1 },
+        currentStats: current,
+        previousStats: previous,
+        count: trend(current.count, previous.count),
+        duration: trend(current.totalDuration, previous.totalDuration),
+        distance: trend(current.totalDistance, previous.totalDistance),
+        load: trend(current.totalTss, previous.totalTss),
+        currentCoverage: 'loaded' as const,
+        previousCoverage: 'loaded' as const,
       },
-    ],
+    };
+  });
+  return {
+    today: isoDay(LIBRARY_END),
+    firstWeekday: 1,
+    plannedWindow: PLANNED_WINDOW,
+    days,
+    weeks,
   };
 }
 
@@ -2214,7 +2376,7 @@ export function moreResults(
     'geo.sectionVersion': first('geo.sectionVersion'),
     'geo.sectionPasses': first('geo.sectionPasses'),
     'export.begin': { exportId: 'demo-export' },
-    'export.estimate': { rides: known.length, bytes: 0 },
+    'export.estimate': { rides: known.length, bytes: known.length * 180_000 },
     'sync.changes': {
       epoch: 'demo',
       revision: 0,
@@ -2496,6 +2658,8 @@ export function moreResults(
       failures: [],
       storedKeys: [],
       ambiguousKeys: [],
+      runId: null,
+      rows: [],
     },
   };
 }

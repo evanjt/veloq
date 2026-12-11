@@ -339,6 +339,7 @@ export function WhatsNewModal() {
               onTabChange={handleSlideChange}
               isDark={isDark}
               showTabBar={false}
+              sizeToPages
             >
               {slides.map((slide, index) => (
                 <WhatsNewSlide

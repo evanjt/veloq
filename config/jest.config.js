@@ -37,33 +37,27 @@ const browserIgnores = process.env.VELOQ_BROWSER === '1' ? [] : ['\\.browser\\.t
 const cacheDirectory = require('path').join(__dirname, '..', '.jest-cache');
 
 // Jest's default is cores-1, which is 31 on the 16-core box this is developed
-// on, and the pre-commit hook runs `npm test` as one of five parallel gates.
-// Several agent sessions run the suite at once, so the default multiplies: the
-// global OOM on 2026-09-05 killed processes across the machine with 74
-// `node-MainThread` workers holding 15.0 GB between them, about 200 MB each,
-// against rustc's 1.8 GB. The suspicion that the Rust builds fill the box was
-// wrong by an order of magnitude.
+// on. The pre-commit hook runs `npm test` as one of five parallel gates, and
+// several agent sessions run the suite at once, so the default multiplies. The
+// global OOM on 2026-09-05 killed processes across the machine, with 74
+// `node-MainThread` workers holding 15.0 GB between them.
 //
-// The cap is not a trade, which took three attempts to establish. Measured
-// warm and repeated, on a quiet machine: 4 workers 34.2, 35.9 and 37.5 s, and
-// 31 workers 41.3, 42.6 and 41.0 s. Fewer workers is faster, and 8 sits between
-// at 37.4 s. The suite is 358 mostly sub-second suites, so 31 workers spends
-// more on process startup and contention than it wins back in parallelism.
+// The number is a ceiling that protects the shared box, not a fraction of its
+// cores, so a CI runner's four cores say nothing about it. Outside a gate lane
+// it is 4. A gate lane sizes it from the free memory in
+// scripts/gate-lane-env.sh, and CI and the job gate pass their own number
+// through JEST_WORKERS.
 //
-// An earlier pass measured the reverse, 4 at 51.2 s against 31 at 43.0 s, and
-// was wrong because another session was saturating the machine at the time: a
-// run that takes more workers takes a larger share of a contended box. That is
-// worth knowing when reading any timing in this repo, but it is not the case to
-// tune for.
+// The width's effect depends on the suite's size. Measured warm on the app and
+// dom projects at 1,624 files, on a shared host: 4 workers took 400 s, 8 took
+// 200 s and 16 took 86 s, with CPU flat at about 1,100 to 1,200 CPU-s, so wall
+// time scales with the worker count up to 16. A run that takes more workers
+// takes a larger share of a contended box rather than saving CPU, which is
+// worth knowing when reading any timing taken on a shared machine. At 358
+// suites the same flags measured the other way round, with 4 workers faster
+// than 31.
 //
-// Memory settles it either way. Workers are not the flat 200 MB the OOM task
-// dump averaged to. Sampled mid-run at 8 workers they span 106 MB to 2.0 GB and
-// the run peaks near 5.7 GB, so six sessions at eight workers is 34 GB against
-// 31 GB of RAM with much of it already spoken for. Four halves that and fits.
-//
-// The Rust side has the same shape and is not fixed here: cargo defaults to one
-// job per thread and two concurrent builds put rust-lld at 9.2 GB and rustc at
-// 6.3 GB, which killed this session's own background tasks.
+// Peak memory was 0.65 to 0.9 GB per worker, and 5.9 GB across 8 workers.
 //
 // An interactive run on an otherwise idle machine can have the cores back with
 // JEST_WORKERS, which is also how CI passes its own number.
@@ -148,10 +142,11 @@ module.exports = {
   rootDir: '..',
   cacheDirectory,
   maxWorkers,
-  // A worker that has grown is recycled rather than held to the end of the run.
-  // Sampled workers reached 2.0 GB, so this is the ceiling the fleet
-  // multiplies, and it does not govern the main process.
-  workerIdleMemoryLimit: '512MB',
+  // A worker that has grown past this is recycled after its file rather than
+  // held to the end of the run. The limit sits above the measured per-worker
+  // peak of 0.65 to 0.9 GB: at 512MB, below that peak, workers were respawned
+  // after most files. It does not govern the main process.
+  workerIdleMemoryLimit: '1024MB',
   silent: true,
   // A wait that gives up at four seconds needs a test budget above it, or Jest
   // reports its own timeout instead of the library's, which names nothing.

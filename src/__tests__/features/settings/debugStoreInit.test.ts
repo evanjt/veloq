@@ -17,7 +17,7 @@ jest.mock('veloqrs', () =>
   })
 );
 
-describe('initialiseDebugStore', () => {
+describe('engine debug-level write from initialiseDebugStore', () => {
   beforeEach(() => {
     mockSetDebugEnabled.mockClear();
     useDebugStore.setState({ unlocked: false, enabled: false, isLoaded: false });

@@ -178,17 +178,6 @@ fn a_stored_heatmap_tile_that_is_not_a_png_is_a_404() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_tile_the_pass_has_not_drawn_yet_is_null() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let dir = TempDir::new().unwrap();
-    heatmap_dir(&dir);
-
-    assert!(ask(Some("heatmap-dark"), 12, 1, 1).is_none());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_empty_marker_file_is_null_rather_than_an_empty_slice() {
     let _serial_state = super::serial_state();
     let _serial = serial();
@@ -219,13 +208,25 @@ fn a_null_source_is_null() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_zoom_beyond_a_byte_is_null_before_anything_is_read() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let dir = TempDir::new().unwrap();
-    heatmap_dir(&dir);
+fn a_tile_not_yet_drawn_or_beyond_a_byte_of_zoom_is_null() {
+    // (label, zoom, x, y)
+    let cases = [
+        ("a_tile_the_pass_has_not_drawn_yet_is_null", 12, 1, 1),
+        (
+            "a_zoom_beyond_a_byte_is_null_before_anything_is_read",
+            256,
+            0,
+            0,
+        ),
+    ];
+    for (label, z, x, y) in cases {
+        let _serial_state = super::serial_state();
+        let _serial = serial();
+        let dir = TempDir::new().unwrap();
+        heatmap_dir(&dir);
 
-    assert!(ask(Some("heatmap-dark"), 256, 0, 0).is_none());
+        assert!(ask(Some("heatmap-dark"), z, x, y).is_none(), "{label}");
+    }
 }
 
 #[test]
@@ -271,42 +272,46 @@ fn host_answering(status: u16) -> MockServer {
     server
 }
 
-/// Scenario: a tile host rate-limits a feed scroll.
-///
-/// Expected behaviour: the page sees the 429, which is what its throttle
-/// backoff counts, rather than a 404 it skips as out of coverage.
+/// Expected behaviour: the page sees a 429 or 503 from the host as it was sent,
+/// which is what its throttle backoff counts, rather than a 404 it skips as out
+/// of coverage. Any other upstream failure is ours to report as a bad gateway
+/// and not a hole in coverage.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_rate_limited_tile_reaches_the_page_as_429() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let dir = TempDir::new().unwrap();
-    basemap_source(&dir, "throttled", &host_answering(429));
+fn an_upstream_failure_reaches_the_page_as_its_status_or_a_bad_gateway() {
+    // (label, source name, status the host sends, status the page sees)
+    let cases = [
+        (
+            "a_rate_limited_tile_reaches_the_page_as_429",
+            "throttled",
+            429,
+            429,
+        ),
+        (
+            "an_unavailable_host_reaches_the_page_as_503",
+            "unavailable",
+            503,
+            503,
+        ),
+        (
+            "any_other_upstream_error_reaches_the_page_as_a_bad_gateway",
+            "broken",
+            500,
+            502,
+        ),
+    ];
+    for (label, source, upstream, page) in cases {
+        let _serial_state = super::serial_state();
+        let _serial = serial();
+        let dir = TempDir::new().unwrap();
+        basemap_source(&dir, source, &host_answering(upstream));
 
-    assert_eq!(answer(Some("throttled"), 12, 2148, 1436), (None, 429));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_unavailable_host_reaches_the_page_as_503() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let dir = TempDir::new().unwrap();
-    basemap_source(&dir, "unavailable", &host_answering(503));
-
-    assert_eq!(answer(Some("unavailable"), 12, 2148, 1436), (None, 503));
-}
-
-/// Any other upstream failure is ours to report and not a hole in coverage.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn any_other_upstream_error_reaches_the_page_as_a_bad_gateway() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let dir = TempDir::new().unwrap();
-    basemap_source(&dir, "broken", &host_answering(500));
-
-    assert_eq!(answer(Some("broken"), 12, 2148, 1436), (None, 502));
+        assert_eq!(
+            answer(Some(source), 12, 2148, 1436),
+            (None, page),
+            "{label}"
+        );
+    }
 }
 
 #[test]

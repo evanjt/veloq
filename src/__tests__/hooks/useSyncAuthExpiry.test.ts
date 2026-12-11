@@ -19,7 +19,7 @@ jest.mock('@/shared/native/useSyncStatus', () => ({
 
 const mockUseSyncState = useSyncState as jest.MockedFunction<typeof useSyncState>;
 
-describe('useSyncAuthExpiry', () => {
+describe('handleSessionExpired write made on an authExpired sync state', () => {
   let handleSessionExpired: jest.Mock;
 
   beforeEach(() => {

@@ -12,6 +12,8 @@ import {
   type LineDirection,
   lineBandExpression,
   MAP_3D_SCALE,
+  USER_LOCATION_SOURCE_ID,
+  buildUserLocationLayers,
   type LineBand,
   type LngLat,
   type MapLayerSpec,
@@ -49,6 +51,9 @@ interface RouteMapSpecInput {
   effortsTappable?: boolean;
   /** The direction the chart is on, drawn as chevrons along the route line. */
   shownDirection?: LineDirection | null;
+  /** The athlete's location, drawn as a dot once the locate button has found it. */
+  userLocationGeoJSON?: GeoJSON.FeatureCollection;
+  hasUserLocation?: boolean;
 }
 
 /** Everything a route's map draws, and the extent it fits. */
@@ -64,18 +69,35 @@ export function routeMapSpecs(input: RouteMapSpecInput): MapSubjectSpecs {
           kind: 'geojson',
           data: input.scrubGeoJSON ?? scrubMarkerCollection(null),
         },
+        ...(input.userLocationGeoJSON
+          ? {
+              [USER_LOCATION_SOURCE_ID]: {
+                kind: 'geojson' as const,
+                data: input.userLocationGeoJSON,
+              },
+            }
+          : {}),
       },
       input.routeLine
     ),
-    layers: buildRouteLayers({
-      palette: input.palette,
-      routeContext: input.routeContext,
-      fadedFilter: input.fadedFilter,
-      includeRoute: true,
-      deltaBands: input.deltaBands,
-      terrain: input.terrain ?? false,
-      shownDirection: input.shownDirection ?? null,
-    }),
+    layers: [
+      ...buildRouteLayers({
+        palette: input.palette,
+        routeContext: input.routeContext,
+        fadedFilter: input.fadedFilter,
+        includeRoute: true,
+        deltaBands: input.deltaBands,
+        terrain: input.terrain ?? false,
+        shownDirection: input.shownDirection ?? null,
+      }),
+      ...(input.userLocationGeoJSON
+        ? buildUserLocationLayers(
+            !!input.hasUserLocation,
+            input.palette,
+            input.terrain ? MAP_3D_SCALE : 1
+          )
+        : []),
+    ],
     images: ENDPOINT_AND_DIRECTION_IMAGES,
     interactiveLayers: input.effortsTappable ? [EFFORT_HIT_LAYER_ID] : undefined,
     bounds: boundsOfLngLat(input.routeCoords, ROUTE_MAP_BOUNDS_SPAN_SHARE),

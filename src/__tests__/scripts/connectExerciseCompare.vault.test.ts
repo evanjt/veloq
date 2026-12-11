@@ -21,6 +21,7 @@ const session = (over: Partial<HistorySession> & { date: number }): HistorySessi
   activityName: `Session ${over.date}`,
   bestSet: { weight: 100, repetitions: 5 },
   estimatedOneRepMax: 116,
+  volume: 500,
   ...over,
 });
 

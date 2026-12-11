@@ -37,7 +37,6 @@ import {
   BaseMapView,
   boundsOfLngLat,
   featureCollection,
-  getStyleIcon,
   statusBarStyleForMap,
   lngLatFromShort,
   lngLatFromShortPoint,
@@ -60,9 +59,6 @@ import {
   EMPTY_FEATURE_COLLECTION,
   buildUserLocationCollection,
   useLocateUser,
-  mapControlColumnLayout,
-  MapControlButton,
-  MapLayersButton,
   MapLayersMenu,
   layersMenuPlacement,
   useDetailLayers,
@@ -87,12 +83,12 @@ import {
   cutLineByProgress,
   deltaLineBands,
   lineBandExpression,
-  LOCATE_GLYPH,
   noDataRanges,
 } from '@/features/maps';
 import type { SectionDeltaLine } from '../lib/deltaLayout';
 import { scrubMarkerCollection, scrubMarkerPoint } from '../lib/scrubMarker';
 import { DetailMapLegend, hasLegendLayers } from './DetailMapLegend';
+import { DetailMapControlColumn, detailMapControlLayout } from './DetailMapControlColumn';
 import {
   buildSectionLayers,
   buildSectionSources,
@@ -326,19 +322,18 @@ export const SectionMapView = memo(function SectionMapView({
     [extensionTrack]
   );
   const hasRoute = sectionCoords.length > 0;
-  // Fullscreen button is part of control stack when interactive
-  const isTrimming = !!trimRange;
   // Style, compass and location always show; 3D needs a line, full screen is off while trimming.
-  const controlCount =
-    3 +
-    (detailLayers.rows.length > 0 ? 1 : 0) +
-    (hasRoute ? 1 : 0) +
-    (enableFullscreen && !isTrimming ? 1 : 0);
+  const isTrimming = !!trimRange;
+  const controlFlags = {
+    layers: detailLayers.rows.length > 0,
+    threeD: hasRoute,
+    fullscreen: enableFullscreen && !isTrimming,
+  };
   const {
     maxHeight: controlsMaxHeight,
     width: controlsWidth,
     footprint: controlsFootprint,
-  } = mapControlColumnLayout(controlCount, height - coveredBottom, overlayTop);
+  } = detailMapControlLayout(controlFlags, height - coveredBottom, overlayTop);
   // The section is fitted to what the header, the sheet or tool below and, when it is drawn, the
   // control column leave visible.
   const { width: mapWidth } = useWindowDimensions();
@@ -731,78 +726,25 @@ export const SectionMapView = memo(function SectionMapView({
 
           {/* Control buttons - rendered OUTSIDE map container for reliable touch handling */}
           {showControls ? (
-            <View
-              testID="section-map-controls"
-              style={[
-                styles.controlsContainer,
-                { top: overlayTop, maxHeight: controlsMaxHeight, width: controlsWidth },
-              ]}
-            >
-              {/* Style toggle */}
-              <MapControlButton
-                testID="section-map-style-toggle"
-                accessibilityLabel={t('maps.toggleStyle')}
-                onPress={toggleMapStyle}
-              >
-                <MapControlButton.Glyph name={getStyleIcon(nextMapStyle)} />
-              </MapControlButton>
-
-              {/* Layers - only shown when there is a layer to toggle */}
-              {detailLayers.rows.length > 0 ? (
-                <MapLayersButton
-                  testID="section-map-layers"
-                  open={layersMenu.open}
-                  onPress={layersMenu.toggle}
-                />
-              ) : null}
-
-              {/* 3D toggle */}
-              {hasRoute ? (
-                <MapControlButton
-                  testID="section-map-3d-toggle"
-                  accessibilityLabel={t(is3DMode ? 'maps.disable3D' : 'maps.enable3D')}
-                  selected={is3DMode}
-                  onPress={toggle3D}
-                >
-                  <MapControlButton.Glyph name="terrain" />
-                </MapControlButton>
-              ) : null}
-
-              {/* Compass */}
-              <MapControlButton
-                testID="section-map-compass"
-                accessibilityLabel={t('maps.resetOrientation')}
-                onPress={resetOrientation}
-              >
-                <MapControlButton.Compass rotation={bearingAnim} />
-              </MapControlButton>
-
-              {/* GPS location */}
-              <MapControlButton
-                accessibilityLabel={t('maps.goToLocation')}
-                accessibilityState={{ busy: locationLoading }}
-                selected={userLocation !== null}
-                onPress={handleGetLocation}
-                disabled={locationLoading}
-              >
-                {locationLoading ? (
-                  <MapControlButton.Spinner />
-                ) : (
-                  <MapControlButton.Glyph name={LOCATE_GLYPH} />
-                )}
-              </MapControlButton>
-
-              {/* Fullscreen expand (hidden during trim mode) */}
-              {enableFullscreen && !isTrimming ? (
-                <MapControlButton
-                  testID="section-map-fullscreen"
-                  accessibilityLabel={t('maps.openFullscreen')}
-                  onPress={openFullscreen}
-                >
-                  <MapControlButton.Glyph name="fullscreen" />
-                </MapControlButton>
-              ) : null}
-            </View>
+            <DetailMapControlColumn
+              testIDPrefix="section-map"
+              {...controlFlags}
+              top={overlayTop}
+              maxHeight={controlsMaxHeight}
+              width={controlsWidth}
+              nextStyle={nextMapStyle}
+              onToggleStyle={toggleMapStyle}
+              layersOpen={layersMenu.open}
+              onToggleLayers={layersMenu.toggle}
+              is3D={is3DMode}
+              onToggle3D={toggle3D}
+              bearing={bearingAnim}
+              onResetOrientation={resetOrientation}
+              locationLoading={locationLoading}
+              locationActive={userLocation !== null}
+              onGetLocation={handleGetLocation}
+              onOpenFullscreen={openFullscreen}
+            />
           ) : null}
 
           {layersMenu.open && detailLayers.rows.length > 0 ? (

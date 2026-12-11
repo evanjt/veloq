@@ -35,8 +35,8 @@ const CONNECTED = `document.querySelector('#status[data-state="connected"]') !==
 const SETTINGS_SHOWN = `document.querySelector('#settings-pane') !== null`;
 const STRENGTH_SHOWN = `document.querySelector('#strength') !== null`;
 const FITNESS_SHOWN = `(() => {
-  const rail = document.querySelector('#fitness-rail');
-  return rail !== null && document.querySelector('#form-now') !== null && /\\d/.test(rail.innerText);
+  const week = document.querySelector('#fitness-week');
+  return week !== null && document.querySelector('#fitness-tiles') !== null && /\\d/.test(week.innerText);
 })()`;
 
 /** A long path from the body drawing, which only the file that holds the drawing carries. */

@@ -2,7 +2,7 @@
 // No browser API, so a test drives it. The numbers shown are the engine's: this
 // file only says which window each ask covers.
 
-import { boundsOf, preset, trailingDays, windowOf, type Period } from './period';
+import { boundsOf, preset, trailingDays, type Period } from './period';
 import type { Methods } from './schema';
 
 /** The period the page shows when its address names none. */
@@ -77,75 +77,29 @@ function daysBefore(date: Date, days: number): Date {
 }
 
 /** The day wall-clock epoch seconds read, `YYYY-MM-DD`: the digits are a calendar reading stored as UTC. */
-const dayOfWall = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10); // true-instant: wall-clock digits stored as UTC
-
-/**
- * The days a curve ask takes and the end it names. A period that closed before today is asked by
- * its own days and last second, since the phone holds no curve that ends before today and works
- * it out from the rides. Any other period reaches back from today and names no end.
- */
-function curveWindow(period: Period, now: Date): { days: number; ending: { endTs?: number } } {
-  const { days, endTs } = windowOf(period, now);
-  return endTs === null
-    ? { days: trailingDays(period, now), ending: {} }
-    : { days, ending: { endTs } };
-}
+export const dayOfWall = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10); // true-instant: wall-clock digits stored as UTC
 
 /**
  * The panels whose window is the page's period: each is asked again when the period changes.
- * All time reads from the first day the engine could hold. The curves take a count of days back
- * from today, so they reach the period's first day and read on to the present, unless the period
- * closed before today, when they are asked for that window by its last second.
+ * All time reads from the first day the engine could hold.
  */
-export function periodAsks(period: Period, now: Date, sport = 'Ride'): PanelAsk[] {
+export function periodAsks(period: Period, now: Date): PanelAsk[] {
   const { oldestTs, newestTs } = boundsOf(period, now);
   const startTs = oldestTs ?? 0;
   const endTs =
     newestTs ?? wallSeconds(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59));
-  const window = { startTs, endTs };
-  const { days, ending } = curveWindow(period, now);
   return [
     {
       slot: 'wellness',
       method: 'fitness.wellness',
       params: { oldest: dayOfWall(startTs), newest: dayOfWall(endTs) },
     },
-    { slot: 'loads', method: 'fitness.loads', params: window },
     {
-      slot: 'zones',
-      method: 'fitness.zones',
-      params: {
-        sportType: sport,
-        zoneType: sport === 'Ride' ? 'power' : 'hr',
-        ...window,
-      },
-    },
-    {
-      slot: 'powerCurve',
-      method: 'fitness.powerCurve',
-      params: { sport: 'Ride', days, ...ending },
-    },
-    {
-      slot: 'paceCurve',
-      method: 'fitness.paceCurve',
-      params: {
-        sport: sport === 'Swim' ? 'Swim' : 'Run',
-        days,
-        gap: false,
-        ...ending,
-      },
+      slot: 'thresholds',
+      method: 'settings.thresholdHistory',
+      params: { oldest: dayOfWall(startTs), newest: dayOfWall(endTs) },
     },
   ];
-}
-
-/** The best efforts ask, which follows the page's period over the same window as the curves. */
-export function bestEffortsAsk(period: Period, now: Date): PanelAsk {
-  const { days, ending } = curveWindow(period, now);
-  return {
-    slot: 'bestEfforts',
-    method: 'fitness.bestEfforts',
-    params: { days, ...ending },
-  };
 }
 
 const wallDay = (date: Date, end: boolean) => {

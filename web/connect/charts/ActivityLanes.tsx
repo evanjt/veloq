@@ -8,7 +8,6 @@ import { useTranslation } from 'react-i18next';
 
 import { crosshair, seriesRange, type ChartData } from '../chart';
 import { clock, distanceUnit, distanceValue, elapsed, km, paceText } from '../format';
-import { rangeReadout } from '../activity';
 import { sportMark } from '../preview';
 import type { FfiCadenceUnit } from '../schema';
 import type { ReadError } from '../query';
@@ -164,13 +163,13 @@ export function ActivityLanes(props: {
   position: Position | null;
   onPosition: (position: Position | null) => void;
   onRange?: (range: IndexRange | null) => void;
-  range: IndexRange | null;
   /** A range set from outside the chart, such as a chosen interval. */
   focus: IndexRange | null;
+  /** Spans lit without zooming, one for each chosen lap or run of laps that is not joined. */
+  bands?: readonly IndexRange[];
 }) {
   const { data } = props;
   const { t } = useTranslation();
-  const lanesOf = useMemo(() => lanesFor(props.cadenceUnit), [props.cadenceUnit]);
   const [axis, setAxis] = useState<XAxisChoice>('distance');
   const recorded = useMemo(
     () => recordedLanes(data, undefined, props.cadenceUnit),
@@ -278,7 +277,6 @@ export function ActivityLanes(props: {
           </Chip>
         ))}
       </ChipGroup>
-      <RangeReadoutBar data={data} range={props.range} lanes={lanesOf} />
       <div id="activity-lanes">
         {lanes.length === 0 ? (
           <EmptyState title={t('connectPage.activity.noStreamsShown')} />
@@ -304,6 +302,7 @@ export function ActivityLanes(props: {
             at={props.position?.index ?? null}
             onAt={onAt}
             focus={props.focus}
+            {...(props.bands ? { bands: props.bands } : {})}
             {...(props.onRange ? { onRange: props.onRange } : {})}
             label={t('connectPage.activity.charts')}
             none="–"
@@ -311,40 +310,5 @@ export function ActivityLanes(props: {
         )}
       </div>
     </Card>
-  );
-}
-
-/** A mean as a figure: whole above 100, one decimal below. */
-const figure = (value: number) =>
-  Math.abs(value) >= 100 ? String(Math.round(value)) : String(Math.round(value * 10) / 10);
-
-/** What the brushed range covers and the mean of each stream over it; absent while no range is set. */
-function RangeReadoutBar({
-  data,
-  range,
-  lanes,
-}: {
-  data: ChartData;
-  range: IndexRange | null;
-  lanes: ReturnType<typeof lanesFor>;
-}) {
-  const { t } = useTranslation();
-  const readout = rangeReadout(data, range);
-  if (!readout) return null;
-  return (
-    <p id="range-readout" role="status">
-      <span>{t('connectPage.activity.range')}</span>
-      <span>{km(readout.metres)}</span>
-      <span>{elapsed(readout.seconds * 1000)}</span>
-      {lanes
-        .filter((lane) => readout.averages[lane.key] !== undefined)
-        .map((lane) => (
-          <span key={lane.key}>
-            {t(lane.label)}{' '}
-            {(lane.format ?? figure)((readout.averages[lane.key] ?? 0) * (lane.scale ?? 1))}{' '}
-            {lane.unit}
-          </span>
-        ))}
-    </p>
   );
 }

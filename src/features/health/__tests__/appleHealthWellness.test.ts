@@ -4,7 +4,8 @@
  * engine's platform wellness write.
  *
  * Expected behaviour: sleep stages that sum to one night belong to the day the
- * night ends, even when it spans midnight; SDNN is handed over with its method;
+ * night ends, even when it spans midnight, and a night two sources both
+ * recorded counts once; SDNN is handed over with its method;
  * a denied grant hands nothing over; a repeat read hands a settled day once;
  * what the read cannot give (sleep score, load) is never sent.
  */
@@ -57,6 +58,58 @@ describe('syncAppleWellness', () => {
         sleep: [
           asleep(MARCH_10 - 2 * 3600, MARCH_10 + 3600), // 22:00 to 01:00
           asleep(MARCH_10 + 2 * 3600, MARCH_10 + 7 * 3600), // 02:00 to 07:00
+        ],
+      })
+    );
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
+    expect(f.written.flat()).toEqual([{ date: '2026-03-10', sleepSecs: 8 * 3600 }]);
+  });
+
+  it('counts a night recorded by two sources once', async () => {
+    const f = fixture(
+      read({
+        sleep: [
+          asleep(MARCH_10 - 3600, MARCH_10 + 7 * 3600),
+          asleep(MARCH_10 - 3600, MARCH_10 + 7 * 3600),
+        ],
+      })
+    );
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
+    expect(f.written.flat()).toEqual([{ date: '2026-03-10', sleepSecs: 8 * 3600 }]);
+  });
+
+  it('counts the overlap of two partly agreeing sources once', async () => {
+    const f = fixture(
+      read({
+        sleep: [
+          asleep(MARCH_10 - 3600, MARCH_10 + 3 * 3600),
+          asleep(MARCH_10 + 1 * 3600, MARCH_10 + 7 * 3600),
+        ],
+      })
+    );
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
+    expect(f.written.flat()).toEqual([{ date: '2026-03-10', sleepSecs: 8 * 3600 }]);
+  });
+
+  it('adds nothing for a stage inside another stage of the same night', async () => {
+    const f = fixture(
+      read({
+        sleep: [
+          asleep(MARCH_10 - 3600, MARCH_10 + 7 * 3600),
+          asleep(MARCH_10 + 2 * 3600, MARCH_10 + 3 * 3600),
+        ],
+      })
+    );
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
+    expect(f.written.flat()).toEqual([{ date: '2026-03-10', sleepSecs: 8 * 3600 }]);
+  });
+
+  it('sums abutting stages of one source, as they do not overlap', async () => {
+    const f = fixture(
+      read({
+        sleep: [
+          asleep(MARCH_10 - 3600, MARCH_10 + 3 * 3600),
+          asleep(MARCH_10 + 3 * 3600, MARCH_10 + 7 * 3600),
         ],
       })
     );
@@ -137,7 +190,7 @@ describe('syncAppleWellness', () => {
     expect(f.store.save).not.toHaveBeenCalled();
   });
 
-  it('ignores non-finite readings', async () => {
+  vaultIt('ignores non-finite readings', async () => {
     const f = fixture(read({ sdnn: [{ unix: MARCH_10, value: NaN, utcOffsetSecs: 0 }] }));
     await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
     expect(f.engine.upsertHealthPlatformWellness).not.toHaveBeenCalled();

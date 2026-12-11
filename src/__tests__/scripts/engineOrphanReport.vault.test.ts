@@ -16,7 +16,10 @@ import * as path from 'path';
 
 const REPO = path.resolve(__dirname, '../../..');
 
-const SCRIPT = path.join(REPO, 'scripts/engine-orphan-report.mjs');
+const SCRIPT = path.join(REPO, 'scripts/ffi-usage-report.ts');
+
+// The orphan reach is a mode of the one engine-reach report.
+const RUN = ['tsx', SCRIPT, '--orphans'];
 
 // A root that links the real crate and allowlist, outside the repository so the
 // guard runner treats it as a fixture.
@@ -28,7 +31,7 @@ function realRoot(): string {
 }
 
 function report(): string {
-  return execFileSync('node', [SCRIPT, '--root', realRoot()], { cwd: REPO, encoding: 'utf8' });
+  return execFileSync('npx', [...RUN, '--root', realRoot()], { cwd: REPO, encoding: 'utf8' });
 }
 
 function section(text: string, heading: string): string[] {
@@ -44,7 +47,7 @@ function section(text: string, heading: string): string[] {
     .filter((name) => name.length > 0 && !name.startsWith('Note:'));
 }
 
-describe('engine orphan report', () => {
+describe('engine orphan reach', () => {
   const text = report();
 
   it('does not call a constructor uncalled because it is not called with a dot', () => {
@@ -79,7 +82,7 @@ describe('engine orphan report', () => {
   });
 });
 
-describe('engine orphan report --check', () => {
+describe('engine orphan reach --check', () => {
   function fixture(methods: string[], tested: string[], allow: object) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orphans-'));
     const crate = path.join(dir, 'modules/veloqrs/rust/veloqrs');
@@ -92,7 +95,7 @@ describe('engine orphan report --check', () => {
     fs.writeFileSync(path.join(crate, 'tests/t.rs'), `fn t(e: E) {\n${calls}\n}\n`);
     const allowFile = path.join(dir, 'scripts/engine-orphan-allowlist.json');
     fs.writeFileSync(allowFile, JSON.stringify(allow));
-    return spawnSync('node', [SCRIPT, '--check', '--root', dir], { cwd: REPO, encoding: 'utf8' });
+    return spawnSync('npx', [...RUN, '--check', '--root', dir], { cwd: REPO, encoding: 'utf8' });
   }
 
   it('passes when every test-only method is listed', () => {
@@ -122,7 +125,7 @@ describe('engine orphan report --check', () => {
   });
 
   it('passes against the real crate and the checked-in list', () => {
-    const r = spawnSync('node', [SCRIPT, '--check', '--root', realRoot()], {
+    const r = spawnSync('npx', [...RUN, '--check', '--root', realRoot()], {
       cwd: REPO,
       encoding: 'utf8',
     });

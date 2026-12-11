@@ -12,10 +12,8 @@ import {
   MAX_COMPARED,
   compareRows,
   compareColour,
-  compareSeries,
   cardOfRecord,
   compareHref,
-  compareGrid,
   compareOverflow,
   readElapsed,
   compareSet,
@@ -26,7 +24,6 @@ import {
   writeIds,
 } from '../../../web/connect/compare';
 import { COMPARE_TOKENS, compareColours } from '../../../web/connect/charts/colours';
-import type { ChartData } from '../../../web/connect/chart';
 import { feedQuery, readFeedQuery } from '../../../web/connect/table';
 import { parse, queryValue, write } from '../../../web/connect/router';
 
@@ -86,6 +83,8 @@ describe('the hash', () => {
         maxDistance: null,
         minMovingTime: null,
         maxMovingTime: null,
+        columns: null,
+        filters: { figures: [], sports: [], devices: [], flags: [], importRun: null },
       }),
     });
     expect(readFeedQuery(parse(hash)).ids).toEqual(ids);
@@ -154,12 +153,6 @@ describe('a compared set across the pass table, the chart and the map slot', () 
     { id: 'p3', elapsed: 310 },
     { id: 'p4', elapsed: 295 },
   ];
-  const stream = (base: number): ChartData => ({
-    time: [0, 1, 2],
-    distance: [0, 10, 20],
-    series: { watts: [base, base + 1, base + 2] },
-  });
-
   it('marks the selected pass rows with their colours, in selection order', () => {
     const set = compareSet(['p3', 'p1', 'p2']);
     const rows = passTableRows(passes, set);
@@ -167,13 +160,6 @@ describe('a compared set across the pass table, the chart and the map slot', () 
     expect(rows.find((r) => r.id === 'p4')?.colour).toBeNull();
     expect(set.map((s) => s.id)).toEqual(['p3', 'p1', 'p2']);
     expect(new Set(set.map((s) => s.colour)).size).toBe(3);
-  });
-
-  it('lists a chart series per compared id in the same order and colours', () => {
-    const set = compareSet(['p3', 'p1', 'p2']);
-    const series = compareSeries(set, { p1: stream(1), p2: null, p3: stream(3) }, 'watts');
-    expect(series.map((s) => s.id)).toEqual(['p3', 'p1']);
-    expect(series.map((s) => s.colour)).toEqual([set[0]?.colour, set[1]?.colour]);
   });
 
   it('hands the map slot every track with the colour its chart line has', () => {
@@ -202,40 +188,6 @@ describe('a compared set across the pass table, the chart and the map slot', () 
     expect(
       rows.find((r) => r.label === 'connectPage.compare.deltaToBest')?.cells.map((c) => c.text)
     ).toEqual(['+0:20', '0:00']);
-  });
-});
-
-describe('compareGrid', () => {
-  const data = (time: number[], watts: number[]): ChartData => ({
-    time,
-    distance: time,
-    series: { watts },
-  });
-
-  it('puts every line on one grid, null where a shorter line has ended', () => {
-    const lines = compareSeries(
-      compareSet(['a', 'b']),
-      { a: data([0, 10], [100, 200]), b: data([0, 20], [100, 300]) },
-      'watts'
-    );
-    const grid = compareGrid(lines, 'time', 'watts', 3);
-    expect(grid.xs).toEqual([0, 10, 20]);
-    expect(grid.lines.map((line) => line.values)).toEqual([
-      [100, 200, null],
-      [100, 200, 300],
-    ]);
-  });
-
-  it('breaks at a gap and is empty with no finite value', () => {
-    const lines = compareSeries(
-      compareSet(['a', 'b']),
-      { a: data([0, 1, 2, 3], [1, NaN, 2, 3]), b: data([0, 1], [NaN, NaN]) },
-      'watts'
-    );
-    const grid = compareGrid(lines, 'time', 'watts', 4);
-    expect(grid.lines[0]?.values).toEqual([1, null, 2, 3]);
-    expect(grid.lines[1]?.values).toEqual([null, null, null, null]);
-    expect(compareGrid([], 'time', 'watts')).toEqual({ xs: [], lines: [] });
   });
 });
 

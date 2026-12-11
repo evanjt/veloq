@@ -104,7 +104,7 @@ describe('a layer spec that drops a key clears it on the existing layer', () => 
     expect(map.setPaintProperty).toHaveBeenCalledWith('route-line', 'line-color', null);
   });
 
-  it('clears a layout key the next spec drops with undefined', () => {
+  vaultIt('clears a layout key the next spec drops with undefined', () => {
     const { map, show } = runPage();
     const rotated: MapLayerSpec = {
       id: 'pins',

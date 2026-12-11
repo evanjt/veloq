@@ -272,6 +272,7 @@ fn the_recount_runs_off_the_opening_thread_and_agrees_with_the_foreground_pass()
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_opening_engine_reads_the_recounted_visits_once_the_recount_settles() {
     let lib = build();
     let mut engine = open(&lib.path);

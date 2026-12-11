@@ -55,6 +55,7 @@ fn junction_rows(engine: &mut PersistentEngine, section_id: &str) -> usize {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_save_after_an_exclude_keeps_every_traversal() {
     let dir = TempDir::new().unwrap();
     let mut engine = detected_engine(&dir);
@@ -89,6 +90,7 @@ fn a_save_after_an_exclude_keeps_every_traversal() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_reset_reference_does_not_wedge_the_next_save() {
     let dir = TempDir::new().unwrap();
     let mut engine = detected_engine(&dir);
@@ -123,6 +125,7 @@ fn a_reset_reference_does_not_wedge_the_next_save() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_rematch_of_an_attached_activity_does_not_stack_rows() {
     let dir = TempDir::new().unwrap();
     let mut engine = detected_engine(&dir);

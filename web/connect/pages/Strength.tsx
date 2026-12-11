@@ -1,5 +1,6 @@
-// The strength page: the period's volume on a body, the balance of opposing muscles, each
-// muscle's progression over the trailing weeks, and the muscles, weeks and exercises as tables. A
+// The strength page, one dashboard: the period and Build a workout in its header, then the period's
+// volume on a body, its weeks and the balance of opposing muscles side by side, then the exercises
+// and muscles tables, the weeks table and each muscle's progression over the trailing weeks. A
 // muscle chosen on the body or in its table narrows the exercise table to it. The volumes,
 // verdicts and trends are the engine's; the page arranges them.
 
@@ -29,12 +30,20 @@ import {
   splitText,
   type ExerciseRow,
 } from '../strengthView';
-import { Button, Card, CardHeader, DataTable, LinkButton, type Column } from '../ui';
+import {
+  Button,
+  Card,
+  CardHeader,
+  Chip,
+  DataTable,
+  LinkButton,
+  PageHeader,
+  type Column,
+} from '../ui';
 import { PeriodPicker } from '../ui/PeriodPicker';
 import { tableFileName } from '../ui/tableCsv';
 import { filterCount, matchesFilter, readFilterText, withFilterText } from '../ui/filterText';
 import { useFilterDraft } from '../useFilterDraft';
-import { useLiveNow } from '../useLiveSession';
 import { useRead } from '../useRead';
 import type { PageProps } from './types';
 
@@ -153,7 +162,6 @@ function StrengthPane({
 }) {
   const { t } = useTranslation();
   const labels = useTableLabels();
-  const live = useLiveNow();
   const base = pageRoute(route);
   const period = periodOf(route);
   const names = (slug: string) => muscleName(slug, t);
@@ -347,26 +355,31 @@ function StrengthPane({
 
   return (
     <section id="strength">
-      <div className="strength-toolbar">
-        <PeriodPicker
-          value={period}
-          onChange={(next) => go(withQuery(base, periodChanges(next, STRENGTH_PERIOD)))}
-        />
-        <div className="strength-actions">
+      <PageHeader
+        start={
+          <div className="strength-scope">
+            <PeriodPicker
+              value={period}
+              onChange={(next) => go(withQuery(base, periodChanges(next, STRENGTH_PERIOD)))}
+            />
+            {muscle === null ? null : (
+              <Chip selected onToggle={() => choose(muscle)}>
+                {names(muscle)}
+              </Chip>
+            )}
+          </div>
+        }
+        primary={
           <LinkButton
             id="strength-workouts"
+            variant="primary"
             size="sm"
-            href={write({ screen: 'workouts', id: null, query: [] })}
+            href={write({ screen: 'workout', id: 'new', query: [] })}
           >
             {t('connectPage.workouts.open')}
           </LinkButton>
-          {live === null ? null : (
-            <LinkButton id="strength-live" size="sm" href="#/live">
-              {t('connectPage.live.open')}
-            </LinkButton>
-          )}
-        </div>
-      </div>
+        }
+      />
       {owed > 0 ? (
         <p id="strength-owed" className="notice" role="status">
           {t('connectPage.strength.owed', { count: owed })}
@@ -396,39 +409,40 @@ function StrengthPane({
           <p className="meta">{t('strength.relativeWeightedSets')}</p>
         </Card>
 
-        <div className="strength-overview-side">
-          <Card label={t('connectPage.strength.weeks')}>
-            <CardHeader title={t('connectPage.strength.weeks')} />
-            <div id="strength-volume-chart">
-              <Chart
-                kind="bar"
-                categories={weeksOldestFirst.map((week) => dayText(week.startTs))}
-                series={[
-                  {
-                    name: t('connectPage.strength.colSets'),
-                    colour: 'var(--colour-chart-series)',
-                    values: weeksOldestFirst.map((week) => week.totalSets),
-                  },
-                ]}
-                format={(value) => String(Math.round(value))}
-                yTitle={t('connectPage.strength.colSets')}
-                label={t('connectPage.strength.weeks')}
-                empty={t('connectPage.strength.weeks')}
-                none="–"
-              />
-            </div>
-          </Card>
+        <Card label={t('connectPage.strength.weeks')}>
+          <CardHeader
+            title={t('connectPage.strength.weeks')}
+            actions={<span className="meta">{t('connectPage.strength.setsPerWeek')}</span>}
+          />
+          <div id="strength-volume-chart">
+            <Chart
+              kind="bar"
+              categories={weeksOldestFirst.map((week) => dayText(week.startTs))}
+              series={[
+                {
+                  name: t('connectPage.strength.colSets'),
+                  colour: 'var(--colour-chart-series)',
+                  values: weeksOldestFirst.map((week) => week.totalSets),
+                },
+              ]}
+              format={(value) => String(Math.round(value))}
+              yTitle={t('connectPage.strength.colSets')}
+              label={t('connectPage.strength.weeks')}
+              empty={t('connectPage.strength.weeks')}
+              none="–"
+            />
+          </div>
+        </Card>
 
-          <Card label={t('connectPage.strength.balance')}>
-            <CardHeader title={t('connectPage.strength.balance')} />
-            <ul id="strength-balance" className="balance-list">
-              {(screen?.summary.balance ?? []).map((pair) => (
-                <BalanceRow key={pair.id} pair={pair} names={names} />
-              ))}
-            </ul>
-            <p className="meta">{t('strength.balanceFootnote')}</p>
-          </Card>
-        </div>
+        <Card label={t('connectPage.strength.balance')}>
+          <CardHeader title={t('connectPage.strength.balance')} />
+          <ul id="strength-balance" className="balance-list">
+            {(screen?.summary.balance ?? []).map((pair) => (
+              <BalanceRow key={pair.id} pair={pair} names={names} />
+            ))}
+          </ul>
+          <p className="meta">{t('strength.balanceFootnote')}</p>
+        </Card>
       </div>
 
       <div className="strength-tables">
@@ -490,34 +504,33 @@ function StrengthPane({
             onRowClick={(row) => choose(row.slug)}
             {...sorted('strength-muscles', muscleOrder, MUSCLE_ORDER, ['sets', 'reps', 'volume'])}
           />
-          <CardHeader title={t('connectPage.strength.weeks')} />
-          <DataTable
-            label={t('connectPage.strength.weeks')}
-            tableId="strength-weeks"
-            exportName={tableFileName('strength-weeks', periodSlug(period))}
-            labels={labels}
-            columns={weekColumns}
-            rows={weekRows}
-            rowKey={(row) => String(row.startTs)}
-            {...sorted('strength-weeks', weekOrder, WEEK_ORDER, [
-              'week',
-              'sessions',
-              'sets',
-              'most',
-            ])}
-          />
-          <CardHeader title={t('connectPage.strength.progressions')} />
-          <ul id="strength-progressions" className="progression-list">
-            {(screen?.progressions ?? []).map((progression) => (
-              <ProgressionCard
-                key={progression.muscleSlug}
-                progression={progression}
-                name={names(progression.muscleSlug)}
-              />
-            ))}
-          </ul>
         </Card>
       </div>
+      <Card className="strength-table">
+        <CardHeader title={t('connectPage.strength.weeks')} />
+        <DataTable
+          label={t('connectPage.strength.weeks')}
+          tableId="strength-weeks"
+          exportName={tableFileName('strength-weeks', periodSlug(period))}
+          labels={labels}
+          columns={weekColumns}
+          rows={weekRows}
+          rowKey={(row) => String(row.startTs)}
+          {...sorted('strength-weeks', weekOrder, WEEK_ORDER, ['week', 'sessions', 'sets', 'most'])}
+        />
+      </Card>
+      <Card label={t('connectPage.strength.progressions')}>
+        <CardHeader title={t('connectPage.strength.progressions')} />
+        <ul id="strength-progressions" className="progression-list">
+          {(screen?.progressions ?? []).map((progression) => (
+            <ProgressionCard
+              key={progression.muscleSlug}
+              progression={progression}
+              name={names(progression.muscleSlug)}
+            />
+          ))}
+        </ul>
+      </Card>
     </section>
   );
 }
@@ -528,11 +541,16 @@ export function StrengthPage({ route }: PageProps) {
   const read = useRead('strength.screen', { nowWallSeconds, periodDays });
   const sex = useRead('settings.profile', { unused: null }).data?.sex;
   return (
-    <>
-      {read.data === undefined ? <StrengthPane route={route} screen={undefined} sex={sex} /> : null}
+    // Until the first answer the pane draws its own empty figures inside the box the answer
+    // will fill, so nothing moves when the answer lands.
+    read.data === undefined && !read.error ? (
+      <div className="reading">
+        <StrengthPane route={route} screen={undefined} sex={sex} />
+      </div>
+    ) : (
       <Reading read={read} subject="connectPage.strength.heading">
         {(screen) => <StrengthPane route={route} screen={screen} sex={sex} />}
       </Reading>
-    </>
+    )
   );
 }

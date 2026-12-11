@@ -96,7 +96,7 @@ describe('follow state', () => {
     expect(syncFollow(done, 99 * SEC)).toBe(done);
   });
 
-  it('an empty plan is finished at once', () => {
+  vaultIt('an empty plan is finished at once', () => {
     expect(startFollow([], 5).finishedAt).toBe(5);
   });
 });
@@ -118,7 +118,7 @@ describe('followablePlan', () => {
     expect(plan).toEqual({ name: 'Legs', lines: [work('Squats')] });
   });
 
-  it('is null with no event or nothing to follow', () => {
+  vaultIt('is null with no event or nothing to follow', () => {
     expect(followablePlan([], 2)).toBeNull();
     expect(followablePlan([event(2, [])], 2)).toBeNull();
     expect(followablePlan([event(1, [line('Squats')])], 2)).toBeNull();

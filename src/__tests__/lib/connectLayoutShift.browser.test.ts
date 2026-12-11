@@ -25,9 +25,15 @@ const VIEWPORT = { width: 1440, height: 900 };
 /** Counts the area that moved, from before the page's first script. */
 const OBSERVER = `
   window.__shift = 0;
+  window.__moved = [];
   new PerformanceObserver((list) => {
     for (const entry of list.getEntries()) {
-      if (!entry.hadRecentInput) window.__shift += entry.value;
+      if (entry.hadRecentInput) continue;
+      window.__shift += entry.value;
+      window.__moved.push(entry.value.toFixed(3) + ' ' + entry.sources.map((source) => {
+        const node = source.node;
+        return node && node.nodeType === 1 ? node.tagName.toLowerCase() + (node.id ? '#' + node.id : '') + '.' + String(node.className).replace(/ /g, '.') : '?';
+      }).join(' | '));
     }
   }).observe({ type: 'layout-shift', buffered: true });
 `;
@@ -56,21 +62,37 @@ describeWithChromium('a Connect page opened cold, in a headless Chromium', () =>
   });
 
   it.each([
+    ['#/feed', '#content > *'],
+    ['#/activities', '#content > *'],
+    ['#/calendar', '#content > *'],
     ['#/routes', '#routes-page .row-thumb'],
-    ['#/recordings', '#recordings'],
+    ['#/sections', '#content > *'],
+    ['#/fitness', '#content > *'],
     ['#/insights', '#insights-page'],
+    ['#/explore', '#content > *'],
+    ['#/strength', '#content > *'],
+    ['#/workouts', '#content > *'],
+    ['#/live', '#content > *'],
+    ['#/recordings', '#recordings'],
+    ['#/library', '#content > *'],
+    ['#/settings', '#content > *'],
   ])(
     'moves nothing on %s once the link is made',
     async (hash, ready) => {
       const script = { ...(await phoneScript('demo')), delayMs: 150 };
       const connect = await browser.open(script, undefined, VIEWPORT, { hash, before: OBSERVER });
-      const shown = `${CONNECTED} && document.querySelector(${JSON.stringify(ready)}) !== null`;
+      const shown = `${CONNECTED} && document.querySelector(${JSON.stringify(ready)}) !== null && document.querySelector('[data-kit="skeleton"]') === null`;
       await connect.until(shown, TIMEOUT_MS);
       // The browser now keeps its pairing, so the reload is a paired browser opened cold.
       await connect.evaluate('window.__before = true; location.reload()');
       await connect.until(`window.__before === undefined && ${shown}`, TIMEOUT_MS);
       await new Promise((later) => setTimeout(later, SETTLE_MS));
-      expect(await connect.evaluate<number>('window.__shift')).toBeLessThanOrEqual(BUDGET);
+      const shift = await connect.evaluate<number>('window.__shift');
+      const moved = await connect.evaluate<string[]>('window.__moved');
+      expect({ shift: shift <= BUDGET ? 0 : shift, moved: shift <= BUDGET ? [] : moved }).toEqual({
+        shift: 0,
+        moved: [],
+      });
     },
     TIMEOUT_MS
   );

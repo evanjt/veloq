@@ -5,22 +5,23 @@
 
 import { useMemo } from 'react';
 
-import { bestEffortsAsk, periodAsks, screenAsk, settledNow } from './fitness';
+import { settledNow } from './fitness';
+import { fitnessAsks } from './fitnessOverlay';
 import type { Period } from './period';
 import type { ReadState } from './query';
 import { useQueries, useReads } from './useRead';
 
-/** The panels by slot: `wellness`, `loads`, `zones`, `powerCurve`, `paceCurve`, `screen`, `bestEfforts`. */
+/** The panels by slot: `wellness`, `thresholds`, `screen`, `marks`, and `lastYear` when asked. */
 export type Panels = Readonly<Record<string, ReadState<unknown> & { retry: () => void }>>;
 
-export function useFitness(period: Period, sport: string): Panels {
+export function useFitness(period: Period, lastYear = false): Panels {
   const now = useMemo(() => settledNow(), []);
   // The page builds a fresh period each render, so the asks follow its value.
   const key = JSON.stringify(period);
   const asks = useMemo(
-    () => [...periodAsks(period, now, sport), screenAsk(now), bestEffortsAsk(period, now)],
+    () => fitnessAsks(period, now, lastYear),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key, sport, now]
+    [key, now, lastYear]
   );
   const client = useQueries();
   const states = useReads(asks.map((ask) => ({ method: ask.method, args: ask.params })));

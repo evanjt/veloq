@@ -1,22 +1,14 @@
-// What the activities page reads: the summary strip, the pages of the list
-// under one filter, the chips under each card and the figures of the card
-// pointed at. Each is a read of the query layer, so two views of the same
-// filter share its answers and a changed filter reads only what it has not.
+// What the activities page reads: the pages of the list under one filter, the
+// chips under each card and the figures of the card pointed at. Each is a read
+// of the query layer, so two views of the same filter share its answers and a
+// changed filter reads only what it has not.
 
 import { useEffect, useMemo, useState } from 'react';
 
-import {
-  FEED_PAGE_SIZE,
-  FEED_SPARKLINE_DAYS,
-  feedChips,
-  feedPageAsk,
-  feedRows,
-  type FeedFilter,
-} from './link';
-import { settledNow, wallSeconds } from './fitness';
+import { FEED_PAGE_SIZE, feedChips, feedPageAsk, feedRows, type FeedFilter } from './link';
 import type { QueryClient, ReadState } from './query';
-import type { FfiCadenceUnit, Methods } from './schema';
-import { useQueries, useRead, useReads, type Read } from './useRead';
+import type { FfiActivitySyncFailure, FfiCadenceUnit, FfiStubVerdict, Methods } from './schema';
+import { useQueries, useRead, useReads } from './useRead';
 
 /** What the phone serves for one activity in the list. */
 export type Card = {
@@ -32,6 +24,22 @@ export type Card = {
   avgHr?: number | null;
   avgPower?: number | null;
   trainingLoad?: number | null;
+  /** The further stored figures a column of the table shows. */
+  averageSpeed?: number | null;
+  maxHr?: number | null;
+  normalisedPower?: number | null;
+  intensity?: number | null;
+  cadence?: number | null;
+  cadenceUnit?: string | null;
+  calories?: number | null;
+  averageWeatherTemp?: number | null;
+  elapsedTime?: number | null;
+  effort?: number | null;
+  feel?: number | null;
+  /** The fault the last download met, in the engine's words. */
+  syncFailure?: FfiActivitySyncFailure | null;
+  /** Whether the source serves the activity as a stub, and what is offered for it. */
+  stub?: FfiStubVerdict;
 };
 
 /** What the phone serves for one activity's summary. */
@@ -44,9 +52,6 @@ export type Detail = {
   cadenceUnit?: FfiCadenceUnit;
 };
 
-export type Summary = Methods['feed.summary']['result'];
-export type Sparklines = Methods['feed.sparklines']['result'];
-
 export type FeedReads = {
   cards: Card[];
   /** Whether the phone holds more cards past those listed. */
@@ -54,8 +59,6 @@ export type FeedReads = {
   loadMore: () => void;
   /** The first page: loading, or the error that left the list empty. */
   first: ReadState<unknown> & { retry: () => void };
-  summary: Read<Methods['feed.summary']['result']>;
-  sparklines: Read<Methods['feed.sparklines']['result']>;
   /** Stored activities per sport family under the search and window; a family with none is absent. */
   familyCounts: Readonly<Partial<Record<string, number>>>;
   /** The activities the filter's text leaves under the chips and window; undefined until the phone answers. */
@@ -107,10 +110,6 @@ export function useFeed(filter: FeedFilter, focusId: string | null = null): Feed
     ),
   }));
   const pages = grown.key === filterKey ? grown.pages : 1;
-
-  const nowWallSeconds = useMemo(() => wallSeconds(settledNow()), []);
-  const summary = useRead('feed.summary', { nowWallSeconds });
-  const sparklines = useRead('feed.sparklines', { days: FEED_SPARKLINE_DAYS });
 
   const asks = Array.from({ length: pages }, (_, at) => ({
     method: 'feed.page',
@@ -196,8 +195,6 @@ export function useFeed(filter: FeedFilter, focusId: string | null = null): Feed
       ...(states[0] ?? { data: undefined, loading: false, refreshing: false, error: null }),
       retry: () => client.retry('feed.page', feedPageAsk(filter, 0)),
     },
-    summary,
-    sparklines,
     familyCounts,
     matched,
     total,

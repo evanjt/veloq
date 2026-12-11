@@ -258,40 +258,41 @@ fn disabled_sections_are_filtered_out() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_short_section_near_miss_is_not_a_record() {
-    // 5s sprint section. Best is 4.99s, this attempt 5.00s. The retired band
-    // called 0.2 % off a record.
-    let setup = setup();
-    insert_section(&setup.raw, "s1", "Sprint", 50.0);
-    insert_activity(&setup.raw, "a_best", 1_700_000_000, 50.0, 5);
-    insert_traversal(&setup.raw, "s1", "a_best", "same", 0, 50.0, 4.99);
-    insert_activity(&setup.raw, "a_now", 1_700_086_400, 50.0, 5);
-    insert_traversal(&setup.raw, "s1", "a_now", "same", 0, 50.0, 5.0);
+fn a_near_miss_at_any_length_of_effort_is_not_a_record() {
+    // The retired band called a near miss a record, scaled with the effort: 0.2 %
+    // off a 5 s sprint, and a whole second off a 30 minute climb.
+    // (label, section name, section length, whole seconds of the activity,
+    //  best time, this attempt)
+    let cases = [
+        (
+            "a_short_section_near_miss_is_not_a_record",
+            "Sprint",
+            50.0,
+            5,
+            4.99,
+            5.0,
+        ),
+        (
+            "a_long_section_near_miss_is_not_a_record_either",
+            "Long Climb",
+            5000.0,
+            1800,
+            1799.0,
+            1800.0,
+        ),
+    ];
+    for (label, name, length, seconds, best, now) in cases {
+        let setup = setup();
+        insert_section(&setup.raw, "s1", name, length);
+        insert_activity(&setup.raw, "a_best", 1_700_000_000, length, seconds);
+        insert_traversal(&setup.raw, "s1", "a_best", "same", 0, length, best);
+        insert_activity(&setup.raw, "a_now", 1_700_086_400, length, seconds);
+        insert_traversal(&setup.raw, "s1", "a_now", "same", 0, length, now);
 
-    let r = setup.engine.get_activity_section_encounters("a_now");
-    assert_eq!(r.len(), 1);
-    assert!(!r[0].is_pr, "5.00s did not beat 4.99s, so it is no record");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_long_section_near_miss_is_not_a_record_either() {
-    // 30 minute climb. Best 1799s, this attempt 1800s. The retired band scaled
-    // with the effort, so a whole second off half an hour read as a record.
-    // The length of the effort no longer buys the badge.
-    let setup = setup();
-    insert_section(&setup.raw, "s1", "Long Climb", 5000.0);
-    insert_activity(&setup.raw, "a_best", 1_700_000_000, 5000.0, 1800);
-    insert_traversal(&setup.raw, "s1", "a_best", "same", 0, 5000.0, 1799.0);
-    insert_activity(&setup.raw, "a_now", 1_700_086_400, 5000.0, 1800);
-    insert_traversal(&setup.raw, "s1", "a_now", "same", 0, 5000.0, 1800.0);
-
-    let r = setup.engine.get_activity_section_encounters("a_now");
-    assert_eq!(r.len(), 1);
-    assert!(
-        !r[0].is_pr,
-        "1800.0s did not beat 1799.0s, however long the climb"
-    );
+        let r = setup.engine.get_activity_section_encounters("a_now");
+        assert_eq!(r.len(), 1, "{label}");
+        assert!(!r[0].is_pr, "{label}: {now}s did not beat {best}s");
+    }
 }
 
 /// Expected behaviour: the site is not simply switched off. An attempt that

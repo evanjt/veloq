@@ -131,6 +131,7 @@ const RECUT_ARRIVALS: usize = 3;
 /// incrementally over the evidence cache; both then settle.
 /// Expected behaviour: the two engines hold the same section membership.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_pooled_cold_and_warm_detections_agree() {
     let _serial_state = super::serial_state();
     let activities = corpus();
@@ -202,6 +203,7 @@ fn test_pooled_cold_and_warm_detections_agree() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_detection_catalogue_stable_across_invocations() {
     let _serial_state = super::serial_state();
     let activities = corpus();

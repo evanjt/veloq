@@ -21,7 +21,6 @@ import {
   EmptyState,
   ErrorState,
   Skeleton,
-  SplitPane,
   TextField,
 } from '../ui';
 import type { Column } from '../ui';
@@ -234,101 +233,94 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
       {refused ? <ErrorState title={refused} /> : null}
       {live && focus ? (
         <>
-          <SplitPane
-            label={t('connectPage.live.divider')}
-            storageKey="live-split"
-            defaultRem={47.5}
-            minRem={30}
-            maxRem={87.5}
-            first={
-              <div id="live-sets">
-                <DataTable
-                  label={t('connectPage.live.all')}
-                  tableId="live-sets-table"
-                  columns={columns}
-                  rows={rows}
-                  rowKey={(row) => row.key}
-                  rowProps={(row) => ({
-                    'data-done': row.set.done,
-                    'data-live': here?.exercise === row.at && here?.set === row.index,
-                    'data-group-start': row.first,
-                  })}
-                />
-              </div>
-            }
-            second={
-              <Card label={t('connectPage.live.now')}>
-                {current && here ? (
-                  <div id="live-current">
-                    <h2 id="live-exercise">{liveExercise?.displayName}</h2>
-                    <p id="live-set">
-                      {t('connectPage.live.setOf', {
-                        set: current.setNumber,
-                        of: current.setCount,
-                      })}
-                    </p>
-                    <p id="live-values">
-                      {current.reps ?? '–'} × {current.displayWeight ?? '–'} {symbol}
-                    </p>
-                    <Button
-                      id="live-tick"
-                      variant="primary"
-                      onClick={() => void edit(completeSet(here.exercise, here.set))}
-                    >
-                      {t('connectPage.live.tick')}
-                    </Button>
-                  </div>
-                ) : (
-                  <p id="live-finished">{t('connectPage.live.finished')}</p>
-                )}
-                {left !== null ? (
-                  <p id="live-rest">
-                    {t('connectPage.live.rest', { time: clock(left) })}{' '}
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => void edit(liveEdit('endRest'))}
-                    >
-                      {t('connectPage.live.endRest')}
-                    </Button>
+          <div className="live-row">
+            <Card id="live-sets" label={t('connectPage.live.all')}>
+              <DataTable
+                label={t('connectPage.live.all')}
+                tableId="live-sets-table"
+                columns={columns}
+                rows={rows}
+                rowKey={(row) => row.key}
+                rowProps={(row) => ({
+                  'data-done': row.set.done,
+                  'data-live': here?.exercise === row.at && here?.set === row.index,
+                  'data-group-start': row.first,
+                })}
+              />
+            </Card>
+            <Card id="live-now" label={t('connectPage.live.now')}>
+              {current && here ? (
+                <div id="live-current">
+                  <h2 id="live-exercise">{liveExercise?.displayName}</h2>
+                  <p id="live-set">
+                    {t('connectPage.live.setOf', {
+                      set: current.setNumber,
+                      of: current.setCount,
+                    })}
                   </p>
-                ) : (
+                  <p id="live-values">
+                    {current.reps ?? '–'} × {current.displayWeight ?? '–'} {symbol}
+                  </p>
+                  <Button
+                    id="live-tick"
+                    variant="primary"
+                    onClick={() => void edit(completeSet(here.exercise, here.set))}
+                  >
+                    {t('connectPage.live.tick')}
+                  </Button>
+                </div>
+              ) : (
+                <p id="live-finished">{t('connectPage.live.finished')}</p>
+              )}
+              {left !== null ? (
+                <p id="live-rest">
+                  {t('connectPage.live.rest', { time: clock(left) })}{' '}
                   <Button
                     size="sm"
                     variant="secondary"
-                    onClick={() => void edit(liveEdit('startRest'))}
+                    onClick={() => void edit(liveEdit('endRest'))}
                   >
-                    {t('connectPage.live.startRest')}
+                    {t('connectPage.live.endRest')}
                   </Button>
-                )}
-                <p id="live-neighbours">
-                  {focus.previous
-                    ? t('connectPage.live.previous', {
-                        done: focus.previous.setsDone,
-                        of: focus.previous.setCount,
-                      })
-                    : null}{' '}
-                  {focus.next
-                    ? t('connectPage.live.next', {
-                        done: focus.next.setsDone,
-                        of: focus.next.setCount,
-                      })
-                    : null}
                 </p>
+              ) : (
                 <Button
                   size="sm"
-                  variant="ghost"
-                  onClick={() =>
-                    void edit(
-                      liveEdit('addSet', { exercise: here?.exercise ?? rows.at(-1)?.at ?? 0 })
-                    )
-                  }
+                  variant="secondary"
+                  onClick={() => void edit(liveEdit('startRest'))}
                 >
-                  {t('connectPage.workouts.addSet')}
+                  {t('connectPage.live.startRest')}
                 </Button>
-              </Card>
-            }
-          />
+              )}
+              {focus.previous ? (
+                <p id="live-previous" className="meta">
+                  {t('connectPage.live.previous', {
+                    done: focus.previous.setsDone,
+                    of: focus.previous.setCount,
+                  })}
+                </p>
+              ) : null}
+              {focus.next ? (
+                <p id="live-next" className="meta">
+                  {t('connectPage.live.next', {
+                    done: focus.next.setsDone,
+                    of: focus.next.setCount,
+                  })}
+                </p>
+              ) : null}
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  void edit(
+                    liveEdit('addSet', { exercise: here?.exercise ?? rows.at(-1)?.at ?? 0 })
+                  )
+                }
+              >
+                {t('connectPage.workouts.addSet')}
+              </Button>
+            </Card>
+          </div>
           <Card label={t('connectPage.live.volumeByExercise')}>
             <CardHeader title={t('connectPage.live.volumeByExercise')} />
             <div id="live-chart">

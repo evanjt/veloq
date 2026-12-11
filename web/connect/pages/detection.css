@@ -1,0 +1,281 @@
+/* The detection lab: the controls in a column beside the map, the map filling the rest of the
+   window, and under it the table of what a preview changes. The page is bound to the window, so
+   a slider is never tuned with the map out of view. */
+
+#detection-lab {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  row-gap: var(--web-space-sm-plus);
+  height: calc(100vh - var(--web-layout-topbar) - 2 * var(--page-gutter));
+}
+
+.lab-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-md);
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--web-space-md);
+  background: var(--card);
+  border: var(--stroke-1) solid var(--border);
+  border-radius: var(--web-radius-lg);
+}
+
+.lab-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-sm);
+}
+
+.lab-heading {
+  margin: 0;
+  font-size: var(--web-type-body-size);
+  line-height: var(--web-type-body-line);
+  font-weight: 600;
+}
+
+.lab-areas,
+.lab-values,
+.lab-counts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lab-areas {
+  gap: var(--web-space-xxs);
+}
+
+.lab-values {
+  gap: var(--web-space-md);
+}
+
+.lab-counts {
+  gap: var(--web-space-xxs);
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+}
+
+/* A count the map draws in a colour of its own opens with a short line in that colour: routes
+   merging in the warning fill, dropped routes faded as the map fades them. */
+.lab-counts li[data-legend] {
+  display: flex;
+  align-items: center;
+  gap: var(--web-space-xs);
+}
+
+.lab-counts li[data-legend]::before {
+  content: '';
+  flex: none;
+  width: var(--web-space-md);
+  height: var(--stroke-3);
+  border-radius: var(--stroke-3);
+}
+
+.lab-counts li[data-legend='merging']::before {
+  background: var(--colour-warning-fill);
+}
+
+.lab-counts li[data-legend='dropped']::before {
+  background: var(--colour-icon-muted);
+  opacity: 0.3;
+}
+
+/* One riding area: its name, then how often it is visited, the chosen one outlined. */
+.lab-area {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--web-space-sm);
+  padding: var(--web-space-xs) var(--web-space-sm);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  background: transparent;
+  border: var(--stroke-1) solid transparent;
+  border-radius: var(--web-radius-sm);
+  cursor: pointer;
+}
+
+.lab-area:hover {
+  background: var(--colour-fill-neutral);
+}
+
+.lab-area[aria-pressed='true'] {
+  background: var(--colour-surface-tinted);
+  border-color: var(--colour-action-primary);
+}
+
+.lab-area-name {
+  flex: 1;
+}
+
+.lab-area-visits {
+  color: var(--colour-text-secondary);
+  font-size: var(--web-type-small-size);
+  font-variant-numeric: var(--web-numerals);
+}
+
+/* A value: its number field over its slider. */
+.lab-value {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-xs);
+}
+
+.lab-value .note,
+.lab-changes .note {
+  margin: 0;
+  color: var(--colour-text-secondary);
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+}
+
+.lab-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--web-space-sm);
+  margin: 0;
+  font-size: var(--web-type-small-size);
+}
+
+.lab-progress progress {
+  flex: 1;
+}
+
+.lab-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-sm);
+  margin-top: auto;
+}
+
+.lab-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--web-space-sm);
+}
+
+.lab-map-and-changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-sm);
+  height: 100%;
+  min-height: 0;
+}
+
+#detection-lab-map {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--card);
+  border: var(--stroke-1) solid var(--border);
+  border-radius: var(--web-radius-lg);
+}
+
+.lab-changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-xs);
+  max-height: 35%;
+  overflow-y: auto;
+  padding: var(--web-space-sm) var(--web-space-md);
+  background: var(--card);
+  border: var(--stroke-1) solid var(--border);
+  border-radius: var(--web-radius-lg);
+}
+
+.lab-changes table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--web-type-small-size);
+  font-variant-numeric: var(--web-numerals);
+}
+
+.lab-changes th,
+.lab-changes td {
+  padding: var(--web-space-xxs) var(--web-space-sm);
+  text-align: start;
+  border-bottom: var(--stroke-1) solid var(--border);
+}
+
+.lab-changes tr[aria-selected='true'] td {
+  background: var(--colour-surface-tinted);
+}
+
+/* Below this content width the controls sit over the map in one column. */
+@container content (max-width: 68.75rem) {
+  #detection-lab {
+    height: auto;
+  }
+
+  #detection-lab-map {
+    min-height: 45vh;
+  }
+}
+
+.lab-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--web-space-md);
+}
+
+.lab-top header {
+  margin-left: auto;
+}
+
+.lab-subtitle {
+  margin: 0;
+  color: var(--colour-text-secondary);
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+}
+
+.lab-body {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  row-gap: var(--web-space-sm);
+  min-height: 0;
+}
+
+.lab-area-index {
+  min-width: 1.5em;
+  color: var(--colour-text-secondary);
+  font-variant-numeric: var(--web-numerals);
+}
+
+.lab-card {
+  position: absolute;
+  top: var(--web-space-md);
+  left: var(--web-space-md);
+  right: var(--web-space-md);
+  z-index: 1;
+  padding: var(--web-space-sm) var(--web-space-md);
+  background: var(--card);
+  border: var(--stroke-1) solid var(--border);
+  border-radius: var(--web-radius-lg);
+}
+
+.lab-legend {
+  position: absolute;
+  left: var(--web-space-md);
+  bottom: var(--web-space-md);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-xxs);
+  margin: 0;
+  padding: var(--web-space-sm) var(--web-space-md);
+  list-style: none;
+  background: var(--card);
+  border: var(--stroke-1) solid var(--border);
+  border-radius: var(--web-radius-lg);
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+}

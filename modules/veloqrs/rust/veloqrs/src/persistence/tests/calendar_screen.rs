@@ -309,6 +309,33 @@ fn a_weeks_totals_are_its_activities_and_the_figures_insights_reads_for_that_wee
 }
 
 #[test]
+fn the_weeks_grain_keeps_planned_events_without_their_steps() {
+    let mut engine = library(0);
+    let mut event = workout(7010, "2026-01-14", 3_600, 55, None);
+    event["description"] = serde_json::json!("- 10m 60%\n- 20m 90%");
+    event["icu_ctl"] = serde_json::json!(48.5);
+    plan(&mut engine, &[event]);
+    let days = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Days));
+    let weeks = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Weeks));
+    let on = |screen: &FfiCalendarScreen| {
+        screen
+            .days
+            .iter()
+            .find(|d| d.date == "2026-01-14")
+            .unwrap()
+            .events
+            .clone()
+    };
+    let (full, kept) = (on(&days), on(&weeks));
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].id, 7010.0);
+    assert_eq!(kept[0].fitness, Some(48.5));
+    assert_eq!(full[0].fitness, Some(48.5));
+    assert_eq!(kept[0].training_load, Some(55.0));
+    assert!(kept[0].description.is_none() && kept[0].lines.is_empty() && kept[0].bar.is_empty());
+}
+
+#[test]
 fn a_planned_workout_and_the_activity_that_answered_it_name_each_other() {
     let mut engine = library(0);
     plan(
@@ -365,11 +392,13 @@ fn the_weeks_grain_over_a_year_answers_fifty_three_weeks_and_no_activity_rows() 
     assert_eq!(screen.days.len(), 365);
     assert_eq!(screen.weeks.len(), 53);
     assert_eq!(screen.weeks[0].start, "2025-12-29");
+    assert!(screen.days.iter().all(|d| d.activities.is_empty()));
     assert!(
         screen
             .days
             .iter()
-            .all(|d| d.activities.is_empty() && d.events.is_empty())
+            .flat_map(|d| &d.events)
+            .all(|e| e.lines.is_empty() && e.bar.is_empty() && e.description.is_none())
     );
     let jan7 = screen.days.iter().find(|d| d.date == "2026-01-07").unwrap();
     assert_eq!(jan7.load.activity_count, 1);

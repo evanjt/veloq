@@ -12,6 +12,7 @@ import { Text } from 'react-native';
 
 import { useActivityDetailData } from '@/features/activity/hooks/useActivityDetailData';
 import { useSectionDetailData } from '@/features/routes/hooks/useSectionDetailData';
+import { ffiActivityDetailData } from '../__shared__/ffiActivityDetailData';
 
 jest.mock('veloqrs', () =>
   require('../__shared__/veloqrsStub').withOverrides({
@@ -32,18 +33,7 @@ jest.mock('@/shared/native/engine', () => ({
 
 /** Only the counts matter here, so the rest of the bundle is empty. */
 function activityDetail(activityCount: number) {
-  return {
-    activityCount,
-    sectionCount: 0,
-    routeGroups: [],
-    matchedSections: [],
-    customSections: [],
-    encounters: [],
-    memberships: [],
-    highlights: { indicators: [], routeHighlights: [], newGround: [], strengthCards: [] },
-    sectionTraces: [],
-    prSectionIds: [],
-  };
+  return ffiActivityDetailData({ activityCount });
 }
 
 function sectionDetail(activityCount: number) {

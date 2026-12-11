@@ -1,13 +1,16 @@
 // The bulk actions that export a table's selection as one zip of GPX or FIT. A format the phone
-// does not list has no action. A run shows its progress and can be cancelled, a second run cannot
-// start while one is in flight, and the outcome is one toast that names a read that failed apart
-// from a row that has no file.
+// does not list has no action. A selection of activities the export builder takes opens it, with
+// the selection and the format chosen; any other selection is exported row by row here. A run
+// shows its progress and can be cancelled, a second run cannot start while one is in flight, and
+// the outcome is one toast that names a read that failed apart from a row that has no file.
 
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { exportDay } from './exportArchive';
+import { go, parse } from './router';
 import {
+  builderHrefOf,
   exportSelection,
   selectionListed,
   type SelectionFormat,
@@ -35,6 +38,11 @@ export function useSelectionExport<Row>(
 
   const start = async (format: SelectionFormat, rows: readonly SelectionRow[]) => {
     if (controller.current) return;
+    const builder = builderHrefOf(queries, kind, format, rows);
+    if (builder !== null) {
+      go(parse(builder));
+      return;
+    }
     const abort = new AbortController();
     controller.current = abort;
     setRunning({ format, done: 0, total: rows.length });

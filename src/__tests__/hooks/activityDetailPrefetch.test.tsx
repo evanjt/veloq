@@ -14,6 +14,7 @@ import {
   prefetchActivityDetailData,
   useActivityDetailData,
 } from '@/features/activity/hooks/useActivityDetailData';
+import { ffiActivityDetailData } from '../__shared__/ffiActivityDetailData';
 
 jest.mock('veloqrs', () =>
   require('../__shared__/veloqrsStub').withOverrides({
@@ -30,18 +31,7 @@ jest.mock('@/shared/native/engine', () => ({
 }));
 
 function activityDetail(activityCount: number) {
-  return {
-    activityCount,
-    sectionCount: 0,
-    routeGroups: [],
-    matchedSections: [],
-    customSections: [],
-    encounters: [],
-    memberships: [],
-    highlights: { indicators: [], routeHighlights: [], newGround: [], strengthCards: [] },
-    sectionTraces: [],
-    prSectionIds: [],
-  };
+  return ffiActivityDetailData({ activityCount });
 }
 
 /** An engine whose reads are counted and whose channels can be fired by hand. */

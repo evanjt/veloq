@@ -71,7 +71,7 @@ describe('the page answers cluster requests from a Promise-only source', () => {
     ]);
   });
 
-  it('posts no leaves when the source rejects', async () => {
+  vaultIt('posts no leaves when the source rejects', async () => {
     const { posted, veloq } = runPage(promiseSource('reject'));
 
     veloq.clusterLeaves('req_2', 'clusters', 7, 100, 0);
@@ -91,7 +91,7 @@ describe('the page answers cluster requests from a Promise-only source', () => {
     expect(posted).toEqual([{ type: 'clusterExpansionZoom', requestId: 'req_3', zoom: 14 }]);
   });
 
-  it('posts a null zoom when the source rejects', async () => {
+  vaultIt('posts a null zoom when the source rejects', async () => {
     const { posted, veloq } = runPage(promiseSource('reject'));
 
     veloq.clusterExpansionZoom('req_4', 'clusters', 7);
@@ -100,7 +100,7 @@ describe('the page answers cluster requests from a Promise-only source', () => {
     expect(posted).toEqual([{ type: 'clusterExpansionZoom', requestId: 'req_4', zoom: null }]);
   });
 
-  it('posts the empty answers when the source is missing', async () => {
+  vaultIt('posts the empty answers when the source is missing', async () => {
     const { posted, veloq } = runPage(undefined);
 
     veloq.clusterLeaves('req_5', 'clusters', 7, 100, 0);

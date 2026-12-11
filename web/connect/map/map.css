@@ -52,21 +52,6 @@
   overflow-y: auto;
 }
 
-.map-panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--web-space-sm);
-  padding: var(--web-space-xs) var(--web-space-xs) 0 var(--web-space-sm-plus);
-}
-
-.map-panel-head h2 {
-  margin: 0;
-  font-size: var(--web-type-title-size);
-  line-height: var(--web-type-title-line);
-  font-weight: var(--web-type-title-weight);
-}
-
 .map-panel,
 .map-float {
   --ui-button-min-height: var(--map-button);
@@ -93,14 +78,6 @@
   padding-inline: var(--web-space-sm);
 }
 
-.map-filters {
-  display: flex;
-  flex-direction: column;
-  gap: var(--web-space-sm);
-  padding: var(--web-space-sm-plus);
-  border-bottom: var(--stroke-1) solid var(--colour-border);
-}
-
 /* The list is the first pane of the split, not a panel floating over the map. */
 #map-list {
   --ui-segment-padding: var(--web-space-xs);
@@ -114,26 +91,17 @@
   border-radius: 0;
 }
 
-.map-list-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--web-space-xs-plus);
-  padding: var(--web-space-sm) var(--web-space-sm-plus) 0;
-}
-
-#map-summary {
-  margin: 0;
-  font-size: var(--web-type-caption-size);
-  line-height: var(--web-type-caption-line);
-  color: var(--colour-text-secondary);
-}
-
 .map-list-table {
   flex: 1;
   min-height: 0;
   overflow: auto;
   --ui-table-sticky-top: 0;
   scroll-padding-top: var(--web-size-row);
+}
+
+/* The list header heads the pane in its padding, the table's rows run to its edges. */
+#map-list .map-list-head {
+  padding: var(--web-space-sm) var(--web-space-sm-plus) 0;
 }
 
 .map-list-table tbody tr[data-lit] {
@@ -282,6 +250,18 @@
 
 #map-bottom > * {
   pointer-events: auto;
+}
+
+#map-tracks-notice {
+  position: absolute;
+  left: var(--map-inset);
+  top: var(--map-inset);
+  max-width: 20rem;
+  margin: 0;
+  padding: var(--web-space-sm);
+  z-index: var(--layer-raised);
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
 }
 
 #map-legend {
@@ -648,6 +628,50 @@
   color: var(--text);
   border: var(--stroke-1) solid var(--colour-border);
   border-radius: var(--web-radius-lg);
+}
+
+/* The list pane of Routes and Sections runs the height of the page, and past it with a long
+   list. */
+:is(#routes-list, #sections-list) {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.list-card {
+  flex: 1;
+}
+
+/* Routes and Sections set the card in a column of its own beside the map, which keeps the rest of
+   the width. Below the stacking width the card follows the map in the one column. */
+.map-and-preview {
+  display: flex;
+  gap: var(--web-space-sm-plus);
+  height: 100%;
+  min-height: 0;
+}
+
+.map-and-preview > .pane {
+  flex: 1;
+  min-width: 0;
+}
+
+.map-and-preview > .selection-card {
+  position: static;
+  flex: none;
+  width: var(--web-layout-selection-panel);
+  max-height: none;
+}
+
+@container content (max-width: 68.75rem) {
+  .map-and-preview {
+    flex-direction: column;
+    height: auto;
+  }
+
+  .map-and-preview > .selection-card {
+    width: auto;
+  }
 }
 
 .selection-card-head {

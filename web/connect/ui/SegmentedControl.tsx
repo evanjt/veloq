@@ -1,10 +1,18 @@
 // A single-choice group drawn as a track with a raised thumb under the chosen segment. It is a
 // radio group: the group is named by a visible label (`hideLabel` keeps the name for assistive
-// technology only), the chosen segment is `aria-checked`, and the arrow keys move the choice.
+// technology only), the chosen segment is `aria-checked`, and the arrow keys move the choice. A
+// segment may be disabled with a reason, which it carries as its title; the arrows pass over it.
 
 import { useId, useRef, type KeyboardEvent } from 'react';
 
-export type Segment<T extends string> = { value: T; label: string };
+export type Segment<T extends string> = {
+  value: T;
+  label: string;
+  /** The segment cannot be chosen. */
+  disabled?: boolean;
+  /** Why a disabled segment cannot be chosen. */
+  reason?: string;
+};
 
 export function SegmentedControl<T extends string>(props: {
   id?: string;
@@ -31,7 +39,12 @@ export function SegmentedControl<T extends string>(props: {
           : 0;
     if (step === 0 || props.options.length === 0) return;
     event.preventDefault();
-    const next = props.options[(from + step + props.options.length) % props.options.length];
+    const count = props.options.length;
+    let next: Segment<T> | undefined;
+    for (let moved = 1; moved < count && !next; moved += 1) {
+      const candidate = props.options[(from + step * moved + count * moved) % count];
+      if (candidate && !candidate.disabled) next = candidate;
+    }
     if (!next) return;
     props.onChange(next.value);
     const buttons = group.current?.querySelectorAll<HTMLElement>('[role="radio"]');
@@ -63,8 +76,12 @@ export function SegmentedControl<T extends string>(props: {
               type="button"
               role="radio"
               aria-checked={on}
+              disabled={option.disabled}
+              title={option.disabled ? option.reason : undefined}
               tabIndex={on || (chosen === -1 && at === 0) ? 0 : -1}
-              onClick={() => props.onChange(option.value)}
+              onClick={() => {
+                if (!option.disabled) props.onChange(option.value);
+              }}
               onKeyDown={(event) => move(event, at)}
             >
               {option.label}

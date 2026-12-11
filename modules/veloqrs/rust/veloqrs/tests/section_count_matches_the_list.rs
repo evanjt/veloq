@@ -38,6 +38,7 @@ fn engine_with_sections() -> (PersistentEngine, TempDir) {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_disabled_section_leaves_the_count() {
     let (mut engine, _dir) = engine_with_sections();
     let before = engine.get_section_count();
@@ -54,6 +55,7 @@ fn a_disabled_section_leaves_the_count() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_superseded_section_leaves_the_count() {
     let (mut engine, _dir) = engine_with_sections();
     let summaries = engine.get_section_summaries();
@@ -90,6 +92,7 @@ fn a_superseded_section_leaves_the_count() {
 /// With nothing hidden the two must still agree, or the fix has only moved
 /// the disagreement.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn nothing_hidden_still_counts_every_section() {
     let (engine, _dir) = engine_with_sections();
     assert_eq!(
@@ -101,6 +104,7 @@ fn nothing_hidden_still_counts_every_section() {
 /// Every section hidden is zero, not "some exist": the health check
 /// redetects on that zero, and the section list gates its empty state on it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn hiding_every_section_counts_none() {
     let (mut engine, _dir) = engine_with_sections();
     for s in engine.get_section_summaries() {

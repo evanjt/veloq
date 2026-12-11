@@ -66,6 +66,8 @@ function check(root: string): { status: number | null; output: string } {
   delete env.ANDROID_HOME;
   delete env.ANDROID_SDK_ROOT;
   delete env.JAVA_HOME;
+  // The toolchain check passes at once under CI, so a runner that sets it would never refuse.
+  delete env.CI;
   const run = spawnSync('sh', ['scripts/check-android-jvm.sh'], {
     cwd: root,
     // `env` is gitFreeEnv() with the Android SDK and the JDK taken out.

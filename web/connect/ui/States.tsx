@@ -26,6 +26,8 @@ const CARD_COUNT = 4;
 export function Skeleton(props: {
   lines?: number;
   fill?: boolean;
+  /** Takes the height a long scrolling table fills, so the rows that replace it do not push the page. */
+  tall?: boolean;
   shape?: SkeletonShape | undefined;
   label: string;
 }) {
@@ -36,6 +38,7 @@ export function Skeleton(props: {
       data-kit="skeleton"
       data-shape={shape}
       data-fill={props.fill || undefined}
+      data-tall={props.tall || undefined}
       role="status"
       aria-busy="true"
       aria-label={props.label}

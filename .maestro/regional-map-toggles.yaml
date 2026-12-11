@@ -5,6 +5,7 @@
 
 appId: ${APP_ID}
 tags:
+  - core
   - tier2
   - pack-map
 ---
@@ -75,5 +76,20 @@ tags:
           id: "map-toggle-sections"
       - takeScreenshot: "screenshots/regional-map-sections-toggled"
 
+# A short burst of repeated toggling, then the map must still answer.
+- repeat:
+    times: 3
+    commands:
+      - tapOn:
+          id: "map-toggle-activities"
+          optional: true
+      - tapOn:
+          id: "map-toggle-routes"
+          optional: true
+      - tapOn:
+          id: "map-toggle-sections"
+          optional: true
+- assertVisible:
+    id: "map-screen"
 - assertNotVisible:
     text: "NaN"

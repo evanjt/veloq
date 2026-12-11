@@ -13,6 +13,7 @@ import {
   prefetchActivityDetailData,
   useActivityDetailData,
 } from '@/features/activity/hooks/useActivityDetailData';
+import { ffiActivityDetailData } from '../__shared__/ffiActivityDetailData';
 
 jest.mock('veloqrs', () =>
   require('../__shared__/veloqrsStub').withOverrides({
@@ -30,20 +31,7 @@ jest.mock('@/shared/native/engine', () => ({
 
 type Listener = (payload?: unknown) => void;
 
-const bundle = {
-  activityCount: 1,
-  sectionCount: 2,
-  routeGroups: [],
-  matchedSections: [],
-  customSections: [],
-  encounters: [],
-  memberships: [],
-  highlights: { indicators: [], routeHighlights: [], newGround: [], strengthCards: [] },
-  sectionTraces: [],
-  prSectionIds: [],
-  maxHr: 180,
-  hrZones: [],
-};
+const bundle = ffiActivityDetailData({ sectionCount: 2, maxHr: 180 });
 
 const lockFailed = { tag: 'Database' };
 

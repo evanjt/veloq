@@ -21,7 +21,7 @@ jest.mock('@/shared/app/SyncDateRangeStore', () => ({
     select({ hasExpanded: true, markExpansionProcessed: mockProcessed }),
 }));
 
-describe('useRouteReoptimisation', () => {
+describe('markExpansionProcessed write after the reoptimisation request', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('marks the expansion processed when the engine took the request', async () => {

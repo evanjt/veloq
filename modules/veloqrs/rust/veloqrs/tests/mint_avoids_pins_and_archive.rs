@@ -18,46 +18,39 @@ fn open() -> (TempDir, PersistentEngine, String) {
 }
 
 #[test]
-fn a_pinned_id_is_never_free_to_mint() {
-    let (_dir, engine, db_path) = open();
-
-    let conn = Connection::open(&db_path).expect("open");
-    conn.execute(
-        "INSERT INTO section_pins (section_id, version) VALUES ('pinned-ghost', 3)",
-        [],
-    )
-    .expect("insert pin");
-    drop(conn);
-
-    assert!(
-        engine
-            .section_ids_a_mint_must_avoid()
-            .expect("ids")
-            .contains("pinned-ghost"),
-        "a pin outlives the sections row, so its id is still taken"
-    );
-}
-
-#[test]
-fn an_archived_id_is_never_free_to_mint() {
-    let (_dir, engine, db_path) = open();
-
-    let conn = Connection::open(&db_path).expect("open");
-    conn.execute(
-        "INSERT INTO section_history (section_id, kind, details)
+fn a_pinned_or_archived_id_is_never_free_to_mint() {
+    // (label, the row that keeps the id taken, the id, why it stays taken)
+    let cases = [
+        (
+            "a_pinned_id_is_never_free_to_mint",
+            "INSERT INTO section_pins (section_id, version) VALUES ('pinned-ghost', 3)",
+            "pinned-ghost",
+            "a pin outlives the sections row, so its id is still taken",
+        ),
+        (
+            "an_archived_id_is_never_free_to_mint",
+            "INSERT INTO section_history (section_id, kind, details)
          VALUES ('archived-ghost', 'archived', '{\"token\":\"cutover-1\"}')",
-        [],
-    )
-    .expect("insert archived state");
-    drop(conn);
+            "archived-ghost",
+            "an archived state can be rolled back to, so its id is still spoken for",
+        ),
+    ];
+    for (label, insert, id, why) in cases {
+        let (_dir, engine, db_path) = open();
 
-    assert!(
-        engine
-            .section_ids_a_mint_must_avoid()
-            .expect("ids")
-            .contains("archived-ghost"),
-        "an archived state can be rolled back to, so its id is still spoken for"
-    );
+        let conn = Connection::open(&db_path).expect("open");
+        conn.execute(insert, [])
+            .expect("insert the row that keeps the id");
+        drop(conn);
+
+        assert!(
+            engine
+                .section_ids_a_mint_must_avoid()
+                .expect("ids")
+                .contains(id),
+            "{label}: {why}"
+        );
+    }
 }
 
 #[test]

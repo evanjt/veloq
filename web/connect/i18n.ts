@@ -7,6 +7,7 @@ import { initReactI18next } from 'react-i18next';
 
 import { resolveLocaleChain } from '../../src/i18n/resolveLocale';
 import type { SupportedLocale } from '../../src/i18n/types';
+import { setNumberLocale } from './format';
 import namespaces from './namespaces.json';
 
 /** The namespaces a chunk holds; the build writes the same list into each. */
@@ -94,6 +95,11 @@ export async function changeLanguage(env: LocaleEnv, instance: i18n, tag: string
   await instance.changeLanguage(tag);
   env.setLanguage(tag);
   env.store(tag);
+}
+
+/** Switches the page to a locale, keeps the choice, and draws numbers in it. The one switch of the language. */
+export function chooseLanguage(instance: i18n, tag: string): Promise<void> {
+  return changeLanguage(browserLocaleEnv(), instance, tag).then(() => setNumberLocale(tag));
 }
 
 export function browserLocaleEnv(): LocaleEnv {

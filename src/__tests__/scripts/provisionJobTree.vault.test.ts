@@ -233,6 +233,25 @@ it('links the main checkout’s install with veloqrs the tree’s own, and insta
   expect(count(npmLog())).toBe(0);
 });
 
+it('brings the main checkout’s google-services.json into a tree that has none, and keeps its own', () => {
+  const { main, first, second } = fixture();
+  write(main, 'google-services.json', '{"project_info":"main"}');
+  write(second, 'google-services.json', '{"project_info":"own"}');
+
+  expect(provision(first).status).toBe(0);
+  expect(provision(second).status).toBe(0);
+
+  expect(readFileSync(join(first, 'google-services.json'), 'utf8')).toBe('{"project_info":"main"}');
+  expect(readFileSync(join(second, 'google-services.json'), 'utf8')).toBe('{"project_info":"own"}');
+});
+
+it('provisions a tree when the main checkout holds no google-services.json', () => {
+  const { first } = fixture();
+
+  expect(provision(first).status).toBe(0);
+  expect(existsSync(join(first, 'google-services.json'))).toBe(false);
+});
+
 it('builds the engine for the first tree at a Rust source and none for the second', () => {
   const { first, second } = fixture();
 

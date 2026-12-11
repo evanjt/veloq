@@ -548,6 +548,14 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
             "INSERT INTO garmin_link_unresolved (activity_id, candidates) VALUES (?1, 2)",
         ),
         (
+            "activity_edits",
+            "INSERT INTO activity_edits (activity_id, name, edited_at) VALUES (?1, 'n', 0)",
+        ),
+        (
+            "stored_part_repairs",
+            "INSERT INTO stored_part_repairs (activity_id, part, noted_at) VALUES (?1, 'track', 0)",
+        ),
+        (
             "eftp_changes",
             "INSERT INTO eftp_changes (activity_id, date, eftp, delta, activity_name)
              VALUES (?1, 0, 250.0, 0.0, 'n')",
@@ -631,6 +639,7 @@ const ATHLETE_DECISIONS: &[&str] = &[
     "heatmap_hidden_activities",
     "exercise_set_corrections",
     "import_entries",
+    "activity_edits",
 ];
 
 fn keyed_rows(db: &Connection, table: &str, id: &str) -> i64 {

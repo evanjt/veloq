@@ -3,7 +3,8 @@
  *
  * The platform is a port, so the read logic holds no native import. A day is
  * the local calendar day of the reading. A night of sleep belongs to the day
- * it ends, and its stages are summed. SDNN is the day's mean, stored with the
+ * it ends, and its stages are summed, with time two sources both recorded
+ * counted once. SDNN is the day's mean, stored with the
  * method `sdnn` so it is never compared with an RMSSD day. Resting heart rate
  * is the day's last reading, body mass the day's last weighing. Sleep score,
  * load and self-report are not Apple Health's to give and are never sent.
@@ -100,6 +101,33 @@ function readings(list: AppleReading[]): Map<string, AppleReading[]> {
   return byDay;
 }
 
+/**
+ * The asleep intervals with their overlaps merged, so samples one night holds
+ * from two sources count once. Intervals that only touch stay apart, so the
+ * stages of one source keep summing. A merged block takes the offset of the
+ * interval that ends it, so it lands on the day it ends.
+ */
+function sleepBlocks(list: AppleSleepInterval[]): AppleSleepInterval[] {
+  const valid = list.filter((s) => {
+    const secs = s.endUnix - s.startUnix;
+    return Number.isFinite(secs) && secs > 0;
+  });
+  valid.sort((a, b) => a.startUnix - b.startUnix);
+  const blocks: AppleSleepInterval[] = [];
+  for (const s of valid) {
+    const last = blocks[blocks.length - 1];
+    if (last && s.startUnix < last.endUnix) {
+      if (s.endUnix > last.endUnix) {
+        last.endUnix = s.endUnix;
+        last.utcOffsetSecs = s.utcOffsetSecs;
+      }
+    } else {
+      blocks.push({ ...s });
+    }
+  }
+  return blocks;
+}
+
 /** The days a read holds, oldest first, from `sinceDate` on. */
 function wellnessDays(data: AppleWellnessRead, sinceDate: string | null): PlatformWellnessDay[] {
   const days = new Map<string, PlatformWellnessDay>();
@@ -115,11 +143,9 @@ function wellnessDays(data: AppleWellnessRead, sinceDate: string | null): Platfo
     day.hrvMethod = APPLE_HRV_METHOD;
   }
   const slept = new Map<string, number>();
-  for (const s of data.sleep) {
-    const secs = s.endUnix - s.startUnix;
-    if (!Number.isFinite(secs) || secs <= 0) continue;
-    const date = localDate(s.endUnix, s.utcOffsetSecs);
-    slept.set(date, (slept.get(date) ?? 0) + secs);
+  for (const block of sleepBlocks(data.sleep)) {
+    const date = localDate(block.endUnix, block.utcOffsetSecs);
+    slept.set(date, (slept.get(date) ?? 0) + (block.endUnix - block.startUnix));
   }
   for (const [date, secs] of slept) dayOf(days, date).sleepSecs = Math.round(secs);
   return [...days.values()]

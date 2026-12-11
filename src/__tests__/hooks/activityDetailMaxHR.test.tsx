@@ -13,6 +13,7 @@ import {
   prefetchActivityDetailData,
   useActivityDetailData,
 } from '@/features/activity/hooks/useActivityDetailData';
+import { ffiActivityDetailData } from '../__shared__/ffiActivityDetailData';
 
 jest.mock('veloqrs', () =>
   require('../__shared__/veloqrsStub').withOverrides({
@@ -32,22 +33,22 @@ type Listener = (payload?: unknown) => void;
 
 function engineAnswering(maxHr: () => number) {
   const listeners: Record<string, Set<Listener>> = {};
-  const getActivityDetailData = jest.fn(() => ({
-    activityCount: 1,
-    sectionCount: 0,
-    routeGroups: [],
-    matchedSections: [],
-    customSections: [],
-    encounters: [],
-    memberships: [],
-    highlights: { indicators: [], routeHighlights: [], newGround: [], strengthCards: [] },
-    sectionTraces: [],
-    prSectionIds: [],
-    maxHr: maxHr(),
-    maxHrSource: FfiMaxHrSource.SportSettings,
-    hrZones: [],
-    ledgerChanges: [{ eventId: 7, sectionId: 's1', relation: 'around' }],
-  }));
+  const getActivityDetailData = jest.fn(() =>
+    ffiActivityDetailData({
+      maxHr: maxHr(),
+      maxHrSource: FfiMaxHrSource.SportSettings,
+      ledgerChanges: [
+        {
+          eventId: 7,
+          sectionId: 's1',
+          sectionType: 'custom',
+          at: '2026-01-01T00:00:00Z',
+          kind: 'moved',
+          relation: 'around',
+        },
+      ],
+    })
+  );
   const engine = {
     subscribe: (event: string, listener: Listener) => {
       (listeners[event] ??= new Set()).add(listener);

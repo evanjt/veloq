@@ -18,7 +18,7 @@ describe('sameXCoords', () => {
     expect(sameXCoords([], [], identity)).toBe(true);
   });
 
-  it('does not match an empty cache against points', () => {
+  vaultIt('does not match an empty cache against points', () => {
     expect(sameXCoords([], [at(0)], identity)).toBe(false);
   });
 

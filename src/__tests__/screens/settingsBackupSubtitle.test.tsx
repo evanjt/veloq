@@ -11,7 +11,11 @@ import React from 'react';
 import { render, within } from '@testing-library/react-native';
 
 import SettingsScreen from '@/app/(tabs)/settings';
-import { getLastBackupTimestamp, isAutoBackupEnabled } from '@/features/settings/lib/autobackup';
+import {
+  getLastBackupTimestamp,
+  isAutoBackupEnabled,
+  isBackupPausedForRecoveryKey,
+} from '@/features/settings/lib/autobackup';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 
@@ -53,6 +57,7 @@ jest.mock('@/shared/storage/gpsStorage', () => ({
 jest.mock('@/features/settings/lib/autobackup', () => ({
   getLastBackupTimestamp: jest.fn(),
   isAutoBackupEnabled: jest.fn(),
+  isBackupPausedForRecoveryKey: jest.fn(),
 }));
 
 jest.mock('@/features/settings/components/EditScreensRow', () => ({
@@ -76,6 +81,8 @@ jest.mock('@/features/settings', () => ({
     jest.requireMock('@/features/settings/lib/autobackup').getLastBackupTimestamp(),
   useAutoBackupEnabled: () =>
     jest.requireMock('@/features/settings/lib/autobackup').isAutoBackupEnabled(),
+  useBackupPausedForKey: () =>
+    jest.requireMock('@/features/settings/lib/autobackup').isBackupPausedForRecoveryKey(),
   ActivityHistoryRow: () => null,
   EditScreensRow: () => null,
   RecordingPermissionSection: jest.requireActual(
@@ -92,7 +99,12 @@ const readTimestamp = getLastBackupTimestamp as jest.MockedFunction<() => number
 
 const readEnabled = isAutoBackupEnabled as jest.MockedFunction<() => boolean>;
 
-beforeEach(() => readEnabled.mockReturnValue(true));
+const readPaused = isBackupPausedForRecoveryKey as jest.MockedFunction<() => boolean>;
+
+beforeEach(() => {
+  readEnabled.mockReturnValue(true);
+  readPaused.mockReturnValue(false);
+});
 
 /** The nav row renders its title then its subtitle, so the subtitle is the last line. */
 /** A backup date as the Japanese app language writes a day: "2026年1月15日". */
@@ -155,5 +167,12 @@ describe('Settings auto-backup subtitle', () => {
     readTimestamp.mockReturnValue(null);
     const screen = await render(<SettingsScreen />);
     expect(backupSubtitle(screen)).toBe('common.off');
+  });
+
+  it('says the backup is paused for the recovery key in place of the date', async () => {
+    readPaused.mockReturnValue(true);
+    readTimestamp.mockReturnValue(Date.UTC(2026, 0, 15, 12));
+    const screen = await render(<SettingsScreen />);
+    expect(backupSubtitle(screen)).toBe('backup.pausedForKey');
   });
 });

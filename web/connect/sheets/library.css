@@ -1,0 +1,52 @@
+/* The library page's rules, added with its script rather than carried by the first open. */
+
+/* The export builder: each choice, the figures and Start on rows of their own. */
+#export {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--web-space-sm-plus);
+  max-width: var(--web-layout-form-max);
+}
+
+#export > :is(h2, p) {
+  margin: 0;
+}
+
+/* The import centre's queue: the files one a row with their size and Remove, then Start. */
+#import-queue-files,
+#import-kinds {
+  padding: 0;
+  list-style: none;
+}
+
+#import-queue-files > li {
+  display: flex;
+  align-items: center;
+  gap: var(--web-space-sm);
+}
+
+#import-queue-files > li > span:first-child {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+/* The import's result: one row per file, the outcome last. */
+#import-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--web-space-sm);
+  margin-top: var(--web-space-md);
+}
+
+#import-result-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+#import-result-table :is(th, td) {
+  padding: var(--web-space-xs) var(--web-space-sm);
+  border-bottom: var(--stroke-1) solid var(--colour-border);
+  text-align: start;
+}

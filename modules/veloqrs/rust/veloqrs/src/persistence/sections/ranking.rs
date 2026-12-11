@@ -1010,17 +1010,39 @@ mod workout_trend_encoding_tests {
     /// direction, so the banner's PR is the best climb against the next climb.
     #[test]
     fn the_banner_pr_is_a_strict_record_in_one_direction() {
-        let perf = out_and_back(&[
-            (1_700_000_000, 585.0, "same"),
-            (1_700_100_000, 550.0, "same"),
-            (1_700_200_000, 570.0, "same"),
-            (1_700_300_000, 340.0, "reverse"),
-        ]);
+        // (label, efforts as (date, time, direction), banner PR, the best it beat)
+        let cases: [(&str, &[(i64, f64, &str)], f64, f64); 2] = [
+            (
+                "the_banner_pr_is_a_strict_record_in_one_direction",
+                &[
+                    (1_700_000_000, 585.0, "same"),
+                    (1_700_100_000, 550.0, "same"),
+                    (1_700_200_000, 570.0, "same"),
+                    (1_700_300_000, 340.0, "reverse"),
+                ],
+                550.0,
+                570.0,
+            ),
+            (
+                "the_most_recently_set_record_of_the_two_directions_is_the_banner_pr",
+                &[
+                    (1_700_000_000, 600.0, "same"),
+                    (1_700_100_000, 550.0, "same"),
+                    (1_700_200_000, 400.0, "reverse"),
+                    (1_700_300_000, 380.0, "reverse"),
+                ],
+                380.0,
+                400.0,
+            ),
+        ];
+        for (label, efforts, pr, previous) in cases {
+            let perf = out_and_back(efforts);
 
-        let row = enrich_from_summary(summary(), perf, NOW);
+            let row = enrich_from_summary(summary(), perf, NOW);
 
-        assert_eq!(row.pr_time_secs, Some(550.0));
-        assert_eq!(row.previous_best_time_secs, Some(570.0));
+            assert_eq!(row.pr_time_secs, Some(pr), "{label}");
+            assert_eq!(row.previous_best_time_secs, Some(previous), "{label}");
+        }
     }
 
     #[test]
@@ -1032,21 +1054,6 @@ mod workout_trend_encoding_tests {
         assert_eq!(row.pr_time_secs, None);
         assert_eq!(row.previous_best_time_secs, None);
         assert_eq!(row.pr_days_ago, None);
-    }
-
-    #[test]
-    fn the_most_recently_set_record_of_the_two_directions_is_the_banner_pr() {
-        let perf = out_and_back(&[
-            (1_700_000_000, 600.0, "same"),
-            (1_700_100_000, 550.0, "same"),
-            (1_700_200_000, 400.0, "reverse"),
-            (1_700_300_000, 380.0, "reverse"),
-        ]);
-
-        let row = enrich_from_summary(summary(), perf, NOW);
-
-        assert_eq!(row.pr_time_secs, Some(380.0));
-        assert_eq!(row.previous_best_time_secs, Some(400.0));
     }
 
     fn summary() -> crate::SectionSummary {
@@ -1163,46 +1170,43 @@ mod workout_trend_encoding_tests {
         assert_eq!(row.days_since_last, Some(0));
     }
 
-    /// Scenario: a ride at 20:00 UTC on one day, read at 09:00 UTC the next,
-    /// thirteen hours later, on the ranked path and on the visit-count fallback.
+    /// Scenario: a ride read on the ranked path and on the visit-count fallback,
+    /// at the times below.
     ///
-    /// Expected behaviour: one day since on both paths, the count of UTC days
-    /// the rest of the ranking reads, not the hours elapsed.
+    /// Expected behaviour: the count of UTC days the rest of the ranking reads,
+    /// not the hours elapsed, on both paths.
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ride_on_the_previous_utc_day_is_one_day_since_on_both_paths() {
-        let ride = 1_699_992_000; // 2023-11-14 20:00 UTC
-        let view = 1_700_038_800; // 2023-11-15 09:00 UTC
-        let perf = || crate::SectionPerformanceResult {
-            records: vec![record(ride, 400.0)],
-            ..empty_performances()
-        };
+    fn days_since_the_last_ride_count_utc_days_on_both_paths() {
+        // (label, ride time, view time, days since the ride)
+        let cases = [
+            // 2023-11-14 20:00 UTC, read 2023-11-15 09:00 UTC, thirteen hours later
+            (
+                "a_ride_on_the_previous_utc_day_is_one_day_since_on_both_paths",
+                1_699_992_000,
+                1_700_038_800,
+                1,
+            ),
+            // 2023-11-15 00:30 UTC, read 2023-11-15 09:00 UTC
+            (
+                "a_ride_earlier_the_same_utc_day_is_zero_days_since_on_both_paths",
+                1_700_008_200,
+                1_700_038_800,
+                0,
+            ),
+        ];
+        for (label, ride, view, days) in cases {
+            let perf = || crate::SectionPerformanceResult {
+                records: vec![record(ride, 400.0)],
+                ..empty_performances()
+            };
 
-        let fallback = enrich_from_summary(summary(), perf(), view);
-        let ranked_row = enrich_from_ranked(ranked(0), perf(), view);
+            let fallback = enrich_from_summary(summary(), perf(), view);
+            let ranked_row = enrich_from_ranked(ranked(0), perf(), view);
 
-        assert_eq!(fallback.days_since_last, Some(1));
-        assert_eq!(ranked_row.days_since_last, Some(1));
-    }
-
-    /// Scenario: a ride at 00:30 UTC, read at 09:00 UTC the same day.
-    ///
-    /// Expected behaviour: zero days since on both paths.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ride_earlier_the_same_utc_day_is_zero_days_since_on_both_paths() {
-        let ride = 1_700_008_200; // 2023-11-15 00:30 UTC
-        let view = 1_700_038_800; // 2023-11-15 09:00 UTC
-        let perf = || crate::SectionPerformanceResult {
-            records: vec![record(ride, 400.0)],
-            ..empty_performances()
-        };
-
-        let fallback = enrich_from_summary(summary(), perf(), view);
-        let ranked_row = enrich_from_ranked(ranked(0), perf(), view);
-
-        assert_eq!(fallback.days_since_last, Some(0));
-        assert_eq!(ranked_row.days_since_last, Some(0));
+            assert_eq!(fallback.days_since_last, Some(days), "{label}");
+            assert_eq!(ranked_row.days_since_last, Some(days), "{label}");
+        }
     }
 
     #[test]

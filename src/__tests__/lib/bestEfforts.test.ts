@@ -13,7 +13,7 @@ describe('formatEffortValue', () => {
     expect(formatEffortValue(effort(305.4), 'Cycling', 'Вт', true)).toBe('305 Вт');
   });
 
-  it('answers the absent mark for a missing value', () => {
+  vaultIt('answers the absent mark for a missing value', () => {
     expect(formatEffortValue(effort(null), 'Cycling', 'W', true)).toBe(ABSENT);
     expect(formatEffortValue(effort(Number.NaN), 'Cycling', 'W', true)).toBe(ABSENT);
   });
@@ -26,7 +26,7 @@ describe('formatEffortValue under the unit preference', () => {
     expect(formatEffortValue(run, 'Running', 'W', false)).toBe('8:88/mi');
   });
 
-  it('answers the absent mark for a running best the engine gave no text for', () => {
+  vaultIt('answers the absent mark for a running best the engine gave no text for', () => {
     expect(formatEffortValue(effort(3.5), 'Running', 'W', true)).toBe(ABSENT);
   });
 
@@ -36,7 +36,7 @@ describe('formatEffortValue under the unit preference', () => {
     expect(formatEffortValue(swim, 'Swimming', 'W', false)).toBe('6:66/100yd');
   });
 
-  it('answers the absent mark for a swimming best the engine gave no text for', () => {
+  vaultIt('answers the absent mark for a swimming best the engine gave no text for', () => {
     expect(formatEffortValue(effort(1.2), 'Swimming', 'W', true)).toBe(ABSENT);
   });
 });
@@ -63,7 +63,7 @@ describe('formatClimbValue', () => {
     expect(formatClimbValue(best(600, 1000, 2.7), false, units)).toBe('3,281 ft/h');
   });
 
-  it('draws the absent mark, never NaN, for a window nobody measured', () => {
+  vaultIt('draws the absent mark, never NaN, for a window nobody measured', () => {
     expect(formatClimbValue(best(15, null, null), true, units)).toBe(ABSENT);
     expect(formatClimbValue(best(300, null, null), true, units)).toBe(ABSENT);
     expect(formatClimbValue(best(15, Number.NaN, Number.NaN), true, units)).toBe(ABSENT);

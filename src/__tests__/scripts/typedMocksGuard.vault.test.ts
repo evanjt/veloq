@@ -57,6 +57,14 @@ function runGuard(files: Record<string, string>) {
 
 const FILE = 'src/__tests__/components/settings/example.test.tsx';
 
+const engineLiteral = `
+jest.mock('@/shared/native/engine', () => ({
+  getEngine: () => ({
+    activities: { getActivityDetailData: jest.fn(() => ({ lostTrack: false })) },
+  }),
+}));
+`;
+
 describe('typed mock guard', () => {
   it('refuses a literal mock of the export hook and names the factory', () => {
     const run = runGuard({ [FILE]: literal });
@@ -78,5 +86,25 @@ describe('typed mock guard', () => {
     const run = runGuard({ [FILE]: detailLiteral });
     expect(run.status).toBe(1);
     expect(run.stderr).toContain('activityDetailBundle');
+  });
+
+  it('passes the engine mock built with the activity detail factory', () => {
+    const built = `
+import { ffiActivityDetailData } from '../../__shared__/ffiActivityDetailData';
+jest.mock('@/shared/native/engine', () => ({
+  getEngine: () => ({
+    activities: { getActivityDetailData: jest.fn(() => ffiActivityDetailData({ lostTrack: false })) },
+  }),
+}));
+`;
+    expect(runGuard({ [FILE]: built }).status).toBe(0);
+  });
+
+  it('refuses a literal engine mock of the activity detail read and names the factory', () => {
+    const run = runGuard({ [FILE]: engineLiteral });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain(
+      `${FILE}  mocks getActivityDetailData without ffiActivityDetailData`
+    );
   });
 });

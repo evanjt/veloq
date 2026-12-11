@@ -85,6 +85,14 @@ const SETTING_ICLOUD_NOTICE_ANSWERED = '__backup_icloud_notice_answered';
 
 /** The carrier ids still owed the last zip, as a JSON array. */
 const SETTING_OWED_CARRIERS = '__backup_owed_carriers';
+/**
+ * Set while a run has waited on the recovery key and no sealed run has since
+ * completed. A scheduled run has no caller to show it to, so the backup screen
+ * and the settings row read it from here.
+ */
+const SETTING_WAITING_ON_KEY = '__backup_waiting_on_key';
+/** Told whenever the pause for the recovery key may have started or lifted. */
+const pausedForKeyListeners = new Set<() => void>();
 
 const MIN_INTERVAL_MS = TIME.DAY; // 24 hours
 const STALE_INTERVAL_MS = 7 * TIME.DAY; // 7 days
@@ -97,6 +105,7 @@ export function isAutoBackupEnabled(): boolean {
 /** Enable or disable auto-backup. */
 export function setAutoBackupEnabled(enabled: boolean): void {
   settings.setSetting(SETTING_AUTO_BACKUP_ENABLED, enabled ? '1' : '0');
+  notifyPausedForKey();
 }
 
 /**
@@ -134,6 +143,7 @@ export function forgetBackupCarrier(): void {
     SETTING_LAST_BACKUP,
     SETTING_LAST_FAILURE,
     SETTING_OWED_CARRIERS,
+    SETTING_WAITING_ON_KEY,
     SETTING_DESTINATION_STAMPS,
     SETTING_ICLOUD_ENABLED,
     SETTING_ICLOUD_NOTICE_ANSWERED,
@@ -141,6 +151,7 @@ export function forgetBackupCarrier(): void {
     settings.deleteSetting(key);
   }
   backupMovedListeners.forEach((listener) => listener());
+  notifyPausedForKey();
   forgetOwedObjects();
   forgetOwedPackOffer();
   forgetBackupFolder();
@@ -387,6 +398,38 @@ function anythingOwedDue(): boolean {
   return owedCarriersDue().length > 0 || carriersOwedObjects().some((id) => known.has(id));
 }
 
+function notifyPausedForKey(): void {
+  pausedForKeyListeners.forEach((listener) => listener());
+}
+
+function writeWaitingOnKey(waiting: boolean): void {
+  const value = waiting ? '1' : '0';
+  if (settings.getSetting(SETTING_WAITING_ON_KEY) === value) return;
+  settings.setSetting(SETTING_WAITING_ON_KEY, value);
+  notifyPausedForKey();
+}
+
+/**
+ * Whether automatic backup is on but its runs are held until the recovery key
+ * is saved. Turning automatic backup off ends the pause from the athlete's side,
+ * so the flag alone does not decide it.
+ */
+export function isBackupPausedForRecoveryKey(): boolean {
+  return isAutoBackupEnabled() && settings.getSetting(SETTING_WAITING_ON_KEY) === '1';
+}
+
+/**
+ * Call `listener` whenever the pause for the recovery key may have started or
+ * lifted, including when automatic backup is switched on or off, so a screen
+ * reads it again without waiting for a focus. Returns the function that stops it.
+ */
+export function subscribeBackupPausedForKey(listener: () => void): () => void {
+  pausedForKeyListeners.add(listener);
+  return () => {
+    pausedForKeyListeners.delete(listener);
+  };
+}
+
 function writeOwedCarriers(ids: string[]): void {
   const value = ids.length === 0 ? '' : JSON.stringify(ids);
   if ((settings.getSetting(SETTING_OWED_CARRIERS) ?? '') === value) return;
@@ -511,6 +554,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
   if (read === SEAL_WITHHELD) {
     const plain = platformRecordUri();
     if (plain) excludeExistingFromBackup(plain);
+    writeWaitingOnKey(true);
     return WAITING_ON_RECOVERY_KEY;
   }
   const seal = read;
@@ -547,6 +591,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     if (!fileInfo.exists) {
       throw new Error('Record archive was not created');
     }
+    if (sealed) writeWaitingOnKey(false);
     clearBackupFailure(DEVICE_FAILURE_ID);
 
     const entry: Omit<BackupEntry, 'id'> = {

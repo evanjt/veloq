@@ -172,16 +172,20 @@ fn eight_attempts_with_quartiles_at_300_and_q3(q3: f64) -> Vec<f64> {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn width_rounds_to_the_nearest_step_not_up() {
-    let sorted = eight_attempts_with_quartiles_at_300_and_q3(375.0);
-    assert_eq!(bin_width(&sorted), 90.0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn width_rounds_down_to_a_nearer_step_below_the_ideal() {
-    let sorted = eight_attempts_with_quartiles_at_300_and_q3(335.0);
-    assert_eq!(bin_width(&sorted), 30.0);
+fn width_rounds_to_a_step_near_the_ideal() {
+    // (label, third quartile, expected width)
+    let cases = [
+        ("width_rounds_to_the_nearest_step_not_up", 375.0, 90.0),
+        (
+            "width_rounds_down_to_a_nearer_step_below_the_ideal",
+            335.0,
+            30.0,
+        ),
+    ];
+    for (label, q3, expected) in cases {
+        let sorted = eight_attempts_with_quartiles_at_300_and_q3(q3);
+        assert_eq!(bin_width(&sorted), expected, "{label}");
+    }
 }
 
 #[test]

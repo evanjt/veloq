@@ -1229,10 +1229,29 @@ mod tests {
     }
 
     #[test]
-    fn a_change_carries_down_through_the_sets_that_held_the_same_value() {
-        let mut session = three_sets([20, 20, 10]);
-        session.set_reps(0, 0, Some(18)).unwrap();
-        assert_eq!(reps_of(&session, 0), [Some(18), Some(18), Some(10)]);
+    fn a_change_moves_the_sets_below_it_that_held_the_same_value() {
+        // (label, starting reps, set changed, its new reps, reps after)
+        let cases = [
+            (
+                "a_change_carries_down_through_the_sets_that_held_the_same_value",
+                [20, 20, 10],
+                0,
+                18,
+                [Some(18), Some(18), Some(10)],
+            ),
+            (
+                "a_change_never_moves_a_set_above_it",
+                [10, 10, 10],
+                1,
+                12,
+                [Some(10), Some(12), Some(12)],
+            ),
+        ];
+        for (label, reps, changed, new_reps, expected) in cases {
+            let mut session = three_sets(reps);
+            session.set_reps(0, changed, Some(new_reps)).unwrap();
+            assert_eq!(reps_of(&session, 0), expected, "{label}");
+        }
     }
 
     #[test]
@@ -1244,13 +1263,6 @@ mod tests {
         let mut session = three_sets([12, 10, 12]);
         session.set_reps(0, 0, Some(14)).unwrap();
         assert_eq!(reps_of(&session, 0), [Some(14), Some(10), Some(12)]);
-    }
-
-    #[test]
-    fn a_change_never_moves_a_set_above_it() {
-        let mut session = three_sets([10, 10, 10]);
-        session.set_reps(0, 1, Some(12)).unwrap();
-        assert_eq!(reps_of(&session, 0), [Some(10), Some(12), Some(12)]);
     }
 
     #[test]

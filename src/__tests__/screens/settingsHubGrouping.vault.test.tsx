@@ -76,6 +76,7 @@ jest.mock('@/features/settings', () => ({
   useGarminConnectorState: () => mockGarminState,
   useExperimental: (key: string) => mockExperimental[key] === true,
   useAutoBackupEnabled: () => true,
+  useBackupPausedForKey: () => false,
   BackgroundJobsHeaderItem: jest.requireActual(
     '@/features/settings/components/BackgroundJobsHeaderItem'
   ).BackgroundJobsHeaderItem,

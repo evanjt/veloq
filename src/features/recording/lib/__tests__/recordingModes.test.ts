@@ -37,7 +37,7 @@ describe('parseRecordingType', () => {
     expect(parseRecordingType(raw)).toBeNull();
   });
 
-  it('refuses a missing or repeated param', () => {
+  vaultIt('refuses a missing or repeated param', () => {
     expect(parseRecordingType(undefined)).toBeNull();
     expect(parseRecordingType(['Ride', 'Run'])).toBeNull();
   });
@@ -52,7 +52,7 @@ describe('parsePairedEventId', () => {
     expect(parsePairedEventId(raw)).toBeUndefined();
   });
 
-  it('refuses a missing or repeated param', () => {
+  vaultIt('refuses a missing or repeated param', () => {
     expect(parsePairedEventId(undefined)).toBeUndefined();
     expect(parsePairedEventId(['1', '2'])).toBeUndefined();
   });

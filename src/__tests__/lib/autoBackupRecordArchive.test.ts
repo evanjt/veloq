@@ -4,7 +4,12 @@
  * destination with no radio must still refresh the platform copy.
  */
 
-import { performBackup, type BackupBackend } from '@/features/settings/lib/autobackup';
+import {
+  isBackupPausedForRecoveryKey,
+  performBackup,
+  subscribeBackupPausedForKey,
+  type BackupBackend,
+} from '@/features/settings/lib/autobackup';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Network from 'expo-network';
 import type { FfiSeal } from 'veloqrs';
@@ -185,6 +190,44 @@ describe('the record archive used by auto-backup', () => {
     expect(mockRunRecordBackup).not.toHaveBeenCalled();
     expect(upload).not.toHaveBeenCalled();
     expect(mockExcludeExisting).toHaveBeenCalledWith('file:///docs/veloq-decisions.zip');
+  });
+
+  it('reports the backup as paused for the recovery key after a scheduled run waits on it, and clears once a sealed run completes', async () => {
+    setBackupSealSource(async () => SEAL_WITHHELD);
+
+    await performBackup();
+    expect(isBackupPausedForRecoveryKey()).toBe(true);
+
+    setBackupSealSource(async () => ({ dek: new ArrayBuffer(32) }) as unknown as FfiSeal);
+    await performBackup(true);
+
+    expect(isBackupPausedForRecoveryKey()).toBe(false);
+  });
+
+  it('tells subscribers when the pause begins and when a sealed run lifts it', async () => {
+    const listener = jest.fn();
+    const unsubscribe = subscribeBackupPausedForKey(listener);
+    try {
+      setBackupSealSource(async () => SEAL_WITHHELD);
+      await performBackup();
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      setBackupSealSource(async () => ({ dek: new ArrayBuffer(32) }) as unknown as FfiSeal);
+      await performBackup(true);
+      expect(listener).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('does not report the pause while automatic backup is off', async () => {
+    setBackupSealSource(async () => SEAL_WITHHELD);
+
+    await performBackup(true);
+    expect(isBackupPausedForRecoveryKey()).toBe(true);
+
+    mockSettings.set('__auto_backup_enabled', '0');
+    expect(isBackupPausedForRecoveryKey()).toBe(false);
   });
 
   it('uploads the record archive and refreshes the native backup copy', async () => {

@@ -11,11 +11,9 @@ export const THUMB = 48;
 const MARGIN = 4;
 
 /**
- * The radius of a start or end mark, in the box's units. A preview pane scales
- * its box several times over the row's, so its mark is smaller to keep its
- * size in proportion to the line.
+ * The radius of a start or end mark in a preview pane, in the box's units. The pane scales its
+ * box several times over, so the mark is small to keep its size in proportion to the line.
  */
-export const THUMB_MARK_RADIUS = 2.5;
 export const PREVIEW_MARK_RADIUS = 1.5;
 
 export type TrackShape = {

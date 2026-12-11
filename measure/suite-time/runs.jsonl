@@ -1,0 +1,40 @@
+{"label": "jest app+dom Kiritimati w4 cold", "wall": 408.8, "cpu": 1587.4, "peak_rss_mb": 5142, "exit": 0, "load1": 28.3, "at": "10:36:06"}
+{"label": "jest app+dom Kiritimati w4 warm1", "wall": 421.5, "cpu": 1185.5, "peak_rss_mb": 3790, "exit": 0, "load1": 66.7, "at": "10:43:42"}
+{"label": "jest app+dom Kiritimati w4 warm2", "wall": 400.0, "cpu": 1198.5, "peak_rss_mb": 3564, "exit": 0, "load1": 147.3, "at": "10:50:22"}
+{"label": "jest app+dom Los_Angeles w4 warm", "wall": 399.9, "cpu": 1175.1, "peak_rss_mb": 3466, "exit": 0, "load1": 59.8, "at": "12:57:23"}
+{"label": "jest app+dom Kiritimati w8 warm", "wall": 199.9, "cpu": 1101.6, "peak_rss_mb": 5916, "exit": 0, "load1": 221.4, "at": "11:00:47"}
+{"label": "jest app+dom Kiritimati w16 warm", "wall": 85.8, "cpu": 1147.1, "peak_rss_mb": 11312, "exit": 0, "load1": 226.1, "at": "11:02:12"}
+{"label": "jest app+dom Kiritimati w32 warm", "wall": 66.4, "cpu": 1229.7, "peak_rss_mb": 20737, "exit": 0, "load1": 101.3, "at": "11:03:19"}
+{"label": "jest tooling w4", "wall": 95.4, "cpu": 357.1, "peak_rss_mb": 3205, "exit": 0, "load1": 82.1, "at": "22:05:02"}
+{"label": "tsc -b run1", "wall": 21.0, "cpu": 29.2, "peak_rss_mb": 2293, "exit": 0, "load1": 43.8, "at": "22:05:23"}
+{"label": "tsc -b run2", "wall": 0.4, "cpu": 0.5, "peak_rss_mb": 28, "exit": 0, "load1": 40.8, "at": "22:05:23"}
+{"label": "tsc -b run3", "wall": 0.4, "cpu": 0.5, "peak_rss_mb": 28, "exit": 0, "load1": 40.8, "at": "22:05:24"}
+{"label": "tsc -b cold run1", "wall": 72.6, "cpu": 100.9, "peak_rss_mb": 3939, "exit": 0, "load1": 39.2, "at": "22:06:42"}
+{"label": "tsc -b cold run2", "wall": 69.7, "cpu": 101.0, "peak_rss_mb": 4025, "exit": 0, "load1": 29.6, "at": "22:07:52"}
+{"label": "tsc -b cold run3", "wall": 72.4, "cpu": 105.4, "peak_rss_mb": 4025, "exit": 0, "load1": 27.5, "at": "22:09:05"}
+{"label": "eslint no cache run1", "wall": 159.4, "cpu": 204.9, "peak_rss_mb": 3078, "exit": 1, "load1": 24.4, "at": "22:11:44"}
+{"label": "eslint no cache run2", "wall": 143.3, "cpu": 192.5, "peak_rss_mb": 2943, "exit": 1, "load1": 57.1, "at": "22:14:07"}
+{"label": "eslint no cache run3", "wall": 116.0, "cpu": 167.8, "peak_rss_mb": 3064, "exit": 1, "load1": 37.9, "at": "22:16:03"}
+{"label": "eslint cached run1", "wall": 125.6, "cpu": 181.1, "peak_rss_mb": 3120, "exit": 1, "load1": 24.8, "at": "22:18:19"}
+{"label": "eslint cached run2", "wall": 4.9, "cpu": 5.0, "peak_rss_mb": 418, "exit": 1, "load1": 33.0, "at": "22:18:24"}
+{"label": "eslint cached run3", "wall": 4.2, "cpu": 4.9, "peak_rss_mb": 421, "exit": 1, "load1": 32.9, "at": "22:18:28"}
+{"label": "format:check run1", "wall": 36.1, "cpu": 54.8, "peak_rss_mb": 783, "exit": 0, "load1": 33.1, "at": "22:19:04"}
+{"label": "format:check run2", "wall": 37.2, "cpu": 54.8, "peak_rss_mb": 494, "exit": 0, "load1": 34.9, "at": "22:19:41"}
+{"label": "format:check run3", "wall": 26.5, "cpu": 41.8, "peak_rss_mb": 516, "exit": 0, "load1": 35.1, "at": "22:20:08"}
+{"label": "guards --set all (GUARD_WORKERS 4) run1", "wall": 82.9, "cpu": 274.4, "peak_rss_mb": 3897, "exit": 0, "load1": 29.8, "at": "22:21:46"}
+{"label": "guards --set all (GUARD_WORKERS 4) run2", "wall": 39.5, "cpu": 206.8, "peak_rss_mb": 3800, "exit": 0, "load1": 37.3, "at": "22:22:25"}
+{"label": "guards --set all (GUARD_WORKERS 4) run3", "wall": 45.8, "cpu": 220.9, "peak_rss_mb": 3670, "exit": 0, "load1": 45.1, "at": "22:23:18"}
+{"label": "cargo nextest build veloqrs synthetic (warmth as found)", "wall": 174.6, "cpu": 365.9, "peak_rss_mb": 7319, "exit": 0, "load1": 39.9, "at": "22:28:50"}
+{"label": "cargo nextest run veloqrs synthetic ci profile run1", "wall": 198.0, "cpu": 1363.8, "peak_rss_mb": 6857, "exit": 0, "load1": 51.4, "at": "22:32:12"}
+{"label": "cargo nextest run veloqrs synthetic ci profile run2", "wall": 193.0, "cpu": 1379.0, "peak_rss_mb": 6878, "exit": 0, "load1": 113.7, "at": "22:35:25"}
+{"label": "2026-11-01 13349e2a13 jest app w4 warm1", "wall": 218.6, "cpu": 1101.0, "peak_rss_mb": 3671, "exit": 1, "load1": 29.5, "at": "11:53:30"}
+{"label": "2026-11-01 13349e2a13 jest app w4 warm2", "wall": 172.9, "cpu": 932.5, "peak_rss_mb": 3361, "exit": 1, "load1": 30.3, "at": "11:56:22"}
+{"label": "jest app+dom Kiritimati w4 warm3", "wall": 203.8, "cpu": 947.5, "peak_rss_mb": 3511, "exit": 0, "load1": 24.3, "at": "12:00:34"}
+{"label": "jest app+dom Kiritimati w4 warm4", "wall": 161.3, "cpu": 831.6, "peak_rss_mb": 3620, "exit": 0, "load1": 119.6, "at": "12:03:16"}
+{"label": "jest vault project w4", "wall": 198.2, "cpu": 973.8, "peak_rss_mb": 4954, "exit": 1, "load1": 31.1, "at": "12:06:44"}
+{"label": "cargo test veloqrs --doc", "wall": 7.9, "cpu": 5.8, "peak_rss_mb": 1097, "exit": 0, "load1": 27.4, "at": "23:06:57"}
+{"label": "cargo fmt --check (6 crates) run1", "wall": 7.7, "cpu": 7.2, "peak_rss_mb": 296, "exit": 0, "load1": 29.9, "at": "23:07:04"}
+{"label": "cargo fmt --check (6 crates) run2", "wall": 6.0, "cpu": 6.0, "peak_rss_mb": 296, "exit": 0, "load1": 32.1, "at": "23:07:11"}
+{"label": "cargo fmt --check (6 crates) run3", "wall": 6.4, "cpu": 6.2, "peak_rss_mb": 297, "exit": 0, "load1": 34.5, "at": "23:07:17"}
+{"label": "cargo nextest run veloqrs synthetic ci profile run3", "wall": 208.6, "cpu": 1416.5, "peak_rss_mb": 6912, "exit": 0, "load1": 31.4, "at": "23:10:51"}
+{"label": "cargo clippy 6 crates all-targets all-features", "wall": 84.7, "cpu": 145.6, "peak_rss_mb": 5290, "exit": 101, "load1": 110.2, "at": "23:12:15"}

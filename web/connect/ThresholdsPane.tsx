@@ -33,7 +33,8 @@ import {
   type ZoneSource,
 } from './thresholdSettings';
 import { Alert, Button, Skeleton, TextField, WriteReason } from './ui';
-import { useRead } from './useRead';
+import { ThresholdTimeline, type NowCell } from './ThresholdTimeline';
+import { useQueries, useRead } from './useRead';
 import { useSavedWrite } from './useSavedWrite';
 
 const SPORT_KEYS: Readonly<Record<string, ParseKeys>> = {
@@ -167,6 +168,11 @@ function ZoneEdges({
 export function ThresholdsPane() {
   const { t } = useTranslation();
   const read = useRead('settings.thresholds', {} as never);
+  // The history read is newer than the table: a phone that does not list it keeps today's tables.
+  const history = useRead(
+    'settings.thresholdHistory',
+    useQueries().lists('settings.thresholdHistory') ? { oldest: null, newest: null } : null
+  );
   const saved = useSavedWrite(['settings.thresholds']);
   const { save, refusal, clearRefusal, blocked } = saved;
   const why = blocked ? t(blocked) : undefined;
@@ -224,10 +230,60 @@ export function ThresholdsPane() {
     );
   }
 
+  // Today's figure of a sport as an edit cell in the change table's first rows. It shares the
+  // draft and the write with the figure tables, so either one edits the same figure.
+  const nowCell: NowCell = (sport, field) => {
+    const figure = held.sports
+      .find((entry) => entry.sport === sport)
+      ?.figures.find((candidate) => candidate.field === field);
+    if (!figure) return null;
+    const draftId = cellId(sport, field);
+    const id = `threshold-now-${sport}-${field}`;
+    const draft = drafts[draftId] ?? thresholdText(figure, unitSystemNow());
+    const submit = () => void commit(sport, figure, draft);
+    return (
+      <>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
+          }}
+        >
+          <TextField
+            id={id}
+            label={t(
+              THRESHOLD_FIELDS.find((entry) => entry.field === field)?.label ??
+                'connectPage.settings.thresholds.fields.ftp'
+            )}
+            hideLabel
+            width="figure"
+            unit={figureUnit(field, unitSystemNow())}
+            inputMode="decimal"
+            disabled={blocked !== null}
+            value={draft}
+            onChange={(next) => setDrafts((current) => ({ ...current, [draftId]: next }))}
+            onBlur={submit}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return;
+              event.preventDefault();
+              clearRefusal();
+              setInvalid(null);
+              setDrafts(({ [draftId]: _typed, ...rest }) => rest);
+            }}
+          />
+        </form>
+        {noticeAt === draftId && (invalid || refusal) ? (
+          <Alert tone="error">{invalid ? t(invalid) : refusal}</Alert>
+        ) : null}
+      </>
+    );
+  };
+
   return (
     <div id="thresholds-pane">
       <p className="note">{t('connectPage.settings.thresholds.note')}</p>
       <WriteReason reason={why} />
+      {history.data ? <ThresholdTimeline history={history.data} now={nowCell} /> : null}
       {[
         {
           key: 'profile',
@@ -361,11 +417,15 @@ export function ThresholdsPane() {
                       {t('connectPage.settings.thresholds.zones.name', { n: at + 1 })}
                     </th>
                     <td>
-                      {inBpm
-                        ? t('connectPage.settings.thresholds.zones.bpm', { value: upper })
-                        : t('connectPage.settings.thresholds.zones.percentOfMaxHr', {
-                            percent: formatPercent(upper),
-                          })}
+                      {entry.hrZoneBpm?.[at] !== undefined
+                        ? t('connectPage.settings.thresholds.zones.bpm', {
+                            value: entry.hrZoneBpm[at],
+                          })
+                        : inBpm
+                          ? t('connectPage.settings.thresholds.zones.bpm', { value: upper })
+                          : t('connectPage.settings.thresholds.zones.percentOfMaxHr', {
+                              percent: formatPercent(upper),
+                            })}
                     </td>
                     <td className="settings-source">{t(ZONE_SOURCE_KEYS[entry.hrZones.source])}</td>
                   </tr>
@@ -400,9 +460,13 @@ export function ThresholdsPane() {
                       <td>
                         {upper >= POWER_ZONE_OPEN_TOP_PERCENT
                           ? t('connectPage.settings.thresholds.zones.openTop')
-                          : t('connectPage.settings.thresholds.zones.percentOfFtp', {
-                              percent: formatPercent(upper),
-                            })}
+                          : typeof entry.powerZoneWatts?.[at] === 'number'
+                            ? t('connectPage.settings.thresholds.zones.watts', {
+                                value: entry.powerZoneWatts[at],
+                              })
+                            : t('connectPage.settings.thresholds.zones.percentOfFtp', {
+                                percent: formatPercent(upper),
+                              })}
                       </td>
                       <td className="settings-source">
                         {t(ZONE_SOURCE_KEYS[entry.powerZoneSource])}

@@ -103,7 +103,11 @@ function monthsBack(day: Day, months: number): Day {
   const back = new Date(
     Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), Math.min(day.d, length) + 1)
   );
-  return { y: back.getUTCFullYear(), m: back.getUTCMonth(), d: back.getUTCDate() };
+  return {
+    y: back.getUTCFullYear(),
+    m: back.getUTCMonth(),
+    d: back.getUTCDate(),
+  };
 }
 
 /** The first and last local day a period names as of `today`; null for all time. */
@@ -113,7 +117,11 @@ function daySpan(period: Period, today: Date): { first: Day; last: Day } | null 
     const last = parseDay(period.to);
     return first && last ? { first, last } : null;
   }
-  const now = { y: today.getFullYear(), m: today.getMonth(), d: today.getDate() };
+  const now = {
+    y: today.getFullYear(),
+    m: today.getMonth(),
+    d: today.getDate(),
+  };
   const days = (n: number): Day => {
     const at = new Date(Date.UTC(now.y, now.m, now.d - (n - 1)));
     return { y: at.getUTCFullYear(), m: at.getUTCMonth(), d: at.getUTCDate() };
@@ -134,10 +142,22 @@ function daySpan(period: Period, today: Date): { first: Day; last: Day } | null 
     case 'thisYear':
       return { first: { y: now.y, m: 0, d: 1 }, last: now };
     case 'lastYear':
-      return { first: { y: now.y - 1, m: 0, d: 1 }, last: { y: now.y - 1, m: 11, d: 31 } };
+      return {
+        first: { y: now.y - 1, m: 0, d: 1 },
+        last: { y: now.y - 1, m: 11, d: 31 },
+      };
     default:
       return null;
   }
+}
+
+const dayString = ({ y, m, d }: Day) =>
+  `${String(y).padStart(4, '0')}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+/** The first and last local day a period names as of `today` as `YYYY-MM-DD`; null for all time. */
+export function spanOf(period: Period | null, today: Date): { from: string; to: string } | null {
+  const span = period ? daySpan(period, today) : null;
+  return span ? { from: dayString(span.first), to: dayString(span.last) } : null;
 }
 
 /**
@@ -177,7 +197,10 @@ export function windowOf(
   const days = daysOf(period, today) ?? 0;
   const { newestTs } = boundsOf(period, today);
   const todayStart = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) / 1000;
-  return { days, endTs: newestTs !== null && newestTs < todayStart ? newestTs : null };
+  return {
+    days,
+    endTs: newestTs !== null && newestTs < todayStart ? newestTs : null,
+  };
 }
 
 /**
@@ -219,5 +242,8 @@ export function periodLabel(period: Period | null, t: TFunction, locale: string)
         })
       : text;
   };
-  return t('connectPage.period.span', { from: show(period.from), to: show(period.to) });
+  return t('connectPage.period.span', {
+    from: show(period.from),
+    to: show(period.to),
+  });
 }

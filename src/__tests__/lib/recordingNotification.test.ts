@@ -104,7 +104,7 @@ describe('decimateTrace', () => {
     ).toEqual([46.5, 6.6, 46.6, 6.7]);
   });
 
-  it('gives an empty trace for a ride with no position at all', () => {
+  vaultIt('gives an empty trace for a ride with no position at all', () => {
     expect(
       decimateTrace([
         [0, 0],
@@ -352,7 +352,7 @@ describe('parsePendingAction', () => {
     expect(parsePendingAction('stop')).toEqual({ action: 'stop' });
   });
 
-  it('reads a non-numeric stamp as no session rather than as NaN', () => {
+  vaultIt('reads a non-numeric stamp as no session rather than as NaN', () => {
     expect(parsePendingAction('nonsense\tstop')).toEqual({ action: 'stop', session: undefined });
   });
 });

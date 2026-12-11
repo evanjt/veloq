@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import UIKit
 
 /// Sets `NSURLIsExcludedFromBackupKey` on a path.
 ///
@@ -64,6 +65,22 @@ public final class VeloqBackupExclusionModule: Module {
         throw Exception(
           name: "PlatformKeyDelete", description: "the keychain refused the delete",
           code: "ERR_PLATFORM_KEY_DELETE")
+      }
+    }
+
+    // The system's save-password prompt, offered through a form holding the
+    // credential. "saved" once the athlete confirms it, "cancelled" when they
+    // dismiss it, and "refused" when no view controller can present it.
+    AsyncFunction("savePasswordCredential") { (username: String, password: String, promise: Promise) in
+      DispatchQueue.main.async {
+        guard let presenter = Self.topViewController() else {
+          promise.resolve("refused")
+          return
+        }
+        let form = SavePasswordForm(username: username, password: password) { result in
+          promise.resolve(result)
+        }
+        presenter.present(form, animated: true)
       }
     }
 
@@ -139,5 +156,14 @@ public final class VeloqBackupExclusionModule: Module {
     try url.setResourceValues(values)
     let read = try url.resourceValues(forKeys: [.isExcludedFromBackupKey])
     return read.isExcludedFromBackup ?? false
+  }
+
+  private static func topViewController() -> UIViewController? {
+    let scene = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .first { $0.activationState == .foregroundActive }
+    var top = scene?.keyWindow?.rootViewController
+    while let presented = top?.presentedViewController { top = presented }
+    return top
   }
 }

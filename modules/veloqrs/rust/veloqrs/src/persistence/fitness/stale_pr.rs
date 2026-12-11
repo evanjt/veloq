@@ -457,67 +457,47 @@ mod tests {
     /// calendar count.
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_section_visited_inside_the_window_is_not_offered() {
-        let ftp = ftp(Some(285), Some(250));
-        let pace = flat_pace();
-        let trends = StalePrTrends {
-            ftp: &ftp,
-            run_pace: &pace,
-            swim_pace: &pace,
-        };
-        let sports = vec!["Ride".to_string()];
-        let sections = vec![ranked("fresh", 29, 6), ranked("stale", 30, 6)];
-        let exclude = std::collections::HashSet::<(String, String)>::new();
+    fn a_section_visited_inside_the_window_or_under_the_floor_is_not_offered() {
+        // (label, sections as (id, days since, rides), the one section offered)
+        let cases = vec![
+            (
+                "a_section_visited_inside_the_window_is_not_offered",
+                vec![ranked("fresh", 29, 6), ranked("stale", 30, 6)],
+                "stale",
+            ),
+            (
+                "a_section_under_the_traversal_floor_is_not_offered",
+                vec![ranked("thin", 90, 1), ranked("busy", 90, 8)],
+                "busy",
+            ),
+        ];
+        for (label, sections, offered) in cases {
+            let ftp = ftp(Some(285), Some(250));
+            let pace = flat_pace();
+            let trends = StalePrTrends {
+                ftp: &ftp,
+                run_pace: &pace,
+                swim_pace: &pace,
+            };
+            let sports = vec!["Ride".to_string()];
+            let exclude = std::collections::HashSet::<(String, String)>::new();
 
-        let out = opportunities(
-            &trends,
-            &sports,
-            &request(&exclude),
-            |_| sections.clone(),
-            |_, _| Some(250.0),
-        );
+            let out = opportunities(
+                &trends,
+                &sports,
+                &request(&exclude),
+                |_| sections.clone(),
+                |_, _| Some(250.0),
+            );
 
-        assert_eq!(
-            out.iter()
-                .map(|o| o.section_id.as_str())
-                .collect::<Vec<_>>(),
-            vec!["stale"],
-        );
-    }
-
-    /// Scenario: a section ridden once beside one ridden eight times. The
-    /// thin one would fail the repetition floor as a card of its own and,
-    /// grouped, would take the other down with it.
-    ///
-    /// Expected behaviour: only the section at or above the floor is offered.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_section_under_the_traversal_floor_is_not_offered() {
-        let ftp = ftp(Some(285), Some(250));
-        let pace = flat_pace();
-        let trends = StalePrTrends {
-            ftp: &ftp,
-            run_pace: &pace,
-            swim_pace: &pace,
-        };
-        let sports = vec!["Ride".to_string()];
-        let sections = vec![ranked("thin", 90, 1), ranked("busy", 90, 8)];
-        let exclude = std::collections::HashSet::<(String, String)>::new();
-
-        let out = opportunities(
-            &trends,
-            &sports,
-            &request(&exclude),
-            |_| sections.clone(),
-            |_, _| Some(250.0),
-        );
-
-        assert_eq!(
-            out.iter()
-                .map(|o| o.section_id.as_str())
-                .collect::<Vec<_>>(),
-            vec!["busy"],
-        );
+            assert_eq!(
+                out.iter()
+                    .map(|o| o.section_id.as_str())
+                    .collect::<Vec<_>>(),
+                vec![offered],
+                "{label}"
+            );
+        }
     }
 
     /// No gain in any sport is no reads at all: the per-sport query is the

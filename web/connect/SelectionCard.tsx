@@ -20,6 +20,13 @@ const ownsEscape = (target: EventTarget | null) => {
   );
 };
 
+/** The way to the page, named for the kind of page it opens. */
+const OPEN_LABEL = {
+  activity: 'connectPage.library.open',
+  route: 'connectPage.preview.openRoute',
+  section: 'connectPage.preview.openSection',
+} as const;
+
 export function SelectionCard({
   id,
   label,
@@ -58,7 +65,7 @@ export function SelectionCard({
             className="selection-card-open"
             href={`#/${open.screen}/${encodeURIComponent(open.id)}`}
           >
-            {t('connectPage.library.open')} <Kbd>Enter</Kbd>
+            {t(OPEN_LABEL[open.screen])} <Kbd>Enter</Kbd>
           </a>
         </p>
       ) : null}

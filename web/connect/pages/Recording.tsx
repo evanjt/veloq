@@ -1,5 +1,6 @@
-// One recording on the shared detail layout: its head, the track on a map beside its key figures,
-// where its upload stands and its notes. Nothing here uploads or deletes.
+// One recording: its facts line, its key figures as a strip of tiles, the track on a map at the
+// page's width, where its upload stands, its lanes and its notes. Nothing here uploads or deletes;
+// the recordings list says so once.
 
 import type { ParseKeys } from 'i18next';
 import { useState } from 'react';
@@ -16,6 +17,8 @@ import { ActivityMap } from '../map/ActivityMap';
 import { useSportName, useUploadStatusName } from '../names';
 import { sportMark } from '../preview';
 import { knownStatus, uploadTone, type UploadStatus } from '../recordingStatus';
+import { RangeFigures } from './ActivityPage';
+import { LibraryFrame } from './LibraryFrame';
 import type { Methods } from '../schema';
 import { write, type Route } from '../router';
 import { SportGlyph } from '../SportGlyph';
@@ -23,8 +26,8 @@ import { Reading } from '../shell/StatePanes';
 import { usePageName } from '../shell/pageName';
 import {
   Badge,
+  Card,
   DetailHeader,
-  DetailPage,
   EmptyState,
   Skeleton,
   StatStrip,
@@ -98,7 +101,11 @@ function UploadPanel({ recording }: { recording: Recording }) {
   const statusName = useUploadStatusName();
   const status: UploadStatus = knownStatus(recording.uploadStatus);
   return (
-    <section id="recording-status" className="recording-status">
+    <Card
+      id="recording-status"
+      className="recording-status"
+      label={t('connectPage.recordings.upload')}
+    >
       <h3 className="panel-title">{t('connectPage.recordings.upload')}</h3>
       <p>
         <Badge tone={uploadTone(status)}>{statusName(status)}</Badge>
@@ -109,18 +116,26 @@ function UploadPanel({ recording }: { recording: Recording }) {
           {t('connectPage.recordings.lastError')}: {recording.lastError}
         </p>
       ) : null}
-      <p className="recording-phone">{t('connectPage.recordings.phoneActions')}</p>
-    </section>
+    </Card>
   );
 }
 
 /**
  * The menu item that opens the activity the recording was written under. A recording
- * the engine holds no activity for has none to open.
+ * the engine holds no activity for has none to open, so the item is drawn disabled with
+ * the reason, and the menu is still drawn.
  */
-function recordingActivityItems(recording: Recording, label: string): MenuItem[] {
+function recordingActivityItems(
+  recording: Recording,
+  label: string,
+  unavailable: string
+): MenuItem[] {
   const key = recording.engineActivityId;
-  if (!key) return [];
+  if (!key) {
+    return [
+      { id: 'recording-activity', label, disabled: true, hint: unavailable, onSelect: () => {} },
+    ];
+  }
   return [
     {
       id: 'recording-activity',
@@ -173,7 +188,11 @@ function RecordingHeader({ recording }: { recording: Recording }) {
         label: t('connectPage.activity.actions'),
         trigger: t('connectPage.activity.more'),
         groups: {
-          open: recordingActivityItems(recording, t('connectPage.library.open')),
+          open: recordingActivityItems(
+            recording,
+            t('connectPage.library.open'),
+            t('connectPage.recordings.noActivity')
+          ),
         },
       }}
     />
@@ -210,9 +229,9 @@ function RecordingLanes(props: {
         position={props.position}
         onPosition={props.onPosition}
         onRange={props.onRange}
-        range={props.range}
         focus={null}
       />
+      {props.range ? <RangeFigures id={key} range={props.range} /> : null}
     </div>
   );
 }
@@ -234,20 +253,19 @@ function RecordingPane({ answer }: { answer: Methods['recordings.get']['result']
     );
   }
   return (
-    <DetailPage
-      id="recording"
-      header={<RecordingHeader recording={recording} />}
-      mapLabel={t('connectPage.activity.map')}
-      map={
+    <section id="recording" data-kit="detail-page">
+      <div id="detail-header">
+        <RecordingHeader recording={recording} />
+      </div>
+      <Figures recording={recording} />
+      <div id="recording-map" className="pane" aria-label={t('connectPage.activity.map')}>
         <RecordingMap
           recording={recording}
           position={position}
           onPosition={setPosition}
           range={range}
         />
-      }
-      chart={<Figures recording={recording} />}
-    >
+      </div>
       <UploadPanel recording={recording} />
       <RecordingLanes
         recording={recording}
@@ -262,7 +280,7 @@ function RecordingPane({ answer }: { answer: Methods['recordings.get']['result']
           <p>{recording.notes}</p>
         </section>
       ) : null}
-    </DetailPage>
+    </section>
   );
 }
 
@@ -270,8 +288,10 @@ export function RecordingPage({ route }: { route: Route }) {
   const read = useRead('recordings.get', route.id === null ? null : { id: route.id });
   usePageName(read.data?.recording?.name);
   return (
-    <Reading read={read} subject="connectPage.read.subject.recording">
-      {(answer) => <RecordingPane answer={answer} />}
-    </Reading>
+    <LibraryFrame current="#/recordings">
+      <Reading read={read} subject="connectPage.read.subject.recording">
+        {(answer) => <RecordingPane answer={answer} />}
+      </Reading>
+    </LibraryFrame>
   );
 }

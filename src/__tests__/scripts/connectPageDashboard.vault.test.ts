@@ -9,14 +9,11 @@
 
 import {
   FITNESS_SPORTS,
-  FITNESS_TABS,
   calendarYears,
   dotsOnDay,
   monthLabel,
   fitnessChoices,
-  fitnessControls,
   fitnessQuery,
-  fitnessTabFor,
   decouplingRows,
   formText,
   formZoneBands,
@@ -128,11 +125,13 @@ describe('the fitness address', () => {
       period: { kind: 'preset', id: 'last6Months' },
       sport: 'Run',
       open: null,
+      lastYear: false,
     });
     expect(fitnessChoices(parse('#/fitness?range=180&sport=Kayak'))).toEqual({
       period: last90,
       sport: FITNESS_SPORTS[0],
       open: null,
+      lastYear: false,
     });
   });
 
@@ -149,47 +148,32 @@ describe('the fitness address', () => {
       period: { kind: 'preset', id: 'last12Months' },
       sport: 'Run',
       open: 'i9',
+      lastYear: false,
     });
     expect(write(route)).toBe('#/fitness?range=last12Months&sport=Run&open=i9');
-    expect(write(fitnessQuery(route, { period: last90, sport: 'Ride', open: null }))).toBe(
-      '#/fitness'
-    );
+    expect(
+      write(fitnessQuery(route, { period: last90, sport: 'Ride', open: null, lastYear: false }))
+    ).toBe('#/fitness');
   });
 
   it('replaces the period it holds, whichever form it was written in', () => {
-    const custom = fitnessQuery(parse('#/fitness?tab=trends'), {
+    const custom = fitnessQuery(parse('#/fitness?focus=hrv'), {
       period: { kind: 'custom', from: '2026-01-01', to: '2026-02-01' },
       sport: 'Ride',
       open: null,
+      lastYear: false,
     });
-    expect(write(custom)).toBe('#/fitness?tab=trends&from=2026-01-01&to=2026-02-01');
+    expect(write(custom)).toBe('#/fitness?focus=hrv&from=2026-01-01&to=2026-02-01');
     expect(
       write(
         fitnessQuery(custom, {
           period: { kind: 'preset', id: 'thisYear' },
           sport: 'Ride',
           open: null,
+          lastYear: false,
         })
       )
-    ).toBe('#/fitness?tab=trends&range=thisYear');
-  });
-});
-
-describe('fitnessControls', () => {
-  it('shows a control only on the tabs whose panels it governs', () => {
-    expect(fitnessControls('overview')).toEqual({ range: true, sport: false });
-    expect(fitnessControls('calendar')).toEqual({ range: false, sport: false });
-    expect(fitnessControls('performance')).toEqual({ range: true, sport: true });
-    expect(fitnessControls('trends')).toEqual({ range: true, sport: true });
-  });
-});
-
-describe('fitnessTabs', () => {
-  it('names the four tabs in order and falls back to the first for an unknown one', () => {
-    expect(FITNESS_TABS).toEqual(['overview', 'calendar', 'performance', 'trends']);
-    expect(fitnessTabFor(parse('#/fitness?tab=trends'))).toBe('trends');
-    expect(fitnessTabFor(parse('#/fitness?tab=nope'))).toBe('overview');
-    expect(fitnessTabFor(parse('#/fitness'))).toBe('overview');
+    ).toBe('#/fitness?focus=hrv&range=thisYear');
   });
 });
 

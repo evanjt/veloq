@@ -4,8 +4,8 @@
  * Supports interaction (zoom/pan) and fullscreen mode like ActivityMapView.
  */
 
-import React, { useMemo, useState, useCallback, useRef } from 'react';
-import { View, StyleSheet, StatusBar } from 'react-native';
+import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
+import { Animated, View, StyleSheet, StatusBar } from 'react-native';
 import { FullscreenSurface } from '@/shared/ui/FullscreenSurface';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -41,11 +41,16 @@ import {
   SlottedMapSurface,
   useInMapSurfaceSlot,
   statusBarStyleForMap,
-  useDrawnMapStyle,
+  useMapStyleToggle,
   useSurfaceAttribution,
+  useSharedTerrain3D,
+  useTerrainFallback,
+  useLocateUser,
+  buildSubjectTerrain,
+  buildUserLocationCollection,
   HIGHLIGHT_THROTTLE_MS,
-  MapLayersButton,
   MapLayersMenu,
+  type MapStyleType,
   layersMenuPlacement,
   useDetailLayers,
   useLayersMenu,
@@ -53,6 +58,7 @@ import {
   type MapPressEvent,
 } from '@/features/maps';
 import { buildRouteLayers, routeMapSpecs } from './routeMapLayerSpecs';
+import { DetailMapControlColumn, detailMapControlLayout } from './DetailMapControlColumn';
 import { useStableBy } from '@/shared/app/useStableBy';
 import { useThrottledValue } from '@/shared/ui/useThrottledValue';
 import { effortAtTap } from '../lib/effortAtTap';
@@ -156,12 +162,60 @@ export function RouteMapView({
   const chosenStyle = selectedSportType
     ? getStyleForActivity(selectedSportType)
     : preferences.defaultStyle;
-  const mapStyle = useDrawnMapStyle(chosenStyle, imagerySharp);
-  const { attributionRef, initialAttribution, trackAttribution } = useSurfaceAttribution(mapStyle);
+  // A style the athlete toggled holds for the sport it was toggled on. Other sports draw their own.
+  const [toggledStyle, setToggledStyle] = useState<{
+    sport: ActivityType | undefined;
+    style: MapStyleType;
+  } | null>(null);
+  const choice =
+    toggledStyle && toggledStyle.sport === selectedSportType ? toggledStyle.style : chosenStyle;
+  const chooseStyle = useCallback(
+    (style: MapStyleType) => setToggledStyle({ sport: selectedSportType, style }),
+    [selectedSportType]
+  );
+  const {
+    drawn: mapStyle,
+    next: nextMapStyle,
+    cycle: toggleMapStyle,
+  } = useMapStyleToggle(choice, chooseStyle, imagerySharp);
+  const { is3D, setIs3D } = useSharedTerrain3D(false);
+  const { attributionRef, initialAttribution, trackAttribution } = useSurfaceAttribution(mapStyle, {
+    is3D,
+  });
   const activityColor = sportMarkColour(selectedSportType ?? 'Other', isDark);
   const palette = mapPalette(mapStyle);
-  const detailLayers = useDetailLayers('route', mapStyle, isDark, { routeId: routeGroup.id });
+  const detailLayers = useDetailLayers('route', mapStyle, isDark, {
+    routeId: routeGroup.id,
+    terrain: is3D,
+  });
   const layersMenu = useLayersMenu(interactive && detailLayers.rows.length > 0);
+
+  // 3D tilts the surface over the elevation model. A surface with no tiles for it lies flat again.
+  const toggle3D = useCallback(() => setIs3D((current) => !current), [setIs3D]);
+  const handleTerrainFailed = useCallback(() => setIs3D(false), [setIs3D]);
+  const { onTerrainUnavailable, terrainNotice } = useTerrainFallback(handleTerrainFailed);
+  const terrain = useMemo(
+    () => (is3D ? buildSubjectTerrain({ subjectSource: 'route' }) : null),
+    [is3D]
+  );
+
+  const { userLocation, locationLoading, locate } = useLocateUser();
+  const userLocationGeoJSON = useMemo(
+    () => buildUserLocationCollection(userLocation),
+    [userLocation]
+  );
+  const [bearingAnim] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    return () => {
+      bearingAnim.stopAnimation();
+    };
+  }, [bearingAnim]);
+  const handleBearingChange = useCallback(
+    (bearing: number) => bearingAnim.setValue(-bearing),
+    [bearingAnim]
+  );
+  const resetOrientation = useCallback(() => surfaceRef.current?.resetOrientation(), []);
+  const handleGetLocation = useCallback(() => locate(surfaceRef.current), [locate]);
 
   // Memoised so the empty fallback is one array rather than a fresh one each
   // render, which recomputed every projection below it.
@@ -305,11 +359,17 @@ export function RouteMapView({
           scrubGeoJSON,
           effortsTappable: onEffortPress !== undefined,
           shownDirection,
+          terrain: is3D,
+          userLocationGeoJSON,
+          hasUserLocation: userLocation !== null,
         }),
         detailLayers.context
       ),
     [
       detailLayers.context,
+      is3D,
+      userLocationGeoJSON,
+      userLocation,
       routeCoords,
       routeLine,
       fadedTraces,
@@ -369,13 +429,33 @@ export function RouteMapView({
     [onPress, onContextPress, onEffortPress]
   );
 
+  // The control column sits on the map's right edge, so the route is fitted clear of it.
+  const overlayTop = headerBottom + spacing.sm;
+  const controlFlags = {
+    layers: detailLayers.rows.length > 0,
+    threeD: true,
+    fullscreen: false,
+  };
+  const {
+    maxHeight: controlsMaxHeight,
+    width: controlsWidth,
+    footprint: controlsFootprint,
+  } = detailMapControlLayout(controlFlags, height - (coveredBottom ?? 0), overlayTop);
+  const cameraPadding = useMemo(
+    () =>
+      interactive && fitPadding
+        ? { ...fitPadding, right: fitPadding.right + controlsFootprint }
+        : fitPadding,
+    [interactive, fitPadding, controlsFootprint]
+  );
+
   const initialCamera = useMemo(
-    () => (bounds ? routeCameraSpec(bounds, fitPadding) : null),
-    [bounds, fitPadding]
+    () => (bounds ? routeCameraSpec(bounds, cameraPadding) : null),
+    [bounds, cameraPadding]
   );
 
   // The first fit is the surface's starting view, so only a later inset moves the camera.
-  const { markMoved } = useSettleCamera(fitPadding ?? NO_INSET, surfaceRef, mapReady);
+  const { markMoved } = useSettleCamera(cameraPadding ?? NO_INSET, surfaceRef, mapReady);
   const handleRegionChanging = useCallback(() => markMoved(), [markMoved]);
 
   if (!bounds || displayPoints.length === 0) {
@@ -403,6 +483,9 @@ export function RouteMapView({
         layers={specs.layers}
         images={specs.images}
         interactiveLayers={specs.interactiveLayers}
+        terrain={terrain}
+        onBearingChange={interactive ? handleBearingChange : undefined}
+        onTerrainUnavailable={onTerrainUnavailable}
         onMapReady={handleMapReady}
         onRegionIsChanging={handleRegionChanging}
         scrollEnabled={interactive}
@@ -420,30 +503,37 @@ export function RouteMapView({
         bottomInset={coveredBottom}
         edgeRadius={coveredBottomRadius}
       />
+      {terrainNotice}
       {showExpandIcon ? <ExpandMark /> : null}
-      {interactive && detailLayers.rows.length > 0 ? (
-        <>
-          <View
-            testID="route-map-controls"
-            style={[styles.controlsContainer, { top: headerBottom + spacing.sm }]}
-          >
-            <MapLayersButton
-              testID="route-map-layers"
-              open={layersMenu.open}
-              onPress={layersMenu.toggle}
-            />
-          </View>
-          {layersMenu.open ? (
-            <MapLayersMenu
-              testID="route-map-layers-menu"
-              backdropTestID="route-map-layers-backdrop"
-              rows={detailLayers.rows}
-              isDark={isDark}
-              onClose={layersMenu.close}
-              {...layersMenuPlacement(headerBottom + spacing.sm, 0, layout.cardMargin)}
-            />
-          ) : null}
-        </>
+      {interactive ? (
+        <DetailMapControlColumn
+          testIDPrefix="route-map"
+          {...controlFlags}
+          top={overlayTop}
+          maxHeight={controlsMaxHeight}
+          width={controlsWidth}
+          nextStyle={nextMapStyle}
+          onToggleStyle={toggleMapStyle}
+          layersOpen={layersMenu.open}
+          onToggleLayers={layersMenu.toggle}
+          is3D={is3D}
+          onToggle3D={toggle3D}
+          bearing={bearingAnim}
+          onResetOrientation={resetOrientation}
+          locationLoading={locationLoading}
+          locationActive={userLocation !== null}
+          onGetLocation={handleGetLocation}
+        />
+      ) : null}
+      {interactive && detailLayers.rows.length > 0 && layersMenu.open ? (
+        <MapLayersMenu
+          testID="route-map-layers-menu"
+          backdropTestID="route-map-layers-backdrop"
+          rows={detailLayers.rows}
+          isDark={isDark}
+          onClose={layersMenu.close}
+          {...layersMenuPlacement(overlayTop, 1, layout.cardMargin)}
+        />
       ) : null}
       {/* The layers drawn over the route's own line, named. */}
       {hasLegendLayers(legendLayers) ? (
@@ -525,9 +615,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: layout.borderRadius,
-  },
-  controlsContainer: {
-    position: 'absolute',
-    right: layout.cardMargin,
   },
 });

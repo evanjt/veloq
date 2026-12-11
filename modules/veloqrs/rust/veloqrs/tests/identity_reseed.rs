@@ -180,6 +180,7 @@ fn redetect(engine: &mut PersistentEngine) -> SectionSnapshot {
 /// Expected behaviour: every section keeps its id. A config change invalidates
 /// the debounce, never the identities.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_config_change_keeps_every_section_id() {
     let (mut engine, _dir) = fresh_engine();
     let cold = ingest_step(&mut engine, "trunk", &refs(&trunk_outings(12)));
@@ -208,6 +209,7 @@ fn a_config_change_keeps_every_section_id() {
 /// Expected behaviour: the reseeded registry is on disk, so the reopened engine
 /// still owns the catalogue's ids.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_reseeded_registry_survives_a_restart() {
     let (mut engine, dir) = fresh_engine();
     let cold = ingest_step(&mut engine, "trunk", &refs(&trunk_outings(12)));
@@ -320,6 +322,7 @@ fn an_unpinned_section_is_re_cut_by_junction_traffic() {
 /// not moved. The fold freezes a pinned prior and withholds the fresh cut that
 /// shares its corridor.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_pinned_section_holds_its_geometry_through_a_recut() {
     let (mut engine, _dir, id, cold_polyline) = pinned_run(true);
     let after = snapshot(&mut engine);

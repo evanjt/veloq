@@ -1,5 +1,5 @@
 # Recording Manual Entry Test
-# Tests the manual entry flow: select WeightTraining via All Activities, verify form, discard
+# Tests the manual entry flow: select Yoga via All Activities, verify form, discard
 
 appId: ${APP_ID}
 tags:
@@ -44,11 +44,12 @@ onFlowComplete:
     commands:
       - tapOn: "(?i)discard"
 
-# Weight training is a manual sport: Start opens its form rather than a clock.
+# Yoga is a manual sport: Start opens its form rather than a clock. Weight
+# training opens the strength session screen instead.
 - runFlow:
     file: helpers/start-from-entry.yaml
     env:
-      SPORT: WeightTraining
+      SPORT: Yoga
       ARMED: "false"
 
 # Wait for manual entry form to load, verify key form fields

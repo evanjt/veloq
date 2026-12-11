@@ -1,9 +1,9 @@
 /**
  * Scenario: the fitness overview is opened on the scripted demo phone at 1440 by 900 and at 1280
- * by 800, where its right rail sits in four of twelve columns.
+ * by 800, its charts at the page's width with the year to date and decoupling side by side.
  *
- * Expected behaviour: the page does not scroll sideways, every element in the rail sits inside
- * the rail's right edge, and the form card carries its zone as a badge.
+ * Expected behaviour: the page does not scroll sideways, every element of the overview sits
+ * inside its right edge, and the form tile carries its zone as a badge.
  *
  * Runs with `npm run test:map-pages`, which needs a Chromium.
  */
@@ -24,29 +24,29 @@ const BROWSER = normaliseFingerprint('sha-256', 'AA:11:22:33');
 const PHONE = normaliseFingerprint('sha-256', 'BB:44:55:66');
 const SECRET = new Uint8Array(32).fill(2);
 const CONNECTED = `document.querySelector('#status[data-state="connected"]') !== null`;
-const RAIL_LOADED = `(() => {
-  const rail = document.querySelector('#fitness-rail');
-  return rail !== null && document.querySelector('#form-now') !== null && /\\d/.test(rail.innerText);
+const OVERVIEW_LOADED = `(() => {
+  const week = document.querySelector('#fitness-week');
+  return week !== null && document.querySelector('#fitness-tiles') !== null && /\\d/.test(week.innerText);
 })()`;
 
 /**
- * The widest scrolling box the rail sits in against its own width, and the rail's elements that
- * reach past its edge. The shell scrolls its own content, so the box is the rail's nearest
- * vertical scroller rather than the document.
+ * The widest scrolling box the overview sits in against its own width, and the overview's
+ * elements that reach past its edge. The shell scrolls its own content, so the box is the
+ * overview's nearest vertical scroller rather than the document.
  */
 const LAYOUT = `(() => {
-  const rail = document.querySelector('#fitness-rail');
-  let box = rail.parentElement;
+  const overview = document.querySelector('#fitness-overview');
+  let box = overview.parentElement;
   while (box.parentElement && getComputedStyle(box).overflowY === 'visible') box = box.parentElement;
-  const right = rail.getBoundingClientRect().right;
-  const spilled = [...rail.querySelectorAll('*')]
+  const right = overview.getBoundingClientRect().right;
+  const spilled = [...overview.querySelectorAll('*')]
     .filter((el) => el.getBoundingClientRect().right > right + 0.5)
     .map((el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : ''));
   return {
     pageWidth: box.scrollWidth,
     viewport: box.clientWidth,
     spilled,
-    badge: document.querySelector('#form-now [data-kit="badge"]') !== null,
+    badge: document.querySelector('#fitness-tiles [data-kit="badge"]') !== null,
   };
 })()`;
 type Layout = {
@@ -83,7 +83,7 @@ describeWithChromium('the fitness overview layout in a headless Chromium', () =>
     );
     await connect.until(CONNECTED, TIMEOUT_MS);
     await connect.evaluate(`location.hash = '#/fitness'`);
-    await connect.until(RAIL_LOADED, TIMEOUT_MS);
+    await connect.until(OVERVIEW_LOADED, TIMEOUT_MS);
   };
 
   afterEach(async () => {
@@ -114,7 +114,7 @@ describeWithChromium('the fitness overview layout in a headless Chromium', () =>
   );
 
   it(
-    'draws the form zone as a badge in the form card',
+    'draws the form zone as a badge on the form tile',
     async () => {
       await openAt(1440, 900);
       const seen = await connect.evaluate<Layout>(LAYOUT);

@@ -1,10 +1,10 @@
 name: E2E Gate
 
-# E2E gate: runs the tier0+tier1 critical-path flows (the same set as
+# E2E gate: runs the 15 core flows, one per screen kind (the same set as
 # `npm run maestro:gate`) after every push to main, which is where work lands:
 # it arrives by local merge, and pull requests are almost all Dependabot, whose
-# gate runs failed for reasons outside the diff. Heavier tiers run in the daily
-# scheduled sweep in e2e.yml, which can also be dispatched by hand. The pack-map
+# gate runs failed for reasons outside the diff. Heavier tiers run in the full
+# sweep in e2e.yml, which runs only when dispatched by hand. The pack-map
 # flows run here too, but only when a push changes a map surface: a screen, the
 # tile store in the engine or the Android tile interceptor. They run on an iOS
 # simulator as well when a push changes a map surface, the lockfile or a native
@@ -74,7 +74,7 @@ jobs:
               - 'modules/**'
 
   gate:
-    name: Maestro Gate (tier0+tier1, shard ${{ matrix.shard }})
+    name: Maestro Gate (core, shard ${{ matrix.shard }})
     strategy:
       # A failed shard must not cancel the others: a cancelled shard leaves no
       # report, and its flows read as never run.
@@ -113,7 +113,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: 180000
-          # This shard's share of the tier0 and tier1 flows, dealt by run-suite.sh.
+          # This shard's share of the core flows, dealt by run-suite.sh.
           MAESTRO_SHARD: ${{ matrix.shard }}/3
         with:
           api-level: 35
@@ -141,7 +141,7 @@ jobs:
             adb logcat -c
             # The whole run, streamed: the crash check reads it after the flows.
             nohup sh -c 'adb logcat -v threadtime > /tmp/logcat.txt 2>&1' &
-            .maestro/run-suite.sh gate-report.xml /tmp/maestro-debug --include-tags=tier0,tier1 --exclude-tags=flaky || echo "MAESTRO_FAILED=true" >> "$GITHUB_ENV"
+            .maestro/run-suite.sh gate-report.xml /tmp/maestro-debug --include-tags=core --exclude-tags=flaky || echo "MAESTRO_FAILED=true" >> "$GITHUB_ENV"
             [ "$MAESTRO_SHARD" != 1/3 ] || "$HOME/.maestro/bin/maestro" test -e "APP_ID=$APP_ID" .maestro/ --include-tags=flaky --debug-output /tmp/maestro-debug-flaky --format junit --output flaky-report.xml --no-ansi || true
 
       - name: Collect Maestro artifacts
@@ -357,7 +357,7 @@ jobs:
 
   # The map suite on an iOS simulator. The map renders in a WebView fed by the
   # engine's tile handler on iOS, and nothing else runs a map flow there before
-  # the daily sweep.
+  # a dispatched sweep.
   ios-map-gate:
     name: Maestro Map Suite (iOS)
     needs: changes

@@ -26,7 +26,16 @@ exit 0
 `,
     { mode: 0o755 }
   );
-  return { dir, env: { ...process.env, PATH: `${path.join(dir, 'bin')}:${process.env.PATH}` } };
+  // A lock of its own: the shared one for an unnamed handset is held by every other suite that
+  // takes it, and a held lock makes the script wait past the test's timeout on a loaded runner.
+  return {
+    dir,
+    env: {
+      ...process.env,
+      PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`,
+      VELOQ_DEVICE_LOCK: path.join(dir, 'device.lock'),
+    },
+  };
 }
 
 describe('design reference status bar', () => {

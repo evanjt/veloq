@@ -1,7 +1,6 @@
 /**
- * Scenario: the fitness trends tab of the connect page, opened on the demo
- * library, has a link inside a sentence: the decoupling figures name the
- * activity they were read from.
+ * Scenario: the fitness overview of the connect page, opened on the demo
+ * library, links each decoupling figure to the activity it was read from.
  *
  * Expected behaviour: axe-core reports no link-in-text-block violation in either
  * colour scheme, so a link in running text is told apart from the words around
@@ -22,12 +21,12 @@ import {
 
 const TIMEOUT_MS = 60_000;
 const VIEWPORT = { width: 1920, height: 1080 };
-const DECOUPLING_LINK = `document.querySelector('#fitness-page dd a[href^="#/activity/"]') !== null`;
+const DECOUPLING_LINK = `document.querySelector('#panel-screen-decoupling a[href^="#/activity/"]') !== null`;
 
 const chromium = findChromium();
 const describeWithChromium = chromium ? describe : describe.skip;
 
-describeWithChromium('the fitness trends tab in a headless Chromium', () => {
+describeWithChromium('the fitness overview in a headless Chromium', () => {
   let page: { dir: string; remove: () => void };
   let browser: ConnectBrowser;
   let open: ConnectPage[];
@@ -56,7 +55,7 @@ describeWithChromium('the fitness trends tab in a headless Chromium', () => {
         scheme,
       });
       open.push(connect);
-      await connect.evaluate(`location.hash = '#/fitness?tab=trends'`);
+      await connect.evaluate(`location.hash = '#/fitness'`);
       await connect.until(DECOUPLING_LINK, TIMEOUT_MS);
 
       const violations = await audit(connect);

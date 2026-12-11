@@ -18,6 +18,7 @@ import type {
   FfiMaxHrSource,
   FfiPoolSwim,
   FfiActivitySyncFailure,
+  FfiActivityPreview as ActivityPagePreview,
   FfiActivityHeldBack,
   FfiActivityProvenance,
   FfiActivityEdits,
@@ -62,6 +63,8 @@ export interface ActivityDetailBundle {
   sectionTraces: Record<string, LatLng[]>;
   /** Sections where this activity holds the record */
   prSectionIds: Set<string>;
+  /** What a map sheet previews of this page: its record sections and times, from the engine */
+  preview: ActivityPagePreview;
   /** The max HR the stat card and the zones chart divide by, resolved by the engine */
   maxHR: number;
   /** Where `maxHR` came from, so the engine's default is never shown as the athlete's own */
@@ -161,6 +164,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       },
       sectionTraces: buildTraces(result.sectionTraces),
       prSectionIds: new Set(result.prSectionIds),
+      preview: result.preview,
       maxHR: result.maxHr,
       maxHrSource: result.maxHrSource,
       hrZones: result.hrZones,

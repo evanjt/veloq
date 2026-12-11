@@ -122,7 +122,6 @@
     },
     "facts": {
       "form": "Forma",
-      "restingHr": "Frecuencia cardíaca en reposo",
       "averageHr": "Frecuencia cardíaca media",
       "maxHr": "Frecuencia cardíaca máxima"
     },
@@ -142,8 +141,7 @@
     "fitness": {
       "fitnessFatigue": "Forma física y fatiga",
       "restingHr": "Frecuencia cardíaca en reposo",
-      "noDecoupling": "No hay ninguna actividad de media hora o más con potencia y frecuencia cardíaca en estos periodos.",
-      "heartRateZones": "Zonas de frecuencia cardíaca"
+      "noDecoupling": "No hay ninguna actividad de media hora o más con potencia y frecuencia cardíaca en estos periodos."
     },
     "settings": {
       "tracksOnPhone": "Trazados GPS en el teléfono",
@@ -171,6 +169,12 @@
           "bpm": "{{value}} lpm",
           "percentOfMaxHr": "{{percent}} de la frecuencia cardíaca máxima"
         }
+      },
+      "browser": {
+        "shortcuts": "Atajos de una sola tecla"
+      },
+      "search": {
+        "noMatchDetail": "Ningún ajuste contiene ese texto en su nombre o valor."
       }
     },
     "table": {
@@ -187,13 +191,49 @@
       "boundsDiscardTitle": "¿Descartar los nuevos extremos?",
       "boundsLaps_one": "Vueltas medidas de nuevo al guardar: {{count}}.",
       "boundsLaps_many": "Vueltas medidas de nuevo al guardar: {{count}}.",
-      "boundsLaps_other": "Vueltas medidas de nuevo al guardar: {{count}}."
+      "boundsLaps_other": "Vueltas medidas de nuevo al guardar: {{count}}.",
+      "names": "Nombres",
+      "noNames": "Ningún tramo tiene nombre todavía",
+      "nameGiven": "Dado",
+      "nameShowing": "Tramo ahora",
+      "nameDormant": "Ningún tramo cubre esta zona",
+      "footprint": "Huella",
+      "removeName": "Quitar",
+      "removeNameTitle": "¿Quitar este nombre?",
+      "removeNameBody": "«{{name}}» vuelve al nombre generado del tramo, y un nombre quitado no vuelve.",
+      "nameRemoved": "Quitado {{name}}"
     },
     "insights": {
       "category": {
         "fitness_milestone": "Forma física",
         "hrv_trend": "Variabilidad de la frecuencia cardíaca"
       }
+    },
+    "panels": {
+      "years": "Años",
+      "year": "Año",
+      "passes": "Pasadas",
+      "activities": "Actividades",
+      "bestTime": "Mejor",
+      "record": "Récord",
+      "splits": "Parciales por 100 m",
+      "splitRange": "Parcial",
+      "median": "Mediana",
+      "spread": "Rango intercuartílico",
+      "movesWith": "Qué se mueve con el tiempo",
+      "variable": "Variable",
+      "correlation": "Correlación",
+      "pairs": "Pares",
+      "efficiency": "Tendencia de eficiencia",
+      "improving": "Mejorando",
+      "flat": "Estable",
+      "worsening": "Empeorando",
+      "hrChange": "Cambio de frecuencia cardíaca",
+      "efforts": "Esfuerzos",
+      "experimental": "Experimental",
+      "heartRate": "Frecuencia cardíaca",
+      "power": "Potencia",
+      "climb": "Desnivel"
     }
   }
 }

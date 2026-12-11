@@ -121,6 +121,22 @@ describe('RouteMapView', () => {
     expect(screen.getByTestId('route-map-container')).toBeTruthy();
   });
 
+  it('draws the style, 3D and compass buttons on an interactive map, and no fullscreen', async () => {
+    await renderRoute({ interactive: true });
+
+    expect(screen.getByTestId('route-map-controls')).toBeTruthy();
+    expect(screen.getByTestId('route-map-style-toggle')).toBeTruthy();
+    expect(screen.getByTestId('route-map-3d-toggle')).toBeTruthy();
+    expect(screen.getByTestId('route-map-compass')).toBeTruthy();
+    expect(screen.queryByTestId('route-map-fullscreen')).toBeNull();
+  });
+
+  it('draws no control column on a preview map', async () => {
+    await renderRoute();
+
+    expect(screen.queryByTestId('route-map-controls')).toBeNull();
+  });
+
   vaultIt("sits the credit above the sheet covering the map's foot", async () => {
     await renderRoute({ interactive: true, coveredBottom: 240 });
 

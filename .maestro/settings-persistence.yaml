@@ -54,10 +54,11 @@ tags:
     timeout: 10000
     optional: true
 
-# Verify dark theme button is still visible (settings persisted)
+# Verify the dark theme is still the selected option (settings persisted). The
+# button is drawn whatever the theme, so only its selected state can fail here.
 - assertVisible:
     id: "theme-button-dark"
-    optional: true
+    selected: true
 
 - takeScreenshot: "screenshots/settings-persistence-returned"
 

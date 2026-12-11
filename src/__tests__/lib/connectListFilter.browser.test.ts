@@ -1,9 +1,10 @@
 /**
- * Scenario: the athlete narrows a list by typing into the filter in its table's toolbar, on the
- * activities, routes, sections, workouts and recordings pages, with the scripted phone narrowing
- * as the engine does.
+ * Scenario: the athlete narrows a list by typing into its filter, on the activities, routes,
+ * sections, workouts and recordings pages, with the scripted phone narrowing as the engine does.
+ * The filter sits in the table's toolbar, or in the page header on a page that sets its list
+ * beside a map, where the list header's count line holds the count.
  *
- * Expected behaviour: typing lowers the rows, the count beside the field reads "N of M" for the
+ * Expected behaviour: typing lowers the rows, the count reads "N of M" for the
  * rows left of the rows held, the text is written to the address as `q=`, a reload from that
  * address restores the text, the count and the rows, and the clear button restores them all and
  * removes `q=`. Nothing is logged as an error.
@@ -117,7 +118,9 @@ const CASES: Case[] = [
 const chromium = findChromium();
 const describeWithChromium = chromium ? describe : describe.skip;
 
-const countText = `(document.querySelector('[data-kit=filter-count]')?.textContent ?? null)`;
+/** The count beside the field, or the list header's count line where the page has one. */
+const COUNT = `(document.querySelector('[data-kit=filter-count]') ?? document.querySelector('[data-kit=list-count-line] [data-kit=table-count]'))`;
+const countText = `(${COUNT}?.textContent ?? null)`;
 const rowCount = (selector: string) =>
   `document.querySelectorAll(${JSON.stringify(selector)}).length`;
 
@@ -166,17 +169,18 @@ describeWithChromium('the filter in a list toolbar', () => {
       const held = await connect.evaluate<number>(rowCount(rows));
       expect(held).toBeGreaterThan(0);
 
-      // The filter is a search landmark inside the table's own toolbar.
+      // The filter is a search landmark in the table's own toolbar, or in the page header's filter
+      // row on a page whose list is the page.
       expect(
         await connect.evaluate(
-          `document.querySelector('[data-kit=table-bar] [role="search"] input[type="search"]') !== null`
+          `document.querySelector(':is([data-kit=table-bar], [data-kit=page-header]) [role="search"] input[type="search"]') !== null`
         )
       ).toBe(true);
       expect(
         await connect.evaluate(
-          `document.querySelector('[data-kit=filter-count]').getAttribute('aria-live')`
+          `${COUNT}.getAttribute('aria-live') === 'polite' || ${COUNT}.getAttribute('role') === 'status'`
         )
-      ).toBe('polite');
+      ).toBe(true);
 
       await connect.evaluate(typeInto(text));
       const narrowed = `${matching} of ${total}`;

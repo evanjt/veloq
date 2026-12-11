@@ -30,7 +30,6 @@ export { TopSafeAreaProvider, useTopSafeArea, useScreenSafeAreaEdges } from './T
 
 export { useTheme, type Theme, type ThemeColors } from './useTheme';
 export { useMetricSystem } from './useMetricSystem';
-export { useCollapsibleSections, type UseCollapsibleSections } from './useCollapsibleSections';
 export { useAthlete } from './useAthlete';
 export { useUserLocation } from './useUserLocation';
 export { requestForegroundFix, FOREGROUND_FIX_DEADLINE_MS } from './foregroundFix';

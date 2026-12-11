@@ -34,6 +34,7 @@ const VIEWPORT = { width: 1920, height: 1080 };
 /** One address for every page key. */
 const ADDRESSES: Record<PageKey, string> = {
   feed: '#/activities',
+  calendar: '#/calendar',
   activity: `#/activity/${SHOWN_ACTIVITY}`,
   compare: '#/compare?ids=a,b',
   map: '#/map',
@@ -41,13 +42,20 @@ const ADDRESSES: Record<PageKey, string> = {
   sections: '#/sections',
   fitness: '#/fitness',
   insights: '#/insights',
+  explore: '#/explore',
+  curves: '#/curves',
+  volume: '#/volume',
+  zones: '#/zones',
+  periods: '#/periods',
   strength: '#/strength',
   exercise: '#/exercise/1',
   workouts: '#/workouts',
   live: '#/live',
   recordings: '#/recordings',
   recording: '#/recording/none',
+  library: '#/library',
   settings: '#/settings',
+  detection: '#/detection',
   notfound: '#/no-such-page',
 };
 

@@ -132,29 +132,37 @@ fn a_row_that_moved_upstream_since_the_fetch_owes_the_range() {
 }
 
 /// The whole point of the three-way: a range nobody has pulled must not read as
-/// an account with nothing in it.
+/// an account with nothing in it. The census is keyed on the athlete, so a
+/// second sign-in reads its own coverage and never the first one's.
 #[test]
-fn an_athlete_with_no_census_at_all_owes_every_range() {
-    let dir = TempDir::new().expect("tempdir");
-    let engine = engine(&dir);
+fn an_athlete_the_census_does_not_hold_owes_every_range() {
+    // (label, athlete read, whether the first athlete's census was fetched)
+    let cases = [
+        (
+            "an_athlete_with_no_census_at_all_owes_every_range",
+            "i1",
+            false,
+        ),
+        (
+            "a_second_athlete_reads_none_of_the_first_ones_coverage",
+            "i2",
+            true,
+        ),
+    ];
+    for (label, athlete, fetched) in cases {
+        let dir = TempDir::new().expect("tempdir");
+        let engine = if fetched {
+            fetched_march(&dir)
+        } else {
+            engine(&dir)
+        };
 
-    assert_eq!(
-        engine.range_coverage("i1", "2026-03-01", "2026-03-31"),
-        RangeCoverage::NotFetched
-    );
-}
-
-/// The census is keyed on the athlete, so a second sign-in reads its own
-/// coverage and never the first one's.
-#[test]
-fn a_second_athlete_reads_none_of_the_first_ones_coverage() {
-    let dir = TempDir::new().expect("tempdir");
-    let engine = fetched_march(&dir);
-
-    assert_eq!(
-        engine.range_coverage("i2", "2026-03-01", "2026-03-31"),
-        RangeCoverage::NotFetched
-    );
+        assert_eq!(
+            engine.range_coverage(athlete, "2026-03-01", "2026-03-31"),
+            RangeCoverage::NotFetched,
+            "{label}"
+        );
+    }
 }
 
 /// The range is inclusive of both ends, and `start_date_local` carries a time

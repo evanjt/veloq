@@ -7,29 +7,87 @@
   color: var(--text-muted);
 }
 
-.detail-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--web-space-md);
-  margin-bottom: var(--web-space-md);
-}
-
-.detail-facts {
-  margin: 0;
-  color: var(--text-muted);
-}
-
-.detail-provenance {
-  margin-left: var(--web-space-sm);
-}
-
 .recording-status p {
   margin: var(--web-space-xs) 0;
 }
 
-.recording-status .recording-phone {
-  color: var(--text-muted);
+/* The track at the page's width; the map pane is absolutely placed and fills it. */
+#recording-map {
+  position: relative;
+  height: clamp(15rem, 36vh, 25rem);
+  min-width: 0;
+  overflow: hidden;
+  background: var(--card);
+  border: var(--stroke-1) solid var(--border);
+  border-radius: var(--web-radius-lg);
+}
+
+.recording-status .panel-title {
+  margin: 0;
+}
+
+/* A list and a recording are wider than a form, so the Library frame gives them the width beside
+   its section list. */
+#library-page:has(#recordings, #recording) {
+  grid-template-columns: var(--web-layout-sidebar) minmax(0, 1fr);
+}
+
+#recordings {
+  container: recordings / inline-size;
+}
+
+/* The list at the left, the focused recording's preview at the right. */
+.recordings-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--web-layout-list-pane);
+  gap: var(--web-space-md);
+  align-items: start;
+}
+
+/* Below the width the list's columns and the preview need side by side, the preview follows the
+   list. */
+@container recordings (max-width: 68.75rem) {
+  .recordings-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.recordings-preview-head h2 {
+  margin: 0;
+  font-size: var(--web-type-title-size);
+  line-height: var(--web-type-title-line);
+  font-weight: var(--web-type-title-weight);
+}
+
+.recordings-preview-head .meta {
+  margin: var(--web-space-xxs) 0 0;
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+  color: var(--colour-text-secondary);
+}
+
+.recordings-preview-figures {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-xs);
+  margin: var(--web-space-sm-plus) 0;
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+}
+
+.recordings-preview-figures > div {
+  display: grid;
+  grid-template-columns: var(--web-layout-name-column) 1fr;
+  gap: var(--web-space-md);
+}
+
+.recordings-preview-figures dt {
+  color: var(--colour-text-secondary);
+}
+
+.recordings-preview-figures dd {
+  margin: 0;
+  font-variant-numeric: var(--web-numerals);
 }
 
 #recording-notes {

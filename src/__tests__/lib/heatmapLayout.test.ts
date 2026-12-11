@@ -157,7 +157,7 @@ describe('heatmap January boundary', () => {
     expect(layout.januaryBoundary).toEqual({ col: jan1?.col, row: 3 });
   });
 
-  it('is absent when no 1 January is drawn after the first cell', () => {
+  vaultIt('is absent when no 1 January is drawn after the first cell', () => {
     // 1 January 2024 is a Monday, and on 28 December 2024 it is the grid's
     // first cell, so there is no December to its left to separate it from.
     const layout = heatmapLayout(new Date(2024, 11, 28, 12, 0));
@@ -234,7 +234,7 @@ describe('dateAt', () => {
     expect(dateAt(layout, lastCell.col * PITCH + 3, lastCell.row * PITCH + 3)).toBe(lastCell.date);
   });
 
-  it('answers null outside the grid and on the undrawn days after today', () => {
+  vaultIt('answers null outside the grid and on the undrawn days after today', () => {
     expect(dateAt(layout, -1, 5)).toBeNull();
     expect(dateAt(layout, 5, -1)).toBeNull();
     expect(dateAt(layout, layout.weeks * PITCH + 1, 5)).toBeNull();

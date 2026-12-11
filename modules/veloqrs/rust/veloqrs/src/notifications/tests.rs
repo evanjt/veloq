@@ -145,18 +145,25 @@ fn two_section_prs_use_the_count_of_one_form() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn several_unnamed_section_prs_keep_the_count_form() {
-    let picked = pick_highlight(None, &prs(3, "", false, None), true, None);
+fn unnamed_section_prs_read_as_a_section_or_a_count() {
+    // (label, sections in the PR, expected body)
+    let cases: [(&str, u32, &str); 2] = [
+        (
+            "several_unnamed_section_prs_keep_the_count_form",
+            3,
+            "PR on 3 sections",
+        ),
+        (
+            "one_unnamed_section_pr_reads_as_a_section",
+            1,
+            "PR on a section",
+        ),
+    ];
+    for (label, sections, expected) in cases {
+        let picked = pick_highlight(None, &prs(sections, "", false, None), true, None);
 
-    assert_eq!(body_of(&picked, ""), "PR on 3 sections");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn one_unnamed_section_pr_reads_as_a_section() {
-    let picked = pick_highlight(None, &prs(1, "", false, None), true, None);
-
-    assert_eq!(body_of(&picked, ""), "PR on a section");
+        assert_eq!(body_of(&picked, ""), expected, "{label}");
+    }
 }
 
 #[test]
@@ -1571,29 +1578,36 @@ mod fitness_milestone {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_rise_under_the_step_is_not_a_milestone() {
-        let engine = engine_with_rides(&[("ride", "Ride", RIDE_DATE + 3_600)]);
-        write_eftp(&engine, 45, 0, |offset| if offset >= 0 { 254 } else { 250 });
+    fn ftp_steps_that_are_not_a_cycling_milestone_are_not_milestones() {
+        // (label, activity id, sport, eFTP from the day on, eFTP before it)
+        let cases: [(&str, &str, &str, u32, u32); 3] = [
+            (
+                "a_rise_under_the_step_is_not_a_milestone",
+                "ride",
+                "Ride",
+                254,
+                250,
+            ),
+            ("a_fall_in_ftp_is_not_a_milestone", "ride", "Ride", 240, 250),
+            (
+                "a_run_does_not_carry_the_cycling_step",
+                "run",
+                "Run",
+                256,
+                250,
+            ),
+        ];
+        for (label, id, sport, after, before) in cases {
+            let engine = engine_with_rides(&[(id, sport, RIDE_DATE + 3_600)]);
+            write_eftp(
+                &engine,
+                45,
+                0,
+                |offset| if offset >= 0 { after } else { before },
+            );
 
-        assert_eq!(fitness_milestone_pooled(&engine.db, "ride"), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_fall_in_ftp_is_not_a_milestone() {
-        let engine = engine_with_rides(&[("ride", "Ride", RIDE_DATE + 3_600)]);
-        write_eftp(&engine, 45, 0, |offset| if offset >= 0 { 240 } else { 250 });
-
-        assert_eq!(fitness_milestone_pooled(&engine.db, "ride"), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_run_does_not_carry_the_cycling_step() {
-        let engine = engine_with_rides(&[("run", "Run", RIDE_DATE + 3_600)]);
-        write_eftp(&engine, 45, 0, |offset| if offset >= 0 { 256 } else { 250 });
-
-        assert_eq!(fitness_milestone_pooled(&engine.db, "run"), None);
+            assert_eq!(fitness_milestone_pooled(&engine.db, id), None, "{label}");
+        }
     }
 
     #[test]

@@ -35,4 +35,4 @@
 
 支持骑行、跑步、游泳等 20 多种活动类型。可试用内置演示模式，无需账户即可探索。
 
-实时数据需要 intervals.icu 账户。需要 Android 7.0 或更高版本。与 intervals.icu 无关联。
+实时数据需要 intervals.icu 账户。需要 Android 8.0 或更高版本。与 intervals.icu 无关联。

@@ -18,13 +18,13 @@ describe('a typed decimal', () => {
     expect(parseDecimalInput('0')).toBe(0);
   });
 
-  it('is null when nothing was typed', () => {
+  vaultIt('is null when nothing was typed', () => {
     expect(parseDecimalInput('')).toBeNull();
     expect(parseDecimalInput('   ')).toBeNull();
     expect(parseDecimalInput(',')).toBeNull();
   });
 
-  it('is null rather than a truncated number when the text is not one number', () => {
+  vaultIt('is null rather than a truncated number when the text is not one number', () => {
     for (const text of [
       '10abc',
       '10,5,1',

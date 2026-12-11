@@ -128,4 +128,15 @@ describe('land resolver bounds provisioning', () => {
     expect(status).not.toBe(0);
     expect(survives(child)).toBe(false);
   });
+
+  it('kills a resolver tool that ignores the termination signal before the resolver exits', () => {
+    const { root, pidFile } = fixture(
+      'exit 0',
+      `sh -c 'trap "" TERM; exec sleep 600' &\necho $! > PIDFILE\nkill -ABRT $$`
+    );
+    const { signal } = resolver(root);
+    const child = recordedChild(pidFile);
+    expect(signal).toBeNull();
+    expect(survives(child)).toBe(false);
+  });
 });

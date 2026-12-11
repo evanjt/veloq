@@ -411,6 +411,9 @@ export async function wipeLibrary(): Promise<void> {
   const { useUploadPermissionStore } =
     require('@/features/recording') as typeof import('@/features/recording');
   const { disconnectGarmin } = require('@/features/settings/lib/garminConnector');
+  const { appleHealthAnchorStore } = require('@/features/health/lib/appleHealthAnchor');
+  const { appleWellnessStore } = require('@/features/health/lib/appleHealthWellnessState');
+  const { forgetHealthConnectSyncState } = require('@/features/health/lib/healthConnectSyncState');
 
   const platformRecords = [platformRecordUri(), platformRecordUri(true)];
   // Where the database is now, and Documents, where every build before the App
@@ -464,6 +467,9 @@ export async function wipeLibrary(): Promise<void> {
     () => removeBackupKey(),
     () => clearPendingApiKey(),
     () => disconnectGarmin(),
+    () => appleHealthAnchorStore.clear(),
+    () => appleWellnessStore.clear(),
+    () => forgetHealthConnectSyncState(),
     () => releasePushRegistration(),
   ]);
   const { useInsightsStore } = require('@/features/insights/store');

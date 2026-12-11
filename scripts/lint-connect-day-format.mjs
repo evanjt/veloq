@@ -25,7 +25,7 @@ const ISO_DAY_SLICE = /\.slice\(0, ?10\)/;
 const ALLOWED = [
   {
     file: 'web/connect/fitness.ts',
-    start: 'const dayOfWall = (seconds: number)',
+    start: 'export const dayOfWall = (seconds: number)',
     why: 'the day the fitness read sends the engine as a request parameter',
   },
   {
@@ -47,6 +47,12 @@ const ALLOWED = [
     file: 'web/connect/dashboard.ts',
     start: 'new Date(first + n * 86_400_000).toISOString().slice(0, 10)',
     why: 'the day keys a span steps through, matched against the activities',
+  },
+  {
+    file: 'web/connect/fitnessOverlay.ts',
+    start:
+      'const dayOfWall = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);',
+    why: 'the oldest and newest days the last-year wellness ask sends on the wire',
   },
   {
     file: 'web/connect/dashboard.ts',

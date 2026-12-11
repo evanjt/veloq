@@ -2,6 +2,10 @@
    bound to the window, not to the tallest sibling. */
 #routes-page {
   --page-viewport: calc(100vh - var(--topbar-height) - 2 * var(--page-gutter));
+  /* The page header sits over the split, which takes the rest of the height. */
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  row-gap: var(--web-space-sm-plus);
   margin-top: 0;
   height: var(--page-viewport);
 }
@@ -47,9 +51,8 @@
 #routes-page .filter-bar {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   gap: var(--web-space-sm);
-  margin-bottom: var(--web-space-sm);
 }
 
 #routes-list .row-thumb {
@@ -118,4 +121,54 @@
 
 .history li[data-pinned='true'] {
   font-weight: 600;
+}
+
+/* The effort overlay on a section's or route's detail: the profile behind the chosen laps, its head
+   with the series switch beside the grade key, and its notes under the chart. Only those two
+   pages draw it, so the rules travel with their sheet rather than the chart kit's. */
+figure.chart .profile-run {
+  fill-opacity: 0.3;
+  stroke: none;
+}
+
+figure.chart .profile-line {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  stroke-opacity: 0.6;
+}
+
+.effort-overlay .overlay-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--web-space-sm);
+}
+
+.effort-overlay .grade-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--web-space-sm);
+  margin: 0;
+}
+
+.effort-overlay .grade-key-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--web-space-xs);
+}
+
+.effort-overlay .grade-key .swatch {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: var(--web-radius-sm);
+  opacity: 0.6;
+}
+
+.effort-overlay .overlay-missing {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }

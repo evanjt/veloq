@@ -77,8 +77,8 @@ for arg in "$@"; do
   esac
 done
 # A real-account flow signs in with the key passed as -e API_KEY= and clears
-# the app's data first, so without a key it can only fail. The nightly picks
-# flows by tier and never meets one; a local run over every tier does.
+# the app's data first, so without a key it can only fail. The dispatched sweep
+# picks flows by tier and never meets one; a local run over every tier does.
 if [ -z "${API_KEY:-}" ]; then
   exclude="${exclude:+$exclude,}real-account"
 fi
@@ -154,7 +154,7 @@ restart_device() {
 
 # The restart above revives the device the suite pass lost. It says nothing about
 # the device the *retry* pass is standing on, and on 2026-09-09 that was the whole
-# failure: `auth-api-key-validation` was retried and passed, the device went with
+# failure: one flow was retried and passed, the device went with
 # it, and the four flows behind it were each retried against nothing and reported
 # `Unknown error` in seconds. A flow that never saw a live device has not been
 # tested, so failing the gate on it names a bug nobody observed.

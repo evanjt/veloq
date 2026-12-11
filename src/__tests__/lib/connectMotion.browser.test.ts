@@ -11,7 +11,7 @@
 
 import { normaliseFingerprint, proof } from '../../../web/connect/link';
 import { durationTokens } from '../../theme/tokens.generated';
-import { demoScript } from '../__shared__/connectDemoLibrary';
+import { SHOWN_ACTIVITY, demoScript } from '../__shared__/connectDemoLibrary';
 import {
   buildPage,
   findChromium,
@@ -88,7 +88,7 @@ describeWithChromium('the connect page moves from one block of motion tokens', (
       ]) {
         expect([selector, await duration(selector)]).toEqual([selector, STATE]);
       }
-      await connect.evaluate(`location.hash = '#/fitness?tab=calendar'`);
+      await connect.evaluate(`location.hash = '#/activity/${SHOWN_ACTIVITY}'`);
       await connect.until(
         `document.querySelector("[data-kit='tabs'] [role='tab']") !== null`,
         TIMEOUT_MS

@@ -23,7 +23,7 @@ function wrapper({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-describe('useReconnect', () => {
+describe('useReconnect callback invocations', () => {
   beforeEach(() => {
     mockIsOnline = true;
   });
@@ -82,7 +82,7 @@ describe('useReconnect', () => {
   });
 });
 
-describe('useForeground', () => {
+describe('useForeground callback invocations', () => {
   let listener: ((status: string) => void) | null = null;
   let remove: jest.Mock;
 

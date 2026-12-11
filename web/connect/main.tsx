@@ -8,7 +8,7 @@ import { App } from './App';
 import { applyTextSize, applyTheme, readTextSize, readTheme } from './appearance';
 import { bindI18n } from './shims/appI18n';
 import { setNumberLocale } from './format';
-import { browserLocaleEnv, changeLanguage, startI18n } from './i18n';
+import { browserLocaleEnv, chooseLanguage, startI18n } from './i18n';
 import { pageFor } from './pages';
 import { PAGES } from './pages/index';
 import { parse, restore } from './router';
@@ -38,12 +38,7 @@ createRoot(container).render(
     <ConnectProvider>
       <QueryProvider client={session.queries}>
         <WriteToasts>
-          <App
-            session={session}
-            onLanguage={(tag) =>
-              void changeLanguage(localeEnv, i18n, tag).then(() => setNumberLocale(tag))
-            }
-          />
+          <App session={session} onLanguage={(tag) => void chooseLanguage(i18n, tag)} />
         </WriteToasts>
       </QueryProvider>
     </ConnectProvider>

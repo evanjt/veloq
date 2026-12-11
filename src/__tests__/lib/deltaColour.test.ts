@@ -22,14 +22,14 @@ describe('deltaBand', () => {
     expect(deltaBand(7, EXTENT)).toBe(3);
   });
 
-  it('holds the outer band past the extent and has no band for a missing value', () => {
+  vaultIt('holds the outer band past the extent and has no band for a missing value', () => {
     expect(deltaBand(40, EXTENT)).toBe(3);
     expect(deltaBand(-40, EXTENT)).toBe(-3);
     expect(deltaBand(NaN, EXTENT)).toBeNull();
     expect(deltaBand(Infinity, EXTENT)).toBeNull();
   });
 
-  it('reads every value as level on an empty extent', () => {
+  vaultIt('reads every value as level on an empty extent', () => {
     expect(deltaBand(3, 0)).toBe(0);
     expect(deltaBand(-3, -1)).toBe(0);
   });

@@ -3,25 +3,39 @@
 // selected entry fills its shape, as the phone's tab bar does.
 
 export type RailIcon =
+  | 'calendar'
+  | 'explore'
+  | 'curves'
   | 'feed'
   | 'fitness'
   | 'insights'
+  | 'periods'
+  | 'library'
   | 'map'
   | 'recordings'
   | 'routes'
   | 'sections'
   | 'settings'
   | 'strength'
-  | 'workouts';
+  | 'volume'
+  | 'workouts'
+  | 'zones';
 
 const SHAPES: Record<RailIcon, string[]> = {
+  explore: ['M4 4v16h16', 'M9 15h.01', 'M12 11h.01', 'M15 13h.01', 'M18 7h.01'],
+  curves: ['M4 4v16h16', 'M6 8c4 0 6 3 8 6s3 3 6 3', 'M6 13c3 0 5 2 7 4'],
+  volume: ['M4 20h16', 'M6 20v-6', 'M11 20V8', 'M16 20v-9'],
+  zones: ['M4 4v16h16', 'M8 16v-3', 'M12 16V9', 'M16 16v-6'],
   feed: ['M4 11 12 4l8 7v9h-5v-6H9v6H4z'],
+  calendar: ['M4 6h16v14H4z', 'M4 10h16', 'M8 3v5', 'M16 3v5'],
+  periods: ['M4 5h7v14H4z', 'M13 5h7v14h-7z', 'M7 9h1', 'M16 9h1'],
   fitness: ['M4 4h16v16H4z', 'M8 16v-5', 'M12 16V8', 'M16 16v-3'],
   insights: [
     'M9 18h6',
     'M10 21h4',
     'M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z',
   ],
+  library: ['M5 4v16', 'M10 4v16', 'M15.5 5.5l4 14', 'M3 20h18'],
   map: ['M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z', 'M9 4v14', 'M15 6v14'],
   routes: [
     'M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',

@@ -148,6 +148,7 @@ fn detect_and_apply(engine: &mut PersistentEngine) {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn detection_apply_recounts_each_section_once() {
     let (mut engine, raw, _dir) = build_engine(120);
 

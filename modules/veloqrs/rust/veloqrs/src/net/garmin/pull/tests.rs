@@ -71,6 +71,7 @@ fn listing_on(rides: &[(i64, &str)]) -> serde_json::Value {
 /// A Garmin that lists and serves what a test arranges.
 struct Garmin {
     server: MockServer,
+    governor: Mutex<Option<Arc<Governor>>>,
 }
 
 impl Garmin {
@@ -81,7 +82,10 @@ impl Garmin {
             when.method(POST).path(TOKEN_PATH);
             then.status(200).body(&token);
         });
-        Self { server }
+        Self {
+            server,
+            governor: Mutex::new(None),
+        }
     }
 
     fn lists<'a>(&'a self, from: &'a str, to: &'a str, ids: &[i64]) -> httpmock::Mock<'a> {
@@ -136,12 +140,25 @@ impl Garmin {
 
     fn client(&self) -> GarminClient {
         self.client_on(
-            Governor::new(1000, Box::new(NoopPolicy)).with_garmin_gap(std::time::Duration::ZERO),
+            Governor::new(1000, Box::new(NoopPolicy))
+                .with_garmin_gap(std::time::Duration::ZERO)
+                .without_backoff_waits(),
         )
     }
 
     fn client_on(&self, governor: Governor) -> GarminClient {
-        GarminClient::with_governor(self.server.base_url(), "pasted-key", Arc::new(governor))
+        let governor = Arc::new(governor);
+        *self.governor.lock().unwrap() = Some(Arc::clone(&governor));
+        GarminClient::with_governor(self.server.base_url(), "pasted-key", governor)
+    }
+
+    /// The retry backoff the last client built here counted and did not sleep.
+    fn skipped_backoff(&self) -> std::time::Duration {
+        self.governor
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map_or(std::time::Duration::ZERO, |g| g.skipped_backoff())
     }
 }
 
@@ -628,7 +645,10 @@ fn a_rejected_key_stops_the_pass_without_moving_a_checkpoint() {
         when.method(POST).path(TOKEN_PATH);
         then.status(401);
     });
-    let garmin = Garmin { server };
+    let garmin = Garmin {
+        server,
+        governor: Mutex::new(None),
+    };
     let store = MemoryStore::default();
 
     let ended = run(&garmin, &store, day(2026, 10, 25), &never());
@@ -1173,6 +1193,10 @@ fn an_outage_that_halts_each_pass_does_not_give_up_the_rides_it_hit() {
         assert_eq!(ended, Err(Halt::Unreachable));
     }
 
+    assert!(
+        !garmin.skipped_backoff().is_zero(),
+        "the outage passes counted no retry backoff"
+    );
     outage.delete();
     for id in &ids {
         garmin.serves(*id);

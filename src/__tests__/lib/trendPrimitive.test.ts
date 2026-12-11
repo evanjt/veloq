@@ -50,7 +50,7 @@ describe('trendDirection', () => {
     expect(trendOfMetric('weight', 70.0, 70.0)).toBe('flat');
   });
 
-  it('reads a missing value on either side as flat', () => {
+  vaultIt('reads a missing value on either side as flat', () => {
     expect(trendDirection(null, 10, 1)).toBe('flat');
     expect(trendDirection(10, undefined, 1)).toBe('flat');
   });

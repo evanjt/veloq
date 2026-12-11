@@ -67,7 +67,7 @@ describe('which worker takes the next render', () => {
     expect(pickSnapshotWorker([worker(0, null), worker(1, null)], flat)).toBe(0);
   });
 
-  it('answers null when nothing is free', () => {
+  vaultIt('answers null when nothing is free', () => {
     expect(pickSnapshotWorker([], flat)).toBeNull();
   });
 });

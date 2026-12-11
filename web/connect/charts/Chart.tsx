@@ -68,6 +68,57 @@ export type XValues = {
   locale?: string;
 };
 
+/** A profile behind the marks: its points, and the runs of them each filled in one colour. */
+export type Backdrop = {
+  /** The readout's name for the profile. */
+  name: string;
+  x: readonly number[];
+  values: readonly number[];
+  runs: readonly { from: number; to: number; colour: string }[];
+  format: (value: number) => string;
+};
+
+/** The share of the plot's height a backdrop rises through, so the marks keep clear room above it. */
+const BACKDROP_RISE = 0.6;
+
+/** The paths of a backdrop's runs and its outline, on a scale of its own from the plot's floor. */
+function backdropPaths(
+  backdrop: Backdrop,
+  xPosition: (value: number) => number,
+  box: { top: number; bottom: number }
+): { fills: { d: string; colour: string; key: string }[]; outline: string } {
+  const finite = backdrop.values.filter(Number.isFinite);
+  if (finite.length === 0) return { fills: [], outline: '' };
+  const low = Math.min(...finite);
+  const high = Math.max(...finite);
+  const rise = (box.bottom - box.top) * BACKDROP_RISE;
+  const y = (value: number) =>
+    high > low ? box.bottom - ((value - low) / (high - low)) * rise : box.bottom - rise / 2;
+  const point = (at: number) =>
+    `${xPosition(backdrop.x[at] ?? NaN)} ${y(backdrop.values[at] ?? low)}`;
+  const fills = backdrop.runs.map((run) => {
+    let d = `M${xPosition(backdrop.x[run.from] ?? NaN)} ${box.bottom}`;
+    for (let at = run.from; at <= run.to; at += 1) d += `L${point(at)}`;
+    d += `L${xPosition(backdrop.x[run.to] ?? NaN)} ${box.bottom}Z`;
+    return { d, colour: run.colour, key: `${run.from}-${run.to}` };
+  });
+  const outline = backdrop.values.map((_, at) => `${at === 0 ? 'M' : 'L'}${point(at)}`).join('');
+  return { fills, outline };
+}
+
+/** The backdrop's value nearest to `x`, or null with none. */
+function backdropAt(backdrop: Backdrop, x: number): number | null {
+  let best: number | null = null;
+  let gap = Infinity;
+  backdrop.x.forEach((at, index) => {
+    const value = backdrop.values[index];
+    if (value === undefined || !Number.isFinite(value) || Math.abs(at - x) >= gap) return;
+    gap = Math.abs(at - x);
+    best = value;
+  });
+  return best;
+}
+
 /** One point of a curve band: the curve's value at `time`, and the band's edges there. */
 export type CurveBandPoint = { time: number; value: number; lower: number; upper: number };
 
@@ -124,6 +175,18 @@ export type ChartProps = {
     colour: string;
     points: readonly (readonly [x: number, value: number])[];
   };
+  /** Points drawn as dots on the plot, such as the days a figure changed. X is the chart's own units. */
+  marks?: {
+    name: string;
+    colour: string;
+    points: readonly (readonly [x: number, value: number])[];
+  };
+  /**
+   * A profile drawn behind the marks on a scale of its own, such as the ground's elevation under
+   * efforts along it: each run of points filled in its own colour. It moves neither axis, and the
+   * readout names its value at the crosshair. Its `x` values are the chart's own units.
+   */
+  backdrop?: Backdrop;
   /** Told the categories a brush covers, or null when the zoom is reset. A bar chart cannot be brushed. */
   onRange?: (range: IndexRange | null) => void;
   /** The reset button's text, which appears while zoomed. */
@@ -336,12 +399,17 @@ export function Chart(props: ChartProps) {
     return Math.min(box.bottom, Math.max(box.top, y));
   };
 
+  const backdrop = props.backdrop ?? null;
+  const ground = backdrop && at !== null && !band ? backdropAt(backdrop, xs[at] ?? NaN) : null;
+  const groundLine =
+    backdrop && ground !== null ? [`${backdrop.name} ${backdrop.format(ground)}`] : [];
   const readout =
     at === null
       ? ' '
       : [
           categories[at],
           ...series.map((s) => `${s.name} ${s.values[at] == null ? none : format(s.values[at])}`),
+          ...groundLine,
         ].join(' · ');
 
   const tipLines =
@@ -350,7 +418,9 @@ export function Chart(props: ChartProps) {
       : [
           categories[at] ?? '',
           ...series.map((s) => `${s.name} ${s.values[at] == null ? none : format(s.values[at])}`),
+          ...groundLine,
         ];
+  const profile = backdrop && !band ? backdropPaths(backdrop, xScale.position, box) : null;
   const tipX = at === null ? 0 : x(at);
 
   const dragLeft = brush.drag ? Math.min(brush.drag.from, brush.drag.to) : 0;
@@ -435,6 +505,14 @@ export function Chart(props: ChartProps) {
             />
             <XAxisRow ticks={ticks} box={box} title={props.xTitle} measure={measure} />
             <g clipPath={`url(#${clip})`}>
+              {profile ? (
+                <g className="profile" aria-hidden="true">
+                  {profile.fills.map((fill) => (
+                    <path key={fill.key} className="profile-run" d={fill.d} fill={fill.colour} />
+                  ))}
+                  <path className="profile-line" d={profile.outline} fill="none" />
+                </g>
+              ) : null}
               {bands.flatMap((b) => {
                 const top = yOf(Math.min(b.to, axis.high), axis, box);
                 const bottom = yOf(Math.max(b.from, axis.low), axis, box);
@@ -503,6 +581,17 @@ export function Chart(props: ChartProps) {
                   stroke={steps.colour}
                 />
               ) : null}
+              {props.marks?.points.map(([x, value]) => (
+                <circle
+                  key={`${x}-${value}`}
+                  className="mark-point"
+                  data-mark={props.marks?.name}
+                  cx={xScale.position(x)}
+                  cy={yOf(value, axis, box)}
+                  r={4}
+                  fill={props.marks?.colour}
+                />
+              ))}
               {kind === 'area'
                 ? series.map((s) => {
                     const d = curveAreaSvg(points(s), baseline, 'monotone');

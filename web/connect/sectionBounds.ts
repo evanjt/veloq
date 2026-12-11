@@ -63,6 +63,17 @@ export function moved(span: Span, handle: Handle, to: number, limits: Span): Spa
   return { start: span.start, end: Math.max(Math.min(to, limits.end), earliest) };
 }
 
+/**
+ * The span a two-thumb slider's new pair asks for: the end whose thumb moved is put on its new
+ * vertex through `moved`, so the other end and the minimum between them hold. A pair that moves
+ * neither end is the span unchanged.
+ */
+export function slid(span: Span, pair: readonly [number, number], limits: Span): Span {
+  if (pair[0] !== span.start) return moved(span, 'start', pair[0], limits);
+  if (pair[1] !== span.end) return moved(span, 'end', pair[1], limits);
+  return span;
+}
+
 /** Whether the span keeps enough vertices to save. */
 export const keepsEnough = (span: Span): boolean => span.end - span.start + 1 >= MIN_POINTS;
 

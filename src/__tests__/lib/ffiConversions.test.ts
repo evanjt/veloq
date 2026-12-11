@@ -14,7 +14,7 @@ describe('ensureFinite', () => {
     expect(ensureFinite(-17)).toBe(-17);
   });
 
-  it('returns fallback for NaN', () => {
+  vaultIt('returns fallback for NaN', () => {
     expect(ensureFinite(NaN)).toBe(0);
     expect(ensureFinite(NaN, 99)).toBe(99);
   });
@@ -24,7 +24,7 @@ describe('ensureFinite', () => {
     expect(ensureFinite(-Infinity, 7)).toBe(7);
   });
 
-  it('returns fallback for null and undefined', () => {
+  vaultIt('returns fallback for null and undefined', () => {
     expect(ensureFinite(null)).toBe(0);
     expect(ensureFinite(undefined)).toBe(0);
     expect(ensureFinite(null, -1)).toBe(-1);
@@ -104,13 +104,13 @@ describe('toDirectionStats', () => {
     expect(toDirectionStats(null)).toBeNull();
   });
 
-  it('carries the average pace text the engine wrote, null where it wrote none', () => {
+  vaultIt('carries the average pace text the engine wrote, null where it wrote none', () => {
     const pace = { metricText: '5:34', imperialText: '8:57' };
     expect(toDirectionStats({ count: 2, avgPaceText: pace })!.avgPaceText).toEqual(pace);
     expect(toDirectionStats({ count: 2 })!.avgPaceText).toBeNull();
   });
 
-  it('handles avgTime null', () => {
+  vaultIt('handles avgTime null', () => {
     const result = toDirectionStats({ avgTime: null, lastActivity: 1768435200, count: 3 });
     expect(result).not.toBeNull();
     expect(result!.avgTime).toBeNull();

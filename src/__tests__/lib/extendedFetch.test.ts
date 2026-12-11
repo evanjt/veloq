@@ -1,12 +1,3 @@
-/**
- * Scenario: the athlete widens the local range, the engine accepts the window
- * and downloads it over seconds while the SQLite read behind the feed settles
- * in milliseconds.
- * Expected behaviour: every surface named after the download says so for as
- * long as the download runs, and a request the engine never picks up ends in a
- * named state rather than a banner nothing clears.
- */
-
 import {
   IDLE_EXTENDED_FETCH,
   PICKUP_DEADLINE_MS,
@@ -15,6 +6,16 @@ import {
   syncStateChanged,
   windowAccepted,
 } from '@/shared/app/extendedFetch';
+import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
+
+/**
+ * Scenario: the athlete widens the local range, the engine accepts the window
+ * and downloads it over seconds while the SQLite read behind the feed settles
+ * in milliseconds.
+ * Expected behaviour: every surface named after the download says so for as
+ * long as the download runs, and a request the engine never picks up ends in a
+ * named state rather than a banner nothing clears.
+ */
 
 describe('extendedFetch', () => {
   it('runs from the moment the engine accepts a window', () => {
@@ -72,5 +73,27 @@ describe('extendedFetch', () => {
 
     expect(second.phase).toBe('downloading');
     expect(second.since).toBe(5_000);
+  });
+});
+
+/**
+ * Scenario: sign out while a GPS pass was covering cards and a widened range
+ * was downloading, then sign in as another athlete.
+ * Expected behaviour: reset() leaves no field of the previous account behind.
+ */
+
+describe('SyncDateRangeStore.reset', () => {
+  it('clears the pending tracks and the window download of the account that went', () => {
+    const store = useSyncDateRange.getState();
+    store.setGpsSyncPendingIds(['ride-a', 'ride-b']);
+    store.windowAccepted();
+    expect(useSyncDateRange.getState().gpsSyncPendingIds.size).toBe(2);
+
+    useSyncDateRange.getState().reset();
+
+    const after = useSyncDateRange.getState();
+    expect(after.gpsSyncPendingIds.size).toBe(0);
+    expect(after.extendedFetch).toEqual(IDLE_EXTENDED_FETCH);
+    expect(after.isExpansionLocked).toBe(true);
   });
 });

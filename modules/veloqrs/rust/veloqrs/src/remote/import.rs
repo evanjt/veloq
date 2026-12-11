@@ -61,6 +61,10 @@ pub const STALE_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 /// database can still write while an import is in flight.
 pub const FREE_SPACE_MARGIN: u64 = 256 * 1024 * 1024;
 
+/// What a begin refused for lack of room starts its error with, followed by
+/// the bytes free on the phone's volume, so the page can draw the figure.
+pub const NO_ROOM: &str = "no room on the phone: ";
+
 /// The longest name a begin carries.
 const MAX_NAME_BYTES: usize = 255;
 
@@ -331,8 +335,10 @@ impl Spools {
             .ok()
             .filter(|len| *len <= ask.size)
             .unwrap_or(0);
-        if free.is_some_and(|free| free.saturating_sub(FREE_SPACE_MARGIN) < ask.size - on_disk) {
-            return Err("not enough free space on the phone for this archive".into());
+        if let Some(free) = free
+            && free.saturating_sub(FREE_SPACE_MARGIN) < ask.size - on_disk
+        {
+            return Err(format!("{NO_ROOM}{free} bytes free"));
         }
         self.imports.retain(|held| held.sha256 != ask.sha256);
         std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;

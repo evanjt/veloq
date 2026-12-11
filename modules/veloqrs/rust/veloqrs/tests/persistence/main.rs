@@ -6,6 +6,24 @@ fn serial_state() -> MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(|error| error.into_inner())
 }
 
+/// Shortens the wait an engine open spends on a lock held for the whole open,
+/// and puts the production wait back when the test ends.
+struct ShortOpenWait(std::time::Duration);
+
+impl ShortOpenWait {
+    fn new() -> Self {
+        Self(veloqrs::persistence::set_open_busy_timeout(
+            std::time::Duration::from_millis(50),
+        ))
+    }
+}
+
+impl Drop for ShortOpenWait {
+    fn drop(&mut self) {
+        veloqrs::persistence::set_open_busy_timeout(self.0);
+    }
+}
+
 #[path = "../migration_support/mod.rs"]
 mod migration_support;
 

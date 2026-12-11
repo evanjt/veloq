@@ -9,8 +9,15 @@
 # A conflict sent back cost a whole new job and a second wait in the landing
 # queue, by which time the base had moved again.
 #
+# A file that follows from others is settled here first, with no model: a generated file is
+# regenerated from the merged sources, a locale JSON takes the union of both sides' keys, the
+# migration checksum golden is regenerated, and the engine pin takes the newer commit when one
+# holds the other. Only what is left goes to the model.
+#
 # VELOQ_LAND_ITEM, VELOQ_LAND_BRANCH, VELOQ_LAND_FILES and VELOQ_LAND_BASE
 # are set by the lander. VELOQ_RESOLVE_MODEL picks the model.
+# VELOQ_REGENERATE and VELOQ_REGENERATE_CHECKSUMS replace the commands that regenerate the
+# generated files and the checksum golden.
 # VELOQ_PROVISION_TIMEOUT bounds provisioning in seconds. A warm run takes
 # about 8 s, so the default leaves room for a cold engine build.
 set -eu
@@ -36,6 +43,72 @@ case $status in
     ;;
 esac
 
+ENGINE=modules/veloqrs/rust/tracematch
+GOLDEN=modules/veloqrs/rust/veloqrs/tests/fixtures/migration_checksums.txt
+regenerate=${VELOQ_REGENERATE:-node scripts/regenerate-link-files.mjs}
+regenerate_checksums=${VELOQ_REGENERATE_CHECKSUMS:-"cd modules/veloqrs/rust && UPDATE_GOLDEN=1 cargo nextest run -p veloqrs --features synthetic --test migration -E 'test(/migration_checksums::/)'"}
+generated_files=
+checksum_files=
+settled_any=no
+
+# The newer of two engine commits when one holds the other, else nothing.
+newer_pin() {
+  [ -e "$ENGINE/.git" ] || return 1
+  git -C "$ENGINE" merge-base --is-ancestor "$1" "$2" 2>/dev/null && { echo "$2"; return 0; }
+  git -C "$ENGINE" merge-base --is-ancestor "$2" "$1" 2>/dev/null && { echo "$1"; return 0; }
+  return 1
+}
+
+settle_locale() {
+  scratch=$(mktemp -d)
+  if git show ":1:$1" >"$scratch/base" 2>/dev/null &&
+    git show ":2:$1" >"$scratch/ours" 2>/dev/null &&
+    git show ":3:$1" >"$scratch/theirs" 2>/dev/null &&
+    node scripts/merge-locale-json.mjs "$scratch/base" "$scratch/ours" "$scratch/theirs" 2>/dev/null; then
+    cp "$scratch/ours" "$1"
+    git add -- "$1"
+    settled_any=yes
+  fi
+  rm -rf "$scratch"
+}
+
+settle_pin() {
+  ours=$(git ls-files -u -- "$1" | awk '$3 == 2 {print $2}')
+  theirs=$(git ls-files -u -- "$1" | awk '$3 == 3 {print $2}')
+  [ -n "$ours" ] && [ -n "$theirs" ] || return 0
+  if pin=$(newer_pin "$ours" "$theirs"); then
+    git update-index --cacheinfo "160000,$pin,$1"
+    settled_any=yes
+  fi
+}
+
+for file in $(git diff --name-only --diff-filter=U); do
+  case $file in
+    web/connect/methods.json | python/veloq-link/src/veloq_link/methods.json | \
+      modules/veloqrs/rust/veloqrs/examples/link/vectors.json | web/connect/schema.d.ts | \
+      web/connect/schema.json | docs/api/index.html | modules/veloqrs/src/generated/*)
+      git checkout --ours -- "$file"
+      generated_files="$generated_files $file"
+      settled_any=yes
+      ;;
+    "$GOLDEN")
+      git checkout --ours -- "$file"
+      checksum_files="$checksum_files $file"
+      settled_any=yes
+      ;;
+    src/i18n/locales/*.json) settle_locale "$file" ;;
+    "$ENGINE") settle_pin "$file" ;;
+  esac
+done
+
+# Conflicted paths other than the ones regenerated at the end.
+unsettled() {
+  git diff --name-only --diff-filter=U | grep -vxF -e "$(printf '%s\n' $generated_files $checksum_files | grep . || echo __none__)" || true
+}
+all_files=$VELOQ_LAND_FILES
+remaining=$(unsettled)
+if [ -n "$remaining" ]; then VELOQ_LAND_FILES=$remaining; fi
+
 model=${VELOQ_RESOLVE_MODEL:-claude-sonnet-5-5}
 brief="You are finishing a git merge in $(pwd). The build for work item $VELOQ_LAND_ITEM, on branch $VELOQ_LAND_BRANCH, is being merged onto main at $VELOQ_LAND_BASE and conflicts in:
 $VELOQ_LAND_FILES
@@ -46,7 +119,28 @@ Running checks here is not needed: the land gate type-checks the merged batch on
 
 Rules: do not commit, do not run git merge --abort, git reset, git checkout or git stash, and change no file the merge did not conflict in unless a check you ran needs it. If you cannot tell what one side meant, stop and leave that file unstaged. Read AGENTS.md files only for the directories you touch."
 
-run_step 5m claude -p "$brief" --model "$model" --effort medium --dangerously-skip-permissions || exit $?
+# The model is skipped only when this script settled a file and nothing is left.
+if [ -n "$remaining" ] || [ "$settled_any" = no ]; then
+  brief="$brief
+
+These files follow from others and are regenerated after you finish, so leave them alone: $(printf '%s ' $generated_files $checksum_files)"
+  run_step 5m claude -p "$brief" --model "$model" --effort medium --dangerously-skip-permissions || exit $?
+fi
+
+if [ -n "$(unsettled)" ]; then
+  echo "resolve: paths are still unmerged"
+  exit 1
+fi
+if [ -n "$generated_files" ]; then
+  run_step 10m sh -c "$regenerate" || { echo "resolve: regenerating the generated files failed"; exit 1; }
+  # shellcheck disable=SC2086
+  git add -- $generated_files
+fi
+if [ -n "$checksum_files" ]; then
+  run_step 10m sh -c "$regenerate_checksums" || { echo "resolve: regenerating the migration checksums failed"; exit 1; }
+  # shellcheck disable=SC2086
+  git add -- $checksum_files
+fi
 
 if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
   echo "resolve: paths are still unmerged"
@@ -55,7 +149,7 @@ fi
 newline='
 '
 IFS=$newline
-for file in $VELOQ_LAND_FILES; do
+for file in $all_files; do
   [ -f "$file" ] || continue
   if grep -Eq '^(<<<<<<<|>>>>>>>)( |$)' "$file"; then
     echo "resolve: $file still holds conflict markers"

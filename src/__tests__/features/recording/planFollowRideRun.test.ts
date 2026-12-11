@@ -227,7 +227,7 @@ describe('followablePlan', () => {
     expect(readWorkoutFollow({ name: 'Track session', follow })?.follow.lines).toEqual(plan?.lines);
   });
 
-  it('gives nothing to follow for an empty plan or another event', () => {
+  vaultIt('gives nothing to follow for an empty plan or another event', () => {
     expect(followablePlan([event([])], 7)).toBeNull();
     expect(
       followablePlan([event([{ kind: FfiPlanLineKind.Work, text: 'A', targets: [] }])], 8)

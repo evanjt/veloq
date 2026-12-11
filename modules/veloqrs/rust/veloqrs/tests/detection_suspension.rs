@@ -133,6 +133,7 @@ fn a_refusal_is_distinguishable_from_a_run_that_changed_nothing() {
 /// Release is the guard's drop, not a matched call, so bailing out of the
 /// backfill early still resumes detection.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_guard_releases_on_an_early_return() {
     let _serial_state = super::serial_state();
     let _serial = serial();
@@ -149,6 +150,7 @@ fn the_guard_releases_on_an_early_return() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn detection_works_normally_again_after_release() {
     let _serial_state = super::serial_state();
     let _serial = serial();

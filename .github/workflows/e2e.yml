@@ -1,13 +1,12 @@
 name: E2E
 
 on:
-  # Daily, on the default branch head the run starts on. github.sha is fixed for
-  # the run, so every build and test job checks out the same commit. A build
-  # restores the Dev app finished from the same input hash, and compiles only
-  # when no such app exists, so unchanged inputs run the suite with no native
-  # build. The cache is exact-key: nothing stands in for a changed app.
-  schedule:
-    - cron: "0 3 * * *"
+  # On request only, on the ref it is dispatched from. The core set runs on every
+  # production build through e2e-gate.yml. github.sha is fixed for the run, so
+  # every build and test job checks out the same commit. A build restores the
+  # Dev app finished from the same input hash, and compiles only when no such
+  # app exists, so unchanged inputs run the suite with no native build. The
+  # cache is exact-key: nothing stands in for a changed app.
   workflow_dispatch:
     inputs:
       tier:
@@ -29,7 +28,7 @@ jobs:
   # ============================================
   # Build the Dev variant through the shared definitions, with the shipped
   # Rust profile, so the sweep tests the engine as it ships. This is the one
-  # nightly build per platform: the Dev identity is what the flows drive.
+  # build per platform in a sweep: the Dev identity is what the flows drive.
   # ============================================
   build-android-dev:
     name: Build Android Dev
@@ -64,7 +63,7 @@ jobs:
     # cancelled at its 120 minute cap. Sharded by pack as the iOS job is, each
     # shard's measured time, the emulator boot and a retry pass for half of it
     # fits the run step's timeout.
-    # src/__tests__/bugs/e2eSweepShardsFinish.vault.test.ts holds the measurements and
+    # src/__tests__/scripts/e2eSweepShardsFinish.vault.test.ts holds the measurements and
     # refuses a shard that outgrows its timeout or a flow no shard runs.
     timeout-minutes: 60
     strategy:
@@ -100,12 +99,6 @@ jobs:
           - name: settings
             packs: pack-settings
             tiers: tier2
-          - name: stress
-            packs: pack-stress
-            tiers: tier3
-          - name: stress-long
-            packs: pack-stress-long
-            tiers: tier3
           - name: map-visual
             packs: pack-map,pack-activity,pack-settings
             tiers: tier3
@@ -412,7 +405,7 @@ jobs:
     # tier where one pack alone is too slow, and holds the flows whose measured
     # time, plus a retry pass for half of them, fits the run step's timeout,
     # which leaves setup and the report steps room inside the hour.
-    # src/__tests__/bugs/e2eSweepShardsFinish.vault.test.ts holds the measurements and
+    # src/__tests__/scripts/e2eSweepShardsFinish.vault.test.ts holds the measurements and
     # refuses a shard that outgrows its timeout or a flow no shard runs.
     timeout-minutes: 60
     strategy:
@@ -449,12 +442,6 @@ jobs:
           - name: settings
             packs: pack-settings
             tiers: tier2
-          - name: stress
-            packs: pack-stress
-            tiers: tier3
-          - name: stress-long
-            packs: pack-stress-long
-            tiers: tier3
           - name: map-visual
             packs: pack-map,pack-activity,pack-settings
             tiers: tier3

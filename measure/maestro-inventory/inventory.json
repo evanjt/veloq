@@ -1,0 +1,4807 @@
+[
+ {
+  "flow": ".maestro/about-links.yaml",
+  "tags": [
+   "tier2",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-11-09",
+  "created": "2026-04-06",
+  "lines": 114,
+  "steps": 26,
+  "links": [
+   "veloq://about"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "about-screen",
+   "about-app-info",
+   "about-link-privacy",
+   "about-link-terms",
+   "about-link-api-terms",
+   "about-link-veloq-privacy",
+   "about-link-license",
+   "about-link-licenses",
+   "about-link-source",
+   "licenses-screen"
+  ],
+  "taps": [
+   "about-link-licenses"
+  ],
+  "referencedBy": [
+   "scripts/measure-gate-phases.sh"
+  ],
+  "name": "about-links.yaml"
+ },
+ {
+  "flow": ".maestro/activity-card-stats.yaml",
+  "tags": [
+   "tier2",
+   "pack-activity"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-01-25",
+  "lines": 54,
+  "steps": 11,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/reveal.yaml"
+  ],
+  "asserts": [
+   "home-activity-list",
+   "activity-detail-screen",
+   "chart-type-selector",
+   "NaN",
+   "undefined"
+  ],
+  "taps": [
+   "activity-card-demo-test-0"
+  ],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "activity-card-stats.yaml"
+ },
+ {
+  "flow": ".maestro/activity-chart-types.yaml",
+  "tags": [
+   "tier2",
+   "pack-activity"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 116,
+  "steps": 28,
+  "links": [
+   "veloq://activity/demo-test-0"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml",
+   "helpers/reveal-chart-type.yaml"
+  ],
+  "asserts": [
+   "home-activity-list",
+   "activity-detail-screen",
+   "chart-type-selector"
+  ],
+  "taps": [
+   "chart-type-heartrate",
+   "chart-type-power",
+   "chart-type-elevation",
+   "chart-type-speed",
+   "chart-type-cadence",
+   "chart-type-grade",
+   "chart-type-pace"
+  ],
+  "referencedBy": [],
+  "name": "activity-chart-types.yaml"
+ },
+ {
+  "flow": ".maestro/activity-detail-scroll.yaml",
+  "tags": [
+   "tier2",
+   "pack-activity"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 71,
+  "steps": 18,
+  "links": [
+   "veloq://activity/demo-test-0"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "home-activity-list",
+   "activity-detail-screen",
+   "NaN",
+   "undefined"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "activity-detail-scroll.yaml"
+ },
+ {
+  "flow": ".maestro/activity-gpx-export-validation.yaml",
+  "tags": [
+   "tier3",
+   "pack-activity"
+  ],
+  "lastChanged": "2026-12-04",
+  "created": "2026-04-24",
+  "lines": 51,
+  "steps": 11,
+  "links": [
+   "veloq://activity/demo-test-0"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "home-activity-list",
+   "activity-detail-screen"
+  ],
+  "taps": [
+   "activity-overflow-menu",
+   "Export",
+   "export-sheet-gpx"
+  ],
+  "referencedBy": [],
+  "name": "activity-gpx-export-validation.yaml"
+ },
+ {
+  "flow": ".maestro/activity-map-interactions.yaml",
+  "tags": [
+   "tier2",
+   "pack-map"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 57,
+  "steps": 13,
+  "links": [
+   "veloq://activity/demo-test-0"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "activity-detail-screen",
+   "activity-map-preview-ready-demo-test-0"
+  ],
+  "taps": [
+   "map-toggle-3d"
+  ],
+  "referencedBy": [],
+  "name": "activity-map-interactions.yaml"
+ },
+ {
+  "flow": ".maestro/activity-map-long-press-highlight.yaml",
+  "tags": [
+   "tier2",
+   "pack-map"
+  ],
+  "lastChanged": "2026-12-09",
+  "created": "2026-04-24",
+  "lines": 70,
+  "steps": 14,
+  "links": [
+   "veloq://activity/demo-test-0?tab=sections"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "activity-detail-screen",
+   "activity-sections-list",
+   "NaN"
+  ],
+  "taps": [
+   "tab-sections"
+  ],
+  "referencedBy": [],
+  "name": "activity-map-long-press-highlight.yaml"
+ },
+ {
+  "flow": ".maestro/activity-section-clipped-swipe.yaml",
+  "tags": [
+   "tier2",
+   "pack-activity"
+  ],
+  "lastChanged": "2026-11-16",
+  "created": "2026-10-07",
+  "lines": 108,
+  "steps": 28,
+  "links": [
+   "veloq://activity/demo-test-0?tab=sections"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "activity-detail-screen",
+   "activity-sections-list",
+   "section-inline-plot-0",
+   "section-inline-plot-1",
+   "section-swipe-remove"
+  ],
+  "taps": [
+   "tab-sections",
+   "section-swipe-remove"
+  ],
+  "referencedBy": [],
+  "name": "activity-section-clipped-swipe.yaml"
+ },
+ {
+  "flow": ".maestro/activity-sections-scrub.yaml",
+  "tags": [
+   "tier2",
+   "pack-activity"
+  ],
+  "lastChanged": "2026-12-09",
+  "created": "2026-04-24",
+  "lines": 114,
+  "steps": 27,
+  "links": [
+   "veloq://activity/demo-test-0?tab=sections"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "activity-detail-screen",
+   "activity-sections-list",
+   "section-inline-plot-0",
+   "NaN"
+  ],
+  "taps": [
+   "tab-sections"
+  ],
+  "referencedBy": [],
+  "name": "activity-sections-scrub.yaml"
+ },
+ {
+  "flow": ".maestro/activity-zone-distributions.yaml",
+  "tags": [
+   "tier2",
+   "pack-activity"
+  ],
+  "lastChanged": "2026-12-04",
+  "created": "2026-04-06",
+  "lines": 50,
+  "steps": 12,
+  "links": [
+   "veloq://activity/demo-test-0"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "activity-detail-screen",
+   "activity-zones-row",
+   "activity-interval-table",
+   "NaN"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "activity-zone-distributions.yaml"
+ },
+ {
+  "flow": ".maestro/auth-api-key-validation.yaml",
+  "tags": [
+   "tier1",
+   "pack-auth"
+  ],
+  "lastChanged": "2026-12-04",
+  "created": "2026-01-25",
+  "lines": 78,
+  "steps": 17,
+  "links": [],
+  "helpers": [],
+  "asserts": [
+   "login-screen",
+   "login-apikey-input",
+   "login-apikey-error",
+   "home-screen"
+  ],
+  "taps": [
+   "login-other-ways-button",
+   "login-apikey-input-reveal",
+   "login-apikey-input",
+   "For local-only mode.*",
+   "login-apikey-button",
+   "login-demo-button"
+  ],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "auth-api-key-validation.yaml"
+ },
+ {
+  "flow": ".maestro/auth-demo-mode.yaml",
+  "tags": [
+   "tier1",
+   "pack-auth"
+  ],
+  "lastChanged": "2026-12-04",
+  "created": "2026-01-25",
+  "lines": 66,
+  "steps": 15,
+  "links": [],
+  "helpers": [],
+  "asserts": [
+   "login-screen",
+   "login-oauth-button",
+   "login-demo-button",
+   "login-apikey-input",
+   "home-screen",
+   "demo-mode-banner"
+  ],
+  "taps": [
+   "Not Now",
+   "login-other-ways-button",
+   "login-demo-button"
+  ],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "auth-demo-mode.yaml"
+ },
+ {
+  "flow": ".maestro/auth-token-refresh.yaml",
+  "tags": [
+   "tier2",
+   "pack-auth"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-24",
+  "lines": 180,
+  "steps": 29,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/reveal.yaml",
+   "helpers/navigate-to-settings.yaml"
+  ],
+  "asserts": [
+   "home-activity-list",
+   "NaN",
+   "Leave",
+   "login-screen",
+   "undefined",
+   "home-screen"
+  ],
+  "taps": [
+   "settings-account-row",
+   "settings-logout-button",
+   "Leave",
+   "login-demo-button",
+   "Not Now",
+   "Done",
+   "Skip",
+   "Close"
+  ],
+  "referencedBy": [],
+  "name": "auth-token-refresh.yaml"
+ },
+ {
+  "flow": ".maestro/backup-export-encrypted.yaml",
+  "tags": [
+   "tier3",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-06",
+  "lines": 100,
+  "steps": 23,
+  "links": [
+   "veloq://backup-settings"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml",
+   "helpers/save-recovery-key.yaml"
+  ],
+  "asserts": [
+   "backup-recovery-key",
+   "backup-settings-screen",
+   "backup-recovery-key-consequence",
+   "backup-export-button",
+   "export-form-sheet",
+   "veloq-.*\\.sealed\\.zip",
+   "veloq-.*",
+   "backup-error-message"
+  ],
+  "taps": [
+   "backup-recovery-key",
+   "backup-export-row",
+   "backup-export-button",
+   "export-form-encrypted",
+   "export-form-confirm"
+  ],
+  "referencedBy": [
+   ".maestro/backup-import-recovery-key.yaml"
+  ],
+  "name": "backup-export-encrypted.yaml"
+ },
+ {
+  "flow": ".maestro/backup-import-recovery-key.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-06",
+  "created": "2026-12-06",
+  "lines": 48,
+  "steps": 10,
+  "links": [],
+  "helpers": [],
+  "asserts": [
+   "recovery-key-sheet",
+   "(?i)replace settings",
+   "recovery-key-input-error",
+   ".*names, sections and routes.*"
+  ],
+  "taps": [
+   "recovery-key-input",
+   "recovery-key-open",
+   "(?i)replace settings"
+  ],
+  "referencedBy": [
+   ".maestro/backup-export-encrypted.yaml"
+  ],
+  "name": "backup-import-recovery-key.yaml"
+ },
+ {
+  "flow": ".maestro/backup-local-now.yaml",
+  "tags": [
+   "tier3",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-12-09",
+  "created": "2026-04-24",
+  "lines": 118,
+  "steps": 27,
+  "links": [
+   "veloq://backup-settings"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml",
+   "helpers/save-recovery-key.yaml"
+  ],
+  "asserts": [
+   "backup-now-button",
+   "backup-settings-screen",
+   "backup-last-run-text",
+   "backup-success-message",
+   "backup-error-message",
+   "backup-export-button",
+   "explainer-sheet",
+   "Export saves everything, including your home location.*",
+   "NaN"
+  ],
+  "taps": [
+   "backup-recovery-key",
+   "backup-now-button",
+   "backup-export-row",
+   "backup-info-export",
+   "explainer-sheet-close"
+  ],
+  "referencedBy": [],
+  "name": "backup-local-now.yaml"
+ },
+ {
+  "flow": ".maestro/backup-now-sealed.yaml",
+  "tags": [
+   "tier3",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-06",
+  "lines": 61,
+  "steps": 12,
+  "links": [
+   "veloq://backup-settings"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml",
+   "helpers/save-recovery-key.yaml"
+  ],
+  "asserts": [
+   "backup-recovery-key",
+   "backup-settings-screen",
+   "backup-recovery-key-consequence",
+   "backup-success-message",
+   "backup-error-message",
+   "recovery-key-screen"
+  ],
+  "taps": [
+   "backup-recovery-key",
+   "backup-now-button"
+  ],
+  "referencedBy": [],
+  "name": "backup-now-sealed.yaml"
+ },
+ {
+  "flow": ".maestro/backup-recovery-key-gate.yaml",
+  "tags": [
+   "tier3",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-06",
+  "lines": 94,
+  "steps": 20,
+  "links": [
+   "veloq://backup-settings"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml",
+   "helpers/pass-device-lock-prompt.yaml",
+   "helpers/go-back.yaml"
+  ],
+  "asserts": [
+   "backup-recovery-key",
+   "backup-recovery-key-consequence",
+   "backup-success-message"
+  ],
+  "taps": [
+   "backup-auto-switch",
+   "backup-now-button"
+  ],
+  "referencedBy": [],
+  "name": "backup-recovery-key-gate.yaml"
+ },
+ {
+  "flow": ".maestro/critical-path.yaml",
+  "tags": [
+   "tier1",
+   "pack-nav",
+   "flaky"
+  ],
+  "lastChanged": "2026-12-06",
+  "created": "2026-02-07",
+  "lines": 162,
+  "steps": 38,
+  "links": [
+   "veloq://"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/reveal.yaml",
+   "helpers/reveal-chart-type.yaml",
+   "helpers/navigate-to-fitness.yaml",
+   "helpers/navigate-to-map.yaml",
+   "helpers/navigate-to-routes.yaml",
+   "helpers/navigate-to-settings.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "home-activity-list",
+   "support-card",
+   "activity-detail-screen",
+   "fitness-ctl",
+   "fitness-atl",
+   "map-layers",
+   "home-screen"
+  ],
+  "taps": [
+   "Remind me later",
+   "activity-card-demo-test-0",
+   "chart-type-heartrate",
+   "chart-type-power",
+   "chart-type-elevation",
+   "tab-calendar"
+  ],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "critical-path.yaml"
+ },
+ {
+  "flow": ".maestro/dark-mode-contrast.yaml",
+  "tags": [
+   "tier3",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-24",
+  "lines": 153,
+  "steps": 35,
+  "links": [
+   "veloq://display-settings",
+   "veloq://",
+   "veloq://activity/demo-test-0?tab=sections"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml",
+   "helpers/navigate-to-sections.yaml",
+   "helpers/navigate-to-map.yaml",
+   "helpers/open-map-layers.yaml"
+  ],
+  "asserts": [
+   "theme-button-dark",
+   "home-activity-list",
+   "activity-detail-screen",
+   "activity-sections-list",
+   "section-row-.*",
+   "section-detail-screen",
+   "map-screen",
+   "theme-button-light",
+   "NaN"
+  ],
+  "taps": [
+   "theme-button-dark",
+   "tab-sections",
+   "section-row-.*",
+   "map-toggle-heatmap",
+   "theme-button-light"
+  ],
+  "referencedBy": [],
+  "name": "dark-mode-contrast.yaml"
+ },
+ {
+  "flow": ".maestro/data-values-activity.yaml",
+  "tags": [
+   "tier2",
+   "pack-data"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 111,
+  "steps": 30,
+  "links": [
+   "veloq://activity/demo-test-0"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml",
+   "helpers/reveal-chart-type.yaml"
+  ],
+  "asserts": [
+   "home-activity-list",
+   "activity-detail-screen",
+   "chart-type-selector",
+   "NaN",
+   "undefined",
+   "Infinity",
+   "activity-detail-stats"
+  ],
+  "taps": [
+   "chart-type-heartrate",
+   "chart-type-power",
+   "chart-type-elevation",
+   "chart-type-speed"
+  ],
+  "referencedBy": [],
+  "name": "data-values-activity.yaml"
+ },
+ {
+  "flow": ".maestro/data-values-fitness.yaml",
+  "tags": [
+   "tier2",
+   "pack-data"
+  ],
+  "lastChanged": "2026-12-06",
+  "created": "2026-04-06",
+  "lines": 71,
+  "steps": 22,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-fitness.yaml"
+  ],
+  "asserts": [
+   "fitness-ctl",
+   "NaN",
+   "undefined"
+  ],
+  "taps": [
+   "fitness-range-6m",
+   "fitness-range-1y",
+   "fitness-range-3m"
+  ],
+  "referencedBy": [],
+  "name": "data-values-fitness.yaml"
+ },
+ {
+  "flow": ".maestro/data-values-weekly-summary.yaml",
+  "tags": [
+   "tier2",
+   "pack-data"
+  ],
+  "lastChanged": "2026-12-04",
+  "created": "2026-04-06",
+  "lines": 66,
+  "steps": 13,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-fitness.yaml",
+   "helpers/reveal.yaml"
+  ],
+  "asserts": [
+   "weekly-summary-count",
+   "weekly-summary-empty",
+   "NaN",
+   "undefined"
+  ],
+  "taps": [
+   "tab-calendar",
+   "weekly-summary-range-6m"
+  ],
+  "referencedBy": [],
+  "name": "data-values-weekly-summary.yaml"
+ },
+ {
+  "flow": ".maestro/data-verification.yaml",
+  "tags": [
+   "tier2",
+   "pack-data"
+  ],
+  "lastChanged": "2026-12-06",
+  "created": "2026-01-25",
+  "lines": 116,
+  "steps": 30,
+  "links": [
+   "veloq://insights?tab=routes",
+   "veloq://activity/demo-test-0"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-fitness.yaml",
+   "helpers/reveal.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "home-activity-list",
+   "NaN",
+   "undefined",
+   "fitness-ctl",
+   "fitness-atl",
+   "routes-screen",
+   "routes-list",
+   "activity-detail-screen",
+   "chart-type-selector"
+  ],
+  "taps": [
+   "tab-calendar"
+  ],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "data-verification.yaml"
+ },
+ {
+  "flow": ".maestro/debug-regenerate-notification.yaml",
+  "tags": [
+   "tier5"
+  ],
+  "lastChanged": "2026-12-03",
+  "created": "2026-10-24",
+  "lines": 65,
+  "steps": 15,
+  "links": [
+   "veloq://about",
+   "veloq://activity/${ACTIVITY_ID}"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "activity-regenerate-notification",
+   ".*${NOTIFICATION_TEXT}.*"
+  ],
+  "taps": [
+   "settings-version-text",
+   "settings-debug-switch",
+   "activity-regenerate-notification"
+  ],
+  "referencedBy": [],
+  "name": "debug-regenerate-notification.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/about.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 61,
+  "steps": 18,
+  "links": [
+   "veloq://about"
+  ],
+  "helpers": [
+   "go.yaml",
+   "shot.yaml"
+  ],
+  "asserts": [],
+  "taps": [
+   "about-link-licenses",
+   "settings-experimental-dashboard-link",
+   "experimental-switch-remoteLink",
+   "experimental-link-remoteLink"
+  ],
+  "referencedBy": [],
+  "name": "about.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/activity.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 135,
+  "steps": 43,
+  "links": [
+   "veloq://activity/demo-test-0",
+   "veloq://activity/demo-strength-push-0"
+  ],
+  "helpers": [
+   "go.yaml",
+   "shot.yaml",
+   "close.yaml"
+  ],
+  "asserts": [],
+  "taps": [
+   "tab-sections",
+   "tab-routes",
+   "tab-charts",
+   "stat-icon-disc",
+   "activity-zones-row",
+   "activity-overflow-menu",
+   "Export",
+   "exercise-change-0",
+   "Exercise history"
+  ],
+  "referencedBy": [],
+  "name": "activity.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/backup.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 75,
+  "steps": 23,
+  "links": [
+   "veloq://backup-settings"
+  ],
+  "helpers": [
+   "go.yaml",
+   "shot.yaml",
+   "close.yaml",
+   "../../helpers/pass-device-lock-prompt.yaml"
+  ],
+  "asserts": [],
+  "taps": [
+   "backup-destinations-row",
+   "backup-restore-row",
+   "backup-history-button",
+   "backup-export-row",
+   "backup-info-export",
+   "backup-recovery-key"
+  ],
+  "referencedBy": [],
+  "name": "backup.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/close.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 3,
+  "links": [],
+  "helpers": [],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "close.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/detail-screens.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 56,
+  "steps": 16,
+  "links": [
+   "veloq://insights?tab=routes",
+   "veloq://insights?tab=sections"
+  ],
+  "helpers": [
+   "go.yaml",
+   "shot.yaml"
+  ],
+  "asserts": [
+   "route-row-0",
+   "section-row-0"
+  ],
+  "taps": [
+   "route-row-0",
+   "section-row-0",
+   "section-open-history"
+  ],
+  "referencedBy": [],
+  "name": "detail-screens.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/end-ride.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 18,
+  "steps": 4,
+  "links": [],
+  "helpers": [
+   "../../helpers/unlock-recording.yaml",
+   "../../helpers/end-recording.yaml",
+   "../../helpers/confirm-review-discard.yaml",
+   "../../helpers/discard-recording.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "end-ride.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/fitness.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 104,
+  "steps": 33,
+  "links": [
+   "veloq://fitness?tab=fitness",
+   "veloq://fitness"
+  ],
+  "helpers": [
+   "go.yaml",
+   "shot.yaml",
+   "close.yaml"
+  ],
+  "asserts": [
+   "fitness-section-zones"
+  ],
+  "taps": [
+   "fitness-best-efforts-button",
+   "fitness-edit-layout",
+   "wellness-smoothing-button",
+   "tab-trends",
+   "Show data",
+   "tab-fitness"
+  ],
+  "referencedBy": [],
+  "name": "fitness.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/go.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 16,
+  "steps": 3,
+  "links": [
+   "${LINK}"
+  ],
+  "helpers": [
+   "../../helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "${TARGET}"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "go.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/insights.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 106,
+  "steps": 31,
+  "links": [
+   "veloq://insights?tab=insights",
+   "veloq://insights?tab=strength",
+   "veloq://insights?tab=sections",
+   "veloq://insights?tab=routes"
+  ],
+  "helpers": [
+   "go.yaml",
+   "shot.yaml",
+   "close.yaml"
+  ],
+  "asserts": [
+   "insight-card-.*",
+   "section-row-.*",
+   "section-detail-screen",
+   "route-row-0",
+   "route-detail-screen"
+  ],
+  "taps": [
+   "insight-card-.*",
+   "Balance method",
+   "sections-named-corridors-link",
+   "section-row-0",
+   "section-rename-button",
+   "route-row-0"
+  ],
+  "referencedBy": [],
+  "name": "insights.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/layer.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 22,
+  "steps": 7,
+  "links": [],
+  "helpers": [
+   "../../helpers/open-map-layers.yaml",
+   "../../helpers/close-map-layers.yaml"
+  ],
+  "asserts": [],
+  "taps": [
+   "map-toggle-${LAYER}"
+  ],
+  "referencedBy": [],
+  "name": "layer.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/login.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 11,
+  "steps": 3,
+  "links": [
+   "veloq://"
+  ],
+  "helpers": [
+   "go.yaml",
+   "shot.yaml"
+  ],
+  "asserts": [],
+  "taps": [
+   "demo-mode-sign-in"
+  ],
+  "referencedBy": [],
+  "name": "login.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/map.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 64,
+  "steps": 22,
+  "links": [
+   "veloq://map?activity=demo-test-1",
+   "veloq://map?activity=demo-test-0"
+  ],
+  "helpers": [
+   "go.yaml",
+   "layer.yaml",
+   "shot.yaml",
+   "close.yaml"
+  ],
+  "asserts": [
+   "under-point"
+  ],
+  "taps": [
+   "activity-popup-zoom",
+   "activity-popup-close",
+   "section-popup-close"
+  ],
+  "referencedBy": [],
+  "name": "map.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/preview.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 25,
+  "steps": 6,
+  "links": [
+   "veloq://settings"
+  ],
+  "helpers": [
+   "go.yaml",
+   "../../helpers/open-detection-preview.yaml",
+   "shot.yaml"
+  ],
+  "asserts": [],
+  "taps": [
+   "param-edit-.*"
+  ],
+  "referencedBy": [],
+  "name": "preview.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/recording-types.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 54,
+  "steps": 19,
+  "links": [
+   "veloq://"
+  ],
+  "helpers": [
+   "end-ride.yaml",
+   "go.yaml",
+   "../../helpers/start-from-entry.yaml",
+   "shot.yaml"
+  ],
+  "asserts": [
+   "record-start",
+   "strength-start"
+  ],
+  "taps": [
+   "record-fab",
+   "(?i)discard",
+   "strength-start-group-0"
+  ],
+  "referencedBy": [],
+  "name": "recording-types.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/recording.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 70,
+  "steps": 22,
+  "links": [
+   "veloq://"
+  ],
+  "helpers": [
+   "end-ride.yaml",
+   "go.yaml",
+   "shot.yaml",
+   "../../helpers/start-from-entry.yaml",
+   "../../helpers/unlock-recording.yaml"
+  ],
+  "asserts": [
+   "record-start"
+  ],
+  "taps": [
+   "record-fab",
+   "(?i)discard",
+   "record-sport-more",
+   "recording-map-route-overlay"
+  ],
+  "referencedBy": [],
+  "name": "recording.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/section-laps.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 2,
+  "links": [
+   "veloq://section/laps/s_-37735_16992"
+  ],
+  "helpers": [
+   "go.yaml",
+   "shot.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "section-laps.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/settings.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 97,
+  "steps": 30,
+  "links": [
+   "veloq://settings"
+  ],
+  "helpers": [
+   "go.yaml",
+   "shot.yaml"
+  ],
+  "asserts": [],
+  "taps": [
+   "settings-nav-thresholds",
+   "settings-nav-maps",
+   "map-overrides-row",
+   "settings-nav-recording",
+   "settings-data-fields-link",
+   "settings-tile-.*-0",
+   "settings-nav-sensors",
+   "settings-nav-detection"
+  ],
+  "referencedBy": [],
+  "name": "settings.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/sheets-settings.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 56,
+  "steps": 16,
+  "links": [
+   "veloq://display-settings",
+   "veloq://cache-settings",
+   "veloq://settings?historyRange=1",
+   "veloq://map"
+  ],
+  "helpers": [
+   "go.yaml",
+   "shot.yaml",
+   "close.yaml"
+  ],
+  "asserts": [],
+  "taps": [
+   "settings-language-row",
+   "settings-tile-cache-limit",
+   "Expand range"
+  ],
+  "referencedBy": [],
+  "name": "sheets-settings.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/nav/shot.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 66,
+  "steps": 23,
+  "links": [],
+  "helpers": [],
+  "asserts": [
+   "${ID}",
+   "${TEXT}"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "shot.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/navigation.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 20,
+  "steps": 14,
+  "links": [],
+  "helpers": [
+   "nav/settings.yaml",
+   "nav/about.yaml",
+   "nav/backup.yaml",
+   "nav/sheets-settings.yaml",
+   "nav/activity.yaml",
+   "nav/fitness.yaml",
+   "nav/insights.yaml",
+   "nav/map.yaml",
+   "nav/preview.yaml",
+   "nav/detail-screens.yaml",
+   "nav/recording.yaml",
+   "nav/recording-types.yaml",
+   "nav/section-laps.yaml",
+   "nav/login.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "navigation.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/about.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://about"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "about.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/account.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://account"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "account.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/activity-id-not-found.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://activity/nonexistent-id"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "activity-id-not-found.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/activity-id-ride.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://activity/demo-test-0"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "activity-id-ride.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/activity-id-run.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://activity/demo-test-1"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "activity-id-run.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/activity-id-strength.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://activity/demo-strength-push-0"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "activity-id-strength.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/backup-settings.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://backup-settings"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "backup-settings.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/cache-settings.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://cache-settings"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "cache-settings.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/display-settings.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://display-settings"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "display-settings.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/notification-settings.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://notification-settings"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "notification-settings.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/record.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://record"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "record.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/recordings-id.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://recordings/none"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "recordings-id.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/recordings.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://recordings"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "recordings.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/summary-card-settings.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://summary-card-settings"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "summary-card-settings.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/tabs-feed.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "tabs-feed.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/tabs-fitness-week.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://fitness?chart=week"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "tabs-fitness-week.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/tabs-fitness.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://fitness?tab=fitness"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "tabs-fitness.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/tabs-insights-insights.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://insights?tab=insights"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "tabs-insights-insights.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/tabs-insights-routes.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://insights?tab=routes"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "tabs-insights-routes.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/tabs-insights-sections.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://insights?tab=sections"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "tabs-insights-sections.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/tabs-insights-strength.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://insights?tab=strength"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "tabs-insights-strength.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/tabs-map-activity.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://map?activity=demo-test-0"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "tabs-map-activity.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/tabs-map.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://map"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "tabs-map.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/screens/tabs-settings.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 12,
+  "steps": 1,
+  "links": [
+   "veloq://settings"
+  ],
+  "helpers": [
+   "../../helpers/capture-design-ref.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "tabs-settings.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/setup.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 44,
+  "steps": 12,
+  "links": [
+   "veloq://about",
+   "veloq://display-settings"
+  ],
+  "helpers": [
+   "../helpers/setup-demo-mode.yaml",
+   "../helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "settings-theme-toggle"
+  ],
+  "taps": [
+   "Veloq Dev",
+   "Always",
+   "theme-button-${THEME}",
+   "Metric"
+  ],
+  "referencedBy": [],
+  "name": "setup.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs/theme-pass.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 35,
+  "steps": 26,
+  "links": [],
+  "helpers": [
+   "setup.yaml",
+   "screens/tabs-feed.yaml",
+   "screens/about.yaml",
+   "screens/account.yaml",
+   "screens/activity-id-not-found.yaml",
+   "screens/activity-id-ride.yaml",
+   "screens/activity-id-run.yaml",
+   "screens/activity-id-strength.yaml",
+   "screens/backup-settings.yaml",
+   "screens/cache-settings.yaml",
+   "screens/display-settings.yaml",
+   "screens/notification-settings.yaml",
+   "screens/record.yaml",
+   "screens/recordings.yaml",
+   "screens/recordings-id.yaml",
+   "screens/summary-card-settings.yaml",
+   "screens/tabs-fitness.yaml",
+   "screens/tabs-fitness-week.yaml",
+   "screens/tabs-insights-insights.yaml",
+   "screens/tabs-insights-routes.yaml",
+   "screens/tabs-insights-sections.yaml",
+   "screens/tabs-insights-strength.yaml",
+   "screens/tabs-map.yaml",
+   "screens/tabs-map-activity.yaml",
+   "screens/tabs-settings.yaml",
+   "navigation.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [
+   ".maestro/design-refs.yaml"
+  ],
+  "name": "theme-pass.yaml"
+ },
+ {
+  "flow": ".maestro/design-refs.yaml",
+  "tags": [
+   "tier5",
+   "design-refs"
+  ],
+  "lastChanged": "2026-12-09",
+  "created": "2026-12-09",
+  "lines": 24,
+  "steps": 2,
+  "links": [],
+  "helpers": [
+   "design-refs/theme-pass.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [
+   ".maestro/design-refs/theme-pass.yaml"
+  ],
+  "name": "design-refs.yaml"
+ },
+ {
+  "flow": ".maestro/detection-preview-discard.yaml",
+  "tags": [
+   "tier2",
+   "pack-routes"
+  ],
+  "lastChanged": "2026-11-16",
+  "created": "2026-10-09",
+  "lines": 76,
+  "steps": 25,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-detection-preview.yaml",
+   "helpers/expand-preview-sheet.yaml"
+  ],
+  "asserts": [
+   "preview-discard-button",
+   "preview-diff-strip",
+   "[0-9]+ unchanged",
+   "[0-9]+ changed",
+   "[0-9]+ new",
+   "[0-9]+ removed",
+   "preview-run-cost",
+   "preview-keep-button",
+   "detection-settings-screen",
+   "detection-preview-screen"
+  ],
+  "taps": [
+   "preview-discard-button",
+   "detection-preview-row"
+  ],
+  "referencedBy": [],
+  "name": "detection-preview-discard.yaml"
+ },
+ {
+  "flow": ".maestro/detection-preview-keep.yaml",
+  "tags": [
+   "tier2",
+   "pack-routes-long"
+  ],
+  "lastChanged": "2026-11-19",
+  "created": "2026-10-09",
+  "lines": 134,
+  "steps": 39,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-detection-preview.yaml",
+   "helpers/scroll-preview-param-row.yaml",
+   "helpers/expand-preview-sheet.yaml"
+  ],
+  "asserts": [
+   "param-editor-input",
+   "preview-keep-button",
+   "preview-diff-strip",
+   "Apply these settings\\?",
+   "detection-settings-screen",
+   "Re-analysis did not start",
+   "detection-preview-screen",
+   "Reanaly[sz]e sections",
+   "detection-rescan-refused",
+   "detection-rescan-still-running"
+  ],
+  "taps": [
+   "param-edit-minActivities",
+   "param-editor-input",
+   "param-editor-save",
+   "preview-keep-button",
+   "Keep",
+   "detection-preview-row"
+  ],
+  "referencedBy": [],
+  "name": "detection-preview-keep.yaml"
+ },
+ {
+  "flow": ".maestro/error-invalid-activity.yaml",
+  "tags": [
+   "tier2",
+   "pack-activity"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 51,
+  "steps": 9,
+  "links": [
+   "veloq://activity/this-does-not-exist",
+   "veloq://",
+   "veloq://fitness"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "home-screen",
+   "fitness-screen"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "error-invalid-activity.yaml"
+ },
+ {
+  "flow": ".maestro/feed-card-indicators.yaml",
+  "tags": [
+   "tier1",
+   "pack-home"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-24",
+  "lines": 140,
+  "steps": 27,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/reveal.yaml"
+  ],
+  "asserts": [
+   "home-activity-list",
+   "support-card",
+   "activity-card-demo-test-7-section-chip",
+   "activity-card-demo-test-7-pr-pill",
+   "activity-sections-list",
+   "section-inline-trophy-0",
+   "activity-detail-screen",
+   "NaN"
+  ],
+  "taps": [
+   "Remind me later",
+   "activity-card-demo-test-0-section-chip",
+   "activity-card-demo-test-0-route-chip"
+  ],
+  "referencedBy": [],
+  "name": "feed-card-indicators.yaml"
+ },
+ {
+  "flow": ".maestro/feed-chip-deep-link.yaml",
+  "tags": [
+   "tier1",
+   "pack-home"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-24",
+  "lines": 66,
+  "steps": 11,
+  "links": [
+   "veloq://activity/demo-test-0?tab=sections",
+   "veloq://",
+   "veloq://activity/demo-test-0?tab=routes"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "home-activity-list",
+   "activity-detail-screen",
+   "activity-sections-list"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "feed-chip-deep-link.yaml"
+ },
+ {
+  "flow": ".maestro/first-sync-section-growth.yaml",
+  "tags": [
+   "real-account"
+  ],
+  "lastChanged": "2026-12-04",
+  "created": "2026-10-08",
+  "lines": 141,
+  "steps": 38,
+  "links": [
+   "veloq://insights?tab=sections"
+  ],
+  "helpers": [
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "login-screen",
+   "login-apikey-input",
+   "home-screen",
+   "routes-screen",
+   "no such text is ever rendered, this only paces the poll"
+  ],
+  "taps": [
+   "login-other-ways-button",
+   "login-apikey-input",
+   "login-apikey-button",
+   "Not Now",
+   "Done",
+   "Skip",
+   "Close"
+  ],
+  "referencedBy": [],
+  "name": "first-sync-section-growth.yaml"
+ },
+ {
+  "flow": ".maestro/fitness-curves-zones.yaml",
+  "tags": [
+   "tier2",
+   "pack-fitness"
+  ],
+  "lastChanged": "2026-12-04",
+  "created": "2026-04-06",
+  "lines": 77,
+  "steps": 15,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-fitness.yaml"
+  ],
+  "asserts": [
+   "fitness-screen",
+   "NaN"
+  ],
+  "taps": [
+   "tab-performance",
+   "tab-trends"
+  ],
+  "referencedBy": [],
+  "name": "fitness-curves-zones.yaml"
+ },
+ {
+  "flow": ".maestro/fitness-metrics.yaml",
+  "tags": [
+   "tier2",
+   "pack-fitness"
+  ],
+  "lastChanged": "2026-12-06",
+  "created": "2026-01-25",
+  "lines": 54,
+  "steps": 12,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-fitness.yaml"
+  ],
+  "asserts": [
+   "fitness-ctl",
+   "NaN",
+   "fitness-atl",
+   "fitness-form-zone-chart",
+   "fitness-activity-dots"
+  ],
+  "taps": [],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "fitness-metrics.yaml"
+ },
+ {
+  "flow": ".maestro/fitness-sport-filter.yaml",
+  "tags": [
+   "tier2",
+   "pack-fitness"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 70,
+  "steps": 17,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-fitness.yaml"
+  ],
+  "asserts": [
+   "fitness-screen",
+   "NaN"
+  ],
+  "taps": [
+   "tab-performance",
+   "fitness-sport-toggle-Running",
+   "fitness-sport-toggle-Swimming",
+   "fitness-sport-toggle-Cycling"
+  ],
+  "referencedBy": [],
+  "name": "fitness-sport-filter.yaml"
+ },
+ {
+  "flow": ".maestro/fitness-time-range.yaml",
+  "tags": [
+   "tier2",
+   "pack-fitness"
+  ],
+  "lastChanged": "2026-12-03",
+  "created": "2026-02-15",
+  "lines": 36,
+  "steps": 10,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-fitness.yaml"
+  ],
+  "asserts": [
+   "fitness-range"
+  ],
+  "taps": [
+   "fitness-range-6m",
+   "fitness-range-1y",
+   "fitness-range-3m"
+  ],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "fitness-time-range.yaml"
+ },
+ {
+  "flow": ".maestro/fitness-trends-open.yaml",
+  "tags": [
+   "tier2",
+   "pack-fitness"
+  ],
+  "lastChanged": "2026-12-04",
+  "created": "2026-12-04",
+  "lines": 38,
+  "steps": 8,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-fitness.yaml"
+  ],
+  "asserts": [
+   "fitness-section-zones",
+   "zone-bar-2"
+  ],
+  "taps": [
+   "tab-trends"
+  ],
+  "referencedBy": [],
+  "name": "fitness-trends-open.yaml"
+ },
+ {
+  "flow": ".maestro/fitness-wellness-trends.yaml",
+  "tags": [
+   "tier2",
+   "pack-fitness"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 39,
+  "steps": 8,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-fitness.yaml"
+  ],
+  "asserts": [
+   "fitness-screen",
+   "wellness-trends-chart",
+   "NaN"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "fitness-wellness-trends.yaml"
+ },
+ {
+  "flow": ".maestro/home-search.yaml",
+  "tags": [
+   "tier2",
+   "pack-home"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 55,
+  "steps": 14,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml"
+  ],
+  "asserts": [
+   "home-activity-list"
+  ],
+  "taps": [
+   "Search",
+   "Search activities…"
+  ],
+  "referencedBy": [],
+  "name": "home-search.yaml"
+ },
+ {
+  "flow": ".maestro/home-weekly-summary.yaml",
+  "tags": [
+   "tier2",
+   "pack-home"
+  ],
+  "lastChanged": "2026-12-04",
+  "created": "2026-01-25",
+  "lines": 136,
+  "steps": 36,
+  "links": [
+   "veloq://"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-fitness.yaml",
+   "helpers/reveal.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "summary-card-sparkline",
+   "fitness-screen",
+   "weekly-summary-count",
+   "weekly-summary-duration",
+   "weekly-summary-distance",
+   "weekly-summary-empty",
+   "NaN",
+   "weekly-summary",
+   "home-screen"
+  ],
+  "taps": [
+   "summary-card-sparkline",
+   "tab-calendar",
+   "weekly-summary-range-6m",
+   "weekly-summary-range-3m",
+   "weekly-summary-range-month",
+   "weekly-summary-range-week"
+  ],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "home-weekly-summary.yaml"
+ },
+ {
+  "flow": ".maestro/input-section-rename-edge.yaml",
+  "tags": [
+   "tier2",
+   "pack-routes"
+  ],
+  "lastChanged": "2026-12-03",
+  "created": "2026-04-06",
+  "lines": 76,
+  "steps": 21,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-sections.yaml"
+  ],
+  "asserts": [
+   "section-row-.*",
+   "section-detail-screen",
+   "rename-input"
+  ],
+  "taps": [
+   "section-row-.*",
+   "section-rename-button",
+   "rename-save"
+  ],
+  "referencedBy": [],
+  "name": "input-section-rename-edge.yaml"
+ },
+ {
+  "flow": ".maestro/insights-display.yaml",
+  "tags": [
+   "tier2",
+   "pack-routes"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 65,
+  "steps": 14,
+  "links": [
+   "veloq://insights"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "routes-screen",
+   "insights-panel",
+   "insight-detail-sheet",
+   "insight-detail-title",
+   "methodology-section"
+  ],
+  "taps": [
+   "insight-line"
+  ],
+  "referencedBy": [],
+  "name": "insights-display.yaml"
+ },
+ {
+  "flow": ".maestro/insights-panel.yaml",
+  "tags": [
+   "tier2",
+   "pack-routes"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-24",
+  "lines": 65,
+  "steps": 16,
+  "links": [
+   "veloq://insights?tab=insights"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "insights-panel",
+   "insights-empty",
+   "insights-card-list",
+   "NaN",
+   "undefined"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "insights-panel.yaml"
+ },
+ {
+  "flow": ".maestro/jank/demo-library.yaml",
+  "tags": [],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-09",
+  "lines": 8,
+  "steps": 2,
+  "links": [],
+  "helpers": [],
+  "asserts": [
+   "home-screen",
+   "demo-mode-banner"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "demo-library.yaml"
+ },
+ {
+  "flow": ".maestro/jank/enter.yaml",
+  "tags": [],
+  "lastChanged": "2026-10-31",
+  "created": "2026-09-19",
+  "lines": 48,
+  "steps": 13,
+  "links": [],
+  "helpers": [],
+  "asserts": [
+   "login-screen",
+   "home-screen"
+  ],
+  "taps": [
+   "login-demo-button",
+   "Not Now",
+   "Done",
+   "Skip",
+   "Close"
+  ],
+  "referencedBy": [],
+  "name": "enter.yaml"
+ },
+ {
+  "flow": ".maestro/jank/guard.yaml",
+  "tags": [],
+  "lastChanged": "2026-10-31",
+  "created": "2026-09-19",
+  "lines": 9,
+  "steps": 1,
+  "links": [],
+  "helpers": [],
+  "asserts": [
+   "home-screen"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "guard.yaml"
+ },
+ {
+  "flow": ".maestro/jank/scroll.yaml",
+  "tags": [],
+  "lastChanged": "2026-10-31",
+  "created": "2026-09-19",
+  "lines": 20,
+  "steps": 4,
+  "links": [],
+  "helpers": [],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [],
+  "name": "scroll.yaml"
+ },
+ {
+  "flow": ".maestro/jank/signed-in-library.yaml",
+  "tags": [],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-09",
+  "lines": 10,
+  "steps": 2,
+  "links": [],
+  "helpers": [],
+  "asserts": [
+   "home-screen",
+   "demo-mode-banner"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "signed-in-library.yaml"
+ },
+ {
+  "flow": ".maestro/largest-text-size.yaml",
+  "tags": [
+   "tier5"
+  ],
+  "lastChanged": "2026-12-06",
+  "created": "2026-09-08",
+  "lines": 183,
+  "steps": 41,
+  "links": [
+   "veloq://activity/demo-test-0",
+   "veloq://insights",
+   "veloq:///settings"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "home-activity-list",
+   "activity-detail-screen",
+   "activity-stats-grid",
+   "tab-indicator",
+   "tab-content-sections",
+   "settings-scrollview"
+  ],
+  "taps": [
+   "tab-sections"
+  ],
+  "referencedBy": [],
+  "name": "largest-text-size.yaml"
+ },
+ {
+  "flow": ".maestro/map-activity-popup.yaml",
+  "tags": [
+   "tier2",
+   "pack-map"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-07",
+  "lines": 50,
+  "steps": 11,
+  "links": [
+   "veloq://map?activity=demo-test-0",
+   "veloq://map?activity=demo-test-1"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "activity-popup",
+   "activity-popup-view-details",
+   "activity-popup-close",
+   "activity-detail-name"
+  ],
+  "taps": [
+   "activity-popup-close",
+   "activity-popup-view-details"
+  ],
+  "referencedBy": [],
+  "name": "map-activity-popup.yaml"
+ },
+ {
+  "flow": ".maestro/map-comprehensive.yaml",
+  "tags": [
+   "tier2",
+   "pack-map"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-01-25",
+  "lines": 169,
+  "steps": 35,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-map.yaml",
+   "helpers/open-map-layers.yaml"
+  ],
+  "asserts": [
+   "map-layers",
+   "map-screen",
+   "map-toggle-activities",
+   "map-toggle-sections",
+   "map-toggle-routes"
+  ],
+  "taps": [
+   "map-fit-all",
+   "map-toggle-activities",
+   "map-toggle-sections",
+   "map-toggle-routes",
+   "map-compass",
+   "map-location"
+  ],
+  "referencedBy": [
+   ".maestro/README.md",
+   "scripts/measure-ios-memory.sh"
+  ],
+  "name": "map-comprehensive.yaml"
+ },
+ {
+  "flow": ".maestro/map-section-popup.yaml",
+  "tags": [
+   "tier2",
+   "pack-map"
+  ],
+  "lastChanged": "2026-12-06",
+  "created": "2026-10-08",
+  "lines": 107,
+  "steps": 27,
+  "links": [
+   "veloq://insights?tab=sections"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "routes-screen",
+   "section-row-.*",
+   "section-detail-screen",
+   "section-popup",
+   "section-popup-view-details",
+   "section-popup-close",
+   "map-screen"
+  ],
+  "taps": [
+   "section-row-0",
+   "section-overflow-menu",
+   "Open in map",
+   "section-popup-close"
+  ],
+  "referencedBy": [],
+  "name": "map-section-popup.yaml"
+ },
+ {
+  "flow": ".maestro/map-style-switching.yaml",
+  "tags": [
+   "tier2",
+   "pack-map"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 49,
+  "steps": 12,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-map.yaml"
+  ],
+  "asserts": [
+   "map-layers",
+   "map-screen"
+  ],
+  "taps": [
+   "map-style-toggle"
+  ],
+  "referencedBy": [],
+  "name": "map-style-switching.yaml"
+ },
+ {
+  "flow": ".maestro/map-visual-validation.yaml",
+  "tags": [
+   "tier3",
+   "pack-map"
+  ],
+  "lastChanged": "2026-11-11",
+  "created": "2026-04-24",
+  "lines": 381,
+  "steps": 98,
+  "links": [
+   "veloq://insights?tab=sections",
+   "veloq://activity/demo-test-0",
+   "veloq://insights?tab=routes"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml",
+   "helpers/navigate-to-map.yaml",
+   "helpers/open-map-layers.yaml"
+  ],
+  "asserts": [
+   "routes-screen",
+   "sections-list",
+   "map-screen",
+   "map-toggle-activities",
+   "map-toggle-sections",
+   "map-toggle-routes",
+   "NaN",
+   "activity-detail-screen",
+   "activity-map-style-toggle",
+   "section-detail-screen",
+   "section-map-container",
+   "map-fullscreen-close",
+   "routes-list",
+   "route-detail-screen",
+   "route-map-container",
+   "route-detail-stats"
+  ],
+  "taps": [
+   "map-toggle-sections",
+   "map-toggle-activities",
+   "map-toggle-routes",
+   "map-fit-all",
+   "activity-map-style-toggle",
+   "activity-map-layers",
+   "activity-map-layer-gradient",
+   "activity-map-3d-toggle",
+   "section-row-.*",
+   "section-map-style-toggle",
+   "section-map-3d-toggle",
+   "section-map-fullscreen",
+   "map-fullscreen-close",
+   "route-row-0"
+  ],
+  "referencedBy": [],
+  "name": "map-visual-validation.yaml"
+ },
+ {
+  "flow": ".maestro/measure/under-point-setup.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-06",
+  "created": "2026-11-16",
+  "lines": 86,
+  "steps": 24,
+  "links": [
+   "veloq://map?focus=demo-test-1"
+  ],
+  "helpers": [
+   "../helpers/setup-demo-mode.yaml",
+   "../helpers/unlock-developer-links.yaml",
+   "../helpers/open-link.yaml",
+   "../helpers/open-map-layers.yaml",
+   "../helpers/close-map-layers.yaml"
+  ],
+  "asserts": [],
+  "taps": [
+   "settings-version-text",
+   "settings-debug-switch",
+   "map-toggle-heatmap",
+   "map-toggle-sections",
+   "map-toggle-routes"
+  ],
+  "referencedBy": [
+   "scripts/measure-under-point.sh"
+  ],
+  "name": "under-point-setup.yaml"
+ },
+ {
+  "flow": ".maestro/navigation-deep-links.yaml",
+  "tags": [
+   "tier2",
+   "pack-nav"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 123,
+  "steps": 28,
+  "links": [
+   "veloq://fitness",
+   "veloq://fitness?chart=week",
+   "veloq://map",
+   "veloq://insights",
+   "veloq://routes",
+   "veloq://settings",
+   "veloq://activity/demo-test-0",
+   "veloq://activity/nonexistent-id",
+   "veloq://"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "fitness-screen",
+   "weekly-summary",
+   "tab-page-calendar",
+   "map-screen",
+   "routes-screen",
+   "settings-screen",
+   "activity-detail-screen",
+   "home-screen"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "navigation-deep-links.yaml"
+ },
+ {
+  "flow": ".maestro/offline-sync.yaml",
+  "tags": [
+   "tier2",
+   "pack-nav"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-24",
+  "lines": 119,
+  "steps": 18,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/reveal.yaml",
+   "helpers/navigate-to-fitness.yaml"
+  ],
+  "asserts": [
+   "home-activity-list",
+   "offline-pill",
+   "NaN",
+   "undefined",
+   "fitness-screen"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "offline-sync.yaml"
+ },
+ {
+  "flow": ".maestro/open/enter.yaml",
+  "tags": [],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-07",
+  "lines": 55,
+  "steps": 16,
+  "links": [],
+  "helpers": [],
+  "asserts": [
+   "login-screen",
+   "home-screen",
+   "demo-mode-banner"
+  ],
+  "taps": [
+   "login-demo-button",
+   "Don.t allow",
+   "Not Now",
+   "Done",
+   "Skip",
+   "Close"
+  ],
+  "referencedBy": [
+   "scripts/measure-activity-open.sh",
+   "scripts/measure-tab-first-visit.sh"
+  ],
+  "name": "enter.yaml"
+ },
+ {
+  "flow": ".maestro/preview-parameter-gestures.yaml",
+  "tags": [
+   "tier2",
+   "pack-routes-long"
+  ],
+  "lastChanged": "2026-11-16",
+  "created": "2026-10-09",
+  "lines": 102,
+  "steps": 20,
+  "links": [
+   "veloq://detection-preview"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml",
+   "helpers/expand-preview-sheet.yaml",
+   "helpers/drag-preview-slider.yaml"
+  ],
+  "asserts": [
+   "detection-preview-screen",
+   "preview-keep-button",
+   "preview-param-panel",
+   "preview-discard-button"
+  ],
+  "taps": [
+   "preview-discard-button"
+  ],
+  "referencedBy": [],
+  "name": "preview-parameter-gestures.yaml"
+ },
+ {
+  "flow": ".maestro/pull-to-refresh.yaml",
+  "tags": [
+   "tier2",
+   "pack-nav"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 59,
+  "steps": 11,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/reveal.yaml",
+   "helpers/navigate-to-fitness.yaml"
+  ],
+  "asserts": [
+   "home-activity-list",
+   "fitness-screen"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "pull-to-refresh.yaml"
+ },
+ {
+  "flow": ".maestro/recording-entry-response.yaml",
+  "tags": [
+   "tier2",
+   "pack-recording"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-07",
+  "lines": 64,
+  "steps": 16,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/discard-recording.yaml",
+   "helpers/choose-sport.yaml"
+  ],
+  "asserts": [
+   "(?i)don.t allow",
+   "recording-timer"
+  ],
+  "taps": [
+   "record-fab",
+   "(?i)discard",
+   "(?i)don.t allow",
+   "record-start"
+  ],
+  "referencedBy": [],
+  "name": "recording-entry-response.yaml"
+ },
+ {
+  "flow": ".maestro/recording-library.yaml",
+  "tags": [
+   "tier2",
+   "pack-recording"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-07-19",
+  "lines": 74,
+  "steps": 11,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/discard-recording.yaml",
+   "helpers/go-back.yaml"
+  ],
+  "asserts": [
+   "record-start",
+   "recordings-list"
+  ],
+  "taps": [
+   "record-fab",
+   "(?i)discard",
+   "record-library"
+  ],
+  "referencedBy": [],
+  "name": "recording-library.yaml"
+ },
+ {
+  "flow": ".maestro/recording-live-metrics.yaml",
+  "tags": [
+   "tier2",
+   "pack-recording-long"
+  ],
+  "lastChanged": "2026-12-04",
+  "created": "2026-04-06",
+  "lines": 98,
+  "steps": 18,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/discard-recording.yaml",
+   "helpers/choose-sport.yaml",
+   "helpers/start-from-entry.yaml",
+   "helpers/unlock-recording.yaml",
+   "helpers/end-recording.yaml",
+   "helpers/confirm-review-discard.yaml"
+  ],
+  "asserts": [
+   "record-gps-status",
+   "recording-timer",
+   "data-field-speed",
+   "data-field-distance",
+   "home-screen"
+  ],
+  "taps": [
+   "record-fab",
+   "(?i)discard"
+  ],
+  "referencedBy": [],
+  "name": "recording-live-metrics.yaml"
+ },
+ {
+  "flow": ".maestro/recording-lock-overlay.yaml",
+  "tags": [
+   "tier2",
+   "pack-recording"
+  ],
+  "lastChanged": "2026-11-24",
+  "created": "2026-04-06",
+  "lines": 135,
+  "steps": 28,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/discard-recording.yaml",
+   "helpers/start-from-entry.yaml",
+   "helpers/unlock-recording.yaml",
+   "helpers/end-recording.yaml",
+   "helpers/confirm-review-discard.yaml"
+  ],
+  "asserts": [
+   "recording-timer",
+   "unlock-track",
+   "unlock-track-label",
+   "control-stop",
+   "home-screen"
+  ],
+  "taps": [
+   "record-fab",
+   "(?i)discard",
+   "recording-lock-toggle"
+  ],
+  "referencedBy": [],
+  "name": "recording-lock-overlay.yaml"
+ },
+ {
+  "flow": ".maestro/recording-manual-entry-submit.yaml",
+  "tags": [
+   "tier2",
+   "pack-recording-long"
+  ],
+  "lastChanged": "2026-12-04",
+  "created": "2026-04-06",
+  "lines": 109,
+  "steps": 23,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/discard-recording.yaml",
+   "helpers/start-from-entry.yaml",
+   "helpers/dismiss-keyboard.yaml",
+   "helpers/confirm-review-discard.yaml"
+  ],
+  "asserts": [
+   "manual-entry-duration",
+   "manual-entry-continue",
+   "review-save-button",
+   "home-screen"
+  ],
+  "taps": [
+   "record-fab",
+   "(?i)discard",
+   "manual-entry-duration",
+   "manual-entry-continue",
+   "review-activity-name"
+  ],
+  "referencedBy": [],
+  "name": "recording-manual-entry-submit.yaml"
+ },
+ {
+  "flow": ".maestro/recording-manual-entry.yaml",
+  "tags": [
+   "tier2",
+   "pack-recording"
+  ],
+  "lastChanged": "2026-12-04",
+  "created": "2026-04-06",
+  "lines": 93,
+  "steps": 15,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/discard-recording.yaml",
+   "helpers/start-from-entry.yaml",
+   "helpers/go-back.yaml"
+  ],
+  "asserts": [
+   "manual-entry-duration",
+   "manual-entry-distance",
+   "manual-entry-continue",
+   "home-screen"
+  ],
+  "taps": [
+   "record-fab",
+   "(?i)discard"
+  ],
+  "referencedBy": [],
+  "name": "recording-manual-entry.yaml"
+ },
+ {
+  "flow": ".maestro/recording-review.yaml",
+  "tags": [
+   "tier2",
+   "pack-recording"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 151,
+  "steps": 27,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/discard-recording.yaml",
+   "helpers/start-from-entry.yaml",
+   "helpers/unlock-recording.yaml",
+   "helpers/end-recording.yaml",
+   "helpers/dismiss-keyboard.yaml",
+   "helpers/scroll-review-to.yaml"
+  ],
+  "asserts": [
+   "recording-timer",
+   "review-trim",
+   "home-screen",
+   "Test Ride 2025"
+  ],
+  "taps": [
+   "record-fab",
+   "(?i)discard",
+   "review-activity-name",
+   "review-save-button"
+  ],
+  "referencedBy": [],
+  "name": "recording-review.yaml"
+ },
+ {
+  "flow": ".maestro/recording-sensor-settings.yaml",
+  "tags": [
+   "tier2",
+   "pack-recording"
+  ],
+  "lastChanged": "2026-12-03",
+  "created": "2026-07-19",
+  "lines": 94,
+  "steps": 15,
+  "links": [
+   "veloq:///settings"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/discard-recording.yaml",
+   "helpers/open-link.yaml",
+   "helpers/go-back.yaml"
+  ],
+  "asserts": [
+   "record-start",
+   "recording-settings-screen",
+   "sensor-settings-screen",
+   "settings-screen"
+  ],
+  "taps": [
+   "record-fab",
+   "(?i)discard",
+   "record-settings",
+   "settings-nav-sensors"
+  ],
+  "referencedBy": [],
+  "name": "recording-sensor-settings.yaml"
+ },
+ {
+  "flow": ".maestro/recording-settings.yaml",
+  "tags": [
+   "tier2",
+   "pack-recording"
+  ],
+  "lastChanged": "2026-12-03",
+  "created": "2026-04-06",
+  "lines": 118,
+  "steps": 23,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/discard-recording.yaml",
+   "helpers/go-back.yaml"
+  ],
+  "asserts": [
+   "record-start",
+   "recording-settings-screen",
+   "settings-auto-pause",
+   "recording-data-fields-screen"
+  ],
+  "taps": [
+   "record-fab",
+   "(?i)discard",
+   "record-settings",
+   "settings-auto-pause",
+   "settings-threshold-cycling-plus",
+   "settings-data-fields-link"
+  ],
+  "referencedBy": [],
+  "name": "recording-settings.yaml"
+ },
+ {
+  "flow": ".maestro/recording-start-stop.yaml",
+  "tags": [
+   "tier2",
+   "pack-recording-long"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 122,
+  "steps": 23,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/discard-recording.yaml",
+   "helpers/start-from-entry.yaml",
+   "helpers/unlock-recording.yaml",
+   "helpers/end-recording.yaml",
+   "helpers/scroll-review-to.yaml",
+   "helpers/confirm-review-discard.yaml"
+  ],
+  "asserts": [
+   "recording-timer",
+   "control-resume",
+   "home-screen"
+  ],
+  "taps": [
+   "record-fab",
+   "(?i)discard",
+   "control-pause",
+   "control-resume"
+  ],
+  "referencedBy": [
+   "scripts/ios-gate-remote.sh"
+  ],
+  "name": "recording-start-stop.yaml"
+ },
+ {
+  "flow": ".maestro/recording-strength-session.yaml",
+  "tags": [
+   "tier2",
+   "pack-recording-long"
+  ],
+  "lastChanged": "2026-12-09",
+  "created": "2026-11-24",
+  "lines": 151,
+  "steps": 38,
+  "links": [
+   "veloq://"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/discard-recording.yaml",
+   "helpers/open-link.yaml",
+   "helpers/start-from-entry.yaml"
+  ],
+  "asserts": [
+   "strength-start",
+   "strength-session",
+   "strength-exercise-0",
+   "strength-exercise-1-handle",
+   "strength-group-.*-rest-value",
+   "strength-set-0-0-reps-value",
+   "strength-set-0-3",
+   "picker-search",
+   "strength-rest-elapsed",
+   "strength-review-name"
+  ],
+  "taps": [
+   "record-fab",
+   "(?i)discard",
+   "strength-start-group-0",
+   "strength-set-0-0-reps-plus",
+   "strength-set-0-0-add",
+   "strength-add-exercise",
+   "picker-row-.*",
+   "strength-set-0-0-done",
+   "strength-finish"
+  ],
+  "referencedBy": [],
+  "name": "recording-strength-session.yaml"
+ },
+ {
+  "flow": ".maestro/regional-map-heatmap-trace-color.yaml",
+  "tags": [
+   "tier2",
+   "pack-map"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-24",
+  "lines": 65,
+  "steps": 16,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-map.yaml",
+   "helpers/open-map-layers.yaml"
+  ],
+  "asserts": [
+   "map-screen",
+   "NaN"
+  ],
+  "taps": [
+   "map-fit-all",
+   "map-toggle-heatmap"
+  ],
+  "referencedBy": [],
+  "name": "regional-map-heatmap-trace-color.yaml"
+ },
+ {
+  "flow": ".maestro/regional-map-no-route-markers.yaml",
+  "tags": [
+   "tier2",
+   "pack-map"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-24",
+  "lines": 63,
+  "steps": 16,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-map.yaml",
+   "helpers/open-map-layers.yaml"
+  ],
+  "asserts": [
+   "map-screen",
+   "NaN"
+  ],
+  "taps": [
+   "map-toggle-heatmap",
+   "map-toggle-routes",
+   "map-toggle-sections"
+  ],
+  "referencedBy": [],
+  "name": "regional-map-no-route-markers.yaml"
+ },
+ {
+  "flow": ".maestro/regional-map-sections-visible.yaml",
+  "tags": [
+   "tier2",
+   "pack-map"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-24",
+  "lines": 73,
+  "steps": 13,
+  "links": [
+   "veloq://insights?tab=sections"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml",
+   "helpers/navigate-to-map.yaml",
+   "helpers/open-map-layers.yaml"
+  ],
+  "asserts": [
+   "routes-screen",
+   "sections-list",
+   "map-screen",
+   "map-toggle-sections",
+   "NaN"
+  ],
+  "taps": [
+   "map-toggle-sections"
+  ],
+  "referencedBy": [],
+  "name": "regional-map-sections-visible.yaml"
+ },
+ {
+  "flow": ".maestro/regional-map-toggles.yaml",
+  "tags": [
+   "tier2",
+   "pack-map"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-24",
+  "lines": 80,
+  "steps": 23,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-map.yaml",
+   "helpers/open-map-layers.yaml"
+  ],
+  "asserts": [
+   "map-screen",
+   "map-toggle-heatmap",
+   "map-toggle-activities",
+   "map-toggle-3d",
+   "NaN"
+  ],
+  "taps": [
+   "map-toggle-heatmap",
+   "map-toggle-activities",
+   "map-toggle-routes",
+   "map-toggle-sections"
+  ],
+  "referencedBy": [
+   ".maestro/regional-map-sections-visible.yaml"
+  ],
+  "name": "regional-map-toggles.yaml"
+ },
+ {
+  "flow": ".maestro/regional-map-world-zoom-heatmap.yaml",
+  "tags": [
+   "tier2",
+   "pack-map"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-24",
+  "lines": 45,
+  "steps": 11,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-map.yaml",
+   "helpers/open-map-layers.yaml"
+  ],
+  "asserts": [
+   "map-screen",
+   "NaN"
+  ],
+  "taps": [
+   "map-toggle-heatmap",
+   "map-fit-all"
+  ],
+  "referencedBy": [],
+  "name": "regional-map-world-zoom-heatmap.yaml"
+ },
+ {
+  "flow": ".maestro/routes-list.yaml",
+  "tags": [
+   "tier2",
+   "pack-routes"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-01-25",
+  "lines": 24,
+  "steps": 5,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-routes.yaml"
+  ],
+  "asserts": [
+   "routes-list"
+  ],
+  "taps": [],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "routes-list.yaml"
+ },
+ {
+  "flow": ".maestro/screen-compare.yaml",
+  "tags": [
+   "tier5",
+   "screen-compare"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-13",
+  "lines": 31,
+  "steps": 4,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/capture-compare-screens.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [
+   "scripts/capture-screen-compare-android.sh",
+   "scripts/capture-screen-compare-ios.sh",
+   "scripts/screenshot-compare.mjs"
+  ],
+  "name": "screen-compare.yaml"
+ },
+ {
+  "flow": ".maestro/section-change-card.yaml",
+  "tags": [
+   "tier1",
+   "pack-routes"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-07",
+  "lines": 61,
+  "steps": 13,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-settings.yaml",
+   "helpers/reveal.yaml"
+  ],
+  "asserts": [
+   "whats-new-done",
+   "tour-changes-picture",
+   "sections-changed-card",
+   "whats-new-card"
+  ],
+  "taps": [
+   "settings-release-notes",
+   "whats-new-next",
+   "whats-new-done"
+  ],
+  "referencedBy": [],
+  "name": "section-change-card.yaml"
+ },
+ {
+  "flow": ".maestro/section-clipped-swipe.yaml",
+  "tags": [
+   "tier2",
+   "pack-routes"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-07",
+  "lines": 76,
+  "steps": 18,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-sections.yaml"
+  ],
+  "asserts": [
+   "sections-list",
+   "section-row-0",
+   "section-swipe-remove",
+   "notice-snackbar"
+  ],
+  "taps": [
+   "section-swipe-remove"
+  ],
+  "referencedBy": [],
+  "name": "section-clipped-swipe.yaml"
+ },
+ {
+  "flow": ".maestro/section-detail-time-range.yaml",
+  "tags": [
+   "tier2",
+   "pack-routes"
+  ],
+  "lastChanged": "2026-12-02",
+  "created": "2026-04-24",
+  "lines": 138,
+  "steps": 45,
+  "links": [
+   "veloq://insights?tab=sections"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "routes-screen",
+   "sections-list",
+   "section-detail-screen",
+   "section-time-range",
+   "NaN",
+   "undefined",
+   "section-card-peek",
+   "section-open-export"
+  ],
+  "taps": [
+   "section-row-.*",
+   "section-time-range",
+   "1 month",
+   "3 months",
+   "6 months",
+   "1 year",
+   "All"
+  ],
+  "referencedBy": [],
+  "name": "section-detail-time-range.yaml"
+ },
+ {
+  "flow": ".maestro/section-encounter-cards.yaml",
+  "tags": [
+   "tier1",
+   "pack-routes"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-24",
+  "lines": 57,
+  "steps": 11,
+  "links": [
+   "veloq://activity/demo-test-0"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "home-activity-list",
+   "activity-detail-screen",
+   "activity-sections-list",
+   "section-inline-plot-0",
+   "NaN"
+  ],
+  "taps": [
+   "tab-sections"
+  ],
+  "referencedBy": [],
+  "name": "section-encounter-cards.yaml"
+ },
+ {
+  "flow": ".maestro/section-exclude-lap.yaml",
+  "tags": [
+   "tier2",
+   "pack-routes-long"
+  ],
+  "lastChanged": "2026-12-09",
+  "created": "2026-08-28",
+  "lines": 173,
+  "steps": 35,
+  "links": [
+   "veloq://activity/demo-test-8?tab=sections"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml",
+   "helpers/open-activity-section.yaml",
+   "helpers/sheet-scroll-to.yaml",
+   "helpers/go-back.yaml"
+  ],
+  "asserts": [
+   "activity-detail-screen",
+   "section-inline-plot-0",
+   "section-partly-excluded",
+   "section-lap-list",
+   "section-lap-include-demo-test-8-[0-9]+",
+   "section-detail-screen",
+   "section-lap-edit"
+  ],
+  "taps": [
+   "tab-sections",
+   "section-open-laps",
+   "section-lap-edit",
+   "section-lap-exclude-demo-test-8-[0-9]+",
+   "section-lap-done",
+   "section-lap-include-demo-test-8-[0-9]+"
+  ],
+  "referencedBy": [],
+  "name": "section-exclude-lap.yaml"
+ },
+ {
+  "flow": ".maestro/section-history.yaml",
+  "tags": [
+   "tier1",
+   "pack-routes"
+  ],
+  "lastChanged": "2026-12-02",
+  "created": "2026-08-28",
+  "lines": 68,
+  "steps": 13,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-sections.yaml",
+   "helpers/sheet-scroll-to.yaml"
+  ],
+  "asserts": [
+   "section-row-.*",
+   "section-detail-screen",
+   "section-history-panel"
+  ],
+  "taps": [
+   "section-row-.*",
+   "section-open-history",
+   "section-version-1-show"
+  ],
+  "referencedBy": [],
+  "name": "section-history.yaml"
+ },
+ {
+  "flow": ".maestro/section-management.yaml",
+  "tags": [
+   "tier2",
+   "pack-routes"
+  ],
+  "lastChanged": "2026-12-06",
+  "created": "2026-04-06",
+  "lines": 77,
+  "steps": 20,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-routes.yaml"
+  ],
+  "asserts": [
+   "routes-screen",
+   "section-detail-screen",
+   "section-trim-overlay"
+  ],
+  "taps": [
+   "section-row-0",
+   "section-overflow-menu",
+   "Edit bounds",
+   "section-trim-cancel"
+  ],
+  "referencedBy": [],
+  "name": "section-management.yaml"
+ },
+ {
+  "flow": ".maestro/section-record-mark.yaml",
+  "tags": [
+   "tier1",
+   "pack-routes"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-07",
+  "lines": 41,
+  "steps": 7,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-sections.yaml"
+  ],
+  "asserts": [
+   "section-row-.*",
+   "section-row-record-.*"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "section-record-mark.yaml"
+ },
+ {
+  "flow": ".maestro/section-swipe-hide.yaml",
+  "tags": [
+   "tier2",
+   "pack-routes"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-24",
+  "lines": 66,
+  "steps": 16,
+  "links": [
+   "veloq://activity/demo-test-0?tab=sections"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "activity-detail-screen",
+   "activity-sections-list",
+   "NaN",
+   "Error"
+  ],
+  "taps": [
+   "tab-sections",
+   "section-swipe-remove"
+  ],
+  "referencedBy": [],
+  "name": "section-swipe-hide.yaml"
+ },
+ {
+  "flow": ".maestro/settings-cache.yaml",
+  "tags": [
+   "tier2",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-02-15",
+  "lines": 33,
+  "steps": 6,
+  "links": [
+   "veloq://cache-settings"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-settings.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "settings-cache.yaml"
+ },
+ {
+  "flow": ".maestro/settings-logout.yaml",
+  "tags": [
+   "tier2",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-02-15",
+  "lines": 96,
+  "steps": 19,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-settings.yaml"
+  ],
+  "asserts": [
+   "Leave",
+   "login-screen",
+   "home-screen"
+  ],
+  "taps": [
+   "settings-account-row",
+   "settings-logout-button",
+   "Leave",
+   "login-demo-button",
+   "Not Now",
+   "Done",
+   "Skip"
+  ],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "settings-logout.yaml"
+ },
+ {
+  "flow": ".maestro/settings-notifications.yaml",
+  "tags": [
+   "tier2",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 34,
+  "steps": 6,
+  "links": [
+   "veloq://notification-settings"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "settings-notifications-toggle",
+   "settings-notifications-oauth-hint"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "settings-notifications.yaml"
+ },
+ {
+  "flow": ".maestro/settings-persistence.yaml",
+  "tags": [
+   "tier2",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 69,
+  "steps": 14,
+  "links": [
+   "veloq://display-settings",
+   "veloq://fitness"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "theme-button-dark",
+   "fitness-screen"
+  ],
+  "taps": [
+   "theme-button-dark",
+   "theme-button-system"
+  ],
+  "referencedBy": [],
+  "name": "settings-persistence.yaml"
+ },
+ {
+  "flow": ".maestro/settings-profile-storage.yaml",
+  "tags": [
+   "tier2",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 62,
+  "steps": 12,
+  "links": [
+   "veloq://cache-settings"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-settings.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "settings-screen",
+   "settings-account-row",
+   "settings-storage-stats",
+   "settings-tile-cache-used"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "settings-profile-storage.yaml"
+ },
+ {
+  "flow": ".maestro/settings-scroll.yaml",
+  "tags": [
+   "tier2",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-12-03",
+  "created": "2026-04-06",
+  "lines": 34,
+  "steps": 9,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-settings.yaml"
+  ],
+  "asserts": [
+   "settings-screen"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "settings-scroll.yaml"
+ },
+ {
+  "flow": ".maestro/settings-summary-card-config.yaml",
+  "tags": [
+   "tier2",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 51,
+  "steps": 10,
+  "links": [
+   "veloq://summary-card-settings",
+   "veloq://"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "settings-summary-card",
+   "home-screen"
+  ],
+  "taps": [
+   "settings-summary-card-sparkline-toggle"
+  ],
+  "referencedBy": [],
+  "name": "settings-summary-card-config.yaml"
+ },
+ {
+  "flow": ".maestro/settings-support-iap.yaml",
+  "tags": [
+   "tier1",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-05-09",
+  "lines": 310,
+  "steps": 48,
+  "links": [
+   "veloq://settings",
+   "veloq://debug",
+   "veloq://"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml",
+   "helpers/unlock-developer-links.yaml"
+  ],
+  "asserts": [
+   "settings-screen",
+   "support-section",
+   "Small Tip",
+   "Medium Tip",
+   "Large Tip",
+   "support-tip-buttons",
+   "support-sponsor-button",
+   "debug-screen",
+   "debug-section-support-card",
+   "${output.supportExpectedDate}",
+   "home-screen",
+   "support-card",
+   "support-card-tip-buttons",
+   "support-card-sponsor-button"
+  ],
+  "taps": [
+   "debug-section-support-card",
+   "debug-support-legacy-toggle",
+   "debug-support-preset-31d",
+   "support-card-tip-toggle"
+  ],
+  "referencedBy": [],
+  "name": "settings-support-iap.yaml"
+ },
+ {
+  "flow": ".maestro/settings-theme.yaml",
+  "tags": [
+   "tier2",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-01-25",
+  "lines": 39,
+  "steps": 11,
+  "links": [
+   "veloq://display-settings"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "settings-theme-toggle"
+  ],
+  "taps": [
+   "Dark",
+   "Light",
+   "System"
+  ],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "settings-theme.yaml"
+ },
+ {
+  "flow": ".maestro/settings-units-toggle.yaml",
+  "tags": [
+   "tier2",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-06",
+  "lines": 67,
+  "steps": 12,
+  "links": [
+   "veloq://display-settings",
+   "veloq://"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "home-screen"
+  ],
+  "taps": [
+   "settings-unit-toggle"
+  ],
+  "referencedBy": [],
+  "name": "settings-units-toggle.yaml"
+ },
+ {
+  "flow": ".maestro/smoke.yaml",
+  "tags": [
+   "tier0",
+   "pack-nav"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-01-25",
+  "lines": 15,
+  "steps": 3,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml"
+  ],
+  "asserts": [],
+  "taps": [],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "smoke.yaml"
+ },
+ {
+  "flow": ".maestro/soak/activity-map.yaml",
+  "tags": [
+   "soak"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-24",
+  "lines": 36,
+  "steps": 10,
+  "links": [
+   "veloq://activity/${ACTIVITY}"
+  ],
+  "helpers": [
+   "launch.yaml",
+   "../helpers/open-link.yaml",
+   "../helpers/go-back.yaml"
+  ],
+  "asserts": [
+   "activity-detail-screen",
+   "map-unavailable",
+   "home-screen"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "activity-map.yaml"
+ },
+ {
+  "flow": ".maestro/soak/browse.yaml",
+  "tags": [
+   "soak"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-25",
+  "lines": 39,
+  "steps": 19,
+  "links": [],
+  "helpers": [
+   "launch.yaml",
+   "../helpers/go-back.yaml"
+  ],
+  "asserts": [
+   "activity-detail-screen",
+   "home-screen"
+  ],
+  "taps": [
+   "Route",
+   "Map",
+   "Fitness",
+   "Insights",
+   "Settings",
+   "Feed"
+  ],
+  "referencedBy": [],
+  "name": "browse.yaml"
+ },
+ {
+  "flow": ".maestro/soak/feed.yaml",
+  "tags": [
+   "soak"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-24",
+  "lines": 22,
+  "steps": 7,
+  "links": [],
+  "helpers": [
+   "launch.yaml"
+  ],
+  "asserts": [
+   "home-screen"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "feed.yaml"
+ },
+ {
+  "flow": ".maestro/soak/heatmap.yaml",
+  "tags": [
+   "soak"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-24",
+  "lines": 43,
+  "steps": 13,
+  "links": [
+   "veloq://map"
+  ],
+  "helpers": [
+   "launch.yaml",
+   "../helpers/open-link.yaml",
+   "../helpers/open-map-layers.yaml"
+  ],
+  "asserts": [
+   "map-screen",
+   "map-unavailable"
+  ],
+  "taps": [
+   "map-toggle-heatmap",
+   "map-fit-all"
+  ],
+  "referencedBy": [],
+  "name": "heatmap.yaml"
+ },
+ {
+  "flow": ".maestro/soak/launch.yaml",
+  "tags": [],
+  "lastChanged": "2026-12-02",
+  "created": "2026-10-24",
+  "lines": 53,
+  "steps": 14,
+  "links": [],
+  "helpers": [],
+  "asserts": [
+   "login-screen",
+   "home-screen"
+  ],
+  "taps": [
+   "Open",
+   "login-demo-button",
+   "Skip",
+   "Not Now",
+   "Done"
+  ],
+  "referencedBy": [],
+  "name": "launch.yaml"
+ },
+ {
+  "flow": ".maestro/soak/recording.yaml",
+  "tags": [
+   "soak"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-24",
+  "lines": 38,
+  "steps": 14,
+  "links": [],
+  "helpers": [
+   "launch.yaml",
+   "../helpers/discard-recording.yaml",
+   "../helpers/choose-sport.yaml",
+   "../helpers/start-from-entry.yaml",
+   "../helpers/unlock-recording.yaml",
+   "../helpers/end-recording.yaml"
+  ],
+  "asserts": [
+   "recording-timer",
+   "map-unavailable"
+  ],
+  "taps": [
+   "record-fab",
+   "(?i)discard"
+  ],
+  "referencedBy": [],
+  "name": "recording.yaml"
+ },
+ {
+  "flow": ".maestro/soak/regional-map.yaml",
+  "tags": [
+   "soak"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-24",
+  "lines": 40,
+  "steps": 10,
+  "links": [
+   "veloq://map",
+   "veloq://"
+  ],
+  "helpers": [
+   "launch.yaml",
+   "../helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "map-screen",
+   "map-unavailable",
+   "home-screen"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "regional-map.yaml"
+ },
+ {
+  "flow": ".maestro/soak/routes.yaml",
+  "tags": [
+   "soak"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-24",
+  "lines": 35,
+  "steps": 9,
+  "links": [
+   "veloq://insights?tab=routes",
+   "veloq://"
+  ],
+  "helpers": [
+   "launch.yaml",
+   "../helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "routes-list",
+   "map-unavailable",
+   "home-screen"
+  ],
+  "taps": [
+   "route-row-.*-touch"
+  ],
+  "referencedBy": [],
+  "name": "routes.yaml"
+ },
+ {
+  "flow": ".maestro/soak/section.yaml",
+  "tags": [
+   "soak"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-24",
+  "lines": 60,
+  "steps": 16,
+  "links": [
+   "veloq://map?section=${SECTION}",
+   "veloq://",
+   "veloq://map?section=${SECTION_ALT}"
+  ],
+  "helpers": [
+   "launch.yaml",
+   "../helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "section-popup",
+   "map-unavailable",
+   "home-screen"
+  ],
+  "taps": [
+   "section-popup-view-details"
+  ],
+  "referencedBy": [],
+  "name": "section.yaml"
+ },
+ {
+  "flow": ".maestro/soak/terrain.yaml",
+  "tags": [
+   "soak"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-10-24",
+  "lines": 36,
+  "steps": 11,
+  "links": [
+   "veloq://activity/${ACTIVITY}"
+  ],
+  "helpers": [
+   "launch.yaml",
+   "../helpers/open-link.yaml",
+   "../helpers/go-back.yaml"
+  ],
+  "asserts": [
+   "activity-map-3d-toggle",
+   "map-unavailable",
+   "home-screen"
+  ],
+  "taps": [
+   "activity-map-3d-toggle"
+  ],
+  "referencedBy": [],
+  "name": "terrain.yaml"
+ },
+ {
+  "flow": ".maestro/stats-power-curve.yaml",
+  "tags": [
+   "tier2",
+   "pack-fitness"
+  ],
+  "lastChanged": "2026-11-09",
+  "created": "2026-01-25",
+  "lines": 63,
+  "steps": 12,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-fitness.yaml"
+  ],
+  "asserts": [
+   "power-curve-loading",
+   "power-curve-duration",
+   "power-curve-watts"
+  ],
+  "taps": [
+   "tab-performance",
+   "fitness-sport-toggle-Cycling"
+  ],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "stats-power-curve.yaml"
+ },
+ {
+  "flow": ".maestro/storage-display.yaml",
+  "tags": [
+   "tier3",
+   "pack-settings"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-24",
+  "lines": 38,
+  "steps": 8,
+  "links": [
+   "veloq://cache-settings"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "settings-storage-stats",
+   ".*(B|KB|MB|GB)\\b.*",
+   "NaN",
+   "undefined"
+  ],
+  "taps": [],
+  "referencedBy": [],
+  "name": "storage-display.yaml"
+ },
+ {
+  "flow": ".maestro/store-capture.yaml",
+  "tags": [
+   "tier5"
+  ],
+  "lastChanged": "2026-12-09",
+  "created": "2026-10-20",
+  "lines": 581,
+  "steps": 156,
+  "links": [
+   "veloq://display-settings",
+   "veloq://account",
+   "veloq://about",
+   "veloq://",
+   "veloq://activity/demo-test-3",
+   "veloq://activity/demo-test-3?tab=sections",
+   "veloq:///settings",
+   "veloq://map?activity=demo-test-0",
+   "veloq://activity/demo-test-0",
+   "veloq://insights?tab=insights",
+   "veloq://insights?tab=strength"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml",
+   "helpers/unlock-debug.yaml",
+   "helpers/assert-debug-ui-absent.yaml",
+   "helpers/store-shot.yaml",
+   "helpers/navigate-to-routes.yaml",
+   "helpers/open-activity-section.yaml",
+   "helpers/go-back.yaml",
+   "helpers/open-map-layers.yaml",
+   "helpers/close-map-layers.yaml",
+   "helpers/navigate-to-fitness.yaml",
+   "helpers/discard-recording.yaml",
+   "helpers/start-from-entry.yaml",
+   "helpers/unlock-recording.yaml",
+   "helpers/end-recording.yaml",
+   "helpers/confirm-review-discard.yaml"
+  ],
+  "asserts": [
+   "theme-button-light",
+   "language-sheet",
+   "settings-debug-switch",
+   "home-activity-list",
+   "routes-sync-banner",
+   "Open debugger to view warnings",
+   "activity-regenerate-notification-delayed",
+   "section-inline-plot-0",
+   "never on screen",
+   "map-style-satellite",
+   "terrain-3d-always",
+   "regional-map-ready",
+   "map-layers-menu",
+   "activity-popup",
+   "activity-detail-screen",
+   "fitness-ctl",
+   "insights-panel",
+   "insight-detail-sheet",
+   "strength-body-diagram",
+   "recording-timer",
+   "0 (m|ft)",
+   "home-screen"
+  ],
+  "taps": [
+   "theme-button-light",
+   "theme-button-dark",
+   "settings-language-row",
+   "language-${STORE_LANGUAGE}",
+   "hide-demo-banner-switch",
+   "settings-debug-switch",
+   "activity-regenerate-notification-delayed",
+   "Allow",
+   "OK",
+   "tab-sections",
+   "settings-nav-maps",
+   "map-style-satellite",
+   "terrain-3d-off",
+   "terrain-3d-smart",
+   "map-toggle-heatmap",
+   "activity-popup-close",
+   "insight-line",
+   "methodology-toggle",
+   "strength-body-diagram",
+   "record-fab",
+   "(?i)discard",
+   "language-system"
+  ],
+  "referencedBy": [
+   "scripts/lint-maestro-capture-debug.mjs",
+   "scripts/lint-maestro-store-shots.mjs",
+   "scripts/store-capture-ios.sh",
+   "scripts/store-capture.sh",
+   "scripts/store-screenshots.sh",
+   "scripts/store-screenshots.ts",
+   "scripts/store-shots.ts"
+  ],
+  "name": "store-capture.yaml"
+ },
+ {
+  "flow": ".maestro/strength-change-exercise.yaml",
+  "tags": [
+   "tier2",
+   "pack-activity"
+  ],
+  "lastChanged": "2026-12-04",
+  "created": "2026-12-04",
+  "lines": 33,
+  "steps": 10,
+  "links": [
+   "veloq://activity/demo-strength-push-0"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "Lat Pulldown",
+   "Watch: .*"
+  ],
+  "taps": [
+   "exercise-change-0",
+   "picker-search",
+   "picker-row-.*lat_pulldown.*",
+   "exercise-revert-0"
+  ],
+  "referencedBy": [],
+  "name": "strength-change-exercise.yaml"
+ },
+ {
+  "flow": ".maestro/strength-inline-panel.yaml",
+  "tags": [
+   "tier2",
+   "pack-activity"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-04-24",
+  "lines": 94,
+  "steps": 20,
+  "links": [
+   "veloq://insights?tab=strength"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "strength-tab",
+   "strength-body-diagram",
+   "strength-period-6m",
+   "strength-selected-summary",
+   "Clear Abs.*",
+   "strength-progression-card",
+   ".*approximations.*",
+   "NaN"
+  ],
+  "taps": [
+   "Strength",
+   "strength-body-diagram"
+  ],
+  "referencedBy": [
+   ".maestro/store-capture.yaml"
+  ],
+  "name": "strength-inline-panel.yaml"
+ },
+ {
+  "flow": ".maestro/stress-activity-cycling.yaml",
+  "tags": [
+   "tier3",
+   "pack-stress"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-01-25",
+  "lines": 107,
+  "steps": 20,
+  "links": [
+   "veloq://activity/demo-test-0",
+   "veloq://activity/demo-test-1",
+   "veloq://activity/demo-test-2",
+   "veloq://activity/demo-test-3",
+   "veloq://activity/demo-test-4",
+   "veloq://"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "activity-detail-screen",
+   "home-screen",
+   "home-activity-list"
+  ],
+  "taps": [],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "stress-activity-cycling.yaml"
+ },
+ {
+  "flow": ".maestro/stress-activity-sections.yaml",
+  "tags": [
+   "tier3",
+   "pack-stress"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-01-25",
+  "lines": 56,
+  "steps": 11,
+  "links": [
+   "veloq://activity/demo-test-0"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "activity-detail-screen",
+   "activity-sections-list"
+  ],
+  "taps": [
+   "tab-sections",
+   "section-row-0"
+  ],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "stress-activity-sections.yaml"
+ },
+ {
+  "flow": ".maestro/stress-chart-scrubbing-1.yaml",
+  "tags": [
+   "tier3",
+   "pack-stress-long"
+  ],
+  "lastChanged": "2026-11-16",
+  "created": "2026-11-16",
+  "lines": 67,
+  "steps": 15,
+  "links": [
+   "veloq://activity/demo-test-0"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml",
+   "helpers/reveal-chart-type.yaml"
+  ],
+  "asserts": [
+   "activity-detail-screen",
+   "chart-type-selector"
+  ],
+  "taps": [
+   "chart-type-heartrate",
+   "chart-type-power",
+   "chart-type-elevation",
+   "chart-type-speed"
+  ],
+  "referencedBy": [],
+  "name": "stress-chart-scrubbing-1.yaml"
+ },
+ {
+  "flow": ".maestro/stress-chart-scrubbing-2.yaml",
+  "tags": [
+   "tier3",
+   "pack-stress-long"
+  ],
+  "lastChanged": "2026-11-16",
+  "created": "2026-11-16",
+  "lines": 67,
+  "steps": 15,
+  "links": [
+   "veloq://activity/demo-test-0"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml",
+   "helpers/reveal-chart-type.yaml"
+  ],
+  "asserts": [
+   "activity-detail-screen",
+   "chart-type-selector"
+  ],
+  "taps": [
+   "chart-type-heartrate",
+   "chart-type-power",
+   "chart-type-elevation",
+   "chart-type-speed"
+  ],
+  "referencedBy": [],
+  "name": "stress-chart-scrubbing-2.yaml"
+ },
+ {
+  "flow": ".maestro/stress-map-toggles.yaml",
+  "tags": [
+   "tier3",
+   "pack-map"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-01-25",
+  "lines": 73,
+  "steps": 18,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-map.yaml",
+   "helpers/open-map-layers.yaml"
+  ],
+  "asserts": [
+   "map-screen"
+  ],
+  "taps": [
+   "map-toggle-activities",
+   "map-toggle-routes",
+   "map-toggle-sections",
+   "map-toggle-heatmap"
+  ],
+  "referencedBy": [
+   ".maestro/README.md",
+   "scripts/measure-ios-memory.sh"
+  ],
+  "name": "stress-map-toggles.yaml"
+ },
+ {
+  "flow": ".maestro/stress-navigation-rapid.yaml",
+  "tags": [
+   "tier3",
+   "pack-stress"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-01-25",
+  "lines": 138,
+  "steps": 28,
+  "links": [
+   "veloq://fitness",
+   "veloq://map",
+   "veloq://",
+   "veloq://settings",
+   "veloq://about",
+   "veloq://insights",
+   "veloq://activity/demo-test-0",
+   "veloq://activity/demo-test-1",
+   "veloq://activity/demo-test-2"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/open-link.yaml"
+  ],
+  "asserts": [
+   "fitness-screen",
+   "map-screen",
+   "home-screen",
+   "settings-screen",
+   "about-screen",
+   "routes-screen",
+   "activity-detail-screen",
+   "home-activity-list"
+  ],
+  "taps": [],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "stress-navigation-rapid.yaml"
+ },
+ {
+  "flow": ".maestro/training-wellness-dashboard.yaml",
+  "tags": [
+   "tier2",
+   "pack-training"
+  ],
+  "lastChanged": "2026-10-31",
+  "created": "2026-02-15",
+  "lines": 34,
+  "steps": 7,
+  "links": [],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/navigate-to-fitness.yaml",
+   "helpers/reveal.yaml"
+  ],
+  "asserts": [
+   "fitness-screen"
+  ],
+  "taps": [
+   "tab-calendar"
+  ],
+  "referencedBy": [
+   ".maestro/README.md"
+  ],
+  "name": "training-wellness-dashboard.yaml"
+ },
+ {
+  "flow": ".maestro/upgrade/assert.yaml",
+  "tags": [],
+  "lastChanged": "2026-10-07",
+  "created": "2026-08-10",
+  "lines": 62,
+  "steps": 10,
+  "links": [],
+  "helpers": [],
+  "asserts": [
+   "login-screen",
+   "home-screen"
+  ],
+  "taps": [
+   "Not Now",
+   "Skip",
+   "Close"
+  ],
+  "referencedBy": [
+   "scripts/upgrade-test.sh"
+  ],
+  "name": "assert.yaml"
+ },
+ {
+  "flow": ".maestro/upgrade/seed.yaml",
+  "tags": [],
+  "lastChanged": "2026-10-07",
+  "created": "2026-08-10",
+  "lines": 53,
+  "steps": 15,
+  "links": [],
+  "helpers": [],
+  "asserts": [
+   "login-screen",
+   "home-screen"
+  ],
+  "taps": [
+   "Not Now",
+   "login-demo-button",
+   "Done",
+   "Skip",
+   "Close"
+  ],
+  "referencedBy": [
+   "scripts/capture-v12-fixture.sh",
+   "scripts/upgrade-test.sh"
+  ],
+  "name": "seed.yaml"
+ },
+ {
+  "flow": ".maestro/v030-feature-tour.yaml",
+  "tags": [
+   "tier2",
+   "pack-nav"
+  ],
+  "lastChanged": "2026-12-09",
+  "created": "2026-04-24",
+  "lines": 282,
+  "steps": 76,
+  "links": [
+   "veloq://activity/demo-test-0",
+   "veloq://cache-settings",
+   "veloq://about"
+  ],
+  "helpers": [
+   "helpers/setup-demo-mode.yaml",
+   "helpers/dismiss-keyboard.yaml",
+   "helpers/open-link.yaml",
+   "helpers/open-activity-section.yaml",
+   "helpers/go-back.yaml",
+   "helpers/navigate-to-map.yaml",
+   "helpers/open-map-layers.yaml",
+   "helpers/navigate-to-routes.yaml",
+   "helpers/navigate-to-sections.yaml",
+   "helpers/navigate-to-fitness.yaml",
+   "helpers/reveal.yaml",
+   "helpers/navigate-to-settings.yaml"
+  ],
+  "asserts": [
+   "home-activity-list",
+   "home-filter-ride",
+   "home-filter-run",
+   "activity-detail-screen",
+   "activity-sections-list",
+   "NaN",
+   "map-screen",
+   "map-toggle-heatmap",
+   "map-toggle-activities",
+   "map-toggle-3d",
+   "settings-storage-stats",
+   "settings-version-text",
+   "undefined"
+  ],
+  "taps": [
+   "Search",
+   "Search activities…",
+   "home-filter-button",
+   "tab-sections",
+   "Route",
+   "3M",
+   "All",
+   "map-toggle-heatmap",
+   "tab-routes"
+  ],
+  "referencedBy": [],
+  "name": "v030-feature-tour.yaml"
+ }
+]

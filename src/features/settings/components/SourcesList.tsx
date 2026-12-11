@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
@@ -11,11 +11,19 @@ import type { LibrarySourceKind } from '@/shared/app/storedSession';
 import { setLoginEntrySection } from '@/shared/app/loginEntrySection';
 import { navigateTo } from '@/shared/app/navigation';
 import { useOAuthLogin } from '@/features/auth';
-import { pullHealthConnect, requestHealthConnectAccess } from '@/features/health';
+import {
+  connectAppleHealth,
+  disableAppleWellness,
+  enableAppleWellness,
+  isAppleWellnessOn,
+  pullHealthConnect,
+  requestHealthConnectAccess,
+} from '@/features/health';
 import { formatDateTime } from '@/shared/format/format';
 import { Button, InlineNotice } from '@/shared/ui';
 import { confirmAction } from '@/shared/ui/dialog';
 import { RowDivider } from '@/shared/ui/RowGroup';
+import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { SettingsCard } from './SettingsCard';
 
@@ -33,6 +41,7 @@ const ADDABLE: FfiSourceKind[] = [
   FfiSourceKind.Garmin,
   FfiSourceKind.Files,
   FfiSourceKind.HealthConnect,
+  FfiSourceKind.AppleHealth,
 ];
 
 function kindName(t: TFunction, kind: FfiSourceKind): string {
@@ -76,6 +85,22 @@ export function SourcesList() {
   const { handleOAuthLogin, isLoading } = useOAuthLogin({ setError });
   const muted = isDark ? darkColors.textSecondary : colors.textSecondary;
 
+  const [wellnessOn, setWellnessOn] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    // empty-on-error: a switch that cannot be read shows off.
+    isAppleWellnessOn().then(setWellnessOn, () => undefined);
+  }, []);
+
+  const toggleWellness = useCallback((next: boolean) => {
+    const done = next ? enableAppleWellness() : disableAppleWellness().then(() => true);
+    done
+      .then((ok) => {
+        if (ok) setWellnessOn(next);
+      })
+      .catch((e: unknown) => setError(String(e)));
+  }, []);
+
   const reload = useCallback(() => setSources(readSources()), []);
 
   const addSource = useCallback(
@@ -89,6 +114,12 @@ export function SourcesList() {
             settings.addLibrarySource(FfiSourceKind.HealthConnect, null, null);
             reload();
             void pullHealthConnect();
+          })
+          .catch((e: unknown) => setError(String(e)));
+      } else if (kind === FfiSourceKind.AppleHealth) {
+        connectAppleHealth()
+          .then((added) => {
+            if (added) reload();
           })
           .catch((e: unknown) => setError(String(e)));
       } else navigateTo('/import-collection');
@@ -124,7 +155,8 @@ export function SourcesList() {
   const missing = ADDABLE.filter(
     (kind) =>
       !connected.some((s) => s.kind === kind) &&
-      (kind !== FfiSourceKind.HealthConnect || Platform.OS === 'android')
+      (kind !== FfiSourceKind.HealthConnect || Platform.OS === 'android') &&
+      (kind !== FfiSourceKind.AppleHealth || Platform.OS === 'ios')
   );
 
   return (
@@ -180,6 +212,16 @@ export function SourcesList() {
                     <Text style={[styles.detail, { color: muted }]} testID={`source-error-${id}`}>
                       {source.lastError}
                     </Text>
+                  ) : null}
+                  {source.enabled && source.kind === FfiSourceKind.AppleHealth ? (
+                    <SwitchRow
+                      title={t('sources.wellnessTitle')}
+                      description={t('sources.wellnessDescription')}
+                      value={wellnessOn}
+                      onValueChange={toggleWellness}
+                      inset="none"
+                      testID="source-wellness-appleHealth"
+                    />
                   ) : null}
                   {source.enabled ? (
                     <View style={styles.actions}>

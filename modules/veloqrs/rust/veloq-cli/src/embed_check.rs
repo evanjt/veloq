@@ -1,6 +1,8 @@
 //! Whether a build may go on without the connect page to embed. Shared by the build script, which
 //! applies it, and the library, which tests it.
 
+use std::path::{Path, PathBuf};
+
 /// What the build embeds.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Embed {
@@ -27,9 +29,18 @@ pub fn decide(page_found: bool, release: bool) -> Result<Embed, String> {
     }
 }
 
+/// The path the build script registers for rebuilds: the page folder when it exists. Cargo
+/// treats a registered path that is missing as changed on every run, so a missing folder is not
+/// registered; its creation is picked up on the next build that re-runs the script.
+#[must_use]
+pub fn watched_page(folder: &Path) -> Option<PathBuf> {
+    folder.is_dir().then(|| folder.to_path_buf())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn a_release_build_without_the_page_is_refused_and_a_debug_build_goes_on() {
@@ -41,5 +52,22 @@ mod tests {
                 .unwrap_err()
                 .contains("connect page build is missing")
         );
+    }
+
+    #[test]
+    fn a_missing_page_folder_is_not_watched_and_an_existing_one_is() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let folder = root.path().join("connect-page");
+        assert_eq!(watched_page(&folder), None);
+        fs::create_dir(&folder).expect("page folder");
+        assert_eq!(watched_page(&folder), Some(folder.clone()));
+    }
+
+    #[test]
+    fn a_file_at_the_page_path_is_not_watched_as_a_folder() {
+        let root = tempfile::tempdir().expect("temp dir");
+        let file = root.path().join("connect-page");
+        fs::write(&file, b"").expect("file");
+        assert_eq!(watched_page(&file), None);
     }
 }

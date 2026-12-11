@@ -91,6 +91,7 @@ fn activity_count(db_path: &Path) -> i64 {
 #[test]
 fn transient_lock_does_not_quarantine() {
     let _serial_state = crate::serial_state();
+    let _short_wait = crate::ShortOpenWait::new();
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let tmp = TempDir::new().unwrap();
     let db_path = tmp.path().join("routes.db");
@@ -146,6 +147,7 @@ fn transient_lock_does_not_quarantine() {
 #[test]
 fn migration_busy_keeps_the_released_library_in_place() {
     let _serial_state = crate::serial_state();
+    let _short_wait = crate::ShortOpenWait::new();
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let tmp = TempDir::new().unwrap();
     let db_path = tmp.path().join("v12.db");

@@ -93,9 +93,9 @@ fn unframe_checked(tag: u8, bytes: &[u8]) -> Result<&[u8], &'static str> {
 /// The payload of a stored track in either polyline frame, the checksum
 /// verified for the new one. `None` means the blob is not a polyline frame.
 fn polyline_payload(bytes: &[u8]) -> Option<Result<&[u8], &'static str>> {
-    match bytes.first()? {
-        &POLYLINE_CRC_TAG => Some(unframe_checked(POLYLINE_CRC_TAG, bytes)),
-        &POLYLINE_TAG => Some(
+    match *bytes.first()? {
+        POLYLINE_CRC_TAG => Some(unframe_checked(POLYLINE_CRC_TAG, bytes)),
+        POLYLINE_TAG => Some(
             unframe(POLYLINE_TAG, bytes)
                 .ok_or("framed polyline: length prefix disagrees with payload"),
         ),

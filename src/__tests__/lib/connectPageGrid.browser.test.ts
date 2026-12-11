@@ -160,21 +160,18 @@ describeWithChromium('the connect chart pages on a wide window in a headless Chr
   );
 
   it(
-    'puts at least two insight cards on a row and the planned events on the first screen at 1440 px',
+    'puts at least two insight cards on a row and the next planned workout on the first screen at 1440 px',
     async () => {
       await openAt(
         1440,
         '#/insights',
-        `document.querySelectorAll('#insight-cards article').length > 0 && document.querySelector('#planned-events, #planned-empty') !== null`
+        `document.querySelectorAll('#insight-cards article').length > 0 && document.querySelector('#insights-next-planned') !== null`
       );
       const layout = await connect.evaluate<{ tops: number[]; planned: number }>(`(() => ({
         tops: [...document.querySelectorAll('#insight-cards article')].map(
           (card) => Math.round(card.getBoundingClientRect().top)
         ),
-        planned: document
-          .querySelector('#planned-events, #planned-empty')
-          .closest('section')
-          .getBoundingClientRect().top,
+        planned: document.querySelector('#insights-next-planned').getBoundingClientRect().top,
       }))()`);
       expect(new Set(layout.tops).size).toBeLessThan(layout.tops.length);
       expect(layout.planned).toBeLessThan(900);

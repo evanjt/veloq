@@ -14,6 +14,7 @@ import {
   pickConfirmGroups,
   type RecoveryStatus,
 } from '@/features/settings/lib/backupKey';
+import { RECOVERY_KEY_USERNAME, savePasswordCredential } from '@/shared/native/passwordManager';
 import { shareFile, shareText } from '@/features/settings/lib/shareFile';
 import { isAutoBackupEnabled, performBackup } from '@/features/settings/lib/autobackup';
 
@@ -178,6 +179,8 @@ export function RecoveryKeyScreen() {
 
   const saveToPasswordManager = async () => {
     try {
+      const result = await savePasswordCredential(RECOVERY_KEY_USERNAME, keyText);
+      if (result !== 'refused') return;
       await shareText(
         { message: fileBody, title: t('backup.sectionRecoveryKey') },
         { subject: t('backup.sectionRecoveryKey'), anchor: saveAnchor }

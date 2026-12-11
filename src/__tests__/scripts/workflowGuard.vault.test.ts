@@ -1090,11 +1090,10 @@ jobs:
     expect(output).toContain('measured red');
   });
 
-  it('allows the named E2E sweep', () => {
-    const { status } = runGuard(
-      fixture({
-        ...CLEAN,
-        '.github/workflows/e2e.yml': `name: E2E
+  it('refuses a schedule on the E2E sweep, which runs only when dispatched', () => {
+    const output = refused({
+      ...CLEAN,
+      '.github/workflows/e2e.yml': `name: E2E
 on:
   schedule:
     - cron: '0 3 * * 0'
@@ -1104,9 +1103,8 @@ jobs:
     steps:
       - run: maestro test .maestro
 `,
-      })
-    );
-    expect(status).toBe(0);
+    });
+    expect(output).toContain('.github/workflows/e2e.yml (on.schedule)');
   });
 
   it('allows the weekly code scan, whose query packs move without a push', () => {
@@ -2847,12 +2845,50 @@ jobs:
       - run: echo build
 `;
 
+  // A scheduled workflow passes the schedule rule only with a measured-sha skip,
+  // so every scheduled fixture carries one and the nightly rule is what it tests.
+  const MEASURED_SKIP_JOB = `  measure:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Look for a run on this sha
+        id: measured
+        if: github.event_name == 'schedule'
+        uses: actions/cache/restore@v6
+        with:
+          path: .measured
+          key: nightly-outcome-\${{ github.sha }}-\${{ github.run_id }}
+          restore-keys: nightly-outcome-\${{ github.sha }}-
+      - name: Report the earlier result
+        if: steps.measured.outputs.cache-matched-key != ''
+        run: |
+          outcome=$(cat .measured/outcome 2>/dev/null || true)
+          if [ "$outcome" != success ]; then
+            echo "::error::already measured: $outcome"
+            exit 1
+          fi
+      - name: Measure
+        id: measure
+        if: steps.measured.outputs.cache-matched-key == ''
+        run: npm run test:coverage
+      - name: Record the outcome
+        if: \${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.measure.outcome == 'success' || steps.measure.outcome == 'failure') }}
+        run: |
+          mkdir -p .measured
+          echo "\${{ steps.measure.outcome }}" > .measured/outcome
+      - name: Save the record
+        if: \${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.measure.outcome == 'success' || steps.measure.outcome == 'failure') }}
+        uses: actions/cache/save@v6
+        with:
+          path: .measured
+          key: nightly-outcome-\${{ github.sha }}-\${{ github.run_id }}
+`;
+
   const SCHEDULED = (cron: string, jobs: string) => `name: Nightly
 on:
   schedule:
     - cron: "${cron}"
 jobs:
-${jobs}`;
+${jobs}${MEASURED_SKIP_JOB}`;
 
   const BUILD_ANDROID_JOB = (id: string) => `  ${id}:
     uses: ./.github/workflows/build-android.yml

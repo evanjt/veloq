@@ -60,7 +60,7 @@ describe('useFeedFilterBounds', () => {
     await waitFor(() => expect(result.current.data).toEqual(span));
   });
 
-  it('reaches an empty library as no bounds', async () => {
+  vaultIt('reaches an empty library as no bounds', async () => {
     mockBounds.mockReturnValue({});
 
     const { result } = renderHook(() => useFeedFilterBounds(), { wrapper });
@@ -68,7 +68,7 @@ describe('useFeedFilterBounds', () => {
     await waitFor(() => expect(result.current.data).toEqual({}));
   });
 
-  it('answers null while the engine is not up', async () => {
+  vaultIt('answers null while the engine is not up', async () => {
     mockBounds.mockReturnValue(undefined);
 
     const { result } = renderHook(() => useFeedFilterBounds(), { wrapper });

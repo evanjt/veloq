@@ -898,6 +898,8 @@ impl FfiLapSeriesKind {
             FfiLapSeriesKind::HeartRate => "heartrate",
             FfiLapSeriesKind::Power => "watts",
             FfiLapSeriesKind::Cadence => "cadence",
+            // Derived from the lap clocks, read from no stored stream.
+            FfiLapSeriesKind::TimeGap => "time_gap",
         }
     }
 }
@@ -1007,6 +1009,8 @@ where
     }
     let mut held: HashMap<&str, Held> = HashMap::new();
     let mut laps = Vec::new();
+    // Each answered lap's clock on the grid, in the order of `laps`.
+    let mut clocks: Vec<Option<Vec<f64>>> = Vec::new();
     let mut missing = Vec::new();
     for (lap, _) in laps_asked {
         let id = lap.activity_id.as_str();
@@ -1028,19 +1032,23 @@ where
             missing.push(lost(FfiLapDeltaMissingReason::NotProjectable));
             continue;
         };
-        let (projection, range) = match project_lap(
+        let (projection, range, times) = match project_lap(
             &axis,
             lap,
             reverse,
             held.times.as_ref(),
             held.track.as_ref(),
         ) {
-            Ok((projection, range, _)) => (projection, range),
+            Ok((projection, range, times)) => (projection, range, times),
             Err(reason) => {
                 missing.push(lost(reason));
                 continue;
             }
         };
+        let clock = kinds
+            .contains(&FfiLapSeriesKind::TimeGap)
+            .then(|| lap_clock(&axis, &projection, times).times);
+        clocks.push(clock);
         let track_len = held.track.as_ref().map_or(0, Vec::len);
         let mut read = |kind: FfiLapSeriesKind| {
             if !kinds.contains(&kind) {
@@ -1064,7 +1072,31 @@ where
             heart_rate: read(FfiLapSeriesKind::HeartRate),
             power: read(FfiLapSeriesKind::Power),
             cadence: read(FfiLapSeriesKind::Cadence),
+            time_gap: None,
         });
+    }
+    if kinds.contains(&FfiLapSeriesKind::TimeGap) {
+        let leading: Vec<f64> = (0..axis.grid.len())
+            .map(|k| {
+                clocks
+                    .iter()
+                    .flatten()
+                    .map(|clock| clock[k])
+                    .filter(|at| at.is_finite())
+                    .fold(f64::NAN, f64::min)
+            })
+            .collect();
+        for (lap, clock) in laps.iter_mut().zip(&clocks) {
+            lap.time_gap = clock.as_ref().map(|clock| {
+                to_floats(
+                    &clock
+                        .iter()
+                        .zip(&leading)
+                        .map(|(at, lead)| at - lead)
+                        .collect::<Vec<f64>>(),
+                )
+            });
+        }
     }
 
     Ok(FfiLapSeriesRead {

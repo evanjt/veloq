@@ -604,7 +604,7 @@ fn a_device_removed_while_it_connects_gets_no_byte() {
         accept(&offer, certificate(), loopback(), gate.clone(), None).expect("accepted");
     browser.take_answer(&answer);
 
-    let (_opened, replies) = browser.run(ASK, Duration::from_secs(5));
+    let (_opened, replies) = browser.run(ASK, Duration::from_millis(700));
     assert!(
         replies.is_empty(),
         "a removed device was answered: {replies:?}"

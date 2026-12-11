@@ -64,7 +64,7 @@ describe('memory pressure reclaimers', () => {
     expect(dispatchMemoryPressure(TRIM_COMPLETE)).toEqual(['queries', 'tiles']);
   });
 
-  it('keeps going when one reclaimer throws', () => {
+  vaultIt('keeps going when one reclaimer throws', () => {
     const { registerReclaimer, dispatchMemoryPressure } = load();
     const second = jest.fn();
     registerReclaimer({

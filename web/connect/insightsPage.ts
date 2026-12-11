@@ -6,7 +6,7 @@ import type { Insight, InsightCategory } from '@/features/insights/types';
 
 import { periodQuery, preset, type PresetId } from './period';
 import { write, type Route } from './router';
-import { recentRecordsRoute } from './sectionsList';
+import { recentlyRiddenRoute, recentRecordsRoute } from './sectionsList';
 import type { Methods } from './schema';
 
 /** The shared preset each of the phone's fitness windows names. */
@@ -66,6 +66,11 @@ export function plannedWindow(
   };
 }
 
+/** The first planned workout among the events, which the phone sends oldest first. */
+export function nextWorkout(events: readonly PlannedEvent[]): PlannedEvent | null {
+  return events.find((event) => event.category === 'workout') ?? null;
+}
+
 /** The events planned for the given local day, in the order the phone sent them. */
 export function eventsOn(events: readonly PlannedEvent[], day: string): PlannedEvent[] {
   return events.filter((event) => event.day === day);
@@ -106,5 +111,7 @@ export function insightHref(target: string | undefined): string | null {
 
 /** The page a card's "See all" opens, by the card's category; a category with no list has none. */
 export function seeAllRoute(category: InsightCategory): Route | null {
-  return category === 'section_pr' ? recentRecordsRoute() : null;
+  if (category === 'section_pr') return recentRecordsRoute();
+  if (category === 'section_trend') return recentlyRiddenRoute();
+  return null;
 }

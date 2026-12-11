@@ -148,6 +148,7 @@ fn sports_of(engine: &PersistentEngine, section_id: &str) -> BTreeSet<String> {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn shared_ground_lists_under_every_sport_that_travels_it() {
     let (engine, _dir) = shared_road_engine();
 
@@ -186,6 +187,7 @@ fn shared_ground_lists_under_every_sport_that_travels_it() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn summaries_agree_with_the_in_memory_filter() {
     let (engine, _dir) = shared_road_engine();
 
@@ -251,6 +253,7 @@ fn seed_shared_section(db_path: &std::path::Path) {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn ranking_partitions_traversals_by_sport() {
     let dir = TempDir::new().unwrap();
     let db_path = dir.path().join("rank.db");

@@ -21,6 +21,13 @@ tags:
       id: "param-slider-proximityThreshold"
     direction: RIGHT
     duration: 700
+# The first result lowers the sheet to its summary, so raise it to read the caption.
+- extendedWaitUntil:
+    visible:
+      id: "preview-discard-button"
+    timeout: 300000
+- runFlow:
+    file: helpers/expand-preview-sheet.yaml
 - copyTextFrom:
     id: "param-edit-proximityThreshold"
 - assertTrue:

@@ -116,16 +116,31 @@ fn dropout_series(value: f64) -> Vec<Option<f64>> {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_backfill_dropout_lap_is_not_decoded_again() {
-    let mut engine = engine_with_null_laps(1);
-    store_series(&engine, "heartrate", dropout_series(150.0));
-    engine.backfill_null_lap_times().unwrap();
-    engine.backfill_null_lap_times().unwrap();
-    let reads = count_stream_reads(&mut engine);
+fn test_backfill_dropout_lap_of_a_stream_is_not_decoded_again() {
+    // (label, stream kind, value of the dropout lap)
+    let cases = [
+        (
+            "test_backfill_dropout_lap_is_not_decoded_again",
+            "heartrate",
+            150.0,
+        ),
+        (
+            "test_backfill_power_dropout_lap_is_not_decoded_again",
+            "watts",
+            200.0,
+        ),
+    ];
+    for (label, kind, value) in cases {
+        let mut engine = engine_with_null_laps(1);
+        store_series(&engine, kind, dropout_series(value));
+        engine.backfill_null_lap_times().unwrap();
+        engine.backfill_null_lap_times().unwrap();
+        let reads = count_stream_reads(&mut engine);
 
-    assert_eq!(engine.backfill_null_lap_times().unwrap(), 0);
-    stop_counting(&mut engine);
-    assert_eq!(reads.series_data.load(Ordering::Relaxed), 0);
+        assert_eq!(engine.backfill_null_lap_times().unwrap(), 0, "{label}");
+        stop_counting(&mut engine);
+        assert_eq!(reads.series_data.load(Ordering::Relaxed), 0, "{label}");
+    }
 }
 
 #[test]
@@ -147,20 +162,6 @@ fn test_backfill_dropout_lap_is_filled_when_the_series_is_replaced() {
         )
         .unwrap();
     assert_eq!(avg_hr, 140.0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_backfill_power_dropout_lap_is_not_decoded_again() {
-    let mut engine = engine_with_null_laps(1);
-    store_series(&engine, "watts", dropout_series(200.0));
-    engine.backfill_null_lap_times().unwrap();
-    engine.backfill_null_lap_times().unwrap();
-    let reads = count_stream_reads(&mut engine);
-
-    assert_eq!(engine.backfill_null_lap_times().unwrap(), 0);
-    stop_counting(&mut engine);
-    assert_eq!(reads.series_data.load(Ordering::Relaxed), 0);
 }
 
 #[test]

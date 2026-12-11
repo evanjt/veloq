@@ -196,7 +196,7 @@ pub(crate) fn activity_columns(
         }
         matched = matched.saturating_add(1);
         if rows.len() < MAX_ROWS
-            && let Some(typed) = row_of(&row.get::<_, String>(8)?, &row.get::<_, String>(0)?)
+            && let Some(typed) = row_of(&row.get::<_, String>(9)?, &row.get::<_, String>(0)?)
         {
             rows.push(typed);
         }

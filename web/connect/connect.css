@@ -51,12 +51,6 @@
 @import './charts/chart.css';
 @import './map/map.css';
 @import './pages/feed.css';
-@import './pages/activity.css';
-@import './pages/dashboard.css';
-@import './pages/routes.css';
-@import './pages/sections.css';
-@import './pages/recordings.css';
-@import './pages/settings.css';
 
 /* The root size is fluid on viewport width as a share of the browser's own default, so the
    athlete's font setting and browser zoom both still count. 1440 reads as 16 px, 2560 as 20 px.

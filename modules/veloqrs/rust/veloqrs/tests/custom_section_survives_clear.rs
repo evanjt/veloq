@@ -70,6 +70,7 @@ fn member_count(db_path: &str, section_id: &str) -> i64 {
 /// A hidden section is a user decision too. Its row and members are kept so
 /// enable can restore it, and toggling route matching off must not take them.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn clearing_routes_keeps_a_disabled_section_and_its_members() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("clear-disabled.db");

@@ -96,7 +96,7 @@ export interface HealthSyncStore {
   save(state: HealthSyncState): Promise<void>;
 }
 
-export interface JoinedSample {
+interface JoinedSample {
   unix: number;
   lat?: number;
   lon?: number;

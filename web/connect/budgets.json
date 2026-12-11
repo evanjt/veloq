@@ -1,8 +1,8 @@
 {
-  "script": 393216,
+  "script": 267264,
   "renderer": 0,
-  "fonts": 97280,
-  "stylesheet": 28672,
-  "locale": 40960,
-  "sum": 598016
+  "fonts": 95232,
+  "stylesheet": 26624,
+  "locale": 43008,
+  "sum": 431104
 }

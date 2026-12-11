@@ -342,8 +342,30 @@ mod tests {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn bounds_inside_a_regional_box_are_sharp() {
-        assert!(imagery_sharp(&ground(10.5, 40.5, 11.0, 41.0), &members()));
+    fn bounds_inside_or_straddling_a_regional_box_are_sharp() {
+        // (label, west, south, east, north)
+        let cases = [
+            (
+                "bounds_inside_a_regional_box_are_sharp",
+                10.5,
+                40.5,
+                11.0,
+                41.0,
+            ),
+            (
+                "bounds_straddling_a_box_edge_are_sharp",
+                11.5,
+                41.5,
+                13.0,
+                43.0,
+            ),
+        ];
+        for (label, west, south, east, north) in cases {
+            assert!(
+                imagery_sharp(&ground(west, south, east, north), &members()),
+                "{label}"
+            );
+        }
     }
 
     #[test]
@@ -353,12 +375,6 @@ mod tests {
             &ground(-40.0, 10.0, -39.0, 11.0),
             &members()
         ));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn bounds_straddling_a_box_edge_are_sharp() {
-        assert!(imagery_sharp(&ground(11.5, 41.5, 13.0, 43.0), &members()));
     }
 
     #[test]

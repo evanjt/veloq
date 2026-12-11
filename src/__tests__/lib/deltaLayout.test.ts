@@ -612,7 +612,7 @@ describe('lapAt', () => {
     expect(lapAt(gappy, GRID_STEP_M, gapPlot, gapPlot.xForDistance(0), y, 4, 'a')).toBe('g');
   });
 
-  it('picks nothing from an empty direction', () => {
+  vaultIt('picks nothing from an empty direction', () => {
     const none = deltas([]);
     const nonePlot = layoutDelta(none, GRID_STEP_M, SECTION_LENGTH_M, FRAME, undefined);
     expect(lapAt(none, GRID_STEP_M, nonePlot, 50, 50, 8, undefined)).toBeNull();

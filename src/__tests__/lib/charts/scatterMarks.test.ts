@@ -98,7 +98,7 @@ describe('scatterRange', () => {
     expect(range?.[1]).toBeCloseTo(6.24);
   });
 
-  it('gives a flat set a span and an empty set none', () => {
+  vaultIt('gives a flat set a span and an empty set none', () => {
     const flat = scatterRange(undefined, [5, 5]);
     expect(flat?.[0]).toBeLessThan(5);
     expect(flat?.[1]).toBeGreaterThan(5);

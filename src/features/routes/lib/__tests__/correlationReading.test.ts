@@ -21,7 +21,7 @@ describe('correlationReading', () => {
     expect(correlationReading(r, r - 0.02, Math.min(r + 0.02, 1)).strength).toBe(strength);
   });
 
-  it('reads the same band for a negative r, with the direction reversed', () => {
+  vaultIt('reads the same band for a negative r, with the direction reversed', () => {
     expect(correlationReading(-0.42, -0.6, -0.2)).toEqual({
       strength: 'moderate',
       direction: 'lower',

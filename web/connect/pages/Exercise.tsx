@@ -1,4 +1,6 @@
-// One strength exercise: its best set in each session as a chart, and the sessions as a table.
+// One strength exercise: its facts line, its records as a strip of tiles, the best set and the
+// one-rep estimate of each session as a chart beside the muscles it works, and the sessions as a
+// table.
 
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,7 +24,16 @@ import {
 } from '../strengthView';
 import { nextOrder, orderRows, readTableOrder, sortProp, writeTableOrder } from '../tableOrder';
 import { useTableLabels } from '../tableLabels';
-import { Card, CardHeader, DataTable, DetailHeader, EmptyState, type Column } from '../ui';
+import {
+  Card,
+  CardHeader,
+  DataTable,
+  DetailHeader,
+  EmptyState,
+  StatStrip,
+  StatTile,
+  type Column,
+} from '../ui';
 import { writeSelection } from '../compare';
 import { tableFileName } from '../ui/tableCsv';
 import { useRead } from '../useRead';
@@ -114,16 +125,10 @@ function ExercisePane({
     ]);
   if (held?.bestVolume)
     records.push([t('strength.bestVolume'), `${groupedNumber(held.bestVolume.value)} ${symbol}`]);
+  // The records strip owns the best set, so the facts line does not repeat it.
   const facts = [
     sessions.length === 0 ? null : `${t('connectPage.strength.colSessions')}: ${sessions.length}`,
     sessions[0] ? dayText(sessions[0].date) : null,
-    held?.bestSet
-      ? `${t('strength.bestSet')}: ${bestSetText(
-          held.bestSet.bestSet,
-          (count) => t('connectPage.strength.bestSetReps', { count }),
-          symbol
-        )}`
-      : null,
   ];
   const compareIds = writeSelection(category === null ? [] : [String(category)]);
   return (
@@ -151,6 +156,13 @@ function ExercisePane({
         />
       ) : null}
       {known ? null : <EmptyState title={t('connectPage.strength.unknownExercise')} />}
+      {records.length > 0 ? (
+        <StatStrip id="exercise-records" label={t('connectPage.strength.records')}>
+          {records.map(([label, value]) => (
+            <StatTile key={label} label={label} value={value} />
+          ))}
+        </StatStrip>
+      ) : null}
       {oldestFirst.length > 0 ? (
         <div id="exercise-overview">
           <Card label={detail?.exerciseName ?? t('connectPage.strength.exercise')}>
@@ -179,56 +191,46 @@ function ExercisePane({
               />
             </div>
           </Card>
-          <div id="exercise-aside">
-            <Card label={t('connectPage.strength.muscles')}>
-              <CardHeader title={t('connectPage.strength.muscles')} />
-              <ul id="exercise-muscles">
-                {muscles.map((muscle) => (
-                  <li key={muscle.slug} data-primary={muscle.primary}>
-                    <strong>{muscleName(muscle.slug, t)}</strong>
-                    <span>
-                      {t(muscle.primary ? 'activityDetail.primary' : 'activityDetail.secondary')}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-            <Card label={t('connectPage.strength.records')}>
-              <CardHeader title={t('connectPage.strength.records')} />
-              <dl id="exercise-records">
-                {records.map(([label, value]) => (
-                  <div key={label}>
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </Card>
-          </div>
+          <Card label={t('connectPage.strength.muscles')}>
+            <CardHeader title={t('connectPage.strength.muscles')} />
+            <ul id="exercise-muscles">
+              {muscles.map((muscle) => (
+                <li key={muscle.slug} data-primary={muscle.primary}>
+                  <strong>{muscleName(muscle.slug, t)}</strong>
+                  <span>
+                    {t(muscle.primary ? 'activityDetail.primary' : 'activityDetail.secondary')}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
         </div>
       ) : null}
-      <DataTable
-        label={t('connectPage.strength.exercise')}
-        tableId="exercise-sessions"
-        exportName={tableFileName('exercise-sessions', detail?.exerciseName)}
-        labels={labels}
-        columns={columns}
-        rows={orderRows(sessions, order, sessionValue)}
-        sort={sortProp(order)}
-        onSort={(key) =>
-          go(
-            writeTableOrder(
-              route,
-              'exercise-sessions',
-              nextOrder(order, key as SessionColumn, sessionFirstDescending(key)),
-              SESSION_DEFAULT
+      <Card label={t('connectPage.strength.colSessions')}>
+        <CardHeader title={t('connectPage.strength.colSessions')} />
+        <DataTable
+          label={t('connectPage.strength.colSessions')}
+          tableId="exercise-sessions"
+          exportName={tableFileName('exercise-sessions', detail?.exerciseName)}
+          labels={labels}
+          columns={columns}
+          rows={orderRows(sessions, order, sessionValue)}
+          sort={sortProp(order)}
+          onSort={(key) =>
+            go(
+              writeTableOrder(
+                route,
+                'exercise-sessions',
+                nextOrder(order, key as SessionColumn, sessionFirstDescending(key)),
+                SESSION_DEFAULT
+              )
             )
-          )
-        }
-        rowKey={(row) => row.activityId}
-        rowAction="open"
-        href={(row) => write({ screen: 'activity', id: row.activityId, query: [] })}
-      />
+          }
+          rowKey={(row) => row.activityId}
+          rowAction="open"
+          href={(row) => write({ screen: 'activity', id: row.activityId, query: [] })}
+        />
+      </Card>
     </section>
   );
 }

@@ -336,6 +336,7 @@ const demoRead: FfiSectionPerformanceData = {
     },
   },
   recordProgression: { forward: [], reverse: [] },
+  preview: {},
   forwardLine: {
     bestTimeSecs: best.time,
     bestEstimated: false,

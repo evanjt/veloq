@@ -99,7 +99,7 @@ describe('formatSigned', () => {
     expect(formatSigned(-2, 1)).toBe(formatDecimal(-2, 1));
   });
 
-  it('prints the absent mark for a value that is not a number', () => {
+  vaultIt('prints the absent mark for a value that is not a number', () => {
     expect(formatSigned(Number.NaN, 1)).toBe('--');
     expect(formatDecimal(Number.POSITIVE_INFINITY, 1)).toBe('--');
   });

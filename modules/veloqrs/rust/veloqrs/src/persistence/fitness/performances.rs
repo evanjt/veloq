@@ -2486,13 +2486,27 @@ mod tests {
     }
 
     #[test]
-    fn test_attempt_standing_fastest_of_five_beat_every_other() {
-        assert_eq!(attempt_standing(&five(), Some("a")), (5, Some(100.0)));
-    }
-
-    #[test]
-    fn test_attempt_standing_middle_of_five_beat_half_the_others() {
-        assert_eq!(attempt_standing(&five(), Some("c")), (5, Some(50.0)));
+    fn test_attempt_standing_of_five_beats_the_share_of_attempts_behind_it() {
+        // (label, current attempt, percentile)
+        let cases = [
+            (
+                "test_attempt_standing_fastest_of_five_beat_every_other",
+                "a",
+                100.0,
+            ),
+            (
+                "test_attempt_standing_middle_of_five_beat_half_the_others",
+                "c",
+                50.0,
+            ),
+        ];
+        for (label, current, percentile) in cases {
+            assert_eq!(
+                attempt_standing(&five(), Some(current)),
+                (5, Some(percentile)),
+                "{label}"
+            );
+        }
     }
 
     #[test]
@@ -2529,16 +2543,29 @@ mod tests {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_attempt_standing_current_without_moving_time() {
-        let attempts = vec![perf("a", 300), perf("b", 0)];
-        assert_eq!(attempt_standing(&attempts, Some("b")), (1, None));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_attempt_standing_current_off_the_route() {
-        let attempts = vec![perf("a", 300), perf("b", 320)];
-        assert_eq!(attempt_standing(&attempts, Some("z")), (2, None));
+    fn test_attempt_standing_current_without_a_standing_carries_no_percentile() {
+        // (label, attempts, current attempt, expected standing)
+        let cases: Vec<(&str, Vec<_>, &str, (u32, Option<f64>))> = vec![
+            (
+                "test_attempt_standing_current_without_moving_time",
+                vec![perf("a", 300), perf("b", 0)],
+                "b",
+                (1, None),
+            ),
+            (
+                "test_attempt_standing_current_off_the_route",
+                vec![perf("a", 300), perf("b", 320)],
+                "z",
+                (2, None),
+            ),
+        ];
+        for (label, attempts, current, expected) in cases {
+            assert_eq!(
+                attempt_standing(&attempts, Some(current)),
+                expected,
+                "{label}"
+            );
+        }
     }
 
     #[test]

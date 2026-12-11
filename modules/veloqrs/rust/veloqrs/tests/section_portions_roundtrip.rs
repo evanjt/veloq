@@ -25,6 +25,7 @@ use tracematch::scenarios::{LifecycleConfig, LifecycleCorpus};
 use veloqrs::PersistentEngine;
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn detection_save_reload_preserves_activity_portions() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("portions_roundtrip.db");

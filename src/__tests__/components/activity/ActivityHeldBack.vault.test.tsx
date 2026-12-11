@@ -11,6 +11,7 @@ import React from 'react';
 import { configure, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ActivityHeldBackNotice } from '@/features/activity/components/ActivityHeldBack';
+import { navigateTo } from '@/shared/app/navigation';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 
 configure({ defaultIncludeHiddenElements: true });
@@ -76,5 +77,26 @@ describe('ActivityHeldBackNotice', () => {
     expect(screen.getByText('activity.heldBack.detail')).toBeTruthy();
     expect(screen.queryByText('activity.heldBack.connectGarmin')).toBeNull();
     expect(screen.queryByTestId('activity-h2-held-back-connect-garmin')).toBeNull();
+  });
+});
+
+describe('the held-back notice connector action', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
+  });
+
+  it('opens the Garmin connector from Connect Garmin', () => {
+    render(
+      <ActivityHeldBackNotice
+        activityId="h1"
+        heldBack={{ source: 'GARMIN_CONNECT', externalId: '5550001' }}
+      />
+    );
+
+    fireEvent.press(screen.getByTestId('activity-h1-held-back-connect-garmin'));
+
+    expect(navigateTo).toHaveBeenCalledWith('/garmin-connector');
+    expect(screen.queryByText('activity.heldBack.detailGarmin')).toBeNull();
   });
 });

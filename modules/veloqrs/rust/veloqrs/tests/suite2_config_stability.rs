@@ -46,6 +46,7 @@ fn ids(snap: &SectionSnapshot) -> BTreeSet<String> {
 /// registry unconditionally, so the next detect re-minted every id (a full
 /// renumber on every launch for any user past the default strictness).
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn unchanged_config_keeps_section_ids() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();

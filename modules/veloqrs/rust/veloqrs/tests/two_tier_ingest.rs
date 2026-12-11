@@ -266,6 +266,7 @@ fn attach_inserts_a_junction_row_for_every_lap() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_lapped_attach_matches_what_batch_detection_assigns() {
     let corpus = lapped_corpus();
     let base = &corpus.bucket_c_single;
@@ -301,6 +302,7 @@ fn a_lapped_attach_matches_what_batch_detection_assigns() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn re_attaching_a_lapped_activity_does_not_stack_rows() {
     let dir = TempDir::new().unwrap();
     let corpus = lapped_corpus();

@@ -3,7 +3,7 @@
  *
  * This test ensures:
  * 1. All resolved locales have the same keys as the reference locale (en-GB)
- * 2. All translation keys used in source code are defined in locale files
+ * (Keys used in source are checked by scripts/lint-translation-keys.mjs.)
  *
  * It helps identify missing translations and track progress for new languages.
  *
@@ -12,7 +12,6 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { glob } from 'glob';
 import acceptedIdenticalValues from './acceptedIdenticalValues.json';
 import { resolvedLocale } from './resolvedLocale';
 import { LOCALE_FALLBACKS, type SupportedLocale } from '../../i18n/types';
@@ -111,99 +110,6 @@ function keysFilledFromOtherLanguage(locale: string, referenceKeys: string[]): s
   );
   const held = new Set(ownLanguageSteps.flatMap((step) => getAllKeys(rawLocale(step))));
   return referenceKeys.filter((key) => !held.has(key));
-}
-
-// Path to source directory
-const SRC_DIR = path.join(__dirname, '../../');
-// The connect page reads the same bundles from outside src/.
-const CONNECT_DIR = path.join(__dirname, '../../../web/connect');
-
-/**
- * Extract translation keys from a source file
- * Matches patterns like:
- * - t('key.path')
- * - t("key.path")
- * - t(`key.path`)
- * - t('key.path', { ... })
- * - {t}('key.path') - destructured
- */
-function extractTranslationKeysFromFile(filePath: string): { key: string; line: number }[] {
-  const content = fs.readFileSync(filePath, 'utf-8');
-  const lines = content.split('\n');
-  const keys: { key: string; line: number }[] = [];
-
-  // Pattern to match t('key'), t("key"), t(`key`), or { t }('key')
-  // Also handles cases like t('key', { count: 1 })
-  const patterns = [
-    /\bt\(\s*['"`]([a-zA-Z0-9_.]+)['"`]/g, // t('key') or t("key") or t(`key`)
-    /\{\s*t\s*\}\s*\(\s*['"`]([a-zA-Z0-9_.]+)['"`]/g, // { t }('key')
-    /['"`](connectPage\.[a-zA-Z0-9_.]+)['"`]/g, // a connect page key held in a table
-  ];
-
-  lines.forEach((line, index) => {
-    patterns.forEach((pattern) => {
-      let match;
-      // Reset lastIndex for global regex
-      pattern.lastIndex = 0;
-      while ((match = pattern.exec(line)) !== null) {
-        const key = match[1];
-        // Filter out obvious non-translation patterns
-        if (
-          !key.startsWith('_') && // Skip internal keys
-          !key.match(/^\d/) && // Skip keys starting with numbers
-          key.includes('.') // Translation keys should have namespace.key format
-        ) {
-          keys.push({ key, line: index + 1 });
-        }
-      }
-    });
-  });
-
-  return keys;
-}
-
-/**
- * Get all source files that might contain translation keys
- */
-async function getSourceFiles(): Promise<string[]> {
-  const files = await glob('**/*.{ts,tsx}', {
-    cwd: SRC_DIR,
-    ignore: [
-      '**/node_modules/**',
-      '**/__tests__/**',
-      '**/*.test.{ts,tsx}',
-      '**/*.d.ts',
-      '**/i18n/**', // Ignore i18n config files
-    ],
-    absolute: true,
-  });
-  const page = await glob('**/*.{ts,tsx}', {
-    cwd: CONNECT_DIR,
-    ignore: ['**/*.d.ts'],
-    absolute: true,
-  });
-  return [...files, ...page];
-}
-
-/**
- * Extract all unique translation keys used in the codebase
- */
-async function extractAllTranslationKeys(): Promise<Map<string, { file: string; line: number }[]>> {
-  const sourceFiles = await getSourceFiles();
-  const keyUsages = new Map<string, { file: string; line: number }[]>();
-
-  for (const file of sourceFiles) {
-    const keys = extractTranslationKeysFromFile(file);
-    for (const { key, line } of keys) {
-      const relativePath = path.relative(path.dirname(SRC_DIR), file);
-      if (!keyUsages.has(key)) {
-        keyUsages.set(key, []);
-      }
-      keyUsages.get(key)!.push({ file: relativePath, line });
-    }
-  }
-
-  return keyUsages;
 }
 
 /** The reference bundle, or a throw naming the missing file, so no describe branches on it. */
@@ -337,32 +243,6 @@ describe('Count strings carry plural forms', () => {
   );
 });
 
-describe('Translation Key Usage', () => {
-  const referenceKeys = new Set(getAllKeys(referenceLocale()));
-
-  vaultTest(
-    'All translation keys used in source code should be defined in locale files',
-    async () => {
-      const keyUsages = await extractAllTranslationKeys();
-      const undefinedKeys: {
-        key: string;
-        usages: { file: string; line: number }[];
-      }[] = [];
-
-      for (const [key, usages] of keyUsages) {
-        // i18next plural keys: t('key', { count }) resolves to key_one / key_other
-        const isPluralKey = referenceKeys.has(`${key}_one`) || referenceKeys.has(`${key}_other`);
-        if (!referenceKeys.has(key) && !isPluralKey) {
-          undefinedKeys.push({ key, usages });
-        }
-      }
-
-      // Assert on the key names so a failure lists exactly which keys are undefined.
-      expect(undefinedKeys.map((u) => u.key)).toEqual([]);
-    }
-  );
-});
-
 // The Linked devices switch's description is read before the feature is turned on, so it names the reach the link has.
 describe('Linked devices reach', () => {
   vaultTest(
@@ -375,11 +255,4 @@ describe('Linked devices reach', () => {
 });
 
 // Export for use in other scripts
-export {
-  getAllKeys,
-  getValueAtPath,
-  loadLocale,
-  getAvailableLocales,
-  extractTranslationKeysFromFile,
-  extractAllTranslationKeys,
-};
+export { getAllKeys, getValueAtPath, loadLocale, getAvailableLocales };

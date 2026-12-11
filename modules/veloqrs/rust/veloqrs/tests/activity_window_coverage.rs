@@ -72,10 +72,26 @@ fn covered_library() -> (TempDir, PersistentEngine) {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_window_whose_ids_are_all_local_and_current_owes_nothing() {
+fn a_window_that_owes_nothing_is_covered() {
     let (_dir, engine) = covered_library();
-
-    assert!(engine.window_is_covered("i1", "2026-03-01", "2026-03-31"));
+    // (label, window start, window end). The athlete rode nothing in April.
+    // There is nothing to download, and a window that owes nothing is covered
+    // whether or not it is empty.
+    let cases = [
+        (
+            "a_window_whose_ids_are_all_local_and_current_owes_nothing",
+            "2026-03-01",
+            "2026-03-31",
+        ),
+        (
+            "a_window_the_census_names_nothing_in_is_covered",
+            "2026-04-01",
+            "2026-04-30",
+        ),
+    ];
+    for (label, from, to) in cases {
+        assert!(engine.window_is_covered("i1", from, to), "{label}");
+    }
 }
 
 #[test]
@@ -115,16 +131,6 @@ fn an_activity_that_moved_upstream_since_it_was_fetched_owes_the_window() {
         .expect("census");
 
     assert!(!engine.window_is_covered("i1", "2026-03-01", "2026-03-31"));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_window_the_census_names_nothing_in_is_covered() {
-    let (_dir, engine) = covered_library();
-
-    // The athlete rode nothing in April. There is nothing to download, and a
-    // window that owes nothing is covered whether or not it is empty.
-    assert!(engine.window_is_covered("i1", "2026-04-01", "2026-04-30"));
 }
 
 #[test]

@@ -29,6 +29,7 @@ fn ranked(engine: &PersistentEngine) -> BTreeMap<String, (f64, f64, Option<Strin
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_detect_scores_every_section_and_the_scores_persist() {
     let corpus = LifecycleCorpus::generate(&LifecycleConfig::default());
     let (mut engine, dir) = fresh_engine();

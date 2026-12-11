@@ -131,6 +131,7 @@ fn a_batch_added_through_the_ffi_leaves_no_regroup_owed() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_added_while_detection_is_held_still_gets_its_sections() {
     let _serial_state = super::serial_state();
     let dir = TempDir::new().unwrap();

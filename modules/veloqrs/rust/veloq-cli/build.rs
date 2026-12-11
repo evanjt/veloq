@@ -33,10 +33,14 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
 fn main() {
     println!("cargo:rerun-if-env-changed=VELOQ_CONNECT_PAGE");
     println!("cargo:rerun-if-env-changed=PROFILE");
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=src/embed_check.rs");
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
     let dir = env::var_os("VELOQ_CONNECT_PAGE")
         .map_or_else(|| manifest.join("../../../../connect-page"), PathBuf::from);
-    println!("cargo:rerun-if-changed={}", dir.display());
+    if let Some(watched) = embed_check::watched_page(&dir) {
+        println!("cargo:rerun-if-changed={}", watched.display());
+    }
     let found = dir.join("index.html").is_file();
     let release = env::var("PROFILE").is_ok_and(|profile| profile == "release");
     let embed = embed_check::decide(found, release).unwrap_or_else(|why| panic!("{why}"));

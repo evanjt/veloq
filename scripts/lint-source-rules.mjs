@@ -1,18 +1,24 @@
 #!/usr/bin/env node
 // Rules about how the source is written, each held once here rather than as a
-// Jest case reading a file. `run-guards.mjs` registers every rule as its own
-// guard with what it catches, and `--rule <name>` runs one.
+// Jest case reading a file. Each rule names what it catches and the pathspec
+// it judges. One guard, `lint:source-rules`, reads the union of the pathspecs
+// once, decodes each file once, parses each TypeScript file at most once per
+// script kind, and runs every rule over its own slice of that read. A failing
+// rule is printed under its own name with what it catches.
 //
 // Every rule reads the index, not the disk, for the reason
 // `lib/indexedSources.mjs` gives. A rule that names particular files fails when
 // one of them is gone, so a rename cannot leave it checking nothing.
 //
-// Usage: node scripts/lint-source-rules.mjs --rule <name> [--root <dir>]
+// Usage: node scripts/lint-source-rules.mjs [--root DIR] [--rule NAME ...] [--list] [--reads]
+//   --rule   run only the named rules, `lint:counted-translation` or `counted-translation`
+//   --list   print the rules and what each catches
+//   --reads  print how many times the index was read and how many files were parsed twice
 
 import { createRequire } from 'node:module';
 import { posix } from 'node:path';
 
-import { indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
+import { indexedSources } from './lib/indexedSources.mjs';
 
 // The compiler takes most of this script's start-up, and most rules read lines
 // of text and never parse. It loads on the first use.
@@ -28,11 +34,38 @@ const ts = new Proxy(
   }
 );
 
+const args = process.argv.slice(2);
 const flag = (name) => {
-  const i = process.argv.indexOf(name);
-  return i === -1 ? undefined : process.argv[i + 1];
+  const i = args.indexOf(name);
+  return i === -1 ? undefined : args[i + 1];
 };
 const root = flag('--root') ?? process.cwd();
+
+const parses = { requested: 0, performed: 0, repeated: 0 };
+const parsed = new Map();
+const parsedNames = new Set();
+
+/**
+ * `ts.createSourceFile` once per text and script kind however many rules ask.
+ * A rule only reads the tree it gets back.
+ */
+function parseSource(fileName, text, target, setParents, kind) {
+  parses.requested += 1;
+  let byText = parsed.get(kind);
+  if (!byText) parsed.set(kind, (byText = new Map()));
+  let sf = byText.get(text);
+  if (sf === undefined) {
+    sf = ts.createSourceFile(fileName, text, target, setParents, kind);
+    byText.set(text, sf);
+    parses.performed += 1;
+    const identity = `${kind}\0${fileName}`;
+    if (!/^x\.tsx?$/.test(fileName)) {
+      if (parsedNames.has(identity)) parses.repeated += 1;
+      parsedNames.add(identity);
+    }
+  }
+  return sf;
+}
 
 const TESTS = /(^|\/)(__tests__|__mocks__)\//;
 
@@ -47,7 +80,7 @@ function linesMatching(file, text, pattern) {
 
 /** The object literal a `const <name> ... = { ... }` is initialised with. */
 function objectLiteral(text, name) {
-  const sf = ts.createSourceFile('x.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const sf = parseSource('x.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   let found = null;
   const visit = (node) => {
     if (
@@ -101,7 +134,7 @@ function sourcesUri(element) {
  * carries the invert opt-out nor sits inside an element that does.
  */
 function invertUnprotectedSites(file, text) {
-  const sf = ts.createSourceFile('x.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const sf = parseSource('x.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const sites = [];
   const protectedBy = (node) => {
     for (let at = node; at; at = at.parent) {
@@ -185,49 +218,9 @@ function stylesPaddingOnly(expression, paddingOnly) {
   );
 }
 
-/**
- * Every import of react-native's `name` in a file, under any local name, and
- * every `<namespace>.name` read through a namespace import of react-native.
- */
-function reactNativeComponentSites(file, text, name) {
-  if (!text.includes(name)) return [];
-  const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
-  const at = (node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
-  const sites = [];
-  for (const statement of sf.statements) {
-    if (!ts.isImportDeclaration(statement) || statement.moduleSpecifier.text !== 'react-native') {
-      continue;
-    }
-    const bindings = statement.importClause?.namedBindings;
-    if (!bindings) continue;
-    if (ts.isNamedImports(bindings)) {
-      for (const spec of bindings.elements) {
-        if ((spec.propertyName ?? spec.name).text === name)
-          sites.push(`${file}:${at(spec)}  imports ${name} from react-native`);
-      }
-    } else if (ts.isNamespaceImport(bindings)) {
-      const namespace = bindings.name.text;
-      const visit = (node) => {
-        if (
-          ts.isPropertyAccessExpression(node) &&
-          ts.isIdentifier(node.expression) &&
-          node.expression.text === namespace &&
-          node.name.text === name
-        ) {
-          sites.push(`${file}:${at(node)}  draws ${namespace}.${name}`);
-        }
-        ts.forEachChild(node, visit);
-      };
-      visit(sf);
-    }
-  }
-  return sites;
-}
-
 /** Every element whose only child is a spinner and whose style is padding-only. */
 function loneSpinnerSites(file, text) {
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const sf = parseSource(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const paddingOnly = paddingOnlyStyles(sf);
   if (paddingOnly.size === 0) return [];
   const sites = [];
@@ -261,7 +254,7 @@ function loneSpinnerSites(file, text) {
  * theme swaps one role for another.
  */
 function lightOnlySites(text, tokens) {
-  const sf = ts.createSourceFile('x.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const sf = parseSource('x.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const sites = [];
   const visit = (node) => {
     if (
@@ -359,7 +352,7 @@ function fillSeriesReads(source) {
 
 /** Whether a TSX file renders `<ScreenScrollView>`, or a list spreading `screenListInsets`. */
 function rendersInsetScroll(text) {
-  const sf = ts.createSourceFile('x.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const sf = parseSource('x.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   let found = false;
   const visit = (node) => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
@@ -385,7 +378,7 @@ function rendersInsetScroll(text) {
  * (`Scroll={PlainScroll}`). A name in a comment, a string or an unused import is not read.
  */
 function jsxReadNames(text) {
-  const sf = ts.createSourceFile('x.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const sf = parseSource('x.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const names = new Set();
   const visit = (node) => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
@@ -414,13 +407,7 @@ function jsxReadNames(text) {
  * where its ScreenScrollView is.
  */
 function renderedImportFiles(sources, file) {
-  const sf = ts.createSourceFile(
-    file,
-    sources.get(file),
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX
-  );
+  const sf = parseSource(file, sources.get(file), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const reads = jsxReadNames(sources.get(file));
   const out = [];
   for (const st of sf.statements) {
@@ -461,13 +448,7 @@ function resolveModule(sources, from, specifier) {
  */
 function definingFile(sources, file, name, depth = 0) {
   if (depth > 4) return undefined;
-  const sf = ts.createSourceFile(
-    file,
-    sources.get(file),
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX
-  );
+  const sf = parseSource(file, sources.get(file), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   for (const statement of sf.statements) {
     if (
       !ts.isExportDeclaration(statement) ||
@@ -493,7 +474,7 @@ function definingFile(sources, file, name, depth = 0) {
  * import resolves to, through any barrel. Undefined when the chain cannot be followed.
  */
 function screenFile(sources, routeFile) {
-  const sf = ts.createSourceFile(
+  const sf = parseSource(
     routeFile,
     sources.get(routeFile),
     ts.ScriptTarget.Latest,
@@ -815,6 +796,13 @@ const DYNAMIC_KEYS = [
   'connectPage.insights.category.hrv_trend',
   'connectPage.insights.category.efficiency_trend',
   'connectPage.insights.category.section_changed',
+  // `connectPage.calendar.category.${event.category}` in Calendar.tsx, over FfiPlannedCategory.
+  'connectPage.calendar.category.workout',
+  'connectPage.calendar.category.race',
+  'connectPage.calendar.category.note',
+  'connectPage.calendar.category.target',
+  'connectPage.calendar.category.season',
+  'connectPage.calendar.category.other',
 ];
 
 const GEOCODING_HOSTS =
@@ -849,6 +837,7 @@ function leafKeys(obj, prefix = '') {
 
 const RULES = {
   'counted-translation': {
+    catches: 'a numeric expression joined to a bare translated noun on the same line',
     pathspec: ['src/features', 'src/app'],
     check(sources) {
       const out = [];
@@ -884,6 +873,8 @@ const RULES = {
   // language, and a saved activity read 'Matin Vélo' that way. Two joined by
   // punctuation, a label and its value or two sentences, stay legal.
   'joined-translations': {
+    catches:
+      'two translations set side by side, which keeps English word order in every language and reorders a saved activity name',
     pathspec: ['src'],
     check(sources) {
       const out = [];
@@ -896,7 +887,7 @@ const RULES = {
       for (const [file, text] of sources) {
         if (!/\.tsx?$/.test(file) || TESTS.test(file)) continue;
         const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-        const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
+        const sf = parseSource(file, text, ts.ScriptTarget.Latest, true, kind);
         const visit = (node) => {
           if (ts.isTemplateExpression(node)) {
             const spans = node.templateSpans;
@@ -920,6 +911,7 @@ const RULES = {
   // A wait shows motion. The `loading` and `progress-download` glyphs are
   // still, and screens used them as though they turned.
   'static-loading-glyph': {
+    catches: 'a wait drawn as the static loading glyph, which never turns',
     pathspec: ['src'],
     check(sources) {
       const out = [];
@@ -940,6 +932,8 @@ const RULES = {
   // glyph for either role anywhere else is the other platform's glyph on iOS,
   // or a second glyph for the role on Android.
   'chrome-glyphs': {
+    catches:
+      "a share or delete action drawn with the other platform's glyph, or with a second glyph for the same role",
     pathspec: ['src'],
     check(sources) {
       const glyphs = new Set([
@@ -956,7 +950,7 @@ const RULES = {
         if (!/\.tsx?$/.test(file) || TESTS.test(file)) continue;
         if (file === 'src/shared/ui/ChromeIcon.tsx') continue;
         const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-        const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
+        const sf = parseSource(file, text, ts.ScriptTarget.Latest, true, kind);
         const lines = text.split('\n');
         const report = (node) => {
           const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line;
@@ -986,85 +980,12 @@ const RULES = {
     fix: 'draw share and delete with ChromeIcon, and give a menu entry chromeMenuIcon(role)',
   },
 
-  'paper-spinner': {
-    pathspec: ['src'],
-    check(sources) {
-      const out = [];
-      for (const [file, text] of sources) {
-        if (!/\.tsx?$/.test(file) || TESTS.test(file)) continue;
-        const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-        const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
-        const at = (node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
-        for (const statement of sf.statements) {
-          if (
-            !ts.isImportDeclaration(statement) ||
-            statement.moduleSpecifier.text !== 'react-native-paper'
-          ) {
-            continue;
-          }
-          const bindings = statement.importClause?.namedBindings;
-          if (!bindings) continue;
-          if (ts.isNamedImports(bindings)) {
-            for (const spec of bindings.elements) {
-              if ((spec.propertyName ?? spec.name).text === 'ActivityIndicator')
-                out.push(`${file}:${at(spec)}  imports ActivityIndicator from react-native-paper`);
-            }
-          } else if (ts.isNamespaceImport(bindings)) {
-            const namespace = bindings.name.text;
-            const visit = (node) => {
-              if (
-                ts.isPropertyAccessExpression(node) &&
-                ts.isIdentifier(node.expression) &&
-                node.expression.text === namespace &&
-                node.name.text === 'ActivityIndicator'
-              ) {
-                out.push(`${file}:${at(node)}  draws ${namespace}.ActivityIndicator`);
-              }
-              ts.forEachChild(node, visit);
-            };
-            visit(sf);
-          }
-        }
-      }
-      return out;
-    },
-    fix: "draw the Spinner from '@/shared/ui', which is the platform's own indicator",
-  },
-
   // A first load of content whose shape is known draws a placeholder in that
   // shape. A spinner alone in a box sized by its padding is replaced by
   // content of another height, so everything below it moves on arrival.
-  'bare-refresh-control': {
-    pathspec: ['src'],
-    check(sources) {
-      const out = [];
-      for (const [file, text] of sources) {
-        if (!/\.tsx?$/.test(file) || TESTS.test(file) || file.startsWith('src/shared/ui/'))
-          continue;
-        out.push(...reactNativeComponentSites(file, text, 'RefreshControl'));
-      }
-      return out;
-    },
-    fix: "pass ScreenRefreshControl from '@/shared/ui', which takes the theme's colours and the pull haptic",
-  },
-
-  // A wait is drawn by Spinner, which takes the theme's link colour and names
-  // what is loading. Button draws its own in the label's colour.
-  'bare-spinner': {
-    pathspec: ['src'],
-    check(sources) {
-      const owners = new Set(['src/shared/ui/Spinner.tsx', 'src/shared/ui/Button.tsx']);
-      const out = [];
-      for (const [file, text] of sources) {
-        if (!/\.tsx?$/.test(file) || TESTS.test(file) || owners.has(file)) continue;
-        out.push(...reactNativeComponentSites(file, text, 'ActivityIndicator'));
-      }
-      return out;
-    },
-    fix: "draw Spinner from '@/shared/ui' with a label, or with inControl inside a control",
-  },
-
   'lone-spinner-in-padding': {
+    catches:
+      'a spinner alone in a box sized by its padding, which the content it waits for replaces at another height and so moves everything below it',
     pathspec: ['src'],
     check(sources) {
       const out = [];
@@ -1080,6 +1001,7 @@ const RULES = {
   // The coverage hooks key their read on the reader the body calls. A
   // subscription trigger beside a separately memoised read went stale.
   'coverage-hooks-read': {
+    catches: 'a coverage hook reading around a subscription trigger, which goes stale after a sync',
     pathspec: COVERAGE_HOOKS,
     check(sources) {
       const out = named(sources, COVERAGE_HOOKS);
@@ -1098,6 +1020,7 @@ const RULES = {
   // Every picker opens on the shared period, and the map on its own. A literal
   // in any one of them is how the four drifted apart.
   'picker-default-period': {
+    catches: 'a period picker opening on a literal of its own rather than the shared default',
     pathspec: Object.keys(PICKER_OPENINGS),
     check(sources) {
       const out = named(sources, Object.keys(PICKER_OPENINGS));
@@ -1126,6 +1049,7 @@ const RULES = {
   // The insight sheet is opened from the Insights tab, so a card targeting the
   // tab closes the sheet and lands where the athlete already was.
   'insight-targets': {
+    catches: 'an insight card sending the athlete to the Insights tab the sheet was opened from',
     pathspec: ['src/features/insights/generators'],
     check(sources) {
       const out = [];
@@ -1143,6 +1067,8 @@ const RULES = {
   // The navigation chrome is the platform's, declared once per route in
   // `screenHeaders`, and no screen draws a back button or header row of its own.
   'native-header': {
+    catches:
+      'a screen drawing its own back button or header row, or the root stack turning the native header off',
     pathspec: ['src/app', 'src/shared', 'src/features', 'src/styles/shared.ts'],
     check(sources) {
       const out = named(sources, [
@@ -1246,6 +1172,8 @@ const RULES = {
   // route that only re-exports a feature's screen is judged by the file that defines that screen,
   // and a route that hands its card a scroll it imports is judged by the file that defines the scroll.
   'large-title-scroll': {
+    catches:
+      'a large-title route whose scroll view does not inset its content, which leaves the content under the title at rest on iOS',
     pathspec: ['src/app', 'src/features', 'src/shared/app/screenHeaders.ts'],
     check(sources) {
       const headersFile = 'src/shared/app/screenHeaders.ts';
@@ -1296,6 +1224,8 @@ const RULES = {
   // A label with no `text-font` takes the style spec's default stack, which the
   // app does not carry, so its glyphs cost a bridge round trip and a 404.
   'glyph-stacks': {
+    catches:
+      'a 3D map label with no bundled text-font, which fetches its glyphs off the network and 404s',
     pathspec: LAYER_SCRIPTS,
     check(sources) {
       const out = named(sources, LAYER_SCRIPTS);
@@ -1331,6 +1261,7 @@ const RULES = {
   // series are the exception, followed through a local or a function in the
   // same file, because they are read by an index computed beside the style.
   'ground-token-text': {
+    catches: 'a ground token colouring text, a hue that answers to no contrast bar',
     pathspec: ['src'],
     check(sources) {
       const table = sources.get('src/theme/tokenFamilies.ts') ?? '';
@@ -1414,6 +1345,7 @@ const RULES = {
   // property. The family check measures each theme on its own value, so that mix
   // is never measured.
   'dark-counterpart': {
+    catches: 'a light-only text, ground or border colour drawn in dark mode',
     pathspec: ['src'],
     check(sources) {
       const families = objectLiteral(
@@ -1483,13 +1415,15 @@ const RULES = {
   // `disabled` is read as one. Anything else measured and passing is listed in
   // DIMMED_TEXT_MEASURED with its measurement.
   'dimmed-text': {
+    catches:
+      'text dimmed below its token by a style opacity or a colour built at an alpha, which the token contrast test cannot see',
     pathspec: ['src'],
     check(sources) {
       const flagged = [];
       for (const [file, text] of sources) {
         if (!/\.tsx?$/.test(file) || TESTS.test(file)) continue;
         if (!/opacity|colorWithOpacity/i.test(text)) continue;
-        const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+        const sf = parseSource(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
         const visit = (node, inStyle) => {
           const styled =
             inStyle ||
@@ -1547,13 +1481,14 @@ const RULES = {
   // It reads the token by name, so a site that reaches one through a local or
   // a theme field is invisible to it.
   'disabled-ink-content': {
+    catches: 'disabled-grade ink on live content',
     pathspec: ['src'],
     check(sources) {
       const out = [];
       for (const [file, text] of sources) {
         if (!/\.tsx?$/.test(file) || TESTS.test(file) || file.startsWith('src/theme/')) continue;
         if (!DISABLED_INK.test(text)) continue;
-        const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+        const sf = parseSource(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
         const visit = (node) => {
           const value = inkValue(node);
           if (value) {
@@ -1578,6 +1513,8 @@ const RULES = {
   // a rule of its own and replaces the engine's, which is how push ingest
   // showed a second average power.
   'metrics-one-writer': {
+    catches:
+      'a TypeScript activity_metrics write beside the engine writer, which replaces its row with a second precedence',
     pathspec: ['src'],
     check(sources) {
       const writers = new Map();
@@ -1606,6 +1543,7 @@ const RULES = {
   // The engine's open creates the database and its journal files, and a file
   // opened outside `openLibrary` is never marked out of the iOS device backup.
   'one-library-open': {
+    catches: 'an engine open that leaves the library in the iOS device backup',
     pathspec: ['src'],
     check(sources) {
       const OWNER = 'src/shared/storage/routeDbLocation.ts';
@@ -1624,6 +1562,8 @@ const RULES = {
   // replace left as the stack root, dispatches a pop nothing handles, so the
   // control gives a haptic and the screen stays. `goBack` goes to the Feed then.
   'one-back': {
+    catches:
+      'a back or close control that does nothing on a screen with no history, because it pops past the owner that falls back to the Feed',
     pathspec: ['src'],
     check(sources) {
       const OWNER = 'src/shared/app/navigation.ts';
@@ -1638,37 +1578,26 @@ const RULES = {
     fix: 'leave the screen with goBack from @/shared/app/navigation',
   },
 
-  // A form field is drawn by the shared TextField, which carries the visible
-  // label as the accessible name, the 3:1 edge, the error line and the themed
-  // keyboard. An input drawn anywhere else gets none of them, so the value
-  // import of TextInput from either library is held to the field and to the
-  // search bar, which is its own control.
+  // A form field is drawn by the shared TextField, and the ESLint owner bans refuse a
+  // TextInput import anywhere else. This rule holds that the two owners they name exist.
   'one-text-field': {
+    catches:
+      'a form input drawn outside the shared field, named by its placeholder alone and raising the light keyboard in the dark theme',
     pathspec: ['src'],
     check(sources) {
       const OWNERS = ['src/shared/ui/TextField.tsx', 'src/shared/ui/SearchBar.tsx'];
-      const gone = OWNERS.filter((owner) => !sources.has(owner));
-      if (gone.length > 0) return gone.map((owner) => `${owner}  is gone: it owns a text input`);
-      const IMPORT = /import\s*(type\s+)?\{([^}]*)\}\s*from\s*'react-native(?:-paper)?'/g;
-      const out = [];
-      for (const [file, text] of sources) {
-        if (OWNERS.includes(file) || !/\.tsx?$/.test(file) || TESTS.test(file)) continue;
-        for (const match of text.matchAll(IMPORT)) {
-          if (match[1]) continue;
-          const names = match[2].split(',').map((name) => name.trim());
-          if (!names.some((name) => /^TextInput(\s+as\s+\w+)?$/.test(name))) continue;
-          const line = text.slice(0, match.index).split('\n').length;
-          out.push(`${file}:${line}  imports TextInput`);
-        }
-      }
-      return out;
+      return OWNERS.filter((owner) => !sources.has(owner)).map(
+        (owner) => `${owner}  is gone: it owns a text input`
+      );
     },
-    fix: 'draw the field with TextField from @/shared/ui, which names it by its label',
+    fix: 'restore the shared field and search bar, which own the text input',
   },
 
   // `src/shared/` is the layer every feature imports, so a cycle inside it is a
   // module-initialisation order bug waiting for the one import that trips it.
   'shared-import-cycles': {
+    catches:
+      'a cycle between modules under src/shared, whose initialisation order breaks on the one import that trips it',
     pathspec: ['src/shared'],
     check(sources) {
       const files = [...sources.keys()].filter((f) => /\.tsx?$/.test(f));
@@ -1716,6 +1645,8 @@ const RULES = {
   // takes them from its caller. A file with tab children also declares the tablist
   // that lets a screen reader count them.
   'shared-ui-accessibility': {
+    catches:
+      'a shared pressable with no accessibility role or label, inherited by every screen that adopts it',
     pathspec: ['src/shared/ui'],
     check(sources) {
       const out = [];
@@ -1771,6 +1702,8 @@ const RULES = {
   // `InlineNotice`, which each carry both, so each listed file renders one, and
   // so does every error boundary under src/shared/ui, including one added later.
   'banner-live-region': {
+    catches:
+      'an offline, save-error or sync banner that appears with no live region or announcement, so a screen reader says nothing',
     pathspec: ['src'],
     check(sources) {
       const out = [];
@@ -1852,6 +1785,8 @@ const RULES = {
   // selector components that were converted, and a file added to the list joins
   // them.
   'selected-state-accessibility': {
+    catches:
+      'a chip or pill whose selection shows only as a tint, so a screen reader never hears which one is chosen',
     pathspec: ['src'],
     check(sources) {
       const out = [];
@@ -1903,6 +1838,8 @@ const RULES = {
   // hidden unless it is given a label, and every glyph outside that directory
   // goes through it.
   'decorative-icons': {
+    catches:
+      'an icon glyph drawn outside the shared Icon, which a screen reader stops on and reads as a private-use character',
     pathspec: ['src'],
     check(sources) {
       const out = [];
@@ -1917,6 +1854,7 @@ const RULES = {
   },
 
   'invert-colors-opt-out': {
+    catches: 'a photo or map surface that iOS Smart Invert turns into a negative',
     pathspec: ['src'],
     check(sources) {
       const out = [];
@@ -1939,6 +1877,8 @@ const RULES = {
   // matches the host and not the word, so a comment naming a geocoder's policy
   // page stays legal.
   'no-geocoding': {
+    catches:
+      'athlete coordinates sent to a geocoder, through the platform API, a geocoding host in TypeScript or any engine file, or a geocoding module returning',
     pathspec: ['src', 'modules/veloqrs/rust/veloqrs/src'],
     check(sources) {
       const out = [];
@@ -1966,6 +1906,7 @@ const RULES = {
   // `web/connect/`, so its source counts too. A new orphan fails here, in all
   // locales at once.
   'unused-i18n-keys': {
+    catches: 'a locale key with no reader, left in all locales after the feature that used it went',
     pathspec: ['src', 'web/connect'],
     check(sources) {
       const reference = sources.get(REFERENCE_LOCALE);
@@ -1994,23 +1935,64 @@ const RULES = {
   },
 };
 
-const name = flag('--rule');
-const rule = RULES[name];
-if (!rule) {
-  console.error(`lint-source-rules: --rule is one of ${Object.keys(RULES).join(', ')}`);
+const selectedNames = [];
+args.forEach((arg, i) => {
+  if (arg === '--rule') selectedNames.push(args[i + 1]);
+});
+const ruleName = (key) => `lint:${key}`;
+const keyOf = (name) => (name.startsWith('lint:') ? name.slice('lint:'.length) : name);
+
+if (args.includes('--list')) {
+  for (const [key, rule] of Object.entries(RULES)) console.log(`${ruleName(key)}  ${rule.catches}`);
+  process.exit(0);
+}
+
+const unknown = selectedNames.filter((name) => !Object.hasOwn(RULES, keyOf(name)));
+if (unknown.length > 0) {
+  console.error(
+    `lint-source-rules: no rule ${unknown.join(', ')}. --rule is one of ${Object.keys(RULES).join(', ')}`
+  );
   process.exit(2);
 }
-
-const sources = new Map(
-  [...indexedSources(root, rule.pathspec)].map(([file, bytes]) => [file, bytes.toString('utf8')])
+const selected = Object.entries(RULES).filter(
+  ([key]) => selectedNames.length === 0 || selectedNames.some((name) => keyOf(name) === key)
 );
-refuseEmptyListing(sources, `Source rule ${name}`);
 
-const failures = rule.check(sources);
-if (failures.length > 0) {
-  console.error(`Source rule ${name}: ${failures.length} to fix. Instead, ${rule.fix}.\n`);
-  for (const f of failures) console.error(`  ${f}`);
-  process.exit(1);
+const within = (file, spec) => file === spec || file.startsWith(`${spec}/`);
+const union = [...new Set(selected.flatMap(([, rule]) => rule.pathspec))];
+
+const reads = { index: 0 };
+reads.index += 1;
+const everything = new Map(
+  [...indexedSources(root, union)].map(([file, bytes]) => [file, bytes.toString('utf8')])
+);
+
+let failed = 0;
+for (const [key, rule] of selected) {
+  const sources = new Map(
+    [...everything].filter(([file]) => rule.pathspec.some((spec) => within(file, spec)))
+  );
+  if (sources.size === 0) {
+    failed += 1;
+    console.error(`${ruleName(key)}  ${rule.catches}`);
+    console.error(`  read nothing, so nothing was checked.\n`);
+    continue;
+  }
+  const failures = rule.check(sources);
+  if (failures.length > 0) {
+    failed += 1;
+    console.error(`${ruleName(key)}  ${rule.catches}`);
+    console.error(`${failures.length} to fix. Instead, ${rule.fix}.\n`);
+    for (const f of failures) console.error(`  ${f}`);
+    console.error('');
+  }
 }
 
-console.log(`Source rule ${name}: holds.`);
+if (args.includes('--reads')) {
+  console.log(`index reads: ${reads.index}`);
+  console.log(
+    `parses: ${parses.performed} of ${parses.requested} requested, files parsed more than once: ${parses.repeated}`
+  );
+}
+if (failed > 0) process.exit(1);
+console.log(`Source rules: ${selected.length} rules hold over one read of the tracked tree.`);

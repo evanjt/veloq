@@ -97,6 +97,7 @@ fn detect_expecting_an_answer(engine: &mut PersistentEngine, new: &[&LifecycleAc
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_detect_after_one_new_ride_agrees_with_a_cold_detect_of_the_whole_library() {
     let _serial_state = super::serial_state();
     let library = three_places();
@@ -129,6 +130,7 @@ fn a_detect_after_one_new_ride_agrees_with_a_cold_detect_of_the_whole_library() 
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_second_detect_over_an_unchanged_library_does_not_move_it() {
     let _serial_state = super::serial_state();
     // With nothing new the plan is empty and the whole pool is loaded, which is
@@ -146,6 +148,7 @@ fn a_second_detect_over_an_unchanged_library_does_not_move_it() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_new_ride_without_a_track_completes_without_clearing_a_warm_catalogue() {
     let _serial_state = super::serial_state();
     let library = three_places();

@@ -13,6 +13,7 @@ import type { RailIcon } from './RailGlyph';
 
 export type PageKey =
   | 'feed'
+  | 'calendar'
   | 'activity'
   | 'compare'
   | 'map'
@@ -20,26 +21,40 @@ export type PageKey =
   | 'sections'
   | 'fitness'
   | 'insights'
+  | 'explore'
+  | 'curves'
+  | 'volume'
+  | 'periods'
+  | 'zones'
   | 'strength'
   | 'exercise'
   | 'workouts'
   | 'live'
   | 'recordings'
   | 'recording'
+  | 'library'
   | 'settings'
+  | 'detection'
   | 'notfound';
 
 /** A sidebar entry. */
 export type NavKey =
   | 'feed'
+  | 'calendar'
   | 'map'
   | 'routes'
   | 'sections'
   | 'fitness'
   | 'insights'
+  | 'explore'
+  | 'curves'
+  | 'volume'
+  | 'periods'
+  | 'zones'
   | 'strength'
   | 'workouts'
   | 'recordings'
+  | 'library'
   | 'settings';
 
 /** The pages that draw a map, whose route starts the renderer's load. */
@@ -50,6 +65,7 @@ export const MAP_PAGES: ReadonlySet<PageKey> = new Set<PageKey>([
   'routes',
   'sections',
   'recording',
+  'detection',
 ]);
 
 export type Crumb = { title: ParseKeys; href: string };
@@ -66,17 +82,50 @@ export type PageInfo = {
   named: boolean;
 };
 
-const ACTIVITIES: Crumb = { title: 'connectPage.library.activities', href: '#/activities' };
+const ACTIVITIES: Crumb = {
+  title: 'connectPage.library.activities',
+  href: '#/activities',
+};
 const ROUTES: Crumb = { title: 'connectPage.routes.routes', href: '#/routes' };
-const SECTIONS: Crumb = { title: 'connectPage.routes.sections', href: '#/sections' };
+const SECTIONS: Crumb = {
+  title: 'connectPage.routes.sections',
+  href: '#/sections',
+};
 // A crumb above a detail page returns to the list as this tab last showed it.
-const ACTIVITIES_UP = (): Crumb => ({ ...ACTIVITIES, href: listHref('activities') });
+const ACTIVITIES_UP = (): Crumb => ({
+  ...ACTIVITIES,
+  href: listHref('activities'),
+});
 const ROUTES_UP = (): Crumb => ({ ...ROUTES, href: listHref('routes') });
 const SECTIONS_UP = (): Crumb => ({ ...SECTIONS, href: listHref('sections') });
-const STRENGTH: Crumb = { title: 'connectPage.strength.heading', href: '#/strength' };
-const WORKOUTS: Crumb = { title: 'connectPage.workouts.heading', href: '#/workouts' };
-const RECORDINGS: Crumb = { title: 'connectPage.recordings.heading', href: '#/recordings' };
-const SETTINGS: Crumb = { title: 'connectPage.screens.settings', href: '#/settings' };
+const CALENDAR: Crumb = {
+  title: 'connectPage.calendar.heading',
+  href: '#/calendar',
+};
+const STRENGTH: Crumb = {
+  title: 'connectPage.strength.heading',
+  href: '#/strength',
+};
+const WORKOUTS: Crumb = {
+  title: 'connectPage.workouts.heading',
+  href: '#/workouts',
+};
+const RECORDINGS: Crumb = {
+  title: 'connectPage.recordings.heading',
+  href: '#/recordings',
+};
+const LIBRARY: Crumb = {
+  title: 'connectPage.screens.library',
+  href: '#/library',
+};
+const SETTINGS: Crumb = {
+  title: 'connectPage.screens.settings',
+  href: '#/settings',
+};
+const DETECTION_SETTINGS: Crumb = {
+  title: 'connectPage.settings.rows.detection',
+  href: '#/settings/detection-settings',
+};
 
 const page = (
   key: PageKey,
@@ -130,6 +179,8 @@ export function pageFor(route: Route): PageInfo {
       });
     case 'compare':
       return comparePage(route);
+    case 'calendar':
+      return page('calendar', CALENDAR.title, 'calendar');
     case 'map':
       return page('map', 'connectPage.screens.map', 'map');
     case 'routes':
@@ -152,6 +203,16 @@ export function pageFor(route: Route): PageInfo {
       return queryValue(route, 'type') === 'strength'
         ? page('strength', STRENGTH.title, 'strength')
         : page('insights', 'connectPage.screens.insights', 'insights');
+    case 'explore':
+      return page('explore', 'connectPage.screens.explore', 'explore');
+    case 'curves':
+      return page('curves', 'connectPage.screens.curves', 'curves');
+    case 'volume':
+      return page('volume', 'connectPage.screens.volume', 'volume');
+    case 'zones':
+      return page('zones', 'connectPage.screens.zones', 'zones');
+    case 'periods':
+      return page('periods', 'connectPage.screens.periods', 'periods');
     case 'strength':
       return page('strength', STRENGTH.title, 'strength');
     case 'exercise':
@@ -167,14 +228,23 @@ export function pageFor(route: Route): PageInfo {
         named: true,
       });
     case 'live':
-      return page('live', 'connectPage.live.heading', 'strength', { parents: [STRENGTH] });
+      return page('live', 'connectPage.live.heading', 'strength', {
+        parents: [STRENGTH],
+      });
     case 'recordings':
-      return page('recordings', RECORDINGS.title, 'recordings');
+      return page('recordings', RECORDINGS.title, 'library');
     case 'recording':
-      return page('recording', 'connectPage.recordings.one', 'recordings', {
+      return page('recording', 'connectPage.recordings.one', 'library', {
         parents: [RECORDINGS],
         named: true,
       });
+    case 'library':
+      return route.id
+        ? page('library', LIBRARY.title, 'library', {
+            parents: [LIBRARY],
+            named: true,
+          })
+        : page('library', LIBRARY.title, 'library');
     case 'settings':
       return route.id
         ? page('settings', 'connectPage.screens.settings', 'settings', {
@@ -182,6 +252,10 @@ export function pageFor(route: Route): PageInfo {
             named: true,
           })
         : page('settings', 'connectPage.screens.settings', 'settings');
+    case 'detection':
+      return page('detection', 'connectPage.detectionLab.title', 'settings', {
+        parents: [SETTINGS, DETECTION_SETTINGS],
+      });
     default:
       return page('notfound', 'connectPage.notFound.title', null);
   }
@@ -205,16 +279,40 @@ export const NAV: NavGroup[] = [
   {
     title: 'connectPage.nav.training',
     entries: [
-      { key: 'feed', href: '#/activities', title: ACTIVITIES.title, icon: 'feed', chord: 'f' },
-      { key: 'map', href: '#/map', title: 'connectPage.screens.map', icon: 'map', chord: 'm' },
-      { key: 'routes', href: '#/routes', title: ROUTES.title, icon: 'routes', chord: 'r' },
-      { key: 'sections', href: '#/sections', title: SECTIONS.title, icon: 'sections', chord: 's' },
       {
-        key: 'recordings',
-        href: '#/recordings',
-        title: RECORDINGS.title,
-        icon: 'recordings',
-        chord: 'd',
+        key: 'feed',
+        href: '#/activities',
+        title: ACTIVITIES.title,
+        icon: 'feed',
+        chord: 'f',
+      },
+      {
+        key: 'calendar',
+        href: CALENDAR.href,
+        title: CALENDAR.title,
+        icon: 'calendar',
+        chord: 'l',
+      },
+      {
+        key: 'map',
+        href: '#/map',
+        title: 'connectPage.screens.map',
+        icon: 'map',
+        chord: 'm',
+      },
+      {
+        key: 'routes',
+        href: '#/routes',
+        title: ROUTES.title,
+        icon: 'routes',
+        chord: 'r',
+      },
+      {
+        key: 'sections',
+        href: '#/sections',
+        title: SECTIONS.title,
+        icon: 'sections',
+        chord: 's',
       },
     ],
   },
@@ -229,6 +327,41 @@ export const NAV: NavGroup[] = [
         chord: 't',
       },
       {
+        key: 'periods',
+        href: '#/periods',
+        title: 'connectPage.screens.periods',
+        icon: 'periods',
+        chord: 'p',
+      },
+      {
+        key: 'curves',
+        href: '#/curves',
+        title: 'connectPage.screens.curves',
+        icon: 'curves',
+        chord: 'u',
+      },
+      {
+        key: 'volume',
+        href: '#/volume',
+        title: 'connectPage.screens.volume',
+        icon: 'volume',
+        chord: 'v',
+      },
+      {
+        key: 'zones',
+        href: '#/zones',
+        title: 'connectPage.screens.zones',
+        icon: 'zones',
+        chord: 'z',
+      },
+      {
+        key: 'explore',
+        href: '#/explore',
+        title: 'connectPage.screens.explore',
+        icon: 'explore',
+        chord: 'e',
+      },
+      {
         key: 'insights',
         href: '#/insights',
         title: 'connectPage.screens.insights',
@@ -240,14 +373,79 @@ export const NAV: NavGroup[] = [
   {
     title: 'connectPage.nav.strength',
     entries: [
-      { key: 'strength', href: STRENGTH.href, title: STRENGTH.title, icon: 'strength', chord: 'x' },
-      { key: 'workouts', href: '#/workouts', title: WORKOUTS.title, icon: 'workouts', chord: 'w' },
+      {
+        key: 'strength',
+        href: STRENGTH.href,
+        title: STRENGTH.title,
+        icon: 'strength',
+        chord: 'x',
+      },
+      {
+        key: 'workouts',
+        href: '#/workouts',
+        title: WORKOUTS.title,
+        icon: 'workouts',
+        chord: 'w',
+      },
     ],
   },
   {
     title: null,
     entries: [
-      { key: 'settings', href: '#/settings', title: SETTINGS.title, icon: 'settings', chord: 'c' },
+      {
+        key: 'library',
+        href: '#/library',
+        title: LIBRARY.title,
+        icon: 'library',
+        chord: 'b',
+      },
+      {
+        key: 'settings',
+        href: '#/settings',
+        title: SETTINGS.title,
+        icon: 'settings',
+        chord: 'c',
+      },
     ],
   },
 ];
+
+/**
+ * A page a `g` chord opens that the sidebar does not list, because it renders inside the entry
+ * that marks it.
+ */
+export const CHORD_ONLY: readonly NavEntry[] = [
+  {
+    key: 'recordings',
+    href: '#/recordings',
+    title: RECORDINGS.title,
+    icon: 'recordings',
+    chord: 'd',
+  },
+];
+
+/** The title of the sidebar group the entry sits in: the first crumb of the top bar's trail. The foot has none. */
+export function navGroup(nav: NavKey | null): ParseKeys | null {
+  return NAV.find((group) => group.entries.some((entry) => entry.key === nav))?.title ?? null;
+}
+
+/** One crumb of the top bar's trail: a group is text, a page above is a link. */
+export type TrailCrumb = { text: string; href: string | null };
+
+/**
+ * The crumbs the top bar reads before the page's title: the sidebar group, then the pages above.
+ * A group that reads the same as what follows it is dropped, so Strength is not said twice.
+ */
+export function trail(
+  page: PageInfo,
+  title: string,
+  say: (key: ParseKeys) => string
+): TrailCrumb[] {
+  const parents = page.parents.map((crumb) => ({
+    text: say(crumb.title),
+    href: crumb.href,
+  }));
+  const group = navGroup(page.nav);
+  const next = parents[0]?.text ?? title;
+  return group && say(group) !== next ? [{ text: say(group), href: null }, ...parents] : parents;
+}

@@ -14,7 +14,7 @@
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { treeView } from './lib/indexedSources.mjs';
+import { trackedText, treeView } from './lib/indexedSources.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -225,6 +225,22 @@ function sharedDelegation(call) {
   return null;
 }
 
+// config/jest.setup.js mocks these two for every suite, so a suite that mocks one the same way
+// restates the default and loads a factory for nothing. A mock that differs, by an override or
+// another shape, is a suite's own and is not counted.
+const COMPACT = (text) => text.replace(/\s+/g, '').replace(/,(?=[)}\]])/g, '');
+const GLOBAL_DEFAULTS = {
+  veloqrs: (factory) =>
+    /^\(\)=>require\(['"][^'"]*veloqrsStub['"]\)\.withOverrides\(\)$/.test(
+      COMPACT(factory.getText())
+    ),
+  'react-native-iap': (factory) =>
+    COMPACT(factory.getText()) === COMPACT('() => ({ useIAP: () => ({}), ErrorCode: {} })'),
+};
+const CEILINGS = 'config/suite-ceilings.json';
+const restated = [];
+const restateFailures = [];
+
 const failures = [];
 const sharedChecked = new Map();
 
@@ -257,6 +273,15 @@ for (const file of sourceFiles()) {
     if (isJestMock(node)) {
       const specifier = node.arguments[0].text;
       const factory = unwrap(node.arguments[1]);
+      if (
+        specifier in GLOBAL_DEFAULTS &&
+        relative(ROOT, file).startsWith('src/') &&
+        GLOBAL_DEFAULTS[specifier](factory)
+      ) {
+        restated.push(
+          `${relative(ROOT, file)}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}  ${specifier} restates the default in config/jest.setup.js`
+        );
+      }
       if (!isLocal(specifier) && !(specifier in ALLOWLIST)) {
         const where = `${relative(ROOT, file)}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}`;
         let delegated = false;
@@ -280,6 +305,25 @@ for (const file of sourceFiles()) {
   visit(sf);
 }
 
+// A tree with no ceilings file allows none.
+let restatedCeiling = 0;
+const ceilingText = trackedText(ROOT, CEILINGS);
+if (ceilingText !== undefined) {
+  restatedCeiling = JSON.parse(ceilingText).restatedGlobalMocks;
+}
+if (!Number.isInteger(restatedCeiling)) {
+  restateFailures.push(`${CEILINGS} has no integer for restatedGlobalMocks.`);
+} else if (restated.length > restatedCeiling) {
+  restateFailures.push(
+    `Jest mocks that restate a global default: ${restated.length}, over the ceiling of ${restatedCeiling}. The suite already gets the default; delete the line.`,
+    ...restated.map((line) => `  ${line}`)
+  );
+} else if (restated.length < restatedCeiling) {
+  console.log(
+    `restatedGlobalMocks is ${restated.length}, under its ceiling of ${restatedCeiling}. Lower the ceiling to ${restated.length}.`
+  );
+}
+
 if (failures.length > 0) {
   console.error(
     `Jest mock factories that replace the whole module: ${failures.length}. Every export they leave out is undefined for the rest of the suite's graph.`
@@ -288,6 +332,11 @@ if (failures.length > 0) {
     "Spread `...jest.requireActual('<package>')` and override what the test asserts on, or add the package to ALLOWLIST in scripts/lint-jest-mock-partial.mjs with the reason it cannot load under Jest.\n"
   );
   for (const f of failures) console.error(`  ${f}`);
+  process.exit(1);
+}
+
+if (restateFailures.length > 0) {
+  console.error(restateFailures.join('\n'));
   process.exit(1);
 }
 

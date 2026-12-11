@@ -31,6 +31,7 @@ export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailB
     highlights: { indicators: [], routeHighlights: [], newGround: [], strengthCards: [] },
     sectionTraces: {},
     prSectionIds: new Set<string>(),
+    preview: { records: [] },
     maxHR: 0,
     maxHrSource: ACTIVITY_ZONES,
     hrZones: [],

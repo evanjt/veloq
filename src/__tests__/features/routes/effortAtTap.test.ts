@@ -33,12 +33,15 @@ describe('effortAtTap', () => {
     ).toBe('a2');
   });
 
-  it('names none for the subject line, context layers, an empty list or a trace with no id', () => {
-    expect(effortAtTap([hit('route-line', 'r1'), hit('context-sections-line', 's1')])).toBeNull();
-    expect(effortAtTap([])).toBeNull();
-    expect(effortAtTap([hit(EFFORT_HIT_LAYER_ID), hit(EFFORT_HIT_LAYER_ID, '')])).toBeNull();
-    expect(effortAtTap([hit(null, 'a1')])).toBeNull();
-  });
+  vaultIt(
+    'names none for the subject line, context layers, an empty list or a trace with no id',
+    () => {
+      expect(effortAtTap([hit('route-line', 'r1'), hit('context-sections-line', 's1')])).toBeNull();
+      expect(effortAtTap([])).toBeNull();
+      expect(effortAtTap([hit(EFFORT_HIT_LAYER_ID), hit(EFFORT_HIT_LAYER_ID, '')])).toBeNull();
+      expect(effortAtTap([hit(null, 'a1')])).toBeNull();
+    }
+  );
 });
 
 describe('effortAtTap on a section map', () => {

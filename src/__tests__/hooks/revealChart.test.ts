@@ -46,7 +46,7 @@ beforeEach(() => {
   mockReduceMotion = false;
 });
 
-describe('revealing a chart from the route', () => {
+describe('commands sent to the scroll view and the router when a chart is revealed from the route', () => {
   vaultIt('does nothing without a chart', async () => {
     const { result, scrollTo, prepare } = await setup(null);
 
@@ -122,7 +122,7 @@ describe('revealing a chart from the route', () => {
   });
 });
 
-describe('revealing a chart below a pinned header', () => {
+describe('scroll command offset when a chart is revealed below a pinned header', () => {
   it('lands the chart below the pinned height', async () => {
     const { result, scrollTo } = await setup('week');
     await act(() => result.current.onHeaderLayout(layoutAt(0, 42)));

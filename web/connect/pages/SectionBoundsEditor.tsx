@@ -25,10 +25,11 @@ import {
   undoOfEdit,
   escapeAction,
   shownBounds,
+  slid,
   type Handle,
   type Span,
 } from '../sectionBounds';
-import { Alert, Button, Card, ConfirmDialog, SegmentedControl } from '../ui';
+import { Alert, Button, Card, ConfirmDialog, RangeSlider, SegmentedControl } from '../ui';
 import type { Batch } from '../useBatch';
 import { leavesPage } from '../router';
 import { useLeaveGuard } from '../useLeaveGuard';
@@ -44,7 +45,7 @@ type Draft = { mode: EditMode; span: Span };
 export type BoundsEditing = {
   /** What the map draws and reports. */
   map: BoundsEditor | null;
-  /** The panel over the tabs; null while no edit is open. */
+  /** The panel that stands in the chart's place; null while no edit is open. */
   panel: ReactNode;
   begin: () => void;
   active: boolean;
@@ -98,6 +99,10 @@ export function useBoundsEditing(args: {
   const place = (handle: Handle, index: number | null) => {
     if (!draft || index === null) return;
     setDraft({ of: id, mode: draft.mode, span: moved(draft.span, handle, index, reach) });
+  };
+
+  const slide = (pair: readonly [number, number]) => {
+    if (draft) setDraft({ of: id, mode: draft.mode, span: slid(draft.span, pair, reach) });
   };
 
   const begin = () => setDraft({ of: id, mode: 'trim', span: { start: 0, end: line.length - 1 } });
@@ -191,6 +196,9 @@ export function useBoundsEditing(args: {
     <Card id="section-editor" label={t('connectPage.sections.editBounds')}>
       <h2 className="panel-title">{t('connectPage.sections.editBounds')}</h2>
       <p className="meta">{t('connectPage.sections.boundsHint')}</p>
+      <p className="meta" id="bounds-retime">
+        {t('connectPage.sections.boundsRetimeNote')}
+      </p>
       <dl className="facts section-facts">
         <dt>{t('connectPage.routes.sortDistance')}</dt>
         <dd id="bounds-length">{km(shown.metres) ?? '–'}</dd>
@@ -202,9 +210,17 @@ export function useBoundsEditing(args: {
           {t('connectPage.sections.boundsLaps', { count: preview.data.lapsRemeasured })}
         </p>
       ) : null}
+      <RangeSlider
+        className="editor-slider"
+        label={t('connectPage.sections.editBounds')}
+        min={reach.start}
+        max={reach.end}
+        value={[span.start, span.end]}
+        onChange={slide}
+        thumbLabels={[t('connectPage.sections.boundsStart'), t('connectPage.sections.boundsEnd')]}
+      />
       {extension.data ? (
         <SegmentedControl
-          hideLabel
           className="editor-choice"
           label={t('connectPage.sections.boundsShow')}
           value={mode}

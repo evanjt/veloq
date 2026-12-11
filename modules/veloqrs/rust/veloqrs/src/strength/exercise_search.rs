@@ -166,9 +166,19 @@ mod tests {
     }
 
     #[test]
-    fn abbreviation_and_partial_words_find_the_target() {
+    fn abbreviations_and_prefixes_find_the_target() {
         let rel = favouring_target();
-        assert_eq!(english().search("db incline", &rel)[0], TARGET);
+        // (label, query)
+        let cases = [
+            (
+                "abbreviation_and_partial_words_find_the_target",
+                "db incline",
+            ),
+            ("prefixes_find_the_target", "bench incl"),
+        ];
+        for (label, query) in cases {
+            assert_eq!(english().search(query, &rel)[0], TARGET, "{label}");
+        }
     }
 
     #[test]
@@ -176,12 +186,6 @@ mod tests {
         let rel = favouring_target();
         assert_eq!(english().search("incline dumbel", &rel)[0], TARGET);
         assert_eq!(english().search("incline dumbbel", &rel)[0], TARGET);
-    }
-
-    #[test]
-    fn prefixes_find_the_target() {
-        let rel = favouring_target();
-        assert_eq!(english().search("bench incl", &rel)[0], TARGET);
     }
 
     #[test]

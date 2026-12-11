@@ -325,6 +325,7 @@ fn final_raw_pieces(run: &JunctionRun) -> Vec<(String, Vec<GpsPoint>)> {
 /// the visible carrier still holds its prior geometry, exactly. The debounce
 /// is a freeze while it lasts; only firing may move the drawn line.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn recut_debounce_keeps_prior_geometry() {
     let run = run_junction();
     let s = run
@@ -350,6 +351,7 @@ fn recut_debounce_keeps_prior_geometry() {
 /// durable-intent suppression keeps the corridor's raw pieces out of the
 /// visible catalogue entirely.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn accepted_section_never_adopts() {
     let jc = junction_corpus();
     let (mut engine, dir) = fresh_engine();
@@ -407,6 +409,7 @@ fn accepted_section_never_adopts() {
 /// Expected behaviour: the visible section adopts the batch geometry on that
 /// very step (agreement carries never debounce), under its existing id.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn agreement_carry_adopts_batch_geometry_immediately() {
     let c = agreement_corpus();
     let (mut engine, _dir) = fresh_engine();
@@ -446,6 +449,7 @@ fn agreement_carry_adopts_batch_geometry_immediately() {
 /// visible counterpart and the pre-split trunk geometry is gone from the
 /// visible catalogue.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn fired_recut_adopts_batch_pieces() {
     let run = run_junction();
     let s = run.first_split_step.expect("corpus never split the trunk");
@@ -483,6 +487,7 @@ fn fired_recut_adopts_batch_pieces() {
 /// Expected behaviour: the adopted geometry is persisted, survives the load
 /// round-trip, and a detect over the unchanged activity set does not move it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn adopted_geometry_survives_restart_and_resync() {
     let run = run_junction();
     let pieces = final_raw_pieces(&run);
@@ -532,6 +537,7 @@ fn adopted_geometry_survives_restart_and_resync() {
 /// (spans measured against the old geometry) would silently poison the PR
 /// completeness filter and every pace readout.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn adoption_recomputes_portions_against_new_geometry() {
     let run = run_junction();
     let pieces = final_raw_pieces(&run);
@@ -589,6 +595,7 @@ fn adoption_recomputes_portions_against_new_geometry() {
 /// never re-stamps while the id lives. Today the registry payload never
 /// learns the stamped value, so every save re-stamps it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn created_at_is_stable_across_applies() {
     let c = agreement_corpus();
     let (mut engine, _dir) = fresh_engine();

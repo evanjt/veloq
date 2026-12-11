@@ -1072,6 +1072,34 @@ mod series {
         }
     }
 
+    /// Scenario: a steady lap and one that fades after halfway, asked for the
+    /// time gap.
+    ///
+    /// Expected behaviour: the faster lap is zero along the grid, and the
+    /// slower one is level to 500 m and ends 100 / 3.2 - 100 / 4 = 6.25 s per
+    /// 100 m later, 31.25 s behind at 1,000 m. A series not asked for stays
+    /// absent.
+    #[test]
+    fn the_time_gap_is_zero_for_the_leading_lap_and_rises_for_the_slower_one() {
+        let laps_in = reference_and_fading();
+        let got = read(
+            &laps_in,
+            &Streams::new(),
+            &["steady", "fading"],
+            &[Kind::TimeGap],
+        )
+        .expect("series");
+        let steady = got.laps[0].time_gap.as_ref().expect("steady gap");
+        let fading = got.laps[1].time_gap.as_ref().expect("fading gap");
+        assert_eq!(steady.len(), 101);
+        for (k, gap) in steady.iter().enumerate() {
+            assert_near(*gap, 0.0, 0.01, &format!("leading gap at {} m", k * 10));
+        }
+        assert_near(fading[50], 0.0, 0.01, "gap at halfway");
+        assert_near(fading[100], 31.25, 0.5, "gap at the end");
+        assert!(got.laps[0].speed.is_none(), "speed was not asked for");
+    }
+
     /// Scenario: the same ramp ridden the other way along the section.
     ///
     /// Expected behaviour: the lap is on its own axis from the far end, as its

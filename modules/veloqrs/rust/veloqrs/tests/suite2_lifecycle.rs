@@ -22,6 +22,7 @@ fn corpus() -> LifecycleCorpus {
 /// the next trigger re-detects the whole library under the new config instead of
 /// short-circuiting on the seen activities.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn config_change_reanalyses() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();
@@ -48,6 +49,7 @@ fn config_change_reanalyses() {
 /// drops the gone member, and the processed set is cleared so the next detect
 /// re-derives the library without it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn remove_activity_purges_evidence() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();

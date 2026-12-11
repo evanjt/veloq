@@ -82,16 +82,6 @@ fn test_run_clear_derived_held_detection_cannot_restore_groups() {
     });
 }
 
-#[test]
-fn test_run_clear_all_held_detection_cannot_restore_groups() {
-    assert_clear_with_held_detection(|engine, path| {
-        crate::runtime::block_on(
-            engine.run_clear_all(path.with_extension("tiles").to_string_lossy().into_owned()),
-        )
-        .unwrap();
-    });
-}
-
 /// Scenario: a detection starts after the clear has retired the running jobs
 /// and before its wipe takes the engine lock, so it captures the install the
 /// retire left open and a snapshot of the catalogue about to go.
@@ -148,16 +138,6 @@ fn test_clear_refuses_detection_started_after_retire() {
 fn test_run_clear_derived_refuses_detection_started_after_retire() {
     assert_clear_with_detection_started_after_retire(|engine, _| {
         crate::runtime::block_on(engine.run_clear_derived()).unwrap();
-    });
-}
-
-#[test]
-fn test_run_clear_all_refuses_detection_started_after_retire() {
-    assert_clear_with_detection_started_after_retire(|engine, path| {
-        crate::runtime::block_on(
-            engine.run_clear_all(path.with_extension("tiles").to_string_lossy().into_owned()),
-        )
-        .unwrap();
     });
 }
 

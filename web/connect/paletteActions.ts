@@ -4,7 +4,8 @@
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
-import { IMPORT_EXPORT_HREF } from './settings';
+import { EXPORT_HREF } from './library';
+import { SETTING_ROWS, settingRowHref, type SettingRow } from './settings';
 
 export type PageAction = { id: string; label: string; run: () => void };
 
@@ -15,7 +16,19 @@ export function openAddress(href: string): void {
 
 /** The palette action that opens the import and export pane. */
 export function exportLibraryAction(label: string, navigate: (href: string) => void): PageAction {
-  return { id: 'export-library', label, run: () => navigate(IMPORT_EXPORT_HREF) };
+  return { id: 'export-library', label, run: () => navigate(EXPORT_HREF) };
+}
+
+/** One palette action per setting row, each opening the row's section with the row in focus. */
+export function settingRowActions(
+  label: (row: SettingRow) => string,
+  navigate: (href: string) => void
+): PageAction[] {
+  return SETTING_ROWS.map((row) => ({
+    id: `setting-${row.id}`,
+    label: label(row),
+    run: () => navigate(settingRowHref(row)),
+  }));
 }
 
 let held: readonly PageAction[] = [];

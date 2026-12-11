@@ -1,80 +1,73 @@
 .settings-page {
   display: grid;
   grid-template-columns: var(--web-layout-sidebar) minmax(0, var(--web-layout-form-max));
-  gap: var(--web-space-xl);
+  gap: var(--web-space-md);
   align-items: start;
 }
 
-#settings-list {
+/* The sidebar column holds the search field over the section list. It is the grid item that
+   sticks, so the list stays in view beside the pane; the list's own sticky would be bounded by
+   this column, so it is released here. */
+.settings-side {
   position: sticky;
   top: var(--web-space-md);
-}
-
-#settings-list .settings-group-title {
-  margin: var(--web-space-md) 0 var(--web-space-xs);
-  padding: 0 var(--web-space-sm);
-  font-size: var(--web-type-caption-size);
-  line-height: var(--web-type-caption-line);
-  font-weight: 600;
-  color: var(--colour-text-secondary);
-  text-transform: none;
-}
-
-#settings-list ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-#settings-list a {
   display: flex;
-  align-items: center;
-  min-height: var(--web-size-row);
-  padding: 0 var(--web-space-sm);
-  border-radius: var(--web-radius-md);
-  color: var(--colour-text-primary);
-  text-decoration: none;
-  font-size: var(--web-type-small-size);
-  line-height: var(--web-type-small-line);
+  flex-direction: column;
+  gap: var(--web-space-sm);
+  min-width: 0;
 }
 
-#settings-list a:hover {
-  background: var(--colour-state-hover);
+.settings-side > .section-list {
+  position: static;
 }
 
-#settings-list a:focus-visible {
-  outline: var(--focus-width) solid var(--colour-focus-ring);
-  outline-offset: calc(-1 * var(--focus-offset));
-}
-
-#settings-list a[aria-current='true'] {
-  font-weight: 600;
-  background: var(--colour-state-pressed);
-}
-
+/* The shown section: the pane's one line, then its card. */
 .settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-sm-plus);
   min-width: 0;
   font-size: var(--web-type-body-size);
   line-height: var(--web-type-body-line);
 }
 
+.settings-form > .note {
+  margin: 0;
+  color: var(--colour-text-secondary);
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+}
+
 .settings-form .panel-title {
-  margin: 0 0 var(--web-space-xs);
   font-size: var(--web-type-heading-size);
   line-height: var(--web-type-heading-line);
 }
 
-.settings-landing {
-  display: grid;
-  gap: var(--web-space-md);
-  min-width: 0;
+/* A section's card names the section in body type above its rows, and is as wide as one form
+   row: the label column, the gap and the control column, inside its padding. */
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-sm);
+  max-width: calc(
+    var(--web-layout-label-min) + var(--web-layout-control-max) + 3 * var(--web-space-md)
+  );
 }
 
-.settings-facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  column-gap: var(--web-space-lg);
+.settings-card .panel-title {
+  font-size: var(--web-type-body-size);
+  line-height: var(--web-type-body-line);
+  font-weight: 600;
+}
+
+/* A value read from the phone is a form row: the label column, then the value. */
+.settings-facts,
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-sm);
   margin: 0;
+  padding: 0;
 }
 
 .settings-facts dt,
@@ -83,12 +76,12 @@
   min-height: var(--web-size-row);
   display: flex;
   align-items: center;
-  border-bottom: var(--stroke-1) solid var(--colour-border);
-  font-size: var(--web-type-small-size);
 }
 
-.settings-facts dt {
-  color: var(--colour-text-secondary);
+.settings-facts dt,
+.settings-row .settings-label {
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
 }
 
 .settings-table {
@@ -127,29 +120,12 @@
   white-space: normal;
 }
 
-#thresholds-pane #settings-zones {
-  margin-top: var(--web-space-lg);
-}
-
-#settings .hint,
-#settings dl.readonly dd {
-  color: var(--colour-text-secondary);
-}
-
 .settings-list {
   list-style: none;
-  margin: 0;
-  padding: 0;
 }
 
-.settings-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--web-space-md);
-  min-height: var(--web-size-row);
-  padding: var(--web-space-xs) 0;
-  border-bottom: var(--stroke-1) solid var(--colour-border);
+.settings-kept {
+  color: var(--colour-text-secondary);
 }
 
 #import {
@@ -157,32 +133,48 @@
   max-width: var(--web-layout-form-max);
 }
 
-@media (min-width: 68.75rem) {
-  .settings-form {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, var(--web-layout-control-max));
-    column-gap: var(--web-space-xl);
-    align-items: start;
-  }
-
-  .settings-form > * {
-    grid-column: 1;
-  }
-
-  /* A pane whose note sits inside it, not beside it, takes the whole form. */
-  .settings-form:not(:has(> .note)) > * {
-    grid-column: 1 / -1;
-  }
-
-  .settings-form > .note {
-    grid-column: 2;
-    grid-row: 2;
-    margin: 0;
-  }
-}
-
 @media (max-width: 45rem) {
   .settings-page {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The chart and the change table side by side, one column when the pane is narrow. */
+.thresholds-history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--web-space-md);
+  align-items: start;
+}
+
+@media (max-width: 60rem) {
+  .thresholds-history {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The export builder: form, scope and summary stack, then sit in three columns on a wide page. */
+.export-builder {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--web-space-md);
+}
+
+.export-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-sm);
+  min-width: 0;
+}
+
+#export-summary {
+  padding: var(--web-space-md);
+  border: var(--stroke-1) solid var(--colour-border);
+  border-radius: var(--web-radius-md);
+}
+
+@media (min-width: 80rem) {
+  .export-builder {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

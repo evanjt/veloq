@@ -8,6 +8,7 @@ import type { FfiExercisePickerRow } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { Button, ToggleButton } from '@/shared/ui/Button';
+import { useKeyboardUp } from '@/shared/ui/KeyboardClearance';
 import { Row } from '@/shared/ui/Row';
 import { SearchBar } from '@/shared/ui/SearchBar';
 import { sheetScrollProps } from '@/shared/ui/SheetScrollView';
@@ -52,6 +53,9 @@ export function ExercisePicker({ gender, after = null, onPick }: ExercisePickerP
   const roles = bodyDiagram[isDark ? 'dark' : 'light'];
   const [filter, setFilter] = useState<PickerFilterState>(EMPTY_PICKER_FILTER);
   const data = useExercisePicker(filter, after);
+  // The body pair is the tallest thing in the sheet, and with the keyboard up the results below
+  // the search field have no room, so the body gives up its space while the keyboard is open.
+  const keyboardUp = useKeyboardUp();
 
   const tappable = useMemo(() => new Set(data.muscles.map((m) => m.slug)), [data.muscles]);
   const bodyData = useMemo<ExtendedBodyPart[]>(
@@ -89,16 +93,18 @@ export function ExercisePicker({ gender, after = null, onPick }: ExercisePickerP
         })}
       </View>
 
-      <BodyPairWithLoupe
-        data={bodyData}
-        selectedSlug={filter.muscle}
-        gender={gender}
-        maxScale={BODY_MAX_SCALE}
-        colors={roles.steps}
-        onMuscleTap={onMuscleTap}
-        tappableSlugs={tappable}
-        accessibilityLabel={t('strength.picker.bodyHint')}
-      />
+      {keyboardUp ? null : (
+        <BodyPairWithLoupe
+          data={bodyData}
+          selectedSlug={filter.muscle}
+          gender={gender}
+          maxScale={BODY_MAX_SCALE}
+          colors={roles.steps}
+          onMuscleTap={onMuscleTap}
+          tappableSlugs={tappable}
+          accessibilityLabel={t('strength.picker.bodyHint')}
+        />
+      )}
 
       {filter.region ? (
         <Button

@@ -15,7 +15,7 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-it('opens the selected exercise history from the strength list', async () => {
+it('pushes the exercise history route when an exercise row is pressed', async () => {
   await render(
     <StrengthExerciseList
       selectedVolume={{

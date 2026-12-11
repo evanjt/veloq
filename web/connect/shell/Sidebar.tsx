@@ -1,7 +1,8 @@
-// The sidebar: the pages in their groups, collapsing to icons. Settings sits
-// apart at the foot. The choice is kept in this browser.
+// The sidebar: the pages in their groups, each with the letter after `g` that
+// opens it, collapsing to icons whose tooltip names the page and its chord. The
+// foot group sits apart. The choice is kept in this browser.
 
-import { useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { NAV, type NavKey } from '../pages';
@@ -14,32 +15,45 @@ import { NavLink } from '../ui/NavLink';
 /** Where the browser keeps whether the sidebar is collapsed. */
 export const SIDEBAR_KEY = 'veloq-connect-sidebar';
 
+/** The choice while storage refuses it, so a blocked browser still collapses the sidebar for the visit. */
+let unkept: boolean | null = null;
+const listeners = new Set<() => void>();
+
 function readCollapsed(): boolean {
   try {
     return localStorage.getItem(SIDEBAR_KEY) === 'collapsed';
   } catch {
-    return false;
+    return unkept ?? false;
   }
 }
 
-function keepCollapsed(collapsed: boolean) {
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function setCollapsed(collapsed: boolean) {
   try {
     localStorage.setItem(SIDEBAR_KEY, collapsed ? 'collapsed' : 'expanded');
   } catch {
     // A browser that refuses storage still collapses the sidebar for this visit.
+    unkept = collapsed;
   }
+  for (const listen of listeners) listen();
+}
+
+/** The sidebar's state and the setter that keeps it; every reader redraws on a change. */
+export function useCollapsedChoice(): [collapsed: boolean, set: (collapsed: boolean) => void] {
+  const collapsed = useSyncExternalStore(subscribe, readCollapsed, () => false);
+  return [collapsed, setCollapsed];
 }
 
 /** The sidebar's state and the control that flips it, shared with the shell that sizes its column. */
 export function useCollapsed(): [collapsed: boolean, toggle: () => void] {
-  const [collapsed, setCollapsed] = useState(readCollapsed);
-  return [
-    collapsed,
-    () => {
-      keepCollapsed(!collapsed);
-      setCollapsed(!collapsed);
-    },
-  ];
+  const [collapsed, set] = useCollapsedChoice();
+  return [collapsed, () => set(!collapsed)];
 }
 
 export function Sidebar({
@@ -47,12 +61,15 @@ export function Sidebar({
   route,
   collapsed,
   onToggle,
+  chords,
 }: {
   current: NavKey | null;
   /** The address held, whose analysis scope the analysis entries keep. */
   route?: Route;
   collapsed: boolean;
   onToggle: () => void;
+  /** Whether the single-key shortcuts are on, so the chords work and are shown. */
+  chords: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -85,15 +102,18 @@ export function Sidebar({
           <ul>
             {group.entries.map((entry) => {
               const selected = entry.key === current;
+              const keys = chords ? `g ${entry.chord}` : undefined;
+              const name = t(entry.title);
               return (
                 <li key={entry.key}>
                   <NavLink
                     href={route ? write(carryScope(route, parse(entry.href))) : entry.href}
                     tab={entry.key}
                     current={selected}
-                    title={collapsed ? t(entry.title) : undefined}
+                    title={collapsed ? (keys ? `${name}   ${keys}` : name) : undefined}
+                    keys={keys}
                     icon={<RailGlyph icon={entry.icon} selected={selected} />}
-                    label={<span className="label">{t(entry.title)}</span>}
+                    label={<span className="label">{name}</span>}
                   />
                 </li>
               );

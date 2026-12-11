@@ -1,7 +1,7 @@
 /**
  * The one switch in the app. Every other file draws a switch through this one or
- * through `SwitchRow`, and `scripts/lint-switch-owner.mjs` refuses any other
- * import of a switch, so the colours and the name cannot drift per screen.
+ * through `SwitchRow`, and the ESLint config refuses any other import of a
+ * switch, so the colours and the name cannot drift per screen.
  *
  * It is Paper's `Switch`, which is the platform's own control with theme colours.
  * The colours come from the theme and never from the caller. The on track is

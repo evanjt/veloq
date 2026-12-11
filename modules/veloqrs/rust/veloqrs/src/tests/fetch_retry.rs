@@ -197,7 +197,11 @@ fn ids(count: usize) -> Vec<String> {
 }
 
 fn budgeted(budget: Budget) -> Arc<Governor> {
-    Arc::new(Governor::new(1000, Box::new(NoopPolicy)).with_budget(budget, None, || 0.0))
+    Arc::new(
+        Governor::new(1000, Box::new(NoopPolicy))
+            .without_backoff_waits()
+            .with_budget(budget, None, || 0.0),
+    )
 }
 
 fn bulk_run(
@@ -587,6 +591,7 @@ fn given_up_ids() -> Vec<String> {
 /// run leaves a backoff behind, which a later settled run would meet as owed,
 /// so each run starts without one.
 fn fail_until_given_up(server: &FakeServer, id: &str) {
+    let _short = crate::persistence::attempts::ShortBackoff::hold();
     let governor = budgeted(Budget::new(0));
     for _ in 0..crate::persistence::TRACK_FAILURE_LIMIT {
         let result = bulk_run(server, vec![id.to_string()], &governor);
@@ -595,6 +600,10 @@ fn fail_until_given_up(server: &FakeServer, id: &str) {
             .expect("engine")
             .expect("backoff cleared");
     }
+    assert!(
+        !governor.skipped_backoff().is_zero(),
+        "the failed runs counted no retry backoff"
+    );
     assert_eq!(given_up_ids(), vec![id.to_string()]);
 }
 
@@ -636,8 +645,10 @@ fn retry_now_asks_again_for_a_track_the_engine_gave_up_on() {
 
     assert!(answer.started, "{answer:?}");
     assert_eq!(answer.held_until_ms, None);
+    // The track is stored before the pass gives its lease back, so the wait
+    // covers the release too, or the row check reads the lease as still held.
     wait_until("the pass never landed the track", || {
-        given_up_ids().is_empty() && owed_now().is_empty()
+        given_up_ids().is_empty() && owed_now().is_empty() && attempts_for(&id).is_none()
     });
     assert!(
         server.requests() > asked,

@@ -347,8 +347,24 @@ mod carry_tests {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_lone_excluded_lap_far_from_the_only_rebuilt_row_carries_nothing() {
-        assert!(assign_carried_exclusions(&carry(&[500], &[100]), &[108]).is_empty());
+    fn a_lone_excluded_lap_carries_only_onto_a_row_near_it() {
+        // (label, the rebuilt rows the carry is assigned to)
+        let cases = [
+            (
+                "a_lone_excluded_lap_far_from_the_only_rebuilt_row_carries_nothing",
+                vec![108],
+            ),
+            (
+                "a_carry_that_would_exclude_every_rebuilt_row_is_dropped_when_a_lap_was_included",
+                vec![505],
+            ),
+        ];
+        for (label, rows) in cases {
+            assert!(
+                assign_carried_exclusions(&carry(&[500], &[100]), &rows).is_empty(),
+                "{label}"
+            );
+        }
     }
 
     #[test]
@@ -367,12 +383,6 @@ mod carry_tests {
             assign_carried_exclusions(&carry(&[100, 500], &[]), &[100, 500]),
             vec![100, 500]
         );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_carry_that_would_exclude_every_rebuilt_row_is_dropped_when_a_lap_was_included() {
-        assert!(assign_carried_exclusions(&carry(&[500], &[100]), &[505]).is_empty());
     }
 
     #[test]

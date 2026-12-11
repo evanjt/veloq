@@ -37,6 +37,8 @@ import {
   useHeatmapPreference,
 } from '@/features/maps';
 import { resolveFocusActivityId } from '@/features/maps';
+import { useRoutePreview, useSectionPreview } from '@/features/routes/light';
+import { useActivityPreview } from '@/features/activity/light';
 import {
   ComponentErrorBoundary,
   ErrorState,
@@ -427,6 +429,9 @@ function MapScreenContent() {
                 style={StyleSheet.absoluteFill}
               />
               <RegionalMapView
+                useRoutePreview={useRoutePreview}
+                useSectionPreview={useSectionPreview}
+                useActivityPreview={useActivityPreview}
                 activities={displayActivities}
                 routeCount={routeCount}
                 routeLines={routeLines}

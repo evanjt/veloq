@@ -10,10 +10,7 @@
 // Sets:
 //   commit       correctness and data guards, run by pre-commit
 //   data         the data guards alone
-//   landing      the commit set and the style guards, run by the land gate (scripts/land-gate.sh)
-//                on the merged tree, a guard that names `paths` only when the landing touches them.
-//                The style guards are in it because a hand landing runs them: a landing that
-//                skipped them left main failing guards that then refused every hand landing
+//   landing      the commit set and the style guards, run by a hand landing and CI
 //   land         every kind, run by the merge gates
 //   all          the same as land, run by CI through `npm run audit`
 //   environment  the worktree checks alone, `npm run doctor`
@@ -293,23 +290,7 @@ const GUARDS = [
     paths: ['modules/veloqrs/', 'src/', 'package.json'],
     cmd: tsx('ffi-usage-report.ts', '--check'),
     catches:
-      'an engine export no TypeScript caller reaches and no list accounts for, or a list row for an export that is now called or gone',
-  },
-  {
-    name: 'ffi:client-reach',
-    kind: 'correctness',
-    paths: ['modules/veloqrs/', 'src/', 'package.json'],
-    cmd: tsx('ffi-usage-report.ts', '--client', '--check'),
-    catches:
-      'an EngineClient method no production code calls, left for the next caller to reach for a fact a screen read already serves',
-  },
-  {
-    name: 'ffi:orphans:check',
-    kind: 'correctness',
-    paths: ['modules/veloqrs/', 'src/', 'package.json'],
-    cmd: node('engine-orphan-report.mjs', '--check'),
-    catches:
-      'an engine method only tests call, or none call, that the checked-in list does not account for',
+      'an engine export no TypeScript caller reaches and no list accounts for, or a list row for an export that is now called or gone, an EngineClient method no production code calls, left for the next caller to reach for a fact a screen read already serves, or an engine method only tests call, or none call, that the checked-in list does not account for',
   },
   {
     name: 'lint:engine-client-forwards',
@@ -812,13 +793,6 @@ const GUARDS = [
       'a jest.mock factory that replaces a whole package, leaving every export it omits undefined for the rest of the suite',
   },
   {
-    name: 'lint:test-timezone',
-    kind: 'correctness',
-    cmd: node('lint-test-timezone.mjs'),
-    catches:
-      'a Jest suite assigning process.env.TZ, which changes nothing after the worker has read its zone, so its timezone cases only ever run in the machine zone',
-  },
-  {
     name: 'lint:rust-manifests',
     kind: 'correctness',
     cmd: node('lint-rust-manifests.mjs'),
@@ -854,172 +828,6 @@ const GUARDS = [
       'a cache written off main, a schedule re-running an unchanged sha or skipping one measured red as green, a superseded main push read as red, a job no aggregator reports, a job skipped on what changed that its aggregator reads without the plan, so a required skip passes or every skip fails, benches linked or left unchecked, a native build copied outside its platform definition, a call passing inputs the definition does not declare, a cache key hashing what the build wrote, a native build whose identity one step sets rather than the job, a Rust lockfile no cargo audit scans on every change and on a schedule, a tag release that skips a store deploy and ends green with nothing uploaded, CI installing an unpinned CocoaPods that writes another Podfile.lock version than the machines, a job on a floating -latest runner whose image moves on a date GitHub sets and changes the generated bindings or a release build with no commit, a third-party action on a tag or branch that whoever holds its repository can move to code run beside the signing keys, an action pinned at a version that runs on Node 20, or a dispatch input, event field or head ref expanded inside a run body or an action script, where the value runs as shell commands',
   },
   {
-    name: 'lint:counted-translation',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'counted-translation'),
-    catches: 'a numeric expression joined to a bare translated noun on the same line',
-  },
-  {
-    name: 'lint:joined-translations',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'joined-translations'),
-    catches:
-      'two translations set side by side, which keeps English word order in every language and reorders a saved activity name',
-  },
-  {
-    name: 'lint:static-loading-glyph',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'static-loading-glyph'),
-    catches: 'a wait drawn as the static loading glyph, which never turns',
-  },
-  {
-    name: 'lint:chrome-glyphs',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-source-rules.mjs', 'scripts/lib/'],
-    cmd: node('lint-source-rules.mjs', '--rule', 'chrome-glyphs'),
-    catches:
-      "a share or delete action drawn with the other platform's glyph, or with a second glyph for the same role",
-  },
-  {
-    name: 'lint:decorative-icons',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'decorative-icons'),
-    catches:
-      'an icon glyph drawn outside the shared Icon, which a screen reader stops on and reads as a private-use character',
-  },
-  {
-    name: 'lint:paper-spinner',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-source-rules.mjs', 'scripts/lib/'],
-    cmd: node('lint-source-rules.mjs', '--rule', 'paper-spinner'),
-    catches:
-      "Paper's ActivityIndicator, a drawn Material arc that puts a second spinner style beside the system indicator on iOS",
-  },
-  {
-    name: 'lint:bare-refresh-control',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-source-rules.mjs', 'scripts/lib/'],
-    cmd: node('lint-source-rules.mjs', '--rule', 'bare-refresh-control'),
-    catches:
-      "a screen's own pull-to-refresh control, which draws Android's light disc and default arc in the dark theme and skips the pull haptic",
-  },
-  {
-    name: 'lint:bare-spinner',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-source-rules.mjs', 'scripts/lib/'],
-    cmd: node('lint-source-rules.mjs', '--rule', 'bare-spinner'),
-    catches:
-      "react-native's ActivityIndicator drawn outside Spinner and Button, a wait in the wrong colour for the theme that names nothing to a screen reader",
-  },
-  {
-    name: 'lint:lone-spinner-in-padding',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-source-rules.mjs', 'scripts/lib/'],
-    cmd: node('lint-source-rules.mjs', '--rule', 'lone-spinner-in-padding'),
-    catches:
-      'a spinner alone in a box sized by its padding, which the content it waits for replaces at another height and so moves everything below it',
-  },
-  {
-    name: 'lint:coverage-hooks-read',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'coverage-hooks-read'),
-    catches: 'a coverage hook reading around a subscription trigger, which goes stale after a sync',
-  },
-  {
-    name: 'lint:picker-default-period',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'picker-default-period'),
-    catches: 'a period picker opening on a literal of its own rather than the shared default',
-  },
-  {
-    name: 'lint:insight-targets',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'insight-targets'),
-    catches: 'an insight card sending the athlete to the Insights tab the sheet was opened from',
-  },
-  {
-    name: 'lint:glyph-stacks',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'glyph-stacks'),
-    catches:
-      'a 3D map label with no bundled text-font, which fetches its glyphs off the network and 404s',
-  },
-  {
-    name: 'lint:metrics-one-writer',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'metrics-one-writer'),
-    catches:
-      'a TypeScript activity_metrics write beside the engine writer, which replaces its row with a second precedence',
-  },
-  {
-    name: 'lint:one-library-open',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'one-library-open'),
-    catches: 'an engine open that leaves the library in the iOS device backup',
-  },
-  {
-    name: 'lint:one-back',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'one-back'),
-    catches:
-      'a back or close control that does nothing on a screen with no history, because it pops past the owner that falls back to the Feed',
-  },
-  {
-    name: 'lint:one-text-field',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'one-text-field'),
-    catches:
-      'a form input drawn outside the shared field, named by its placeholder alone and raising the light keyboard in the dark theme',
-  },
-  {
-    name: 'lint:shared-import-cycles',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'shared-import-cycles'),
-    catches:
-      'a cycle between modules under src/shared, whose initialisation order breaks on the one import that trips it',
-  },
-  {
-    name: 'lint:shared-ui-accessibility',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'shared-ui-accessibility'),
-    catches:
-      'a shared pressable with no accessibility role or label, inherited by every screen that adopts it',
-  },
-  {
-    name: 'lint:banner-live-region',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'banner-live-region'),
-    catches:
-      'an offline, save-error or sync banner that appears with no live region or announcement, so a screen reader says nothing',
-  },
-  {
-    name: 'lint:selected-state-accessibility',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'selected-state-accessibility'),
-    catches:
-      'a chip or pill whose selection shows only as a tint, so a screen reader never hears which one is chosen',
-  },
-  {
-    name: 'lint:invert-colors-opt-out',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'invert-colors-opt-out'),
-    catches: 'a photo or map surface that iOS Smart Invert turns into a negative',
-  },
-  {
-    name: 'lint:no-geocoding',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'no-geocoding'),
-    catches:
-      'athlete coordinates sent to a geocoder, through the platform API, a geocoding host in TypeScript or any engine file, or a geocoding module returning',
-  },
-  {
-    name: 'lint:unused-i18n-keys',
-    kind: 'style',
-    cmd: node('lint-source-rules.mjs', '--rule', 'unused-i18n-keys'),
-    catches:
-      'a locale key with no reader, left in all locales after the feature that used it went, and reads the whole tree',
-  },
-  {
     name: 'lint:unused-styles',
     kind: 'correctness',
     cmd: node('lint-unused-styles.mjs'),
@@ -1046,18 +854,11 @@ const GUARDS = [
       'a launcher shortcut drawable whose path data differs from the glyph the sport family list names',
   },
   {
-    name: 'lint:reachability',
+    name: 'lint:import-graph',
     kind: 'style',
-    cmd: node('reachability-audit.mjs'),
+    cmd: node('lint-import-graph.mjs'),
     catches:
-      'a module nothing imports, left behind after its caller went, and reads the whole tree',
-  },
-  {
-    name: 'lint:unused-exports',
-    kind: 'style',
-    cmd: node('lint-unused-exports.mjs'),
-    catches:
-      'an export, barrel line or star re-export that no import reaches, left behind after its only importer went, and reads the whole tree',
+      'a module nothing imports, or an export, barrel line or star re-export that no import reaches, each printed under its own rule, and reads the whole tree once',
   },
   {
     name: 'lint:generated-typechecked',
@@ -1094,25 +895,18 @@ const GUARDS = [
       'an engine call cast through unknown to a hand-written shape, so a renamed export or field passes the typecheck and fails on the device',
   },
   {
-    name: 'lint:em-dashes',
-    kind: 'style',
-    cmd: node('lint-em-dashes.mjs'),
+    name: 'lint:source-rules',
+    kind: 'correctness',
+    cmd: node('lint-source-rules.mjs'),
     catches:
-      'an em dash in prose, comments or a web page, written as the character or as its HTML reference, and reads the whole tree',
+      'a source rule broken, each failing rule printed under its own name with what it catches: translations joined or counted by hand, a wait drawn without motion or a second spinner, a hand-rolled header, a text colour that dims or drops its dark counterpart, a screen with two owners of one fact, a shared import cycle, a missing accessibility role, a geocoder, or a locale key nobody reads. Reads the union of their paths once and parses each file once',
   },
   {
-    name: 'lint:service-name',
+    name: 'lint:prose',
     kind: 'style',
-    cmd: node('lint-service-name.mjs'),
+    cmd: node('lint-prose.mjs'),
     catches:
-      'the data service named with a capital first letter in copy, where it writes its name in lower case, and reads the whole tree',
-  },
-  {
-    name: 'lint:jsdoc-tags',
-    kind: 'style',
-    cmd: node('lint-jsdoc-tags.mjs'),
-    catches:
-      'a JSDoc tag line (@param, @returns, @example, @throws, @fileoverview) in TypeScript, which style.md does not allow, and reads the whole tree',
+      'an em dash, a service name with a capital, a JSDoc tag, a comment citing a line, American spelling or a tracker id in a comment, each printed under its own rule, and reads the whole tree once',
   },
   {
     name: 'lint:question-titles',
@@ -1121,18 +915,6 @@ const GUARDS = [
     cmd: node('lint-question-titles.mjs'),
     catches:
       'a settings group header or info title phrased as a clause opening with a question word where a noun belongs',
-  },
-  {
-    name: 'lint:comment-line-refs',
-    kind: 'style',
-    cmd: node('lint-comment-line-refs.mjs'),
-    catches: 'a comment citing a line number, which drifts, and reads the whole tree',
-  },
-  {
-    name: 'lint:au-spelling',
-    kind: 'style',
-    cmd: node('lint-au-spelling.mjs'),
-    catches: 'American spelling in our own identifiers and prose, and reads the whole tree',
   },
   {
     name: 'lint:sentence-case',
@@ -1169,6 +951,14 @@ const GUARDS = [
       'a translation that drops or invents a placeholder, or a locale missing a plural form its counts select, which then reads in English',
   },
   {
+    name: 'lint:translation-keys',
+    kind: 'correctness',
+    paths: ['src/', 'web/connect/', 'scripts/lib/', 'scripts/lint-translation-keys.mjs'],
+    cmd: node('lint-translation-keys.mjs'),
+    catches:
+      'a source file passing `t` a key the reference bundle lacks, so the screen shows the key path where a label belongs',
+  },
+  {
     name: 'lint:locale-capitals',
     kind: 'style',
     paths: ['src/i18n/locales/', 'scripts/lib/', 'scripts/lint-locale-capitals.mjs'],
@@ -1186,12 +976,6 @@ const GUARDS = [
     kind: 'correctness',
     cmd: node('lint-insight-valence.mjs'),
     catches: 'a punitive second-person insight string in the English base or regional copy',
-  },
-  {
-    name: 'lint:audit-ids',
-    kind: 'style',
-    cmd: node('lint-audit-ids.mjs'),
-    catches: 'a task tracker id in a comment, which rots, and reads the whole tree',
   },
   {
     name: 'lint:exhaustive-deps-disables',
@@ -1288,46 +1072,11 @@ const GUARDS = [
       'a new press target that shows no focus ring, a pressable with no pressed state, a rendered Touchable control, a press wrapper that skips the platform press answer, or an icon glyph that takes a press itself',
   },
   {
-    name: 'lint:dialog-owner',
-    kind: 'correctness',
-    cmd: node('lint-dialog-owner.mjs'),
-    catches:
-      'a dialog raised with Alert.alert, which Android back and a scrim tap cannot dismiss, a failure notice titled with a bare generic error word, and a confirm button labelled Confirm rather than the action',
-  },
-  {
     name: 'lint:canvas-owner',
     kind: 'correctness',
     cmd: node('lint-canvas-owner.mjs'),
     catches:
       'a Skia canvas sized from layout or data growing past the GPU texture limit, which aborts the Android render thread with Invalid GrBackendTexture and kills the app',
-  },
-  {
-    name: 'lint:modal-owner',
-    kind: 'correctness',
-    cmd: node('lint-modal-owner.mjs'),
-    catches:
-      'a modal opened with Modal from react-native, which under a top banner inherits the stack inset of zero and draws its controls under the status bar',
-  },
-  {
-    name: 'lint:notice-owner',
-    kind: 'correctness',
-    cmd: node('lint-notice-owner.mjs'),
-    catches:
-      'a snackbar rendered outside the notice owner, which iOS does not announce and whose action times out under a screen reader',
-  },
-  {
-    name: 'lint:external-link-owner',
-    kind: 'correctness',
-    cmd: node('lint-external-link-owner.mjs'),
-    catches:
-      'a web page opened outside the app with no way back, or a store link that does nothing on a device with no store',
-  },
-  {
-    name: 'lint:haptics-owner',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-haptics-owner.mjs', 'scripts/lib/'],
-    cmd: node('lint-haptics-owner.mjs'),
-    catches: 'a haptic fired outside the one helper, with its own platform gate or no catch',
   },
   {
     name: 'lint:navigation-haptics',
@@ -1349,21 +1098,6 @@ const GUARDS = [
     cmd: node('lint-gesture-callbacks.mjs'),
     catches:
       'a worklet handing a callback straight to the JS thread, which keeps every closed screen it belonged to',
-  },
-  {
-    name: 'lint:sharing-owner',
-    kind: 'correctness',
-    cmd: node('lint-sharing-owner.mjs'),
-    catches:
-      'a second share path that skips the owner, so on Android the file reaches only the share chooser with no save to the device, the file goes out under its storage id or a generic type, the iPad popover points at nothing, or a missing share sheet fails silently',
-  },
-  {
-    name: 'lint:switch-owner',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-switch-owner.mjs', 'scripts/lib/'],
-    cmd: node('lint-switch-owner.mjs'),
-    catches:
-      'a switch drawing its own colours or carrying no name, so an off state falls under 3:1 or a screen reader reads no label',
   },
   {
     name: 'lint:hold-durations',
@@ -1390,6 +1124,28 @@ const GUARDS = [
   {
     name: 'lint:unchecked-index',
     kind: 'style',
+    // The TypeScript the project compiles, by the prefixes it reaches: the include set in
+    // tsconfig.json and the scripts and modules its imports pull in. Tests are exempt from the
+    // count, and the JavaScript the tests read is not checked, so neither is listed. A landing
+    // that changes none of these cannot move the count.
+    paths: [
+      'src/',
+      'web/',
+      'modules/veloq-',
+      'modules/veloqrs/src/',
+      'oauth-proxy/src/',
+      'scripts/lib/',
+      'scripts/store-',
+      'scripts/connect-',
+      'scripts/site-copy.ts',
+      'scripts/validate-store-metadata.ts',
+      'scripts/lint-unchecked-index.mjs',
+      'scripts/unchecked-index-baseline.json',
+      'app.json',
+      'package.json',
+      'package-lock.json',
+      'tsconfig',
+    ],
     // It runs tsc over the whole tree. On a 32-core host with no device build running, cold (no
     // incremental build info) it took 73.5 s and 88.1 s at a 1-minute load of 11 to 14, and warm
     // 9.3 s and 7.3 s at a load of 21. Beside a debug device build (Gradle assembleDebug and the
@@ -1548,112 +1304,7 @@ const GUARDS = [
       'a sentence or a new label set at the 9 or 10px floor, except licence and attribution text',
   },
   {
-    name: 'lint:style-font-weight',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'font-weight'),
-    catches:
-      'a font weight written by hand instead of read from a typography role, or a weight of 500, which a platform with static font files draws as 400 or 600',
-  },
-  {
-    name: 'lint:style-line-height',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'line-height'),
-    catches:
-      'a line height written by hand, which drifts from the size it was paired with in the typography role',
-  },
-  {
-    name: 'lint:style-letter-spacing',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'letter-spacing'),
-    catches: 'tracking written by hand instead of read from a typography role',
-  },
-  {
-    name: 'lint:style-font-family',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'font-family'),
-    catches: 'a font family named in a component, which bypasses the type scale and a font change',
-  },
-  {
-    name: 'lint:style-font-style',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'font-style'),
-    catches: 'italic text, which the design language does not draw',
-  },
-  {
-    name: 'lint:style-border-width',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'border-width'),
-    catches: 'a border or rule width written by hand, a fourth hairline weight nobody chose',
-  },
-  {
-    name: 'lint:style-stroke-width',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'stroke-width'),
-    catches:
-      'a chart or glyph stroke width written by hand, so two charts draw the same line at two weights',
-  },
-  {
-    name: 'lint:style-icon-size',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'icon-size'),
-    catches: 'an icon drawn at a size written by hand, off the icon ladder',
-  },
-  {
-    name: 'lint:style-shadow',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'shadow'),
-    catches:
-      'an elevation or shadow written by hand instead of a shadows preset, which drifts between platforms',
-  },
-  {
-    name: 'lint:style-opacity',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'opacity'),
-    catches: 'an opacity written by hand instead of an opacity step',
-  },
-  {
-    name: 'lint:style-alpha',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'alpha'),
-    catches:
-      'a colour alpha written by hand, through colorWithOpacity or a hex suffix, instead of an opacity step',
-  },
-  {
-    name: 'lint:style-status-tints',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'status-tint'),
-    catches:
-      'a notice ground or edge tinted from a status hue by hand, which disagrees with the banner of its tone',
-  },
-  {
-    name: 'lint:style-z-index',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'z-index'),
-    catches:
-      'a layer written by hand, so two floating pieces can share a layer or cover each other',
-  },
-  {
-    name: 'lint:style-motion',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'motion'),
-    catches: 'an animation duration or delay written by hand instead of a named duration',
-  },
-  {
-    name: 'lint:style-size',
+    name: 'lint:style-literals',
     kind: 'style',
     paths: [
       'src/',
@@ -1661,47 +1312,9 @@ const GUARDS = [
       'scripts/style-size-geometry.json',
       'scripts/lib/',
     ],
-    cmd: node('lint-style-literals.mjs', '--class', 'size'),
+    cmd: node('lint-style-literals.mjs'),
     catches:
-      'an icon tile, avatar, dot or handle sized by hand, so the same element draws at two sizes on two screens, or a new size no token or listed geometry accounts for',
-  },
-  {
-    name: 'lint:style-containers',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'container'),
-    catches:
-      'a card, button, chip, field, banner, sheet header or row drawn by hand outside src/shared/ui',
-  },
-  {
-    name: 'lint:style-badges',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'badge'),
-    catches: 'a new hand-built badge or pill with its own radius, padding and tint',
-  },
-  {
-    name: 'lint:style-theme-imports',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'theme-import'),
-    catches: 'a style value imported from inside src/theme rather than its one index',
-  },
-  {
-    name: 'lint:style-combos',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'style-combo'),
-    catches:
-      'a text role and its colour, a row layout or a screen ground restated in a StyleSheet, so the same element draws differently on two screens',
-  },
-  {
-    name: 'lint:style-layout-constants',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-style-literals.mjs', 'scripts/lib/'],
-    cmd: node('lint-style-literals.mjs', '--class', 'layout-constant'),
-    catches:
-      'a gap, radius, padding or margin constant set to a bare number, which the scale rules that read style properties do not see',
+      'a style value written by hand where a token in src/theme owns it, named by class with the rule it breaks: weight, line height, tracking, family, borders, strokes, icon sizes, shadows, opacity, tints, layers, motion, sizes, containers, badges, theme imports, restated style shapes and layout constants',
   },
   {
     name: 'check:style-owners',
@@ -1768,55 +1381,12 @@ const GUARDS = [
       'an unguarded array expansion under set -u in a Maestro script, which passes on bash 5 and stops the suite on macOS bash 3.2',
   },
   {
-    name: 'lint:native-header',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-source-rules.mjs', 'scripts/lib/'],
-    cmd: node('lint-source-rules.mjs', '--rule', 'native-header'),
-    catches:
-      'a screen drawing its own back button or header row, or the root stack turning the native header off',
-  },
-  {
-    name: 'lint:large-title-scroll',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'large-title-scroll'),
-    catches:
-      'a large-title route whose scroll view does not inset its content, which leaves the content under the title at rest on iOS',
-  },
-  {
-    name: 'lint:ground-token-text',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-source-rules.mjs', 'scripts/lib/'],
-    cmd: node('lint-source-rules.mjs', '--rule', 'ground-token-text'),
-    catches: 'a ground token colouring text, a hue that answers to no contrast bar',
-  },
-  {
-    name: 'lint:disabled-ink-content',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-source-rules.mjs', 'scripts/lib/'],
-    cmd: node('lint-source-rules.mjs', '--rule', 'disabled-ink-content'),
-    catches: 'disabled-grade ink on live content',
-  },
-  {
-    name: 'lint:dark-counterpart',
-    kind: 'style',
-    paths: ['src/', 'scripts/lint-source-rules.mjs', 'scripts/lib/'],
-    cmd: node('lint-source-rules.mjs', '--rule', 'dark-counterpart'),
-    catches: 'a light-only text, ground or border colour drawn in dark mode',
-  },
-  {
     name: 'lint:light-only-roles',
     kind: 'style',
     paths: ['src/', 'scripts/lint-light-only-roles.mjs', 'scripts/lib/'],
     cmd: node('lint-light-only-roles.mjs'),
     catches:
       'a bare light primary drawn on a dark ground, or a raw brand ramp step read outside the theme, in a file whose count only falls',
-  },
-  {
-    name: 'lint:dimmed-text',
-    kind: 'correctness',
-    cmd: node('lint-source-rules.mjs', '--rule', 'dimmed-text'),
-    catches:
-      'text dimmed below its token by a style opacity or a colour built at an alpha, which the token contrast test cannot see',
   },
   {
     name: 'lint:widget-layouts',
@@ -1880,6 +1450,28 @@ const GUARDS = [
     cmd: node('lint-cargo-config-reach.mjs'),
     catches:
       'a worktree outside the directory whose cargo config caps jobs and names the corpus, and reads the whole tree',
+  },
+  {
+    name: 'lint:test-placement',
+    kind: 'style',
+    paths: [
+      'src/__tests__/',
+      'config/suite-ceilings.json',
+      'config/jest.tooling.js',
+      'scripts/lint-test-placement.mjs',
+      'scripts/lib/',
+    ],
+    cmd: node('lint-test-placement.mjs'),
+    catches:
+      'a per-bug test file, a second test file for a unit that already has one, a test that matches the text of a source file, or an app-side Jest file count that grows back',
+  },
+  {
+    name: 'lint:guard-count',
+    kind: 'style',
+    paths: ['config/suite-ceilings.json', 'scripts/run-guards.mjs', 'scripts/lint-guard-count.mjs'],
+    cmd: node('lint-guard-count.mjs'),
+    catches:
+      'a landing set that grows past its ceiling with no guard retired or merged, so every landing and CI run pays for checks nobody counted',
   },
   {
     name: 'check:no-install-gate',

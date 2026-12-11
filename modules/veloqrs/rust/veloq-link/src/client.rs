@@ -802,9 +802,15 @@ mod tests {
     fn a_new_code_spelled_in_fours_reads_back_as_itself() {
         let code = new_code().unwrap();
         assert_eq!(code.len(), CODE_CHARS);
-        assert!(code.bytes().all(|byte| CODE_ALPHABET.contains(&byte)), "{code}");
+        assert!(
+            code.bytes().all(|byte| CODE_ALPHABET.contains(&byte)),
+            "{code}"
+        );
         let spelled = spelled_code(&code);
-        assert_eq!(spelled.split('-').map(str::len).collect::<Vec<_>>(), [4, 4, 4]);
+        assert_eq!(
+            spelled.split('-').map(str::len).collect::<Vec<_>>(),
+            [4, 4, 4]
+        );
         assert_eq!(normalised_code(&spelled), Some(code));
     }
 }

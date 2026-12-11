@@ -89,7 +89,33 @@ const nativeStrings = require('@/../src/plugins/nativeStrings.js');
 const androidWidgetPlugin = require('@/../src/plugins/with-android-widget.js');
 
 const ROOT = path.join(__dirname, '../../..');
-const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const diskReads = new Map<string, number>();
+const realReadFileSync = fs.readFileSync;
+jest.spyOn(fs, 'readFileSync').mockImplementation(((
+  file: fs.PathOrFileDescriptor,
+  ...rest: never[]
+) => {
+  if (
+    typeof file === 'string' &&
+    file.startsWith(ROOT) &&
+    !file.includes('node_modules') &&
+    !/\.(?:[cm]?[jt]sx?|json)$/.test(file)
+  ) {
+    diskReads.set(file, (diskReads.get(file) ?? 0) + 1);
+  }
+  return (realReadFileSync as (...a: unknown[]) => unknown)(file, ...rest);
+}) as typeof fs.readFileSync);
+const texts = new Map<string, string>();
+/** A file's text, read from disk the first time any case asks for it. */
+const readAbs = (file: string): string => {
+  let text = texts.get(file);
+  if (text === undefined) {
+    text = fs.readFileSync(file, 'utf8');
+    texts.set(file, text);
+  }
+  return text;
+};
+const read = (rel: string) => readAbs(path.join(ROOT, rel));
 const GENERATED = 'modules/veloqrs/src/generated/veloqrs.ts';
 const RUST = 'modules/veloqrs/rust/veloqrs/src';
 /** The shared link crate, which owns the frame layout and the protocol versions. */
@@ -1723,7 +1749,7 @@ const CONTRACTS: Contract[] = [
 function holds(side: Side): void {
   const full = path.join(ROOT, side.file);
   expect(fs.existsSync(full)).toBe(true);
-  const text = fs.readFileSync(full, 'utf8');
+  const text = readAbs(full);
   if (side.has !== undefined) {
     if (typeof side.has === 'string') expect(text).toContain(side.has);
     else expect(text).toMatch(side.has);
@@ -1788,16 +1814,14 @@ function walk(dir: string, ext: string): string[] {
 /** Every `Java_pkg_Class_method` the crate exports. */
 function rustJniSymbols(): string[] {
   return walk(path.join(ROOT, 'modules/veloqrs/rust/veloqrs/src'), '.rs').flatMap((file) =>
-    [...fs.readFileSync(file, 'utf8').matchAll(/pub extern "system" fn (Java_[A-Za-z0-9_]+)/g)].map(
-      (m) => m[1]
-    )
+    [...readAbs(file).matchAll(/pub extern "system" fn (Java_[A-Za-z0-9_]+)/g)].map((m) => m[1])
   );
 }
 
 /** The symbol the JVM looks up for every `native` method a Java class declares. */
 function javaNativeSymbols(): string[] {
   return walk(path.join(ROOT, 'modules/veloqrs/android/src/main/java'), '.java').flatMap((file) => {
-    const body = fs.readFileSync(file, 'utf8');
+    const body = readAbs(file);
     const pkg = /package ([\w.]+);/.exec(body)?.[1];
     const cls = /class (\w+)/.exec(body)?.[1];
     if (!pkg || !cls) return [];
@@ -1886,8 +1910,7 @@ const LIVE_ACTIVITY = 'widget/ios/VeloqWidget/RecordingActivityAttributes.swift'
 function widgetSwift(): string[] {
   return ['widget/ios/VeloqWidget', 'widget/ios/shared'].flatMap((dir) =>
     walk(path.join(ROOT, dir), '.swift').map((file) =>
-      fs
-        .readFileSync(file, 'utf8')
+      readAbs(file)
         .split('\n')
         .filter((line) => !/^\s*\/\//.test(line))
         .join('\n')
@@ -1965,7 +1988,7 @@ function androidStringReads(): string[] {
     ...walk(path.join(ROOT, 'widget/android'), '.kt'),
     ...walk(path.join(ROOT, 'widget/android'), '.xml'),
   ]
-    .map((file) => fs.readFileSync(file, 'utf8'))
+    .map((file) => readAbs(file))
     .flatMap((text) => [...text.matchAll(/(?:R\.string\.|@string\/)(\w+)/g)].map((m) => m[1]));
   const poster = [
     ...read(
@@ -2193,9 +2216,7 @@ const SETS: SetContract[] = [
     atLeast: 1,
     a: () =>
       walk(path.join(ROOT, PUSH), '.swift').flatMap((file) =>
-        [
-          ...fs.readFileSync(file, 'utf8').matchAll(/String\(localized:\s*"((?:[^"\\]|\\.)*)"/g),
-        ].map((m) => m[1])
+        [...readAbs(file).matchAll(/String\(localized:\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1])
       ),
     b: () => nativeStrings.PUSH_EXTENSION_STRINGS.map((entry: { key: string }) => entry.key),
   },
@@ -2701,10 +2722,7 @@ describe('the app links the open-export page at the path the site publishes it',
 
 describe('the connect page and the engine ask the same STUN server', () => {
   it('names one host and port on both sides', () => {
-    const rust = fs.readFileSync(
-      path.join(__dirname, '../../../modules/veloqrs/rust/veloq-link/src/stun.rs'),
-      'utf8'
-    );
+    const rust = read('modules/veloqrs/rust/veloq-link/src/stun.rs');
     const engine = /pub const SERVER: &str = "([^"]+)";/.exec(rust)?.[1];
     expect(engine).toBeDefined();
     expect(STUN_SERVER).toBe(`stun:${engine}`);
@@ -2936,10 +2954,7 @@ describe('the connect page schema follows the engine', () => {
 
 describe('every exercise in the engine catalogue has a label in every locale', () => {
   const catalogueKeys = (): string[] => {
-    const table = fs.readFileSync(
-      path.join(__dirname, '../../../modules/veloqrs/rust/veloqrs/src/strength/catalogue_table.rs'),
-      'utf8'
-    );
+    const table = read('modules/veloqrs/rust/veloqrs/src/strength/catalogue_table.rs');
     return [...new Set([...table.matchAll(/^ {8}"([a-z0-9_]+)",$/gm)].map((m) => m[1]))];
   };
   // Locales that carry only the words that differ from the language they fall back to.
@@ -2981,4 +2996,9 @@ describe('every exercise in the engine catalogue has a label in every locale', (
     );
     expect(stray).toEqual([]);
   });
+});
+
+it('reads each native source file from disk once', () => {
+  const repeated = [...diskReads].filter(([, n]) => n > 1).map(([file, n]) => `${file} x${n}`);
+  expect(repeated).toEqual([]);
 });

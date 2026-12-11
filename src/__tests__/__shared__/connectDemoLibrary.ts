@@ -108,6 +108,17 @@ export function demoScript(
           rows: results['fitness.loads'].days,
           rest: {},
         },
+        'calendar.screen': {
+          field: 'days',
+          bounds: 'day',
+          rows: results['calendar.screen'].days,
+          spans: { field: 'weeks', rows: results['calendar.screen'].weeks },
+          rest: {
+            today: results['calendar.screen'].today,
+            firstWeekday: results['calendar.screen'].firstWeekday,
+            plannedWindow: results['calendar.screen'].plannedWindow,
+          },
+        },
       },
     },
     device: 'Sam’s phone',

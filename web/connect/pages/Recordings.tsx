@@ -1,6 +1,8 @@
 // The recordings on this phone: one table, newest first, sorted by the column
-// the hash names. Uploads and deletes stay on the phone, so the table only reads.
+// the hash names, with the focused recording previewed at the right. Uploads and
+// deletes stay on the phone, so the page only reads, and says so once.
 
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { clock, km, localDateTime } from '../format';
@@ -17,12 +19,22 @@ import type { Methods } from '../schema';
 import { useSportName, useUploadStatusName } from '../names';
 import { knownStatus, uploadTone } from '../recordingStatus';
 import { Reading } from '../shell/StatePanes';
-import { Badge, DataTable, EmptyState, type Column } from '../ui';
+import {
+  Badge,
+  Card,
+  CardHeader,
+  DataTable,
+  EmptyState,
+  LinkButton,
+  PreviewFrame,
+  type Column,
+} from '../ui';
 import { useSelectionExport } from '../useSelectionExport';
 import { filterCount, matchesFilter, readFilterText, withFilterText } from '../ui/filterText';
 import { useFilterDraft } from '../useFilterDraft';
 import { useTableLabels } from '../tableLabels';
 import { useRead } from '../useRead';
+import { LibraryFrame } from './LibraryFrame';
 
 type Recording = Methods['recordings.list']['result']['recordings'][number];
 
@@ -34,6 +46,49 @@ const DEFAULT = { column: 'started', descending: true } as const;
 
 /** The columns whose first sort is largest first. */
 const DESCENDING_FIRST: readonly RecordingColumn[] = ['started', 'distance', 'duration'];
+
+/** The focused recording: its name, when and what, its figures and the link that opens it. */
+function RecordingPreview({ row }: { row: Recording }) {
+  const { t } = useTranslation();
+  const sportName = useSportName();
+  const statusName = useUploadStatusName();
+  const figures: [string, string | null][] = [
+    [t('connectPage.columns.distance'), km(row.distanceMeters)],
+    [t('connectPage.recordings.duration'), clock(row.durationSeconds)],
+    [
+      t('connectPage.facts.climbing'),
+      row.elevationGain == null ? null : `${Math.round(row.elevationGain)} m`,
+    ],
+    [t('connectPage.recordings.upload'), statusName(knownStatus(row.uploadStatus))],
+  ];
+  return (
+    <Card label={row.name}>
+      <div className="recordings-preview-head">
+        <h2>{row.name}</h2>
+        <p className="meta">
+          {[localDateTime(row.startTime), sportName(row.activityType)].filter(Boolean).join(' · ')}
+        </p>
+      </div>
+      <dl className="recordings-preview-figures">
+        {figures
+          .filter(([, value]) => value)
+          .map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+      </dl>
+      <LinkButton
+        variant="primary"
+        size="sm"
+        href={write({ screen: 'recording', id: row.id, query: [] })}
+      >
+        {t('connectPage.recordings.open')}
+      </LinkButton>
+    </Card>
+  );
+}
 
 function RecordingsTable({ rows, route }: { rows: Recording[]; route: Route }) {
   const { t } = useTranslation();
@@ -83,6 +138,7 @@ function RecordingsTable({ rows, route }: { rows: Recording[]; route: Route }) {
       key: 'sport',
       header: t('connectPage.columns.sport'),
       sortable: true,
+      defaultHidden: true,
       cell: (row) => sportName(row.activityType),
     },
     {
@@ -117,43 +173,58 @@ function RecordingsTable({ rows, route }: { rows: Recording[]; route: Route }) {
       cell: (row) => row.lastError ?? '',
     },
   ];
+  const ordered = orderRows(shown, order, (row, column) => values[column](row));
+  // The preview follows the row the keyboard or the pointer last focused, the first until then.
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const focused = ordered.find((row) => row.id === focusedId) ?? ordered[0] ?? null;
   return (
-    <DataTable
-      label={t('connectPage.recordings.heading')}
-      tableId="recordings"
-      labels={labels}
-      filter={{
-        id: 'search',
-        label: t('connectPage.filter.recordings'),
-        clearLabel: t('connectPage.filter.clear'),
-        value: draft,
-        onChange: setDraft,
-        count: filterCount(shown.length, rows.length),
-        countText: (count) => t('connectPage.filter.count', count),
-      }}
-      selectable
-      bulkActions={exports}
-      columns={columns}
-      rows={orderRows(shown, order, (row, column) => values[column](row))}
-      rowKey={(row) => row.id}
-      rowAction="open"
-      href={(row) => write({ screen: 'recording', id: row.id, query: [] })}
-      sort={sortProp(order)}
-      onSort={(key) =>
-        go(
-          writeTableOrder(
-            route,
-            'recordings',
-            nextOrder(
-              order,
-              key as RecordingColumn,
-              DESCENDING_FIRST.includes(key as RecordingColumn)
-            ),
-            DEFAULT
-          )
-        )
-      }
-    />
+    <div className="recordings-list">
+      <Card label={t('connectPage.recordings.listTitle')}>
+        <CardHeader title={t('connectPage.recordings.listTitle')} />
+        <DataTable
+          label={t('connectPage.recordings.heading')}
+          tableId="recordings"
+          labels={labels}
+          filter={{
+            id: 'search',
+            label: t('connectPage.filter.recordings'),
+            clearLabel: t('connectPage.filter.clear'),
+            value: draft,
+            onChange: setDraft,
+            count: filterCount(shown.length, rows.length),
+            countText: (count) => t('connectPage.filter.count', count),
+          }}
+          selectable
+          bulkActions={exports}
+          columns={columns}
+          rows={ordered}
+          rowKey={(row) => row.id}
+          selectedKey={focused?.id ?? null}
+          onRowClick={(row) => setFocusedId(row.id)}
+          onActiveChange={(row) => setFocusedId(row.id)}
+          rowAction="open"
+          href={(row) => write({ screen: 'recording', id: row.id, query: [] })}
+          sort={sortProp(order)}
+          onSort={(key) =>
+            go(
+              writeTableOrder(
+                route,
+                'recordings',
+                nextOrder(
+                  order,
+                  key as RecordingColumn,
+                  DESCENDING_FIRST.includes(key as RecordingColumn)
+                ),
+                DEFAULT
+              )
+            )
+          }
+        />
+      </Card>
+      <PreviewFrame id="recordings-preview" label={t('connectPage.recordings.preview')}>
+        {focused === null ? null : <RecordingPreview row={focused} />}
+      </PreviewFrame>
+    </div>
   );
 }
 
@@ -161,22 +232,24 @@ export function RecordingsPage({ route }: { route: Route }) {
   const { t } = useTranslation();
   const read = useRead('recordings.list', {});
   return (
-    <section id="recordings">
-      <p className="page-intro">{t('connectPage.recordings.intro')}</p>
-      <Reading read={read} subject="connectPage.recordings.heading">
-        {(answer) =>
-          answer.recordings.length === 0 ? (
-            <EmptyState
-              title={t('recording.library.empty')}
-              detail={t('recording.library.emptyHint')}
-            />
-          ) : (
-            <div id="recordings-list">
-              <RecordingsTable rows={answer.recordings} route={route} />
-            </div>
-          )
-        }
-      </Reading>
-    </section>
+    <LibraryFrame current="#/recordings">
+      <section id="recordings">
+        <p className="page-intro">{t('connectPage.recordings.intro')}</p>
+        <Reading read={read} subject="connectPage.recordings.heading">
+          {(answer) =>
+            answer.recordings.length === 0 ? (
+              <EmptyState
+                title={t('recording.library.empty')}
+                detail={t('recording.library.emptyHint')}
+              />
+            ) : (
+              <div id="recordings-list">
+                <RecordingsTable rows={answer.recordings} route={route} />
+              </div>
+            )
+          }
+        </Reading>
+      </section>
+    </LibraryFrame>
   );
 }

@@ -37,6 +37,8 @@ const mockAthlete: { data: { garminSyncsActivities?: boolean } } = { data: {} };
 jest.mock('@/shared/app/useAthlete', () => ({ useAthlete: () => mockAthlete }));
 jest.mock('@/features/settings/lib/autobackup', () => ({
   isAutoBackupEnabled: () => false,
+  backupMovedNoticeDue: () => false,
+  subscribeBackupMovedNotice: () => () => undefined,
 }));
 jest.mock('@/features/settings/lib/notificationService', () => ({
   requestNotificationPermission: jest.fn(),

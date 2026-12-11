@@ -1,13 +1,14 @@
 import { getSetting, removeSetting, setSetting } from '@/shared/storage';
 import type { AppleWellnessStore } from './appleHealthWellness';
 
-const SINCE_KEY = 'apple_health.wellness_since';
+// A new key reads every day once more, so a corrected platform sleep total replaces a stored one.
+const SINCE_KEY = 'apple_health.wellness_read_from';
 const ENABLED_KEY = 'apple_health.wellness_enabled';
 
 /**
  * Where the Apple Health wellness read stands: whether the athlete turned it
  * on for the source, and the first day not yet read. Both are held in the
- * engine's settings, so a library wipe clears them.
+ * engine's settings, which a wipe keeps, so the wipe forgets them by name.
  */
 export const appleWellnessStore: AppleWellnessStore & {
   isEnabled(): Promise<boolean>;

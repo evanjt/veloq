@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One style property class, held to its owner in `src/theme`.
+// Every style property class, held to its owner in `src/theme`, in one pass over `src`.
 //
 // `scripts/lib/styleValues.mjs` lists every class and its owner. The ESLint
 // scale rules refuse a literal colour, font size, spacing and radius outright;
@@ -10,6 +10,9 @@
 // baseline fails, a file the baseline never listed fails, and a file the tree
 // has already beaten fails with the command that lowers it, so ground a sweep
 // takes cannot be given away again.
+//
+// With no `--class` every ratcheted class runs over one read and one parse of each file, and a
+// class that fails is printed under its own name with its `catches` line. `--class` runs one.
 //
 // `--lower` is the lander's mode, run by `lower-style-baselines.mjs` before the
 // gates: a tree above its baseline still fails and nothing is written, and a
@@ -28,7 +31,7 @@
 // with its reason. A size past the listing counts against the baseline as any other, and a
 // listing above what the file holds, or one with no reason, fails, so the list only shrinks.
 //
-// Usage: node scripts/lint-style-literals.mjs --class <name> [--root <dir>]
+// Usage: node scripts/lint-style-literals.mjs [--class <name>] [--root <dir>]
 //        [--baseline <file>] [--geometry <file>] [--write | --lower] [--list]
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -56,22 +59,24 @@ const WRITE = process.argv.includes('--write');
 const LIST = process.argv.includes('--list');
 const LOWER = process.argv.includes('--lower');
 
-const ratcheted = STYLE_CLASSES.filter((c) => c.guard?.startsWith('lint:style-'));
-const cls = ratcheted.find((c) => c.name === CLASS);
-if (!cls) {
+const ratcheted = STYLE_CLASSES.filter((c) => c.guard === 'lint:style-literals');
+const selected = CLASS === undefined ? ratcheted : ratcheted.filter((c) => c.name === CLASS);
+if (selected.length === 0) {
   console.error(
     `lint-style-literals: --class takes one of ${ratcheted.map((c) => c.name).join(', ')}`
   );
   process.exit(2);
 }
-const BASELINE_FILE = resolve(
-  flag('--baseline') ?? join(HERE, cls.baseline ?? 'style-literal-baseline.json')
-);
+
+const OFF_SCALE = 'font-weight-off-scale';
+const baselineFileOf = (cls) =>
+  resolve(flag('--baseline') ?? join(HERE, cls.baseline ?? 'style-literal-baseline.json'));
+const has = (name) => selected.some((c) => c.name === name);
 
 /** Per file, the sizes it draws that are its own geometry, and why. */
 let geometry = {};
 const geometryProblems = [];
-if (CLASS === 'size') {
+if (has('size')) {
   const file = resolve(flag('--geometry') ?? join(HERE, 'style-size-geometry.json'));
   try {
     geometry = JSON.parse(readFileSync(file, 'utf8'));
@@ -85,26 +90,36 @@ if (CLASS === 'size') {
 }
 
 const sources = treeSources(ROOT, ['src']);
-refuseEmptyListing(sources, `style ${CLASS} guard`);
+refuseEmptyListing(sources, 'style literals guard');
 
 /** The counts by baseline key, then file, and the sites behind them. */
-const counts = { [CLASS]: {} };
-const sites = { [CLASS]: {} };
-const OFF_SCALE = 'font-weight-off-scale';
-if (CLASS === 'font-weight') {
+const counts = {};
+const sites = {};
+/** The class each baseline key belongs to. */
+const classOf = {};
+for (const c of selected) {
+  counts[c.name] = {};
+  sites[c.name] = {};
+  classOf[c.name] = c;
+}
+const offScaleOn = has('font-weight');
+if (offScaleOn) {
   counts[OFF_SCALE] = {};
   sites[OFF_SCALE] = {};
+  classOf[OFF_SCALE] = selected.find((c) => c.name === 'font-weight');
 }
 
+let parsed = 0;
 for (const [rel, bytes] of sources) {
   if (!/\.tsx?$/.test(rel)) continue;
-  const inScope = judgedFor(CLASS, rel);
-  const offScaleScope = CLASS === 'font-weight' && !/(^|\/)(__tests__|__mocks__)\//.test(rel);
-  if (!inScope && !offScaleScope) continue;
+  const judging = selected.filter((c) => judgedFor(c.name, rel));
+  const offScaleScope = offScaleOn && !/(^|\/)(__tests__|__mocks__)\//.test(rel);
+  if (judging.length === 0 && !offScaleScope) continue;
   const sf = parse(rel, bytes.toString('utf8'));
-  if (inScope) {
-    const all = literalSites(sf, CLASS);
-    const allowed = geometry[rel]?.sites ?? 0;
+  parsed += 1;
+  for (const { name } of judging) {
+    const all = literalSites(sf, name);
+    const allowed = name === 'size' ? (geometry[rel]?.sites ?? 0) : 0;
     if (allowed > all.length) {
       geometryProblems.push(
         `${rel} holds ${all.length} sizes and is listed for ${allowed}: lower its listing`
@@ -112,8 +127,8 @@ for (const [rel, bytes] of sources) {
     }
     const found = allowed > 0 ? all.slice(allowed) : all;
     if (found.length > 0) {
-      counts[CLASS][rel] = found.length;
-      sites[CLASS][rel] = found;
+      counts[name][rel] = found.length;
+      sites[name][rel] = found;
     }
   }
   if (offScaleScope && !/\.test\.tsx?$/.test(rel)) {
@@ -128,10 +143,13 @@ for (const [rel, bytes] of sources) {
 for (const rel of Object.keys(geometry)) {
   if (!sources.has(rel)) geometryProblems.push(`${rel} holds 0 sizes and is listed: remove it`);
 }
-if (geometryProblems.length > 0 && !LIST) {
+// A listing that is off fails the size class alone: the other classes are still judged, and
+// `--lower` leaves the size baseline as it was.
+const geometryOff = geometryProblems.length > 0 && !LIST;
+if (geometryOff) {
   console.error('The size geometry listing in scripts/style-size-geometry.json is off:\n');
   for (const problem of geometryProblems) console.error(`  ${problem}`);
-  process.exit(1);
+  if (WRITE) process.exit(1);
 }
 
 const sorted = (record) =>
@@ -147,31 +165,45 @@ if (LIST) {
   process.exit(0);
 }
 
-let baseline = {};
-try {
-  baseline = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
-} catch (error) {
-  if (!WRITE) {
-    console.error(`style ${CLASS} guard: cannot read ${BASELINE_FILE}: ${error.message}`);
-    process.exit(1);
+console.log(`style literals: parsed ${parsed} source files`);
+
+/** The ratchet files read so far, by path. */
+const baselines = new Map();
+const baselineOf = (file) => {
+  if (!baselines.has(file)) {
+    try {
+      baselines.set(file, JSON.parse(readFileSync(file, 'utf8')));
+    } catch (error) {
+      if (!WRITE) {
+        console.error(`style literals guard: cannot read ${file}: ${error.message}`);
+        process.exit(1);
+      }
+      baselines.set(file, {});
+    }
   }
-}
+  return baselines.get(file);
+};
+const flush = () => {
+  for (const [file, next] of baselines) {
+    writeFileSync(file, JSON.stringify(sorted(next), null, 2) + '\n');
+  }
+};
 
 if (WRITE) {
-  const next = { ...baseline };
-  for (const key of Object.keys(counts)) next[key] = sorted(counts[key]);
-  writeFileSync(BASELINE_FILE, JSON.stringify(sorted(next), null, 2) + '\n');
   for (const key of Object.keys(counts)) {
+    const file = baselineFileOf(classOf[key]);
+    baselineOf(file)[key] = sorted(counts[key]);
     console.log(
       `style ${key} baseline written: ${total(counts[key])} across ${Object.keys(counts[key]).length} files`
     );
   }
+  flush();
   process.exit(0);
 }
 
 /** Per key, the files above the baseline and the files below it. */
-const judged = Object.keys(counts).map((key) => {
-  const allowed = baseline[key] ?? {};
+const judgedKeys = Object.keys(counts).map((key) => {
+  const allowed = baselineOf(baselineFileOf(classOf[key]))[key] ?? {};
   const over = [];
   const under = [];
   for (const [file, n] of Object.entries(counts[key])) {
@@ -182,14 +214,15 @@ const judged = Object.keys(counts).map((key) => {
   for (const file of Object.keys(allowed)) {
     if (!(file in counts[key])) under.push([file, 0, allowed[file]]);
   }
-  return { key, over, under };
+  return { key, cls: classOf[key], over, under };
 });
 
-const reportOver = (key, over) => {
+const reportOver = ({ key, cls, over }) => {
   const instead =
     key === OFF_SCALE
       ? 'a weight of 400, 600 or 700: a 500 resolves to 400 or 600 by platform, and nothing is drawn above 700'
       : cls.instead;
+  console.error(`style-literals: ${key}: ${cls.catches}\n`);
   console.error(`A hand-written ${key} value above the baseline. Use ${instead}.\n`);
   for (const [file, n, ceiling] of over) {
     console.error(`  ${file}  ${n}, baseline ${ceiling}`);
@@ -198,35 +231,34 @@ const reportOver = (key, over) => {
 };
 
 if (LOWER) {
-  const above = judged.filter((j) => j.over.length > 0);
-  if (above.length > 0) {
-    for (const { key, over } of above) reportOver(key, over);
-    process.exit(1);
+  // A class above its baseline is left for the gate and lowers nothing; the others lower.
+  const aboveClasses = new Set(judgedKeys.filter((j) => j.over.length > 0).map((j) => j.cls.name));
+  if (geometryOff) aboveClasses.add('size');
+  for (const j of judgedKeys) if (j.over.length > 0) reportOver(j);
+  const beaten = judgedKeys.filter((j) => j.under.length > 0 && !aboveClasses.has(j.cls.name));
+  for (const { key, cls } of beaten) {
+    baselineOf(baselineFileOf(cls))[key] = sorted(counts[key]);
   }
-  const beaten = judged.filter((j) => j.under.length > 0).map((j) => j.key);
-  if (beaten.length > 0) {
-    const next = { ...baseline };
-    for (const key of beaten) next[key] = sorted(counts[key]);
-    writeFileSync(BASELINE_FILE, JSON.stringify(sorted(next), null, 2) + '\n');
-    for (const key of beaten) console.log(`lowered ${key}`);
-  }
-  process.exit(0);
+  if (beaten.length > 0) flush();
+  for (const { key } of beaten) console.log(`lowered ${key}`);
+  process.exit(aboveClasses.size > 0 ? 1 : 0);
 }
 
-let failed = false;
-for (const { key, over, under } of judged) {
+let failed = geometryOff;
+for (const j of judgedKeys) {
+  const { key, cls, over, under } = j;
   if (over.length === 0 && under.length === 0) {
     console.log(`style ${key} guard: ${total(counts[key])} sites, all at baseline.`);
     continue;
   }
   failed = true;
-  if (over.length > 0) reportOver(key, over);
+  if (over.length > 0) reportOver(j);
   if (under.length > 0) {
     console.error(
-      `\nThe tree has beaten its ${key} baseline. Lower it, so the ground stays taken:`
+      `\nstyle-literals: ${key}: the tree has beaten its ${key} baseline. Lower it, so the ground stays taken:`
     );
     for (const [file, n, ceiling] of under) console.error(`  ${file}  ${n}, baseline ${ceiling}`);
-    console.error(`\n  node scripts/lint-style-literals.mjs --class ${CLASS} --write`);
+    console.error(`\n  node scripts/lint-style-literals.mjs --class ${cls.name} --write`);
   }
 }
 process.exit(failed ? 1 : 0);

@@ -6,7 +6,7 @@ import { divergingRamp, routePaletteExpression, sectionPalette } from '@/theme/c
 import { colourIndexExpression } from '@/theme/palette';
 
 import { compareColoursOn } from './activityLayers';
-import { attemptColour, compareSet } from '../compare';
+import { attemptColour, compareSet, MAX_COMPARED } from '../compare';
 import type { Side } from '../routesDetail';
 import type { PickedFeature } from './hit';
 import { pagePalette, toneOf, type PageBase } from './style';
@@ -47,6 +47,9 @@ const DIMMED_LINE_OPACITY = 0.25;
 const OTHER_LINE_OPACITY = 0.5;
 const lit = ['case', ['boolean', ['feature-state', 'highlighted'], false]];
 const geo = (kind: string, key: string) => `veloq://geo/${kind}/${encodeURIComponent(key)}`;
+
+/** Where one section's line is read from. */
+export const sectionLineUrl = (sectionId: string) => geo('section', sectionId);
 
 type ListKind = 'routes' | 'sections';
 
@@ -136,6 +139,15 @@ export function sideColour(side: Side, base: PageBase): string {
  * kept mounted and shown only while it is the hovered one, the picked one, one of the compared
  * ones or one a brush on the chart covers. The picked one takes its side's colour.
  */
+/** Pixels between two chosen passes drawn side by side. */
+export const PASS_GAP_PX = 3;
+
+/**
+ * How far the `at`-th of `count` chosen passes is drawn beside the line, so passes of one stretch
+ * of ground lie side by side about it rather than one over another.
+ */
+export const passOffset = (at: number, count: number) => (at - (count - 1) / 2) * PASS_GAP_PX;
+
 export function routeDetailSpec(
   base: PageBase,
   groupId: string,
@@ -196,6 +208,7 @@ export function routeDetailSpec(
             ? sideColour(picked.side, base)
             : compareColoursOn(base)['line-1'],
         'line-width': member || picked?.id === id || brushed.includes(id) ? 5 : 4,
+        ...(member ? { 'line-offset': passOffset(together.indexOf(member), together.length) } : {}),
       },
       visible:
         member !== undefined || brushed.includes(id) || id === hoveredActivity || id === picked?.id,
@@ -246,11 +259,12 @@ export function sectionDetailSpec(
     entry.id,
     compareColoursOn(base)[entry.colour] ?? pagePalette(base).muted,
   ]);
-  const chosen = selected.length >= 2 ? selected.slice(0, 4) : [];
+  const chosen = selected.length >= 2 ? selected.slice(0, MAX_COMPARED) : [];
+  const offsets = chosen.flatMap((id, at) => [id, passOffset(at, chosen.length)]);
   return {
     sources: {
       'section-passes': { kind: 'geojson', data: geo('section-passes', sectionId) },
-      section: { kind: 'geojson', data: geo('section', sectionId) },
+      section: { kind: 'geojson', data: sectionLineUrl(sectionId) },
     },
     layers: [
       {
@@ -282,6 +296,7 @@ export function sectionDetailSpec(
             ? ['match', activity, ...colours, pagePalette(base).muted]
             : pagePalette(base).muted,
           'line-width': 4,
+          ...(offsets.length ? { 'line-offset': ['match', activity, ...offsets, 0] } : {}),
         },
       },
       {

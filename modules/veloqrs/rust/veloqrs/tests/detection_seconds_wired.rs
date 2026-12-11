@@ -158,6 +158,7 @@ fn an_untimed_pool_cuts_nothing_over_ground_the_lift_veto_marks() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_stored_stream_reaches_the_detector_and_frees_the_ground_it_clears() {
     let _serial_state = super::serial_state();
     let dir = tempfile::TempDir::new().unwrap();

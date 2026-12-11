@@ -53,13 +53,13 @@ describe('extractPushPayload', () => {
     expect(result.sourceShape).toBe('dataString');
   });
 
-  it('falls through garbage JSON in dataString to the flat shape', () => {
+  vaultIt('falls through garbage JSON in dataString to the flat shape', () => {
     const result = extractPushPayload({ data: { dataString: '{not json', ...WORKER_PAYLOAD } });
     expect(result.eventType).toBe('ACTIVITY_UPLOADED');
     expect(result.sourceShape).toBe('flat');
   });
 
-  it('tolerates a null activity_id (non-activity events)', () => {
+  vaultIt('tolerates a null activity_id (non-activity events)', () => {
     const result = extractPushPayload({
       data: { event_type: 'WELLNESS_UPDATED', athlete_id: 'i1', activity_id: null },
     });
@@ -84,7 +84,7 @@ describe('extractPushPayload', () => {
     expect(result.rawKeys).toEqual(['notification']);
   });
 
-  it('never throws on undefined, null, or primitive input', () => {
+  vaultIt('never throws on undefined, null, or primitive input', () => {
     for (const input of [undefined, null, 42, 'string', []]) {
       const result = extractPushPayload(input);
       expect(result.sourceShape).toBe('none');
@@ -117,7 +117,7 @@ describe('a link wake push', () => {
     }
   });
 
-  it('carries no wake when the id is missing or the event is another', () => {
+  vaultIt('carries no wake when the id is missing or the event is another', () => {
     expect(
       extractPushPayload({ data: { event_type: 'LINK_WAKE', kind: 'visible' } }).wake
     ).toBeUndefined();

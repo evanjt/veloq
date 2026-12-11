@@ -1,0 +1,75 @@
+// The drop target over the whole page: while files are dragged over any page, a layer says they
+// can be dropped, and a drop queues them in the import centre and opens it. A drop the import
+// pane took itself is left to it.
+
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { readDropped } from '../importFiles';
+import { queueFiles } from '../importQueue';
+import { IMPORT_EXPORT_HREF } from '../library';
+import { go, parse } from '../router';
+
+type Transfer = Parameters<typeof readDropped>[0] & { types?: ArrayLike<string> };
+
+/** Whether a drag carries files rather than text or a link from the page. */
+export const carriesFiles = (transfer: { types?: ArrayLike<string> } | null | undefined) =>
+  Array.from(transfer?.types ?? []).includes('Files');
+
+/** Queues the files of a drop on the page and opens the import centre on them. */
+export async function takePageDrop(
+  transfer: Transfer,
+  open: () => void = () => go(parse(IMPORT_EXPORT_HREF))
+): Promise<void> {
+  const entries = await readDropped(transfer);
+  queueFiles(entries);
+  open();
+}
+
+export function PageDrop({ enabled }: { enabled: boolean }) {
+  const { t } = useTranslation();
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    if (!enabled) return undefined;
+    // Entering a child fires before leaving its parent, so the layer shows while any is entered.
+    let depth = 0;
+    const enter = (event: DragEvent) => {
+      if (!carriesFiles(event.dataTransfer)) return;
+      depth += 1;
+      setOver(true);
+    };
+    const leave = (event: DragEvent) => {
+      if (!carriesFiles(event.dataTransfer)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setOver(false);
+    };
+    const overPage = (event: DragEvent) => {
+      if (carriesFiles(event.dataTransfer)) event.preventDefault();
+    };
+    const drop = (event: DragEvent) => {
+      depth = 0;
+      setOver(false);
+      if (event.defaultPrevented || !event.dataTransfer || !carriesFiles(event.dataTransfer)) {
+        return;
+      }
+      event.preventDefault();
+      void takePageDrop(event.dataTransfer).catch(() => undefined);
+    };
+    window.addEventListener('dragenter', enter);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('dragover', overPage);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragenter', enter);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('dragover', overPage);
+      window.removeEventListener('drop', drop);
+      setOver(false);
+    };
+  }, [enabled]);
+  return over ? (
+    <div id="page-drop" className="page-drop" aria-hidden="true">
+      <p>{t('connectPage.import.dropAnywhere')}</p>
+    </div>
+  ) : null;
+}

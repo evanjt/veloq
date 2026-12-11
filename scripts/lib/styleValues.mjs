@@ -87,35 +87,41 @@ export const STYLE_CLASSES = [
     name: 'font-weight',
     keys: ['fontWeight'],
     owner: ['typography'],
-    guard: 'lint:style-font-weight',
+    guard: 'lint:style-literals',
+    catches:
+      'a font weight written by hand instead of read from a typography role, or a weight of 500, which a platform with static font files draws as 400 or 600',
     instead: 'spread a typography role, which carries its weight',
   },
   {
     name: 'line-height',
     keys: ['lineHeight'],
     owner: ['typography'],
-    guard: 'lint:style-line-height',
+    guard: 'lint:style-literals',
+    catches:
+      'a line height written by hand, which drifts from the size it was paired with in the typography role',
     instead: 'spread a typography role, which carries its line height',
   },
   {
     name: 'letter-spacing',
     keys: ['letterSpacing'],
     owner: ['typography'],
-    guard: 'lint:style-letter-spacing',
+    guard: 'lint:style-literals',
+    catches: 'tracking written by hand instead of read from a typography role',
     instead: 'spread a typography role, which carries its tracking',
   },
   {
     name: 'font-family',
     keys: ['fontFamily'],
     owner: ['typography'],
-    guard: 'lint:style-font-family',
+    guard: 'lint:style-literals',
+    catches: 'a font family named in a component, which bypasses the type scale and a font change',
     instead: 'spread a typography role, which carries its family',
   },
   {
     name: 'font-style',
     keys: ['fontStyle'],
     owner: [],
-    guard: 'lint:style-font-style',
+    guard: 'eslint:italicSelector',
     instead: 'secondary text colour or an icon: the app draws no italic',
   },
   {
@@ -157,28 +163,34 @@ export const STYLE_CLASSES = [
     name: 'layout-constant',
     keys: [],
     owner: ['layout', 'spacing'],
-    guard: 'lint:style-layout-constants',
+    guard: 'lint:style-literals',
+    catches:
+      'a gap, radius, padding or margin constant set to a bare number, which the scale rules that read style properties do not see',
     instead: 'a layout, spacing or stroke token from src/theme, not a constant holding the number',
   },
   {
     name: 'border-width',
     keys: [...BORDER_WIDTH_KEYS],
     owner: ['stroke'],
-    guard: 'lint:style-border-width',
+    guard: 'lint:style-literals',
+    catches: 'a border or rule width written by hand, a fourth hairline weight nobody chose',
     instead: 'stroke.hairline, stroke.one, stroke.two or stroke.three, or 0 for none',
   },
   {
     name: 'stroke-width',
     keys: ['strokeWidth'],
     owner: [],
-    guard: 'lint:style-stroke-width',
+    guard: 'lint:style-literals',
+    catches:
+      'a chart or glyph stroke width written by hand, so two charts draw the same line at two weights',
     instead: 'a named stroke from src/theme',
   },
   {
     name: 'icon-size',
     keys: ['size'],
     owner: [],
-    guard: 'lint:style-icon-size',
+    guard: 'lint:style-literals',
+    catches: 'an icon drawn at a size written by hand, off the icon ladder',
     instead: 'an icon size from src/theme',
   },
   {
@@ -192,7 +204,9 @@ export const STYLE_CLASSES = [
       'createShadow',
     ],
     owner: ['shadows', 'createShadow', 'smallElementShadow'],
-    guard: 'lint:style-shadow',
+    guard: 'lint:style-literals',
+    catches:
+      'an elevation or shadow written by hand instead of a shadows preset, which drifts between platforms',
     instead: 'a shadows.* preset',
   },
   {
@@ -206,21 +220,26 @@ export const STYLE_CLASSES = [
     name: 'opacity',
     keys: ['opacity', 'activeOpacity'],
     owner: ['opacity'],
-    guard: 'lint:style-opacity',
+    guard: 'lint:style-literals',
+    catches: 'an opacity written by hand instead of an opacity step',
     instead: 'an opacity.* step, or the shared press feedback',
   },
   {
     name: 'alpha',
     keys: ['colorWithOpacity'],
     owner: ['colorWithOpacity', 'opacity'],
-    guard: 'lint:style-alpha',
+    guard: 'lint:style-literals',
+    catches:
+      'a colour alpha written by hand, through colorWithOpacity or a hex suffix, instead of an opacity step',
     instead: 'colorWithOpacity(token, opacity.<step>)',
   },
   {
     name: 'status-tint',
     keys: [],
     owner: ['colors', 'darkColors'],
-    guard: 'lint:style-status-tints',
+    guard: 'lint:style-literals',
+    catches:
+      'a notice ground or edge tinted from a status hue by hand, which disagrees with the banner of its tone',
     instead:
       'InlineNotice or NoticeBanner from src/shared/ui, or noticePalette, which reads the errorBg, warningBg and infoBg grounds',
   },
@@ -228,21 +247,26 @@ export const STYLE_CLASSES = [
     name: 'z-index',
     keys: ['zIndex'],
     owner: ['layers', 'floatingLayers'],
-    guard: 'lint:style-z-index',
+    guard: 'lint:style-literals',
+    catches:
+      'a layer written by hand, so two floating pieces can share a layer or cover each other',
     instead: 'a named layer from src/theme',
   },
   {
     name: 'motion',
     keys: ['duration', 'delay', 'withDelay'],
     owner: ['duration', 'easing', 'motionPairs', 'motionPresets', 'cameraMove'],
-    guard: 'lint:style-motion',
+    guard: 'lint:style-literals',
+    catches: 'an animation duration or delay written by hand instead of a named duration',
     instead: 'duration.<rung>, motionPresets.<pair> or cameraMove.<move> from src/theme',
   },
   {
     name: 'size',
     keys: [...SIZE_KEYS],
     owner: ['sizes', 'iconSize', 'controlHeight', 'layout', 'spacing'],
-    guard: 'lint:style-size',
+    guard: 'lint:style-literals',
+    catches:
+      'an icon tile, avatar, dot or handle sized by hand, so the same element draws at two sizes on two screens, or a new size no token or listed geometry accounts for',
     instead:
       'a sizes.*, iconSize.*, controlHeight.* or layout.* token from src/theme, a spacing.* step for an offset, or a listing with its reason in scripts/style-size-geometry.json for geometry only one component draws',
   },
@@ -250,7 +274,9 @@ export const STYLE_CLASSES = [
     name: 'container',
     keys: [],
     owner: [],
-    guard: 'lint:style-containers',
+    guard: 'lint:style-literals',
+    catches:
+      'a card, button, chip, field, banner, sheet header or row drawn by hand outside src/shared/ui',
     instead:
       'Card, Button, ToggleButtonRow, TextField, NoticeBanner, SheetHeader or Row from src/shared/ui',
   },
@@ -258,21 +284,25 @@ export const STYLE_CLASSES = [
     name: 'badge',
     keys: [],
     owner: [],
-    guard: 'lint:style-badges',
+    guard: 'lint:style-literals',
+    catches: 'a new hand-built badge or pill with its own radius, padding and tint',
     instead: 'Badge from src/shared/ui, with the tone that names what it means',
   },
   {
     name: 'theme-import',
     keys: [],
     owner: [],
-    guard: 'lint:style-theme-imports',
+    guard: 'lint:style-literals',
+    catches: 'a style value imported from inside src/theme rather than its one index',
     instead: "import from '@/theme', the one public surface",
   },
   {
     name: 'style-combo',
     keys: [],
     owner: [],
-    guard: 'lint:style-combos',
+    guard: 'lint:style-literals',
+    catches:
+      'a text role and its colour, a row layout or a screen ground restated in a StyleSheet, so the same element draws differently on two screens',
     baseline: 'style-combo-baseline.json',
     instead:
       'Txt for a role and its ink, Stack for a row layout, ScreenSafeAreaView or ScreenScrollView for a screen ground, from src/shared/ui',
@@ -625,14 +655,12 @@ const NUMBER = /^-?[0-9.]+$/;
 
 /**
  * Whether a literal is a value of the class: a weight may be written either
- * way, a family is a name, a style is only refused when it is italic, and
- * every other class is a number, so a string under a shared key such as an
- * `opacity` label is not one.
+ * way, a family is a name, and every other class is a number, so a string
+ * under a shared key such as an `opacity` label is not one.
  */
 function accepts(className, value, objects) {
   if (className === 'font-weight') return true;
   if (className === 'font-family') return !NUMBER.test(value);
-  if (className === 'font-style') return value === 'italic';
   return objects || NUMBER.test(value);
 }
 

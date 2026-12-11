@@ -7,11 +7,19 @@ import { SportIcons } from '@/shared/activity/SportIcons';
 import type { FrequentSection } from '@/types';
 import { useFocusOnAppear } from '@/shared/ui/useFocusOnAppear';
 import { MapPopup } from './MapPopup';
+import { pageEfforts, type MapPagePreview } from './pageEfforts';
 
 import { iconSize } from '@/theme';
 
+/** What the section page leads with beyond the summary: its best and latest attempt. */
+export type MapSectionPreview = MapPagePreview;
+
+const NO_PREVIEW: MapSectionPreview = { best: null, latest: null };
+
 interface SectionPopupProps {
   section: FrequentSection;
+  /** The section page's head, read by the caller from the page's own reads */
+  preview?: MapSectionPreview | undefined;
   bottom: number;
   /** Tallest the card may grow before its body scrolls */
   maxHeight?: number | undefined;
@@ -21,6 +29,7 @@ interface SectionPopupProps {
 
 export const SectionPopup = memo(function SectionPopup({
   section,
+  preview = NO_PREVIEW,
   bottom,
   maxHeight,
   onClose,
@@ -42,6 +51,8 @@ export const SectionPopup = memo(function SectionPopup({
   ]
     .filter((part): part is string => part !== null)
     .join(' · ');
+
+  const efforts = pageEfforts('section-popup', preview, t);
 
   return (
     <MapPopup
@@ -71,6 +82,7 @@ export const SectionPopup = memo(function SectionPopup({
             ]
           : []),
       ]}
+      efforts={efforts}
       viewDetails={
         onViewDetails ? { testID: 'section-popup-view-details', onPress: onViewDetails } : undefined
       }

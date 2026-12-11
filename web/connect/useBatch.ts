@@ -29,14 +29,16 @@ export type Batch = {
    * them back, or a function of the answers when the engine says what a write changed; with
    * none, the toast has no undo. Resolves true when every write was accepted. On a refusal it
    * resolves false and, when some writes were accepted, the toast carries the refusal and an
-   * undo of those writes only.
+   * undo of those writes only. `left` words what the refusal left undone, given how many
+   * writes were accepted, and follows the engine's text.
    */
   run: (
     writes: readonly Write[],
     message: string,
     undo: Undo,
     undoLabel: string,
-    open?: (answers: readonly unknown[]) => ToastOpen | undefined
+    open?: (answers: readonly unknown[]) => ToastOpen | undefined,
+    left?: (accepted: number) => string
   ) => Promise<boolean>;
 };
 
@@ -92,16 +94,17 @@ export function useBatch(
   return {
     refusal,
     blocked: inFront ? null : 'connectPage.sync.needsPhoneWrite',
-    async run(writes, message, undo, undoLabel, open) {
+    async run(writes, message, undo, undoLabel, open, left) {
       if (writes.length === 0) return true;
       const { answers, refused } = await sendAll(phone, writes, reads);
       // A fixed list is cut to the writes accepted, and a function is given those answers only.
       const takenBack = () =>
         typeof undo === 'function' ? undo(answers) : undo.slice(0, answers.length);
       if (refused) {
-        setRefusal(textOf(refused));
+        const said = left ? `${textOf(refused)} ${left(answers.length)}` : textOf(refused);
+        setRefusal(said);
         if (answers.length > 0) {
-          toast(textOf(refused), undoOf(takenBack(), undoLabel), 'error');
+          toast(said, undoOf(takenBack(), undoLabel), 'error');
         }
         return false;
       }

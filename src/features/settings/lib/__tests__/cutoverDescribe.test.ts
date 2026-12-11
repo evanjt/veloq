@@ -41,7 +41,7 @@ describe('describeCutoverCounts', () => {
     expect(line).not.toMatch(/diffTotals/);
   });
 
-  it('reads an empty library as unchanged, not as kept none', () => {
+  vaultIt('reads an empty library as unchanged, not as kept none', () => {
     const line = describeCutoverCounts(
       counts({ current: 0, proposed: 0, unchanged: 0, changed: 0, new: 0, gone: 0 }),
       t
@@ -81,7 +81,7 @@ describe('describeSettingsReset', () => {
     expect(line).not.toMatch(/settingsResetMinLength/);
   });
 
-  it('is empty when nothing moved', () => {
+  vaultIt('is empty when nothing moved', () => {
     expect(describeSettingsReset({ previous: settings, current: settings }, t)).toBe('');
   });
 });

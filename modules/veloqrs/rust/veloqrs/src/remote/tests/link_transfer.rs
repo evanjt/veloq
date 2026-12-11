@@ -131,6 +131,7 @@ fn a_client_paired_for_import_sends_two_rides_resumes_a_dropped_send_and_exports
         version: "test".into(),
         phone_address: None,
         direct_only: false,
+        direct_wait: Duration::from_secs(3),
         endpoints: veloq_link::endpoints::Endpoints::default(),
     };
 
@@ -263,6 +264,7 @@ fn paired_client(dir: &std::path::Path) -> Reconnecting {
         version: "test".into(),
         phone_address: None,
         direct_only: false,
+        direct_wait: Duration::from_secs(3),
         endpoints: veloq_link::endpoints::Endpoints::default(),
     };
     let athlete = athlete_accepts(&["import"]);
@@ -506,6 +508,7 @@ fn a_client_pairs_by_a_typed_code_and_reads() {
         version: "test".into(),
         phone_address: None,
         direct_only: false,
+        direct_wait: Duration::from_secs(3),
         endpoints: veloq_link::endpoints::Endpoints::default(),
     };
     let athlete = athlete_accepts(&[]);

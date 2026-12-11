@@ -23,12 +23,13 @@ a:not([data-kit='button']) {
   align-items: center;
 }
 
-[data-kit='field'][data-beside] > label {
+/* The label column takes the field's label, or the element a read-only row marks as its label. */
+[data-kit='field'][data-beside] > :is(label, [data-field-label]) {
   grid-column: 1;
   grid-row: 1;
 }
 
-[data-kit='field'][data-beside] > :not(label) {
+[data-kit='field'][data-beside] > :not(label, [data-field-label]) {
   grid-column: 2;
 }
 
@@ -46,6 +47,13 @@ a:not([data-kit='button']) {
 [data-kit='field-unit'] {
   color: var(--colour-text-secondary);
   font-size: var(--web-type-small-size);
+}
+
+/* On a card the input surface takes the neutral fill: dark draws the input surface in the card's
+   own colour, so a field, chip or segmented track there would have no visible edge. Light draws
+   the two the same. */
+[data-kit='card'] {
+  --colour-surface-input: var(--colour-fill-neutral);
 }
 
 /* A field is the input surface with the control boundary for its edge. */
@@ -199,7 +207,8 @@ a:not([data-kit='button']) {
   border-color: var(--colour-action-primary);
 }
 
-[data-kit='chip']:disabled {
+[data-kit='chip']:disabled,
+[data-kit='segmented'] > [aria-checked]:disabled {
   color: var(--colour-text-disabled);
   cursor: default;
 }

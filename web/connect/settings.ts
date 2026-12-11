@@ -2,24 +2,21 @@
 // lays out, which it keeps to the phone, and what each address shows. Pure, so
 // a test drives it without a browser.
 //
-// The rows are the phone's own settings hub in its own groups. A row whose
+// The sections are one flat list in the site map's order. A section whose
 // screen the page reads opens a readable pane; a screen the phone keeps to
-// itself opens a pane that says why and carries no control.
+// itself opens a pane that says why and carries no control. `#/settings`
+// names no section and opens the first.
 
 import type { ParseKeys } from 'i18next';
 
-/** A settings screen the page lays out on the left. */
+/** A settings section the page lists on the left. */
 export type SettingsRow = { screen: string; title: ParseKeys };
-
-/** One group of rows, under the phone's own heading. */
-export type SettingsGroup = { title: ParseKeys; rows: SettingsRow[] };
 
 /** An entry the phone keeps to itself, and the one sentence on why. */
 export type PhoneOnly = { title: ParseKeys; why: ParseKeys; screen?: string };
 
 /** What the right-hand pane shows for an address. */
 export type Pane =
-  | { kind: 'hub' }
   | { kind: 'readable'; title: ParseKeys; note: ParseKeys | null }
   | { kind: 'phone'; title: ParseKeys; why: ParseKeys }
   | { kind: 'unknown' };
@@ -33,14 +30,8 @@ export const DISPLAY_NOTE: ParseKeys = 'connectPage.settings.displayNote';
 /** The screen whose pane writes, drawn by the detection pane. */
 export const DETECTION_SCREEN = 'detection-settings';
 
-/** The screen that shows the athlete's profile and the source of each value. */
-export const PROFILE_SCREEN = 'profile-settings';
-
 /** The screen whose table sets each sport's thresholds and shows the zones. */
 export const THRESHOLDS_SCREEN = 'thresholds-settings';
-
-/** The screen where the athlete pastes a Garmin key, which the phone checks and keeps. */
-export const GARMIN_SCREEN = 'garmin-settings';
 
 /** The screen whose pane sets how the page reaches the phone: directly on this network, or only so. */
 export const LINK_SCREEN = 'link-settings';
@@ -48,47 +39,158 @@ export const LINK_SCREEN = 'link-settings';
 /** The screen whose choices write through `settings.set`. */
 export const DISPLAY_SCREEN = 'display-settings';
 
-/** The screen whose pane imports files to the phone and saves the whole library from it. */
-export const IMPORT_EXPORT_SCREEN = 'import-export';
+/** The section that holds the choices this browser keeps for itself. */
+export const THIS_BROWSER_SCREEN = 'this-browser';
 
-/** The address of the import and export pane, which every entry point to it opens. */
-export const IMPORT_EXPORT_HREF = `#/settings/${IMPORT_EXPORT_SCREEN}`;
+/** Where a setting is kept. */
+export type Kept = 'browser' | 'phone' | 'intervals';
 
-export const SETTINGS_GROUPS: SettingsGroup[] = [
+/** The words for each place a setting is kept. */
+export const KEPT_LABELS: Readonly<Record<Kept, ParseKeys>> = {
+  browser: 'connectPage.settings.kept.browser',
+  phone: 'connectPage.settings.kept.phone',
+  intervals: 'connectPage.settings.kept.intervals',
+};
+
+/** One setting the page lists: the section that draws it, its name and where it is kept. */
+export type SettingRow = {
+  id: string;
+  screen: string;
+  label: ParseKeys;
+  kept: Kept;
+  /** The phone's settings key, for a row the phone keeps as one value. */
+  key?: string;
+};
+
+/**
+ * Every setting the page lists, each with where it is kept. The one table the
+ * section panes, the search and the palette read.
+ */
+export const SETTING_ROWS: readonly SettingRow[] = [
   {
-    title: 'connectPage.settings.groups.athlete',
-    rows: [
-      { screen: PROFILE_SCREEN, title: 'connectPage.settings.rows.profile' },
-      { screen: THRESHOLDS_SCREEN, title: 'connectPage.settings.rows.thresholds' },
-    ],
+    id: 'theme',
+    screen: THIS_BROWSER_SCREEN,
+    label: 'connectPage.settings.values.theme',
+    kept: 'browser',
   },
   {
-    title: 'connectPage.settings.groups.appearance',
-    rows: [
-      { screen: DISPLAY_SCREEN, title: 'connectPage.settings.rows.display' },
-      { screen: 'map-settings', title: 'connectPage.settings.rows.maps' },
-      { screen: 'summary-card-settings', title: 'connectPage.settings.rows.summaryCard' },
-    ],
+    id: 'language',
+    screen: THIS_BROWSER_SCREEN,
+    label: 'connectPage.settings.values.language',
+    kept: 'browser',
   },
   {
-    title: 'connectPage.settings.groups.dataRecording',
-    rows: [
-      { screen: 'notification-settings', title: 'connectPage.settings.rows.notifications' },
-      { screen: GARMIN_SCREEN, title: 'connectPage.settings.rows.garmin' },
-    ],
+    id: 'shortcuts',
+    screen: THIS_BROWSER_SCREEN,
+    label: 'connectPage.settings.browser.shortcuts',
+    kept: 'browser',
   },
   {
-    title: 'connectPage.settings.groups.libraryBackup',
-    rows: [
-      { screen: DETECTION_SCREEN, title: 'connectPage.settings.rows.detection' },
-      { screen: 'backup-settings', title: 'connectPage.settings.rows.backup' },
-      { screen: IMPORT_EXPORT_SCREEN, title: 'connectPage.settings.rows.importExport' },
-      { screen: 'linked-devices', title: 'connectPage.settings.rows.linkedDevices' },
-      { screen: LINK_SCREEN, title: 'connectPage.settings.rows.link' },
-      { screen: 'cache-settings', title: 'connectPage.settings.rows.storage' },
-    ],
+    id: 'sidebar',
+    screen: THIS_BROWSER_SCREEN,
+    label: 'connectPage.settings.browser.sidebar',
+    kept: 'browser',
+  },
+  {
+    id: 'phone-theme',
+    screen: 'display-settings',
+    label: 'connectPage.settings.values.theme',
+    kept: 'phone',
+    key: 'veloq-theme-preference',
+  },
+  {
+    id: 'phone-language',
+    screen: 'display-settings',
+    label: 'connectPage.settings.values.language',
+    kept: 'phone',
+    key: 'veloq-language-preference',
+  },
+  {
+    id: 'units',
+    screen: 'display-settings',
+    label: 'connectPage.settings.values.units',
+    kept: 'phone',
+    key: 'veloq-unit-preference',
+  },
+  {
+    id: 'primary-sport',
+    screen: 'display-settings',
+    label: 'connectPage.settings.values.primarySport',
+    kept: 'phone',
+    key: 'veloq-primary-sport',
+  },
+  {
+    id: 'wellness-smoothing',
+    screen: 'display-settings',
+    label: 'connectPage.settings.values.wellnessSmoothing',
+    kept: 'phone',
+    key: 'veloq-wellness-smoothing',
+  },
+  { id: 'maps', screen: 'map-settings', label: 'connectPage.settings.rows.maps', kept: 'phone' },
+  {
+    id: 'summary-card',
+    screen: 'summary-card-settings',
+    label: 'connectPage.settings.rows.summaryCard',
+    kept: 'phone',
+  },
+  {
+    id: 'notifications',
+    screen: 'notification-settings',
+    label: 'connectPage.settings.rows.notifications',
+    kept: 'phone',
   },
 ];
+
+/** The address that opens a row's section with the row in focus. */
+export const settingRowHref = (row: SettingRow): string => `#/settings/${row.screen}?row=${row.id}`;
+
+/**
+ * The rows whose label or value holds the text, ignoring case; every row for
+ * empty text. `words` gives a row's label and value as the page shows them.
+ */
+export function searchRows(
+  query: string,
+  words: (row: SettingRow) => { label: string; value: string | null }
+): SettingRow[] {
+  const needle = query.trim().toLocaleLowerCase();
+  if (needle === '') return [...SETTING_ROWS];
+  return SETTING_ROWS.filter((row) => {
+    const { label, value } = words(row);
+    return (
+      label.toLocaleLowerCase().includes(needle) ||
+      (value?.toLocaleLowerCase().includes(needle) ?? false)
+    );
+  });
+}
+
+/** How many of the rows each section draws. */
+export function matchCounts(rows: readonly SettingRow[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const row of rows) counts[row.screen] = (counts[row.screen] ?? 0) + 1;
+  return counts;
+}
+
+/**
+ * The sections in the site map's order. The link's pane leaves for Devices
+ * once its new home renders it; until then it keeps its place at the end.
+ * Garmin, backup, import and export and storage are Library sections.
+ */
+export const SETTINGS_SECTIONS: readonly [SettingsRow, ...SettingsRow[]] = [
+  { screen: THIS_BROWSER_SCREEN, title: 'connectPage.settings.rows.thisBrowser' },
+  { screen: THRESHOLDS_SCREEN, title: 'connectPage.settings.rows.thresholds' },
+  { screen: DISPLAY_SCREEN, title: 'connectPage.settings.rows.display' },
+  { screen: 'map-settings', title: 'connectPage.settings.rows.maps' },
+  { screen: 'summary-card-settings', title: 'connectPage.settings.rows.summaryCard' },
+  { screen: 'notification-settings', title: 'connectPage.settings.rows.notifications' },
+  { screen: DETECTION_SCREEN, title: 'connectPage.settings.rows.detection' },
+  { screen: 'linked-devices', title: 'connectPage.settings.rows.linkedDevices' },
+  { screen: LINK_SCREEN, title: 'connectPage.settings.rows.link' },
+];
+
+/** The section an address shows: the one it names, or the first when it names none. */
+export function shownSection(screen: string | null): string {
+  return screen || SETTINGS_SECTIONS[0].screen;
+}
 
 /** What the phone keeps to itself, each with its reason. */
 export const ON_THE_PHONE: PhoneOnly[] = [
@@ -124,9 +226,8 @@ function noteOf(screen: string): ParseKeys | null {
   if (
     screen === DETECTION_SCREEN ||
     screen === THRESHOLDS_SCREEN ||
-    screen === GARMIN_SCREEN ||
     screen === LINK_SCREEN ||
-    screen === IMPORT_EXPORT_SCREEN
+    screen === THIS_BROWSER_SCREEN
   ) {
     return null;
   }
@@ -134,17 +235,15 @@ function noteOf(screen: string): ParseKeys | null {
 }
 
 /**
- * What an address under `#/settings` shows. No screen is the hub; a screen
- * the page lays out is readable; one the phone keeps is named with its
+ * What an address under `#/settings` shows. No screen is the first section; a
+ * screen the page lays out is readable; one the phone keeps is named with its
  * reason; anything else is not on the browser yet.
  */
 export function pane(screen: string | null): Pane {
-  if (!screen) return { kind: 'hub' };
-  for (const group of SETTINGS_GROUPS) {
-    const row = group.rows.find((candidate) => candidate.screen === screen);
-    if (row) return { kind: 'readable', title: row.title, note: noteOf(row.screen) };
-  }
-  const phone = ON_THE_PHONE.find((entry) => entry.screen === screen);
+  const shown = shownSection(screen);
+  const row = SETTINGS_SECTIONS.find((candidate) => candidate.screen === shown);
+  if (row) return { kind: 'readable', title: row.title, note: noteOf(row.screen) };
+  const phone = ON_THE_PHONE.find((entry) => entry.screen === shown);
   if (phone) return { kind: 'phone', title: phone.title, why: phone.why };
   return { kind: 'unknown' };
 }
@@ -342,17 +441,16 @@ const SYNC_STATE_KEYS: Readonly<Record<string, ParseKeys>> = {
 export const syncStateKey = (state: string | null | undefined): ParseKeys | null =>
   (state && SYNC_STATE_KEYS[state]) || null;
 
-const STATUS_SCREENS = new Set(['linked-devices', 'backup-settings', 'cache-settings']);
+const STATUS_SCREENS = new Set(['linked-devices']);
 
 /** Whether the page reads the values of a screen from the phone. */
 export const readsScreen = (screen: string) =>
   screen in SCREEN_SETTINGS ||
   isPreferenceScreen(screen) ||
   screen === DETECTION_SCREEN ||
-  screen === PROFILE_SCREEN ||
   screen === THRESHOLDS_SCREEN ||
-  screen === GARMIN_SCREEN ||
   screen === LINK_SCREEN ||
+  screen === THIS_BROWSER_SCREEN ||
   STATUS_SCREENS.has(screen);
 
 /** The page's words for each choice the preference panes name; a value the page has no word for is written as the phone sent it. */

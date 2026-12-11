@@ -186,6 +186,7 @@ fn fuse_behind_the_registry(db_path: &std::path::Path, primary: &str, secondary:
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn repeated_detection_converges_and_holds_on_a_mixed_sport_pool() {
     let _serial_state = super::serial_state();
     let dir = TempDir::new().unwrap();
@@ -292,6 +293,7 @@ fn a_tail_that_fuses_behind_the_registry_is_caught_every_round() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn settled_section_numbers_do_not_move() {
     let _serial_state = super::serial_state();
     let dir = TempDir::new().unwrap();

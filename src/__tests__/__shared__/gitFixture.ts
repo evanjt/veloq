@@ -33,6 +33,10 @@ const IDENTITY = {
   GIT_AUTHOR_EMAIL: 'fixture@veloq.invalid',
   GIT_COMMITTER_NAME: 'veloq fixture',
   GIT_COMMITTER_EMAIL: 'fixture@veloq.invalid',
+  // A fixed time, so two fixtures with the same files commit to the same id
+  // however far apart they are made.
+  GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z',
+  GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z',
 };
 
 /**

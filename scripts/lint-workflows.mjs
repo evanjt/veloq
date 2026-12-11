@@ -43,8 +43,8 @@
 //              other job of theirs generates or compiles the native app
 //              except on a schedule or a dispatch
 //   nightly    no two scheduled jobs call the same native build definition, so
-//              a platform is built once a night and the nightly E2E sweep
-//              tests the build that ships
+//              a platform is built once a night, and an E2E sweep tests
+//              the build that ships
 //   calls      a call into a local reusable workflow names one that exists,
 //              passes only the inputs it declares and every one it requires
 //   rust       a compiled Rust library is saved to the cache directly after the
@@ -122,8 +122,6 @@ const OFF_PRODUCTION = "inputs.variant != 'production'";
 
 /** Scheduled workflows allowed to re-run an unchanged sha, and why. */
 const SCHEDULE_ALLOWED = {
-  '.github/workflows/e2e.yml':
-    'the daily sweep tests the default branch head and looks for drift in what the app talks to, which moves without a push',
   '.github/workflows/rust-advisories.yml':
     'the advisory database moves without a push, so an unchanged lockfile is scanned again against it',
   '.github/workflows/codeql.yml':

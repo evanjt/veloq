@@ -127,6 +127,12 @@ describe('resolving a flow id against the tree', () => {
     expect(resolves(table, 'chart-data-row-')).toBe(false);
   });
 
+  it('takes an id a lower-case testIDPrefix prop hands to a control column', () => {
+    const map = '<ControlColumn testIDPrefix="trail-map" />';
+    expect(resolves(map, 'trail-map-3d-toggle')).toBe(true);
+    expect(resolves(map, 'other-map-3d-toggle')).toBe(false);
+  });
+
   it('takes an id the operating system draws, which no component renders', () => {
     expect(resolves('<View testID="routes-list" />', 'BackButton')).toBe(true);
     expect(resolves('<View testID="routes-list" />', 'Toolbar')).toBe(true);

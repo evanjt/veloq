@@ -28,6 +28,7 @@ export function ffiActivityDetailData(overrides: Overrides = {}): FfiActivityDet
     highlights: { indicators: [], routeHighlights: [], newGround: [], strengthCards: [] },
     sectionTraces: [],
     prSectionIds: [],
+    preview: { records: [] },
     maxHr: 0,
     maxHrSource: ACTIVITY_ZONES,
     hrZones: [],

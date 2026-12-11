@@ -120,6 +120,7 @@ fn seed_metrics_and_streams(engine: &mut PersistentEngine, activities: &[&Lifecy
 /// following resync completes. A promote-on-rename path would park the row
 /// under an id fresh detection can re-mint and crash the next resync on INSERT.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn rename_stays_metadata_only_and_resync_survives() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();
@@ -209,6 +210,7 @@ fn force_perf_invalidation(engine: &mut PersistentEngine, activity_id: &str) {
 /// never the whole track and never a stitch across activities. Verified by full
 /// coverage of the source track plus a length bounded by it.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn set_reference_polyline_stays_within_one_source_activity() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();
@@ -241,6 +243,7 @@ fn set_reference_polyline_stays_within_one_source_activity() {
 /// completes. This is the working contrast to reset_section_reference, which
 /// clears the backup but not the geometry (gated red below).
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn reset_bounds_disarms_the_resync_crash() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();
@@ -267,6 +270,7 @@ fn reset_bounds_disarms_the_resync_crash() {
 /// same id for other ground, so `apply_sections` neither collides nor snaps the
 /// extent back.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn gate_edited_section_survives_resync() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();
@@ -297,6 +301,7 @@ fn gate_edited_section_survives_resync() {
 /// so the section is deletable again (the resync is disarmed) but still renders
 /// the user-replaced polyline. Green when the two reset paths are unified.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn gate_reset_reference_fully_resets_like_reset_bounds() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();
@@ -330,6 +335,7 @@ fn gate_reset_reference_fully_resets_like_reset_bounds() {
 /// get_section_performances serves the pre-edit laps. Proven by comparing the
 /// straight-after-trim read against a forced-fresh read.
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn gate_geometry_edit_invalidates_perf_cache() {
     let corpus = corpus();
     let (mut engine, _dir) = fresh_engine();

@@ -18,11 +18,11 @@ function pointFeature(lng: number, lat: number, id: string): GeoJSON.Feature {
 }
 
 describe('computeLeafBounds', () => {
-  it('returns null for empty feature list', () => {
+  vaultIt('returns null for empty feature list', () => {
     expect(computeLeafBounds([])).toBeNull();
   });
 
-  it('returns null when no point features are present', () => {
+  vaultIt('returns null when no point features are present', () => {
     const features: GeoJSON.Feature[] = [
       { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } },
     ];
@@ -54,7 +54,7 @@ describe('computeLeafBounds', () => {
     });
   });
 
-  it('ignores non-finite coordinates', () => {
+  vaultIt('ignores non-finite coordinates', () => {
     const features = [
       pointFeature(10, 45, 'a'),
       pointFeature(NaN, Infinity, 'bad'),
@@ -131,7 +131,7 @@ describe('planClusterZoom', () => {
   // Was `stacked` with a leaf count of zero, which is not a thing that can be
   // stacked, and the handler dropped it: that is what made a cluster tap on the
   // global map do nothing at all.
-  it('returns an expand plan when the leaves list is empty', () => {
+  vaultIt('returns an expand plan when the leaves list is empty', () => {
     const plan = planClusterZoom([], center);
     expect(plan.kind).toBe('expand');
     if (plan.kind === 'expand') {

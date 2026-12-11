@@ -213,8 +213,8 @@ esac`
     expect(record.udid).toBe(UDID);
     expect(record.points.map((p: { label: string }) => p.label)).toEqual([
       'launch',
-      'map-comprehensive',
-      'stress-map-toggles',
+      'regional-map-toggles',
+      'map-style-switching',
     ]);
     for (const point of record.points) expect(Math.round(point.totalBytes / MIB)).toBe(803);
 
@@ -250,9 +250,9 @@ esac`
     const out = path.join(root, 'out');
     const result = run([UDID, 'com.veloq.app.dev', out], root, bin);
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toMatch(/map-comprehensive/);
+    expect(result.stderr).toMatch(/regional-map-toggles/);
     expect(result.stderr).toContain('Element not found: map-view');
-    expect(fs.readFileSync(path.join(out, 'map-comprehensive.maestro.log'), 'utf8')).toContain(
+    expect(fs.readFileSync(path.join(out, 'regional-map-toggles.maestro.log'), 'utf8')).toContain(
       'Element not found: map-view'
     );
     fs.rmSync(root, { recursive: true, force: true });

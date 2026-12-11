@@ -1,22 +1,23 @@
+/* The list takes what the preview pane leaves; the pane keeps the selection panel's width. */
 #library {
   display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) var(--web-layout-selection-panel);
   column-gap: var(--web-space-lg);
   row-gap: var(--web-space-sm);
   align-items: start;
 }
 
-#library > #summary,
+#library > header,
 #library > [data-read-error] {
   grid-column: 1 / -1;
 }
 
 #library > #list-pane {
-  grid-column: 1 / span 8;
+  grid-column: 1;
 }
 
 #library > #detail-pane {
-  grid-column: 9 / -1;
+  grid-column: 2;
   position: sticky;
   top: 0;
 }
@@ -41,31 +42,6 @@
   vertical-align: middle;
 }
 
-/* Comfortable rows: 2.7 rem, the phone's list density. */
-.feed-table tbody tr {
-  height: 2.7rem;
-}
-
-/* The name takes what the figures leave, to a cap, so the numbers sit beside it. */
-.feed-table :is(th, td)[data-clip] {
-  width: auto;
-  max-width: 22.5rem;
-}
-
-#summary .summary-spark {
-  flex: none;
-  width: 4rem;
-  height: 1.5rem;
-  margin-inline-start: auto;
-}
-
-.feed-name {
-  display: flex;
-  align-items: center;
-  gap: var(--web-space-sm);
-  min-width: 0;
-}
-
 .feed-title {
   display: flex;
   align-items: center;
@@ -76,53 +52,63 @@
 .feed-title .name {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+/* The attention mark keeps its size while the name gives way. */
+.feed-attention {
+  flex: none;
+}
+
+/* The badges give way before the name does when the column is narrow. */
 .feed-badges {
   display: flex;
-  flex: none;
-  flex-wrap: wrap;
+  flex: 0 50 auto;
+  min-width: 0;
+  overflow: hidden;
   gap: var(--web-space-xs);
+  white-space: nowrap;
 }
 
-/* A track drawn in the table and in the preview pane: its colour and marks are the same in both. */
-.thumb {
+/* A track drawn in the preview pane and the sport's dot in the table take the sport's colour. */
+.thumb,
+.feed-table .sport-dot {
   color: var(--sport-other);
 }
 
-.feed-table .thumb {
-  flex: none;
-  display: inline-flex;
-  width: 1.75rem;
-  height: 1.75rem;
-}
-
 .thumb[data-sport='ride'],
-.feed-table .sport-glyph[data-sport='ride'] {
+.feed-table .sport-dot[data-sport='ride'] {
   color: var(--sport-ride);
 }
 
 .thumb[data-sport='run'],
-.feed-table .sport-glyph[data-sport='run'] {
+.feed-table .sport-dot[data-sport='run'] {
   color: var(--sport-run);
 }
 
 .thumb[data-sport='swim'],
-.feed-table .sport-glyph[data-sport='swim'] {
+.feed-table .sport-dot[data-sport='swim'] {
   color: var(--sport-swim);
 }
 
 .thumb[data-sport='walk'],
-.feed-table .sport-glyph[data-sport='walk'] {
+.feed-table .sport-dot[data-sport='walk'] {
   color: var(--sport-walk);
 }
 
-.feed-table .thumb-sport {
+.feed-sport {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  border: var(--stroke-1) solid currentcolor;
-  border-radius: var(--web-radius-md);
-  font-weight: 600;
+  gap: var(--web-space-xs-plus);
+  color: var(--colour-text-secondary);
+}
+
+.feed-table .sport-dot {
+  flex: none;
+  inline-size: var(--web-space-sm);
+  block-size: var(--web-space-sm);
+  border-radius: var(--web-radius-full);
+  background: currentcolor;
 }
 
 .thumb-line {
@@ -145,8 +131,27 @@
   fill: currentcolor;
 }
 
+/* The filter row: the text filter, the period, the sport chips and Add filter on one line, which
+   wraps rather than clips when the pane is narrow. */
 #filters {
-  display: contents;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--web-space-sm);
+  min-width: 0;
+}
+
+#filters .feed-filter {
+  display: flex;
+  flex: 0 1 15rem;
+  min-width: 12rem;
+}
+
+/* The kit's filter row, then its text box, take the width the page gives the filter. */
+#filters .feed-filter > *,
+#filters .feed-filter > * > :first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 #bounds {
@@ -197,44 +202,45 @@
   color: var(--colour-action-link);
 }
 
-#compare-table th.compare-line-0 {
-  border-bottom: var(--stroke-3) solid var(--colour-chart-series);
+/* Each compared activity's row is marked at its start in the activity's compare colour. */
+#compare-table td.compare-line-0 {
+  box-shadow: inset var(--stroke-3) 0 0 var(--colour-chart-series);
 }
 
-#compare-table th.compare-line-1 {
-  border-bottom: var(--stroke-3) solid var(--colour-stream-speed);
+#compare-table td.compare-line-1 {
+  box-shadow: inset var(--stroke-3) 0 0 var(--colour-stream-speed);
 }
 
-#compare-table th.compare-line-2 {
-  border-bottom: var(--stroke-3) solid var(--colour-sport-foot);
+#compare-table td.compare-line-2 {
+  box-shadow: inset var(--stroke-3) 0 0 var(--colour-sport-foot);
 }
 
-#compare-table th.compare-line-3 {
-  border-bottom: var(--stroke-3) solid var(--colour-sport-ride);
+#compare-table td.compare-line-3 {
+  box-shadow: inset var(--stroke-3) 0 0 var(--colour-sport-ride);
 }
 
-#compare-table th.compare-line-4 {
-  border-bottom: var(--stroke-3) solid var(--colour-fatigue-atl);
+#compare-table td.compare-line-4 {
+  box-shadow: inset var(--stroke-3) 0 0 var(--colour-fatigue-atl);
 }
 
-#compare-table th.compare-line-5 {
-  border-bottom: var(--stroke-3) solid var(--colour-stream-power);
+#compare-table td.compare-line-5 {
+  box-shadow: inset var(--stroke-3) 0 0 var(--colour-stream-power);
 }
 
-#compare-table th.compare-line-6 {
-  border-bottom: var(--stroke-3) solid var(--colour-sport-run);
+#compare-table td.compare-line-6 {
+  box-shadow: inset var(--stroke-3) 0 0 var(--colour-sport-run);
 }
 
-#compare-table th.compare-line-7 {
-  border-bottom: var(--stroke-3) solid var(--colour-sport-strength);
+#compare-table td.compare-line-7 {
+  box-shadow: inset var(--stroke-3) 0 0 var(--colour-sport-strength);
 }
 
-#compare-table th.compare-line-8 {
-  border-bottom: var(--stroke-3) solid var(--colour-stream-heartrate);
+#compare-table td.compare-line-8 {
+  box-shadow: inset var(--stroke-3) 0 0 var(--colour-stream-heartrate);
 }
 
-#compare-table th.compare-line-9 {
-  border-bottom: var(--stroke-3) solid var(--colour-zone-3);
+#compare-table td.compare-line-9 {
+  box-shadow: inset var(--stroke-3) 0 0 var(--colour-zone-3);
 }
 
 #list-pane,
@@ -250,16 +256,6 @@
    header binds to, and it never scrolls vertically. */
 #list-pane {
   overflow-x: clip;
-}
-
-@media (min-width: 100rem) {
-  #library > #list-pane {
-    grid-column: 1 / span 9;
-  }
-
-  #library > #detail-pane {
-    grid-column: 10 / -1;
-  }
 }
 
 #detail {
@@ -283,16 +279,6 @@
     grid-column: 1 / -1;
     position: static;
   }
-}
-
-.summary-spark {
-  width: 100%;
-  height: 2rem;
-}
-
-.summary-spark polyline {
-  stroke: var(--primary);
-  stroke-width: 1.5;
 }
 
 .preview {
@@ -354,7 +340,7 @@
 
 /* The list is the page, so it starts close under the top bar. */
 #content:has(#library) {
-  padding-top: var(--web-space-sm);
+  --content-pad-top: var(--web-space-sm);
 }
 
 #compare-pane-list {
@@ -372,4 +358,63 @@
   margin-inline-end: var(--web-space-xs);
   border-radius: 50%;
   background: currentColor;
+}
+
+/* Rules that more than one page draws and the first open carries: the compare swatch, the
+   trend colour, the detail header and the row the link pane draws before a phone is paired. */
+
+.swatch {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: var(--web-radius-sm);
+}
+
+.swatch.line-0 { background: var(--colour-chart-series); }
+
+.swatch.line-1 { background: var(--colour-stream-speed); }
+
+.swatch.line-2 { background: var(--colour-sport-foot); }
+
+.swatch.line-3 { background: var(--colour-sport-ride); }
+
+.swatch.line-4 { background: var(--colour-fatigue-atl); }
+
+.swatch.line-5 { background: var(--colour-stream-power); }
+
+.swatch.line-6 { background: var(--colour-sport-run); }
+
+.swatch.line-7 { background: var(--colour-sport-strength); }
+
+.swatch.line-8 { background: var(--colour-stream-heartrate); }
+
+.swatch.line-9 { background: var(--colour-zone-3); }
+
+[data-trend='faster'] {
+  color: var(--colour-success-text);
+}
+
+[data-trend='slower'] {
+  color: var(--colour-warning-text);
+}
+
+.detail-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--web-space-md);
+  margin-bottom: var(--web-space-md);
+}
+
+.detail-facts {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.detail-provenance {
+  margin-left: var(--web-space-sm);
+}
+
+.settings-row {
+  min-height: var(--web-size-row);
 }

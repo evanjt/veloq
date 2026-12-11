@@ -163,15 +163,18 @@ describe('selection frame', () => {
     );
   });
 
-  it('is a single point for a one-point range, and null when there is nothing to frame', () => {
-    expect(
-      selectionFrame({ kind: 'interval', id: 'a', range: { start: 2, end: 2 } }, track)
-    ).toEqual({ sw: [6.94, 46.22], ne: [6.94, 46.22] });
-    expect(selectionFrame({ kind: 'route', id: 'a' }, [])).toBeNull();
-    expect(
-      selectionFrame({ kind: 'effort', id: 'a', range: { start: 8, end: 9 } }, track)
-    ).toBeNull();
-  });
+  vaultIt(
+    'is a single point for a one-point range, and null when there is nothing to frame',
+    () => {
+      expect(
+        selectionFrame({ kind: 'interval', id: 'a', range: { start: 2, end: 2 } }, track)
+      ).toEqual({ sw: [6.94, 46.22], ne: [6.94, 46.22] });
+      expect(selectionFrame({ kind: 'route', id: 'a' }, [])).toBeNull();
+      expect(
+        selectionFrame({ kind: 'effort', id: 'a', range: { start: 8, end: 9 } }, track)
+      ).toBeNull();
+    }
+  );
 
   describe('fit', () => {
     const window = { width: 400, height: 800, topInset: 40, bottomInset: 20 };

@@ -64,34 +64,35 @@ fn an_auto_section_the_custom_one_covers_is_returned() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_auto_section_far_away_is_not_returned() {
-    let mut s = setup();
-    create(&mut s.engine, line(47.5, 9.0, 20), false);
-    let custom = create(&mut s.engine, line(46.0, 7.0, 20), true);
+fn an_auto_section_that_does_not_overlap_the_custom_one_is_not_returned() {
+    // (label, auto section line as (lat, lng, points), custom cut line)
+    let cases = [
+        (
+            "an_auto_section_far_away_is_not_returned",
+            (47.5, 9.0, 20),
+            (46.0, 7.0, 20),
+        ),
+        (
+            "a_short_custom_cut_does_not_supersede_the_long_auto_section",
+            (46.0, 7.0, 40),
+            (46.0, 7.0, 4),
+        ),
+    ];
+    for (label, auto, custom_line) in cases {
+        let mut s = setup();
+        create(&mut s.engine, line(auto.0, auto.1, auto.2), false);
+        let custom = create(
+            &mut s.engine,
+            line(custom_line.0, custom_line.1, custom_line.2),
+            true,
+        );
 
-    let found = s
-        .engine
-        .find_superseded_auto_sections(&custom, THRESHOLD_M, OVERLAP);
+        let found = s
+            .engine
+            .find_superseded_auto_sections(&custom, THRESHOLD_M, OVERLAP);
 
-    assert!(found.is_empty(), "expected nothing, got {found:?}");
-}
-
-/// The overlap measured is the fraction of the auto section inside the custom
-/// one, not the reverse. A short custom cut through a long auto section covers
-/// little of it and must supersede nothing, while the same pair read the other
-/// way round would be fully covered and pass.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_short_custom_cut_does_not_supersede_the_long_auto_section() {
-    let mut s = setup();
-    create(&mut s.engine, line(46.0, 7.0, 40), false);
-    let custom = create(&mut s.engine, line(46.0, 7.0, 4), true);
-
-    let found = s
-        .engine
-        .find_superseded_auto_sections(&custom, THRESHOLD_M, OVERLAP);
-
-    assert!(found.is_empty(), "expected nothing, got {found:?}");
+        assert!(found.is_empty(), "{label}: expected nothing, got {found:?}");
+    }
 }
 
 #[test]

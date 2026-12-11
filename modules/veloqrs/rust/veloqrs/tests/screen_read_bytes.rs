@@ -228,6 +228,7 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         highlights,
         section_traces => |v: &FfiActivityDetailData| v.section_traces.len(),
         pr_section_ids => |v: &FfiActivityDetailData| v.pr_section_ids.len(),
+        preview => |v: &FfiActivityDetailData| v.preview.records.len(),
         max_hr,
         max_hr_source,
         summary,
@@ -291,6 +292,9 @@ fn performance(v: FfiSectionPerformanceData) -> Lowered {
         },
         forward_line,
         reverse_line,
+        preview => |v: &FfiSectionPerformanceData| {
+            usize::from(v.preview.best.is_some()) + usize::from(v.preview.latest.is_some())
+        },
     )
 }
 

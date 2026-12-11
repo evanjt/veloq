@@ -9,8 +9,8 @@ import type { Methods } from './schema';
 
 export type DetectionSettings = Methods['detection.settings']['result'];
 
-type Strictness = DetectionSettings['strictness'];
-type SectionConfig = DetectionSettings['sectionConfig'];
+export type Strictness = DetectionSettings['strictness'];
+export type SectionConfig = DetectionSettings['sectionConfig'];
 
 export type DetectionField = {
   key: keyof Strictness | keyof SectionConfig;
@@ -63,17 +63,13 @@ export function enabledWrite(enabled: boolean) {
 }
 
 /**
- * The write for one edited field, or why none is made: `error` is the key of
- * the phone's words for a value the engine refuses, and null when the value is
- * the one the phone already holds.
+ * A typed value as the number the engine takes, or the key of the phone's words for one it
+ * refuses. The pane and the detection lab both read a field through this.
  */
-export function detectionWrite(
-  held: DetectionSettings,
-  key: DetectionField['key'],
+export function parseDetectionValue(
+  field: DetectionField,
   raw: string
-): Write | { ok: false; error: ParseKeys | null } {
-  const field = DETECTION_FIELDS.find((candidate) => candidate.key === key);
-  if (!field) return { ok: false, error: null };
+): { ok: true; value: number } | { ok: false; error: ParseKeys } {
   const text = raw.trim();
   const value = text === '' ? Number.NaN : Number(text);
   if (!Number.isFinite(value) || value <= 0) {
@@ -88,6 +84,24 @@ export function detectionWrite(
   if (field.max !== undefined && value > field.max) {
     return { ok: false, error: 'settings.groupingParamInvalidPercent' };
   }
+  return { ok: true, value };
+}
+
+/**
+ * The write for one edited field, or why none is made: `error` is the key of
+ * the phone's words for a value the engine refuses, and null when the value is
+ * the one the phone already holds.
+ */
+export function detectionWrite(
+  held: DetectionSettings,
+  key: DetectionField['key'],
+  raw: string
+): Write | { ok: false; error: ParseKeys | null } {
+  const field = DETECTION_FIELDS.find((candidate) => candidate.key === key);
+  if (!field) return { ok: false, error: null };
+  const parsed = parseDetectionValue(field, raw);
+  if (!parsed.ok) return parsed;
+  const value = parsed.value;
   if (value === field.read(held)) return { ok: false, error: null };
   if (field.group === 'strictness') {
     return {

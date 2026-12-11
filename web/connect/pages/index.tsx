@@ -8,13 +8,49 @@ import { pageChunk, type PageChunk } from './chunk';
 
 export const PAGES: Record<PageKey, PageChunk> = {
   feed: pageChunk(() => import('./Feed').then((m) => ({ default: m.FeedPage }))),
-  activity: pageChunk(() => import('./ActivityPage').then((m) => ({ default: m.ActivityRoute }))),
-  compare: pageChunk(() => import('./ComparePage').then((m) => ({ default: m.ComparePage }))),
-  map: pageChunk(() => import('./Map').then((m) => ({ default: m.MapPage }))),
-  routes: pageChunk(() => import('./RoutesPage').then((m) => ({ default: m.RoutesPage }))),
-  sections: pageChunk(() => import('./SectionsRoute').then((m) => ({ default: m.SectionsRoute }))),
-  fitness: pageChunk(() => import('./Dashboard').then((m) => ({ default: m.FitnessPage }))),
-  insights: pageChunk(() => import('./Dashboard').then((m) => ({ default: m.InsightsPage }))),
+  calendar: pageChunk(
+    () => import('./Calendar').then((m) => ({ default: m.CalendarPage })),
+    'calendar'
+  ),
+  activity: pageChunk(
+    () => import('./ActivityPage').then((m) => ({ default: m.ActivityRoute })),
+    ['activity', 'sections']
+  ),
+  compare: pageChunk(
+    () => import('./ComparePage').then((m) => ({ default: m.ComparePage })),
+    ['activity', 'compare']
+  ),
+  map: pageChunk(
+    () => import('./Map').then((m) => ({ default: m.MapPage })),
+    ['activity', 'sections']
+  ),
+  routes: pageChunk(
+    () => import('./RoutesPage').then((m) => ({ default: m.RoutesPage })),
+    ['routes', 'sections']
+  ),
+  sections: pageChunk(
+    () => import('./SectionsRoute').then((m) => ({ default: m.SectionsRoute })),
+    ['routes', 'sections']
+  ),
+  fitness: pageChunk(
+    () => import('./Dashboard').then((m) => ({ default: m.FitnessPage })),
+    'dashboard'
+  ),
+  insights: pageChunk(
+    () => import('./Dashboard').then((m) => ({ default: m.InsightsPage })),
+    'dashboard'
+  ),
+  explore: pageChunk(
+    () => import('./Explore').then((m) => ({ default: m.ExplorePage })),
+    'explore'
+  ),
+  curves: pageChunk(() => import('./Curves').then((m) => ({ default: m.CurvesPage })), 'explore'),
+  volume: pageChunk(() => import('./Volume').then((m) => ({ default: m.VolumePage })), 'volume'),
+  periods: pageChunk(
+    () => import('./Periods').then((m) => ({ default: m.PeriodsPage })),
+    'periods'
+  ),
+  zones: pageChunk(() => import('./Zones').then((m) => ({ default: m.ZonesPage })), 'zones'),
   strength: pageChunk(
     () => import('./Strength').then((m) => ({ default: m.StrengthPage })),
     'strength'
@@ -27,10 +63,30 @@ export const PAGES: Record<PageKey, PageChunk> = {
     () => import('./WorkoutBuilder').then((m) => ({ default: m.WorkoutBuilder })),
     'strength'
   ),
-  live: pageChunk(() => import('./LivePage').then((m) => ({ default: () => <m.LivePage /> }))),
-  recordings: pageChunk(() => import('./Recordings').then((m) => ({ default: m.RecordingsPage }))),
-  recording: pageChunk(() => import('./Recording').then((m) => ({ default: m.RecordingPage }))),
-  settings: pageChunk(() => import('./Settings').then((m) => ({ default: m.SettingsPage }))),
+  live: pageChunk(
+    () => import('./LivePage').then((m) => ({ default: () => <m.LivePage /> })),
+    'strength'
+  ),
+  recordings: pageChunk(
+    () => import('./Recordings').then((m) => ({ default: m.RecordingsPage })),
+    ['recordings', 'settings']
+  ),
+  recording: pageChunk(
+    () => import('./Recording').then((m) => ({ default: m.RecordingPage })),
+    ['recordings', 'settings', 'activity']
+  ),
+  library: pageChunk(
+    () => import('./Library').then((m) => ({ default: m.LibraryPage })),
+    ['library', 'settings']
+  ),
+  settings: pageChunk(
+    () => import('./Settings').then((m) => ({ default: m.SettingsPage })),
+    'settings'
+  ),
+  detection: pageChunk(
+    () => import('./DetectionLab').then((m) => ({ default: m.DetectionLabPage })),
+    ['settings', 'slider']
+  ),
   notfound: pageChunk(() => import('./NotFound').then((m) => ({ default: m.NotFoundPage }))),
 };
 

@@ -1,7 +1,9 @@
-// The strength workout builder: the saved workouts and recent sessions in a pane on the left, the
-// workout being built beside the exercise picker on the right. The catalogue, its search and
-// ranking, last-time sets and what a saved workout holds are the phone's; this holds the list
-// being built and sends it back through the link when it is saved or renamed.
+// The strength workouts: two pages. `#/workouts` lists the saved workouts and the recent sessions,
+// with the focused workout previewed at the right. `#/workout/<id>` and `#/workout/new` are the
+// builder: the exercise picker at the left and the workout being built beside it, on the form
+// width. The catalogue, its search and ranking, last-time sets and what a saved workout holds are
+// the phone's; the builder holds the list being built and sends it back through the link when it
+// is saved or renamed.
 
 import type { ParseKeys } from 'i18next';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -25,6 +27,8 @@ import { settledNow, wallSeconds } from '../fitness';
 import {
   Alert,
   Button,
+  Card,
+  CardHeader,
   Chip,
   ChipGroup,
   ConfirmDialog,
@@ -33,8 +37,9 @@ import {
   ErrorState,
   LinkButton,
   Menu,
+  PageHeader,
+  PreviewFrame,
   Skeleton,
-  SplitPane,
   TextField,
   useToast,
   type Column,
@@ -55,7 +60,6 @@ import {
   openingPicker,
   pickerAsk,
   reorderStep,
-  replaceDraft,
   restoredExercise,
   restoreAsk,
   saveAsk,
@@ -82,6 +86,12 @@ type Picker = Methods['strength.picker']['result'];
 
 const NO_ROWS: Picker['rows'] = [];
 
+/** The builder's address for a workout not saved yet. */
+export const NEW_WORKOUT = 'new';
+
+/** The builder for a new workout. */
+const NEW_ROUTE: Route = { screen: 'workout', id: NEW_WORKOUT, query: [] };
+
 /** The reads a workout write changes. */
 const WORKOUT_READS = ['strength.workouts', 'strength.workout'];
 
@@ -95,8 +105,8 @@ const SET_FIELDS = [
 type SetKey = (typeof SET_FIELDS)[number][0];
 
 /**
- * The draft a page about to open should start with. A saved workout and a new one are different
- * pages, so a draft started while one is open crosses to the new page through here.
+ * The draft the builder about to open should start with. A recent session is started from on the
+ * list page, so the draft it gives crosses to the builder through here.
  */
 let handoff: Draft | null = null;
 
@@ -173,18 +183,300 @@ function SetField(props: {
 }
 
 export function WorkoutsPage({ route }: { route: Route }) {
+  return route.screen === 'workout' ? (
+    <WorkoutBuilder route={route} />
+  ) : (
+    <WorkoutsList route={route} />
+  );
+}
+
+/**
+ * Deleting saved workouts, from the list's selection or the builder's menu: the confirm, the
+ * deletes as one edit with one undo, and the refusal when the phone declines one. `onDeleted` runs
+ * once the deletes are accepted.
+ */
+function useDeleteWorkouts(onDeleted: (rows: readonly Workout[]) => void) {
   const { t } = useTranslation();
-  const { run: sendWrite, blocked } = useWrite();
   const queries = useQueries();
   const batch = useBatch(queries, t('connectPage.workouts.failed'), WORKOUT_READS);
+  const [deleting, setDeleting] = useState<readonly Workout[]>([]);
+  const [refused, setRefused] = useState<string | null>(null);
+  // A refused delete shows where the other refusals do, once, when the batch reports it.
+  const [seenRefusal, setSeenRefusal] = useState<string | null>(null);
+  if (batch.refusal !== seenRefusal) {
+    setSeenRefusal(batch.refusal);
+    if (batch.refusal !== null) setRefused(batch.refusal);
+  }
+
+  const remove = async (rows: readonly Workout[]) => {
+    setDeleting([]);
+    setRefused(null);
+    // What the phone holds is read before any delete, because a delete leaves nothing to restore from.
+    let held: Methods['strength.workout']['result']['workout'][];
+    try {
+      held = await Promise.all(
+        rows.map(async (row) => (await queries.fetch('strength.workout', { id: row.id })).workout)
+      );
+    } catch (error) {
+      setRefused(refusalText(error, t));
+      return;
+    }
+    const deleted = await batch.run(
+      rows.map((row) => ({ method: 'strength.deleteWorkout', params: { id: row.id } })),
+      t('connectPage.workouts.deleted', { count: rows.length }),
+      // The accepted deletes are the first answers, and a workout the phone no longer held has nothing to restore.
+      (answers) =>
+        rows.flatMap((row, at) => {
+          const content = held[at];
+          return at < answers.length && content
+            ? [{ method: 'strength.restoreWorkout' as const, params: restoreAsk(row, content) }]
+            : [];
+        }),
+      t('connectPage.workouts.undo')
+    );
+    if (deleted) onDeleted(rows);
+  };
+
+  const dialog = (
+    <ConfirmDialog
+      open={deleting.length > 0}
+      title={t('connectPage.workouts.confirmDelete', {
+        name: deleting.map((row) => row.name).join(', '),
+      })}
+      description={t('connectPage.workouts.confirmDeleteBody')}
+      confirmLabel={t('connectPage.workouts.delete')}
+      cancelLabel={t('connectPage.workouts.cancel')}
+      variant="destructive"
+      onConfirm={() => void remove(deleting)}
+      onClose={() => setDeleting([])}
+    />
+  );
+  return { ask: setDeleting, dialog, refused, setRefused };
+}
+
+/** The exercise names of the catalogue, read once, and the unit its weights are in. */
+function useCatalogue(now: number) {
+  const catalogue = useLoaded<Picker>('strength.picker', {
+    equipment: [],
+    query: '',
+    nowWallSeconds: now,
+  });
+  const names = useMemo(() => namesOf(catalogue.value?.rows ?? NO_ROWS), [catalogue.value]);
+  return { catalogue, names, symbol: catalogue.value?.weightSymbol ?? '' };
+}
+
+/** The list page: saved workouts and recent sessions, the focused workout previewed beside them. */
+function WorkoutsList({ route }: { route: Route }) {
+  const { t } = useTranslation();
+  const { blocked } = useWrite();
+  const labels = useTableLabels();
+  // Held for the visit, so the reads' keys do not move on every render.
+  const now = useMemo(() => Math.floor(wallSeconds(settledNow())), []);
+  const { names } = useCatalogue(now);
+  const deletes = useDeleteWorkouts(() => undefined);
+
+  const workouts = useLoaded<Workouts>(
+    'strength.workouts',
+    {},
+    (answer: { workouts: Workouts }) => answer.workouts
+  );
+  const groups = useLoaded<Groups>(
+    'strength.groups',
+    { nowWallSeconds: now },
+    (answer: { groups: Groups }) => answer.groups
+  );
+  const filterText = readFilterText(route);
+  const [typedFilter, setTypedFilter] = useFilterDraft(filterText, (text) =>
+    replaceRoute(withFilterText(route, text))
+  );
+  const needle = filterText.trim().toLocaleLowerCase();
+  const allSaved = workouts.value ?? [];
+  const saved = needle
+    ? allSaved.filter((row) => row.name.toLocaleLowerCase().includes(needle))
+    : allSaved;
+
+  // The preview follows the row the keyboard or the pointer last focused, the first until then.
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const focused = saved.find((row) => row.id === focusedId) ?? saved[0] ?? null;
+  const previewRead = useRead('strength.workout', focused === null ? null : { id: focused.id });
+  const previewed = previewRead.data?.workout;
+
+  const nameFor = (category: number, name: number | null) =>
+    names.get(exerciseKey(category, name)) ?? t('connectPage.workouts.unnamedExercise');
+  const groupName = (group: { exercises: DraftExercise[] }) =>
+    group.exercises.map((exercise) => nameFor(exercise.category, exercise.name)).join(', ');
+
+  const startFrom = (group: Group) => {
+    handoff = fromGroup(group);
+    go(NEW_ROUTE);
+  };
+
+  const savedColumns: Column<Workout>[] = [
+    { key: 'name', header: t('connectPage.columns.name'), clip: true, cell: (row) => row.name },
+    {
+      key: 'exercises',
+      header: t('connectPage.strength.colExercises'),
+      numeric: true,
+      cell: (row) => String(row.exerciseCount),
+    },
+    {
+      key: 'sets',
+      header: t('connectPage.strength.colSets'),
+      numeric: true,
+      cell: (row) => String(row.setCount),
+    },
+  ];
+  const recentColumns: Column<Group>[] = [
+    {
+      key: 'exercises',
+      header: t('connectPage.strength.colExercises'),
+      clip: true,
+      cell: groupName,
+    },
+    {
+      key: 'times',
+      header: t('connectPage.workouts.colDone'),
+      numeric: true,
+      cell: (row) => t('connectPage.workouts.times', { times: row.times }),
+    },
+    {
+      key: 'start',
+      header: t('connectPage.workouts.colStart'),
+      label: t('connectPage.workouts.startFrom'),
+      cell: (row) => (
+        <Button size="sm" variant="secondary" onClick={() => startFrom(row)}>
+          {t('connectPage.workouts.startFrom')}
+        </Button>
+      ),
+    },
+  ];
+
+  return (
+    <section id="workouts">
+      <PageHeader
+        primary={
+          <LinkButton id="workouts-new" variant="primary" size="sm" href={write(NEW_ROUTE)}>
+            {t('connectPage.workouts.blank')}
+          </LinkButton>
+        }
+      />
+      {deletes.refused ? <ErrorState title={deletes.refused} /> : null}
+      <div className="workouts-list">
+        <div className="workouts-lists">
+          <Card label={t('connectPage.workouts.saved')}>
+            <CardHeader title={t('connectPage.workouts.saved')} />
+            {workouts.failed ? <Failed error={workouts.error} retry={workouts.retry} /> : null}
+            {workouts.value === null && !workouts.failed ? (
+              <Skeleton shape="rows" lines={4} label={t('connectPage.read.loading')} />
+            ) : workouts.value?.length === 0 ? (
+              <EmptyState title={t('connectPage.workouts.noneSaved')} />
+            ) : (
+              <DataTable
+                label={t('connectPage.workouts.saved')}
+                tableId="workouts-saved"
+                labels={labels}
+                filter={{
+                  id: 'workouts-search',
+                  label: t('connectPage.filter.workouts'),
+                  clearLabel: t('connectPage.filter.clear'),
+                  value: typedFilter,
+                  onChange: setTypedFilter,
+                  count: filterCount(saved.length, allSaved.length),
+                  countText: (count) => t('connectPage.filter.count', count),
+                }}
+                columns={savedColumns}
+                rows={saved}
+                rowKey={(row) => row.id}
+                selectedKey={focused?.id ?? null}
+                onRowClick={(row) => setFocusedId(row.id)}
+                onActiveChange={(row) => setFocusedId(row.id)}
+                rowAction="open"
+                href={(row) => write({ screen: 'workout', id: row.id, query: [] })}
+                selectable
+                bulkActions={[
+                  {
+                    key: 'delete',
+                    disabledReason: blocked ? t(blocked) : undefined,
+                    label: t('connectPage.workouts.delete'),
+                    run: (rows) => deletes.ask(rows),
+                  },
+                ]}
+              />
+            )}
+          </Card>
+          <Card label={t('connectPage.workouts.recent')}>
+            <CardHeader title={t('connectPage.workouts.recent')} />
+            {groups.failed ? <Failed error={groups.error} retry={groups.retry} /> : null}
+            <DataTable
+              label={t('connectPage.workouts.recent')}
+              tableId="workouts-groups"
+              labels={labels}
+              columns={recentColumns}
+              rows={groups.value ?? []}
+              rowKey={(row) => row.signature}
+            />
+          </Card>
+        </div>
+        <PreviewFrame id="workouts-preview" label={t('connectPage.workouts.preview')}>
+          {focused === null ? null : (
+            <Card label={focused.name}>
+              <div className="workouts-preview-head">
+                <h2>{focused.name}</h2>
+                <p className="meta">
+                  {t('connectPage.workouts.exerciseCount', { count: focused.exerciseCount })}
+                  {' · '}
+                  {t('connectPage.workouts.setCount', { count: focused.setCount })}
+                </p>
+              </div>
+              <dl className="workouts-preview-list">
+                {(previewed?.exercises ?? []).map((exercise, at) => (
+                  <div key={`${at}-${exercise.category}-${exercise.name}`}>
+                    <dt>{nameFor(exercise.category, exercise.name)}</dt>
+                    <dd>{t('connectPage.workouts.setCount', { count: exercise.sets.length })}</dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="workouts-preview-actions">
+                <LinkButton
+                  variant="primary"
+                  size="sm"
+                  href={write({ screen: 'workout', id: focused.id, query: [] })}
+                >
+                  {t('connectPage.workouts.edit')}
+                </LinkButton>
+                <Menu
+                  size="sm"
+                  label={t('connectPage.activity.actions')}
+                  trigger={t('connectPage.activity.more')}
+                  items={[
+                    {
+                      id: 'delete',
+                      ...(blocked ? { disabled: true, hint: t(blocked) } : {}),
+                      label: t('connectPage.workouts.delete'),
+                      onSelect: () => deletes.ask([focused]),
+                    },
+                  ]}
+                />
+              </div>
+            </Card>
+          )}
+        </PreviewFrame>
+      </div>
+      {deletes.dialog}
+    </section>
+  );
+}
+
+/** The builder page: the exercise picker at the left, the workout being built beside it. */
+function WorkoutBuilder({ route }: { route: Route }) {
+  const { t } = useTranslation();
+  const { run: sendWrite, blocked } = useWrite();
   const labels = useTableLabels();
   const toast = useToast();
-  const editing = route.screen === 'workout' ? route.id : null;
+  const editing = route.id === NEW_WORKOUT ? null : route.id;
   // Held for the visit, so the picker's key does not move on every render.
   const now = useMemo(() => Math.floor(wallSeconds(settledNow())), []);
   const [draft, setDraft] = useState<Draft>(() => handoff ?? blankDraft());
-  // The draft a start was asked for, held until the athlete accepts losing what is in the builder.
-  const [replacing, setReplacing] = useState<Draft | null>(null);
   useEffect(() => {
     handoff = null;
   }, []);
@@ -196,15 +488,13 @@ export function WorkoutsPage({ route }: { route: Route }) {
   const [adding, setAdding] = useState<{ category: number; name: number | null } | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
-  const [deleting, setDeleting] = useState<readonly Workout[]>([]);
   const focusAfter = useRef<string | null>(null);
-  // A refused delete shows where the other refusals do, once, when the batch reports it.
-  const [seenRefusal, setSeenRefusal] = useState<string | null>(null);
-  if (batch.refusal !== seenRefusal) {
-    setSeenRefusal(batch.refusal);
-    if (batch.refusal !== null) setRefused(batch.refusal);
-  }
-  usePageName(editing === null ? null : draft.name.trim() || null);
+  const deletes = useDeleteWorkouts((rows) => {
+    if (editing === null || !rows.some((row) => row.id === editing)) return;
+    setStarted(draft);
+    go({ screen: 'workouts', id: null, query: [] });
+  });
+  usePageName(draft.name.trim() || (editing === null ? t('connectPage.workouts.blank') : null));
 
   const workouts = useLoaded<Workouts>(
     'strength.workouts',
@@ -226,13 +516,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
   // with the rows already held, so typing is not interrupted.
   const shownList = useLastAnswered(list.value ?? undefined);
   // The whole catalogue is read once so a loaded exercise has its name.
-  const catalogue = useLoaded<Picker>('strength.picker', {
-    equipment: [],
-    query: '',
-    nowWallSeconds: now,
-  });
-  const names = useMemo(() => namesOf(catalogue.value?.rows ?? NO_ROWS), [catalogue.value]);
-  const symbol = catalogue.value?.weightSymbol ?? '';
+  const { catalogue, names, symbol } = useCatalogue(now);
 
   // Opening a workout from the address starts the draft from it. The page is
   // keyed by the address, so a different workout is a fresh page.
@@ -271,26 +555,6 @@ export function WorkoutsPage({ route }: { route: Route }) {
     names.get(exerciseKey(category, name)) ?? t('connectPage.workouts.unnamedExercise');
   const groupName = (group: { exercises: DraftExercise[] }) =>
     group.exercises.map((exercise) => nameFor(exercise.category, exercise.name)).join(', ');
-
-  // Every start of another draft goes through here: a recent session, New workout. Changes in the
-  // builder are asked about first, and a saved workout's page is left for the new one.
-  const startWith = (next: Draft) => {
-    if (replaceDraft(draft, started, next).kind === 'ask') {
-      setReplacing(next);
-      return;
-    }
-    applyStart(next);
-  };
-  const applyStart = (next: Draft) => {
-    setReplacing(null);
-    if (editing === null) {
-      setDraft(next);
-      return;
-    }
-    handoff = next;
-    setStarted(draft);
-    go({ screen: 'workouts', id: null, query: [] });
-  };
 
   const add = (category: number, name: number | null) => {
     if (last.error) last.retry();
@@ -343,85 +607,13 @@ export function WorkoutsPage({ route }: { route: Route }) {
     setDraft(next);
   };
 
-  const remove = async (rows: readonly Workout[]) => {
-    setDeleting([]);
-    setRefused(null);
-    // What the phone holds is read before any delete, because a delete leaves nothing to restore from.
-    let held: Methods['strength.workout']['result']['workout'][];
-    try {
-      held = await Promise.all(
-        rows.map(async (row) => (await queries.fetch('strength.workout', { id: row.id })).workout)
-      );
-    } catch (error) {
-      setRefused(refusalText(error, t));
-      return;
-    }
-    const deleted = await batch.run(
-      rows.map((row) => ({ method: 'strength.deleteWorkout', params: { id: row.id } })),
-      t('connectPage.workouts.deleted', { count: rows.length }),
-      // The accepted deletes are the first answers, and a workout the phone no longer held has nothing to restore.
-      (answers) =>
-        rows.flatMap((row, at) => {
-          const content = held[at];
-          return at < answers.length && content
-            ? [{ method: 'strength.restoreWorkout' as const, params: restoreAsk(row, content) }]
-            : [];
-        }),
-      t('connectPage.workouts.undo')
-    );
-    if (deleted && editing !== null && rows.some((row) => row.id === editing)) {
-      setStarted(draft);
-      go({ screen: 'workouts', id: null, query: [] });
-    }
-  };
-
   const savedRow = editing === null ? undefined : workouts.value?.find((row) => row.id === editing);
 
   const sources = (groups.value ?? []).map((group) => ({ exercises: group.exercises }));
-
-  const savedColumns: Column<Workout>[] = [
-    { key: 'name', header: t('connectPage.columns.name'), clip: true, cell: (row) => row.name },
-    {
-      key: 'exercises',
-      header: t('connectPage.strength.colExercises'),
-      numeric: true,
-      cell: (row) => String(row.exerciseCount),
-    },
-    {
-      key: 'sets',
-      header: t('connectPage.strength.colSets'),
-      numeric: true,
-      cell: (row) => String(row.setCount),
-    },
-  ];
-  const recentColumns: Column<Group>[] = [
-    {
-      key: 'exercises',
-      header: t('connectPage.strength.colExercises'),
-      clip: true,
-      cell: groupName,
-    },
-    {
-      key: 'times',
-      header: t('connectPage.workouts.recent'),
-      numeric: true,
-      cell: (row) => t('connectPage.workouts.times', { times: row.times }),
-    },
-    {
-      key: 'start',
-      header: '',
-      label: t('connectPage.workouts.startFrom'),
-      cell: (row) => (
-        <Button size="sm" variant="secondary" onClick={() => startWith(fromGroup(row))}>
-          {t('connectPage.workouts.startFrom')}
-        </Button>
-      ),
-    },
-  ];
   const pickerColumns: Column<PickerRow>[] = [
     {
       key: 'name',
-      header: t('connectPage.workouts.picker'),
+      header: t('connectPage.strength.exercise'),
       clip: true,
       cell: (row) =>
         row.usuallyNext ? (
@@ -443,7 +635,7 @@ export function WorkoutsPage({ route }: { route: Route }) {
     },
     {
       key: 'add',
-      header: '',
+      header: t('connectPage.workouts.addExercise'),
       label: t('connectPage.workouts.addExercise'),
       cell: (row) => (
         <Button size="sm" variant="secondary" onClick={() => void add(row.category, row.name)}>
@@ -455,372 +647,287 @@ export function WorkoutsPage({ route }: { route: Route }) {
 
   return (
     <section id="workouts">
-      <SplitPane
-        label={t('connectPage.workouts.heading')}
-        storageKey="workouts-split"
-        defaultRem={21.25}
-        minRem={16.25}
-        maxRem={35}
-        first={
-          <div className="workouts-library">
-            <div className="workouts-heading">
-              <h2>{t('connectPage.workouts.saved')}</h2>
-              <LinkButton
-                size="sm"
-                href={write({ screen: 'workouts', id: null, query: [] })}
-                onClick={() => startWith(blankDraft())}
-              >
-                {t('connectPage.workouts.blank')}
-              </LinkButton>
-            </div>
-            {workouts.failed ? <Failed error={workouts.error} retry={workouts.retry} /> : null}
-            {workouts.value === null && !workouts.failed ? (
-              <Skeleton shape="rows" lines={4} label={t('connectPage.read.loading')} />
-            ) : workouts.value?.length === 0 ? (
-              <EmptyState title={t('connectPage.workouts.noneSaved')} />
-            ) : (
-              <DataTable
-                label={t('connectPage.workouts.saved')}
-                tableId="workouts-saved"
-                labels={labels}
-                columns={savedColumns}
-                rows={workouts.value ?? []}
-                rowKey={(row) => row.id}
-                selectedKey={editing}
-                rowAction="open"
-                href={(row) => write({ screen: 'workout', id: row.id, query: [] })}
-                selectable
-                bulkActions={[
-                  {
-                    key: 'delete',
-                    disabledReason: blocked ? t(blocked) : undefined,
-                    label: t('connectPage.workouts.delete'),
-                    run: (rows) => setDeleting(rows),
-                  },
-                ]}
-              />
-            )}
-            <h2>{t('connectPage.workouts.recent')}</h2>
-            <DataTable
-              label={t('connectPage.workouts.recent')}
-              tableId="workouts-groups"
-              labels={labels}
-              columns={recentColumns}
-              rows={groups.value ?? []}
-              rowKey={(row) => row.signature}
+      <header className="workout-builder-head">
+        <TextField
+          id="workout-name"
+          type="text"
+          label={t('connectPage.workouts.name')}
+          value={draft.name}
+          onChange={(name) => setDraft({ ...draft, name })}
+        />
+        <div className="workout-builder-actions">
+          <Button
+            variant="primary"
+            busy={saving}
+            disabled={saving}
+            disabledReason={blocked ? t(blocked) : undefined}
+            onClick={() => void save()}
+          >
+            {t('connectPage.workouts.save')}
+          </Button>
+          {savedRow === undefined ? null : (
+            <Menu
+              label={t('connectPage.workouts.more')}
+              trigger={t('connectPage.workouts.more')}
+              items={[
+                {
+                  id: 'delete',
+                  ...(blocked ? { disabled: true, hint: t(blocked) } : {}),
+                  label: t('connectPage.workouts.delete'),
+                  onSelect: () => deletes.ask([savedRow]),
+                },
+              ]}
             />
-          </div>
-        }
-        second={
-          <div className="workouts-editor-pane">
-            <div className="workouts-editor">
-              <div className="workouts-name">
-                <TextField
-                  id="workout-name"
-                  type="text"
-                  label={t('connectPage.workouts.name')}
-                  value={draft.name}
-                  onChange={(name) => setDraft({ ...draft, name })}
-                />
-                <Button
-                  variant="primary"
-                  busy={saving}
-                  disabled={saving}
-                  disabledReason={blocked ? t(blocked) : undefined}
-                  onClick={() => void save()}
+          )}
+        </div>
+      </header>
+      {tried && missing.length > 0 ? (
+        <Alert tone="error" id="workout-missing">
+          {missing
+            .map((field) =>
+              t(
+                field === 'name'
+                  ? 'connectPage.workouts.missingName'
+                  : 'connectPage.workouts.missingExercises'
+              )
+            )
+            .join(' ')}
+        </Alert>
+      ) : null}
+      {adding !== null && last.error ? (
+        <div id="workout-add-failed">
+          <Failed error={last.error} retry={last.retry} />
+        </div>
+      ) : null}
+      {opened.error ? <Failed error={opened.error} retry={opened.retry} /> : null}
+      {refused ? <ErrorState title={refused} /> : null}
+      {deletes.refused ? <ErrorState title={deletes.refused} /> : null}
+      <div className="workout-builder">
+        <aside className="workouts-picker" aria-label={t('connectPage.workouts.picker')}>
+          <Card label={t('connectPage.workouts.picker')} className="workouts-picker-card">
+            <ChipGroup label={t('connectPage.workouts.equipment')}>
+              {(shownList?.equipment ?? []).map((slug) => (
+                <Chip
+                  key={slug}
+                  selected={picker.equipment.includes(slug)}
+                  onToggle={() => setPicker(toggledEquipment(picker, slug))}
                 >
-                  {t('connectPage.workouts.save')}
-                </Button>
-                {savedRow === undefined ? null : (
-                  <Menu
-                    label={t('connectPage.workouts.more')}
-                    trigger={t('connectPage.workouts.more')}
-                    items={[
-                      {
-                        id: 'delete',
-                        ...(blocked ? { disabled: true, hint: t(blocked) } : {}),
-                        label: t('connectPage.workouts.delete'),
-                        onSelect: () => setDeleting([savedRow]),
-                      },
-                    ]}
-                  />
-                )}
-              </div>
-              {tried && missing.length > 0 ? (
-                <Alert tone="error" id="workout-missing">
-                  {missing
-                    .map((field) =>
-                      t(
-                        field === 'name'
-                          ? 'connectPage.workouts.missingName'
-                          : 'connectPage.workouts.missingExercises'
-                      )
-                    )
-                    .join(' ')}
-                </Alert>
-              ) : null}
-              {adding !== null && last.error ? (
-                <div id="workout-add-failed">
-                  <Failed error={last.error} retry={last.retry} />
-                </div>
-              ) : null}
-              {opened.error ? <Failed error={opened.error} retry={opened.retry} /> : null}
-              {refused ? <ErrorState title={refused} /> : null}
-              {draft.exercises.length === 0 ? (
-                <EmptyState title={t('connectPage.workouts.empty')} />
-              ) : null}
-              <ol id="workout-exercises">
-                {draft.exercises.map((exercise, at) => (
-                  <li
-                    key={`${at}-${exercise.category}-${exercise.name}`}
-                    id={cardId(at)}
-                    className="workout-exercise"
-                    tabIndex={0}
-                    data-over={over === at && dragging !== at ? true : undefined}
-                    data-dragging={dragging === at || undefined}
-                    onKeyDown={(event) => {
-                      const step = reorderStep(event);
-                      if (step === null) return;
-                      event.preventDefault();
-                      move(at, step);
+                  {t(`strength.picker.equipment.${slug}` as ParseKeys)}
+                </Chip>
+              ))}
+            </ChipGroup>
+            <BodyFigure
+              legend={false}
+              volumes={(shownList?.muscles ?? []).map((muscle) => ({
+                slug: muscle.slug,
+                shade: muscle.region === picker.region ? 3 : 1,
+              }))}
+              shadeCeilings={[]}
+              sex={null}
+              names={(slug) => muscleName(slug, t)}
+              chosen={picker.muscle}
+              onChoose={(slug) => setPicker(tappedBody(picker, slug, shownList?.muscles ?? []))}
+            />
+            {picker.region === null ? (
+              <p className="meta">{t('connectPage.workouts.bodyHint')}</p>
+            ) : (
+              <Button size="sm" variant="ghost" onClick={() => setPicker(clearedBody(picker))}>
+                {t('strength.picker.clearFilter')}
+              </Button>
+            )}
+            {list.failed ? <Failed error={list.error} retry={list.retry} /> : null}
+            <DataTable
+              className="workouts-picker-frame"
+              dense
+              label={t('connectPage.workouts.picker')}
+              tableId="workout-picker"
+              labels={labels}
+              filter={{
+                id: 'workout-search',
+                label: t('connectPage.filter.exercises'),
+                clearLabel: t('connectPage.filter.clear'),
+                value: typedFilter,
+                onChange: setTypedFilter,
+                count:
+                  shownList === undefined || catalogue.value === null
+                    ? null
+                    : filterCount(shownList.rows.length, catalogue.value.rows.length),
+                countText: (count) => t('connectPage.filter.count', count),
+              }}
+              columns={pickerColumns}
+              rows={shownList?.rows ?? NO_ROWS}
+              rowKey={(row) => exerciseKey(row.category, row.name)}
+              onRowClick={(row) => void add(row.category, row.name)}
+              onOpen={(row) => void add(row.category, row.name)}
+            />
+          </Card>
+        </aside>
+        <div className="workouts-editor">
+          {draft.exercises.length === 0 ? (
+            <EmptyState title={t('connectPage.workouts.empty')} />
+          ) : null}
+          <ol id="workout-exercises">
+            {draft.exercises.map((exercise, at) => (
+              <li
+                key={`${at}-${exercise.category}-${exercise.name}`}
+                id={cardId(at)}
+                className="workout-exercise"
+                tabIndex={0}
+                data-over={over === at && dragging !== at ? true : undefined}
+                data-dragging={dragging === at || undefined}
+                onKeyDown={(event) => {
+                  const step = reorderStep(event);
+                  if (step === null) return;
+                  event.preventDefault();
+                  move(at, step);
+                }}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setOver(at);
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  if (dragging !== null) setDraft(movedTo(draft, dragging, at));
+                  setDragging(null);
+                  setOver(null);
+                }}
+              >
+                <header className="workout-exercise-head">
+                  <span
+                    className="workout-exercise-handle"
+                    role="img"
+                    aria-label={t('connectPage.workouts.dragHandle')}
+                    title={t('connectPage.workouts.dragHandle')}
+                    draggable
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = 'move';
+                      event.dataTransfer.setData('text/plain', String(at));
+                      const card = event.currentTarget.closest('li');
+                      if (card) event.dataTransfer.setDragImage(card, 0, 0);
+                      setDragging(at);
                     }}
-                    onDragOver={(event) => {
-                      event.preventDefault();
-                      setOver(at);
-                    }}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      if (dragging !== null) setDraft(movedTo(draft, dragging, at));
+                    onDragEnd={() => {
                       setDragging(null);
                       setOver(null);
                     }}
                   >
-                    <header className="workout-exercise-head">
-                      <span
-                        className="workout-exercise-handle"
-                        role="img"
-                        aria-label={t('connectPage.workouts.dragHandle')}
-                        title={t('connectPage.workouts.dragHandle')}
-                        draggable
-                        onDragStart={(event) => {
-                          event.dataTransfer.effectAllowed = 'move';
-                          event.dataTransfer.setData('text/plain', String(at));
-                          const card = event.currentTarget.closest('li');
-                          if (card) event.dataTransfer.setDragImage(card, 0, 0);
-                          setDragging(at);
-                        }}
-                        onDragEnd={() => {
-                          setDragging(null);
-                          setOver(null);
-                        }}
-                      >
-                        {'\u2807'}
-                      </span>
-                      <h3>{nameFor(exercise.category, exercise.name)}</h3>
-                      <div className="workout-exercise-actions">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={t('connectPage.workouts.up')}
-                          title={t('connectPage.workouts.up')}
-                          disabled={at === 0}
-                          onClick={() => move(at, -1)}
-                        >
-                          {'\u2191'}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={t('connectPage.workouts.down')}
-                          title={t('connectPage.workouts.down')}
-                          disabled={at === draft.exercises.length - 1}
-                          onClick={() => move(at, 1)}
-                        >
-                          {'\u2193'}
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => removeExercise(at)}>
-                          {t('connectPage.workouts.removeExercise')}
-                        </Button>
-                      </div>
-                    </header>
-                    <table className="workout-sets">
-                      <thead>
-                        <tr>
-                          <th scope="col">{t('strength.setColumn')}</th>
-                          {SET_FIELDS.map(([key, label]) => (
-                            <th key={key} scope="col">
-                              {t(label as ParseKeys, { unit: symbol })}
-                            </th>
-                          ))}
-                          <td />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {exercise.sets.map((set, index) => (
-                          <tr key={index}>
-                            <td>{index + 1}</td>
-                            {SET_FIELDS.map(([key, label], column) => (
-                              <td key={key}>
-                                <SetField
-                                  id={fieldId(at, index, key)}
-                                  label={t(label as ParseKeys, { unit: symbol })}
-                                  value={set[key] ?? null}
-                                  onCommit={(value) =>
-                                    setDraft(editedSet(draft, at, index, key, value))
-                                  }
-                                  onEnter={() => {
-                                    const next = SET_FIELDS[column + 1];
-                                    if (next) {
-                                      document.getElementById(fieldId(at, index, next[0]))?.focus();
-                                    } else if (index + 1 < exercise.sets.length) {
-                                      document
-                                        .getElementById(fieldId(at, index + 1, 'reps'))
-                                        ?.focus();
-                                    } else {
-                                      focusAfter.current = fieldId(at, index + 1, 'reps');
-                                      setDraft(withSet(draft, at));
-                                    }
-                                  }}
-                                />
-                              </td>
-                            ))}
-                            <td>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                aria-label={t('connectPage.workouts.removeSetOf', {
-                                  set: index + 1,
-                                  exercise: nameFor(exercise.category, exercise.name),
-                                })}
-                                onClick={() => setDraft(withoutSet(draft, at, index))}
-                              >
-                                {t('connectPage.workouts.removeSet')}
-                              </Button>
-                            </td>
-                          </tr>
+                    {'\u2807'}
+                  </span>
+                  <h3>{nameFor(exercise.category, exercise.name)}</h3>
+                  <div className="workout-exercise-actions">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={t('connectPage.workouts.up')}
+                      title={t('connectPage.workouts.up')}
+                      disabled={at === 0}
+                      onClick={() => move(at, -1)}
+                    >
+                      {'\u2191'}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={t('connectPage.workouts.down')}
+                      title={t('connectPage.workouts.down')}
+                      disabled={at === draft.exercises.length - 1}
+                      onClick={() => move(at, 1)}
+                    >
+                      {'\u2193'}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => removeExercise(at)}>
+                      {t('connectPage.workouts.removeExercise')}
+                    </Button>
+                  </div>
+                </header>
+                <table className="workout-sets">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t('strength.setColumn')}</th>
+                      {SET_FIELDS.map(([key, label]) => (
+                        <th key={key} scope="col">
+                          {t(label as ParseKeys, { unit: symbol })}
+                        </th>
+                      ))}
+                      <td />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {exercise.sets.map((set, index) => (
+                      <tr key={index}>
+                        <td>{index + 1}</td>
+                        {SET_FIELDS.map(([key, label], column) => (
+                          <td key={key}>
+                            <SetField
+                              id={fieldId(at, index, key)}
+                              label={t(label as ParseKeys, { unit: symbol })}
+                              value={set[key] ?? null}
+                              onCommit={(value) =>
+                                setDraft(editedSet(draft, at, index, key, value))
+                              }
+                              onEnter={() => {
+                                const next = SET_FIELDS[column + 1];
+                                if (next) {
+                                  document.getElementById(fieldId(at, index, next[0]))?.focus();
+                                } else if (index + 1 < exercise.sets.length) {
+                                  document.getElementById(fieldId(at, index + 1, 'reps'))?.focus();
+                                } else {
+                                  focusAfter.current = fieldId(at, index + 1, 'reps');
+                                  setDraft(withSet(draft, at));
+                                }
+                              }}
+                            />
+                          </td>
                         ))}
-                      </tbody>
-                    </table>
-                    <div className="workout-exercise-tools">
-                      <Button size="sm" onClick={() => setDraft(withSet(draft, at))}>
-                        {t('connectPage.workouts.addSet')}
-                      </Button>
-                      {sources.some(
-                        (source) => setsOfSame(source.exercises, exercise).length > 0
-                      ) ? (
-                        <Menu
-                          size="sm"
-                          label={t('connectPage.workouts.chooseSession')}
-                          trigger={t('connectPage.workouts.copyFrom')}
-                          items={sources.flatMap((source, index) =>
-                            setsOfSame(source.exercises, exercise).length > 0
-                              ? [
-                                  {
-                                    id: String(index),
-                                    label: groupName(source),
-                                    onSelect: () =>
-                                      setDraft(
-                                        withSetsFrom(
-                                          draft,
-                                          at,
-                                          setsOfSame(source.exercises, exercise)
-                                        )
-                                      ),
-                                  },
-                                ]
-                              : []
-                          )}
-                        />
-                      ) : null}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </div>
-
-            <aside className="workouts-picker" aria-label={t('connectPage.workouts.picker')}>
-              <ChipGroup label={t('connectPage.workouts.equipment')}>
-                {(shownList?.equipment ?? []).map((slug) => (
-                  <Chip
-                    key={slug}
-                    selected={picker.equipment.includes(slug)}
-                    onToggle={() => setPicker(toggledEquipment(picker, slug))}
-                  >
-                    {t(`strength.picker.equipment.${slug}` as ParseKeys)}
-                  </Chip>
-                ))}
-              </ChipGroup>
-              <BodyFigure
-                legend={false}
-                volumes={(shownList?.muscles ?? []).map((muscle) => ({
-                  slug: muscle.slug,
-                  shade: muscle.region === picker.region ? 3 : 1,
-                }))}
-                shadeCeilings={[]}
-                sex={null}
-                names={(slug) => muscleName(slug, t)}
-                chosen={picker.muscle}
-                onChoose={(slug) => setPicker(tappedBody(picker, slug, shownList?.muscles ?? []))}
-              />
-              {picker.region === null ? (
-                <p className="meta">{t('strength.picker.bodyHint')}</p>
-              ) : (
-                <Button size="sm" variant="ghost" onClick={() => setPicker(clearedBody(picker))}>
-                  {t('strength.picker.clearFilter')}
-                </Button>
-              )}
-              {list.failed ? <Failed error={list.error} retry={list.retry} /> : null}
-              <DataTable
-                className="workouts-picker-frame"
-                label={t('connectPage.workouts.picker')}
-                tableId="workout-picker"
-                labels={labels}
-                filter={{
-                  id: 'workout-search',
-                  label: t('connectPage.filter.exercises'),
-                  clearLabel: t('connectPage.filter.clear'),
-                  value: typedFilter,
-                  onChange: setTypedFilter,
-                  count:
-                    shownList === undefined || catalogue.value === null
-                      ? null
-                      : filterCount(shownList.rows.length, catalogue.value.rows.length),
-                  countText: (count) => t('connectPage.filter.count', count),
-                }}
-                columns={pickerColumns}
-                rows={shownList?.rows ?? NO_ROWS}
-                rowKey={(row) => exerciseKey(row.category, row.name)}
-                onRowClick={(row) => void add(row.category, row.name)}
-                onOpen={(row) => void add(row.category, row.name)}
-              />
-            </aside>
-          </div>
-        }
-      />
-      {replacing === null ? null : (
-        <ConfirmDialog
-          open
-          title={t('connectPage.workouts.replaceTitle')}
-          description={t('connectPage.workouts.replaceUnsaved')}
-          confirmLabel={t('connectPage.workouts.replace')}
-          cancelLabel={t('connectPage.workouts.cancel')}
-          variant="destructive"
-          onConfirm={() => replacing && applyStart(replacing)}
-          onClose={() => setReplacing(null)}
-        />
-      )}
-      <ConfirmDialog
-        open={deleting.length > 0}
-        title={t('connectPage.workouts.confirmDelete', {
-          name: deleting.map((row) => row.name).join(', '),
-        })}
-        description={t('connectPage.workouts.confirmDeleteBody')}
-        confirmLabel={t('connectPage.workouts.delete')}
-        cancelLabel={t('connectPage.workouts.cancel')}
-        variant="destructive"
-        onConfirm={() => void remove(deleting)}
-        onClose={() => setDeleting([])}
-      />
+                        <td>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={t('connectPage.workouts.removeSetOf', {
+                              set: index + 1,
+                              exercise: nameFor(exercise.category, exercise.name),
+                            })}
+                            onClick={() => setDraft(withoutSet(draft, at, index))}
+                          >
+                            {t('connectPage.workouts.removeSet')}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="workout-exercise-tools">
+                  <Button size="sm" onClick={() => setDraft(withSet(draft, at))}>
+                    {t('connectPage.workouts.addSet')}
+                  </Button>
+                  {sources.some((source) => setsOfSame(source.exercises, exercise).length > 0) ? (
+                    <Menu
+                      size="sm"
+                      label={t('connectPage.workouts.chooseSession')}
+                      trigger={t('connectPage.workouts.copyFrom')}
+                      items={sources.flatMap((source, index) =>
+                        setsOfSame(source.exercises, exercise).length > 0
+                          ? [
+                              {
+                                id: String(index),
+                                label: groupName(source),
+                                onSelect: () =>
+                                  setDraft(
+                                    withSetsFrom(draft, at, setsOfSame(source.exercises, exercise))
+                                  ),
+                              },
+                            ]
+                          : []
+                      )}
+                    />
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+      {deletes.dialog}
     </section>
   );
 }

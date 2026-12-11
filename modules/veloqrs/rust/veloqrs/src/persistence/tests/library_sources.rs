@@ -255,6 +255,36 @@ fn intervals_gives_a_library_wellness_and_files_and_rides_do_not() {
 }
 
 #[test]
+fn an_enabled_apple_health_source_gives_a_library_wellness_without_self_report() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(db, FfiSourceKind::AppleHealth, None, None, 100).unwrap();
+
+    let apple = super::wellness_source(db).unwrap();
+    assert!(apple.available);
+    assert_eq!(apple.kind, Some(FfiSourceKind::AppleHealth));
+    assert!(!apple.self_report);
+
+    add(
+        db,
+        FfiSourceKind::Garmin,
+        Some(FfiSourceScheme::PersonalKey),
+        None,
+        200,
+    )
+    .unwrap();
+    assert_eq!(
+        super::wellness_source(db).unwrap().kind,
+        Some(FfiSourceKind::Garmin),
+        "a Garmin key wins over the phone's health store"
+    );
+
+    remove(db, FfiSourceKind::Garmin, 300).unwrap();
+    remove(db, FfiSourceKind::AppleHealth, 400).unwrap();
+    assert!(!super::wellness_source(db).unwrap().available);
+}
+
+#[test]
 fn a_connected_garmin_key_gives_a_library_wellness_without_self_report() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;

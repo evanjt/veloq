@@ -56,7 +56,7 @@ describe('buildGradientLineStops', () => {
     expect(progress).toEqual([0, 0.25, 1]);
   });
 
-  it('falls back to index when distance is missing, short, decreasing or flat', () => {
+  vaultIt('falls back to index when distance is missing, short, decreasing or flat', () => {
     const grade = [1, 2, 3, 4, 5];
     const byIndex = [0, 0.25, 0.5, 0.75, 1];
     for (const distance of [undefined, [0, 10, 20], [0, 10, 5, 20, 30], [0, 0, 0, 0, 0]]) {

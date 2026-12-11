@@ -29,7 +29,7 @@ pub(crate) const GARMIN_KEY_PREFIX: &str = "src-garmin-";
 pub(crate) const FILE_KEY_PREFIX: &str = "src-file-";
 
 /// Hex characters of the file's SHA-256 a file key carries.
-const FILE_KEY_DIGEST_HEX: usize = 16;
+pub(crate) const FILE_KEY_DIGEST_HEX: usize = 16;
 
 /// The prefix of the library identity a Garmin-only sign-in carries in place
 /// of an intervals.icu athlete id.

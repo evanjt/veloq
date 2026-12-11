@@ -1,8 +1,9 @@
 // The sections page without a screen: its sort, search, filters, selection and
-// retired view as the address, the engine's list read as rows, and the retired
-// read as rows with what took each one's ground. The engine orders, filters and
-// counts; this only says which question to ask and how to read the answer. Pure,
-// so a test drives it without a browser.
+// view as the address, the engine's list read as rows, the retired read as rows
+// with what took each one's ground, and the names read as rows with the section
+// now showing each one. The engine orders, filters and counts; this only says
+// which question to ask and how to read the answer. Pure, so a test drives it
+// without a browser.
 
 import {
   CHIPS,
@@ -22,6 +23,10 @@ import type { Methods } from './schema';
 
 export type Screen = Methods['routes.screen']['result'];
 export type Retired = Methods['sections.retired']['result'];
+export type Names = Methods['sections.names']['result'];
+
+/** What the page lists: the sections, the sections that left the list, or the names given to ground. */
+export type SectionsViewKind = 'sections' | 'retired' | 'names';
 
 export type SectionsView = {
   sort: string;
@@ -31,8 +36,8 @@ export type SectionsView = {
   chips: Chip[];
   status: ListStatus;
   selected: string | null;
-  /** The retired list in place of the sections. */
-  retired: boolean;
+  /** The list in place of the sections. */
+  view: SectionsViewKind;
   /** Keep the sections holding a record set in this many days; 0 keeps every section. */
   recent: number;
 };
@@ -46,12 +51,18 @@ export const OPENING: SectionsView = {
   chips: [],
   status: 'active',
   selected: null,
-  retired: false,
+  view: 'sections',
   recent: 0,
 };
 
 const wholeDays = (text: string | null) =>
   text !== null && /^[1-9][0-9]*$/.test(text) ? Number(text) : 0;
+
+const VIEWS: readonly SectionsViewKind[] = ['retired', 'names'];
+
+/** The view an address names; an unknown view is the sections list. */
+const viewKindOf = (named: string | null): SectionsViewKind =>
+  VIEWS.find((kind) => kind === named) ?? 'sections';
 
 /** The view an address names; an unknown sort or chip is left out. */
 export function viewOf(route: Route): SectionsView {
@@ -65,7 +76,7 @@ export function viewOf(route: Route): SectionsView {
     status:
       queryValue(route, 'status') === 'removed' || named.includes('removed') ? 'removed' : 'active',
     selected: queryValue(route, 'selected'),
-    retired: queryValue(route, 'view') === 'retired',
+    view: viewKindOf(queryValue(route, 'view')),
     recent: wholeDays(queryValue(route, 'recent')),
   };
 }
@@ -84,7 +95,7 @@ export function routeOf(view: SectionsView): Route {
   }
   if (view.status === 'removed') query.push(['status', 'removed']);
   if (view.selected) query.push(['selected', view.selected]);
-  if (view.retired) query.push(['view', 'retired']);
+  if (view.view !== 'sections') query.push(['view', view.view]);
   if (view.recent > 0) query.push(['recent', String(view.recent)]);
   return { screen: 'sections', id: null, query };
 }
@@ -124,12 +135,56 @@ export function recentRecordsRoute(): Route {
   return routeOf({ ...OPENING, recent: recentRecordWindow() });
 }
 
+/** The sections list with the most lately ridden first, where a section's recent trend shows. */
+export function recentlyRiddenRoute(): Route {
+  return routeOf({ ...OPENING, sort: 'last', descending: true });
+}
+
 /** The activity page with its create panel open, the entry from the sections list. */
 export const newSectionRoute = (activityId: string): Route => ({
   screen: 'activity',
   id: activityId,
   query: [['create', '1']],
 });
+
+/** A point on the map and the zoom it was asked at, as the activity page reads them from its address. */
+export type NewSectionPoint = { at: [number, number]; zoom: number | null };
+
+const COORDINATE_PLACES = 5;
+const place = (value: number) => String(Number(value.toFixed(COORDINATE_PLACES)));
+
+/**
+ * The activity page with its create panel open and its map framed on a point, the entry from a
+ * ride listed under a clicked point on the map. `at` is longitude then latitude.
+ */
+export const newSectionAtRoute = (
+  activityId: string,
+  at: readonly [number, number],
+  zoom?: number
+): Route => ({
+  screen: 'activity',
+  id: activityId,
+  query: [
+    ['create', '1'],
+    ['at', `${place(at[0])},${place(at[1])}`],
+    ...(zoom !== undefined && Number.isFinite(zoom)
+      ? [['zoom', place(zoom)] as [string, string]]
+      : []),
+  ],
+});
+
+const finite = (text: string | undefined) =>
+  text !== undefined && text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : null;
+
+/** The point an address asks the map to frame, or null when `at` is not two coordinates on the globe. */
+export function newSectionPoint(route: Route): NewSectionPoint | null {
+  const parts = (queryValue(route, 'at') ?? '').split(',');
+  if (parts.length !== 2) return null;
+  const lng = finite(parts[0]);
+  const lat = finite(parts[1]);
+  if (lng === null || lat === null || Math.abs(lng) > 180 || Math.abs(lat) > 90) return null;
+  return { at: [lng, lat], zoom: finite(queryValue(route, 'zoom') ?? undefined) };
+}
 
 export type Status = 'custom' | 'removed' | 'lift' | 'record';
 
@@ -214,5 +269,34 @@ export function retiredRows(data: Retired | null): RetiredRow[] {
         overlap: pair.overlap,
       })),
     restorable: section.restorableVersion !== null,
+  }));
+}
+
+export type NameRow = {
+  id: string;
+  name: string;
+  sport: string | null;
+  /** The day it was given, `YYYY-MM-DD`. */
+  date: string;
+  /** The footprint the engine's encoded line holds, as the base64 text it sends. */
+  footprint: string;
+  /** The section showing the name now, with its name, or null while no section covers its ground. */
+  section: { id: string; name: string | null } | null;
+};
+
+/** The names given to ground, each with the section now showing it, in the engine's order. */
+export function namesRows(data: Names | null, screen: Pick<Screen, 'sections'> | null): NameRow[] {
+  if (!data) return [];
+  const names = new Map((screen?.sections ?? []).map((row) => [row.id, row.name]));
+  return data.names.map((corridor) => ({
+    id: corridor.intentId,
+    name: corridor.name,
+    sport: corridor.sportType,
+    date: corridor.createdAt.slice(0, 10),
+    footprint: corridor.encodedFootprint,
+    section:
+      corridor.sectionId === null
+        ? null
+        : { id: corridor.sectionId, name: names.get(corridor.sectionId) ?? null },
   }));
 }

@@ -1,7 +1,6 @@
 import { StyleSheet } from 'react-native';
 
-import { layers, layout } from '@/theme';
-import { MAP_CONTROL_GAP } from '@/features/maps';
+import { layout } from '@/theme';
 
 export const styles = StyleSheet.create({
   outerContainer: {
@@ -19,17 +18,5 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: layout.borderRadius,
-  },
-  controlsContainer: {
-    // `top` comes from the caller, alongside the legend's: the map draws under
-    // the status bar and a fixed guess at the inset clears it on some screens only. So does
-    // `maxHeight`, which keeps the column inside the map and wraps the rest beside it.
-    position: 'absolute',
-    right: layout.cardMargin,
-    gap: MAP_CONTROL_GAP,
-    // Further columns go to the left, so the first stays on the map's edge.
-    flexWrap: 'wrap-reverse',
-    justifyContent: 'flex-start',
-    zIndex: layers.mapOverlay,
   },
 });

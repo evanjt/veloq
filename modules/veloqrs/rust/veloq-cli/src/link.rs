@@ -82,6 +82,7 @@ impl Reach {
             version: env!("CARGO_PKG_VERSION").into(),
             phone_address: self.phone,
             direct_only: self.direct_only,
+            direct_wait: veloq_link_example::flow::DIRECT_WAIT,
             endpoints: endpoints.clone(),
         };
         Ok((settings, endpoints))

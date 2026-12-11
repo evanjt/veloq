@@ -10,11 +10,16 @@ export const COMPARE_MIN = 2;
 
 export function compareAction<Row>(
   t: TFunction,
-  options: { max: number; href: (rows: readonly Row[]) => string | null }
+  options: {
+    max: number;
+    href: (rows: readonly Row[]) => string | null;
+    /** The entry's name where the page compares something else as well; unset, plain Compare. */
+    label?: string;
+  }
 ): BulkAction<Row> {
   return {
     key: 'compare',
-    label: t('connectPage.compare.open'),
+    label: options.label ?? t('connectPage.compare.open'),
     min: COMPARE_MIN,
     max: options.max,
     href: options.href,

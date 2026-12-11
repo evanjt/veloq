@@ -1655,7 +1655,7 @@ pub(crate) mod pooled {
         };
         let (query, ids) = match of {
             TotalsOf::Match(query) => (query, None),
-            TotalsOf::Ids(ids) if ids.is_empty() => return Ok(crate::FfiFeedTotals::default()),
+            TotalsOf::Ids([]) => return Ok(crate::FfiFeedTotals::default()),
             TotalsOf::Ids(ids) => (&open, Some(ids)),
         };
         let matcher = crate::persistence::feed_match::Matcher::for_figures(query);
@@ -1698,8 +1698,8 @@ pub(crate) mod pooled {
             totals.count += 1;
             // The body's own figures, as the card reads them: the metrics row
             // keeps a missing distance as zero.
-            add(&mut totals.distance, row.get::<_, Option<f64>>(8)?);
-            add(&mut totals.moving_time, row.get::<_, Option<f64>>(9)?);
+            add(&mut totals.distance, row.get::<_, Option<f64>>(9)?);
+            add(&mut totals.moving_time, row.get::<_, Option<f64>>(10)?);
             add(&mut totals.elapsed_time, facts.figure(Figure::ElapsedTime));
             add(&mut totals.climb, facts.figure(Figure::Climb));
             add(&mut totals.load, facts.figure(Figure::Load));
@@ -1861,15 +1861,15 @@ pub(crate) mod pooled {
             }
             if by_name.is_some() {
                 named.push((
-                    row.get::<_, Option<String>>(10)?
+                    row.get::<_, Option<String>>(11)?
                         .map(|n| crate::persistence::name_fold::fold_name(&n)),
-                    row.get(8)?,
                     row.get(9)?,
+                    row.get(10)?,
                 ));
             } else if (first..last).contains(&matched) {
-                let key = row.get::<_, String>(8)?;
+                let key = row.get::<_, String>(9)?;
                 let web_id =
-                    super::intervals_web_id(&key, row.get::<_, Option<String>>(9)?.as_deref());
+                    super::intervals_web_id(&key, row.get::<_, Option<String>>(10)?.as_deref());
                 take(row.get(0)?, key, web_id);
             }
             matched += 1;
@@ -2756,7 +2756,7 @@ impl PersistentEngine {
         // left the connection inside the transaction, so every later `BEGIN`
         // failed with "cannot start a transaction within a transaction" and the
         // first sibling that does roll back discarded everything since.
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        crate::persistence::begin_write_txn(&self.db)?;
         let written = self
             .write_activities_batch(&activities)
             .and_then(|written| {
@@ -2771,7 +2771,7 @@ impl PersistentEngine {
                 w
             }
             Err(e) => {
-                let _ = self.db.execute_batch("ROLLBACK");
+                crate::persistence::rollback_write_txn(&self.db);
                 return Err(e);
             }
         };
@@ -2915,12 +2915,12 @@ impl PersistentEngine {
         if nonblocking_begin {
             self.db.busy_timeout(std::time::Duration::ZERO)?;
         }
-        let begin = self.db.execute_batch("BEGIN IMMEDIATE");
+        let begin = crate::persistence::begin_write_txn(&self.db);
         if nonblocking_begin
             && let Err(error) = self.db.busy_timeout(std::time::Duration::from_secs(5))
         {
             if begin.is_ok() {
-                let _ = self.db.execute_batch("ROLLBACK");
+                crate::persistence::rollback_write_txn(&self.db);
             }
             return Err(error);
         }
@@ -2958,13 +2958,13 @@ impl PersistentEngine {
             )?;
             super::body_check::stamp(&self.db, id)?;
             self.write_activity_metrics(&[&metrics], true)?;
-            self.db.execute_batch("COMMIT")?;
+            crate::persistence::commit_write_txn(&self.db)?;
             Ok::<_, rusqlite::Error>(written)
         })();
         let written = match result {
             Ok(written) => written,
             Err(error) => {
-                let _ = self.db.execute_batch("ROLLBACK");
+                crate::persistence::rollback_write_txn(&self.db);
                 return Err(error);
             }
         };
@@ -3051,7 +3051,7 @@ impl PersistentEngine {
             .and_then(|raw| raw.get("type")?.as_str().map(str::to_owned))
             .or_else(|| self.activity_metrics.get(id).map(|m| m.sport_type.clone()))
             .unwrap_or_else(|| crate::sport::UNKNOWN.to_string());
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        crate::persistence::begin_write_txn(&self.db)?;
         let result = (|| {
             let written = if coords.is_empty() {
                 Vec::new()
@@ -3076,13 +3076,13 @@ impl PersistentEngine {
             if !coords.is_empty() {
                 super::climb_bests::refresh(&self.db, id)?;
             }
-            self.db.execute_batch("COMMIT")?;
+            crate::persistence::commit_write_txn(&self.db)?;
             Ok::<_, rusqlite::Error>(written)
         })();
         let written = match result {
             Ok(written) => written,
             Err(error) => {
-                let _ = self.db.execute_batch("ROLLBACK");
+                crate::persistence::rollback_write_txn(&self.db);
                 return Err(error);
             }
         };
@@ -3142,12 +3142,12 @@ impl PersistentEngine {
     pub fn remove_departed_activity(&mut self, id: &str) -> SqlResult<Option<Bounds>> {
         let removed_bounds = self.activity_metadata.get(id).map(|m| m.bounds);
 
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        crate::persistence::begin_write_txn(&self.db)?;
         let result = stamp_curve_removal(&self.db, id)
             .and_then(|()| self.remove_activity_rows(id))
             .and_then(|memory| self.commit_activity_removal(memory));
         if result.is_err() {
-            let _ = self.db.execute_batch("ROLLBACK");
+            crate::persistence::rollback_write_txn(&self.db);
         }
         result?;
 
@@ -3160,12 +3160,12 @@ impl PersistentEngine {
     /// every tier that holds them, keeping the ride, so its track is owed again.
     pub(crate) fn withdraw_track(&mut self, id: &str) -> SqlResult<()> {
         let removed_bounds = self.activity_metadata.get(id).map(|m| m.bounds);
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        crate::persistence::begin_write_txn(&self.db)?;
         let result = self
             .remove_rows(id, Removal::Track)
             .and_then(|memory| self.commit_activity_removal(memory));
         if result.is_err() {
-            let _ = self.db.execute_batch("ROLLBACK");
+            crate::persistence::rollback_write_txn(&self.db);
         }
         result?;
         self.forget_track_in_memory(id);
@@ -3247,12 +3247,12 @@ impl PersistentEngine {
     }
 
     fn remove_activity_transaction(&mut self, id: &str) -> SqlResult<()> {
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        crate::persistence::begin_write_txn(&self.db)?;
         let result = self
             .remove_activity_rows(id)
             .and_then(|memory| self.commit_activity_removal(memory));
         if result.is_err() {
-            let _ = self.db.execute_batch("ROLLBACK");
+            crate::persistence::rollback_write_txn(&self.db);
         }
         result
     }
@@ -5006,7 +5006,7 @@ impl PersistentEngine {
     /// kept because a section's line is cut from it and neither another
     /// member nor the server's copy can carry that line.
     pub fn record_upload(&mut self, activity_id: &str, intervals_id: &str) -> SqlResult<bool> {
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        crate::persistence::begin_write_txn(&self.db)?;
         let result = (|| {
             let tracked: bool = self.db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM activities WHERE id = ?)",
@@ -5045,7 +5045,7 @@ impl PersistentEngine {
                         activity_id,
                         synced
                     );
-                    self.db.execute_batch("COMMIT")?;
+                    crate::persistence::commit_write_txn(&self.db)?;
                     return Ok(false);
                 }
                 self.remove_uploaded_duplicate(activity_id, &synced, intervals_id)?;
@@ -5077,11 +5077,11 @@ impl PersistentEngine {
                     params![intervals_id, activity_id],
                 )?
             };
-            self.db.execute_batch("COMMIT")?;
+            crate::persistence::commit_write_txn(&self.db)?;
             Ok(changed > 0)
         })();
         if result.is_err() {
-            let _ = self.db.execute_batch("ROLLBACK");
+            crate::persistence::rollback_write_txn(&self.db);
             // A re-anchor refreshed its section from rows the rollback undid.
             for section_id in self.sections_anchored_to(activity_id) {
                 self.invalidate_section_cache(&section_id);
@@ -5134,7 +5134,7 @@ impl PersistentEngine {
         intervals_id: &str,
         served: Option<(i64, &str)>,
     ) -> SqlResult<bool> {
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        crate::persistence::begin_write_txn(&self.db)?;
         let result = (|| {
             if !self.release_section_references(copy, Some(kept)) {
                 log::info!(
@@ -5142,7 +5142,7 @@ impl PersistentEngine {
                     kept,
                     copy
                 );
-                self.db.execute_batch("COMMIT")?;
+                crate::persistence::commit_write_txn(&self.db)?;
                 return Ok(None);
             }
             self.db.execute(
@@ -5189,7 +5189,7 @@ impl PersistentEngine {
             Ok(Some(metrics)) => metrics,
             Ok(None) => return Ok(false),
             Err(error) => {
-                let _ = self.db.execute_batch("ROLLBACK");
+                crate::persistence::rollback_write_txn(&self.db);
                 for section_id in self.sections_anchored_to(kept) {
                     self.invalidate_section_cache(&section_id);
                     self.refresh_section_in_memory(&section_id);
@@ -5331,7 +5331,7 @@ impl PersistentEngine {
         let Some(claimed) = claims.get(copy_id).filter(|claimed| *claimed != copy_id) else {
             return Ok(false);
         };
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        crate::persistence::begin_write_txn(&self.db)?;
         let dropped = drop_trackless_copy(&self.db, copy_id, claimed)
             .and_then(|dropped| self.db.execute_batch("COMMIT").map(|()| dropped));
         match dropped {
@@ -5340,7 +5340,7 @@ impl PersistentEngine {
             }
             Ok(false) => {}
             Err(_) => {
-                let _ = self.db.execute_batch("ROLLBACK");
+                crate::persistence::rollback_write_txn(&self.db);
             }
         }
         dropped
@@ -5883,7 +5883,7 @@ impl PersistentEngine {
              ON CONFLICT(activity_id) DO UPDATE SET
                  date=excluded.date, raw=excluded.raw, updated_at=excluded.updated_at"
         };
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        crate::persistence::begin_write_txn(&self.db)?;
         let result = (|| {
             for (id, date, raw) in rows {
                 self.db.execute(upsert, params![id, date, raw])?;
@@ -5891,13 +5891,13 @@ impl PersistentEngine {
             }
             self.write_activity_metrics(&metrics.iter().collect::<Vec<_>>(), true)?;
             let answer = inside(&self.db)?;
-            self.db.execute_batch("COMMIT")?;
+            crate::persistence::commit_write_txn(&self.db)?;
             Ok(answer)
         })();
         let answer = match result {
             Ok(answer) => answer,
             Err(error) => {
-                let _ = self.db.execute_batch("ROLLBACK");
+                crate::persistence::rollback_write_txn(&self.db);
                 return Err(error);
             }
         };
@@ -5922,7 +5922,7 @@ impl PersistentEngine {
             ));
         }
         let mut rows = rows.to_vec();
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        crate::persistence::begin_write_txn(&self.db)?;
         let mut orphans: Vec<String> = Vec::new();
         let result = (|| {
             // The keys were chosen before this write took the lock, and an
@@ -6036,7 +6036,7 @@ impl PersistentEngine {
             self.db.execute_batch("COMMIT")
         })();
         if let Err(error) = result {
-            let _ = self.db.execute_batch("ROLLBACK");
+            crate::persistence::rollback_write_txn(&self.db);
             return Err(error);
         }
         for orphan in &orphans {

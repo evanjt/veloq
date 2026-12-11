@@ -102,6 +102,7 @@ fn assert_ground_match(step: usize, batch: &SectionSnapshot, drip: &SectionSnaps
 // ============================================================================
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn single_cluster_drip_matches_batch_every_step() {
     let corpus = cold_corpus(47.37, 0xC0FFEE, 14);
     let pool: Vec<&LifecycleActivity> = corpus.bucket_a.iter().collect();
@@ -145,6 +146,7 @@ fn single_cluster_drip_matches_batch_every_step() {
 // ============================================================================
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn multi_cluster_interleaved_drip_matches_batch_every_step() {
     // n is load-bearing, not cosmetic. `emit_bucket` spaces days and draws the
     // parallel-street decoys as a function of the total count, so a smaller
@@ -209,6 +211,7 @@ fn multi_cluster_interleaved_drip_matches_batch_every_step() {
 // ============================================================================
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn restart_then_add_cold_rebatches_to_batch() {
     let corpus = cold_corpus(47.37, 0xC0FFEE, 12);
     let pool: Vec<&LifecycleActivity> = corpus.bucket_a.iter().collect();
@@ -257,6 +260,7 @@ fn restart_then_add_cold_rebatches_to_batch() {
 // ============================================================================
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn apply_failure_drops_cache_then_recovers() {
     let corpus = cold_corpus(47.37, 0xC0FFEE, 12);
     let pool: Vec<&LifecycleActivity> = corpus.bucket_a.iter().collect();

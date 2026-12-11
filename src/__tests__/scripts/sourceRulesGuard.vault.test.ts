@@ -10,7 +10,7 @@
  * asks for, and fails when a file it names is gone.
  */
 
-import { fixture, removeFixtures, runRule } from '../__shared__/sourceRulesFixture';
+import { fixture, removeFixtures, runRule, runRules } from '../__shared__/sourceRulesFixture';
 
 afterAll(removeFixtures);
 
@@ -165,123 +165,6 @@ describe('chrome-glyphs', () => {
     });
 
     expect(runRule('chrome-glyphs', root).status).toBe(0);
-  });
-});
-
-describe('paper-spinner', () => {
-  it("fails Paper's ActivityIndicator imported beside its Text, across lines", () => {
-    const root = fixture({
-      'src/features/kiln/FiringLog.tsx': [
-        'import {',
-        '  Text,',
-        '  ActivityIndicator,',
-        "} from 'react-native-paper';",
-        '<ActivityIndicator size="small" />',
-      ].join('\n'),
-    });
-
-    const { status, output } = runRule('paper-spinner', root);
-
-    expect(status).toBe(1);
-    expect(output).toContain('src/features/kiln/FiringLog.tsx:3');
-  });
-
-  it('fails it under another name, and drawn through a namespace import', () => {
-    const root = fixture({
-      'src/app/kiln.tsx': "import { ActivityIndicator as Busy } from 'react-native-paper';\n",
-      'src/features/kiln/Glaze.tsx': [
-        "import * as Paper from 'react-native-paper';",
-        '<Paper.ActivityIndicator />',
-      ].join('\n'),
-    });
-
-    const { status, output } = runRule('paper-spinner', root);
-
-    expect(status).toBe(1);
-    expect(output).toContain('src/app/kiln.tsx:1');
-    expect(output).toContain('src/features/kiln/Glaze.tsx:2');
-  });
-
-  it("passes react-native's indicator and Paper's other components, and leaves tests alone", () => {
-    const root = fixture({
-      'src/shared/ui/Spinner.tsx': "import { ActivityIndicator } from 'react-native';\n",
-      'src/features/kiln/FiringLog.tsx':
-        "import { Text, ProgressBar } from 'react-native-paper';\n",
-      'src/__tests__/kiln.test.tsx': "import { ActivityIndicator } from 'react-native-paper';\n",
-    });
-
-    expect(runRule('paper-spinner', root).status).toBe(0);
-  });
-});
-
-describe('bare-spinner', () => {
-  it("fails react-native's ActivityIndicator outside the two owners, under any name", () => {
-    const root = fixture({
-      'src/features/kiln/FiringLog.tsx': [
-        'import {',
-        '  View,',
-        '  ActivityIndicator,',
-        "} from 'react-native';",
-      ].join('\n'),
-      'src/shared/ui/KilnBadge.tsx': "import { ActivityIndicator as Busy } from 'react-native';\n",
-      'src/app/glaze.tsx': [
-        "import * as RN from 'react-native';",
-        '<RN.ActivityIndicator size="small" />',
-      ].join('\n'),
-    });
-
-    const { status, output } = runRule('bare-spinner', root);
-
-    expect(status).toBe(1);
-    expect(output).toContain('src/features/kiln/FiringLog.tsx:3');
-    expect(output).toContain('src/shared/ui/KilnBadge.tsx:1');
-    expect(output).toContain('src/app/glaze.tsx:2');
-  });
-
-  it('passes Spinner and Button themselves, other react-native imports, and tests', () => {
-    const root = fixture({
-      'src/shared/ui/Spinner.tsx': "import { ActivityIndicator } from 'react-native';\n",
-      'src/shared/ui/Button.tsx': "import { ActivityIndicator, Pressable } from 'react-native';\n",
-      'src/features/kiln/FiringLog.tsx': "import { View, Text } from 'react-native';\n",
-      'src/__tests__/kiln.test.tsx': "import { ActivityIndicator } from 'react-native';\n",
-    });
-
-    expect(runRule('bare-spinner', root).status).toBe(0);
-  });
-});
-
-describe('bare-refresh-control', () => {
-  it("fails react-native's RefreshControl imported outside the shared control, under any name", () => {
-    const root = fixture({
-      'src/features/kiln/FiringLog.tsx': [
-        'import {',
-        '  View,',
-        '  RefreshControl,',
-        "} from 'react-native';",
-      ].join('\n'),
-      'src/app/kiln.tsx': "import { RefreshControl as Pull } from 'react-native';\n",
-      'src/app/glaze.tsx': [
-        "import * as RN from 'react-native';",
-        '<RN.RefreshControl refreshing={false} />',
-      ].join('\n'),
-    });
-
-    const { status, output } = runRule('bare-refresh-control', root);
-
-    expect(status).toBe(1);
-    expect(output).toContain('src/features/kiln/FiringLog.tsx:3');
-    expect(output).toContain('src/app/kiln.tsx:1');
-    expect(output).toContain('src/app/glaze.tsx:2');
-  });
-
-  it('passes the shared control itself, other react-native imports, and tests', () => {
-    const root = fixture({
-      'src/shared/ui/ScreenRefreshControl.tsx': "import { RefreshControl } from 'react-native';\n",
-      'src/features/kiln/FiringLog.tsx': "import { View, ScrollView } from 'react-native';\n",
-      'src/__tests__/kiln.test.tsx': "import { RefreshControl } from 'react-native';\n",
-    });
-
-    expect(runRule('bare-refresh-control', root).status).toBe(0);
   });
 });
 
@@ -477,5 +360,72 @@ describe('insight-targets', () => {
     });
 
     expect(runRule('insight-targets', root).status).toBe(0);
+  });
+});
+
+describe('the merged guard', () => {
+  const TWO_VIOLATIONS = {
+    'src/app/Count.tsx': "<Text>{total} {t('routes.visits')}</Text>\n",
+    'src/app/Wait.tsx': '<Icon name="loading" />\n',
+  };
+
+  it('fails a tree with one violation of each of two rules and names both', () => {
+    const { status, output } = runRules(
+      ['counted-translation', 'static-loading-glyph'],
+      fixture(TWO_VIOLATIONS)
+    );
+
+    expect(status).toBe(1);
+    expect(output).toContain('lint:counted-translation');
+    expect(output).toContain('lint:static-loading-glyph');
+    expect(output).toContain('src/app/Count.tsx:1');
+    expect(output).toContain('src/app/Wait.tsx:1');
+  });
+
+  it('names only the rule that failed', () => {
+    const { status, output } = runRules(
+      ['counted-translation', 'static-loading-glyph'],
+      fixture({ 'src/app/Count.tsx': TWO_VIOLATIONS['src/app/Count.tsx'] })
+    );
+
+    expect(status).toBe(1);
+    expect(output).toContain('lint:counted-translation');
+    expect(output).not.toContain('lint:static-loading-glyph');
+  });
+
+  it('reads the index once and parses each file once however many rules read it', () => {
+    const { output } = runRules(
+      ['joined-translations', 'ground-token-text', 'dimmed-text', 'disabled-ink-content'],
+      fixture({ 'src/app/Plain.tsx': 'export const a = 1;\n' }),
+      ['--reads']
+    );
+
+    expect(output).toContain('index reads: 1');
+    expect(output).toContain('files parsed more than once: 0');
+  });
+
+  it('passes a clean tree for the rules it was asked for', () => {
+    const { status } = runRules(
+      ['counted-translation', 'static-loading-glyph'],
+      fixture({ 'src/app/Plain.tsx': 'export const a = 1;\n' })
+    );
+
+    expect(status).toBe(0);
+  });
+
+  it('refuses a rule it does not know', () => {
+    const { status, output } = runRules(['no-such-rule'], fixture(TWO_VIOLATIONS));
+
+    expect(status).toBe(2);
+    expect(output).toContain('no-such-rule');
+  });
+
+  it('lists every rule with what it catches', () => {
+    const { status, output } = runRules([], fixture(TWO_VIOLATIONS), ['--list']);
+
+    expect(status).toBe(0);
+    expect(output).toContain('lint:counted-translation');
+    expect(output).toContain('lint:unused-i18n-keys');
+    expect(output).toMatch(/lint:no-geocoding {2}\S/);
   });
 });

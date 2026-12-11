@@ -1,3 +1,110 @@
+import { Alert } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+import * as FileSystem from 'expo-file-system/legacy';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { waitFor } from '@testing-library/react-native';
+import {
+  useAuthStore,
+  getStoredCredentials,
+  DEMO_ATHLETE_ID,
+  ensureCredentialsHydrated,
+} from '@/shared/app/AuthStore';
+import { getEngine } from '@/shared/native/engine';
+import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
+import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
+import { unregisterPushToken } from '@/features/settings/lib/pushTokenRegistration';
+import { holdRecordingOnSignOut } from '@/features/recording/lib/holdRecordingOnSignOut';
+import { FfiSourceKind, FfiSourceScheme, settings } from 'veloqrs';
+import type { FfiLibrarySourceEntry } from 'veloqrs';
+import { GARMIN_KEY_STORAGE_KEY } from '@/shared/app/credentialKeychain';
+import { readFilesSession } from '@/shared/storage/filesSession';
+import { readStoredActivityCountMirror } from '@/shared/storage';
+import { holdRecordingsOfOtherAthletes } from '@/features/recording/lib/storage/recordingLibrary';
+
+jest.mock('@/features/recording/lib/holdRecordingOnSignOut', () => ({
+  holdRecordingOnSignOut: jest.fn(async () => undefined),
+}));
+// The engine reads as ready throughout, except where a block has it follow `getEngine`.
+let mockReadyFollowsEngine = false;
+jest.mock('@/shared/native/engine', () => {
+  const getEngine = jest.fn(() => null);
+  return {
+    getEngine,
+    isEngineReady: () => (mockReadyFollowsEngine ? getEngine() != null : true),
+  };
+});
+jest.mock('@/features/settings/lib/pushTokenRegistration', () => ({
+  registerPushToken: jest.fn(async () => true),
+  unregisterPushToken: jest.fn(async () => true),
+}));
+jest.mock('veloqrs', () =>
+  require('../__shared__/veloqrsStub').withOverrides({
+    sync: {
+      setSyncCredentials: (...args: unknown[]) => mockSync.setSyncCredentials(...args),
+      clearSyncCredentials: () => mockSync.clearSyncCredentials(),
+    },
+  })
+);
+jest.mock('@/features/recording/lib/storage/recordingLibrary', () => ({
+  holdRecordingsOfOtherAthletes: jest.fn(async () => undefined),
+}));
+
+// Get mock functions with proper typing
+const mockGetItemAsync = SecureStore.getItemAsync as jest.MockedFunction<
+  typeof SecureStore.getItemAsync
+>;
+
+const mockSetItemAsync = SecureStore.setItemAsync as jest.MockedFunction<
+  typeof SecureStore.setItemAsync
+>;
+
+const mockDeleteItemAsync = SecureStore.deleteItemAsync as jest.MockedFunction<
+  typeof SecureStore.deleteItemAsync
+>;
+
+const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
+
+// Storage keys (must match AuthStore.ts)
+const API_KEY_STORAGE_KEY = 'intervals_api_key';
+
+const ATHLETE_ID_STORAGE_KEY = 'intervals_athlete_id';
+
+const ACCESS_TOKEN_STORAGE_KEY = 'intervals_access_token';
+
+const API_KEY_ATHLETE_STORAGE_KEY = 'intervals_api_key_athlete_id';
+
+const unhydrated = () =>
+  useAuthStore.setState({
+    apiKey: null,
+    accessToken: null,
+    athleteId: null,
+    isLoading: true,
+    isAuthenticated: false,
+    isDemoMode: false,
+    hideDemoBanner: false,
+    authMethod: null,
+    sessionExpired: null,
+  });
+
+const mockSync = { setSyncCredentials: jest.fn(), clearSyncCredentials: jest.fn() };
+
+let library: FfiLibrarySourceEntry[] | undefined;
+
+function source(kind: FfiSourceKind, scheme?: FfiSourceScheme): FfiLibrarySourceEntry {
+  const entry: FfiLibrarySourceEntry = { kind, enabled: true, addedAt: 1_765_000_000 };
+  return scheme === undefined ? entry : { ...entry, scheme };
+}
+
+function keychain(values: Record<string, string>) {
+  mockGetItemAsync.mockImplementation(async (key: string) => values[key] ?? null);
+}
+
+function deletedKeys(): string[] {
+  return [...new Set(mockDeleteItemAsync.mock.calls.map(([key]) => key))].sort();
+}
+
+const mockHold = jest.mocked(holdRecordingsOfOtherAthletes);
+
 /**
  * AuthStore Tests
  *
@@ -8,50 +115,9 @@
  * - Session expiry handling
  * - State consistency across operations
  */
-
-import { Alert } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
-import * as FileSystem from 'expo-file-system/legacy';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { waitFor } from '@testing-library/react-native';
-import { useAuthStore, getStoredCredentials, DEMO_ATHLETE_ID } from '@/shared/app/AuthStore';
-import { getEngine } from '@/shared/native/engine';
-import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
-import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
-import { unregisterPushToken } from '@/features/settings/lib/pushTokenRegistration';
-import { holdRecordingOnSignOut } from '@/features/recording/lib/holdRecordingOnSignOut';
-
-jest.mock('@/features/recording/lib/holdRecordingOnSignOut', () => ({
-  holdRecordingOnSignOut: jest.fn(async () => undefined),
-}));
-
-jest.mock('@/shared/native/engine', () => ({
-  isEngineReady: () => true,
-  getEngine: jest.fn(),
-}));
-
-jest.mock('@/features/settings/lib/pushTokenRegistration', () => ({
-  registerPushToken: jest.fn(async () => true),
-  unregisterPushToken: jest.fn(async () => true),
-}));
-
-// Get mock functions with proper typing
-const mockGetItemAsync = SecureStore.getItemAsync as jest.MockedFunction<
-  typeof SecureStore.getItemAsync
->;
-const mockSetItemAsync = SecureStore.setItemAsync as jest.MockedFunction<
-  typeof SecureStore.setItemAsync
->;
-const mockDeleteItemAsync = SecureStore.deleteItemAsync as jest.MockedFunction<
-  typeof SecureStore.deleteItemAsync
->;
-const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
-
-// Storage keys (must match AuthStore.ts)
-const API_KEY_STORAGE_KEY = 'intervals_api_key';
-const ATHLETE_ID_STORAGE_KEY = 'intervals_athlete_id';
-const ACCESS_TOKEN_STORAGE_KEY = 'intervals_access_token';
-const API_KEY_ATHLETE_STORAGE_KEY = 'intervals_api_key_athlete_id';
+beforeEach(() => {
+  mockReadyFollowsEngine = false;
+});
 
 describe('AuthStore', () => {
   beforeEach(() => {
@@ -723,5 +789,373 @@ describe('AuthStore', () => {
       // athleteId should be trimmed OR null (whitespace-only)
       expect(state.athleteId).toBe('i123'); // Trimmed
     });
+  });
+});
+
+/**
+ * Scenario: a headless start, a push waking the background task with no React
+ * tree mounted, so nothing has called `initialise()`.
+ *
+ * Expected behaviour: the credential is read from SecureStore on demand, once,
+ * and a caller that asks again gets the hydrated store rather than a second
+ * read.
+ */
+describe('ensureCredentialsHydrated', () => {
+  beforeEach(() => {
+    unhydrated();
+    jest.clearAllMocks();
+    mockGetItemAsync.mockImplementation(async (key) => {
+      if (key === ACCESS_TOKEN_STORAGE_KEY) return 'token-abc';
+      if (key === ATHLETE_ID_STORAGE_KEY) return '12345';
+      return null;
+    });
+  });
+
+  it('reads the credential a headless start never hydrated', async () => {
+    expect(getStoredCredentials().athleteId).toBeNull();
+
+    await ensureCredentialsHydrated();
+
+    expect(getStoredCredentials().athleteId).toBe('12345');
+    expect(getStoredCredentials().authMethod).toBe('oauth');
+  });
+
+  vaultIt('leaves an already hydrated store alone', async () => {
+    await ensureCredentialsHydrated();
+    mockGetItemAsync.mockClear();
+
+    await ensureCredentialsHydrated();
+
+    expect(mockGetItemAsync).not.toHaveBeenCalled();
+    expect(getStoredCredentials().athleteId).toBe('12345');
+  });
+
+  it('reads once when two callers race the same cold start', async () => {
+    await Promise.all([ensureCredentialsHydrated(), ensureCredentialsHydrated()]);
+
+    // Counted per key rather than in total: a key the shared access group does
+    // not hold is read a second time under the old attributes, which is the
+    // upgrade path and not a second hydration.
+    const athleteIdReads = mockGetItemAsync.mock.calls.filter(
+      ([key]) => key === ATHLETE_ID_STORAGE_KEY
+    );
+    expect(athleteIdReads).toHaveLength(1);
+    expect(getStoredCredentials().athleteId).toBe('12345');
+  });
+
+  it('settles a signed-out store instead of reading on every call', async () => {
+    mockGetItemAsync.mockResolvedValue(null);
+
+    await ensureCredentialsHydrated();
+    expect(getStoredCredentials().athleteId).toBeNull();
+    expect(useAuthStore.getState().isLoading).toBe(false);
+
+    mockGetItemAsync.mockClear();
+    await ensureCredentialsHydrated();
+    expect(mockGetItemAsync).not.toHaveBeenCalled();
+  });
+
+  it('settles when the read throws, so a failure is not retried forever', async () => {
+    mockGetItemAsync.mockRejectedValue(new Error('keychain locked'));
+
+    await ensureCredentialsHydrated();
+    expect(useAuthStore.getState().isLoading).toBe(false);
+
+    mockGetItemAsync.mockClear();
+    await ensureCredentialsHydrated();
+    expect(mockGetItemAsync).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Scenario: a library holds an intervals.icu account signed in by key and a
+ * Garmin key, and the athlete removes intervals.icu from it. Another library
+ * holds only imported files, and the athlete removes that source too.
+ *
+ * Expected behaviour: the intervals.icu credential goes, the athlete id that
+ * names the library stays, the engine marks the source removed, and the
+ * session lives on as the Garmin session, opening as the kept library at the
+ * next launch. A library with no source left is still the session.
+ */
+describe('authStoreRemoveSource', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    keychain({});
+    library = undefined;
+    jest
+      .mocked(settings.getLibrarySources)
+      .mockImplementation(() => library?.map((s) => ({ ...s })));
+    jest.mocked(settings.removeLibrarySource).mockImplementation((kind) => {
+      const held = library?.find((s) => s.kind === kind && s.enabled);
+      if (held) held.enabled = false;
+      return held !== undefined;
+    });
+    jest.mocked(settings.addLibrarySource).mockReturnValue(false);
+  });
+
+  it('keeps the Garmin session when intervals.icu is removed beside a Garmin key', async () => {
+    library = [
+      source(FfiSourceKind.Intervals, FfiSourceScheme.ApiKey),
+      source(FfiSourceKind.Garmin, FfiSourceScheme.PersonalKey),
+    ];
+    keychain({ [GARMIN_KEY_STORAGE_KEY]: 'invented-garmin-key' });
+    useAuthStore.setState({
+      apiKey: 'invented-api-key',
+      accessToken: null,
+      athleteId: 'i4242',
+      isLoading: false,
+      isAuthenticated: true,
+      isDemoMode: false,
+      authMethod: 'apiKey',
+    });
+
+    await useAuthStore.getState().removeSource('intervals');
+
+    expect(useAuthStore.getState()).toMatchObject({
+      isAuthenticated: true,
+      authMethod: 'garmin',
+      athleteId: 'i4242',
+      apiKey: null,
+      accessToken: null,
+    });
+    expect(settings.removeLibrarySource).toHaveBeenCalledWith(FfiSourceKind.Intervals);
+    expect(deletedKeys()).toEqual([
+      'intervals_access_token',
+      'intervals_api_key',
+      'intervals_api_key_athlete_id',
+    ]);
+    expect(mockSync.clearSyncCredentials).toHaveBeenCalled();
+    expect(mockSync.setSyncCredentials).not.toHaveBeenCalled();
+    await expect(readFilesSession()).resolves.toBe(true);
+  });
+
+  it('keeps a library with no source left as the session', async () => {
+    library = [source(FfiSourceKind.Files)];
+    useAuthStore.setState({
+      apiKey: null,
+      accessToken: null,
+      athleteId: null,
+      isLoading: false,
+      isAuthenticated: true,
+      isDemoMode: false,
+      authMethod: 'files',
+    });
+
+    await useAuthStore.getState().removeSource('files');
+
+    expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: true, authMethod: 'files' });
+    expect(settings.removeLibrarySource).toHaveBeenCalledWith(FfiSourceKind.Files);
+    expect(deletedKeys()).toEqual([]);
+  });
+
+  it('removes nothing while the library is closed', async () => {
+    useAuthStore.setState({
+      apiKey: 'invented-api-key',
+      athleteId: 'i4242',
+      isAuthenticated: true,
+      authMethod: 'apiKey',
+    });
+
+    await expect(useAuthStore.getState().removeSource('intervals')).rejects.toThrow();
+
+    expect(deletedKeys()).toEqual([]);
+    expect(settings.removeLibrarySource).not.toHaveBeenCalled();
+    expect(useAuthStore.getState()).toMatchObject({ authMethod: 'apiKey', isAuthenticated: true });
+  });
+
+  it('settles a kept library on its Garmin source once the engine is open', async () => {
+    library = [source(FfiSourceKind.Garmin, FfiSourceScheme.PersonalKey)];
+    keychain({ [GARMIN_KEY_STORAGE_KEY]: 'invented-garmin-key' });
+    useAuthStore.setState({
+      apiKey: null,
+      accessToken: null,
+      athleteId: 'i4242',
+      isLoading: false,
+      isAuthenticated: true,
+      isDemoMode: false,
+      authMethod: 'files',
+    });
+
+    await useAuthStore.getState().settleWithLibrary();
+
+    expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: true, authMethod: 'garmin' });
+  });
+});
+
+/**
+ * Scenario: a 401 signs the phone out with rides still queued, they are held
+ * rather than demoted, and someone else signs in on the same phone.
+ *
+ * Expected behaviour: the auth store holds every ride the incoming athlete did
+ * not record as soon as they are signed in, with nothing mounted to do it, and
+ * holds nothing while nobody is.
+ */
+describe('authStoreSignInHold', () => {
+  beforeEach(() => {
+    useAuthStore.setState({ athleteId: null, isAuthenticated: false, authMethod: null });
+    jest.clearAllMocks();
+  });
+
+  it('holds what the athlete signing in did not record', async () => {
+    await useAuthStore.getState().setCredentials('key-one', 'i1001');
+
+    expect(mockHold).toHaveBeenCalledTimes(1);
+    expect(mockHold).toHaveBeenCalledWith('i1001');
+  });
+
+  vaultIt('holds again for whoever signs in next', async () => {
+    await useAuthStore.getState().setCredentials('key-one', 'i1001');
+    await useAuthStore.getState().setOAuthCredentials('token-two', 'i400');
+
+    expect(mockHold).toHaveBeenCalledTimes(2);
+    expect(mockHold).toHaveBeenLastCalledWith('i400');
+  });
+
+  vaultIt('holds once when the same athlete signs in again', async () => {
+    await useAuthStore.getState().setCredentials('key-one', 'i1001');
+    await useAuthStore.getState().setCredentials('key-two', 'i1001');
+
+    expect(mockHold).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds nothing on a sign-out, which is not a decision it can take', async () => {
+    useAuthStore.setState({ athleteId: 'i1001', isAuthenticated: true, authMethod: 'apiKey' });
+    mockHold.mockClear();
+
+    await useAuthStore.getState().clearCredentials();
+
+    expect(mockHold).not.toHaveBeenCalled();
+  });
+
+  vaultIt('holds for the demo athlete on entering demo mode', () => {
+    useAuthStore.getState().enterDemoMode();
+
+    expect(mockHold).toHaveBeenCalledWith('demo');
+  });
+
+  it('survives a hold the engine refuses', async () => {
+    mockHold.mockRejectedValueOnce(new Error('Engine not initialised'));
+
+    await expect(
+      useAuthStore.getState().setCredentials('key-one', 'i1001')
+    ).resolves.toBeUndefined();
+  });
+});
+
+/**
+ * Scenario: an athlete keeps a library filled from files, with no account, and
+ * relaunches the app. Later they sign in, or delete everything.
+ *
+ * Expected behaviour: the choice survives a relaunch and reads as a files
+ * session with no credential and no athlete id. A sign-in, a sign-out and
+ * leaving the source each end it, and the engine holds no credential while it
+ * lasts.
+ */
+describe('a files session', () => {
+  function reset() {
+    useAuthStore.setState({
+      apiKey: null,
+      accessToken: null,
+      athleteId: null,
+      isLoading: true,
+      isAuthenticated: false,
+      isDemoMode: false,
+      authMethod: null,
+      sessionExpired: null,
+    });
+  }
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockReadyFollowsEngine = true;
+    mockGetItemAsync.mockResolvedValue(null);
+    mockGetEngine.mockReturnValue(null);
+    reset();
+    await useAuthStore.getState().exitFilesMode();
+    jest.clearAllMocks();
+  });
+
+  it('is a session with no credential and no athlete id', () => {
+    useAuthStore.getState().enterFilesMode();
+
+    expect(useAuthStore.getState()).toMatchObject({
+      isAuthenticated: true,
+      isDemoMode: false,
+      authMethod: 'files',
+      athleteId: null,
+      apiKey: null,
+      accessToken: null,
+    });
+  });
+
+  it('hands the engine no credential, clearing one it held', () => {
+    useAuthStore.getState().enterFilesMode();
+
+    expect(mockSync.clearSyncCredentials).toHaveBeenCalledTimes(1);
+    expect(mockSync.setSyncCredentials).not.toHaveBeenCalled();
+  });
+
+  it('survives a relaunch', async () => {
+    useAuthStore.getState().enterFilesMode();
+    await Promise.resolve();
+    reset();
+
+    await useAuthStore.getState().initialise();
+
+    expect(useAuthStore.getState()).toMatchObject({
+      isLoading: false,
+      isAuthenticated: true,
+      authMethod: 'files',
+      athleteId: null,
+    });
+  });
+
+  it('is not a session on a device that never chose it', async () => {
+    await useAuthStore.getState().initialise();
+
+    expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: false, authMethod: null });
+  });
+
+  it('ends when the athlete leaves it for the sign-in screen', async () => {
+    useAuthStore.getState().enterFilesMode();
+    await Promise.resolve();
+
+    await useAuthStore.getState().exitFilesMode();
+
+    expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: false, authMethod: null });
+    expect(await readFilesSession()).toBe(false);
+  });
+
+  it('ends at a sign-in, so a later relaunch reads that account', async () => {
+    useAuthStore.getState().enterFilesMode();
+    await Promise.resolve();
+
+    await useAuthStore.getState().setCredentials('key', 'i1');
+
+    expect(await readFilesSession()).toBe(false);
+    expect(useAuthStore.getState()).toMatchObject({ authMethod: 'apiKey', athleteId: 'i1' });
+  });
+
+  it('ends at a sign-out that deletes the data', async () => {
+    useAuthStore.getState().enterFilesMode();
+    await Promise.resolve();
+
+    await useAuthStore.getState().clearCredentials();
+
+    expect(await readFilesSession()).toBe(false);
+    expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: false, authMethod: null });
+  });
+
+  it('leaves the library count for the sign-in screen when the athlete leaves it', async () => {
+    const engine = {
+      getStats: () => ({ activityCount: 120, libraryCount: 300 }),
+    };
+    mockGetEngine.mockReturnValue(engine as never);
+    useAuthStore.getState().enterFilesMode();
+    await Promise.resolve();
+
+    await useAuthStore.getState().exitFilesMode();
+
+    expect(await readStoredActivityCountMirror()).toBe(300);
   });
 });

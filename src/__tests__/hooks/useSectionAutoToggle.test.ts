@@ -18,7 +18,7 @@ async function setup(holdSections?: boolean, enabled?: boolean, showSections = t
   return { result, setShowSections };
 }
 
-describe('useSectionAutoToggle', () => {
+describe('setShowSections writes made by useSectionAutoToggle', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 

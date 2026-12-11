@@ -30,7 +30,12 @@ const SECRET = new Uint8Array(32).fill(2);
 
 const CONNECTED = `document.querySelector('#status[data-state="connected"]') !== null`;
 /** One list of cards on the page: their widths in rem, the tracks it has, and each row's cards. */
-type CardList = { widths: number[]; tracks: number; perRow: number[]; heightsPerRow: number[] };
+type CardList = {
+  widths: number[];
+  tracks: number;
+  perRow: number[];
+  heightsPerRow: number[];
+};
 
 const count = (selector: string) => `document.querySelectorAll(${JSON.stringify(selector)}).length`;
 
@@ -68,7 +73,7 @@ describeWithChromium('the connect insights page in a headless Chromium', () => {
   });
 
   it(
-    'draws grouped cards and the planned events, and opens a card in a drawer with its chart',
+    'draws grouped cards and the next planned workout, and opens a card in a drawer with its chart',
     async () => {
       await connect.evaluate(`location.hash = '#/insights'`);
       await connect.until(`${count('#insight-cards article')} > 0`, TIMEOUT_MS);
@@ -77,7 +82,10 @@ describeWithChromium('the connect insights page in a headless Chromium', () => {
         true
       );
       expect(await connect.evaluate(count('#insights-links a'))).toBe(1);
-      await connect.until(`${count('#planned-events tbody tr')} > 0`, TIMEOUT_MS);
+      await connect.until(
+        `document.querySelector('#insights-next-planned a[href^="#/calendar/"]') !== null`,
+        TIMEOUT_MS
+      );
       expect(await connect.evaluate(`document.getElementById('insight-drawer') === null`)).toBe(
         true
       );
@@ -110,6 +118,42 @@ describeWithChromium('the connect insights page in a headless Chromium', () => {
       expect(await connect.evaluate(`document.getElementById('insight-cards') === null`)).toBe(
         true
       );
+    },
+    TIMEOUT_MS
+  );
+});
+
+describeWithChromium('the insights page with the settings read unanswered', () => {
+  let page: { dir: string; remove: () => void };
+  let browser: ConnectBrowser;
+
+  beforeAll(() => {
+    page = buildPage();
+  }, TIMEOUT_MS);
+
+  afterAll(() => page.remove());
+
+  afterEach(async () => {
+    await browser.close();
+  });
+
+  it(
+    'draws the cards while settings.get is held',
+    async () => {
+      browser = await launchConnectBrowser(chromium as string, page.dir);
+      const script = demoScript({
+        browserFingerprint: BROWSER,
+        phoneFingerprint: PHONE,
+        phoneProof: await proof(SECRET, 'phone', BROWSER, PHONE),
+      });
+      const connect = await browser.open({ ...script, silent: ['settings.get'] }, undefined, {
+        width: 1600,
+        height: 1000,
+      });
+      await connect.until(CONNECTED, TIMEOUT_MS);
+      await connect.evaluate(`location.hash = '#/insights'`);
+      // Well inside the 30 s a held reply takes to time out.
+      await connect.until(`${count('#insight-cards article')} > 0`, 10_000);
     },
     TIMEOUT_MS
   );

@@ -1,6 +1,6 @@
-// The top bar: the screen's title with the pages above it, the one search, the
-// live session while the phone records one, the link's status and the account
-// menu.
+// The top bar, left to right: the trail (the sidebar group, then the pages
+// above) and the screen's title, then the one search, the live session while
+// the phone records one, the link's status and the account menu.
 
 import { useTranslation } from 'react-i18next';
 import { useEffect, useState, type RefObject } from 'react';
@@ -10,18 +10,23 @@ import { canRetry } from '../connection';
 import { controlKeyLabel } from '../keySheet';
 import type { State } from '../link';
 import type { ThemeChoice } from '../appearance';
-import type { PageInfo } from '../pages';
-import type { Session } from '../session';
+import { trail, type PageInfo } from '../pages';
+import type { Route } from '../router';
+import type { Session, Snapshot } from '../session';
 import type { SyncView } from '../sync';
 import type { Woken } from '../wake';
+import { useRead } from '../useRead';
 import { Button } from '../ui/Button';
 import { AccountMenu } from './AccountMenu';
 import { ConnectorHelp } from './ConnectorHelp';
 import { pageTitle } from './documentTitle';
 import { LiveSessionLink } from './LiveSessionLink';
+import { TransferTray } from './TransferTray';
 
 export function TopBar({
   session,
+  snapshot,
+  route,
   state,
   failed,
   phoneLacks,
@@ -41,6 +46,9 @@ export function TopBar({
   onShortcuts,
 }: {
   session: Session;
+  /** The session's transfers, which the tray lists. */
+  snapshot: Pick<Snapshot, 'upload' | 'libraryExport'>;
+  route: Route;
   state: State;
   failed: boolean;
   phoneLacks: boolean;
@@ -73,17 +81,18 @@ export function TopBar({
     };
   }, [session]);
   const title = page ? pageTitle(page, name, t) : 'Veloq';
+  const crumbs = page ? trail(page, title, (key) => t(key)) : [];
   const device = state.name === 'connected' && state.device ? state.device : null;
   const phone = pairing ? null : (device ?? t('connectPage.yourPhone'));
   return (
     <header id="topbar">
       <div className="heading">
-        {page && page.parents.length > 0 ? (
+        {crumbs.length > 0 ? (
           <nav id="breadcrumb" aria-label={t('connectPage.nav.breadcrumb')}>
             <ol>
-              {page.parents.map((crumb) => (
-                <li key={crumb.href}>
-                  <a href={crumb.href}>{t(crumb.title)}</a>
+              {crumbs.map((crumb) => (
+                <li key={crumb.href ?? crumb.text}>
+                  {crumb.href ? <a href={crumb.href}>{crumb.text}</a> : crumb.text}
                 </li>
               ))}
             </ol>
@@ -122,6 +131,7 @@ export function TopBar({
         </Button>
       ) : null}
       {connected ? <LiveSessionLink /> : null}
+      {connected ? <Tray session={session} snapshot={snapshot} route={route} /> : null}
       <ConnectionChip
         session={session}
         state={state}
@@ -149,5 +159,27 @@ export function TopBar({
         onUnlink={pairing ? null : session.unlink}
       />
     </header>
+  );
+}
+
+/** The tray with the phone's sync read beside the session's own transfers. */
+function Tray({
+  session,
+  snapshot,
+  route,
+}: {
+  session: Session;
+  snapshot: Pick<Snapshot, 'upload' | 'libraryExport'>;
+  route: Route;
+}) {
+  const sync = useRead('status.sync', {} as never);
+  return (
+    <TransferTray
+      route={route}
+      upload={snapshot.upload}
+      libraryExport={snapshot.libraryExport}
+      sync={sync.data ?? null}
+      onCancelImport={session.stopImport}
+    />
   );
 }

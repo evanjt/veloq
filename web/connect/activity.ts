@@ -5,10 +5,10 @@
 import type { ChartData } from './chart';
 import type { Detail } from './feedReads';
 import type { Facts } from './pages/ActivityPage';
-import { clock, elapsed, km, kmh } from './format';
+import { clock, elapsed, km, kmh, unitSystemNow } from './format';
 import { bytesOf, PACKED_STREAMS_FROM } from './link';
 import { decodeSeries } from '../../modules/veloqrs/src/series';
-import type { FfiActivityRecord, Methods } from './schema';
+import type { FfiActivityRange, FfiActivityRecord, Methods } from './schema';
 
 export type Streams = Methods['activity.streams']['result'];
 export type Laps = Methods['activity.intervals']['result'];
@@ -199,6 +199,11 @@ export type StatKey =
   | 'maxHr'
   | 'averagePower'
   | 'maxPower'
+  | 'descent'
+  | 'averageGrade'
+  | 'normalisedPower'
+  | 'averagePace'
+  | 'averageCadence'
   | 'trainingLoad'
   | 'fitness'
   | 'fatigue'
@@ -209,7 +214,15 @@ export type StatKey =
   | 'newGround';
 
 export type StatGroupKey =
-  'time' | 'speed' | 'heartRate' | 'power' | 'load' | 'energy' | 'conditions' | 'newGround';
+  | 'time'
+  | 'speed'
+  | 'heartRate'
+  | 'power'
+  | 'cadence'
+  | 'load'
+  | 'energy'
+  | 'conditions'
+  | 'newGround';
 
 export type StatGroup = { key: StatGroupKey; rows: { key: StatKey; value: string }[] };
 
@@ -312,48 +325,56 @@ export function keyFigures(groups: readonly StatGroup[]): { key: StatKey; value:
   });
 }
 
-export type RangeReadout = {
-  /** Samples the range covers, ends included. */
-  samples: number;
-  seconds: number;
-  metres: number;
-  /** The mean of each series over the range, left out where it has no value there. */
-  averages: Record<string, number>;
-};
-
 /**
- * What a brush over the charts covers: the span in time and distance and the
- * mean of every series over its samples. A range past the end is clamped to
- * it, a gap is left out of a mean, and null is returned for no range or one
- * with no sample in it.
+ * The figures the engine gave for a part of an activity, in the page's own stat
+ * groups. A figure the engine left out is left out here, and so is a group with none.
  */
-export function rangeReadout(
-  data: ChartData,
-  range: { from: number; to: number } | null
-): RangeReadout | null {
-  if (!range || data.time.length === 0) return null;
-  const from = Math.max(0, Math.floor(range.from));
-  const to = Math.min(data.time.length - 1, Math.floor(range.to));
-  if (from > to) return null;
-  const averages: Record<string, number> = {};
-  for (const [key, values] of Object.entries(data.series)) {
-    let sum = 0;
-    let count = 0;
-    for (let at = from; at <= to; at++) {
-      const value = values[at];
-      if (value !== undefined && Number.isFinite(value)) {
-        sum += value;
-        count++;
-      }
-    }
-    if (count > 0) averages[key] = sum / count;
-  }
-  return {
-    samples: to - from + 1,
-    seconds: (data.time[to] ?? 0) - (data.time[from] ?? 0),
-    metres: (data.distance[to] ?? 0) - (data.distance[from] ?? 0),
-    averages,
-  };
+export function rangeGroups(range: FfiActivityRange | null | undefined): StatGroup[] {
+  if (!range) return [];
+  const imperial = unitSystemNow() === 'imperial';
+  const groups: [StatGroupKey, [StatKey, string | null | undefined][]][] = [
+    [
+      'time',
+      [
+        ['distance', km(range.distance || null)],
+        ['movingTime', clock(range.movingSeconds)],
+        ['elapsedTime', clock(range.elapsedSeconds)],
+        ['climbing', whole(range.climb, 'm')],
+        ['descent', whole(range.descent, 'm')],
+        [
+          'averageGrade',
+          range.averageGrade == null ? null : `${Math.round(range.averageGrade * 10) / 10} %`,
+        ],
+      ],
+    ],
+    [
+      'speed',
+      [
+        ['averageSpeed', kmh(range.averageSpeed)],
+        ['averagePace', range.pace ? (imperial ? range.pace.imperial : range.pace.metric) : null],
+      ],
+    ],
+    [
+      'heartRate',
+      [
+        ['averageHr', whole(range.averageHeartRate, 'bpm')],
+        ['maxHr', whole(range.maxHeartRate, 'bpm')],
+      ],
+    ],
+    [
+      'power',
+      [
+        ['averagePower', whole(range.averageWatts, 'W')],
+        ['maxPower', whole(range.maxWatts, 'W')],
+        ['normalisedPower', whole(range.normalisedPower, 'W')],
+      ],
+    ],
+    ['cadence', [['averageCadence', whole(range.averageCadence, 'rpm')]]],
+  ];
+  return groups.flatMap(([key, rows]) => {
+    const kept = rows.flatMap(([row, value]) => (value ? [{ key: row, value }] : []));
+    return kept.length > 0 ? [{ key, rows: kept }] : [];
+  });
 }
 
 /** What the phone answers when asked for an activity's GPX file. */
@@ -555,6 +576,9 @@ export function factsOfDetail(
         time: clock(lap.movingTime) ?? '',
         distance: km(lap.distance) ?? '',
         portion: { from: lap.startIndex, to: lap.endIndex },
+        seconds: lap.movingTime ?? null,
+        metres: lap.distance ?? null,
+        speed: lap.averageSpeed ?? null,
         ...(lap.averageWatts == null ? {} : { power: String(Math.round(lap.averageWatts)) }),
         ...(lap.averageHeartrate == null
           ? {}

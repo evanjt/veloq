@@ -18,7 +18,8 @@ import type { ActivityBoundsItem } from '@/types';
 import { stubHardwareBack } from '../../__shared__/hardwareBack';
 import { useBottomPills } from '@/shared/ui/bottomPills';
 import { TAB_BAR_SAFE_PADDING } from '@/shared/ui/tabBarClearance';
-import { spacing } from '@/theme';
+import { mapPalette, spacing } from '@/theme';
+import { sportMarkColour } from '@/features/maps/lib/activityCategories';
 import { useHeatmapPreference } from '@/features/maps/stores/HeatmapPreferenceStore';
 import type { SurfacePatch } from '@/features/maps/lib/mapSurfacePatch';
 import type { MapLayerSpec } from '@/features/maps/lib/htmlBuilders';
@@ -617,6 +618,30 @@ describe('RegionalMapView', () => {
     expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
     expect(lastTerrain()).toBeNull();
     expect(screen.getByTestId(TERRAIN_UNAVAILABLE_TEST_ID)).toBeTruthy();
+  });
+
+  describe('3D selected line colour', () => {
+    /**
+     * Scenario: an activity is selected on the global map with the heatmap enabled, then the
+     * map switches to 3D.
+     *
+     * Expected behaviour: the tilted map draws the selected line in the colour the flat one
+     * uses, the heatmap colour while the heatmap is shown and the sport colour once it is hidden.
+     */
+    it('follows the heatmap switch the 2D line follows', async () => {
+      mockPatches.length = 0;
+      await renderRegional({ activities: [activity('a1')], selectActivityId: 'a1' });
+      await postFromPage({ type: 'mapReady' });
+      await fireEvent.press(screen.getByTestId('map-toggle-3d'));
+      expect(lastTerrain()).not.toBeNull();
+      expect(lastLayer('selected-route-line')?.paint?.['line-color']).toBe(mapPalette('light').ink);
+
+      await fireEvent.press(screen.getByTestId('map-layers'));
+      await fireEvent.press(screen.getByTestId('map-toggle-heatmap'));
+      expect(lastLayer('selected-route-line')?.paint?.['line-color']).toBe(
+        sportMarkColour('Ride', false)
+      );
+    });
   });
 
   /**

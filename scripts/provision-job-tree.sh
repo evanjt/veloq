@@ -206,6 +206,13 @@ fi
 
 "$SCRIPTS/provision-landing-tree.sh" "$TREE" "$MAIN"
 
+# The Android project reads this file from the tree's root. It is untracked,
+# since it is per account, so a native build in a job tree fails in prebuild
+# without the main checkout's copy.
+if [ ! -f "$TREE/google-services.json" ] && [ -f "$MAIN/google-services.json" ]; then
+  cp "$MAIN/google-services.json" "$TREE/google-services.json"
+fi
+
 # `tsc` reads the generated bindings through the declarations this builds and
 # never rebuilds them itself, so a tree without them, or with another branch's,
 # reports exports missing that its bindings hold. Not fatal: the merge gate

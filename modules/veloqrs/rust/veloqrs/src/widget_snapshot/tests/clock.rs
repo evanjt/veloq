@@ -226,16 +226,29 @@ fn the_date_label_names_the_weekday_within_the_week() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_date_label_writes_a_short_date_from_a_week_back() {
-    // 2026-09-05, seven days back.
-    assert_eq!(label(&english(), 1_788_602_400, LOCAL_NOW), "Sep 5");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_date_label_carries_the_year_once_it_is_not_this_one() {
-    // 2025-12-31.
-    assert_eq!(label(&english(), 1_767_175_200, LOCAL_NOW), "Dec 31, 2025");
+fn the_date_label_writes_the_date_a_week_back_and_the_year_once_it_is_not_this_one() {
+    // (label, timestamp, expected label)
+    let cases = [
+        // 2026-09-05, seven days back.
+        (
+            "the_date_label_writes_a_short_date_from_a_week_back",
+            1_788_602_400,
+            "Sep 5",
+        ),
+        // 2025-12-31.
+        (
+            "the_date_label_carries_the_year_once_it_is_not_this_one",
+            1_767_175_200,
+            "Dec 31, 2025",
+        ),
+    ];
+    for (label_name, timestamp, expected) in cases {
+        assert_eq!(
+            label(&english(), timestamp, LOCAL_NOW),
+            expected,
+            "{label_name}"
+        );
+    }
 }
 
 #[test]

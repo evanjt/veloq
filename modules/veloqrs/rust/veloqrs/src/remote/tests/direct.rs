@@ -6,7 +6,7 @@
 //! met with silence.
 
 use super::*;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use str0m::change::SdpAnswer;
 use veloq_link::client::{Connection, Error, Identity};
 use veloq_link::pairing::{direct_credentials, direct_description, fingerprint_of};
@@ -59,8 +59,9 @@ impl Phone {
     }
 
     fn listen_for(self: &Arc<Self>, setup: Duration) -> Listener {
-        Listener::open(
+        Listener::open_on_ports(
             "127.0.0.1".parse().unwrap(),
+            [0],
             self.cert.clone(),
             self.clone(),
             self.clone(),
@@ -235,7 +236,7 @@ fn the_right_secret_with_another_certificate_opens_no_channel_and_asks_nothing()
     connection
         .accept_answer(&answer_for(&offer, &description), Some(&phone.fingerprint))
         .unwrap();
-    let opened = connection.open(Duration::from_secs(3));
+    let opened = connection.open(Duration::from_millis(400));
 
     assert!(opened.is_err(), "no channel opens for another certificate");
     assert_eq!(phone.answered.load(Ordering::SeqCst), 0);
@@ -262,6 +263,42 @@ fn closing_ends_the_connection_with_the_reason_and_frees_the_port() {
     assert_eq!(
         *phone.ended.lock().unwrap(),
         vec![Some(DisconnectReason::Background)]
+    );
+}
+
+#[test]
+fn closing_frees_the_port_while_another_socket_keeps_taking_the_direct_range() {
+    let _serial = crate::test_globals::serial_global_state();
+    let phone = Phone::new();
+    let client = Identity::generate().unwrap();
+    phone.link(&client);
+    let listener = phone.listen();
+    let address = listener.address();
+    let mut connection = dial(&client, &phone.fingerprint, address, &SECRET, WAIT).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let racer = {
+        let stop = Arc::clone(&stop);
+        std::thread::spawn(move || {
+            let mut held = None;
+            while held.is_none() && !stop.load(Ordering::Acquire) {
+                held = UdpSocket::bind(("127.0.0.1", DIRECT_PORT)).ok();
+            }
+            while !stop.load(Ordering::Acquire) {
+                std::thread::yield_now();
+            }
+            held
+        })
+    };
+
+    listener.close(DisconnectReason::Background);
+
+    let rebound = UdpSocket::bind(address);
+    stop.store(true, Ordering::Release);
+    racer.join().unwrap();
+    rebound.expect("the port binds again once the listener is closed");
+    assert_eq!(
+        read(&mut connection),
+        Err(Error::Lost(Some(Farewell::Background)))
     );
 }
 
@@ -847,7 +884,7 @@ mod engine {
             let mut connection =
                 Connection::direct_pairing(client, &secret, address, "127.0.0.1".parse().unwrap())
                     .unwrap();
-            assert!(connection.open(Duration::from_secs(2)).is_err());
+            assert!(connection.open(Duration::from_millis(300)).is_err());
         }
         assert_eq!(crate::remote::service::connected_count(), 0);
         direct_listen_on(false, loopback);

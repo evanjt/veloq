@@ -467,14 +467,19 @@ mod tests {
     }
 
     #[test]
-    fn an_ambiguous_name_stays_a_note() {
-        // Barbell, dumbbell and other benches are equally near "bench".
-        assert!(matches!(read("Bench 3x5 60kg"), PlanLineReading::Note(_)));
-    }
-
-    #[test]
-    fn a_number_that_means_nothing_keeps_the_line_a_note() {
-        assert!(matches!(read("Goblet squat 5"), PlanLineReading::Note(_)));
+    fn a_line_that_names_no_exercise_stays_a_note() {
+        // (label, line). Barbell, dumbbell and other benches are equally near
+        // "bench", and a number that means nothing leaves the line unread.
+        let cases = [
+            ("an_ambiguous_name_stays_a_note", "Bench 3x5 60kg"),
+            (
+                "a_number_that_means_nothing_keeps_the_line_a_note",
+                "Goblet squat 5",
+            ),
+        ];
+        for (label, line) in cases {
+            assert!(matches!(read(line), PlanLineReading::Note(_)), "{label}");
+        }
     }
 
     #[test]

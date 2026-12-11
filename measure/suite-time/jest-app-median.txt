@@ -1,0 +1,114 @@
+files 1624 file-time 962s cases 303s fixed 659s (68%)
+fixed p50 0.25s
+fixed p75 0.55s
+fixed p90 0.91s
+fixed p99 2.11s
+files with fixed >= 0.25s: 807 holding 571s fixed
+files with fixed >= 0.5s: 465 holding 442s fixed
+files with fixed >= 1s: 126 holding 206s fixed
+files with fixed >= 2s: 24 holding 73s fixed
+files with fixed >= 5s: 1 holding 9s fixed
+files whose every case is skipped: 6, file-time 10s
+files mixing core and skipped vault cases: 923, skipped cases 4718
+files running at most two cases: 469, file-time 233s
+
+  1   31.4s fixed   4.9s cases   14 cum    3%  src/__tests__/lib/connectDemoLibrary.test.ts
+  2   22.3s fixed   0.8s cases   26 cum    6%  src/__tests__/lib/backgroundLocationRestore.test.ts
+  3   14.2s fixed   1.3s cases  411 cum    7%  src/__tests__/contracts/nativeContracts.test.ts
+  4   10.3s fixed   8.7s cases   78 cum    8%  src/__tests__/architecture/featureBarrelEvaluation.test.ts
+  5    7.1s fixed   0.4s cases   88 cum    9%  src/__tests__/lib/maps/satellite-germany-coverage.test.ts
+  6    6.9s fixed   1.3s cases   23 cum   10%  src/__tests__/features/tourShowMeKeepsSettings.test.tsx
+  7    6.7s fixed   0.4s cases    7 cum   10%  src/__tests__/components/selectButton.test.tsx
+  8    5.7s fixed   0.1s cases    9 cum   11%  src/__tests__/screens/sensorSettingsAvailability.test.tsx
+  9    5.2s fixed   1.0s cases   26 cum   11%  src/__tests__/screens/mapLibrarySummary.test.tsx
+ 10    5.0s fixed   1.1s cases   88 cum   12%  src/__tests__/components/settings/backupSectionPaths.test.tsx
+ 11    4.8s fixed   1.7s cases  543 cum   12%  src/__tests__/i18n/connectRetiredWording.test.ts
+ 12    4.3s fixed   4.3s cases    3 cum   13%  src/__tests__/components/insightSheetStalePrFiguresOnce.test.tsx
+ 13    4.2s fixed   3.4s cases   10 cum   13%  src/__tests__/scripts/connectDetectionLabPage.dom.test.tsx
+ 14    4.2s fixed   0.1s cases    5 cum   14%  src/features/recording/lib/__tests__/headlessNotificationActions.test.ts
+ 15    4.1s fixed   1.3s cases   22 cum   14%  src/__tests__/hooks/engineBackedActivities.test.ts
+ 16    4.0s fixed   2.0s cases    3 cum   15%  src/__tests__/scripts/connectFeedFilterBuilder.dom.test.tsx
+ 17    4.0s fixed   4.0s cases    7 cum   15%  src/__tests__/lib/decodeTiming.test.ts
+ 18    3.9s fixed   3.9s cases    2 cum   15%  src/__tests__/screens/loginOtherWays.test.tsx
+ 19    3.8s fixed   3.7s cases   26 cum   16%  src/__tests__/plugins/backupFileTypes.test.ts
+ 20    3.6s fixed   0.1s cases    3 cum   16%  src/__tests__/plugins/androidBackOptOut.test.ts
+ 21    3.5s fixed   0.1s cases   31 cum   17%  src/__tests__/bugs/sensorAvailability.test.ts
+ 22    3.3s fixed   1.2s cases    9 cum   17%  src/__tests__/app/warmLinkTabSwitch.test.tsx
+ 23    3.2s fixed   2.4s cases  110 cum   17%  src/__tests__/plugins/nativeStringCatalogues.test.ts
+ 24    3.2s fixed   1.1s cases   21 cum   18%  src/__tests__/components/strengthTabPanels.test.tsx
+ 25    3.1s fixed   2.8s cases   18 cum   18%  src/__tests__/components/insightSheetsKeepTheCardHistory.test.tsx
+ 26    3.1s fixed   3.0s cases   12 cum   18%  src/__tests__/components/activityStatsSettingsWiring.test.tsx
+ 27    3.1s fixed   0.1s cases    4 cum   19%  src/__tests__/recording/backgroundedRideBackup.test.ts
+ 28    3.0s fixed   1.8s cases    8 cum   19%  src/__tests__/app/insightLinkBack.test.tsx
+ 29    3.0s fixed   0.1s cases   12 cum   19%  src/__tests__/lib/icloudBackupCarrier.test.ts
+ 30    3.0s fixed   1.1s cases   49 cum   19%  src/__tests__/components/maps/ActivityMapView.test.tsx
+ 31    2.9s fixed   2.6s cases   11 cum   20%  src/__tests__/components/whatsNewTourModal.test.tsx
+ 32    2.9s fixed   2.7s cases    2 cum   20%  src/__tests__/components/settings/mapsSectionLayout.test.tsx
+ 33    2.8s fixed   2.7s cases    4 cum   20%  src/__tests__/screens/settingsRecordingRows.test.tsx
+ 34    2.8s fixed   2.0s cases   12 cum   21%  src/__tests__/app/coldLinkStackRoot.test.tsx
+ 35    2.8s fixed   1.5s cases   15 cum   21%  src/__tests__/lib/restoreRecordingBackup.test.ts
+ 36    2.7s fixed   1.1s cases   24 cum   21%  src/__tests__/screens/recordingDetailShare.test.tsx
+ 37    2.7s fixed   2.7s cases    6 cum   22%  src/__tests__/components/maps/detailMapSmartStyle.test.tsx
+ 38    2.6s fixed   0.2s cases    5 cum   22%  src/__tests__/bugs/foregroundServiceOracle.test.ts
+ 39    2.6s fixed   0.5s cases    7 cum   22%  src/__tests__/features/recording/liveWorkoutGuidance.test.ts
+ 40    2.6s fixed   1.4s cases    5 cum   22%  src/__tests__/screens/recordingRoutePlannedRun.test.tsx
+ 41    2.6s fixed   2.1s cases   96 cum   23%  src/__tests__/bugs/wipeLibraryForgetsTheBackupCarrier.test.ts
+ 42    2.5s fixed   1.7s cases   11 cum   23%  src/__tests__/components/settings/dataCacheTileClear.test.tsx
+ 43    2.5s fixed   1.3s cases  101 cum   23%  src/__tests__/screens/detectionPreview.test.tsx
+ 44    2.5s fixed   2.0s cases   12 cum   23%  src/__tests__/bugs/recordingRouteAthleteHandoff.test.tsx
+ 45    2.3s fixed   2.2s cases    4 cum   24%  src/__tests__/components/activityChartXAxisSwitch.test.tsx
+ 46    2.2s fixed   2.2s cases    5 cum   24%  src/__tests__/bugs/summaryCardPlaceholdersWhileAwaiting.test.ts
+ 47    2.2s fixed   1.3s cases    6 cum   24%  src/__tests__/app/mapSheetHostSecondSubject.test.tsx
+ 48    2.2s fixed   2.1s cases   51 cum   24%  src/__tests__/plugins/plainHttpTransport.test.ts
+ 49    2.2s fixed   0.9s cases   17 cum   25%  src/__tests__/app/mapSheetHost.test.tsx
+ 50    2.2s fixed   2.0s cases   11 cum   25%  src/__tests__/components/maps/coveredScreenMapRelease.test.tsx
+ 51    2.1s fixed   1.2s cases    3 cum   25%  src/__tests__/features/settings/editScreensRow.test.tsx
+ 52    2.1s fixed   0.3s cases   25 cum   25%  src/__tests__/bugs/deviceRegistrationAuth.test.ts
+ 53    2.1s fixed   2.1s cases   22 cum   25%  src/__tests__/bugs/sensorSilentLink.test.ts
+ 54    2.1s fixed   2.1s cases    3 cum   26%  src/__tests__/screens/sectionDetailRouteMatchingOff.test.tsx
+ 55    2.1s fixed   2.0s cases   12 cum   26%  src/__tests__/recording/nearbyRouteOverlay.test.tsx
+ 56    2.1s fixed   1.7s cases   14 cum   26%  src/__tests__/bugs/feedSearchHighlightIds.test.tsx
+ 57    2.1s fixed   1.7s cases   20 cum   26%  src/__tests__/components/maps/activityMapScrub.test.tsx
+ 58    2.1s fixed   2.0s cases    2 cum   26%  src/__tests__/components/settings/notificationPermissionRejected.test.tsx
+ 59    2.1s fixed   1.0s cases   23 cum   27%  src/__tests__/hooks/oauthScopeFlow.test.tsx
+ 60    2.1s fixed   1.9s cases   11 cum   27%  src/__tests__/bugs/sessionExpiryNotice.test.tsx
+ 61    2.1s fixed   1.2s cases    6 cum   27%  src/__tests__/app/fitnessPageLink.test.tsx
+ 62    2.0s fixed   2.0s cases    3 cum   27%  src/__tests__/bugs/feedCardIgnoresOtherRenderCompletion.test.tsx
+ 63    2.0s fixed   1.7s cases   26 cum   28%  src/__tests__/sheets/mergeSheets.test.tsx
+ 64    2.0s fixed   1.7s cases   12 cum   28%  src/__tests__/screens/reviewNoEffortSlider.test.tsx
+ 65    2.0s fixed   0.6s cases   17 cum   28%  src/__tests__/app/authGateRedirect.test.tsx
+ 66    1.9s fixed   1.9s cases    8 cum   28%  src/__tests__/components/settings/cutoverCancel.test.tsx
+ 67    1.9s fixed   1.9s cases    9 cum   28%  src/__tests__/plugins/withAndroidBackup.test.ts
+ 68    1.9s fixed   1.0s cases    3 cum   29%  src/__tests__/components/settings/webdavRemoveAfterSave.test.tsx
+ 69    1.9s fixed   0.9s cases    5 cum   29%  src/__tests__/bugs/recordScopeWarning.test.tsx
+ 70    1.9s fixed   0.4s cases    7 cum   29%  src/__tests__/plugins/withAndroidNewIntent.test.ts
+ 71    1.8s fixed   0.1s cases    4 cum   29%  src/__tests__/components/workletRuntime.test.ts
+ 72    1.8s fixed   1.7s cases    9 cum   29%  src/__tests__/components/activity/intervalsTableSportSpeed.test.tsx
+ 73    1.8s fixed   0.6s cases   30 cum   30%  src/__tests__/screens/garminConnector.test.tsx
+ 74    1.8s fixed   1.5s cases    4 cum   30%  src/__tests__/screens/sectionDetailDeltaCurves.test.tsx
+ 75    1.8s fixed   0.4s cases    3 cum   30%  src/__tests__/lib/pushStartsGarminPass.test.ts
+ 76    1.7s fixed   1.7s cases   10 cum   30%  src/__tests__/hooks/activityHighlightIdentity.test.ts
+ 77    1.7s fixed   0.1s cases    6 cum   30%  src/__tests__/providers/authStoreSignInHold.test.ts
+ 78    1.7s fixed   1.2s cases   24 cum   30%  src/__tests__/components/maps/detailMapHeatmapRow.test.tsx
+ 79    1.7s fixed   1.4s cases   10 cum   31%  src/__tests__/screens/filesSourceScreens.test.tsx
+ 80    1.7s fixed   1.5s cases    4 cum   31%  src/__tests__/components/home/feedRestoreOffer.test.tsx
+ 81    1.7s fixed   0.6s cases   37 cum   31%  src/__tests__/components/section/sectionDeltaChart.test.tsx
+ 82    1.7s fixed   1.6s cases    3 cum   31%  src/__tests__/screens/detectionRescanCancel.test.tsx
+ 83    1.7s fixed   0.8s cases   36 cum   31%  src/__tests__/app/launch.test.ts
+ 84    1.6s fixed   1.3s cases   11 cum   31%  src/__tests__/components/activity/ActivitySyncFailure.test.tsx
+ 85    1.6s fixed   0.4s cases   27 cum   32%  src/__tests__/scripts/connectDataTablePage.dom.test.tsx
+ 86    1.6s fixed   0.4s cases   31 cum   32%  src/__tests__/bugs/savedRideNotHeldAgain.test.tsx
+ 87    1.6s fixed   1.6s cases    8 cum   32%  src/__tests__/bugs/insightLinesStateTheirNumbers.test.tsx
+ 88    1.6s fixed   1.2s cases    9 cum   32%  src/__tests__/screens/loginRestoreChooser.test.tsx
+ 89    1.6s fixed   1.6s cases   14 cum   32%  src/__tests__/lib/legacyRecordConversion.test.ts
+ 90    1.6s fixed   1.4s cases    9 cum   32%  src/__tests__/components/section/routeTimeBasis.test.tsx
+ 91    1.6s fixed   0.8s cases    4 cum   33%  src/__tests__/components/settings/mapOverridesExploreDefault.test.tsx
+ 92    1.6s fixed   0.1s cases  114 cum   33%  src/__tests__/i18n/translations.test.ts
+ 93    1.6s fixed   1.5s cases    7 cum   33%  src/__tests__/components/previewRetiredLayer.test.tsx
+ 94    1.5s fixed   0.6s cases   13 cum   33%  src/__tests__/components/settings/athleteThresholds.test.tsx
+ 95    1.5s fixed   1.2s cases   30 cum   33%  src/__tests__/components/section/performanceChartPanel.test.tsx
+ 96    1.5s fixed   1.5s cases    5 cum   33%  src/__tests__/bugs/summaryCardWellnessBundled.test.ts
+ 97    1.5s fixed   1.5s cases    6 cum   34%  src/__tests__/screens/namedCorridors.test.tsx
+ 98    1.5s fixed   1.5s cases    5 cum   34%  src/__tests__/bugs/downgradedCardRequests.test.tsx
+ 99    1.5s fixed   1.0s cases    5 cum   34%  src/__tests__/components/maps/activityMap3DCameraKeeps3D.test.tsx
+100    1.5s fixed   0.6s cases   15 cum   34%  src/__tests__/features/recording/interruptedRecordingPrompt.test.ts

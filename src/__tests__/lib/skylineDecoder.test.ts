@@ -73,15 +73,15 @@ describe('decodeSkylineBytes', () => {
     expect(result!.intervals[1]).toEqual({ duration: 300, zone: 3 });
   });
 
-  it('returns null for empty string', () => {
+  vaultIt('returns null for empty string', () => {
     expect(decodeSkylineBytes('')).toBeNull();
   });
 
-  it('returns null for invalid base64', () => {
+  vaultIt('returns null for invalid base64', () => {
     expect(decodeSkylineBytes('!!!not-base64!!!')).toBeNull();
   });
 
-  it('returns null when durations are missing', () => {
+  vaultIt('returns null when durations are missing', () => {
     // Only has zones field, no durations
     const bytes = [
       ...encodeVarint((1 << 3) | 0),
@@ -92,7 +92,7 @@ describe('decodeSkylineBytes', () => {
     expect(decodeSkylineBytes(b64)).toBeNull();
   });
 
-  it('returns null when zones are missing', () => {
+  vaultIt('returns null when zones are missing', () => {
     const bytes = [
       ...encodeVarint((1 << 3) | 0),
       ...encodeVarint(7),

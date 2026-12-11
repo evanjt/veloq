@@ -86,10 +86,11 @@ body {
   border-bottom: var(--stroke-1) solid var(--colour-border);
 }
 
+/* The trail and the title on one line: Training / Activities / the page's name. */
 #topbar .heading {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
+  align-items: baseline;
+  gap: var(--web-space-xs-plus);
   margin-right: auto;
   min-width: 0;
 }
@@ -105,20 +106,25 @@ body {
   font-weight: var(--web-type-heading-weight);
 }
 
+#breadcrumb {
+  flex: none;
+}
+
 #breadcrumb ol {
   display: flex;
   gap: var(--web-space-xs-plus);
   margin: 0;
   padding: 0;
   list-style: none;
-  color: var(--colour-text-secondary);
-  font-size: var(--web-type-caption-size);
-  line-height: var(--web-type-caption-line);
+  color: var(--colour-text-tertiary);
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+  white-space: nowrap;
 }
 
-#breadcrumb li + li::before {
+#breadcrumb li::after {
   content: '/';
-  margin-right: var(--web-space-xs-plus);
+  margin-left: var(--web-space-xs-plus);
 }
 
 #breadcrumb a {
@@ -228,6 +234,12 @@ body {
   color: var(--colour-text-tertiary);
   font-size: var(--web-type-caption-size);
   line-height: var(--web-type-caption-line);
+}
+
+/* The kit's popover sets its width to the content's inline, so the menu is held to the width the
+   details panel names by a ceiling, and its notes wrap. */
+.account .details {
+  max-width: min(20rem, 90vw);
 }
 
 .account #account-menu {
@@ -347,6 +359,25 @@ body {
   color: var(--colour-control-on);
 }
 
+/* The letter after `g`, at the right of the entry, as the keys sheet reads it. */
+#rail .chord {
+  color: var(--colour-text-tertiary);
+  font-size: var(--web-type-micro-size);
+  line-height: var(--web-type-micro-line);
+  font-weight: var(--web-type-micro-weight);
+  white-space: nowrap;
+}
+
+#rail[data-collapsed='true'] .chord {
+  display: none;
+}
+
+/* Collapsed, each group title gives way to a rule above the group. */
+#rail[data-collapsed='true'] .group + .group {
+  padding-top: var(--web-space-sm);
+  border-top: var(--stroke-1) solid var(--colour-border);
+}
+
 #rail[data-collapsed='true'] .brand,
 #rail[data-collapsed='true'] .group-title,
 #rail[data-collapsed='true'] .label {
@@ -373,14 +404,16 @@ body {
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: var(--page-gutter);
+  --content-pad-top: var(--page-gutter);
+  padding: var(--content-pad-top) var(--page-gutter) var(--page-gutter);
   /* The width a page lays out in is the pane's, not the window's: the sidebar takes 56 or 232 px
      of the window, so a page asks its container whether it is narrow. */
   container: content / inline-size;
-  /* A sticky edge is measured from the scroller's content box, so the header
-     cancels the gutter to sit on the pane's own top edge. A focused row scrolls
-     clear of that header, which is one row tall. */
-  --ui-table-sticky-top: calc(-1 * var(--page-gutter));
+  /* A sticky edge is measured from the scroller's content box, so the header cancels the pane's
+     top padding to sit on the pane's own top edge. A focused row scrolls clear of that header,
+     which is one row tall. A table's foot row cancels the bottom padding the same way. */
+  --ui-table-sticky-top: calc(-1 * var(--content-pad-top));
+  --ui-table-sticky-bottom: calc(-1 * var(--page-gutter));
   scroll-padding-top: var(--web-size-row);
 }
 
@@ -390,6 +423,11 @@ body {
 }
 
 #content:focus {
+  outline: none;
+}
+
+/* A heading the shell focuses on navigation was reached by no key, so it draws no ring. */
+:is(h1, h2, h3, h4, h5, h6)[tabindex='-1']:is(:focus, :focus-visible) {
   outline: none;
 }
 
@@ -625,6 +663,31 @@ body {
   width: 6rem;
 }
 
+/* The loading frame takes the list page's shape: a header row, then the list beside its preview. */
+.shell-loading {
+  display: grid;
+  gap: var(--web-space-sm);
+}
+
+.shell-loading-head {
+  max-width: 24rem;
+}
+
+.shell-loading-panes {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: var(--web-space-lg);
+  align-items: start;
+}
+
+.shell-loading-panes > :first-child {
+  grid-column: 1 / span 8;
+}
+
+.shell-loading-panes > :last-child {
+  grid-column: 9 / -1;
+}
+
 .page-body {
   display: contents;
 }
@@ -734,4 +797,64 @@ body {
 
 .palette-show-all {
   color: var(--colour-text-secondary);
+}
+
+/* The not-found page centres its state in the pane, its two offers on one row. */
+#not-found {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+}
+
+#not-found .not-found-actions {
+  display: flex;
+  gap: var(--web-space-sm);
+}
+
+/* The tray: the running transfers and jobs, one indicator in the bar and a list in its panel. */
+.topbar-tray .topbar-tray-title {
+  font-weight: var(--web-type-caption-strong-weight);
+}
+
+.topbar-tray .topbar-tray-detail {
+  margin-inline-start: var(--web-space-sm);
+  color: var(--colour-text-secondary);
+}
+
+.tray-rows {
+  display: grid;
+  gap: var(--web-space-md);
+  min-width: 18rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tray-row progress {
+  width: 100%;
+}
+
+.tray-actions {
+  display: flex;
+  gap: var(--web-space-sm);
+  align-items: center;
+}
+
+/* Over the whole page while files are dragged across it; the drop itself is read by the window. */
+.page-drop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--colour-scrim);
+  pointer-events: none;
+}
+
+.page-drop > p {
+  padding: var(--web-space-xl);
+  border: var(--stroke-2) dashed var(--colour-focus-ring);
+  border-radius: var(--web-radius-lg);
+  background: var(--colour-surface-raised);
 }

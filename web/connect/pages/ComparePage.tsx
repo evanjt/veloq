@@ -1,18 +1,18 @@
 // The compare view: two to ten activities, attempts or passes named by the
-// address, their tracks overlaid on one map, one series on shared axes and the
-// figures in one table with the best of each row marked.
+// address, as chips with the Add menu and Export on one row, their tracks
+// overlaid on one map, one series on shared axes and the figures in one table
+// with the best of each column marked.
 
 import { useTranslation } from 'react-i18next';
 
 import { CompareAdd } from '../CompareAdd';
 import { feedPageAsk } from '../link';
-import { CompareFigures, useCompareReads } from '../CompareFigures';
+import { CompareFigures, missingNote, useCompareLanes, useCompareReads } from '../CompareFigures';
 import { CompareExport, CompareLegend } from '../CompareLegend';
 import {
   compareOverflow,
   compareSet,
   compareViewQuery,
-  COMPARE_SERIES,
   readCompareView,
   type CompareView,
   readElapsed,
@@ -29,7 +29,7 @@ import { FEED, queryValue, replaceRoute, withQuery, write } from '../router';
 import { useQueries, useRead } from '../useRead';
 import { useState } from 'react';
 import { ReadNotice } from '../shell/StatePanes';
-import { Card, CardHeader, EmptyState, LinkButton } from '../ui';
+import { Card, EmptyState, LinkButton } from '../ui';
 import { ExerciseComparePage } from './ExerciseComparePage';
 import { SectionComparePage } from './SectionComparePage';
 import type { PageProps } from './types';
@@ -40,6 +40,12 @@ export function ComparePage(props: PageProps) {
   if (kind === 'exercises') return <ExerciseComparePage {...props} />;
   return <ActivityComparePage {...props} />;
 }
+
+/** The legend's detail: the pass time and what the lanes lack, joined; nothing when neither. */
+const legendDetail = (...parts: (string | null)[]) => {
+  const text = parts.filter(Boolean).join(' · ');
+  return text ? { detail: text } : {};
+};
 
 function ActivityComparePage({ route }: PageProps) {
   const { t } = useTranslation();
@@ -55,10 +61,13 @@ function ActivityComparePage({ route }: PageProps) {
   const reads = useCompareReads(wanted);
   const queries = useQueries();
   const [lit, setLit] = useState<string | null>(null);
-  const held = COMPARE_SERIES.filter((key) =>
-    Object.values(reads.streams).some((data) => data?.series[key])
+  const view = readCompareView(
+    queryValue(route, 'axis'),
+    queryValue(route, 'series'),
+    queryValue(route, 'tab'),
+    queryValue(route, 'curve')
   );
-  const view = readCompareView(queryValue(route, 'axis'), queryValue(route, 'series'), held);
+  const lanes = useCompareLanes(set, view);
   const chooseView = (next: CompareView) => replaceRoute(withQuery(route, compareViewQuery(next)));
   const passes: Record<string, Pass> = {};
   wanted.forEach((id, at) => {
@@ -108,31 +117,39 @@ function ActivityComparePage({ route }: PageProps) {
           {t('connectPage.compare.dropped', { names: overflow.join(', '), max: set.length })}
         </p>
       ) : null}
-      <CompareLegend
-        entries={set.map((entry, at) => ({
-          id: entry.id,
-          name: nameOf(entry.id),
-          colour: entry.colour,
-          href: write({ screen: 'activity', id: entry.id, query: [] }),
-          ...(elapsed[at] != null ? { detail: clock(elapsed[at]) } : {}),
-        }))}
-        lit={lit}
-        onLit={setLit}
-        onRemove={remove}
-      />
-      <CompareExport
-        kind="activity"
-        rows={set.map((entry) => ({ id: entry.id, label: nameOf(entry.id) }))}
-      />
-      <CompareAdd
-        label={t('connectPage.compare.add')}
-        needle={needle}
-        onNeedle={setNeedle}
-        candidates={(matches.data?.cards ?? []).map((card) => ({ id: card.id, name: card.name }))}
-        taken={wanted}
-        max={MAX_COMPARED}
-        onAdd={add}
-      />
+      <div id="compare-bar">
+        <CompareLegend
+          entries={set.map((entry, at) => ({
+            id: entry.id,
+            name: nameOf(entry.id),
+            colour: entry.colour,
+            href: write({ screen: 'activity', id: entry.id, query: [] }),
+            ...legendDetail(
+              elapsed[at] != null ? clock(elapsed[at]) : null,
+              missingNote(t, lanes.placed?.missing[entry.id])
+            ),
+          }))}
+          lit={lit}
+          onLit={setLit}
+          onRemove={remove}
+        />
+        <CompareAdd
+          label={t('connectPage.compare.add')}
+          menu={{ trigger: t('connectPage.compare.addMenu') }}
+          needle={needle}
+          onNeedle={setNeedle}
+          candidates={(matches.data?.cards ?? []).map((card) => ({ id: card.id, name: card.name }))}
+          taken={wanted}
+          max={MAX_COMPARED}
+          onAdd={add}
+        />
+        <span className="compare-bar-end">
+          <CompareExport
+            kind="activity"
+            rows={set.map((entry) => ({ id: entry.id, label: nameOf(entry.id) }))}
+          />
+        </span>
+      </div>
       {reads.error ? (
         <ReadNotice
           error={reads.error}
@@ -142,7 +159,6 @@ function ActivityComparePage({ route }: PageProps) {
       ) : null}
       <div id="compare-grid">
         <Card>
-          <CardHeader title={t('connectPage.compare.map')} />
           <div id="compare-map">
             <CompareMap
               queries={queries}
@@ -156,6 +172,7 @@ function ActivityComparePage({ route }: PageProps) {
         <CompareFigures
           set={set}
           reads={reads}
+          lanes={lanes}
           passes={passes}
           view={view}
           onView={chooseView}

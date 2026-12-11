@@ -120,6 +120,7 @@ fn every_class_is_used_and_the_record_set_is_named() {
         record,
         vec![
             "heatmap_hidden_activities",
+            "activity_edits",
             "library_sources",
             "athlete_thresholds",
             "zone_settings",
