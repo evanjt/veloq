@@ -1,4 +1,4 @@
-import { colourTokens, type ColourToken } from '@/theme';
+import { colourTokens, type ColourToken, type InsightTone, type VerdictRung } from '@/theme';
 import type { IconName } from '@/shared/ui/Icon';
 import type { InsightCategory } from '../types';
 
@@ -9,11 +9,11 @@ type GraphicToken = Extract<
 >;
 
 /**
- * Each category's icon, which names the category in the neutral icon colour,
- * and the colour of what its graphic measures. A category has no colour of its
- * own: a record draws in the achievement gold, fitness in the fitness line's
- * blue, strength in its sport's hue, and every comparison and trend in the
- * single chart series.
+ * Each category's icon, which names the category on a row in the colour of the
+ * row's tone (see `insightRowIcon`), and the colour of what its graphic
+ * measures. A category has no colour of its own in its graphic: a record draws
+ * in the achievement gold, fitness in the fitness line's blue, strength in its
+ * sport's hue, and every comparison and trend in the single chart series.
  */
 export const insightCategories: Record<InsightCategory, { icon: IconName; graphic: GraphicToken }> =
   {
@@ -32,6 +32,42 @@ export const insightCategories: Record<InsightCategory, { icon: IconName; graphi
 
 export function insightCategoryIcon(category: InsightCategory): IconName {
   return insightCategories[category].icon;
+}
+
+/**
+ * The one icon a row draws, and the verdict rung its colour is read from. The
+ * category's icon takes its tone's rung. `info` and `opportunity` are not
+ * judgements, so they take neutral. A record draws the trophy in the record
+ * rung whatever the category.
+ */
+export function insightRowIcon(
+  category: InsightCategory,
+  tone: InsightTone
+): { icon: IconName; rung: VerdictRung } {
+  if (tone === 'record') return { icon: 'trophy-outline', rung: 'record' };
+  if (tone === 'info' || tone === 'opportunity') {
+    return { icon: insightCategoryIcon(category), rung: 'neutral' };
+  }
+  return { icon: insightCategoryIcon(category), rung: tone };
+}
+
+const ROW_TONE_KEYS = {
+  positive: 'systemSurfaces.spoken.tonePositive',
+  negative: 'systemSurfaces.spoken.toneNegative',
+  caution: 'systemSurfaces.spoken.toneCaution',
+  record: 'systemSurfaces.spoken.toneRecord',
+  neutral: null,
+  info: null,
+  opportunity: null,
+} as const satisfies Record<InsightTone, string | null>;
+
+/**
+ * The key of the tone word a row speaks after its sentence, or null where the
+ * sentence already says what the tone is: neutral, information and opportunity.
+ * The keys are literals, so the translation function checks them.
+ */
+export function insightRowToneKey(tone: InsightTone) {
+  return ROW_TONE_KEYS[tone];
 }
 
 export function insightGraphicColour(category: InsightCategory, isDark: boolean): string {

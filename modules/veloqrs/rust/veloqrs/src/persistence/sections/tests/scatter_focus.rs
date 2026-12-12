@@ -388,7 +388,7 @@ fn a_direction_with_no_record_has_no_progression_and_no_gap() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_gap_is_zero_for_the_record_and_positive_for_a_slower_attempt() {
-    let mut wide = attempt("wide", 700.0);
+    let mut wide = attempt("wide", 590.0);
     wide.outside_band = true;
     let mut back = attempt("back", 650.0);
     back.direction = "reverse";
@@ -497,7 +497,7 @@ fn a_ride_and_a_read_with_no_sport_carry_no_pace_gap() {
 
 #[test]
 fn an_attempt_with_no_gap_has_no_pace_gap() {
-    let mut wide = attempt("wide", 700.0);
+    let mut wide = attempt("wide", 590.0);
     wide.outside_band = true;
     let data = sport_read(
         &[attempt("record", 580.0), attempt("slower", 600.0), wide],
@@ -649,6 +649,52 @@ fn the_axis_marks_and_histogram_edges_carry_pace_text() {
 }
 
 #[test]
+fn a_pace_sport_carries_round_pace_ticks_in_each_unit_system() {
+    let attempts = [
+        attempt("a", 600.0),
+        attempt("b", 640.0),
+        attempt("c", 700.0),
+        attempt("d", 760.0),
+    ];
+    let data = sport_read(&attempts, "Run");
+    let range = data.scatter_focus.forward.as_ref().expect("a range");
+
+    for (ticks, is_metric) in [
+        (&range.pace_ticks_metric, true),
+        (&range.pace_ticks_imperial, false),
+    ] {
+        assert!(ticks.len() >= 2, "{ticks:?}");
+        for tick in ticks {
+            assert!((range.low..=range.high).contains(&tick.speed), "{tick:?}");
+            let text = if is_metric {
+                &tick.pace.metric_text
+            } else {
+                &tick.pace.imperial_text
+            };
+            let (minutes, seconds) = text.split_once(':').expect("a pace");
+            let total = minutes.parse::<u32>().expect("minutes") * 60
+                + seconds.parse::<u32>().expect("seconds");
+            assert_eq!(total % 5, 0, "{text} is not a round pace");
+        }
+        // Fast end first, as the speeds fall.
+        assert!(ticks.windows(2).all(|pair| pair[0].speed > pair[1].speed));
+    }
+}
+
+#[test]
+fn a_swim_carries_round_pace_ticks_per_hundred() {
+    let attempts = [
+        attempt("a", 1500.0),
+        attempt("b", 1700.0),
+        attempt("c", 1900.0),
+    ];
+    let data = sport_read(&attempts, "Swim");
+    let range = data.scatter_focus.forward.as_ref().expect("a range");
+    assert!(range.pace_ticks_metric.len() >= 2);
+    assert!(range.pace_ticks_imperial.len() >= 2);
+}
+
+#[test]
 fn a_ride_has_no_pace_marks_or_edges() {
     let attempts = [
         attempt("a", 600.0),
@@ -658,6 +704,128 @@ fn a_ride_has_no_pace_marks_or_edges() {
     let data = sport_read(&attempts, "Ride");
     let range = data.scatter_focus.forward.as_ref().expect("a range");
     assert!(range.low_pace.is_none() && range.mid_pace.is_none() && range.high_pace.is_none());
+    assert!(range.pace_ticks_metric.is_empty() && range.pace_ticks_imperial.is_empty());
     let histogram = data.histograms.forward.as_ref().expect("a histogram");
     assert!(histogram.edge_speeds.is_some() && histogram.edge_pace.is_none());
+}
+
+#[test]
+fn an_outside_band_attempt_past_the_range_is_never_flagged_or_counted() {
+    let attempts = spread(10, 600.0, 620.0);
+    let mut points = section_read(&attempts, None).chart_data.points;
+    let mut ghost = points[0].clone();
+    ghost.lap_id = "ghost-lap".to_string();
+    ghost.activity_id = "ghost".to_string();
+    ghost.speed = MILE_M / 300.0;
+    ghost.section_time = 300;
+    ghost.outside_distance_band = true;
+    ghost.is_best = false;
+    ghost.off_scale = FfiOffScale::None;
+    points.push(ghost);
+
+    let focus = super::scatter_focus(&mut points, FfiPerformanceSubject::Section, None);
+
+    let range = focus.forward.as_ref().expect("a forward range");
+    assert_eq!((range.slow_count, range.fast_count), (0, 0), "{range:?}");
+    let ghost = points
+        .iter()
+        .find(|p| p.activity_id == "ghost")
+        .expect("the ghost point");
+    assert_eq!(ghost.off_scale, FfiOffScale::None);
+}
+
+#[test]
+fn the_screen_draws_no_outside_band_attempt_past_the_range_and_keeps_the_list() {
+    let mut attempts = spread(10, 600.0, 620.0);
+    attempts.push(attempt("inside", 610.0));
+    attempts.last_mut().expect("an attempt").outside_band = true;
+    attempts.push(attempt("ghost", 300.0));
+    attempts.last_mut().expect("an attempt").outside_band = true;
+
+    let data = section_read(&attempts, None);
+
+    let range = data
+        .scatter_focus
+        .forward
+        .as_ref()
+        .expect("a forward range");
+    assert_eq!((range.slow_count, range.fast_count), (0, 0), "{range:?}");
+    for p in &data.chart_data.points {
+        if p.outside_distance_band {
+            assert!(
+                (range.low..=range.high).contains(&p.speed),
+                "{} drawn past the range: {p:?}",
+                p.activity_id
+            );
+        }
+    }
+    assert!(
+        data.chart_data
+            .points
+            .iter()
+            .all(|p| p.activity_id != "ghost")
+    );
+    assert_eq!(off_scale_of(&data, "inside"), FfiOffScale::None);
+    assert!(
+        data.lap_records.iter().any(|r| r.activity_id == "ghost"),
+        "the attempt list keeps every attempt"
+    );
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_range_holds_the_counted_attempts_whatever_their_count() {
+    let mut attempts = spread(8, 1069.0, 1200.0);
+    attempts.push(attempt("ghost", 4800.0));
+    attempts.last_mut().expect("an attempt").outside_band = true;
+
+    let data = read_with(&attempts, &[], FfiPerformanceSubject::Route, None);
+
+    let range = data.scatter_focus.forward.as_ref().expect("a range");
+    assert!(range.high < 1500.0, "{range:?}");
+    assert!(range.low > 900.0, "{range:?}");
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_direction_with_only_outside_band_attempts_ranges_on_them() {
+    let mut attempts = spread(3, 600.0, 640.0);
+    for a in &mut attempts {
+        a.outside_band = true;
+    }
+
+    let data = section_read(&attempts, None);
+
+    let range = data.scatter_focus.forward.as_ref().expect("a range");
+    assert!(
+        range.low < MILE_M / 640.0 && range.high > MILE_M / 600.0,
+        "{range:?}"
+    );
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_progression_with_under_two_steps_in_the_range_is_not_returned() {
+    // The record sits far past the other attempts, so the range widens to
+    // hold it, and the progression keeps both its steps.
+    let attempts = [attempt("first", 600.0), attempt("record", 590.0)];
+    let data = section_read(&attempts, None);
+    assert_eq!(data.record_progression.forward.len(), 2);
+
+    // A step on a lap outside the drawn range leaves one inside.
+    let mut steps = data.record_progression.forward.clone();
+    let range = crate::FfiFocusRange {
+        low: MILE_M / 595.0,
+        high: MILE_M / 585.0,
+        ..data.scatter_focus.forward.clone().expect("a range")
+    };
+    super::limit_progression(&mut steps, Some(&range), FfiPerformanceSubject::Section);
+    assert!(steps.is_empty());
+    let mut steps = data.record_progression.forward.clone();
+    super::limit_progression(
+        &mut steps,
+        data.scatter_focus.forward.as_ref(),
+        FfiPerformanceSubject::Section,
+    );
+    assert_eq!(steps.len(), 2);
 }

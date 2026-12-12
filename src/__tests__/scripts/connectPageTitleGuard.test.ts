@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initFixtureRepo, gitFreeEnv } from '../__shared__/gitFixture';
 
-const SCRIPT = join(__dirname, '../../../scripts/lint-connect-page-titles.mjs');
+const SCRIPT = join(__dirname, '../../../scripts/lint-source-rules.mjs');
 const roots: string[] = [];
 
 function run(page: string): { status: number; output: string } {
@@ -23,7 +23,7 @@ function run(page: string): { status: number; output: string } {
   writeFileSync(join(root, 'web/connect/pages/Page.tsx'), page);
   initFixtureRepo(root);
   try {
-    const output = execFileSync('node', [SCRIPT, '--root', root], {
+    const output = execFileSync('node', [SCRIPT, '--rule', 'connect-page-titles', '--root', root], {
       env: gitFreeEnv(),
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],

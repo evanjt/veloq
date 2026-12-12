@@ -28,6 +28,7 @@ import {
   rmSync,
   symlinkSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 
 // `cwd` does not decide which repository git reads: a hook exports GIT_DIR and
@@ -52,6 +53,9 @@ const GIT_ENV = (() => {
 
 const argv = process.argv.slice(2);
 const root = resolve(flag('--root') ?? process.cwd());
+const patchRegistry = createRequire(import.meta.url)(
+  flag('--patch-registry') ? resolve(flag('--patch-registry')) : './patches/registry.js'
+);
 const main = flag('--main') ? resolve(flag('--main')) : mainCheckout(root);
 
 /** The module that belongs to the tree it is in, and is nobody else's to move. */
@@ -139,28 +143,15 @@ console.log(
 applyInstallPatches();
 
 /**
- * The install-time patches the gates check: the expo-location altitude fix, the router's
- * route match, without which a second detail screen of one kind opens inside the first, and the
- * nitro JSI install selector, without which iOS aborts at launch. Each copies a linked package
- * into this tree before writing, so the main checkout's copy is never written from here.
+ * The install patches the registry marks for a linked tree: those the gates check. Each copies
+ * a linked package into this tree before writing, so the main checkout's copy is never written
+ * from here. A patch whose package this tree does not hold has nothing to patch.
  */
 function applyInstallPatches() {
-  execFileSync(process.execPath, [new URL('./patch-expo-location.js', import.meta.url).pathname], {
-    cwd: root,
-  });
-  if (lstatSafe(join(root, 'node_modules', 'expo-router'))) {
-    execFileSync(
-      process.execPath,
-      [new URL('./patch-expo-router-route-match.js', import.meta.url).pathname],
-      { cwd: root }
-    );
-  }
-  if (lstatSafe(join(root, 'node_modules', 'react-native-nitro-modules'))) {
-    execFileSync(
-      process.execPath,
-      [new URL('./patch-nitro-jsi-install.js', import.meta.url).pathname],
-      { cwd: root }
-    );
+  for (const patch of patchRegistry) {
+    if (!patch.linkedTree) continue;
+    if (patch.package && !lstatSafe(join(root, 'node_modules', patch.package))) continue;
+    patch.applyPatch(root);
   }
 }
 

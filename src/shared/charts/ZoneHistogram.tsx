@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
-import { colors, layout, opacity, spacing, typography, zoneColour } from '@/theme';
+import { colors, layout, spacing, typography, zoneColour } from '@/theme';
 import { ABSENT, absentLabel } from '@/shared/format/absent';
 import { formatPercent } from '@/shared/format';
 import { denseExtent } from '@/shared/ui/DenseText';
@@ -11,7 +11,7 @@ import { Stack } from '@/shared/ui/Stack';
 import { Txt } from '@/shared/ui/Txt';
 
 import { ChartSurface } from './ChartSurface';
-import { partsSummary, partsTable, type SummaryPart } from './chartSummary';
+import { partsSummary, partsTable, withPeriod, type SummaryPart } from './chartSummary';
 
 /** One bar of a zone histogram. */
 export interface ZoneBand {
@@ -23,32 +23,42 @@ export interface ZoneBand {
   seconds: number;
   /** The engine's whole-percent share of the time, printed as it is. */
   share: number;
-  /** Bold value beside the bar, the time in zone. */
+  /** The time in zone as printed beside the bar. */
   primary?: string;
-  /** Muted value beneath it, the zone's range. */
+  /** The time in words, for the spoken summary, the table and the time's label; `primary` when absent. */
+  full?: string;
+  /** The zone's range, in secondary ink under the label. */
   secondary?: string;
 }
 
 interface ZoneHistogramProps {
   /** Names the chart in its spoken summary and its Show data sheet. */
   title: string;
+  /** The period the bars cover, named under the title in the Show data sheet. */
+  period?: string | undefined;
   bands: readonly ZoneBand[];
   testID?: string;
 }
 
-/** Column widths in ems of their own text: a zone name, a share up to "100%", a time and its range. */
-const LABEL_EMS = 1.6;
-const PERCENT_EMS = 2.5;
-const STATS_EMS = 5.2;
+/** Column widths in ems of their own text: a zone and its range, a clock time, a share up to "100%". */
+const NAME_EMS = 7.5;
+const TIME_EMS = 4.2;
+const PERCENT_EMS = 3;
+
+/** A row's least height in dp. */
+const ROW_MIN_HEIGHT = 24;
 
 /** The shortest bar a zone with any time draws, so no time spent reads as none. */
 const MIN_BAR_WIDTH = 2;
 
+/** The header of the table's share column. */
+const SHARE_HEADER = '%';
+
 /**
- * Horizontal bars, one per zone, with the share on the left and the time and range on the right.
- * The longest zone fills the track and the rest are scaled to it, so short zones stay readable.
+ * One line a zone: its label and range, a bar, the time and the share. The longest zone fills the
+ * bar's width and the rest are scaled to it, so short zones stay readable.
  */
-export function ZoneHistogram({ title, bands, testID }: ZoneHistogramProps) {
+export function ZoneHistogram({ title, period, bands, testID }: ZoneHistogramProps) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
 
@@ -59,7 +69,8 @@ export function ZoneHistogram({ title, bands, testID }: ZoneHistogramProps) {
       const filled = band.seconds > 0;
       return {
         label: band.secondary != null ? `${band.label} ${band.secondary}` : band.label,
-        value: filled ? `${band.primary ?? ABSENT} (${formatPercent(band.share)})` : ABSENT,
+        value: filled ? (band.full ?? band.primary ?? ABSENT) : ABSENT,
+        share: filled ? formatPercent(band.share) : undefined,
         filled,
       };
     });
@@ -69,14 +80,15 @@ export function ZoneHistogram({ title, bands, testID }: ZoneHistogramProps) {
         parts.filter((part) => part.filled),
         t
       ),
-      table: partsTable(title, t('charts.column.zone'), t('charts.column.time'), parts),
+      table: withPeriod(
+        partsTable(title, t('charts.column.zone'), t('charts.column.time'), parts, SHARE_HEADER),
+        period
+      ),
     };
-  }, [bands, title, t]);
+  }, [bands, title, period, t]);
 
   const longest = bands.reduce((most, band) => Math.max(most, band.seconds), 0);
-  const compact = bands.length > 5;
-  const barHeight = compact ? 14 : 16;
-  const rowPadding = compact ? 2 : 3;
+  const barHeight = bands.length > 5 ? 14 : 16;
 
   return (
     <ChartSurface summary={reading.summary} table={reading.table} style={styles.plot}>
@@ -89,24 +101,30 @@ export function ZoneHistogram({ title, bands, testID }: ZoneHistogramProps) {
           const length = longest > 0 ? (band.seconds / longest) * 100 : 0;
           const primary = filled ? (band.primary ?? ABSENT) : ABSENT;
           return (
-            <Stack key={band.key} row style={{ paddingVertical: rowPadding }}>
-              <Txt role="captionBold" dense style={[styles.label, isDark && styles.textOnDark]}>
-                {band.label}
-              </Txt>
-              <Txt
-                role="caption"
-                dense
-                style={[styles.percent, isDark && styles.textOnDark]}
-                accessibilityLabel={absentLabel(share, t)}
-              >
-                {share}
-              </Txt>
-              <View style={[styles.track, { height: barHeight }, isDark && styles.trackDark]}>
+            <Stack
+              key={band.key}
+              row
+              align="center"
+              style={styles.row}
+              testID={`zone-row-${band.key}`}
+            >
+              <View testID={`zone-name-${band.key}`} style={styles.name}>
+                <Txt role="captionBold" dense style={isDark ? styles.textOnDark : undefined}>
+                  {band.label}
+                </Txt>
+                {band.secondary != null && (
+                  <Txt role="caption" tone="secondary" dense style={styles.tabular}>
+                    {band.secondary}
+                  </Txt>
+                )}
+              </View>
+              <View style={styles.barSlot}>
                 <View
                   testID={`zone-bar-${band.key}`}
                   style={[
                     styles.bar,
                     {
+                      height: barHeight,
                       width: `${Math.min(length, 100)}%`,
                       minWidth: filled ? MIN_BAR_WIDTH : 0,
                       backgroundColor: zoneColour(band.zone, isDark),
@@ -114,21 +132,23 @@ export function ZoneHistogram({ title, bands, testID }: ZoneHistogramProps) {
                   ]}
                 />
               </View>
-              <View style={styles.stats}>
-                <Txt
-                  role="captionBold"
-                  dense
-                  style={[styles.primary, isDark && styles.textOnDark]}
-                  accessibilityLabel={absentLabel(primary, t)}
-                >
-                  {primary}
-                </Txt>
-                {band.secondary != null && (
-                  <Txt role="caption" tone="secondary" dense style={styles.secondary}>
-                    {band.secondary}
-                  </Txt>
-                )}
-              </View>
+              <Txt
+                role="captionBold"
+                dense
+                style={[styles.time, isDark && styles.textOnDark]}
+                accessibilityLabel={absentLabel(filled ? (band.full ?? primary) : primary, t)}
+              >
+                {primary}
+              </Txt>
+              <Txt
+                role="caption"
+                tone="secondary"
+                dense
+                style={styles.percent}
+                accessibilityLabel={absentLabel(share, t)}
+              >
+                {share}
+              </Txt>
             </Stack>
           );
         })}
@@ -142,41 +162,42 @@ const styles = StyleSheet.create({
   plot: {
     flex: 0,
   },
-  // The zone is named in text colour beside its fill, never in the fill's colour.
-  label: {
-    width: denseExtent(typography.captionBold.fontSize, LABEL_EMS),
+  // One line a zone: it grows with large text rather than clipping, the range wrapping under the label.
+  row: {
+    minHeight: ROW_MIN_HEIGHT,
+    paddingVertical: spacing.xxs,
+    gap: spacing.xsPlus,
   },
-  percent: {
+  // The zone's label and range share a line, the range wrapping under the label at large text.
+  // The zone is named in text colour beside its fill, never in the fill's colour.
+  name: {
+    width: denseExtent(typography.caption.fontSize, NAME_EMS),
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  tabular: {
     fontVariant: ['tabular-nums'],
-    width: denseExtent(typography.caption.fontSize, PERCENT_EMS),
-    textAlign: 'right',
-    marginRight: spacing.xsPlus,
   },
   textOnDark: {
     color: colors.textOnFill,
   },
-  track: {
+  barSlot: {
     flex: 1,
-    backgroundColor: opacity.overlay.medium,
-    borderRadius: layout.borderRadiusXs,
-    overflow: 'hidden',
-  },
-  trackDark: {
-    backgroundColor: opacity.overlayDark.medium,
+    justifyContent: 'center',
   },
   bar: {
-    height: '100%',
     borderRadius: layout.borderRadiusXs,
   },
-  stats: {
-    width: denseExtent(typography.caption.fontSize, STATS_EMS),
-    marginLeft: spacing.xsPlus,
-    alignItems: 'flex-end',
-  },
-  primary: {
+  time: {
     fontVariant: ['tabular-nums'],
+    textAlign: 'right',
+    width: denseExtent(typography.captionBold.fontSize, TIME_EMS),
   },
-  secondary: {
+  percent: {
     fontVariant: ['tabular-nums'],
+    textAlign: 'right',
+    width: denseExtent(typography.caption.fontSize, PERCENT_EMS),
   },
 });

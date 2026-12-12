@@ -2,17 +2,24 @@
 // one-rep estimate of each session as a chart beside the muscles it works, and the sessions as a
 // table.
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { muscleName } from '../../../src/features/strength/lib/muscleNames';
 import { Chart } from '../charts/Chart';
 import type { Methods } from '../schema';
 import { strengthPeriodDays } from '../link';
-import { go, write, type Route } from '../router';
+import { go, queryValue, replaceRoute, withQuery, write, type Route } from '../router';
 import { Reading } from '../shell/StatePanes';
 import { usePageName } from '../shell/pageName';
 import { settledNow, wallSeconds } from '../fitness';
+import {
+  COMPARE_METRICS,
+  readCompareMetric,
+  writeCompareMetric,
+  type CompareMetric,
+} from '../exerciseCompare';
+import { exerciseChartSeries, exerciseRecordMarks, sessionSets } from '../exerciseView';
 import {
   exerciseMuscles,
   exerciseOf,
@@ -30,6 +37,7 @@ import {
   DataTable,
   DetailHeader,
   EmptyState,
+  SegmentedControl,
   StatStrip,
   StatTile,
   type Column,
@@ -73,7 +81,17 @@ function ExercisePane({
   // The engine lists the newest session first; the chart reads oldest to newest.
   const sessions = known ? (detail?.sessions ?? []) : [];
   const order = readTableOrder(route, 'exercise-sessions', SESSION_COLUMNS, SESSION_DEFAULT);
-  const oldestFirst = [...sessions].reverse();
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const metric = readCompareMetric(queryValue(route, 'metric'));
+  const metricName = (value: CompareMetric) =>
+    value === 'oneRepMax'
+      ? t('connectPage.strength.colOneRepMax')
+      : value === 'bestSet'
+        ? t('connectPage.strength.colBestSet')
+        : t('connectPage.strength.colVolume', { unit: symbol });
+  const series = exerciseChartSeries(sessions, metric);
+  const marks = exerciseRecordMarks(sessions, metric);
+  const reps = (count: number) => t('connectPage.strength.bestSetReps', { count });
   const columns: Column<Session>[] = [
     {
       key: 'date',
@@ -105,6 +123,20 @@ function ExercisePane({
       sortable: true,
       cell: (row) =>
         row.estimatedOneRepMax == null ? '' : `${groupedNumber(row.estimatedOneRepMax)} ${symbol}`,
+    },
+    {
+      key: 'volume',
+      header: t('connectPage.strength.colVolume', { unit: symbol }),
+      numeric: true,
+      sortable: true,
+      cell: (row) => (row.volume > 0 ? groupedNumber(row.volume) : ''),
+    },
+    {
+      key: 'sets',
+      header: t('connectPage.strength.colSets'),
+      numeric: true,
+      sortable: true,
+      cell: (row) => groupedNumber(row.setCount),
     },
   ];
   const records: [string, string][] = [];
@@ -163,26 +195,44 @@ function ExercisePane({
           ))}
         </StatStrip>
       ) : null}
-      {oldestFirst.length > 0 ? (
+      {sessions.length > 0 ? (
         <div id="exercise-overview">
           <Card label={detail?.exerciseName ?? t('connectPage.strength.exercise')}>
+            <CardHeader
+              title={metricName(metric)}
+              actions={
+                <SegmentedControl
+                  id="exercise-metric"
+                  label={t('connectPage.compare.metric')}
+                  hideLabel
+                  value={metric}
+                  options={COMPARE_METRICS.map((value) => ({
+                    value,
+                    label: metricName(value),
+                  }))}
+                  onChange={(value) =>
+                    replaceRoute(withQuery(route, { metric: writeCompareMetric(value) }))
+                  }
+                />
+              }
+            />
             <div id="exercise-chart">
               <Chart
                 kind="line"
-                categories={oldestFirst.map((entry) => dayText(entry.date))}
+                categories={series.dates.map((date) => dayText(date))}
                 series={[
                   {
-                    name: t('connectPage.strength.colBestSet'),
+                    name: metricName(metric),
                     colour: 'var(--colour-chart-series)',
-                    values: oldestFirst.map((entry) => entry.bestSet.weight ?? null),
-                  },
-                  {
-                    name: t('connectPage.strength.colOneRepMax'),
-                    colour: 'var(--colour-chart-muted)',
-                    values: oldestFirst.map((entry) => entry.estimatedOneRepMax ?? null),
+                    values: series.values,
                   },
                 ]}
-                x={{ values: oldestFirst.map((entry) => entry.date * 1000), kind: 'time' }}
+                x={{ values: series.dates.map((date) => date * 1000), kind: 'time' }}
+                marks={{
+                  name: t('connectPage.strength.records'),
+                  colour: 'var(--colour-chart-muted)',
+                  points: marks,
+                }}
                 format={(value) => `${Math.round(value * 10) / 10} ${symbol}`}
                 yTitle={symbol}
                 label={detail?.exerciseName ?? t('connectPage.strength.exercise')}
@@ -229,6 +279,28 @@ function ExercisePane({
           rowKey={(row) => row.activityId}
           rowAction="open"
           href={(row) => write({ screen: 'activity', id: row.activityId, query: [] })}
+          expand={{
+            isOpen: (row) => open.has(row.activityId),
+            onToggle: (row, next) =>
+              setOpen((held) => {
+                const kept = new Set(held);
+                if (next) kept.add(row.activityId);
+                else kept.delete(row.activityId);
+                return kept;
+              }),
+            render: (row) => (
+              <ol className="exercise-sets">
+                {sessionSets(row).map((set) => (
+                  <li key={set.setOrder}>
+                    {bestSetText(set, reps, symbol)}
+                    {set.estimatedOneRepMax == null
+                      ? ''
+                      : ` · ${groupedNumber(set.estimatedOneRepMax)} ${symbol}`}
+                  </li>
+                ))}
+              </ol>
+            ),
+          }}
         />
       </Card>
     </section>

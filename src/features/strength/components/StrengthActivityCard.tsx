@@ -51,6 +51,7 @@ import { navigateTo } from '@/shared/app/navigation';
 import { NameText } from '@/shared/ui/NameText';
 import { StrengthCardBodies } from './StrengthCardBodies';
 import { Txt } from '@/shared/ui/Txt';
+import { CARD_HEIGHT } from '@/features/activity/light';
 
 /** Aggregated muscle/exercise data for a strength activity */
 export interface StrengthCardData {
@@ -317,12 +318,13 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
               </View>
             </View>
 
-            {/* Bottom: secondary stats only. Its press opens the activity the
-              overlay already opens, so it is not a second stop. */}
+            {/* Bottom: secondary stats. Like the feed card's band, it sits above the
+              press overlay with box-none, so its row takes the tap and opens the
+              activity. */}
             <View
               testID={`activity-card-${activity.id}-bottom`}
-              style={largeText ? undefined : styles.strengthBottom}
-              pointerEvents="none"
+              style={largeText ? styles.flowBottom : styles.strengthBottom}
+              pointerEvents="box-none"
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
             >
@@ -353,7 +355,7 @@ const styles = StyleSheet.create({
   },
   strengthPanel: {
     position: 'relative',
-    height: 240,
+    height: CARD_HEIGHT,
     backgroundColor: colors.fillNeutral,
   },
   flowPanel: {
@@ -391,6 +393,10 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
+    zIndex: ABOVE_PRESS_OVERLAY,
+  },
+  flowBottom: {
+    zIndex: ABOVE_PRESS_OVERLAY,
   },
   pressableOverlay: {
     ...StyleSheet.absoluteFill,

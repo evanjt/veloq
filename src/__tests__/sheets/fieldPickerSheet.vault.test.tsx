@@ -9,7 +9,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
-import FieldPickerSheet, { type FieldPickerSheetInput } from '@/app/sheets/field-picker';
+import FieldPickerSheet from '@/app/sheets/field-picker';
 import { rootScreenLayout } from '@/shared/ui/rootScreenLayout';
 import { ALL_DATA_FIELDS } from '@/features/recording';
 import { openSheet } from '@/shared/app/sheetRequest';
@@ -43,7 +43,7 @@ jest.mock('@/features/recording', () =>
 );
 
 async function open(selectedField: DataFieldType | null) {
-  const result = openSheet<FieldPickerSheetInput, DataFieldType>('sheets/field-picker', {
+  const result = openSheet('sheets/field-picker', {
     selectedField,
   });
   mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
@@ -61,7 +61,9 @@ beforeEach(() => {
 describe('field picker sheet', () => {
   it('lists every field and resolves the caller with the tapped one', async () => {
     const { result } = await open('speed');
-    expect(screen.getByTestId('field-picker-list').props.data).toEqual(ALL_DATA_FIELDS);
+    for (const field of ALL_DATA_FIELDS) {
+      expect(screen.getByTestId(`field-option-${field}`)).toBeTruthy();
+    }
     await fireEvent.press(screen.getByTestId('field-option-cadence'));
     await expect(result).resolves.toEqual({ kind: 'selected', value: 'cadence' });
     expect(mockBack).toHaveBeenCalledTimes(1);

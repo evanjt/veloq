@@ -18,7 +18,7 @@ import { engineErrorKey } from '@/shared/native/engineError';
 import { useEngineReadState } from '@/shared/native/useEngineSubscription';
 import { EngineUnavailableState } from '@/shared/app/EngineUnavailableState';
 import type { DetailReadStatus } from '../lib/detailReadResult';
-import { spacing, surface } from '@/theme';
+import { chartHeight, spacing, surface } from '@/theme';
 import { noHeroHeaderOptions } from '@/shared/app/screenHeaders';
 
 interface DetailFallbackProps {
@@ -58,8 +58,8 @@ export function DetailFallback({
         <MapDetailPeekSkeleton kind={peek} />
       ) : closedEngine === 'closed' ? (
         <View testID="detail-fallback-skeleton" style={styles.skeletonWrap}>
-          <ChartSkeleton height={280} />
-          <ChartSkeleton height={200} />
+          <ChartSkeleton height={chartHeight.detail + chartHeight.glance} />
+          <ChartSkeleton height={chartHeight.detail} />
         </View>
       ) : (
         <View style={styles.emptyWrap}>

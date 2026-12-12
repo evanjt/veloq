@@ -62,6 +62,12 @@ pub const STROKE_CADENCE: &[&str] = &[
 
 /// Sports whose effort is a power number: every cycling sport, and rowing,
 /// which the activity chart already opens on power.
+/// Whether the sport's speed reads as a pace: foot and water sports.
+pub fn reads_as_pace(sport: &str) -> bool {
+    crate::sport::is_swimming(sport) || crate::sport::shows_pace(sport)
+}
+
+#[cfg(test)]
 pub const POWER: &[&str] = &[
     "Ride",
     "VirtualRide",
@@ -155,6 +161,7 @@ pub fn sport_or_unknown(sport: Option<&str>) -> &str {
 
 /// Sub-sports drawn in their family's second fixed shade: off-road riding,
 /// trail running, paddling and rowing, hiking, nordic and snowshoe, mobility.
+#[cfg(test)]
 pub const SHADE_2: &[&str] = &[
     "GravelRide",
     "MountainBikeRide",
@@ -177,6 +184,7 @@ pub const SHADE_2: &[&str] = &[
 
 /// Sub-sports drawn in their family's third fixed shade: indoor riding and
 /// running, wind and wave, skating, conditioning.
+#[cfg(test)]
 pub const SHADE_3: &[&str] = &[
     "VirtualRide",
     "TrackRide",

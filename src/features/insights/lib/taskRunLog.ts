@@ -9,7 +9,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const TASK_RUN_LOG_KEY = 'veloq-insight-task-runs';
 const MAX_ENTRIES = 20;
 
-export type TaskRunStage =
+type TaskRunStage =
   'fired' | 'parsed' | 'bailed' | 'ingested' | 'indexed' | 'notified' | 'readied' | 'error';
 
 export interface TaskRunEntry {

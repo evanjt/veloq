@@ -18,12 +18,12 @@ const ZIP_TYPE = { description: 'ZIP archive', accept: { 'application/zip': ['.z
 const CSV_TYPE = { description: 'CSV table', accept: { 'text/csv': ['.csv'] } };
 
 /** Whether this browser can write a file as it arrives. */
-export function hasFilePicker(host: object = window): boolean {
+function hasFilePicker(host: object = window): boolean {
   return typeof (host as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function';
 }
 
 /** A sink that holds the chunks and hands the browser one file when it is closed. */
-export function memorySink(name: string, save: (name: string, blob: Blob) => void): ArchiveSink {
+function memorySink(name: string, save: (name: string, blob: Blob) => void): ArchiveSink {
   let chunks: Uint8Array<ArrayBuffer>[] = [];
   return {
     async write(bytes) {

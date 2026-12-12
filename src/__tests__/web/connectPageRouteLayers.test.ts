@@ -12,10 +12,7 @@
  */
 
 import {
-  HOVER_TRACK_MS,
   withAsked,
-  hoverTrackDue,
-  passColour,
   rowOfFeature,
   routeDetailSpec,
   sectionDetailSpec,
@@ -37,21 +34,6 @@ const feature = (layerId: string, id: string | null, properties: Record<string, 
   properties,
 });
 
-describe('pass colour', () => {
-  it('follows the order of selection, not the order of the table', () => {
-    const selected = ['pass-b', 'pass-a'];
-    const ascending = ['pass-a', 'pass-b', 'pass-c'].map((id) => passColour(id, selected, BASE));
-    const descending = ['pass-c', 'pass-b', 'pass-a'].map((id) => passColour(id, selected, BASE));
-    expect(ascending).toEqual([COMPARE_COLOURS['line-1'], COMPARE_COLOURS['line-0'], null]);
-    expect(descending).toEqual([null, COMPARE_COLOURS['line-0'], COMPARE_COLOURS['line-1']]);
-  });
-
-  vaultIt('gives nothing below two selected passes', () => {
-    expect(passColour('pass-a', ['pass-a'], BASE)).toBeNull();
-    expect(passColour('pass-a', [], BASE)).toBeNull();
-  });
-});
-
 describe('hover exchange', () => {
   it('reads a pass line by its activity id and a list line by its id', () => {
     expect(rowOfFeature(feature('section-passes', null, { activityId: 'a1' }))).toBe('a1');
@@ -62,11 +44,6 @@ describe('hover exchange', () => {
 });
 
 describe('hovered attempt track', () => {
-  it('is due only once the pointer has rested the pause', () => {
-    expect(hoverTrackDue(0, HOVER_TRACK_MS - 1)).toBe(false);
-    expect(hoverTrackDue(0, HOVER_TRACK_MS)).toBe(true);
-  });
-
   vaultIt('is asked once per id and kept', () => {
     const first = withAsked([], 'a1');
     expect(first).toEqual(['a1']);

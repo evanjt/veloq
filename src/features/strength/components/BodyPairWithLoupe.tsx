@@ -28,6 +28,7 @@ import {
   bodyPairLayout,
   viewBoxStroke,
 } from '../lib/bodyScale';
+import { BODY_PARTS } from '../lib/bodyPaths.generated';
 import { findMuscleAtPoint } from '../lib/polygons';
 import { PREVIEW_HOLD_MS } from '@/shared/ui/holdDurations';
 import * as haptics from '@/shared/ui/haptics';
@@ -185,14 +186,27 @@ export const BodyPairWithLoupe = React.memo(function BodyPairWithLoupe({
       ),
     [drawnParts, selectedStroke, scale]
   );
+  // The library paints a part the data does not name in the colour its drawing carries,
+  // whatever default fill it is given, so each such part is handed in with the fill itself.
+  const untrainedParts = useMemo(() => {
+    const named = new Set(baseData.map((part) => part.slug));
+    const slugs = new Set<string>();
+    for (const side of ['front', 'back'] as const)
+      for (const part of BODY_PARTS[gender][side]) if (part.slug) slugs.add(part.slug);
+    return [...slugs]
+      .filter((slug) => !named.has(slug as ExtendedBodyPart['slug']))
+      .map((slug) => ({ slug, styles: { fill: roles.untrained } }) as ExtendedBodyPart);
+  }, [baseData, gender, roles.untrained]);
   const data = useMemo(
-    () =>
-      selectedSlug == null
+    () => [
+      ...(selectedSlug == null
         ? drawnParts
         : drawnParts.map((part) =>
             part.slug === selectedSlug ? (selectedParts.get(part.slug) ?? part) : part
-          ),
-    [drawnParts, selectedSlug, selectedParts]
+          )),
+      ...untrainedParts,
+    ],
+    [drawnParts, selectedSlug, selectedParts, untrainedParts]
   );
   const untrained = {
     defaultFill: roles.untrained,

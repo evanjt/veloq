@@ -38,6 +38,21 @@ export function tapBody(
   return { ...state, muscle: state.muscle === slug ? null : slug };
 }
 
+/**
+ * A hold on a muscle, which picks it in one gesture: the region and the muscle become the
+ * held muscle's, whatever was selected before. It never toggles, so a hold on the selected
+ * muscle keeps it selected.
+ */
+export function holdBody(
+  state: PickerFilterState,
+  slug: string,
+  muscles: readonly PickerMuscle[]
+): PickerFilterState {
+  const region = muscles.find((m) => m.slug === slug)?.region;
+  if (region == null) return state;
+  return { ...state, region, muscle: slug };
+}
+
 /** Clears the body selection, leaving equipment and the query. */
 export function clearBody(state: PickerFilterState): PickerFilterState {
   return { ...state, region: null, muscle: null };

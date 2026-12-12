@@ -29,15 +29,18 @@ export interface SummarySeries {
   lowerIsBetter?: boolean | undefined;
 }
 
-/** One named share of a chart, such as a zone and its time. */
+/** One named share of a chart, such as a zone with its time and, where there is one, its share. */
 export interface SummaryPart {
   label: string;
   value: string;
+  share?: string | undefined;
 }
 
 /** What the Show data sheet lists: a header per column, and one row of cells per plotted point. */
 export interface ChartTable {
   title: string;
+  /** A line under the title naming the period the rows cover, for a chart drawn over a range. */
+  subtitle?: string;
   columns: string[];
   rows: { key: string; cells: string[] }[];
   /** Facts about the series as a whole, such as a fit's parameters, listed under the rows. */
@@ -125,7 +128,9 @@ export function partsSummary(title: string, parts: readonly SummaryPart[], t: TF
   if (parts.length === 0) return t('charts.summary.empty', { name: title });
   return t('charts.summary.parts', {
     name: title,
-    parts: parts.map(({ label, value }) => `${label} ${value}`).join(', '),
+    parts: parts
+      .map(({ label, value, share }) => `${label} ${value}${share ? ` (${share})` : ''}`)
+      .join(', '),
   });
 }
 
@@ -160,18 +165,30 @@ export function seriesTable(
   return { title, columns: [xHeader, ...lanes.map(header)], rows };
 }
 
-/** The table for a chart of named shares. */
+/**
+ * The table for a chart of named shares. A share is a column only when a header is given for it,
+ * and a part with no share in that column reads the absent mark.
+ */
 export function partsTable(
   title: string,
   labelHeader: string,
   valueHeader: string,
-  parts: readonly SummaryPart[]
+  parts: readonly SummaryPart[],
+  shareHeader?: string | undefined
 ): ChartTable {
   return {
     title,
-    columns: [labelHeader, valueHeader],
-    rows: parts.map(({ label, value }) => ({ key: label, cells: [label, value] })),
+    columns: shareHeader ? [labelHeader, valueHeader, shareHeader] : [labelHeader, valueHeader],
+    rows: parts.map(({ label, value, share }) => ({
+      key: label,
+      cells: shareHeader ? [label, value, share ?? ABSENT] : [label, value],
+    })),
   };
+}
+
+/** The same table with the period its rows cover, or the table as it is when no period is given. */
+export function withPeriod(table: ChartTable, period: string | undefined): ChartTable {
+  return period ? { ...table, subtitle: period } : table;
 }
 
 /** One day of a calendar chart: how many activities it holds, and the cells its table row lists. */

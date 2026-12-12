@@ -1,5 +1,5 @@
 /** The review map's share of the window height. */
-const MAP_FRACTION = 0.45;
+const MAP_FRACTION = 0.4;
 
 /** A header band tall enough to sit behind the transparent header, below the status bar inset. */
 export const COLLAPSED_MAP_HEIGHT = 56;

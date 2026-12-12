@@ -13,7 +13,6 @@
 //   adaptive-icon     Android's foreground layer, the mark inside the safe zone
 //   monochrome-icon   Android's themed layer, the same mark in one flat colour
 //   logo              the mark on a rounded tile, the website's and README's icon
-//                     and the web build's favicon
 //   splash            "veloq" on transparency, which the native splash lays on
 //                     the app colour
 //
@@ -137,10 +136,7 @@ const IMAGES = [
     tile: { inset: 16, radius: 96 },
     mark: 'gradient',
     size: 200,
-    renders: [
-      { file: 'docs/icon.png', width: 1024, height: 1024 },
-      { file: 'src/assets/favicon.png', width: 48, height: 48 },
-    ],
+    renders: [{ file: 'docs/icon.png', width: 1024, height: 1024 }],
   },
   {
     // The splash plugin reads a 400-wide image and draws it 200 points wide.

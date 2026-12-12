@@ -13,6 +13,7 @@
 import { getRandomBytes } from 'expo-crypto';
 
 import { debug } from '@/shared/debug/debug';
+import { fromHex, toHex } from '@/shared/format/hex';
 import { nativePlatformKeyStore, type PlatformKeyStore } from '@/shared/native/platformKey';
 
 export type { PlatformKeyStore } from '@/shared/native/platformKey';
@@ -31,15 +32,10 @@ interface SealedOpeners<T> {
   withRecoveryKey: () => Promise<T>;
 }
 
-function toHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-function fromHex(text: string | null): Uint8Array | undefined {
+/** The key a stored hex text holds, or undefined when the text is not a whole key. */
+function keyFromHex(text: string | null): Uint8Array | undefined {
   if (!text || !/^[0-9a-f]+$/.test(text) || text.length !== KEY_BYTES * 2) return undefined;
-  return Uint8Array.from({ length: KEY_BYTES }, (_, at) =>
-    parseInt(text.slice(at * 2, at * 2 + 2), 16)
-  );
+  return fromHex(text);
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -54,7 +50,7 @@ export function createPlatformKeyOwner(
   async function readPlatformKey(keyId: string): Promise<Uint8Array | undefined> {
     if (!store) return undefined;
     try {
-      return fromHex(await store.read(keyId));
+      return keyFromHex(await store.read(keyId));
     } catch (e) {
       log.warn('could not read the platform key:', e);
       return undefined;
@@ -71,12 +67,12 @@ export function createPlatformKeyOwner(
     try {
       // A read that throws is not an empty store: writing over a key that is
       // there but unreadable would orphan every backup sealed under it.
-      const held = fromHex(await store.read(keyId));
+      const held = keyFromHex(await store.read(keyId));
       if (held) return { status: 'stored', key: held };
       if (!(await store.isAvailable())) return { status: 'recovery-required' };
       const key = randomBytes(KEY_BYTES);
       if (!(await store.write(keyId, toHex(key)))) return { status: 'recovery-required' };
-      const readBack = fromHex(await store.read(keyId));
+      const readBack = keyFromHex(await store.read(keyId));
       if (!readBack || !sameBytes(readBack, key)) return { status: 'recovery-required' };
       return { status: 'stored', key: readBack };
     } catch (e) {
@@ -117,6 +113,45 @@ export function createPlatformKeyOwner(
   }
 
   return { ensurePlatformKey, openSealedBackup, readPlatformKey, removePlatformKey };
+}
+
+/** Opens a sealed record's key with the platform key held for its key id. */
+export interface PlatformKeyOpener {
+  open<T>(keyId: string, openers: SealedOpeners<T>): Promise<T>;
+}
+
+/** Opens a sealed record's key with the recovery key, asking the athlete when none is held. */
+export interface RecoveryKeyOpener {
+  openWithRecoveryKey<T>(keyId: string, open: (secret: ArrayBuffer) => Promise<T>): Promise<T>;
+}
+
+/** What a record is opened with, by the key it is sealed under. */
+export interface SealedRecordOpeners<T> {
+  /** A plain record, which has no key to open. */
+  plain: () => Promise<T>;
+  /** Open with the platform key held for the record's key id. */
+  withPlatformKey: (key: ArrayBuffer) => Promise<T>;
+  /** Open with the recovery key the athlete gives. */
+  withSecret: (secret: ArrayBuffer) => Promise<T>;
+}
+
+/**
+ * Open a record by its key id, which the caller reads from the record first:
+ * a plain record opens with no key, and a sealed one with the platform key held
+ * for its id, and with the recovery key when none is held or the held one opens
+ * nothing. Errors are the caller's to catch.
+ */
+export async function openSealedRecord<T>(
+  keyId: ArrayBuffer | undefined,
+  keys: { platformKey: PlatformKeyOpener; recovery: RecoveryKeyOpener },
+  openers: SealedRecordOpeners<T>
+): Promise<T> {
+  if (!keyId) return await openers.plain();
+  const id = toHex(keyId);
+  return await keys.platformKey.open(id, {
+    withPlatformKey: (key) => openers.withPlatformKey(Uint8Array.from(key).buffer),
+    withRecoveryKey: () => keys.recovery.openWithRecoveryKey(id, openers.withSecret),
+  });
 }
 
 export const platformKey = createPlatformKeyOwner(nativePlatformKeyStore(), getRandomBytes);

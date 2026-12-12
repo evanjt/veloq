@@ -1,7 +1,7 @@
 name: Rust Coverage
 
 # Nightly, not per push: the instrumented run over all 138 test targets takes
-# about an hour. The floors it holds are in scripts/rust-coverage-baseline.json.
+# about an hour. The floors it holds are in scripts/baselines/rust-coverage-baseline.json.
 # A sha already measured is not measured again: the run reports the outcome it
 # was measured at, so an unchanged main is not re-measured every night and a
 # sha measured red stays red.
@@ -48,14 +48,6 @@ jobs:
         with:
           submodules: recursive
 
-      # The toolchain the other Rust jobs use, so a floor moves with the code
-      # and not with a stable release.
-      - name: Setup Rust
-        if: steps.measured.outputs.cache-matched-key == ''
-        uses: dtolnay/rust-toolchain@fb523f40495206854c36b250850817ae0f83e3d1 # 1.99.0
-        with:
-          components: llvm-tools-preview
-
       - name: Install cargo-llvm-cov
         if: steps.measured.outputs.cache-matched-key == ''
         uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
@@ -68,14 +60,15 @@ jobs:
         with:
           tool: nextest
 
-      - name: Cache Rust
+      # The toolchain the other Rust jobs use, so a floor moves with the code
+      # and not with a stable release. The two tools above are installed before
+      # the cache is restored, so the cache saves neither binary.
+      - name: Setup Rust
         if: steps.measured.outputs.cache-matched-key == ''
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        uses: ./.github/actions/setup-rust-host
         with:
-          workspaces: modules/veloqrs/rust
-          key: coverage
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
+          components: llvm-tools-preview
+          cache-key: coverage
 
       - name: Setup Node.js
         if: steps.measured.outputs.cache-matched-key == ''

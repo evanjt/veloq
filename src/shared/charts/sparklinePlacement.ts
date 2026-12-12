@@ -2,7 +2,7 @@ import { curveMonotoneX, line } from 'd3-shape';
 
 import type { XY } from './svgPath';
 
-export interface SparklineBox {
+interface SparklineBox {
   width: number;
   height: number;
   /** Kept clear on every side, so a mark on an end point is not cut by the canvas. */
@@ -11,7 +11,7 @@ export interface SparklineBox {
   invert?: boolean | undefined;
 }
 
-export interface SparklinePlacement {
+interface SparklinePlacement {
   points: XY[];
   min: number;
   max: number;

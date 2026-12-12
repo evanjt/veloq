@@ -8,7 +8,9 @@
  */
 
 import React from 'react';
+import { ScrollView, StyleSheet } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
+import { spacing } from '@/theme';
 
 import AccountScreen from '@/app/account';
 import { useAuthStore } from '@/shared/app/AuthStore';
@@ -20,7 +22,6 @@ jest.mock('@/shared/app/navigation', () => ({
   navigateTo: (...a: unknown[]) => mockNavigateTo(...a),
 }));
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKey());
 jest.mock('@/shared/app/TopSafeAreaContext', () => ({
   ...jest.requireActual('@/shared/app/TopSafeAreaContext'),
@@ -60,5 +61,19 @@ describe('the account screen', () => {
     useAuthStore.setState({ isDemoMode: true });
     const demo = await render(<AccountScreen />);
     expect(demo.getByTestId('hide-demo-banner-switch')).toBeTruthy();
+  });
+
+  /**
+   * Scenario: the account card sat flush under the header, because the account screen set no top
+   * gap of its own.
+   *
+   * Expected behaviour: the first card sits 16 dp under the header, the gap every settings screen
+   * shares.
+   */
+  vaultIt('starts its first card 16 dp under the header', async () => {
+    const screen = await render(<AccountScreen />);
+
+    const [scroll] = screen.UNSAFE_getAllByType(ScrollView);
+    expect(StyleSheet.flatten(scroll.props.contentContainerStyle).paddingTop).toBe(spacing.md);
   });
 });

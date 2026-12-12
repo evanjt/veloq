@@ -1,0 +1,32 @@
+# Starts a GPS ride from the record entry screen, drives the emulator along a short route so the
+# review has a track, and ends it on the review screen. Helper for the recording capture flows.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: end-ride.yaml
+- setLocation:
+    latitude: 51.4769
+    longitude: -0.0005
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://", TARGET: "home-screen" }
+- tapOn: { id: "record-fab", optional: true }
+- runFlow:
+    when:
+      visible: "(?i)discard"
+    commands:
+      - tapOn: "(?i)discard"
+- runFlow:
+    file: ../../helpers/start-from-entry.yaml
+    env: { SPORT: Ride, ARMED: "true" }
+- travel:
+    points:
+      - 51.4769,-0.0005
+      - 51.4775,-0.0015
+      - 51.4781,-0.0025
+      - 51.4787,-0.0035
+    speed: 1
+- runFlow:
+    file: ../../helpers/unlock-recording.yaml
+- runFlow:
+    file: ../../helpers/end-recording.yaml

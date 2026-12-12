@@ -1,8 +1,0 @@
-v0.1.2 (12 fév. 2026)
-
-• Exportez toutes les activités en fichiers GPX en une seule fois
-• Correction de la restauration de sauvegarde pour les sections personnalisées
-• Correction du plantage lors du défilement dans le graphique de Comparaison de Saison
-• Amélioration des performances de l'écran Itinéraires grâce à une meilleure pagination
-
-Full details: https://github.com/evanjt/veloq/releases/tag/v0.1.2

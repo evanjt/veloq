@@ -38,8 +38,8 @@ export const FIGURES: readonly { id: Figure; label: ParseKeys }[] = [
 /** What the x axis may be: a figure, or the start date, which draws a figure through time. */
 export type Axis = Figure | 'date';
 
-export const DEFAULT_X: Axis = 'distance';
-export const DEFAULT_Y: Figure = 'load';
+const DEFAULT_X: Axis = 'distance';
+const DEFAULT_Y: Figure = 'load';
 export const DEFAULT_PERIOD: Period = preset('last90Days');
 
 const FAMILIES: readonly SportFamily[] = [

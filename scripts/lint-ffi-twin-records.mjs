@@ -11,24 +11,19 @@
 // a custom type over `String`.
 //
 // A twin whose two shapes genuinely differ, a wire body against the screen's
-// view of it say, is listed in `scripts/ffi-twin-records-baseline.json` with
+// view of it say, is listed in `scripts/baselines/ffi-twin-records-baseline.json` with
 // the reason it stays. A twin missing from that list fails, and so does an
 // entry that is no longer a twin, so the list only ever shrinks.
 //
 // Usage: node scripts/lint-ffi-twin-records.mjs [--root <tree>]
 
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { refuseEmptyListing, trackedText, treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 // `--root` points the guard at another tree, so the rule itself can be tested.
-const rootFlag = process.argv.indexOf('--root');
-const ROOT =
-  rootFlag === -1
-    ? resolve(dirname(fileURLToPath(import.meta.url)), '..')
-    : resolve(process.argv[rootFlag + 1]);
+const ROOT = guardRoot(import.meta.url);
 const CRATE = 'modules/veloqrs/rust/veloqrs/src';
-const BASELINE = 'scripts/ffi-twin-records-baseline.json';
+const BASELINE = 'scripts/baselines/ffi-twin-records-baseline.json';
 
 // A struct declared at any visibility the crate can reach. A test module's own
 // fixtures are not engine records.

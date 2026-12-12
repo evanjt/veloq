@@ -47,7 +47,7 @@ const ASKED = 50;
 const TYPING_PAUSE_MS = 150;
 
 /** Where the browser keeps the items opened from the palette. */
-export const RECENT_KEY = 'veloq-connect-recent';
+const RECENT_KEY = 'veloq-connect-recent';
 
 function readRecent(): Recent[] {
   try {

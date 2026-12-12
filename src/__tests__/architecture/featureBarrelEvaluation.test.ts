@@ -11,29 +11,14 @@
  * starts it.
  */
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
-jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
-
 const ACTIVITY_NAMES = [
   'ActivityCard',
   'ActivityCardContextMenu',
-  'ActivityChartsSection',
-  'ActivityRoutesSection',
-  'ActivitySectionsSection',
   'SkylineBar',
-  'fixtures',
-  'useActivity',
   'useActivityBoundsCache',
-  'useActivityIntervals',
   'useActivitySectionHighlights',
-  'useActivityStreams',
-  'useDetailCoordinates',
   'useInfiniteActivities',
   'useFeedSearch',
-  'useSectionOverlays',
-  'useActivityDetailData',
-  'FEED_GROUPS',
-  'groupSectionEncounters',
   'setVisibleRange',
 ];
 
@@ -50,9 +35,6 @@ function undefinedNames(mod: Record<string, unknown>, names: string[]): string[]
  *  activity, home and insights barrels, which import routes back. */
 const ROUTES_NAMES = [
   'DataRangeFooter',
-  'DateRangeSummary',
-  'DebugInfoPanel',
-  'DebugWarningBanner',
   'DEFAULT_SECTION_HIDE_FLAGS',
   'getPhaseDisplayKey',
   'GroupingParamPanel',
@@ -87,7 +69,6 @@ const ROUTES_NAMES = [
   'useCutoverSummary',
   'useDetectionHold',
   'useElevationBackfill',
-  'useEngineStatus',
   'useMergeSections',
   'useNamedCorridors',
   'usePreviewCentres',
@@ -119,29 +100,17 @@ const OTHER_FEATURE_NAMES: [string, string[]][] = [
       'readPlannedWorkouts',
     ],
   ],
-  [
-    'insights',
-    [
-      'buildInsightsParams',
-      'readTaskRuns',
-      'confidenceFrom',
-      'registerBackgroundNotificationTask',
-      'isForSignedInAthlete',
-    ],
-  ],
-  ['strength', ['generateStrengthInsights', 'useStrengthScreenData']],
+  ['insights', ['buildInsightsParams', 'readTaskRuns', 'registerBackgroundNotificationTask']],
+  ['strength', ['useStrengthScreenData']],
   ['sensors', ['initialiseKnownSensors']],
   [
     'settings',
     [
-      'HERO_METRICS',
       'useMapPreferences',
       'useDebugStore',
       'initialiseDebugStore',
       'getNotificationPreferences',
       'initialiseNotificationPreferences',
-      'isPrivacyNoticeOwed',
-      'useNotificationPrompt',
       'initialiseNotificationPrompt',
       'initialiseWhatsNewStore',
       'onAppForeground',

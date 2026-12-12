@@ -9,10 +9,11 @@
 //! so the phase lines come from this binary's own logger.
 //!
 //! Usage:
-//!   cargo run --release -p veloqrs --features synthetic \
+//!   cargo run --release -p veloqrs --features synthetic,measure \
 //!     --example heatmap_pass_phases -- [REPEATS]
 //!
-//! For a handset, build with `cargo ndk -t arm64-v8a`, push the binary from
+//! For a handset, build with `cargo ndk -t arm64-v8a build --release -p veloqrs
+//! --features synthetic,measure --example heatmap_pass_phases`, push the binary from
 //! `target/aarch64-linux-android/release/examples/` and run it there.
 
 use std::path::Path;

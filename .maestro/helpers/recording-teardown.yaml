@@ -1,0 +1,22 @@
+# The onFlowComplete cleanup of a recording flow. It runs after the body whether
+# or not the body failed, including when the shared setup refuses a real
+# account. Only a demo session is this flow's to clean up, so the hook does
+# nothing outside demo mode and a real session is left as it was found.
+
+appId: ${APP_ID}
+---
+- runFlow:
+    when:
+      visible:
+        id: "demo-mode-banner"
+    commands:
+      - runFlow:
+          file: open-link.yaml
+          env:
+            LINK: "veloq://"
+            TARGET: "home-screen"
+      - runFlow:
+          when:
+            visible: "(?i)discard"
+          commands:
+            - tapOn: "(?i)discard"

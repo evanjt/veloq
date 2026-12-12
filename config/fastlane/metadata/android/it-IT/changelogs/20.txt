@@ -1,5 +1,0 @@
-v0.3.1
-
-• Sostieni il progetto con mance dalla schermata iniziale o dalle impostazioni
-• Motore nativo aggiornato (UniFFI 0.31)
-• Aggiornamenti delle dipendenze per stabilità e prestazioni

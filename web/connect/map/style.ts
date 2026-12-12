@@ -30,11 +30,6 @@ export function baseForScheme(dark: boolean): SchemeBase {
   return dark ? 'dark' : 'light';
 }
 
-/** The other of the two schemes' bases, for the toggle in the map's bar. */
-export function otherBase(base: SchemeBase): SchemeBase {
-  return base === 'dark' ? 'light' : 'dark';
-}
-
 /**
  * The ramps and sport colours the base is drawn with. Satellite takes the dark
  * tokens, as the phone does, since its imagery is dark ground.

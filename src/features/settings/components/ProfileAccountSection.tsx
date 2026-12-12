@@ -7,7 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { colors, darkColors, iconSize, layout, spacing, typography, sizes } from '@/theme';
 import { getStoredCredentials, useAuthStore } from '@/shared/app/AuthStore';
 import { SCHEME_LABEL_KEY, sourceFor } from '@/shared/app/source';
-import { useUploadPermissionStore } from '@/features/recording';
+import { useUploadPermissionStore } from '@/features/recording/light';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { wipeConfirmMessage } from '@/shared/storage';
 import { endSession } from '@/features/auth';

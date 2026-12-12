@@ -1,9 +1,9 @@
 [package]
 name = "veloq-import"
-version = "0.5.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 authors = ["Evan Thomas <evan@evanjt.com>"]
-license = "Apache-2.0"
+license.workspace = true
 publish = false
 description = "Reads a collection of ride files with no database: the walk of folders and archives, the FIT, GPX and TCX readers, the FIT peek, the export index reader and the file digest"
 
@@ -27,7 +27,7 @@ fitparser = "0.12"
 flate2 = "1"
 quick-xml = "0.42"
 # The JSON summaries an export's index lists its rides in.
-serde_json = "1.0"
-tempfile = "3.27"
-thiserror = "2"
-zip = { version = "9", default-features = false, features = ["deflate"] }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+zip = { workspace = true }

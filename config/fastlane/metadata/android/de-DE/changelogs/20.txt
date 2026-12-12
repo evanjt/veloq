@@ -1,5 +1,0 @@
-v0.3.1
-
-• Unterstütze das Projekt mit Trinkgeldern vom Startbildschirm oder den Einstellungen
-• Native Engine aktualisiert (UniFFI 0.31)
-• Abhängigkeitsupdates für Stabilität und Leistung

@@ -10,6 +10,9 @@ import {
   DisclosureChevron,
   ExpandMark,
   ExpandableText,
+  GoldShine,
+  InfoButton,
+  WorkoutStepBar,
   Icon,
   NameText,
   RowDivider,
@@ -277,6 +280,9 @@ type IconButtonFixture = { variant?: ButtonVariant; disabled?: boolean; selected
 type SearchFixture = { value: string };
 type SectionTitleFixture = React.ComponentProps<typeof SectionTitle>;
 type SpinnerFixture = React.ComponentProps<typeof Spinner>;
+type InfoButtonFixture = { title: string; message: string };
+type GoldShineFixture = { mark: 'trophy' | 'record' };
+type WorkoutStepBarFixture = React.ComponentProps<typeof WorkoutStepBar>;
 type DotFixture = React.ComponentProps<typeof Dot> & { secondary?: boolean };
 type HeroNameRowProps = React.ComponentProps<typeof HeroNameRow>;
 type HeroNameRowFixture = Omit<HeroNameRowProps, 'icon'> & {
@@ -492,7 +498,6 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
       { name: 'flat', props: { variant: 'flat' } },
       { name: 'raised', props: { variant: 'raised' } },
       { name: 'tinted', props: { variant: 'tinted' } },
-      { name: 'outline', props: { variant: 'outline' } },
       { name: 'floating', props: { variant: 'floating' } },
       { name: 'highlighted', props: { variant: 'raised', highlighted: true } },
     ],
@@ -531,7 +536,7 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
         name: 'flat',
         props: { blockId: 'gallery-flat', title: 'Fitness', subtitle: 'Last 42 days' },
       },
-      { name: 'raised', props: { blockId: 'gallery-raised', title: 'Fitness', variant: 'raised' } },
+      { name: 'tinted', props: { blockId: 'gallery-tinted', title: 'Fitness', variant: 'tinted' } },
       {
         name: 'headline',
         props: {
@@ -804,6 +809,65 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
       { name: 'start', props: { done: 0, total: 40, label: 'Downloading' } },
       { name: 'half', props: { done: 20, total: 40, label: 'Downloading' } },
       { name: 'complete', props: { done: 40, total: 40, label: 'Downloading' } },
+    ],
+  }),
+  entry<InfoButtonFixture>({
+    id: 'info-button',
+    title: 'InfoButton',
+    source: 'src/shared/ui/InfoButton.tsx',
+    render: ({ title, message }) => (
+      <InfoButton testID="gallery-info-button" title={title} message={message} />
+    ),
+    variants: [
+      {
+        name: 'default',
+        props: { title: 'Training load', message: 'A weighted sum of recent effort.' },
+      },
+    ],
+  }),
+  entry<GoldShineFixture>({
+    id: 'gold-shine',
+    title: 'GoldShine',
+    source: 'src/shared/ui/GoldShine.tsx',
+    render: ({ mark }) => (
+      <GoldShine>
+        <Icon name={mark === 'trophy' ? 'trophy' : 'star'} size={iconSize.lg} />
+      </GoldShine>
+    ),
+    variants: [
+      { name: 'trophy', props: { mark: 'trophy' } },
+      { name: 'star', props: { mark: 'record' } },
+    ],
+  }),
+  entry<WorkoutStepBarFixture>({
+    id: 'workout-step-bar',
+    title: 'WorkoutStepBar',
+    source: 'src/shared/ui/WorkoutStepBar.tsx',
+    render: (props) => <WorkoutStepBar {...props} />,
+    variants: [
+      {
+        name: 'intervals',
+        props: {
+          blocks: [
+            { seconds: 600, zone: 2, rest: false },
+            { seconds: 240, zone: 5, rest: false },
+            { seconds: 120, rest: true },
+            { seconds: 240, zone: 5, rest: false },
+            { seconds: 600, zone: 1, rest: false },
+          ],
+        },
+      },
+      {
+        name: 'current-step',
+        props: {
+          current: 1,
+          blocks: [
+            { seconds: 600, zone: 2, rest: false },
+            { seconds: 240, zone: 5, rest: false },
+            { seconds: 600, zone: 1, rest: false },
+          ],
+        },
+      },
     ],
   }),
   entry<SpinnerFixture>({

@@ -1,1 +1,0 @@
-FTP-Anzeige korrigiert: verwendet jetzt aktuelle Sporteinstellungen. Saisonvergleich-Balkenreihenfolge korrigiert (vorherige links, aktuelle rechts). Schwimmtempo als min/100m. Neuer Abschnitts-Trimmer mit Präzisionsregler, Schrittknöpfen und haptischem Feedback. Karte vergrößert sich beim Bearbeiten. Doppelte Cluster-Zahlen und Kartenstabilität behoben.

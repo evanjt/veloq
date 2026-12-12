@@ -3,7 +3,7 @@ require "tmpdir"
 default_platform(:android)
 
 PROJECT_ROOT = File.expand_path("../..", __dir__)
-STORE_RELEASE = File.join(PROJECT_ROOT, "scripts", "store-release.ts")
+STORE_RELEASE = File.join(PROJECT_ROOT, "scripts", "store", "store-release.ts")
 
 # A lane option passed on the command line arrives as a string.
 def flag(value)
@@ -27,7 +27,7 @@ end
 # ==============================
 
 platform :android do
-  # metadata_path is the tree scripts/store-release.ts staged, which holds every
+  # metadata_path is the tree scripts/store/store-release.ts staged, which holds every
   # locale's changelog and only the texts, images and screenshot sets that
   # changed since the previous release; metadata, images and screenshots say
   # which kinds it holds. Without a staged tree the lane sends no listing but
@@ -306,7 +306,7 @@ platform :ios do
 
   # Creates the App Store version for app_version when none is editable, so the
   # version is in Prepare for Submission after a tag. metadata_path and
-  # screenshots_path are the trees scripts/store-release.ts staged: every
+  # screenshots_path are the trees scripts/store/store-release.ts staged: every
   # locale's release notes and only the texts and screenshot sets that changed.
   # overwrite_screenshots replaces the live sets of the locales staged and
   # leaves every other locale's alone, and screenshots says whether any is.

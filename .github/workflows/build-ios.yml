@@ -114,7 +114,7 @@ jobs:
         id: native
         run: |
           echo "ccache=${{ hashFiles('package-lock.json', 'app.json', 'app.config.js', 'src/plugins/**', 'widget/ios/**', 'modules/**/ios/**', 'modules/**/cpp/**', '.github/workflows/build-ios.yml') }}" >> "$GITHUB_OUTPUT"
-          echo "pods=${{ hashFiles('package-lock.json', 'patches/**', 'app.json', 'app.config.js', 'src/plugins/**', 'modules/**/*.podspec', 'expo-modules/**') }}" >> "$GITHUB_OUTPUT"
+          echo "pods=${{ hashFiles('package-lock.json', 'patches/**', 'app.json', 'app.config.js', 'src/plugins/**', 'modules/**/*.podspec') }}" >> "$GITHUB_OUTPUT"
           # The compiler pin, the setup action that installs the targets,
           # and the runner image that carries Xcode and SDK. The builder
           # fingerprints the resolved versions too and rebuilds a restored
@@ -596,13 +596,6 @@ jobs:
           # The app, its embedded Expo configuration and every extension.
           node scripts/build-record.js identity "$IPA_FILE" --variant "$APP_VARIANT" || {
             echo "::error::The IPA carries another identity than $APP_VARIANT"
-            exit 1
-          }
-
-          # The watch app, its companion id and its compiled icon.
-          APP_ID=$(node -e "console.log(require('./scripts/lib/app-identity.js').selected({ APP_VARIANT: process.argv[1] }).appId)" "$APP_VARIANT")
-          node scripts/lib/watch-embed.js "$APP_PATH" --bundle-id "$APP_ID" || {
-            echo "::error::The IPA does not embed the watch app with its icon"
             exit 1
           }
 

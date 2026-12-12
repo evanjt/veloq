@@ -1,0 +1,40 @@
+# An empty strength session with one exercise, then its focus view. Discarded after.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: end-ride.yaml
+- runFlow:
+    file: go.yaml
+    env: { LINK: "veloq://", TARGET: "home-screen" }
+- tapOn: { id: "record-fab", optional: true }
+- runFlow:
+    when:
+      visible: "(?i)discard"
+    commands:
+      - tapOn: "(?i)discard"
+- runFlow:
+    file: ../../helpers/start-from-entry.yaml
+    env: { SPORT: WeightTraining, ARMED: "false" }
+- extendedWaitUntil:
+    visible: { id: "strength-start" }
+    timeout: 10000
+    optional: true
+- tapOn: { id: "strength-start-group-0", optional: true }
+- extendedWaitUntil:
+    visible: { id: "strength-session" }
+    timeout: 10000
+    optional: true
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "recording-type-strength-live", ID: "strength-session" }
+- tapOn: { id: "strength-focus-open", optional: true }
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "recording-type-strength-focus", ID: "strength-focus" }
+- runFlow:
+    when:
+      visible: { id: "strength-focus-close" }
+    commands:
+      - tapOn: { id: "strength-focus-close" }
+- runFlow:
+    file: end-ride.yaml

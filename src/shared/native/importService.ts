@@ -11,7 +11,7 @@
  * and posts the outcome. Where neither module exists `requireOptionalNativeModule` answers null.
  */
 
-import { requireOptionalNativeModule } from 'expo-modules-core';
+import { requireOptionalNativeModule } from 'expo';
 
 import { i18n } from '@/i18n';
 

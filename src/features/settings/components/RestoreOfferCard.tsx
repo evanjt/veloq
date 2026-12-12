@@ -14,15 +14,15 @@ import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 
 import { inform } from '@/shared/ui/dialog';
 
-import { backupEntryLabel } from '../lib/backupEntryLabel';
-import { describeBackupFailure } from '../lib/backupFailure';
+import { backupEntryLabel } from '../lib/backup/backupEntryLabel';
+import { describeBackupFailure } from '../lib/backup/backupFailure';
 import {
   answerRestorePrompt,
   restoreFoundBackup,
   type BackupSource,
   type FoundBackup,
-} from '../lib/restorePrompt';
-import { showRestoreNotice } from '../lib/restoreNotice';
+} from '../lib/backup/restorePrompt';
+import { showRestoreNotice } from '../lib/backup/restoreNotice';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
 
 const FOUND_KEYS = {

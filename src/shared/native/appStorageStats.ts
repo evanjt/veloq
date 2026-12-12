@@ -1,14 +1,5 @@
-import { requireOptionalNativeModule } from 'expo-modules-core';
-
-/** The platform's own account of the app's storage, in bytes: user data and cache, each apart from the other. */
-interface PlatformAppStorageStats {
-  dataBytes: number;
-  cacheBytes: number;
-}
-
-interface AppStorageStatsModule {
-  getAppStorageStats(): Promise<PlatformAppStorageStats>;
-}
+import { veloqAppStorageStats } from './modules';
+import type { PlatformAppStorageStats } from './modules';
 
 /**
  * Android's figure for this app, the one its app info screen shows: user data
@@ -16,6 +7,6 @@ interface AppStorageStatsModule {
  * such module; rejects when the platform refuses the query.
  */
 export async function getPlatformAppStorageStats(): Promise<PlatformAppStorageStats | null> {
-  const mod = requireOptionalNativeModule<AppStorageStatsModule>('VeloqBackupExclusion');
-  return mod?.getAppStorageStats ? mod.getAppStorageStats() : null;
+  const mod = veloqAppStorageStats();
+  return mod ? mod.getAppStorageStats() : null;
 }

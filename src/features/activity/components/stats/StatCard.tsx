@@ -1,27 +1,18 @@
 /**
- * Individual stat card component for InsightfulStats.
+ * One stat as a row of InsightfulStats: the label at the start, the value at the end.
  */
 
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import {
   chartStreamColour,
-  iconSize,
-  layout,
-  type Palette,
+  minTapTarget,
   spacing,
+  stroke,
   themedStyles,
-  sizes,
+  type Palette,
 } from '@/theme';
-import {
-  composeAccessibilityLabel,
-  Dot,
-  printedStatValue,
-  StatTile,
-  useTextScaleColumns,
-  Card,
-} from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
+import { composeAccessibilityLabel, PressTarget, printedStatValue, StatTile } from '@/shared/ui';
 
 import type { StatDetail } from './types';
 
@@ -29,23 +20,20 @@ interface StatCardProps {
   stat: StatDetail;
   isDark: boolean;
   onPress: (stat: StatDetail) => void;
+  /** The row's width as a share of the list, one of its columns. */
+  width?: `${number}%` | undefined;
 }
 
-/** Columns the grid lays out at the default text size. */
-const GRID_COLUMNS = 3;
-
-/** A card's share of its row, leaving room for the grid's gaps between columns. */
-function cardWidth(columns: number): `${number}%` {
-  return columns === 1 ? '100%' : `${Math.floor(100 / columns) - 2}%`;
-}
-
-export const StatCard = React.memo(function StatCard({ stat, isDark, onPress }: StatCardProps) {
+export const StatCard = React.memo(function StatCard({
+  stat,
+  isDark,
+  onPress,
+  width = '100%',
+}: StatCardProps) {
   const styles = themedStyles(makeStyles, isDark);
-  const width = cardWidth(useTextScaleColumns(GRID_COLUMNS));
   return (
-    <Card
-      variant="tinted"
-      padding="sm"
+    <PressTarget
+      testID="stat-row"
       accessibilityRole="button"
       accessibilityLabel={composeAccessibilityLabel(
         stat.title,
@@ -53,47 +41,32 @@ export const StatCard = React.memo(function StatCard({ stat, isDark, onPress }: 
         stat.context
       )}
       onPress={() => onPress(stat)}
-      style={{ width }}
+      style={[styles.row, { width }]}
     >
-      {/* The icon names the measure in the secondary ink; only a stream measure
-          carries a colour, as the dot that keys it to its chart line. */}
-      <View style={styles.markRow}>
-        <View testID="stat-icon-disc" style={styles.iconContainer}>
-          <Icon name={stat.icon} size={iconSize.sm} color={styles.icon.color} />
-        </View>
-        {stat.stream ? (
-          <Dot testID="stat-key-dot" color={chartStreamColour(stat.stream, isDark)} />
-        ) : null}
-      </View>
-
+      {/* A stream measure carries the dot that keys it to its chart line. */}
       <StatTile
         label={stat.title}
         value={stat.value}
         unit={stat.unit}
+        layout="row"
+        size="sm"
+        figures="tabular"
+        keyColor={stat.stream ? chartStreamColour(stat.stream, isDark) : undefined}
+        keyTestID={stat.stream ? 'stat-key-dot' : undefined}
         caption={stat.context}
         accessible={false}
       />
-    </Card>
+    </PressTarget>
   );
 });
 
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
-    markRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      marginBottom: spacing.xsPlus,
-    },
-    iconContainer: {
-      width: sizes.iconTile,
-      height: sizes.iconTile,
-      borderRadius: layout.borderRadiusSm,
-      backgroundColor: palette.fillNeutral,
+    row: {
+      minHeight: minTapTarget,
       justifyContent: 'center',
-      alignItems: 'center',
-    },
-    icon: {
-      color: palette.textSecondary,
+      paddingHorizontal: spacing.xs,
+      borderBottomWidth: stroke.hairline,
+      borderBottomColor: palette.border,
     },
   });

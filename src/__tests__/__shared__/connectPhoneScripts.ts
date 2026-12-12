@@ -59,8 +59,8 @@ export async function phoneScript(kind: PhoneKind): Promise<Script> {
     case 'unpaired':
       return { ...script, invite: null, linked: null };
     case 'failing':
-      // The phone lists its methods and answers none of them.
-      return { ...script, results: {} };
+      // The phone lists its methods and answers none of them: no result, no row by entity and no window.
+      return { ...script, results: {}, byActivity: {}, windowed: {} };
     case 'slow':
       return { ...script, delayMs: SLOW_MS };
     case 'behind':

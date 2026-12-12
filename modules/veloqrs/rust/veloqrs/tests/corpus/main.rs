@@ -1,7 +1,5 @@
-#[path = "../corpus_migration.rs"]
 mod corpus_migration;
 
-#[path = "../corpus_preview_identity.rs"]
 mod corpus_preview_identity;
 
 use std::sync::{Mutex, MutexGuard};

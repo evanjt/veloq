@@ -8,7 +8,7 @@ import { VELOQ_OPEN_EXPORT_URL } from '@/shared/app/supportLinks';
 import { ExternalLinkRow, InlineNotice, Row, RowGroup } from '@/shared/ui';
 import { SheetActions, SheetHeader } from '@/shared/ui/SheetHeader';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
-import type { ExportForm } from '../lib/backup';
+import type { ExportForm } from '../lib/backup/backup';
 
 interface ExportFormSheetProps {
   /** Runs when the athlete confirms, with the form they chose. */

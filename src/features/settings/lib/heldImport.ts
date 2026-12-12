@@ -22,12 +22,17 @@ import {
   importWaitsForSignIn,
   restoreBackup,
   restoreRecordBackup,
-} from './backup';
+} from './backup/backup';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { inform } from '@/shared/ui/dialog';
-import { showRestoreNotice, type RestoreReport } from './restoreNotice';
-import { RESTORE_REFUSAL_KEYS, RestoreRefusedError, restoreRefusal } from './restoreRefusal';
-import { HEAD_BYTES, backupExtension, hasMagic, type BackupExtension } from './backupFileKind';
+import { showRestoreNotice, type RestoreReport } from './backup/restoreNotice';
+import { RESTORE_REFUSAL_KEYS, RestoreRefusedError, restoreRefusal } from './backup/restoreRefusal';
+import {
+  HEAD_BYTES,
+  backupExtension,
+  hasMagic,
+  type BackupExtension,
+} from './backup/backupFileKind';
 
 const log = debug.create('HeldImport');
 

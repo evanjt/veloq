@@ -51,7 +51,6 @@ import {
 } from '@/features/recording';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
-import type { ActivityTypeSheetInput } from '@/app/sheets/activity-type';
 import type { ActivityType } from '@/types';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { confirmAction } from '@/shared/ui/dialog';
@@ -63,6 +62,12 @@ function parseRpe(raw: string | undefined): number | null {
 }
 
 function ignoreBack(): void {}
+
+/** The map-hero header without its own back chip, so the platform's back is the only one. */
+function withoutHeaderLeft<T extends { headerLeft?: unknown }>(options: T): Omit<T, 'headerLeft'> {
+  const { headerLeft: _chip, ...rest } = options;
+  return rest;
+}
 
 function ReviewScreenContent() {
   const { t } = useTranslation();
@@ -263,7 +268,7 @@ function ReviewScreenContent() {
 
   const openSheet = useSheetOpener();
   const openTypePicker = useCallback(async () => {
-    const result = await openSheet<ActivityTypeSheetInput, ActivityType>('sheets/activity-type', {
+    const result = await openSheet('sheets/activity-type', {
       selectedType: type,
       mode: 'review',
     });
@@ -336,12 +341,13 @@ function ReviewScreenContent() {
     >
       {/* A GPS recording opens on a map hero that runs under the status bar, so
           its header is the transparent one the detail heroes take, with the
-          platform's back floating over the map. Either way the header back is
+          platform's back over the map and no chip of its own beside it. Either way the header back is
           the one back, and it goes with the swipe while an upload is in flight. */}
       <Stack.Screen
         options={{
           ...(hasGps && {
-            ...overMapHeaderOptions({ isDark }),
+            ...withoutHeaderLeft(overMapHeaderOptions({ isDark })),
+            ...(isProcessing && { headerLeft: () => null }),
             headerLargeTitle: false,
           }),
           headerShown: true,

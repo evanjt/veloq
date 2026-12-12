@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 
-import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative } from 'node:path';
 import ts from 'typescript';
 
 import { treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const rootFlag = process.argv.indexOf('--root');
-const root = rootFlag === -1 ? resolve(here, '..') : resolve(process.argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 const tree = treeView(root, ['src']);
 const methods = new Set(['minDuration', 'activateAfterLongPress']);
 const failures = [];

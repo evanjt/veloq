@@ -1,22 +1,21 @@
-import type { FfiLayoutBlock } from 'veloqrs';
+import { settings, type FfiLayoutChoice } from 'veloqrs';
+import type { LayoutSheetInput } from './sheetInputs';
 import { openSheet } from './sheetRequest';
 
-/** What the layout editor sheet is opened for. */
-export interface LayoutSheetInput {
-  /** The screen's name in the engine's layout registry. */
-  screen: string;
-  /** The sheet's title. */
-  title: string;
-  /** The screen's blocks in the order it draws them, hidden ones included. */
-  blocks: readonly FfiLayoutBlock[];
-  /** What each block is called, by id, in the athlete's language. */
-  labels: Readonly<Record<string, string>>;
-  /** Whether the athlete sets the order too. Off, the editor offers the switches alone. */
-  reorder?: boolean | undefined;
+export type { LayoutSheetInput };
+
+/** Stores a screen's arrangement. The engine refuses a write it cannot keep by throwing. */
+export function saveScreenLayout(screen: string, blocks: FfiLayoutChoice[]): void {
+  settings.setScreenLayout(screen, blocks);
+}
+
+/** Drops a screen's stored arrangement, so the screen returns to the engine's default. */
+export function resetScreenLayout(screen: string): void {
+  settings.resetScreenLayout(screen);
 }
 
 /** Opens the layout editor over the screen that asked for it; resolves true when the layout changed. */
 export async function openLayoutSheet(input: LayoutSheetInput): Promise<boolean> {
-  const result = await openSheet<LayoutSheetInput, true>('sheets/edit-layout', input);
+  const result = await openSheet('sheets/edit-layout', input);
   return result.kind === 'selected';
 }

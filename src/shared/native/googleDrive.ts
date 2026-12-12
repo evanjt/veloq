@@ -1,5 +1,7 @@
-import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
+
+import { veloqGoogleDrive } from './modules';
+import type { VeloqGoogleDriveModule } from './modules';
 
 /**
  * Google's authorisation for Veloq's own app data folder in the athlete's
@@ -14,17 +16,9 @@ export const GOOGLE_SIGN_IN_NEEDED = 'ERR_GOOGLE_SIGN_IN_NEEDED';
 /** The athlete dismissed the account picker or the consent screen. */
 export const GOOGLE_SIGN_IN_CANCELLED = 'ERR_GOOGLE_SIGN_IN_CANCELLED';
 
-interface VeloqGoogleDriveModule {
-  authorizeGoogleDrive(interactive: boolean): Promise<string>;
-  clearGoogleDriveToken(token: string): Promise<void>;
-}
-
 function nativeModule(): VeloqGoogleDriveModule | null {
   if (Platform.OS !== 'android') return null;
-  const mod = requireOptionalNativeModule<Partial<VeloqGoogleDriveModule>>('VeloqBackupExclusion');
-  return mod?.authorizeGoogleDrive && mod.clearGoogleDriveToken
-    ? (mod as VeloqGoogleDriveModule)
-    : null;
+  return veloqGoogleDrive();
 }
 
 /** Whether this build on this platform can reach Google Drive. */

@@ -1,7 +1,0 @@
-v0.3.4
-
-• PR tras porównują teraz tylko próby w tym samym kierunku
-• PR odcinków używają najszybszego tempa zamiast najkrótszego czasu
-• Oś Y wykresu trasy pokazuje czas (krótszy = wyżej)
-• Odznaka PR na kartach aktywności pokazuje format delta PR+Xs
-• Spójne PR w odznakach, wykresach i widokach szczegółowych

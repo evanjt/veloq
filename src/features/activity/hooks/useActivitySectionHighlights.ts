@@ -21,7 +21,7 @@
  */
 
 import { useMemo, useRef } from 'react';
-import { activities, type ActivityHighlightsBundle } from 'veloqrs';
+import { activities, type ActivityHighlightsBundle, type FfiActivitySectionCounts } from 'veloqrs';
 import { isRouteMatchingEnabled } from '@/features/routes';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { debug } from '@/shared/debug/debug';
@@ -121,6 +121,8 @@ export function useActivitySectionHighlights(
   routes: Map<string, ActivityRouteHighlight>;
   newGround: Map<string, ActivityNewGround>;
   strengthCards: ActivityHighlightsBundle['strengthCards'];
+  /** The engine's section counts by activity id, one card per section. */
+  counts: Map<string, FfiActivitySectionCounts>;
 } {
   // `fitParsed` because a FIT landing turns an owed strength card into a drawn one.
   const readHighlights = useEngineRead(['sections', 'groups', 'activities', 'fitParsed']);
@@ -141,6 +143,7 @@ export function useActivitySectionHighlights(
       routes: new Map<string, ActivityRouteHighlight>(),
       newGround: new Map<string, ActivityNewGround>(),
       strengthCards: NO_STRENGTH_CARDS,
+      counts: new Map<string, FfiActivitySectionCounts>(),
     };
 
     if (ids.length === 0) return empty;
@@ -254,6 +257,7 @@ export function useActivitySectionHighlights(
         routes: routeMap,
         newGround: newGroundMap,
         strengthCards: bundle.strengthCards,
+        counts: new Map((matching ? bundle.sectionCounts : []).map((c) => [c.activityId, c])),
       };
     } catch (e) {
       if (__DEV__) {

@@ -11,7 +11,7 @@
 //!
 //! Usage:
 //!   VELOQ_STREAMS=/dir/of/bodies VELOQ_ACTIVITIES=/path/activities.json \
-//!     cargo run -p veloqrs --example stream_store_cost
+//!     cargo run -p veloqrs --features measure --example stream_store_cost
 //!
 //! Optional:
 //!   VELOQ_WIRE=/path/wire.txt   "<id> <bytes on the wire>" per line, for the

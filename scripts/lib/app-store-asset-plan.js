@@ -1,6 +1,6 @@
 // Which App Store header and search result asset goes on which store locale.
 //
-// Each language has a folder under `config/fastlane/store-assets/` holding a
+// Each language has a folder under `artifacts/store/listing/` holding a
 // header and a search result asset, a still (`.png`) or a video (`.mp4`). The
 // English locales share one folder, `en`, unless a locale has a folder of its
 // own. The plan is pure: it reads no file and calls no network, so the upload

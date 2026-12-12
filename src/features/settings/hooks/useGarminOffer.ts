@@ -4,12 +4,12 @@ import { useAthlete } from '@/shared/app/useAthlete';
 import { useHeldBackInLastDownload } from '@/shared/native/useSyncStatus';
 
 import { useSurfaceShown } from '../lib/experimental';
-import { afterGarminOfferDeclined, garminOffer, type GarminOffer } from '../lib/garminOffer';
+import { afterGarminOfferDeclined, garminOffer, type GarminOffer } from '../lib/garmin/garminOffer';
 import {
   isGarminConnected,
   readGarminOfferDeclinedAt,
   saveGarminOfferDeclinedAt,
-} from '../lib/garminConnector';
+} from '../lib/garmin/garminConnector';
 
 /** Whether the athlete's intervals.icu uses Garmin, from the athlete record. */
 export function useUsesGarmin(): boolean {

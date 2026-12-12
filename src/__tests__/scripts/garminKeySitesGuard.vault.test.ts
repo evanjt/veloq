@@ -29,7 +29,7 @@ describe('the Garmin key sites guard', () => {
   it('passes when only the connector files name the item', () => {
     const result = run({
       'src/shared/app/credentialKeychain.ts': item,
-      'src/features/settings/lib/garminConnector.ts': 'GARMIN_KEY_STORAGE_KEY;\n',
+      'src/features/settings/lib/garmin/garminConnector.ts': 'GARMIN_KEY_STORAGE_KEY;\n',
     });
     expect(result.status).toBe(0);
   });

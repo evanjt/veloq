@@ -63,23 +63,28 @@ function TimerHeaderInner({
   const { isDark } = useTheme();
   const currentActivityColor = sportMarkColour(currentActivityType, isDark);
   const sportName = t(`activityTypes.${currentActivityType}`, currentActivityType);
-  const statusSpoken = status === 'recording' ? t('spoken.rec') : t('recording.paused', 'Paused');
+  const statusSpoken =
+    status === 'idle'
+      ? t('recording.notStarted', 'Not started')
+      : status === 'recording'
+        ? t('spoken.rec')
+        : t('recording.paused', 'Paused');
   // The phone is mounted or pocketed during a ride, so a change of state is
-  // spoken: through the live regions below on Android, announced on iOS.
-  // Nothing is recording on the screen waiting for Start, so it says nothing.
-  let announcement: string | null = null;
-  if (status !== 'idle') {
-    announcement = autoPaused
+  // spoken: through the live regions below on Android, announced on iOS. The
+  // screen waiting for Start speaks that it has not started, once on arrival.
+  const announcement =
+    status !== 'idle' && autoPaused
       ? `${t('recording.autoPaused')}. ${t('recording.autoPausedHint')}`
       : statusSpoken;
-  }
   useAnnounceOnAppear(announcement);
 
   return (
     <View style={styles.timerHeader}>
       <View>
-        {status === 'idle' && <RecordingCloseButton />}
-        <ElapsedTime color={autoPaused ? textSecondary : textPrimary} />
+        <View testID="recording-timer-row" style={styles.timerRow}>
+          {status === 'idle' && <RecordingCloseButton />}
+          <ElapsedTime color={autoPaused ? textSecondary : textPrimary} />
+        </View>
         {autoPaused ? (
           <Text
             testID="recording-autopause"
@@ -116,10 +121,18 @@ function TimerHeaderInner({
               color={textSecondary}
             />
           </IconButton>
-          {/* Nothing is recording on a screen waiting for Start, and a badge
-              reading PAUSED there would mislead. The
-              GPS indicator goes with it: no watch runs while idle. */}
-          {status !== 'idle' && (
+          {/* Nothing is recording on a screen waiting for Start, so the slot
+              names that rather than a dot and a REC or PAUSED badge. The GPS
+              indicator is not shown: no watch runs while idle. */}
+          {status === 'idle' ? (
+            <Text
+              testID="recording-status-idle"
+              style={[styles.statusText, { color: textSecondary }]}
+              accessibilityLiveRegion="polite"
+            >
+              {t('recording.notStarted', 'Not started')}
+            </Text>
+          ) : (
             <Stack row gap="xs" testID="recording-status" accessibilityLiveRegion="polite">
               <Animated.View
                 testID="recording-status-dot"

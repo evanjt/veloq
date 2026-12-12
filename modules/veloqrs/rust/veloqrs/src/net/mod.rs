@@ -9,6 +9,8 @@
 //! credentials and drives these fetchers; TypeScript only issues commands and
 //! reads status.
 
+/// The networking governor: the single choke point for outbound requests.
+pub mod governor;
 pub mod transport;
 pub use transport::{FilePart, NetError, Transport};
 
@@ -41,6 +43,9 @@ pub(crate) mod recording_source;
 
 /// The search of the athlete's account the feed offers past its local results.
 pub(crate) mod remote_search;
+
+/// The track download queue, fetcher and fetch-and-store runner.
+pub mod tracks;
 
 pub mod elevation_backfill;
 

@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { Card, Shimmer, SkeletonGroup, PressTarget, Txt, textStyle } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
-import { ChartSurface, partsSummary, partsTable } from '@/shared/charts';
+import { ChartSurface, partsSummary, partsTable, withPeriod } from '@/shared/charts';
 import {
   bodyDiagram,
   chartStyles,
@@ -28,6 +28,7 @@ import { muscleName } from '../lib/muscleNames';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { formatWeightRounded } from '@/shared/format/weight';
 import { FitText } from '@/shared/ui/FitText';
+import { ChartCardSlotProvider, OfferedAction, useOfferedSlot } from '@/shared/ui/chartCardSlot';
 
 /** The largest scale the figures are drawn at, which sets the card's height. */
 const BODY_MAX_SCALE = 0.6;
@@ -36,6 +37,8 @@ interface StrengthBodyDiagramProps {
   bodyData: ExtendedBodyPart[];
   /** The period's trained muscles, which the summary and the Show data table list. */
   volumes?: readonly MuscleVolume[];
+  /** The period the volumes cover, named in the Show data sheet above the table. */
+  periodLabel?: string | undefined;
   gender: 'male' | 'female';
   /** The most weighted sets each volume step covers, lightest first, as the engine reports them. */
   shadeCeilings: readonly number[];
@@ -49,6 +52,7 @@ interface StrengthBodyDiagramProps {
 export const StrengthBodyDiagram = React.memo(function StrengthBodyDiagram({
   bodyData,
   volumes = NO_VOLUMES,
+  periodLabel,
   gender,
   shadeCeilings,
   selectedVolume,
@@ -61,6 +65,7 @@ export const StrengthBodyDiagram = React.memo(function StrengthBodyDiagram({
   const { t } = useTranslation();
   const isMetric = useMetricSystem();
   const roles = bodyDiagram[isDark ? 'dark' : 'light'];
+  const { slot, action } = useOfferedSlot();
   // The legend keys untrained first, then each step with the most sets it covers.
   const legend = useMemo(() => {
     return [
@@ -85,117 +90,120 @@ export const StrengthBodyDiagram = React.memo(function StrengthBodyDiagram({
       }));
     return {
       summary: partsSummary(title, parts, t),
-      table: partsTable(title, t('charts.column.muscle'), t('charts.column.sets'), parts),
+      table: withPeriod(
+        partsTable(title, t('charts.column.muscle'), t('charts.column.sets'), parts),
+        periodLabel
+      ),
     };
-  }, [volumes, t]);
+  }, [volumes, periodLabel, t]);
 
   return (
     <View testID="strength-body-diagram" style={styles.frame}>
       <Card variant="flat" padding="none">
-        <View style={styles.body}>
-          <View style={styles.bodyHeader}>
-            <Text style={[styles.bodyTitle, isDark && styles.bodyTitleDark]}>
-              {t('strength.muscleGroupVolume')}
-            </Text>
-            <Txt role="caption" tone="secondary" style={styles.bodySubtitle}>
-              {t('strength.relativeWeightedSets')}
-            </Txt>
-          </View>
-          {selectedVolume ? (
-            // press-area: a row that clears the selected muscle
-            <PressTarget
-              accessibilityRole="button"
-              accessibilityLabel={`${t('strength.clearMuscle', { muscle: selectedName })}, ${selectedSummary}`}
-              style={styles.subtitleRow}
-              onPress={onClearSelection}
-            >
-              <View
-                style={[
-                  styles.subtitleDot,
-                  {
-                    backgroundColor:
-                      selectedVolume.primarySets > 0 ? roles.primary : roles.secondary,
-                  },
-                ]}
-              />
-              <Txt role="caption" tone="secondary">
-                {selectedName}
-              </Txt>
-              <FitText
-                testID="strength-selected-summary"
-                style={textStyle('caption', 'secondary', isDark)}
-              >
-                {`· ${selectedSummary}`}
-              </FitText>
-              <Icon
-                name="close"
-                size={iconSize.sm}
-                color={isDark ? darkColors.textSecondary : colors.textSecondary}
-              />
-            </PressTarget>
-          ) : (
-            <Txt role="caption" tone="secondary" style={styles.bodyHint}>
-              {t('strength.tapMuscleGroup')}
-            </Txt>
-          )}
-
-          <BodyPairWithLoupe
-            data={bodyData}
-            selectedSlug={selectedVolume?.slug ?? null}
-            gender={gender}
-            maxScale={BODY_MAX_SCALE}
-            colors={roles.steps}
-            onMuscleTap={onMuscleTap}
-            onMuscleScrub={onMuscleScrub}
-            tappableSlugs={tappableSlugs}
-            accessibilityLabel={t('strength.muscleGroupVolume')}
-            accessibilityValueText={
-              selectedVolume ? `${selectedName}, ${selectedSummary}` : undefined
-            }
-          />
-
-          {/* Stepped legend. The figures are their own adjustable control, so the
-              chart's reading sits on the scale that keys them rather than around them. */}
-          <ChartSurface
-            summary={reading.summary}
-            table={reading.table}
-            style={styles.scaleSurface}
-            testID="strength-body-plot"
-          >
-            <View style={styles.scaleBarContainer}>
-              <Text
-                style={[
-                  chartStyles.chartLabel,
-                  isDark && chartStyles.chartLabelDark,
-                  styles.scaleLabel,
-                ]}
-              >
-                {t('strength.relativeVolume')}
+        <ChartCardSlotProvider value={slot}>
+          <View style={styles.body}>
+            <View style={styles.bodyHeaderLive}>
+              <Text style={[styles.bodyTitle, isDark && styles.bodyTitleDark]}>
+                {t('strength.muscleGroupVolume')}
               </Text>
-              <View style={styles.legendRow}>
-                {legend.map((step, i) => (
-                  <View key={i} style={styles.legendStep}>
-                    <View
-                      testID={`strength-legend-step-${i}`}
-                      style={[
-                        styles.legendSwatch,
-                        i === 0 && { borderColor: roles.untrainedStroke },
-                        i === 0 && styles.legendSwatchUntrained,
-                        { backgroundColor: step.fill },
-                      ]}
-                    />
-                    <Text
-                      testID={`strength-legend-label-${i}`}
-                      style={[chartStyles.chartLabel, isDark && chartStyles.chartLabelDark]}
-                    >
-                      {step.label}
-                    </Text>
-                  </View>
-                ))}
-              </View>
+              <OfferedAction action={action} />
             </View>
-          </ChartSurface>
-        </View>
+            {selectedVolume ? (
+              // press-area: a row that clears the selected muscle
+              <PressTarget
+                accessibilityRole="button"
+                accessibilityLabel={`${t('strength.clearMuscle', { muscle: selectedName })}, ${selectedSummary}`}
+                style={styles.subtitleRow}
+                onPress={onClearSelection}
+              >
+                <View
+                  style={[
+                    styles.subtitleDot,
+                    {
+                      backgroundColor:
+                        selectedVolume.primarySets > 0 ? roles.primary : roles.secondary,
+                    },
+                  ]}
+                />
+                <Txt role="caption" tone="secondary">
+                  {selectedName}
+                </Txt>
+                <FitText
+                  testID="strength-selected-summary"
+                  style={textStyle('caption', 'secondary', isDark)}
+                >
+                  {`· ${selectedSummary}`}
+                </FitText>
+                <Icon
+                  name="close"
+                  size={iconSize.sm}
+                  color={isDark ? darkColors.textSecondary : colors.textSecondary}
+                />
+              </PressTarget>
+            ) : (
+              <Txt role="caption" tone="secondary" style={styles.bodyHint}>
+                {t('strength.weightedSetsTapMuscle')}
+              </Txt>
+            )}
+
+            <BodyPairWithLoupe
+              data={bodyData}
+              selectedSlug={selectedVolume?.slug ?? null}
+              gender={gender}
+              maxScale={BODY_MAX_SCALE}
+              colors={roles.steps}
+              onMuscleTap={onMuscleTap}
+              onMuscleScrub={onMuscleScrub}
+              tappableSlugs={tappableSlugs}
+              accessibilityLabel={t('strength.muscleGroupVolume')}
+              accessibilityValueText={
+                selectedVolume ? `${selectedName}, ${selectedSummary}` : undefined
+              }
+            />
+
+            {/* Stepped legend. The figures are their own adjustable control, so the
+              chart's reading sits on the scale that keys them rather than around them. */}
+            <ChartSurface
+              summary={reading.summary}
+              table={reading.table}
+              style={styles.scaleSurface}
+              testID="strength-body-plot"
+            >
+              <View style={styles.scaleBarContainer}>
+                <Text
+                  style={[
+                    chartStyles.chartLabel,
+                    isDark && chartStyles.chartLabelDark,
+                    styles.scaleLabel,
+                  ]}
+                >
+                  {t('strength.relativeVolume')}
+                </Text>
+                <View style={styles.legendRow}>
+                  {legend.map((step, i) => (
+                    <View key={i} style={styles.legendStep}>
+                      <View
+                        testID={`strength-legend-step-${i}`}
+                        style={[
+                          styles.legendSwatch,
+                          i === 0 && { borderColor: roles.untrainedStroke },
+                          i === 0 && styles.legendSwatchUntrained,
+                          { backgroundColor: step.fill },
+                        ]}
+                      />
+                      <Text
+                        testID={`strength-legend-label-${i}`}
+                        style={[chartStyles.chartLabel, isDark && chartStyles.chartLabelDark]}
+                      >
+                        {step.label}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            </ChartSurface>
+          </View>
+        </ChartCardSlotProvider>
       </Card>
     </View>
   );
@@ -245,9 +253,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
   },
   bodyHeader: {
-    alignItems: 'center',
-    marginBottom: spacing.xs,
-    gap: spacing.xxs,
+    alignItems: 'flex-start',
+  },
+  bodyHeaderLive: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   figuresPlaceholder: {
     marginTop: typography.caption.lineHeight + spacing.xs,
@@ -255,22 +267,18 @@ const styles = StyleSheet.create({
   bodyTitle: {
     ...typography.bodyBold,
     color: colors.textPrimary,
-    textAlign: 'center',
+    textAlign: 'left',
   },
   bodyTitleDark: {
     color: darkColors.textPrimary,
   },
-  bodySubtitle: {
-    textAlign: 'center',
-  },
   bodyHint: {
-    textAlign: 'center',
+    textAlign: 'left',
     marginBottom: spacing.xs,
   },
   subtitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: spacing.xs,
     marginBottom: spacing.xs,
     minHeight: layout.minTapTarget,

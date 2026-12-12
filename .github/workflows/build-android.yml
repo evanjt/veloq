@@ -300,9 +300,9 @@ jobs:
               -PreactNativeArchitectures="$ABIS" --build-cache --no-daemon
           fi
 
-      # The module's JVM tests cover the Kotlin push worker's decisions and
-      # run nowhere else. The Rust library is built above, so this compiles
-      # only the Kotlin.
+      # Saved directly after the build that produced it, not in a post step,
+      # which runs only when every later step succeeds. The key names the Rust
+      # inputs, the toolchain and the architecture selection.
       - name: Save Rust Android libraries
         if: github.ref == 'refs/heads/main' && steps.rust-android-cache.outputs.cache-hit != 'true' && steps.build-rust.outcome == 'success'
         uses: actions/cache/save@v6
@@ -310,15 +310,16 @@ jobs:
           path: modules/veloqrs/build/rust/android
           key: ${{ steps.rust-android-cache.outputs.cache-primary-key }}
 
-      # A production build signs with the release key when the secrets are
-      # there, and Gradle falls back to debug signing otherwise. A Dev build is
-      # never signed with the release key.
+      # The module's JVM tests cover the Kotlin push worker's decisions and
+      # run nowhere else. The Rust library is built above, so this compiles
+      # only the Kotlin.
       - name: Run Android JVM unit tests
         if: steps.apk-cache.outputs.cache-hit != 'true' && env.RELEASE_BUILD != 'true'
         env:
           ABIS: ${{ inputs.abis }}
         run: |
           cd android && ./gradlew :veloqrs:testDebugUnitTest \
+            :veloq-display:testDebugUnitTest \
             :veloq-memory:testDebugUnitTest \
             :veloq-recording-notification:testDebugUnitTest \
             :veloq-backup-exclusion:testDebugUnitTest \
@@ -327,9 +328,9 @@ jobs:
             -PreactNativeArchitectures="$ABIS" \
             --build-cache --no-daemon
 
-      # Saved directly after the build that produced it, not in a post step,
-      # which runs only when every later step succeeds. The key names the Rust
-      # inputs, the toolchain and the architecture selection.
+      # A production build signs with the release key when the secrets are
+      # there, and Gradle falls back to debug signing otherwise. A Dev build is
+      # never signed with the release key.
       # Runs on a cache hit too, so the release gate holds whatever the cache holds.
       - name: Setup signing
         id: signing
@@ -410,9 +411,9 @@ jobs:
             -PreactNativeArchitectures="$ABIS" \
             --build-cache --no-daemon
 
-      - name: Build Android APK
+      - name: Build Android APK (release ABIs)
         if: steps.apk-cache.outputs.cache-hit != 'true' && env.RELEASE_BUILD == 'true'
-        env:
+        env: &ccache_env
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
           CCACHE_COMPILERCHECK: content
@@ -425,12 +426,7 @@ jobs:
 
       - name: Build Android App Bundle
         if: steps.apk-cache.outputs.cache-hit != 'true' && env.RELEASE_BUILD == 'true'
-        env:
-          CMAKE_C_COMPILER_LAUNCHER: ccache
-          CMAKE_CXX_COMPILER_LAUNCHER: ccache
-          CCACHE_COMPILERCHECK: content
-          CCACHE_INODECACHE: 'true'
-          CCACHE_LOGFILE: ${{ runner.temp }}/ccache.log
+        env: *ccache_env
         run: cd android && ./gradlew bundleRelease --build-cache --no-daemon
 
       # Every save in this job runs on main only: main's entries are the ones

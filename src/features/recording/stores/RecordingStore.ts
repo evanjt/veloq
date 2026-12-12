@@ -1,118 +1,55 @@
+import type { FfiStepBlock } from 'veloqrs';
 import { recordingOwnerId } from '@/shared/app/recordingOwner';
 import { haversineDistance } from '@/shared/geo/distance';
 import { create } from 'zustand';
 
-import { getMaxPlausibleSpeed } from '@/shared/recording/sportCategoryDetector';
+import { getMaxPlausibleSpeed } from '@/features/recording/lib/sportCategoryDetector';
 import type { PauseInterval } from '@/features/recording/lib/pausedTime';
 import { getRecordingMode } from '@/features/recording/lib/recordingModes';
 import { summariseLap } from '@/features/recording/lib/savedLaps';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
 import {
-  addAltitude,
-  EMPTY_ELEVATION_TRACK,
-  elevationChange,
-  type ElevationTrack,
-} from '@/features/recording/lib/elevationChange';
-import {
   advance,
-  remainingMetres,
-  remainingSeconds,
   startFollow,
-  syncFollow,
-  type FollowState,
   type PlanLine,
   type WorkoutFollow,
 } from '@/features/recording/lib/planFollow';
+import {
+  closePause,
+  movingMsAt,
+  recordedDistance,
+  syncedWorkout,
+  workoutAt,
+  type WorkoutView,
+} from '@/features/recording/lib/recordingClock';
+import {
+  freshPower,
+  freshReading,
+  freshValue,
+  SENSOR_STALE_MS,
+  type SensorSampleLite,
+} from '@/features/recording/lib/sensorSamples';
+import {
+  accumulate,
+  EMPTY_TOTALS,
+  streamTotals,
+  type RecordingTotals,
+} from '@/features/recording/lib/recordingTotals';
 import type {
-  ActivityType,
   RecordingMode,
   RecordingStatus,
   RecordingStreams,
   RecordingGpsPoint,
   RecordingLap,
-} from '@/types';
-import type { ReviewDraft } from '@/features/recording/types';
+  ReviewDraft,
+} from '../types';
+import type { ActivityType } from '@/types';
 
-/** Sensor values older than this are stale and recorded as 0 (FIT no-data). */
-export const SENSOR_STALE_MS = 5000;
-
-interface SensorSampleLite {
-  value: number;
-  at: number;
-}
+// The pure helpers live in recording/lib; these names stay importable from the store path.
+export { SENSOR_STALE_MS, freshValue, movingMsAt, streamTotals, workoutAt };
+export type { WorkoutView };
 
 type SensorStreamKind = 'heartrate' | 'power' | 'cadence' | 'speed';
-
-/**
- * A power sample for the recorded stream: null when absent or stale, and a
- * fresh 0 W (coasting) stays 0, because the stream keeps a missing reading
- * and a zero reading apart.
- */
-export function freshPower(sample: SensorSampleLite | null, now: number): number | null {
-  return freshReading(sample, now);
-}
-
-/** A sample's value, or null when it is absent or stale. */
-export function freshReading(sample: SensorSampleLite | null, now: number): number | null {
-  if (!sample) return null;
-  return now - sample.at <= SENSOR_STALE_MS ? sample.value : null;
-}
-
-export function freshValue(sample: SensorSampleLite | null, now: number): number {
-  if (!sample) return 0;
-  return now - sample.at <= SENSOR_STALE_MS ? sample.value : 0;
-}
-
-/**
- * What the live metrics need that a single sample cannot answer.
- *
- * The metrics hook used to rescan the whole altitude and heart-rate arrays on
- * every fix, so a five-hour ride at 1 Hz walked 18,000 entries three times a
- * second and the work over the ride was quadratic. These are kept per appended
- * sample instead, which is O(1) each, and the hook reads them.
- */
-export interface RecordingTotals {
-  /** Elevation gain over every sample so far by the engine's rule, in metres. */
-  elevationGain: number;
-  /** The altitude readings the gain is built from, the last one kept across gaps. */
-  elevation: ElevationTrack;
-  /** Sum of the heart-rate samples that carried a reading. */
-  heartrateSum: number;
-  /** How many of them did. */
-  heartrateCount: number;
-}
-
-const EMPTY_TOTALS: RecordingTotals = {
-  elevationGain: 0,
-  elevation: EMPTY_ELEVATION_TRACK,
-  heartrateSum: 0,
-  heartrateCount: 0,
-};
-
-/**
- * Scan a whole stream back into its totals.
- *
- * The crash restore sets the streams wholesale rather than appending them, so
- * that one path pays the scan once instead of accumulating.
- */
-export function streamTotals(streams: RecordingStreams): RecordingTotals {
-  let elevation = EMPTY_ELEVATION_TRACK;
-  for (const altitude of streams.altitude) elevation = addAltitude(elevation, altitude);
-  let heartrateSum = 0;
-  let heartrateCount = 0;
-  for (const hr of streams.heartrate) {
-    if (hr > 0) {
-      heartrateSum += hr;
-      heartrateCount += 1;
-    }
-  }
-  return {
-    elevationGain: elevationChange(elevation).gain,
-    elevation,
-    heartrateSum,
-    heartrateCount,
-  };
-}
 
 /**
  * The speed a location fix reports, or null when it reports none. iOS gives -1
@@ -192,7 +129,9 @@ interface RecordingState {
    * Follow a planned workout from here. Called once, as the recording starts,
    * with the plan frozen for the session; an empty plan follows nothing.
    */
-  followWorkout: (plan: { name: string; lines: readonly PlanLine[] } | null) => void;
+  followWorkout: (
+    plan: { name: string; lines: readonly PlanLine[]; bar?: readonly FfiStepBlock[] } | null
+  ) => void;
   /** The athlete moved on to the next step of the plan. */
   advanceWorkout: () => void;
   /** `at` is when the pause began, for a pause decided from fixes taken earlier. */
@@ -219,103 +158,11 @@ interface RecordingState {
   reset: () => void;
 }
 
-type ClockState = Pick<
-  RecordingState,
-  'status' | 'startTime' | 'pausedDuration' | '_pauseStart'
-> & {
-  stopTime?: number | null;
-};
-
-/**
- * The distance a plan's distance steps are measured on: what GPS recorded, and
- * none indoors, where nothing records distance and a step must not finish on a
- * number that never moves.
- */
-function recordedDistance(state: Pick<RecordingState, 'mode' | 'streams'>): number | null {
-  if (state.mode !== 'gps') return null;
-  return state.streams.distance[state.streams.distance.length - 1] ?? 0;
-}
-
-/**
- * Paused milliseconds up to `now`. The store closes a pause only on resume, so
- * a surface drawn mid-pause has to add the pause it is standing in.
- */
-export function pausedMsAt(state: ClockState, now: number): number {
-  const { status, pausedDuration, _pauseStart } = state;
-  if (status !== 'paused' || !_pauseStart) return pausedDuration;
-  return pausedDuration + Math.max(0, now - _pauseStart);
-}
-
-/** Moving milliseconds up to `now`, the one clock the screen, notification and Live Activity show. */
-export function movingMsAt(state: ClockState, now: number): number {
-  const { status, startTime } = state;
-  if (!startTime || status === 'idle') return 0;
-  const end = status === 'stopped' ? (state.stopTime ?? now) : now;
-  return Math.max(0, end - startTime - pausedMsAt(state, end));
-}
-
-type WorkoutClockState = ClockState & Pick<RecordingState, 'workout' | 'mode' | 'streams'>;
-
-/** The followed plan brought up to `now`, or the same object when nothing moved. */
-function syncedWorkout(state: WorkoutClockState, now: number): WorkoutFollow | null {
-  const { workout } = state;
-  if (!workout) return null;
-  const follow = syncFollow(workout.follow, movingMsAt(state, now), recordedDistance(state));
-  return follow === workout.follow ? workout : { ...workout, follow };
-}
-
-export interface WorkoutView {
-  name: string;
-  follow: FollowState;
-  remainingSeconds: number | null;
-  remainingMetres: number | null;
-}
-
-/**
- * The followed plan as the screen shows it at `now`. Every surface reads it
- * through here, so the countdown and the step the store advances to on the
- * next sample are the same arithmetic.
- */
-export function workoutAt(state: WorkoutClockState, now: number): WorkoutView | null {
-  const workout = syncedWorkout(state, now);
-  if (!workout) return null;
-  const clock = movingMsAt(state, now);
-  const distance = recordedDistance(state);
-  return {
-    name: workout.name,
-    follow: workout.follow,
-    remainingSeconds: remainingSeconds(workout.follow, clock),
-    remainingMetres: remainingMetres(workout.follow, distance),
-  };
-}
-
-function closePause(
-  intervals: PauseInterval[],
-  startTime: number | null,
-  pauseStart: number | null,
-  now: number
-): PauseInterval[] {
-  if (!startTime || !pauseStart) return intervals;
-  return [...intervals, { start: (pauseStart - startTime) / 1000, end: (now - startTime) / 1000 }];
-}
-
 /** A pause or resume at `at`, held between `floor` and the present; now when `at` is absent. */
 function clampStamp(at: number | undefined, floor: number): number {
   const now = Date.now();
   if (at === undefined) return now;
   return Math.min(now, Math.max(floor, at));
-}
-
-/** One appended sample's contribution, the same arithmetic `streamTotals` does. */
-function accumulate(totals: RecordingTotals, altitude: number, heartrate: number): RecordingTotals {
-  const elevation = addAltitude(totals.elevation, altitude);
-  return {
-    elevationGain:
-      elevation === totals.elevation ? totals.elevationGain : elevationChange(elevation).gain,
-    elevation,
-    heartrateSum: heartrate > 0 ? totals.heartrateSum + heartrate : totals.heartrateSum,
-    heartrateCount: heartrate > 0 ? totals.heartrateCount + 1 : totals.heartrateCount,
-  };
 }
 
 function keptOnReopen(review: ReviewDraft | null): ReviewDraft | null {
@@ -388,7 +235,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       return;
     }
     const follow = startFollow(plan.lines, movingMsAt(state, Date.now()), recordedDistance(state));
-    set({ workout: { name: plan.name, follow } });
+    set({ workout: { name: plan.name, bar: plan.bar ?? [], follow } });
   },
 
   advanceWorkout: () => {

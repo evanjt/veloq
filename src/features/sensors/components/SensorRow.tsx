@@ -12,7 +12,7 @@ import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import { SIGNAL_ICONS } from '../lib/sensorDisplay';
 import type { SignalLevel } from '../lib/sensorRows';
 
-export interface SensorRowProps {
+interface SensorRowProps {
   testID: string;
   /** The sensor's name as it reads on screen. */
   name: string;

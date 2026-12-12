@@ -29,7 +29,7 @@ import { useEffect, useRef, useState } from 'react';
 import { hasStarted, sync, SyncState } from 'veloqrs';
 
 import { readAppleHealthIfEnabled } from '@/features/health/lib/appleHealthSource';
-import { useEngineStatus } from '@/features/routes/stores/EngineStatusStore';
+import { useEngineStatus } from './engineStatus';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useNetwork } from '@/shared/app/NetworkContext';
 import { sourceFor } from '@/shared/app/source';

@@ -1,4 +1,4 @@
-import { useRecordingStore } from '@/features/recording';
+import { useRecordingStore } from '@/features/recording/light';
 import { useSensorStore } from '../store';
 import { parseRsc } from './gatt';
 

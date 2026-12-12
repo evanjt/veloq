@@ -4,7 +4,7 @@ import {
   onGarminConnectorChange,
   readGarminConnectorState,
   type GarminConnectorState,
-} from '../lib/garminConnector';
+} from '../lib/garmin/garminConnector';
 
 /**
  * The Garmin connector's state, read on mount and again whenever the key is

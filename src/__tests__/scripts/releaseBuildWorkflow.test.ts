@@ -3,22 +3,15 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+import { loadWorkflow, type WorkflowStep } from '../__shared__/workflow';
+
 const ROOT = resolve(__dirname, '../../..');
 const yaml = require('js-yaml') as { load: (source: string) => unknown };
 
-type Step = {
-  name?: string;
-  id?: string;
-  uses?: string;
-  if?: string;
-  run?: string;
-  with?: Record<string, string>;
-};
+type Step = WorkflowStep;
 type Workflow = { jobs: Record<string, { steps: Step[]; with?: Record<string, string> }> };
 
-function workflow(name: string): Workflow {
-  return yaml.load(readFileSync(join(ROOT, `.github/workflows/${name}.yml`), 'utf8')) as Workflow;
-}
+const workflow = (name: string) => loadWorkflow(name) as unknown as Workflow;
 
 function step(steps: Step[], name: string): Step {
   const found = steps.find((entry) => entry.name === name);
@@ -216,9 +209,7 @@ describe('release changelog', () => {
 });
 
 describe('Build on a ci branch', () => {
-  const build = yaml.load(
-    readFileSync(join(ROOT, '.github/workflows/build.yml'), 'utf8')
-  ) as unknown as {
+  const build = loadWorkflow('build') as unknown as {
     on?: { push: { branches: string[] } };
     true?: { push: { branches: string[] } };
     jobs: Record<string, { if?: string }>;
@@ -233,5 +224,24 @@ describe('Build on a ci branch', () => {
     const condition = build.jobs['e2e-gate'].if ?? '';
     expect(condition).toContain("github.ref == 'refs/heads/main'");
     expect(condition).toContain("startsWith(github.ref, 'refs/heads/ci/')");
+  });
+});
+
+describe('command-line binaries in the release', () => {
+  const jobs = workflow('release').jobs;
+
+  it('downloads every binary artifact the cli job uploads', () => {
+    const uploads = jobs.cli.steps
+      .filter((entry) => entry.uses?.startsWith('actions/upload-artifact'))
+      .map((entry) => entry.with?.name ?? '');
+    const patterns = jobs.release.steps
+      .filter((entry) => entry.uses?.startsWith('actions/download-artifact') && entry.with?.pattern)
+      .map((entry) => entry.with?.pattern ?? '');
+    expect(uploads.some((name) => name.startsWith('veloq-unseal-'))).toBe(true);
+    for (const name of uploads) {
+      expect(
+        patterns.some((pattern) => new RegExp(`^${pattern.replace(/\*/g, '.*')}$`).test(name))
+      ).toBe(true);
+    }
   });
 });

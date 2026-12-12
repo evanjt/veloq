@@ -6,12 +6,11 @@ import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { SheetActions, SheetHeader, TextField } from '@/shared/ui';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { layout } from '@/theme';
-import type { RenameSheetInput } from '@/features/routes';
 import { goBack } from '@/shared/app/navigation';
 
 function RenameSheetContent() {
   const { t } = useTranslation();
-  const { input, resolve } = useSheetRequest<RenameSheetInput, void>();
+  const { input, resolve } = useSheetRequest<'sheets/rename'>();
   const [text, setText] = useState(input?.initial ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -46,12 +45,13 @@ function RenameSheetContent() {
   };
 
   return (
-    <View testID="rename-sheet" style={styles.sheet}>
-      <SheetHeader title={input.label} {...actions} />
+    <View testID="rename-sheet">
+      <SheetHeader title={input.title} {...actions} />
       <View style={styles.body}>
         <TextField
           testID="rename-input"
           label={input.label}
+          hideLabel
           value={text}
           onChangeText={(next) => {
             setText(next);
@@ -71,8 +71,7 @@ function RenameSheetContent() {
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1 },
-  body: { flex: 1, paddingHorizontal: layout.screenPadding },
+  body: { paddingHorizontal: layout.screenPadding },
 });
 
 export default withScreenBoundary(RenameSheetContent, 'Rename');

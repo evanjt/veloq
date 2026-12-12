@@ -64,17 +64,6 @@ export function setRouteName(host: DelegateHost, routeId: string, name: string):
   });
 }
 
-/** No track at all, in the encoded form the engine returns. */
-const EMPTY_TRACK = new Uint8Array([]).buffer;
-
-export function getRepresentativeRoute(host: DelegateHost, groupId: string): ArrayBuffer {
-  if (!host.ready) return EMPTY_TRACK;
-  validateId(groupId, 'group ID');
-  return host.timed('getRepresentativeRoute', () =>
-    host.engine.routes().getRepresentativeRoute(groupId)
-  );
-}
-
 /**
  * A handle on one followed route. Built once, then `advanceRouteFollower` places each fix of
  * the ride on it. Undefined while the engine is not ready.
@@ -240,19 +229,6 @@ export function getNearbyPlaces(
       packed: false,
     })
   );
-}
-
-/**
- * One section's or route's guide payload as JSON text, its line simplified for a watch, or
- * undefined when it is gone, has no line, or the engine is not ready.
- */
-export function getGuidePayload(
-  host: DelegateHost,
-  kind: FfiNearbyKind,
-  id: string
-): string | undefined {
-  if (!host.ready) return undefined;
-  return host.timed('getGuidePayload', () => host.engine.routes().getGuidePayload(kind, id));
 }
 
 /**

@@ -51,6 +51,11 @@ export interface TextLinkProps {
   /** A link by default; a press that changes this screen, such as a disclosure, is a button. */
   accessibilityRole?: 'link' | 'button';
   accessibilityState?: AccessibilityState;
+  /**
+   * One line that shrinks within its row and cuts its end with an ellipsis, so
+   * the controls beside it keep their room.
+   */
+  truncate?: boolean;
   /** Outer spacing only. */
   style?: StyleProp<ViewStyle>;
   testID?: string;
@@ -64,6 +69,7 @@ export function TextLink({
   iconPosition = 'leading',
   accessibilityRole = 'link',
   accessibilityState,
+  truncate = false,
   style,
   testID,
 }: TextLinkProps) {
@@ -72,6 +78,7 @@ export function TextLink({
   const glyph = icon ? (
     <Icon name={icon} size={size === 'caption' ? iconSize.sm : iconSize.md} color={tint} />
   ) : null;
+  const shrink = truncate ? styles.shrink : undefined;
 
   return (
     <PressTarget
@@ -81,10 +88,16 @@ export function TextLink({
       accessibilityLabel={label}
       accessibilityState={accessibilityState}
       hitSlop={LINK_SLOP[size]}
-      style={[LINK_ROW, { minHeight: typography[size].lineHeight }, style]}
+      style={[LINK_ROW, { minHeight: typography[size].lineHeight }, shrink, style]}
     >
       {iconPosition === 'leading' && glyph}
-      <Text style={[styles[size], styles.text, { color: tint }]}>{label}</Text>
+      <Text
+        numberOfLines={truncate ? 1 : undefined}
+        ellipsizeMode="tail"
+        style={[styles[size], styles.text, { color: tint }, shrink]}
+      >
+        {label}
+      </Text>
       {iconPosition === 'trailing' && glyph}
     </PressTarget>
   );
@@ -116,6 +129,10 @@ export function InlineLink({ accessibilityLabel, onPress, children, style }: Inl
 const styles = StyleSheet.create({
   text: {
     textDecorationLine: 'underline',
+  },
+  shrink: {
+    flexShrink: 1,
+    minWidth: 0,
   },
   bodySmall: {
     ...typography.bodySmall,

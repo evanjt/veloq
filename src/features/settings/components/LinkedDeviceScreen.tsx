@@ -6,7 +6,7 @@ import { goBack } from '@/shared/app/navigation';
 import { getEngine } from '@/shared/native/engine';
 import { useEngineReady } from '@/shared/native/useEngineReady';
 import { confirmAction } from '@/shared/ui/dialog';
-import { remoteLink } from '../lib/remoteLinkSession';
+import { remoteLink } from '../lib/deviceLink/remoteLinkSession';
 import { LinkedDeviceDetail } from './LinkedDeviceDetail';
 
 const CONNECTIONS_LISTED = 20;

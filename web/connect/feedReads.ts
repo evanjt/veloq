@@ -36,6 +36,8 @@ export type Card = {
   elapsedTime?: number | null;
   effort?: number | null;
   feel?: number | null;
+  /** The labels the athlete put on the activity, as the library spells them. */
+  labels?: string[];
   /** The fault the last download met, in the engine's words. */
   syncFailure?: FfiActivitySyncFailure | null;
   /** Whether the source serves the activity as a stub, and what is offered for it. */

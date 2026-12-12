@@ -4,7 +4,7 @@
 // The crate measures 82 per cent of lines and that number is carried by
 // `src/persistence`. The UniFFI object layer TypeScript actually calls sits at
 // 42, and a single crate-wide floor would let it stay there forever. So
-// `scripts/rust-coverage-baseline.json` holds a floor per layer, seeded at what
+// `scripts/baselines/rust-coverage-baseline.json` holds a floor per layer, seeded at what
 // each measured, and a layer under its floor fails. Raise a floor when a layer
 // has moved up and stayed there; never lower one.
 //
@@ -23,7 +23,7 @@ const flagValue = (name, fallback) => {
 };
 
 const REPORT = flagValue('--report', join(HERE, '../modules/veloqrs/rust/coverage.json'));
-const BASELINE = flagValue('--baseline', join(HERE, 'rust-coverage-baseline.json'));
+const BASELINE = flagValue('--baseline', join(HERE, 'baselines', 'rust-coverage-baseline.json'));
 
 // The crate-relative path of a file in the report, or null for another crate.
 // Report paths are absolute; the layer keys are `src/<dir>` inside veloqrs.
@@ -82,7 +82,7 @@ function main() {
     for (const f of failures) console.error(f);
     console.error('');
     console.error('Fix: cover the layer, not the floor. The floors in');
-    console.error('     scripts/rust-coverage-baseline.json only ever move up.');
+    console.error('     scripts/baselines/rust-coverage-baseline.json only ever move up.');
     process.exit(1);
   }
   console.log('check-rust-coverage: OK');

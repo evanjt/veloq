@@ -1,6 +1,6 @@
-// What the insights page decides before it draws: the cards grouped by their
-// category, the window of planned events the page asks for, and which planned
-// events fall on today. Pure, so a test drives it without a browser.
+// What the insights page decides before it draws: the window of planned events
+// the page asks for and the next workout among them. Pure, so a test drives it
+// without a browser.
 
 import type { Insight, InsightCategory } from '@/features/insights/types';
 
@@ -19,23 +19,6 @@ const SPAN_PRESETS: Record<string, PresetId> = {
 };
 
 export type PlannedEvent = Methods['insights.plannedEvents']['result']['events'][number];
-
-export type CardGroup = { category: InsightCategory; insights: Insight[] };
-
-/**
- * The cards grouped by category. A group sits where its best-ranked card sat
- * in the list, and cards keep the order they came in inside it, so the engine's
- * ranking leads both ways.
- */
-export function groupByCategory(insights: readonly Insight[]): CardGroup[] {
-  const groups = new Map<InsightCategory, Insight[]>();
-  for (const insight of insights) {
-    const held = groups.get(insight.category);
-    if (held) held.push(insight);
-    else groups.set(insight.category, [insight]);
-  }
-  return [...groups].map(([category, held]) => ({ category, insights: held }));
-}
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -69,11 +52,6 @@ export function plannedWindow(
 /** The first planned workout among the events, which the phone sends oldest first. */
 export function nextWorkout(events: readonly PlannedEvent[]): PlannedEvent | null {
   return events.find((event) => event.category === 'workout') ?? null;
-}
-
-/** The events planned for the given local day, in the order the phone sent them. */
-export function eventsOn(events: readonly PlannedEvent[], day: string): PlannedEvent[] {
-  return events.filter((event) => event.day === day);
 }
 
 /** Whether a card has a series long enough to draw. */

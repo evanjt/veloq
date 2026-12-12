@@ -9,7 +9,7 @@
 import { FfiRetiredPairLink } from 'veloqrs';
 import type { FfiRetiredMapData, FfiRetiredMapPair } from 'veloqrs';
 import { decodeCoordsFlat } from 'veloqrs/src/coords';
-import type { LngLat, LngLatBounds } from '@/features/maps';
+import { lngLatFromFlat, type LngLat, type LngLatBounds } from '@/features/maps';
 import { previewAreaBounds, type PreviewAreaCentre } from './previewMapCamera';
 
 type RetiredLineRole = 'idle' | 'selected' | 'pair' | 'other';
@@ -76,20 +76,11 @@ export interface RetiredSelection {
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 
 function decodeLngLat(polyline: ArrayBuffer): LngLat[] {
-  const out: LngLat[] = [];
   try {
-    const flat = decodeCoordsFlat(polyline);
-    for (let at = 0; at + 1 < flat.length; at += 2) {
-      const lat = flat[at];
-      const lng = flat[at + 1];
-      // A non-finite pair in a LineString crashes the iOS renderer.
-      if (lat === undefined || lng === undefined) continue;
-      if (Number.isFinite(lat) && Number.isFinite(lng)) out.push([lng, lat]);
-    }
+    return lngLatFromFlat(decodeCoordsFlat(polyline));
   } catch {
     return [];
   }
-  return out;
 }
 
 function linkKind(link: FfiRetiredMapPair['link']): RetiredPairKind {

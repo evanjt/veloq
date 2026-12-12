@@ -2,7 +2,8 @@ import { recordings, type FfiRecordingFit } from 'veloqrs';
 import { present } from 'veloqrs/src/delegates/optional';
 
 import { withClosingLap } from './savedLaps';
-import type { ActivityType, RecordingLap, RecordingStreams } from '@/types';
+import type { RecordingLap, RecordingStreams } from '../types';
+import type { ActivityType } from '@/types';
 
 /**
  * The saved recording as the engine's FIT writer takes it. A fix that is

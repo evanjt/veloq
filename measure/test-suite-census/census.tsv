@@ -100,7 +100,7 @@ src/__tests__/bugs/deviceTokenOwnership.test.ts	__tests__/bugs	app	189	7	20	bug-
 src/__tests__/bugs/downgradedCardRequests.test.tsx	__tests__/bugs	app	132	5	5	mock	src/features/activity/components/ActivityMapPreview.tsx		2026-09-26	1	0
 src/__tests__/bugs/downgradedPreviewAsksAgain.test.ts	__tests__/bugs	app	69	4	8	bug-repeat	src/features/maps/components/TerrainSnapshotWebView.tsx		2026-09-26	0	0
 src/__tests__/bugs/drapeSuccessUnlocksUpgrades.test.ts	__tests__/bugs	app	77	6	8	bug-repeat	src/features/maps/components/TerrainSnapshotWebView.tsx		2026-09-26	0	0
-src/__tests__/bugs/duplicateCopiesLeaveTheDeviceBackup.test.ts	__tests__/bugs	app	161	10	12	behaviour	src/features/settings/lib/databaseSidecars.ts		2026-10-07	2	2
+src/__tests__/bugs/duplicateCopiesLeaveTheDeviceBackup.test.ts	__tests__/bugs	app	161	10	12	behaviour	src/features/settings/lib/backup/databaseSidecars.ts		2026-10-07	2	2
 src/__tests__/bugs/duplicateForegroundWatch.test.ts	__tests__/bugs	app	139	4	5	mock	src/features/recording/stores/RecordingStore.ts		2026-09-26	1	1
 src/__tests__/bugs/e2eDailySweep.vault.test.ts	__tests__/bugs	vault	72	6	10	source-text			2026-11-13	0	0
 src/__tests__/bugs/e2eGateShards.test.ts	__tests__/bugs	tooling	134	5	11	source-text			2026-10-31	0	0
@@ -231,7 +231,7 @@ src/__tests__/bugs/paceSeriesCarriesEngineText.test.ts	__tests__/bugs	app	184	11
 src/__tests__/bugs/paceUnitsFollowPreference.test.ts	__tests__/bugs	app	181	10	30	bug-repeat	src/features/insights/generators/fitnessMilestone.ts		2026-10-07	4	3
 src/__tests__/bugs/panicRecoveryIsDurableBeforeDelete.test.ts	__tests__/bugs	app	118	4	10	behaviour	src/shared/debug/crashLog.ts		2026-10-07	0	0
 src/__tests__/bugs/panicRecoveryKeepsJavaScriptCrashes.test.ts	__tests__/bugs	app	88	2	9	behaviour	src/shared/debug/crashLog.ts		2026-10-07	0	0
-src/__tests__/bugs/panicRecoveryKeepsLineTimeAndOnce.test.ts	__tests__/bugs	app	87	3	6	behaviour	src/features/settings/lib/databaseSidecars.ts		2026-11-24	0	0
+src/__tests__/bugs/panicRecoveryKeepsLineTimeAndOnce.test.ts	__tests__/bugs	app	87	3	6	behaviour	src/features/settings/lib/backup/databaseSidecars.ts		2026-11-24	0	0
 src/__tests__/bugs/pendingUnregisterSurvivesSignOut.test.ts	__tests__/bugs	app	94	6	8	behaviour	src/features/settings/stores/NotificationPreferencesStore.ts		2026-09-26	0	0
 src/__tests__/bugs/periodComparisonFollowsPolarity.vault.test.tsx	__tests__/bugs	vault	209	6	14	behaviour	src/features/insights/generators/periodComparison.ts	src/features/insights/generators/periodComparison.ts	2026-11-13	1	1
 src/__tests__/bugs/permissionStoreHydration.test.tsx	__tests__/bugs	app	223	14	23	bug-repeat	src/app/recording/[type].tsx		2026-10-07	3	2
@@ -253,7 +253,7 @@ src/__tests__/bugs/pushMutableContent.test.ts	__tests__/bugs	app	69	8	11	behavio
 src/__tests__/bugs/pushPayloadFields.test.ts	__tests__/bugs	app	78	4	6	behaviour	oauth-proxy/src/pushMessages.ts		2026-10-07	1	0
 src/__tests__/bugs/pushRefusalRecord.test.ts	__tests__/bugs	app	299	7	27	bug-repeat	oauth-proxy/src/worker.ts		2026-10-20	2	1
 src/__tests__/bugs/pushTokenCap.test.ts	__tests__/bugs	app	101	5	9	behaviour	oauth-proxy/src/tokenCap.ts	oauth-proxy/src/tokenCap.ts	2026-11-24	36	32
-src/__tests__/bugs/pushTokenRegistersOnChange.test.ts	__tests__/bugs	app	101	6	8	mock	src/features/settings/lib/pushTokenRegistration.ts		2026-09-26	0	0
+src/__tests__/bugs/pushTokenRegistersOnChange.test.ts	__tests__/bugs	app	101	6	8	mock	src/features/settings/lib/notifications/pushTokenRegistration.ts		2026-09-26	0	0
 src/__tests__/bugs/pushedWritesOnForeground.test.tsx	__tests__/bugs	app	94	3	5	mock	src/shared/native/usePushedWritesOnForeground.ts	src/shared/native/usePushedWritesOnForeground.ts	2026-09-26	0	0
 src/__tests__/bugs/reachabilityAuditExitCode.vault.test.ts	__tests__/bugs	vault	157	8	20	behaviour			2026-11-13	0	0
 src/__tests__/bugs/readoutsStateTheirDay.vault.test.tsx	__tests__/bugs	vault	232	11	17	bug-repeat	src/features/activity/components/stats/useActivityStats.ts		2026-11-13	0	0
@@ -272,8 +272,8 @@ src/__tests__/bugs/refusedSignInDropsQueuedKey.test.tsx	__tests__/bugs	app	115	2
 src/__tests__/bugs/renderEngineReadLintExitCode.vault.test.ts	__tests__/bugs	vault	507	30	55	bug-repeat	src/shared/native/engine.ts	src/shared/native/engine.ts	2026-11-13	0	0
 src/__tests__/bugs/renderTimeBodyReads.test.ts	__tests__/bugs	app	195	8	23	mock	src/shared/app/AuthStore.ts		2026-09-03	1	0
 src/__tests__/bugs/rendererDeathsKeepJavaScriptCrashes.test.ts	__tests__/bugs	app	46	1	4	behaviour	src/shared/debug/crashLog.ts		2026-10-10	0	0
-src/__tests__/bugs/restoreReloadsMapPreferences.test.tsx	__tests__/bugs	app	212	7	20	bug-repeat	src/features/settings/lib/backup.ts		2026-11-10	1	0
-src/__tests__/bugs/restoreTileCacheBudget.test.ts	__tests__/bugs	app	115	1	3	bug-repeat	src/features/settings/lib/backup.ts		2026-10-07	0	0
+src/__tests__/bugs/restoreReloadsMapPreferences.test.tsx	__tests__/bugs	app	212	7	20	bug-repeat	src/features/settings/lib/backup/backup.ts		2026-11-10	1	0
+src/__tests__/bugs/restoreTileCacheBudget.test.ts	__tests__/bugs	app	115	1	3	bug-repeat	src/features/settings/lib/backup/backup.ts		2026-10-07	0	0
 src/__tests__/bugs/restoredBackupIdentity.test.ts	__tests__/bugs	app	185	6	11	bug-repeat	src/features/auth/lib/accountChange.ts		2026-09-05	4	4
 src/__tests__/bugs/retiredHistoryRefusedAtMerge.test.ts	__tests__/bugs	tooling	204	10	19	source-text			2026-10-07	0	0
 src/__tests__/bugs/reviewEditsHeldOnSignOut.test.tsx	__tests__/bugs	app	212	3	9	bug-repeat	src/app/recording/review.tsx	src/app/recording/review.tsx	2026-10-11	0	0
@@ -287,7 +287,7 @@ src/__tests__/bugs/rtlSignedNumbers.test.tsx	__tests__/bugs	app	143	8	13	bug-rep
 src/__tests__/bugs/runningPodSample.test.ts	__tests__/bugs	app	76	7	8	behaviour	src/features/sensors/lib/runningPod.ts	src/features/sensors/lib/runningPod.ts	2026-11-03	0	0
 src/__tests__/bugs/rustCoverageGateExitCode.vault.test.ts	__tests__/bugs	vault	153	7	19	source-text			2026-11-13	0	0
 src/__tests__/bugs/rustFmtGate.vault.test.ts	__tests__/bugs	vault	171	10	16	behaviour	scripts/lib/rustFmtGate.ts	scripts/lib/rustFmtGate.ts	2026-11-13	0	0
-src/__tests__/bugs/rustPanicLogReachesCrashLog.test.ts	__tests__/bugs	app	90	4	12	mock	src/features/settings/lib/databaseSidecars.ts		2026-10-07	1	0
+src/__tests__/bugs/rustPanicLogReachesCrashLog.test.ts	__tests__/bugs	app	90	4	12	mock	src/features/settings/lib/backup/databaseSidecars.ts		2026-10-07	1	0
 src/__tests__/bugs/rustTestTreeBuilds.vault.test.ts	__tests__/bugs	vault	128	8	18	source-text			2026-11-13	1	1
 src/__tests__/bugs/savedRideNotHeldAgain.test.tsx	__tests__/bugs	app	715	26	84	bug-repeat	src/features/recording/hooks/useReviewSave.ts		2026-10-07	1	1
 src/__tests__/bugs/screenBoundaryCatchesBodyThrow.test.tsx	__tests__/bugs	app	80	3	5	behaviour	src/shared/ui/withScreenBoundary.tsx		2026-10-07	0	0
@@ -401,7 +401,7 @@ src/__tests__/bugs/todayBannerZoneText.vault.test.tsx	__tests__/bugs	vault	55	1	
 src/__tests__/bugs/tourShowMeLandsOnSections.vault.test.ts	__tests__/bugs	vault	73	5	7	bug-repeat	src/features/settings/components/whatsNew/slides.ts		2026-11-13	0	0
 src/__tests__/bugs/tourSlidePictureFits.vault.test.tsx	__tests__/bugs	vault	117	5	15	bug-repeat	src/features/settings/components/whatsNew/WhatsNewSlide.tsx		2026-11-13	5	5
 src/__tests__/bugs/tracematchLockfileGuard.test.ts	__tests__/bugs	tooling	134	6	10	behaviour			2026-09-27	0	0
-src/__tests__/bugs/unboundedTsFetches.test.ts	__tests__/bugs	app	98	3	5	behaviour	src/features/settings/lib/pushTokenRegistration.ts		2026-09-26	0	0
+src/__tests__/bugs/unboundedTsFetches.test.ts	__tests__/bugs	app	98	3	5	behaviour	src/features/settings/lib/notifications/pushTokenRegistration.ts		2026-09-26	0	0
 src/__tests__/bugs/unifiedConfigGenerated.test.ts	__tests__/bugs	tooling	80	5	5	behaviour	scripts/lib/unifiedConfig.ts	scripts/lib/unifiedConfig.ts	2026-09-05	0	0
 src/__tests__/bugs/uploadPermissionScopePersistence.test.ts	__tests__/bugs	app	45	3	3	behaviour	src/features/recording/stores/UploadPermissionStore.ts		2026-10-07	0	0
 src/__tests__/bugs/userLocationExpires.test.ts	__tests__/bugs	app	221	11	25	behaviour	src/shared/app/useUserLocation.ts		2026-09-26	0	0
@@ -421,7 +421,7 @@ src/__tests__/bugs/widgetsSignedOutShowSampleLibrary.test.ts	__tests__/bugs	app	
 src/__tests__/bugs/windowDimensionsLintExitCode.vault.test.ts	__tests__/bugs	vault	125	6	10	behaviour			2026-11-13	0	0
 src/__tests__/bugs/wipeClearsSectionsChangedDismissal.test.ts	__tests__/bugs	app	88	2	6	bug-repeat	src/shared/storage/index.ts		2026-11-24	0	0
 src/__tests__/bugs/wipeFromAClosedLoginScreen.test.ts	__tests__/bugs	app	88	3	4	bug-repeat	src/shared/storage/index.ts		2026-09-26	2	2
-src/__tests__/bugs/wipeLibraryForgetsTheBackupCarrier.test.ts	__tests__/bugs	app	2038	40	100	bug-repeat	src/features/settings/lib/backup.ts	src/features/settings/lib/backup.ts	2026-10-07	29	15
+src/__tests__/bugs/wipeLibraryForgetsTheBackupCarrier.test.ts	__tests__/bugs	app	2038	40	100	bug-repeat	src/features/settings/lib/backup/backup.ts	src/features/settings/lib/backup/backup.ts	2026-10-07	29	15
 src/__tests__/components/BlockListEditor.vault.test.tsx	__tests__/components	vault	98	6	14	behaviour	src/shared/ui/BlockListEditor.tsx	src/shared/ui/BlockListEditor.tsx	2026-12-04	0	0
 src/__tests__/components/PageScrollView.test.tsx	__tests__/components	app	25	3	3	behaviour	src/shared/ui/PageScrollView.tsx	src/shared/ui/PageScrollView.tsx	2026-12-04	0	0
 src/__tests__/components/SearchBar.vault.test.tsx	__tests__/components	vault	102	4	16	behaviour	src/shared/ui/SearchBar.tsx	src/shared/ui/SearchBar.tsx	2026-11-13	0	0
@@ -1208,7 +1208,7 @@ src/__tests__/features/settings/debugStoreInit.test.ts	__tests__/features	app	51
 src/__tests__/features/settings/editScreensRow.test.tsx	__tests__/features	app	97	3	7	behaviour	src/features/settings/components/EditScreensRow.tsx	src/features/settings/components/EditScreensRow.tsx	2026-12-06	2	0
 src/__tests__/features/settings/historyGate.test.ts	__tests__/features	app	12	2	2	behaviour	src/features/settings/lib/historyGate.ts	src/features/settings/lib/historyGate.ts	2026-10-30	0	0
 src/__tests__/features/settings/libraryRebuiltNotice.test.tsx	__tests__/features	app	168	9	22	behaviour	src/features/settings/components/LibraryRebuiltNotice.tsx	src/features/settings/components/LibraryRebuiltNotice.tsx	2026-09-26	0	0
-src/__tests__/features/settings/quarantineNotice.test.ts	__tests__/features	app	95	9	14	behaviour	src/features/settings/lib/quarantineNotice.ts	src/features/settings/lib/quarantineNotice.ts	2026-09-26	0	0
+src/__tests__/features/settings/quarantineNotice.test.ts	__tests__/features	app	95	9	14	behaviour	src/features/settings/lib/backup/quarantineNotice.ts	src/features/settings/lib/backup/quarantineNotice.ts	2026-09-26	0	0
 src/__tests__/features/settings/streamRetentionNarrowing.test.ts	__tests__/features	app	43	6	11	behaviour	src/features/settings/lib/streamRetention.ts	src/features/settings/lib/streamRetention.ts	2026-11-11	0	0
 src/__tests__/features/stats/bestActivityNames.test.ts	__tests__/features	app	101	4	7	behaviour	src/features/stats/hooks/useSeasonBests.ts		2026-10-18	1	1
 src/__tests__/features/stats/durationLabelsAreMinutes.vault.test.ts	__tests__/features	vault	70	3	7	behaviour	src/features/stats/components/PowerCurveChart.tsx		2026-11-13	1	1
@@ -1218,7 +1218,7 @@ src/__tests__/features/strength/bodyDiagramPicture.vault.test.ts	__tests__/featu
 src/__tests__/features/strengthRepsLocale.test.ts	__tests__/features	app	22	2	2	behaviour	src/features/strength/lib/formatting.ts		2026-11-24	0	0
 src/__tests__/features/terrainSnapshotCover.vault.test.tsx	__tests__/features	vault	20	1	2	behaviour	src/features/maps/components/TerrainSnapshotWebView.tsx		2026-11-13	0	0
 src/__tests__/features/tourKeepsMapStyle.test.tsx	__tests__/features	app	147	3	15	behaviour	src/features/settings/components/whatsNew/MapPreferencesSlide.tsx		2026-10-09	1	1
-src/__tests__/features/tourShowMeKeepsSettings.test.tsx	__tests__/features	app	316	8	23	behaviour	src/features/settings/lib/tourShowMe.ts	src/features/settings/lib/tourShowMe.ts	2026-10-09	6	5
+src/__tests__/features/tourShowMeKeepsSettings.test.tsx	__tests__/features	app	316	8	23	behaviour	src/features/settings/lib/tour/tourShowMe.ts	src/features/settings/lib/tour/tourShowMe.ts	2026-10-09	6	5
 src/__tests__/features/wellness/noWellnessSource.test.tsx	__tests__/features	app	113	3	7	behaviour	src/features/activity/components/stats/InsightfulStats.tsx		2026-12-09	0	0
 src/__tests__/features/wellness/wellnessSourceSurfaces.test.tsx	__tests__/features	app	141	7	16	behaviour	src/features/insights/generators/hrvTrend.ts		2026-12-09	1	0
 src/__tests__/ffi/ffiEnumStub.vault.test.ts	__tests__/ffi	vault	48	1	9	behaviour			2026-11-13	0	0
@@ -1314,8 +1314,8 @@ src/__tests__/hooks/previewTrackInvalidation.test.tsx	__tests__/hooks	app	141	3	
 src/__tests__/hooks/previewWaitsForTheBulkRun.test.tsx	__tests__/hooks	app	122	5	9	mock	src/features/activity/hooks/useMapPreviewCoordinates.ts		2026-09-26	1	1
 src/__tests__/hooks/rankingFactors.test.ts	__tests__/hooks	app	106	9	14	behaviour	src/features/insights/lib/rankingFactors.ts	src/features/insights/lib/rankingFactors.ts	2026-10-07	0	0
 src/__tests__/hooks/recordBackupExport.test.tsx	__tests__/hooks	app	71	2	5	mock	src/features/settings/hooks/useBackup.ts		2026-10-07	0	0
-src/__tests__/hooks/recordBackupExportCancel.test.tsx	__tests__/hooks	app	144	3	13	behaviour	src/features/settings/lib/backup.ts	src/features/settings/lib/backup.ts	2026-10-18	3	1
-src/__tests__/hooks/recordBackupExportCeiling.test.tsx	__tests__/hooks	app	167	4	17	mock	src/features/settings/lib/backup.ts	src/features/settings/lib/backup.ts	2026-10-07	3	0
+src/__tests__/hooks/recordBackupExportCancel.test.tsx	__tests__/hooks	app	144	3	13	behaviour	src/features/settings/lib/backup/backup.ts	src/features/settings/lib/backup/backup.ts	2026-10-18	3	1
+src/__tests__/hooks/recordBackupExportCeiling.test.tsx	__tests__/hooks	app	167	4	17	mock	src/features/settings/lib/backup/backup.ts	src/features/settings/lib/backup/backup.ts	2026-10-07	3	0
 src/__tests__/hooks/recordBackupExportDuringAutoBackup.test.tsx	__tests__/hooks	app	159	2	10	mock	src/features/settings/hooks/useBackup.ts		2026-10-07	4	1
 src/__tests__/hooks/recordBackupExportUnreadable.test.tsx	__tests__/hooks	app	78	2	4	behaviour	src/features/settings/hooks/useBackup.ts		2026-12-09	1	0
 src/__tests__/hooks/recordBackupImport.test.tsx	__tests__/hooks	app	245	7	12	behaviour	src/shared/ui/Notice.tsx		2026-10-07	2	1
@@ -1529,15 +1529,15 @@ src/__tests__/lib/backgroundTaskLinkWake.test.ts	__tests__/lib	app	96	4	6	mock	s
 src/__tests__/lib/backgroundTaskNonActivityPush.test.ts	__tests__/lib	app	95	1	3	behaviour	src/features/insights/lib/fingerprintStore.ts		2026-10-07	0	0
 src/__tests__/lib/backgroundTaskPrefsFromEngine.test.ts	__tests__/lib	app	66	1	2	behaviour	src/shared/app/AuthStore.ts		2026-10-07	1	1
 src/__tests__/lib/backgroundTaskWidgetRefresh.test.ts	__tests__/lib	app	87	2	6	mock	src/features/insights/backgroundInsightTask.ts		2026-10-24	0	0
-src/__tests__/lib/backup.test.ts	__tests__/lib	app	912	51	121	mock	src/features/settings/lib/backupSeal.ts	src/features/settings/lib/backupSeal.ts	2026-03-02	24	15
-src/__tests__/lib/backupEntryLabel.test.ts	__tests__/lib	app	60	4	11	behaviour	src/features/settings/lib/backupEntryLabel.ts	src/features/settings/lib/backupEntryLabel.ts	2026-10-17	0	0
-src/__tests__/lib/backupFailure.test.ts	__tests__/lib	app	95	6	10	behaviour	src/features/settings/lib/backupFailure.ts	src/features/settings/lib/backupFailure.ts	2026-09-26	0	0
-src/__tests__/lib/backupFileKind.test.ts	__tests__/lib	app	63	5	8	behaviour	src/features/settings/lib/backupFileKind.ts	src/features/settings/lib/backupFileKind.ts	2026-11-30	1	0
-src/__tests__/lib/backupKeyLinkExport.test.ts	__tests__/lib	app	79	2	6	behaviour	src/features/settings/lib/backupKey.ts	src/features/settings/lib/backupKey.ts	2026-12-04	0	0
+src/__tests__/lib/backup.test.ts	__tests__/lib	app	912	51	121	mock	src/features/settings/lib/backup/backupSeal.ts	src/features/settings/lib/backup/backupSeal.ts	2026-03-02	24	15
+src/__tests__/lib/backupEntryLabel.test.ts	__tests__/lib	app	60	4	11	behaviour	src/features/settings/lib/backup/backupEntryLabel.ts	src/features/settings/lib/backup/backupEntryLabel.ts	2026-10-17	0	0
+src/__tests__/lib/backupFailure.test.ts	__tests__/lib	app	95	6	10	behaviour	src/features/settings/lib/backup/backupFailure.ts	src/features/settings/lib/backup/backupFailure.ts	2026-09-26	0	0
+src/__tests__/lib/backupFileKind.test.ts	__tests__/lib	app	63	5	8	behaviour	src/features/settings/lib/backup/backupFileKind.ts	src/features/settings/lib/backup/backupFileKind.ts	2026-11-30	1	0
+src/__tests__/lib/backupKeyLinkExport.test.ts	__tests__/lib	app	79	2	6	behaviour	src/features/settings/lib/backup/backupKey.ts	src/features/settings/lib/backup/backupKey.ts	2026-12-04	0	0
 src/__tests__/lib/backupMovedNotice.test.ts	__tests__/lib	app	145	10	15	behaviour	src/features/settings/lib/autobackup/index.ts		2026-12-09	0	0
 src/__tests__/lib/backupName.test.ts	__tests__/lib	app	90	9	12	behaviour	src/features/settings/lib/autobackup/backends/backupName.ts	src/features/settings/lib/autobackup/backends/backupName.ts	2026-10-18	0	0
 src/__tests__/lib/backupOffJsThread.test.ts	__tests__/lib	app	128	3	6	behaviour	src/features/settings/lib/clearSnapshot.ts		2026-09-04	1	1
-src/__tests__/lib/backupRestoreValidation.test.ts	__tests__/lib	app	44	5	5	behaviour	src/features/settings/lib/backup.ts	src/features/settings/lib/backup.ts	2026-08-21	0	0
+src/__tests__/lib/backupRestoreValidation.test.ts	__tests__/lib	app	44	5	5	behaviour	src/features/settings/lib/backup/backup.ts	src/features/settings/lib/backup/backup.ts	2026-08-21	0	0
 src/__tests__/lib/backupRetention.test.ts	__tests__/lib	app	78	7	10	behaviour	src/features/settings/lib/autobackup/backends/retention.ts	src/features/settings/lib/autobackup/backends/retention.ts	2026-11-30	0	0
 src/__tests__/lib/basicAuth.test.ts	__tests__/lib	app	32	3	4	behaviour	src/shared/net/basicAuth.ts	src/shared/net/basicAuth.ts	2026-10-07	0	0
 src/__tests__/lib/bestEfforts.test.ts	__tests__/lib	app	73	9	19	behaviour	src/features/fitness/lib/bestEfforts.ts	src/features/fitness/lib/bestEfforts.ts	2026-10-07	0	0
@@ -1567,7 +1567,7 @@ src/__tests__/lib/charts/sparkline-svg-rendering.test.ts	__tests__/lib	app	50	4	
 src/__tests__/lib/charts/sparklinePlacement.test.ts	__tests__/lib	app	85	9	17	behaviour	src/shared/charts/sparklinePlacement.ts	src/shared/charts/sparklinePlacement.ts	2026-10-18	0	0
 src/__tests__/lib/charts/svg-path-builders.vault.test.ts	__tests__/lib	vault	79	9	10	behaviour	src/shared/charts/svgPath.ts		2026-11-13	0	0
 src/__tests__/lib/charts/time-axis-formatting.test.ts	__tests__/lib	app	96	6	11	behaviour	src/features/stats/lib/timeAxis.ts		2026-06-27	0	0
-src/__tests__/lib/checkedRestore.test.ts	__tests__/lib	app	253	12	41	behaviour	src/features/settings/lib/checkedRestore.ts	src/features/settings/lib/checkedRestore.ts	2026-10-17	3	3
+src/__tests__/lib/checkedRestore.test.ts	__tests__/lib	app	253	12	41	behaviour	src/features/settings/lib/backup/checkedRestore.ts	src/features/settings/lib/backup/checkedRestore.ts	2026-10-17	3	3
 src/__tests__/lib/clockHourCycle.test.ts	__tests__/lib	app	132	9	18	behaviour	src/shared/format/format.ts		2026-10-13	0	0
 src/__tests__/lib/coldStartSystemLink.test.ts	__tests__/lib	app	117	5	5	behaviour	src/app/+native-intent.ts		2026-10-08	0	0
 src/__tests__/lib/connectBrowserEnvironment.test.ts	__tests__/lib	app	20	2	3	behaviour			2026-12-09	0	0
@@ -1651,7 +1651,7 @@ src/__tests__/lib/feedRange.test.ts	__tests__/lib	app	68	6	9	behaviour	src/featu
 src/__tests__/lib/fetchWithDeadline.test.ts	__tests__/lib	app	82	6	9	behaviour	src/shared/net/fetchWithDeadline.ts	src/shared/net/fetchWithDeadline.ts	2026-09-26	0	0
 src/__tests__/lib/ffiConversions.test.ts	__tests__/lib	app	145	18	48	behaviour	src/shared/ffi/ffiConversions.ts	src/shared/ffi/ffiConversions.ts	2026-02-07	0	0
 src/__tests__/lib/ffiMetricsSummary.vault.test.ts	__tests__/lib	vault	33	3	6	behaviour	src/shared/debug/renderTimer.ts		2026-11-13	0	0
-src/__tests__/lib/findNewestBackup.test.ts	__tests__/lib	app	190	13	24	behaviour	src/features/settings/lib/restorePrompt.ts		2026-10-17	0	0
+src/__tests__/lib/findNewestBackup.test.ts	__tests__/lib	app	190	13	24	behaviour	src/features/settings/lib/backup/restorePrompt.ts		2026-10-17	0	0
 src/__tests__/lib/finiteExtent.test.ts	__tests__/lib	app	30	4	6	behaviour	src/shared/charts/extent.ts	src/shared/charts/extent.ts	2026-08-24	0	0
 src/__tests__/lib/fitnessEntry.test.ts	__tests__/lib	app	238	21	36	behaviour	src/shared/app/fitnessEntry.ts	src/shared/app/fitnessEntry.ts	2026-09-26	0	0
 src/__tests__/lib/fixAltitude.test.ts	__tests__/lib	app	20	3	7	behaviour	src/features/recording/lib/gpsConfig.ts		2026-10-07	0	0
@@ -1685,16 +1685,16 @@ src/__tests__/lib/historySummary.test.ts	__tests__/lib	app	45	5	7	behaviour	src/
 src/__tests__/lib/icloudBackupCarrier.test.ts	__tests__/lib	app	373	12	36	behaviour	src/features/settings/lib/autobackup/index.ts		2026-10-12	4	2
 src/__tests__/lib/insightDataTarget.test.ts	__tests__/lib	app	101	10	11	behaviour	src/features/insights/lib/dataLink.ts		2026-10-09	0	0
 src/__tests__/lib/insightSeriesChart.test.ts	__tests__/lib	app	177	12	24	behaviour	src/features/insights/lib/seriesChart.ts	src/features/insights/lib/seriesChart.ts	2026-10-09	0	0
-src/__tests__/lib/insightsChannelName.test.ts	__tests__/lib	app	116	6	16	behaviour	src/features/settings/lib/notificationService.ts		2026-10-07	6	5
+src/__tests__/lib/insightsChannelName.test.ts	__tests__/lib	app	116	6	16	behaviour	src/features/settings/lib/notifications/notificationService.ts		2026-10-07	6	5
 src/__tests__/lib/insightsPrWindow.vault.test.ts	__tests__/lib	vault	21	1	3	behaviour	src/features/insights/lib/insightsParams.ts		2026-11-13	3	3
 src/__tests__/lib/intervalTypeLabel.test.ts	__tests__/lib	app	122	9	14	behaviour	src/features/activity/lib/intervalTypeLabel.ts	src/features/activity/lib/intervalTypeLabel.ts	2026-09-05	0	0
 src/__tests__/lib/intlLocaleUninitialised.test.ts	__tests__/lib	app	22	2	3	behaviour	src/shared/format/locale.ts	src/shared/format/locale.ts	2026-10-25	0	0
-src/__tests__/lib/launchRestore.test.ts	__tests__/lib	app	160	7	21	behaviour	src/features/settings/lib/launchRestore.ts	src/features/settings/lib/launchRestore.ts	2026-10-17	1	1
+src/__tests__/lib/launchRestore.test.ts	__tests__/lib	app	160	7	21	behaviour	src/features/settings/lib/backup/launchRestore.ts	src/features/settings/lib/backup/launchRestore.ts	2026-10-17	1	1
 src/__tests__/lib/launchSurfaces.test.ts	__tests__/lib	app	533	57	90	behaviour	src/features/settings/lib/launchSurfaces.ts	src/features/settings/lib/launchSurfaces.ts	2026-10-12	0	0
-src/__tests__/lib/legacyRecordConversion.test.ts	__tests__/lib	app	196	10	15	behaviour	src/features/settings/lib/backup.ts		2026-10-07	0	0
-src/__tests__/lib/linkWake.test.ts	__tests__/lib	app	578	33	78	mock	src/features/settings/lib/linkWake.ts	src/features/settings/lib/linkWake.ts	2026-12-09	1	0
+src/__tests__/lib/legacyRecordConversion.test.ts	__tests__/lib	app	196	10	15	behaviour	src/features/settings/lib/backup/backup.ts		2026-10-07	0	0
+src/__tests__/lib/linkWake.test.ts	__tests__/lib	app	578	33	78	mock	src/features/settings/lib/deviceLink/linkWake.ts	src/features/settings/lib/deviceLink/linkWake.ts	2026-12-09	1	0
 src/__tests__/lib/linkWakeOrigins.test.ts	__tests__/lib	app	30	3	4	behaviour	oauth-proxy/src/link/wake.ts	oauth-proxy/src/link/wake.ts	2026-12-09	0	0
-src/__tests__/lib/linkWakeRuntime.test.ts	__tests__/lib	app	56	2	6	behaviour	src/features/settings/lib/linkWakeRuntime.ts	src/features/settings/lib/linkWakeRuntime.ts	2026-12-09	0	0
+src/__tests__/lib/linkWakeRuntime.test.ts	__tests__/lib	app	56	2	6	behaviour	src/features/settings/lib/deviceLink/linkWakeRuntime.ts	src/features/settings/lib/deviceLink/linkWakeRuntime.ts	2026-12-09	0	0
 src/__tests__/lib/loadAndChangeFormatOnce.test.ts	__tests__/lib	app	109	5	10	behaviour	src/shared/format/format.ts	src/shared/format/format.ts	2026-12-04	0	0
 src/__tests__/lib/localDay.test.ts	__tests__/lib	app	35	6	8	behaviour	src/shared/time/localDay.ts	src/shared/time/localDay.ts	2026-11-24	1	0
 src/__tests__/lib/localDayEpochSeconds.test.ts	__tests__/lib	app	70	3	3	behaviour	src/shared/time/startDate.ts		2026-11-10	0	0
@@ -1817,7 +1817,7 @@ src/__tests__/lib/oneHaversineOwner.test.ts	__tests__/lib	app	62	6	8	behaviour	s
 src/__tests__/lib/oneMinSecSplit.test.ts	__tests__/lib	app	64	6	12	behaviour	src/shared/format/format.ts		2026-09-26	0	0
 src/__tests__/lib/openExternal.vault.test.ts	__tests__/lib	vault	108	9	14	mock	src/shared/app/openExternal.ts	src/shared/app/openExternal.ts	2026-11-13	0	0
 src/__tests__/lib/openLibrary.test.ts	__tests__/lib	app	158	8	24	behaviour	src/shared/storage/routeDbLocation.ts		2026-10-07	0	0
-src/__tests__/lib/openedBackup.test.ts	__tests__/lib	app	677	32	99	behaviour	src/features/settings/lib/openedBackup.ts	src/features/settings/lib/openedBackup.ts	2026-10-13	3	0
+src/__tests__/lib/openedBackup.test.ts	__tests__/lib	app	677	32	99	behaviour	src/features/settings/lib/backup/openedBackup.ts	src/features/settings/lib/backup/openedBackup.ts	2026-10-13	3	0
 src/__tests__/lib/openingClusterActivities.vault.test.ts	__tests__/lib	vault	53	3	5	behaviour	src/features/maps/lib/openingClusterActivities.ts	src/features/maps/lib/openingClusterActivities.ts	2026-11-13	0	0
 src/__tests__/lib/paceCurvePoints.test.ts	__tests__/lib	app	38	5	6	behaviour	src/features/stats/lib/paceCurvePoints.ts	src/features/stats/lib/paceCurvePoints.ts	2026-10-07	0	0
 src/__tests__/lib/paramUnits.test.ts	__tests__/lib	app	63	9	13	behaviour	src/features/routes/lib/paramUnits.ts	src/features/routes/lib/paramUnits.ts	2026-10-07	0	0
@@ -1861,16 +1861,16 @@ src/__tests__/lib/recordingSessionForegroundService.test.ts	__tests__/lib	app	15
 src/__tests__/lib/recordingSessionNotification.vault.test.ts	__tests__/lib	vault	123	6	9	mock	src/features/recording/lib/recordingSession.ts	src/features/recording/lib/recordingSession.ts	2026-11-13	0	0
 src/__tests__/lib/recordingSystemEntry.test.ts	__tests__/lib	app	95	6	7	behaviour	src/features/insights/lib/pushPayload.ts		2026-10-07	0	0
 src/__tests__/lib/relayHeartbeat.test.ts	__tests__/lib	app	47	3	10	mock	src/shared/link/relayHeartbeat.ts	src/shared/link/relayHeartbeat.ts	2026-12-09	0	0
-src/__tests__/lib/remoteLink.test.ts	__tests__/lib	app	900	59	154	behaviour	src/features/settings/lib/remoteLink.ts	src/features/settings/lib/remoteLink.ts	2026-11-11	9	1
-src/__tests__/lib/remoteLinkDeviceName.vault.test.ts	__tests__/lib	vault	25	3	5	behaviour	src/features/settings/lib/remoteLinkSession.ts		2026-11-13	0	0
+src/__tests__/lib/remoteLink.test.ts	__tests__/lib	app	900	59	154	behaviour	src/features/settings/lib/deviceLink/remoteLink.ts	src/features/settings/lib/deviceLink/remoteLink.ts	2026-11-11	9	1
+src/__tests__/lib/remoteLinkDeviceName.vault.test.ts	__tests__/lib	vault	25	3	5	behaviour	src/features/settings/lib/deviceLink/remoteLinkSession.ts		2026-11-13	0	0
 src/__tests__/lib/removeActivityGuard.test.ts	__tests__/lib	app	46	3	6	behaviour	modules/veloqrs/src/delegates/activities.ts		2026-08-25	0	0
 src/__tests__/lib/rescanRefusal.vault.test.ts	__tests__/lib	vault	48	3	6	behaviour	src/features/routes/lib/rescanRefusal.ts	src/features/routes/lib/rescanRefusal.ts	2026-11-13	0	0
-src/__tests__/lib/restoreBackendEntry.test.ts	__tests__/lib	app	153	7	19	behaviour	src/features/settings/lib/restoreBackendEntry.ts	src/features/settings/lib/restoreBackendEntry.ts	2026-10-09	0	0
-src/__tests__/lib/restoreNotice.test.ts	__tests__/lib	app	97	7	10	behaviour	src/features/settings/lib/restoreNotice.ts	src/features/settings/lib/restoreNotice.ts	2026-10-17	1	1
-src/__tests__/lib/restorePoints.test.ts	__tests__/lib	app	114	4	14	behaviour	src/features/settings/lib/restorePoints.ts	src/features/settings/lib/restorePoints.ts	2026-11-30	1	0
-src/__tests__/lib/restorePrompt.test.ts	__tests__/lib	app	116	8	12	behaviour	src/features/settings/lib/restorePrompt.ts	src/features/settings/lib/restorePrompt.ts	2026-10-07	1	1
+src/__tests__/lib/restoreBackendEntry.test.ts	__tests__/lib	app	153	7	19	behaviour	src/features/settings/lib/backup/restoreBackendEntry.ts	src/features/settings/lib/backup/restoreBackendEntry.ts	2026-10-09	0	0
+src/__tests__/lib/restoreNotice.test.ts	__tests__/lib	app	97	7	10	behaviour	src/features/settings/lib/backup/restoreNotice.ts	src/features/settings/lib/backup/restoreNotice.ts	2026-10-17	1	1
+src/__tests__/lib/restorePoints.test.ts	__tests__/lib	app	114	4	14	behaviour	src/features/settings/lib/backup/restorePoints.ts	src/features/settings/lib/backup/restorePoints.ts	2026-11-30	1	0
+src/__tests__/lib/restorePrompt.test.ts	__tests__/lib	app	116	8	12	behaviour	src/features/settings/lib/backup/restorePrompt.ts	src/features/settings/lib/backup/restorePrompt.ts	2026-10-07	1	1
 src/__tests__/lib/restoreRecordingBackup.test.ts	__tests__/lib	app	317	13	45	behaviour	src/features/recording/lib/restoreRecordingBackup.ts	src/features/recording/lib/restoreRecordingBackup.ts	2026-09-26	0	0
-src/__tests__/lib/restoreRefusal.test.ts	__tests__/lib	app	61	5	14	behaviour	src/features/settings/lib/restoreRefusal.ts	src/features/settings/lib/restoreRefusal.ts	2026-10-17	1	0
+src/__tests__/lib/restoreRefusal.test.ts	__tests__/lib	app	61	5	14	behaviour	src/features/settings/lib/backup/restoreRefusal.ts	src/features/settings/lib/backup/restoreRefusal.ts	2026-10-17	1	0
 src/__tests__/lib/retiredLineCollection.test.ts	__tests__/lib	app	294	19	46	behaviour	src/features/routes/lib/retiredLineCollection.ts	src/features/routes/lib/retiredLineCollection.ts	2026-10-25	0	0
 src/__tests__/lib/rideBackupThrottle.test.ts	__tests__/lib	app	77	4	9	behaviour	src/features/recording/lib/rideBackup.ts	src/features/recording/lib/rideBackup.ts	2026-10-11	0	0
 src/__tests__/lib/routeDbLocation.test.ts	__tests__/lib	app	357	25	55	behaviour	src/shared/storage/routeDbLocation.ts	src/shared/storage/routeDbLocation.ts	2026-09-26	1	0
@@ -1932,7 +1932,7 @@ src/__tests__/lib/summaryCardFormBar.test.ts	__tests__/lib	app	48	5	6	behaviour	
 src/__tests__/lib/summaryCardPhase.test.ts	__tests__/lib	app	44	5	6	behaviour	src/features/home/lib/summaryCardPhase.ts	src/features/home/lib/summaryCardPhase.ts	2026-11-30	0	0
 src/__tests__/lib/summaryCardTargets.test.ts	__tests__/lib	app	120	9	26	behaviour	src/features/home/lib/summaryCardTargets.ts	src/features/home/lib/summaryCardTargets.ts	2026-10-07	0	0
 src/__tests__/lib/supportStoreTiming.test.ts	__tests__/lib	app	175	8	18	behaviour	src/shared/app/SupportStore.ts	src/shared/app/SupportStore.ts	2026-10-17	0	0
-src/__tests__/lib/syncNotification.test.ts	__tests__/lib	app	218	9	14	behaviour	src/features/settings/lib/notificationService.ts		2026-04-06	5	3
+src/__tests__/lib/syncNotification.test.ts	__tests__/lib	app	218	9	14	behaviour	src/features/settings/lib/notifications/notificationService.ts		2026-04-06	5	3
 src/__tests__/lib/syncProgress.vault.test.ts	__tests__/lib	vault	20	1	2	behaviour	src/shared/app/extendedFetch.ts		2026-11-13	0	0
 src/__tests__/lib/syncProgressFormat.test.ts	__tests__/lib	app	157	16	38	behaviour	src/features/maps/lib/syncProgressFormat.ts	src/features/maps/lib/syncProgressFormat.ts	2026-03-02	28	10
 src/__tests__/lib/syncProgressLine.test.ts	__tests__/lib	app	123	8	9	behaviour	src/shared/format/syncProgress.ts	src/shared/format/syncProgress.ts	2026-09-26	0	0
@@ -1947,7 +1947,7 @@ src/__tests__/lib/tilePass.test.ts	__tests__/lib	app	152	7	13	mock	src/features/
 src/__tests__/lib/timeStreamBackfill.test.ts	__tests__/lib	app	162	9	18	behaviour	src/features/routes/lib/timeStreamBackfill.ts	src/features/routes/lib/timeStreamBackfill.ts	2026-09-04	0	0
 src/__tests__/lib/timelineSnapDirection.test.ts	__tests__/lib	app	34	4	6	behaviour	src/features/maps/lib/timelineLayout.ts		2026-10-07	0	0
 src/__tests__/lib/topBanner.test.ts	__tests__/lib	app	115	16	23	behaviour	src/shared/app/topBanner.ts	src/shared/app/topBanner.ts	2026-09-26	0	0
-src/__tests__/lib/tourOffer.test.ts	__tests__/lib	app	211	20	32	behaviour	src/features/settings/lib/tourOffer.ts	src/features/settings/lib/tourOffer.ts	2026-10-18	0	0
+src/__tests__/lib/tourOffer.test.ts	__tests__/lib	app	211	20	32	behaviour	src/features/settings/lib/tour/tourOffer.ts	src/features/settings/lib/tour/tourOffer.ts	2026-10-18	0	0
 src/__tests__/lib/trackFetchNotice.test.ts	__tests__/lib	app	229	12	14	behaviour	src/features/routes/lib/trackFetchNotice.ts	src/features/routes/lib/trackFetchNotice.ts	2026-09-26	0	0
 src/__tests__/lib/trackPreviewProjection.vault.test.ts	__tests__/lib	vault	124	7	16	behaviour	src/shared/ui/TrackPreview.tsx	src/shared/ui/TrackPreview.tsx	2026-11-13	0	0
 src/__tests__/lib/trayAction.test.ts	__tests__/lib	app	52	6	8	behaviour	src/features/insights/lib/traySweep.ts		2026-09-01	0	0
@@ -2775,7 +2775,7 @@ src/__tests__/sheets/insightSheet.vault.test.tsx	__tests__/sheets	vault	106	1	6	
 src/__tests__/sheets/languageSheet.vault.test.tsx	__tests__/sheets	vault	51	2	3	mock	src/app/sheets/language.tsx	src/app/sheets/language.tsx	2026-12-04	0	0
 src/__tests__/sheets/mergeSheets.test.tsx	__tests__/sheets	app	365	25	53	behaviour	src/app/sheets/merge-confirm.tsx		2026-10-08	14	13
 src/__tests__/sheets/paramEditorSheet.vault.test.tsx	__tests__/sheets	vault	217	14	32	behaviour	src/app/sheets/param-editor.tsx		2026-11-13	3	3
-src/__tests__/sheets/recoveryKeySheet.vault.test.tsx	__tests__/sheets	vault	54	1	6	behaviour	src/features/settings/lib/recoveryKeySheet.ts	src/features/settings/lib/recoveryKeySheet.ts	2026-12-04	0	0
+src/__tests__/sheets/recoveryKeySheet.vault.test.tsx	__tests__/sheets	vault	54	1	6	behaviour	src/features/settings/lib/backup/recoveryKeySheet.ts	src/features/settings/lib/backup/recoveryKeySheet.ts	2026-12-04	0	0
 src/__tests__/sheets/routeOverlaySheet.vault.test.tsx	__tests__/sheets	vault	246	13	25	behaviour	src/app/sheets/route-overlay.tsx		2026-11-13	3	2
 src/__tests__/sheets/sectionChooserSheet.vault.test.tsx	__tests__/sheets	vault	86	4	8	behaviour	src/app/sheets/section-chooser.tsx		2026-11-13	0	0
 src/__tests__/sheets/sheetCardScroll.vault.test.tsx	__tests__/sheets	vault	32	1	1	behaviour	src/features/routes/screens/SheetCardScroll.tsx	src/features/routes/screens/SheetCardScroll.tsx	2026-11-13	0	0
@@ -2896,27 +2896,27 @@ src/features/routes/lib/__tests__/routesPageQuery.test.ts	beside:features/routes
 src/features/routes/lib/__tests__/scrubCoordinate.test.ts	beside:features/routes	app	65	9	13	behaviour	src/features/routes/lib/scrubCoordinate.ts	src/features/routes/lib/scrubCoordinate.ts	2026-11-11	0	0
 src/features/routes/lib/__tests__/scrubMarker.test.ts	beside:features/routes	app	56	4	6	behaviour	src/features/routes/lib/scrubMarker.ts	src/features/routes/lib/scrubMarker.ts	2026-11-11	0	0
 src/features/settings/__tests__/backgroundJobsGallery.test.tsx	beside:features/settings	app	40	1	4	behaviour	src/shared/gallery/registry.tsx		2026-12-06	0	0
-src/features/settings/lib/__tests__/backupKey.test.ts	beside:features/settings	app	438	27	70	behaviour	src/features/settings/lib/backupKey.ts	src/features/settings/lib/backupKey.ts	2026-12-03	7	3
+src/features/settings/lib/__tests__/backupKey.test.ts	beside:features/settings	app	438	27	70	behaviour	src/features/settings/lib/backup/backupKey.ts	src/features/settings/lib/backup/backupKey.ts	2026-12-03	7	3
 src/features/settings/lib/__tests__/committedStart.test.ts	beside:features/settings	app	26	3	4	behaviour	src/features/settings/lib/committedStart.ts	src/features/settings/lib/committedStart.ts	2026-11-24	0	0
 src/features/settings/lib/__tests__/cutoverDescribe.test.ts	beside:features/settings	app	88	6	18	behaviour	src/features/settings/lib/cutoverDescribe.ts	src/features/settings/lib/cutoverDescribe.ts	2026-11-24	5	1
 src/features/settings/lib/__tests__/dailyLimitLines.test.ts	beside:features/settings	app	43	4	6	behaviour	src/features/settings/lib/dailyLimitLines.ts	src/features/settings/lib/dailyLimitLines.ts	2026-10-30	0	0
 src/features/settings/lib/__tests__/deviceAuthentication.vault.test.ts	beside:features/settings	vault	73	3	6	behaviour	src/features/settings/lib/deviceAuthentication.ts	src/features/settings/lib/deviceAuthentication.ts	2026-12-04	0	0
-src/features/settings/lib/__tests__/foregroundKeepsNotificationChoice.test.ts	beside:features/settings	app	100	5	12	behaviour	src/features/settings/lib/reconcilePushRegistration.ts		2026-10-12	0	0
-src/features/settings/lib/__tests__/garminConnector.test.ts	beside:features/settings	app	287	21	49	behaviour	src/features/settings/lib/garminConnector.ts	src/features/settings/lib/garminConnector.ts	2026-10-25	0	0
-src/features/settings/lib/__tests__/garminLinkRequests.test.ts	beside:features/settings	app	142	10	27	mock	src/features/settings/lib/garminLinkRequests.ts	src/features/settings/lib/garminLinkRequests.ts	2026-11-30	0	0
-src/features/settings/lib/__tests__/garminOffer.test.ts	beside:features/settings	app	50	7	13	behaviour	src/features/settings/lib/garminOffer.ts	src/features/settings/lib/garminOffer.ts	2026-10-25	0	0
+src/features/settings/lib/__tests__/foregroundKeepsNotificationChoice.test.ts	beside:features/settings	app	100	5	12	behaviour	src/features/settings/lib/notifications/reconcilePushRegistration.ts		2026-10-12	0	0
+src/features/settings/lib/__tests__/garminConnector.test.ts	beside:features/settings	app	287	21	49	behaviour	src/features/settings/lib/garmin/garminConnector.ts	src/features/settings/lib/garmin/garminConnector.ts	2026-10-25	0	0
+src/features/settings/lib/__tests__/garminLinkRequests.test.ts	beside:features/settings	app	142	10	27	mock	src/features/settings/lib/garmin/garminLinkRequests.ts	src/features/settings/lib/garmin/garminLinkRequests.ts	2026-11-30	0	0
+src/features/settings/lib/__tests__/garminOffer.test.ts	beside:features/settings	app	50	7	13	behaviour	src/features/settings/lib/garmin/garminOffer.ts	src/features/settings/lib/garmin/garminOffer.ts	2026-10-25	0	0
 src/features/settings/lib/__tests__/importResume.test.ts	beside:features/settings	app	118	5	17	mock	src/features/settings/lib/importResume.ts	src/features/settings/lib/importResume.ts	2026-12-09	1	0
 src/features/settings/lib/__tests__/packRepair.test.ts	beside:features/settings	app	121	4	18	behaviour	src/features/settings/lib/autobackup/packRepair.ts	src/features/settings/lib/autobackup/packRepair.ts	2026-12-09	0	0
-src/features/settings/lib/__tests__/packRestore.test.ts	beside:features/settings	app	153	5	12	behaviour	src/features/settings/lib/packRestore.ts	src/features/settings/lib/packRestore.ts	2026-12-03	0	0
+src/features/settings/lib/__tests__/packRestore.test.ts	beside:features/settings	app	153	5	12	behaviour	src/features/settings/lib/backup/packRestore.ts	src/features/settings/lib/backup/packRestore.ts	2026-12-03	0	0
 src/features/settings/lib/__tests__/platformKey.test.ts	beside:features/settings	app	189	12	26	behaviour	src/features/settings/lib/platformKey.ts	src/features/settings/lib/platformKey.ts	2026-12-03	1	0
 src/features/settings/lib/__tests__/rangeProgress.test.ts	beside:features/settings	app	79	6	8	behaviour	src/features/settings/lib/rangeProgress.ts	src/features/settings/lib/rangeProgress.ts	2026-10-27	1	1
 src/features/settings/lib/__tests__/reconcilePushRegistration.test.ts	beside:features/settings	app	77	5	10	mock	src/features/settings/index.ts		2026-10-07	0	0
-src/features/settings/lib/__tests__/recoverySetup.test.ts	beside:features/settings	app	33	2	5	behaviour	src/features/settings/lib/recoverySetup.ts	src/features/settings/lib/recoverySetup.ts	2026-12-04	0	0
-src/features/settings/lib/__tests__/restorePackOffer.test.ts	beside:features/settings	app	257	9	21	behaviour	src/features/settings/lib/restorePackOffer.ts	src/features/settings/lib/restorePackOffer.ts	2026-12-03	2	0
+src/features/settings/lib/__tests__/recoverySetup.test.ts	beside:features/settings	app	33	2	5	behaviour	src/features/settings/lib/backup/recoverySetup.ts	src/features/settings/lib/backup/recoverySetup.ts	2026-12-04	0	0
+src/features/settings/lib/__tests__/restorePackOffer.test.ts	beside:features/settings	app	257	9	21	behaviour	src/features/settings/lib/backup/restorePackOffer.ts	src/features/settings/lib/backup/restorePackOffer.ts	2026-12-03	2	0
 src/features/settings/lib/__tests__/storageSegments.test.ts	beside:features/settings	app	91	6	8	behaviour	src/features/settings/lib/storageSegments.ts	src/features/settings/lib/storageSegments.ts	2026-10-18	0	0
 src/features/settings/lib/__tests__/thresholdEntry.test.ts	beside:features/settings	app	19	3	6	behaviour	src/features/settings/lib/thresholdEntry.ts	src/features/settings/lib/thresholdEntry.ts	2026-11-24	1	1
-src/features/settings/lib/__tests__/tourResume.vault.test.ts	beside:features/settings	vault	57	6	6	behaviour	src/features/settings/lib/tourResume.ts	src/features/settings/lib/tourResume.ts	2026-11-13	0	0
-src/features/settings/lib/__tests__/tourSlideFit.vault.test.ts	beside:features/settings	vault	139	22	34	behaviour	src/features/settings/lib/tourSlideFit.ts	src/features/settings/lib/tourSlideFit.ts	2026-11-13	0	0
+src/features/settings/lib/__tests__/tourResume.vault.test.ts	beside:features/settings	vault	57	6	6	behaviour	src/features/settings/lib/tour/tourResume.ts	src/features/settings/lib/tour/tourResume.ts	2026-11-13	0	0
+src/features/settings/lib/__tests__/tourSlideFit.vault.test.ts	beside:features/settings	vault	139	22	34	behaviour	src/features/settings/lib/tour/tourSlideFit.ts	src/features/settings/lib/tour/tourSlideFit.ts	2026-11-13	0	0
 src/features/wellness/hooks/__tests__/useWellness.test.tsx	beside:features/wellness	app	214	7	20	behaviour	src/features/wellness/hooks/useWellness.ts	src/features/wellness/hooks/useWellness.ts	2026-08-29	2	1
 src/features/wellness/lib/__tests__/wellnessSourceCopy.test.ts	beside:features/wellness	app	29	2	4	behaviour	src/features/wellness/lib/wellnessSourceCopy.ts	src/features/wellness/lib/wellnessSourceCopy.ts	2026-12-10	0	0
 src/shared/gallery/__tests__/annotations.test.ts	beside:shared/gallery	app	63	5	10	behaviour	src/shared/gallery/annotations.ts	src/shared/gallery/annotations.ts	2026-12-06	0	0

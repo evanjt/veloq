@@ -37,6 +37,7 @@ export {
 export { ChangeChip } from './ChangeChip';
 export { Card } from './Card';
 export { Dot, dotDiameter, type DotSize } from './Dot';
+export { WorkoutStepBar } from './WorkoutStepBar';
 export { Divider, type DividerInset } from './Divider';
 export { ExpandMark } from './ExpandMark';
 export {
@@ -84,7 +85,7 @@ export { Stepper, StepperControl, stepValue } from './Stepper';
 export type { StepperControlProps, StepperProps, StepperScale } from './Stepper';
 export { SheetActions, SheetHeader } from './SheetHeader';
 export type { SheetActionsProps, SheetConfirm, SheetHeaderProps } from './SheetHeader';
-export { CHART_EMPTY_HEIGHT, EmptyState } from './EmptyState';
+export { CHART_EMPTY_FULL, CHART_EMPTY_INLINE, EmptyState } from './EmptyState';
 export { ErrorState, RetryButton } from './ErrorState';
 export { DENSE_TEXT_SCALE, denseExtent } from './DenseText';
 export { columnsAtTextScale, useLargeText, useTextScaleColumns } from './useLargeText';
@@ -103,6 +104,7 @@ export { FloatingPillStack } from './FloatingPillStack';
 export { hideNotice, NoticeHost, showNotice, type NoticeArgs } from './Notice';
 export { StatusLine, joinStatusMessage, type StatusTone } from './StatusLine';
 export { SyncPill } from './SyncPill';
+export { GoldShine } from './GoldShine';
 export {
   ReduceMotionSync,
   isReduceMotionOn,
@@ -176,4 +178,6 @@ export {
   type ExplanationLink,
   type ExplanationRow,
 } from './ExplanationCard';
+export { ExplanationBody } from './ExplanationBody';
+export { InfoButton } from './InfoButton';
 export { LanguageList } from './LanguageList';

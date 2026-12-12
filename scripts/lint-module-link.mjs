@@ -17,31 +17,16 @@
 
 import { execFileSync } from 'node:child_process';
 import { lstatSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
+import { guardRoot } from './lib/guardArgs.mjs';
+import { gitFreeEnv } from './lib/indexedSources.mjs';
 
 // `cwd` does not decide which repository git reads. The pre-commit hook exports
 // GIT_DIR and GIT_COMMON_DIR, and those win, so a guard pointed at a fixture
 // with --root would find the repository's own main checkout instead. Drop them.
-const GIT_ENV = (() => {
-  const env = { ...process.env };
-  for (const key of [
-    'GIT_DIR',
-    'GIT_INDEX_FILE',
-    'GIT_WORK_TREE',
-    'GIT_OBJECT_DIRECTORY',
-    'GIT_COMMON_DIR',
-    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
-    'GIT_PREFIX',
-    'GIT_CEILING_DIRECTORIES',
-  ]) {
-    delete env[key];
-  }
-  return env;
-})();
+const GIT_ENV = gitFreeEnv();
 
-const argv = process.argv.slice(2);
-const rootFlag = argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 
 const link = join(root, 'node_modules', 'veloqrs');
 const entry = lstatSafe(link);

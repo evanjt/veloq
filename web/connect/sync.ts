@@ -22,7 +22,7 @@ import type { Matcher } from './query';
 import type { FfiLinkChanges, Methods } from './schema';
 
 /** Asks kept in flight at once: the phone answers reads on two workers. */
-export const IN_FLIGHT = 2;
+const IN_FLIGHT = 2;
 
 /** The name of the lock the tab that syncs holds; the other tabs read the copy through. */
 export const SYNC_LOCK = 'veloq-connect-sync';
@@ -142,7 +142,7 @@ function itemId(head: { item: Head['item'] }): string | null {
  * when its item changed; any other is owed when a domain it reads moved or its
  * item changed.
  */
-export function owedBy(
+function owedBy(
   heads: readonly Head[],
   changes: Pick<FfiLinkChanges, 'domains' | 'changed' | 'gone'>
 ): { owed: Head[]; gone: Head[] } {
@@ -177,7 +177,7 @@ export function owedBy(
  * page shows, the other lists, then each item's reads with the newest item
  * first. `order` places each item; one it does not name goes last.
  */
-export function askOrder<T extends Ask & { item: Head['item'] }>(
+function askOrder<T extends Ask & { item: Head['item'] }>(
   asks: readonly T[],
   order: ReadonlyMap<string, number>,
   watching: (ask: Ask) => boolean

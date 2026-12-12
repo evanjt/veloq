@@ -18,7 +18,7 @@ const {
   applyPatch,
   FILE,
   VERSION,
-} = require('../../../scripts/patch-screens-sheet-hide');
+} = require('../../../scripts/patches/screens-sheet-hide');
 
 const projectRoot = join(__dirname, '../../..');
 const installed = readFileSync(

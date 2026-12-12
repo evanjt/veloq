@@ -11,6 +11,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, types::ValueRef};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::sql::{has_column, table_exists};
 use super::{PersistentEngine, codec};
 
 pub(crate) const RECORD_VERSION: u32 = 1;
@@ -136,36 +137,11 @@ pub(crate) struct RecordGround {
     pub(crate) activity_ids: Option<Vec<String>>,
 }
 
-fn table_exists(db: &Connection, table: &str) -> Result<bool, String> {
-    db.query_row(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
-        [table],
-        |_| Ok(()),
-    )
-    .optional()
-    .map(|found| found.is_some())
-    .map_err(|e| e.to_string())
-}
-
 /// The `rep_reversed` column of `table` as a select term, or a forward `0` for a file
 /// written before a line could run backwards.
 fn reversed_column(db: &Connection, table: &str) -> Result<&'static str, String> {
-    Ok(if column_exists(db, table, "rep_reversed")? {
-        "rep_reversed"
-    } else {
-        "0"
-    })
-}
-
-fn column_exists(db: &Connection, table: &str, column: &str) -> Result<bool, String> {
-    db.query_row(
-        "SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2",
-        [table, column],
-        |_| Ok(()),
-    )
-    .optional()
-    .map(|found| found.is_some())
-    .map_err(|e| e.to_string())
+    let reversed = has_column(db, table, "rep_reversed").map_err(|e| e.to_string())?;
+    Ok(if reversed { "rep_reversed" } else { "0" })
 }
 
 /// The point lists a record carries as JSON text: the blob column the library
@@ -193,7 +169,7 @@ const RECORD_COLUMNS: &[(&str, &str)] = &[(
 )];
 
 fn rows(db: &Connection, table: &str, filter: &str) -> Result<Vec<RecordRow>, String> {
-    if !table_exists(db, table)? {
+    if !table_exists(db, table).map_err(|e| e.to_string())? {
         return Ok(Vec::new());
     }
     let columns = RECORD_COLUMNS
@@ -264,7 +240,7 @@ fn geometry_ground(
     section_id: &str,
     version: Option<i64>,
 ) -> Result<Option<RecordGround>, String> {
-    if !table_exists(db, "section_geometry")? {
+    if !table_exists(db, "section_geometry").map_err(|e| e.to_string())? {
         return Ok(None);
     }
     let reversed = reversed_column(db, "section_geometry")?;
@@ -332,7 +308,7 @@ fn section_ground(
 }
 
 fn section_row_ground(db: &Connection, section_id: &str) -> Result<Option<RecordGround>, String> {
-    if !table_exists(db, "sections")? {
+    if !table_exists(db, "sections").map_err(|e| e.to_string())? {
         return Ok(None);
     }
     let reversed = reversed_column(db, "sections")?;
@@ -394,7 +370,7 @@ fn section_row_ground(db: &Connection, section_id: &str) -> Result<Option<Record
     };
     if exact_cut
         && let Some(activity_id) = ground.rep_activity_id.as_deref()
-        && table_exists(db, "gps_tracks")?
+        && table_exists(db, "gps_tracks").map_err(|e| e.to_string())?
     {
         ground.point_count = db
             .query_row(
@@ -441,10 +417,12 @@ fn row_ground(db: &Connection, row: &RecordRow) -> Result<Option<RecordGround>, 
             let Some(route_id) = string(values, "route_id") else {
                 return Ok(None);
             };
-            if !table_exists(db, "route_groups")? {
+            if !table_exists(db, "route_groups").map_err(|e| e.to_string())? {
                 return Ok(None);
             }
-            let blob_column = if column_exists(db, "route_groups", "activity_ids_blob")? {
+            let blob_column = if has_column(db, "route_groups", "activity_ids_blob")
+                .map_err(|e| e.to_string())?
+            {
                 "activity_ids_blob"
             } else {
                 "NULL"
@@ -527,6 +505,8 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     ("section_forced_matches", "1 = 1"),
     ("heatmap_hidden_activities", "1 = 1"),
     ("activity_edits", "1 = 1"),
+    // In the order the athlete added them, which a restore keeps.
+    ("activity_labels", "1 = 1 ORDER BY added_at, rowid"),
     // In the athlete's order, which a restore places them in.
     ("saved_views", "1 = 1 ORDER BY position, id"),
     // A restore places the source and its account, not where its pull stands.
@@ -688,7 +668,9 @@ fn upstream_ids(
     }
     let mut sources = Vec::new();
     for (table, key_column) in [("activities", "id"), ("activity_bodies", "activity_id")] {
-        if table_exists(db, table)? && column_exists(db, table, "intervals_id")? {
+        if table_exists(db, table).map_err(|e| e.to_string())?
+            && has_column(db, table, "intervals_id").map_err(|e| e.to_string())?
+        {
             sources.push(format!(
                 "SELECT intervals_id FROM {table} WHERE {key_column} = ?1 AND intervals_id IS NOT NULL"
             ));
@@ -719,7 +701,7 @@ fn upstream_ids(
 /// is what keeps a year of strap sessions inside the size a restore reads.
 fn packed_heart_rate(db: &Connection) -> Result<Vec<RecordRow>, String> {
     let table = super::strength_sessions::HEART_RATE_TABLE;
-    if !table_exists(db, table)? {
+    if !table_exists(db, table).map_err(|e| e.to_string())? {
         return Ok(Vec::new());
     }
     let mut statement = db
@@ -774,7 +756,7 @@ pub(crate) fn collect_record_payload_for(
     db: &Connection,
     scope: RecordScope,
 ) -> Result<RecordPayload, String> {
-    let mut athlete_id = if table_exists(db, "settings")? {
+    let mut athlete_id = if table_exists(db, "settings").map_err(|e| e.to_string())? {
         setting(db, "__athlete_id")?
     } else {
         None
@@ -800,7 +782,7 @@ pub(crate) fn collect_record_payload_for(
     }
     // Rows still owed to this library ride along, so a backup taken while a
     // restore waits or an import is paused never drops what they carry.
-    if table_exists(db, "settings")? {
+    if table_exists(db, "settings").map_err(|e| e.to_string())? {
         let mut owed: Vec<RecordRow> = Vec::new();
         if let Some(raw) = setting(db, super::record_restore::PENDING_KEY)? {
             owed.extend(

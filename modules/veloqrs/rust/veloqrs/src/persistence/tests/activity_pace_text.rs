@@ -79,6 +79,9 @@ fn a_run_encounter_carries_its_lap_and_history_pace_text() {
     assert_eq!(run.history_pace_metric_texts, ["5:33", "3:20"]);
     assert_eq!(run.history_pace_imperial_texts, ["8:56", "5:22"]);
     assert_eq!(run.history_times, [1000.0, 600.0]);
+    assert_eq!(run.best_time, Some(600.0));
+    assert_eq!(run.best_pace_metric_text.as_deref(), Some("3:20"));
+    assert_eq!(run.best_pace_imperial_text.as_deref(), Some("5:22"));
 }
 
 #[test]
@@ -88,8 +91,82 @@ fn a_ride_encounter_carries_no_pace_text() {
 
     assert_eq!(ride.lap_pace_metric_text, None);
     assert_eq!(ride.lap_pace_imperial_text, None);
+    assert_eq!(ride.best_pace_metric_text, None);
+    assert_eq!(ride.best_pace_imperial_text, None);
     assert!(ride.history_pace_metric_texts.is_empty());
     assert!(ride.history_pace_imperial_texts.is_empty());
+}
+
+fn seed_laps(engine: &PersistentEngine, laps: &[(&str, i64, f64, f64)]) {
+    let polyline =
+        "[{\"latitude\":46.2,\"longitude\":7.3},{\"latitude\":46.21,\"longitude\":7.31}]";
+    engine
+        .db
+        .execute(
+            "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                distance_meters, is_user_defined, version, created_at,
+                bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng)
+             VALUES ('sec', 'auto', 'Lantern loop', 'Ride', ?, 3000.0, 0, 1,
+                '2026-01-01T00:00:00Z', 46.2, 46.21, 7.3, 7.31)",
+            params![polyline],
+        )
+        .unwrap();
+    for (id, date, lap_time, distance) in laps {
+        engine
+            .db
+            .execute(
+                "INSERT INTO activities (id, sport_type, start_date, min_lat, max_lat, min_lng, max_lng)
+                 VALUES (?, 'Ride', ?, 46.2, 46.21, 7.3, 7.31)",
+                params![id, date],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_metrics (activity_id, name, date, distance,
+                    moving_time, elapsed_time, elevation_gain, sport_type)
+                 VALUES (?, ?, ?, 3000.0, 600, 600, 10.0, 'Ride')",
+                params![id, id, date],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, direction,
+                    start_index, end_index, distance_meters, lap_time, lap_pace)
+                 VALUES ('sec', ?, 'same', 0, 100, ?, ?, ? / ?)",
+                params![id, distance, lap_time, distance, lap_time],
+            )
+            .unwrap();
+    }
+}
+
+fn best_time_for(laps: &[(&str, i64, f64, f64)], activity: &str) -> Option<f64> {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    seed_laps(&engine, laps);
+    let found = activity_section_encounters(&engine.db, activity, &BTreeMap::new());
+    assert_eq!(found.len(), 1, "one section encountered");
+    found[0].best_time
+}
+
+#[test]
+fn the_best_time_is_the_fastest_complete_traversal_and_ignores_a_partial_one() {
+    let laps = [
+        ("a", 1_735_689_600, 200.0, 3000.0),
+        ("b", 1_735_776_000, 190.0, 3000.0),
+        ("c", 1_735_862_400, 210.0, 3000.0),
+        ("fragment", 1_735_948_800, 150.0, 300.0),
+        ("now", 1_736_035_200, 205.0, 3000.0),
+    ];
+
+    assert_eq!(best_time_for(&laps, "now"), Some(190.0));
+}
+
+#[test]
+fn a_first_traversal_is_its_own_best_time() {
+    let laps = [("now", 1_736_035_200, 205.0, 3000.0)];
+
+    assert_eq!(best_time_for(&laps, "now"), Some(205.0));
 }
 
 const BODY: &str = r#"{"moving_time": 1500, "elapsed_time": 1800,

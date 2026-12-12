@@ -151,7 +151,10 @@ export const ActivityPopup = memo(function ActivityPopup({
         {
           key: 'time',
           icon: 'clock-outline',
-          value: formattedDuration ? t('activity.movingTime', { duration: formattedDuration }) : '',
+          value: formattedDuration,
+          label: formattedDuration
+            ? t('activity.movingTime', { duration: formattedDuration })
+            : undefined,
         },
       ]}
       efforts={efforts}

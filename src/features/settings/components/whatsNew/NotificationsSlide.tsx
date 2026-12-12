@@ -21,7 +21,7 @@ import { Card, PermissionNotice, TextLink } from '@/shared/ui';
 import { ButtonRow } from '@/shared/ui/ButtonRow';
 import { Icon } from '@/shared/ui/Icon';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
-import { requestNotificationPermission } from '../../lib/notificationService';
+import { requestNotificationPermission } from '../../lib/notifications/notificationService';
 import { useNotificationPreferences } from '../../stores/NotificationPreferencesStore';
 import { useWhatsNewStore } from '../../stores/WhatsNewStore';
 

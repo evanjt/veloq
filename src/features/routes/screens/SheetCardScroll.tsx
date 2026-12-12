@@ -1,7 +1,8 @@
 /**
  * The scroll of a card in a map sheet that is not a detail subject's own, a section's history or
- * its laps. The sheet draws the ground, the end clears the bottom edge, and a pushed card keeps
- * its top clear of the close control drawn over it. It scrolls nested, since Android's sheet hands
+ * its laps. The sheet draws the ground, the end clears the bottom edge, and a pushed card whose
+ * first row cannot hold the close control's room (`MapSheetCardCloseSpace`) keeps its top clear of
+ * it with `reserveClose`. It scrolls nested, since Android's sheet hands
  * a drag to its content only through a view that does and otherwise moves itself on every drag.
  * On its own screen the route passes its screen's scroll instead.
  */
@@ -18,9 +19,11 @@ export interface CardScrollProps {
   children: React.ReactNode;
   /** The scroll itself, for a card that scrolls to an item in its body. */
   scrollRef?: React.Ref<ScrollViewInstance> | undefined;
+  /** Keep a pushed card's top clear of the close control, for a body with no first row to hold it. */
+  reserveClose?: boolean | undefined;
 }
 
-export function SheetCardScroll({ children, scrollRef }: CardScrollProps) {
+export function SheetCardScroll({ children, scrollRef, reserveClose = false }: CardScrollProps) {
   const pushed = (useMapSheetCard()?.index ?? 0) > 0;
   const bottomClearance = useBottomClearance();
   const pageScroll = usePagerPageScrollProps();
@@ -30,7 +33,7 @@ export function SheetCardScroll({ children, scrollRef }: CardScrollProps) {
       style={styles.fill}
       contentContainerStyle={[
         styles.content,
-        pushed && styles.clearOfClose,
+        pushed && reserveClose && styles.clearOfClose,
         { paddingBottom: spacing.xl + bottomClearance },
       ]}
       showsVerticalScrollIndicator={false}

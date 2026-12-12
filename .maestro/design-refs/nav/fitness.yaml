@@ -13,7 +13,8 @@ appId: ${APP_ID}
 - runFlow:
     file: go.yaml
     env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen" }
-- tapOn: { id: "fitness-edit-layout", optional: true }
+- tapOn: { id: "fitness-overflow-menu", optional: true }
+- tapOn: { text: "Edit this screen", optional: true }
 - runFlow:
     file: shot.yaml
     env: { NAME: "sheets-edit-layout", ID: "edit-layout-sheet" }

@@ -174,6 +174,37 @@ describe('the worktree module links', () => {
     expect(result.stdout).toContain('@ubjs/core');
   });
 
+  it('applies exactly the registry entries marked for a linked tree, once each', () => {
+    const { dir, main } = trees(['react'], []);
+    const tree = path.join(dir, 'own-install');
+    fs.mkdirSync(path.join(tree, 'node_modules', 'react'), { recursive: true });
+    fs.writeFileSync(path.join(tree, 'node_modules', '.package-lock.json'), '{}');
+    const registry = path.join(dir, 'registry.js');
+    const entry = (id: string, linkedTree: boolean) => `{
+      id: '${id}', script: '${id}.js', package: null, consequence: '', checked: false,
+      linkedTree: ${linkedTree},
+      applyPatch(root) { fs.appendFileSync(path.join(root, 'applied.log'), '${id}\\n'); },
+    }`;
+    fs.writeFileSync(
+      registry,
+      `const fs = require('node:fs');\nconst path = require('node:path');\n` +
+        `module.exports = [${entry('linked-one', true)}, ${entry('checked-only', false)}, ${entry('linked-two', true)}];\n`
+    );
+
+    const result = spawnSync(
+      'node',
+      [script, '--root', tree, '--main', main, '--patch-registry', registry],
+      {
+        encoding: 'utf8',
+      }
+    );
+
+    expect(result.status).toBe(0);
+    expect(fs.readFileSync(path.join(tree, 'applied.log'), 'utf8')).toBe(
+      'linked-one\nlinked-two\n'
+    );
+  });
+
   it('runs before the gates rather than once at worktree creation', () => {
     const gates = fs.readFileSync(path.join(projectRoot, 'scripts/run-gates.sh'), 'utf8');
 

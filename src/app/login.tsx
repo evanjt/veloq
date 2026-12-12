@@ -22,6 +22,7 @@ import {
 import { Icon } from '@/shared/ui/Icon';
 import { openExternal } from '@/shared/app/openExternal';
 import { takeLoginEntrySection } from '@/shared/app/loginEntrySection';
+import type { RoutePath } from '@/shared/app/navigation';
 import { setPostEntryRoute } from '@/shared/app/postEntryRoute';
 import { VELOQ_PRIVACY_URL } from '@/shared/app/supportLinks';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
@@ -158,7 +159,7 @@ function LoginScreenContent() {
 
   // A library filled from files has no account to wipe or adopt, so entering it
   // asks nothing and clears nothing: whatever is on the device stays as it is.
-  const handleFilesEntry = (route: string) => {
+  const handleFilesEntry = (route: RoutePath) => {
     setPostEntryRoute(route);
     enterFilesMode();
   };
@@ -191,6 +192,9 @@ function LoginScreenContent() {
     <ScreenSafeAreaView testID="login-screen">
       <ScreenScrollView ref={scrollRef} contentContainerStyle={styles.scrollContent}>
         <LanguagePicker />
+
+        {/* Equal spacers above and below the content centre it under the picker. */}
+        <View style={styles.centringSpace} />
 
         {/* Logo/Header */}
         <View style={styles.header}>
@@ -382,6 +386,8 @@ function LoginScreenContent() {
             {t('login.securityNote')}
           </Txt>
         </View>
+
+        <View style={styles.centringSpace} />
       </ScreenScrollView>
     </ScreenSafeAreaView>
   );
@@ -391,7 +397,9 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     padding: layout.screenPadding,
-    justifyContent: 'center',
+  },
+  centringSpace: {
+    flexGrow: 1,
   },
   header: {
     alignItems: 'center',

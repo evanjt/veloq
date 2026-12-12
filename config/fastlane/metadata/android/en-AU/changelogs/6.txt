@@ -1,5 +1,0 @@
-What's new in 0.0.6:
-
-- Fixed iOS crash when viewing activities with invalid GPS data
-- Improved map stability across all map views
-- Enhanced GeoJSON validation to prevent crashes

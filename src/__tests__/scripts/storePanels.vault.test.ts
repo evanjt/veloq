@@ -20,7 +20,7 @@ import {
   privacyListHtml,
   shippedWidgets,
   widgetScreenHtml,
-} from '../../../scripts/store-panels';
+} from '../../../scripts/store/store-panels';
 
 const ROOT = path.resolve(__dirname, '../../..');
 

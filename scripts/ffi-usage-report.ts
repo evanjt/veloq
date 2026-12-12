@@ -28,6 +28,7 @@ import {
   OWNED_ELSEWHERE,
   areaOf,
   type AreaSurface,
+  assignedBindings,
   clientCallRows,
   clientMethodExports,
   namespaceImports,
@@ -214,7 +215,11 @@ function report(): UsageInfo[] {
     const delegate = isDelegateFile(file);
     const engineLayer = isEngineLayerFile(file);
     const source = sources.get(file) as string;
-    const local = { ...shared, ...typeBindings(source) };
+    const local = {
+      ...shared,
+      ...typeBindings(source),
+      ...assignedBindings(source, shared),
+    };
     const imported = namespaceImports(source, namespaces);
     const lineStarts: number[] = [0];
     for (let i = 0; i < source.length; i++) if (source[i] === '\n') lineStarts.push(i + 1);

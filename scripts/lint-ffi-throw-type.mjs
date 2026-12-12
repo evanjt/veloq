@@ -12,16 +12,11 @@
 // lands on whoever next changes the FFI surface and cannot regenerate, which
 // happened three commits after the first one landed.
 
-import { join, dirname, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative } from 'node:path';
 import { treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const flagValue = (name, fallback) => {
-  const i = process.argv.indexOf(name);
-  return i === -1 ? fallback : resolve(process.argv[i + 1]);
-};
-const ROOT = flagValue('--root', join(HERE, '..'));
+const ROOT = guardRoot(import.meta.url);
 const CRATE = join(ROOT, 'modules/veloqrs/rust/veloqrs/src');
 
 /** The one error type the bindings can render. */

@@ -29,8 +29,8 @@ interface SectionTitleProps {
   level?: 'screen' | 'section' | 'group';
   /**
    * At the `group` level: on, the header sits at the screen padding above a
-   * full-width card, with the gap before a new group; off inside a section
-   * that already pads itself.
+   * full-width card; off inside a section that already pads itself. Either way
+   * it sits 24 dp below what precedes it and 8 dp above what follows.
    */
   inset?: boolean;
   align?: 'start' | 'center';
@@ -75,10 +75,10 @@ const styles = StyleSheet.create({
   },
   group: {
     ...typography.sectionHeader,
+    marginTop: spacing.lg,
     marginBottom: spacing.sm,
   },
   groupInset: {
-    marginTop: spacing.lg,
     marginHorizontal: layout.screenPadding,
   },
   centred: {

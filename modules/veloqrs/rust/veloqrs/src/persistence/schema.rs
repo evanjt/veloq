@@ -13,8 +13,8 @@ pub(super) mod template;
 /// App-level schema version, written to `schema_info` after the migration
 /// pass and read by the post-migration hooks. `PRAGMA user_version` is the
 /// other record, the one `rusqlite_migration` skips on, and it ends one for
-/// one with the migration list. Hooks <= 7 are dead code for any user on 0.2.2+.
-pub const SUPPORTED_SCHEMA_VERSION: i32 = 134;
+/// one with the migration list.
+pub const SUPPORTED_SCHEMA_VERSION: i32 = 137;
 
 /// The migration SQL in application order. The stamp and the list must end
 /// together: a merge of two branches that each add one migration writes the
@@ -154,6 +154,9 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261209_192010_activity_body_crc.sql"),
     include_str!("../migrations/m20261209_202838_ride_original_lost.sql"),
     include_str!("../migrations/m20261210_044316_wellness_sleep_source.sql"),
+    include_str!("../migrations/m20261211_062801_pack_carried.sql"),
+    include_str!("../migrations/m20261211_215926_activity_labels.sql"),
+    include_str!("../migrations/m20261212_004046_heatmap_daily_total.sql"),
 ];
 
 const _: () = assert!(
@@ -173,18 +176,31 @@ const EXERCISE_USAGE_VERSION: i32 = 91;
 /// from before it holds sets no signature was built from.
 const STRENGTH_SIGNATURE_VERSION: i32 = 93;
 
-const HEATMAP_INTENSITY: &str = "CASE
-    WHEN MAX(moving_time) > 7200 THEN 4
-    WHEN MAX(moving_time) > 5400 THEN 3
-    WHEN MAX(moving_time) > 3600 THEN 2
-    WHEN MAX(moving_time) > 0 THEN 1
-    ELSE 0 END";
+/// The schema version that added the day's total to the calendar rows and
+/// shaded each day by it. A library from before it holds levels of the
+/// longest session and no total.
+const HEATMAP_TOTAL_VERSION: i32 = 137;
+
+/// The calendar's upper bounds of levels 1 to 3 on a day's total moving time,
+/// in seconds: 45 minutes, 1.5 hours and 2.5 hours. A day past the last is
+/// level 4, a day with no moving time level 0.
+const HEATMAP_DAILY_TIME_BRACKETS: [i64; 3] = [2_700, 5_400, 9_000];
 
 fn heatmap_insert(predicate: &str) -> String {
+    let [light, medium, heavy] = HEATMAP_DAILY_TIME_BRACKETS;
     format!(
-        "INSERT INTO activity_heatmap (date, intensity, max_duration, activity_count)
-         SELECT date(date, 'unixepoch'), {HEATMAP_INTENSITY}, MAX(moving_time), COUNT(*)
-         FROM activity_metrics {predicate} GROUP BY date(date, 'unixepoch')"
+        "INSERT INTO activity_heatmap
+             (date, intensity, max_duration, total_duration, activity_count)
+         SELECT day, CASE
+                    WHEN total > {heavy} THEN 4
+                    WHEN total > {medium} THEN 3
+                    WHEN total > {light} THEN 2
+                    WHEN total > 0 THEN 1
+                    ELSE 0 END,
+                longest, total, n
+         FROM (SELECT date(date, 'unixepoch') AS day, MAX(moving_time) AS longest,
+                      SUM(moving_time) AS total, COUNT(*) AS n
+               FROM activity_metrics {predicate} GROUP BY date(date, 'unixepoch'))"
     )
 }
 
@@ -655,10 +671,11 @@ impl PersistentEngine {
             super::strength_signature::rebuild(conn)?;
         }
 
-        // Migration 042 rebuilds the heatmap for files that run it. A file
-        // whose migrations are already complete but whose app record lags
-        // runs nothing, so it is rebuilt here.
-        if current_version < 40 && applied_migrations >= 42 {
+        // The calendar rows are a cache of `activity_metrics`. Before this
+        // version they shaded a day by its longest session and held no total,
+        // and a file at 40 or 41 whose migrations had already run never had
+        // the rebuild migration 042 makes, so every older file is rebuilt.
+        if current_version < HEATMAP_TOTAL_VERSION {
             recompute_all_heatmap(conn)?;
         }
 

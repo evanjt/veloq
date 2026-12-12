@@ -275,19 +275,6 @@ export function TrimSlider({
       style={[styles.panel, elevatedGround('elevated', isDark, panelBg)]}
       testID="review-trim-slider"
     >
-      {/* Title + time labels */}
-      <View style={styles.headerRow}>
-        <Text style={[styles.title, { color: textPrimary }]}>
-          {t('recording.trimActivity', 'Trim activity')}
-        </Text>
-        <Stack row gap="xs">
-          {isTrimmed ? <Icon name="content-cut" size={iconSize.sm} color={textPrimary} /> : null}
-          <Text testID="review-trim-range" style={[styles.timeRange, { color: textPrimary }]}>
-            {formatDuration(startTime)} - {formatDuration(endTime)}
-          </Text>
-        </Stack>
-      </View>
-
       {/* Slider track */}
       <View style={styles.sliderContainer} onLayout={onTrackLayout} testID="review-trim-track">
         {/* Background track */}
@@ -364,6 +351,12 @@ export function TrimSlider({
           {stepButton('start', -1)}
           {stepButton('start', 1)}
         </View>
+        <Stack row gap="xs">
+          {isTrimmed ? <Icon name="content-cut" size={iconSize.sm} color={textPrimary} /> : null}
+          <Text testID="review-trim-range" style={[styles.timeRange, { color: textPrimary }]}>
+            {formatDuration(startTime)} - {formatDuration(endTime)}
+          </Text>
+        </Stack>
         <View style={styles.stepGroup}>
           {stepButton('end', -1)}
           {stepButton('end', 1)}
@@ -383,15 +376,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
     paddingBottom: spacing.smPlus,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.xs,
-  },
-  title: {
-    ...typography.bodyCompactBold,
   },
   timeRange: {
     ...typography.captionBold,

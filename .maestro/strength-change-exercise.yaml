@@ -15,8 +15,15 @@ tags:
     file: helpers/open-link.yaml
     env:
       LINK: "veloq://activity/demo-strength-push-0"
-      TARGET: "exercise-table-header"
+      TARGET: "exercise-session-line"
 
+- scrollUntilVisible:
+    element:
+      id: "exercise-overflow-0"
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: "exercise-overflow-0"
 - tapOn:
     id: "exercise-change-0"
 - tapOn:
@@ -27,6 +34,8 @@ tags:
 - assertVisible: "Lat Pulldown"
 - assertVisible: "Watch: .*"
 
+- tapOn:
+    id: "exercise-overflow-0"
 - tapOn:
     id: "exercise-revert-0"
 - assertNotVisible: "Watch: .*"

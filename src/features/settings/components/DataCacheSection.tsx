@@ -5,9 +5,8 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { useActivityBoundsCache } from '@/features/activity';
 import { useRouteGroups, useSectionSummaries, useRouteSettings } from '@/features/routes';
 import { useTheme, useIsOnline } from '@/shared/app';
-import { calendarDaysBetween, formatDateOrDash } from '@/shared/format/format';
-import { formatDaySpan, type SpanTranslator } from '@/shared/format/daySpan';
-import { estimateRoutesDatabaseSize, getAthleteFilesSize } from '@/shared/storage/gpsStorage';
+import { formatDateOrDash } from '@/shared/format/format';
+import { estimateRoutesDatabaseSize, getAthleteFilesSize } from '@/shared/storage/librarySize';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import {
@@ -25,6 +24,7 @@ import { engineErrorKey } from '@/shared/native/engineError';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { offlineConfirmMessage } from '../lib/offlineConfirmCopy';
+import { useAppStorageStore } from '../stores/AppStorageStore';
 import { CacheManagementPanel } from './CacheManagementPanel';
 import { StorageStatsPanel } from './StorageStatsPanel';
 import { confirmAction, inform } from '@/shared/ui/dialog';
@@ -67,6 +67,7 @@ export function DataCacheSection() {
   const [basemapTiles, setBasemapTiles] = useState<BasemapTileSizes | null>(null);
   const [athleteFilesSize, setAthleteFilesSize] = useState(0);
   const [freeStorage, setFreeStorage] = useState<number | null>(null);
+  const [deviceCapacity, setDeviceCapacity] = useState<number | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -100,11 +101,27 @@ export function DataCacheSection() {
     FileSystem.getFreeDiskStorageAsync()
       .then(setFreeStorage)
       .catch(() => setFreeStorage(null));
+    FileSystem.getTotalDiskCapacityAsync()
+      .then(setDeviceCapacity)
+      .catch(() => setDeviceCapacity(null));
   }, []);
 
   const refreshBasemapTiles = useCallback(() => {
     readBasemapTileSizes().then(setBasemapTiles);
   }, []);
+
+  // The app total is the shared store the settings hub row reads too, so the
+  // headline and the hub print one figure. Zero until it has answered.
+  const appStorageBytes = useAppStorageStore((state) => state.bytes);
+  const refreshAppStorage = useAppStorageStore((state) => state.refresh);
+  const [routesSize, setRoutesSize] = useState(0);
+
+  // Fetch cache sizes on mount and when caches change
+  // Note: callback is intentionally stable (no deps) - it always fetches fresh data
+  const refreshCacheSizes = useCallback(async () => {
+    const [routes] = await Promise.all([estimateRoutesDatabaseSize(), refreshAppStorage()]);
+    setRoutesSize(routes);
+  }, [refreshAppStorage]);
 
   const handleClearMapCache = useCallback(async () => {
     await clearTerrainPreviews();
@@ -119,31 +136,21 @@ export function DataCacheSection() {
       readHeatmapTilesCacheSize().then(setHeatmapCacheSize);
       inform({ title: t('alerts.clearFailedTitle'), message: t('alerts.failedToClear') });
     }
-  }, [t, refreshBasemapTiles]);
+    refreshCacheSizes();
+  }, [t, refreshBasemapTiles, refreshCacheSizes]);
 
-  // Memoized date range text for cache stats (prevents Date parsing on every render)
-  // `t` is rebuilt whenever the language changes, so it also re-keys the locale
-  // `formatFullDate` reads.
+  // The synced range, or null while the library has none, so the caption leaves
+  // it out rather than printing a placeholder. `t` is rebuilt whenever the
+  // language changes, so it also re-keys the locale `formatFullDate` reads.
   const dateRangeText = useMemo(() => {
     if (!cacheStats.oldestDate || !cacheStats.newestDate) {
-      return t('settings.noData');
+      return null;
     }
-    const days =
-      calendarDaysBetween(new Date(cacheStats.oldestDate), new Date(cacheStats.newestDate)) + 1;
-    return `${formatDateOrDash(cacheStats.oldestDate)} - ${formatDateOrDash(cacheStats.newestDate)} (${formatDaySpan(days, t as SpanTranslator)})`;
+    return t('stats.calendarRange', {
+      start: formatDateOrDash(cacheStats.oldestDate),
+      end: formatDateOrDash(cacheStats.newestDate),
+    });
   }, [cacheStats.oldestDate, cacheStats.newestDate, t]);
-
-  // Cache sizes state (only routes database now, bounds/GPS are in SQLite)
-  const [cacheSizes, setCacheSizes] = useState<{ routes: number }>({
-    routes: 0,
-  });
-
-  // Fetch cache sizes on mount and when caches change
-  // Note: callback is intentionally stable (no deps) - it always fetches fresh data
-  const refreshCacheSizes = useCallback(async () => {
-    const routes = await estimateRoutesDatabaseSize();
-    setCacheSizes({ routes });
-  }, []);
 
   useEffect(() => {
     refreshCacheSizes();
@@ -245,12 +252,14 @@ export function DataCacheSection() {
         dateRangeText={dateRangeText}
         lastSync={cacheStats.lastSync}
         onClearMapCache={handleClearMapCache}
-        routesSize={cacheSizes.routes}
+        routesSize={routesSize}
         basemapTiles={basemapTiles}
         terrainCacheSize={terrainCacheSize}
         heatmapCacheSize={heatmapCacheSize}
         athleteFilesSize={athleteFilesSize}
+        appStorageBytes={appStorageBytes}
         freeStorage={freeStorage}
+        deviceCapacity={deviceCapacity}
         onBudgetApplied={refreshBasemapTiles}
       />
 

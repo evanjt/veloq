@@ -10,6 +10,7 @@
  * asked for a size, which is the settings hub at mount. Measured at about
  * 330 ms on the test handset at the 400 MB ceiling against a 100 ms mount budget.
  */
+import { basemapStore } from '@/shared/native/basemapStore';
 import { debug } from '@/shared/debug/debug';
 
 const log = debug.create('BasemapFlush');
@@ -23,11 +24,6 @@ const log = debug.create('BasemapFlush');
  */
 export function flushBasemapSidecars(): void {
   try {
-    // Required lazily, not imported: `veloqrs` reaches the Turbo Module at
-    // import time, and the lifecycle module it is called from is loaded in
-    // tests and on web, where that module does not exist.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { basemapStore } = require('veloqrs') as typeof import('veloqrs');
     basemapStore().flush();
   } catch (e) {
     log.warn('could not write the tile indexes back:', e);

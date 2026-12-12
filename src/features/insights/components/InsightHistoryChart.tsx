@@ -2,18 +2,17 @@ import React, { useCallback, useMemo } from 'react';
 
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import { navigateTo } from '@/shared/app/navigation';
-import { fromInsightsPath } from '@/shared/app/sectionOrigin';
 import { Card, ComponentErrorBoundary } from '@/shared/ui';
-import { colorWithOpacity, ink, opacity } from '@/theme';
+import { colorWithOpacity, ink, opacity, chartHeight } from '@/theme';
 import type { HistoryMark, InsightCategory, InsightHistory, SeriesPoint, TFunc } from '../types';
 import { insightGraphicColour } from '../lib/insightCategory';
 import { dataLinkLabel } from '../lib/dataLink';
+import { followInsightLink } from '../lib/followLink';
 import { useInsightSheet } from './InsightSheetContext';
-import { InsightSeriesChart, type InsightFurtherSeries } from './InsightSeriesChart';
+import { InsightSeriesChart, type InsightFurtherSeries } from '@/shared/charts';
 import { formatDecimal } from '@/shared/format/number';
 
-const CHART_HEIGHT = 180;
+const CHART_HEIGHT = chartHeight.trend;
 
 /** The screen-reader action that opens the screen the history was read from. */
 const OPEN_PICTURED = 'openPictured';
@@ -99,10 +98,7 @@ export const InsightHistoryChart = React.memo(function InsightHistoryChart({
             {
               name: OPEN_PICTURED,
               label: dataLinkLabel(sheet.insight, target, t as unknown as TFunc),
-              run: () => {
-                sheet.onLeave();
-                navigateTo(fromInsightsPath(target));
-              },
+              run: () => followInsightLink(target, sheet.onLeave, sheet.insight.id),
             },
           ]
         : undefined,

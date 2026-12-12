@@ -18,7 +18,7 @@ const {
   applyPatch,
   FILE,
   VERSION,
-} = require('../../../scripts/patch-screens-sheet-width');
+} = require('../../../scripts/patches/screens-sheet-width');
 
 const projectRoot = join(__dirname, '../../..');
 const installed = readFileSync(

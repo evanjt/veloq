@@ -64,6 +64,8 @@ export interface StepperProps extends StepperBounds {
   /** The reading, in the athlete's unit, from a stored value. */
   format: (value: number) => string;
   onChange: (value: number) => void;
+  /** Smaller buttons and a tighter reading, for a stepper inside a dense row. */
+  compact?: boolean | undefined;
   /** Base id: the adjustable reading is `-value`, the buttons `-minus` and `-plus`. */
   testID?: string;
 }
@@ -187,6 +189,7 @@ export function Stepper({
   scale,
   format,
   onChange,
+  compact,
   testID,
 }: StepperProps) {
   const step = useCallback(
@@ -206,6 +209,7 @@ export function Stepper({
       onStep={step}
       atMin={value <= min}
       atMax={value >= max}
+      compact={compact}
       testID={testID}
     />
   );

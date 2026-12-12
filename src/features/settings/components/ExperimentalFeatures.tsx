@@ -1,10 +1,10 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
-import { Row, RowDivider, SwitchRow } from '@/shared/ui';
+import { ExpandableText, NavRow, RowDivider, SwitchRow } from '@/shared/ui';
 import { Text } from 'react-native-paper';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 
@@ -24,7 +24,6 @@ export function ExperimentalFeatures() {
   const setFeature = useDebugStore((s) => s.setExperimentalFeature);
   const { data: examples, isPending } = useExperimentalExamples();
 
-  const linkColour = isDark ? darkColors.actionLink : colors.actionLink;
   const noteColour = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
@@ -43,27 +42,32 @@ export function ExperimentalFeatures() {
               {index > 0 ? <RowDivider /> : null}
               <SwitchRow
                 title={t(feature.titleKey)}
-                description={t(feature.blurbKey)}
                 value={features[feature.key] === true}
                 onValueChange={(on) => void setFeature(feature.key, on)}
                 testID={`experimental-switch-${feature.key}`}
               />
+              <View style={styles.blurb}>
+                <ExpandableText
+                  testID={`experimental-blurb-${feature.key}`}
+                  text={t(feature.blurbKey)}
+                />
+                {route || isPending ? null : (
+                  <Text
+                    testID={`experimental-no-example-${feature.key}`}
+                    style={[typography.bodySmall, styles.caption, { color: noteColour }]}
+                  >
+                    {t('experimental.noExample')}
+                  </Text>
+                )}
+              </View>
               {route ? (
-                <Row
+                <NavRow
                   testID={`experimental-link-${feature.key}`}
-                  behaviour="navigate"
+                  title={t('experimental.open')}
                   accessibilityLabel={`${t('experimental.open')}: ${t(feature.titleKey)}`}
                   onPress={() => navigateTo(route)}
-                >
-                  <Text style={[typography.bodyCompact, { color: linkColour }]}>
-                    {t('experimental.open')}
-                  </Text>
-                </Row>
-              ) : isPending ? null : (
-                <Row testID={`experimental-no-example-${feature.key}`}>
-                  <Text style={typography.bodyCompact}>{t('experimental.noExample')}</Text>
-                </Row>
-              )}
+                />
+              ) : null}
             </React.Fragment>
           );
         })}
@@ -76,5 +80,14 @@ const styles = StyleSheet.create({
   note: {
     marginHorizontal: layout.screenPadding,
     marginBottom: spacing.md,
+  },
+  // The switch row pads its label by the spacing md, so the passage sits under the title.
+  blurb: {
+    paddingLeft: spacing.md,
+    paddingRight: spacing.md,
+    paddingBottom: spacing.sm,
+  },
+  caption: {
+    marginTop: spacing.xs,
   },
 });

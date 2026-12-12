@@ -7,6 +7,7 @@
 use super::{compute_section_portions, forced_portions, forced_reach_m, may_reach, strict_reach_m};
 use crate::persistence::PersistentEngine;
 use crate::persistence::sections::geometry;
+use crate::persistence::sql::question_marks;
 use crate::sections::{BatchAttachSummary, CreateSectionParams, IndexActivitySummary, SectionType};
 use crate::sections::{LapCarry, assign_carried_exclusions};
 use rusqlite::{OptionalExtension, params};
@@ -965,7 +966,7 @@ impl PersistentEngine {
         let mut sql = String::from("DELETE FROM section_activities WHERE section_id = ?");
         if !keep.is_empty() {
             sql.push_str(" AND activity_id NOT IN (");
-            sql.push_str(&vec!["?"; keep.len()].join(","));
+            sql.push_str(&question_marks(keep.len()));
             sql.push(')');
         }
         let args = std::iter::once(section_id).chain(keep.iter().map(String::as_str));

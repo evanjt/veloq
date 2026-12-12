@@ -10,13 +10,13 @@
 
 import React from 'react';
 import { Platform, StyleSheet, type ViewProps } from 'react-native';
-import { requireNativeViewManager } from 'expo-modules-core';
+import { requireNativeView } from 'expo';
 
 let nativeView: React.ComponentType<ViewProps> | undefined;
 
 export function ReadAfterHeader({ children }: { children: React.ReactElement }) {
   if (Platform.OS !== 'android') return children;
-  nativeView ??= requireNativeViewManager<ViewProps>('VeloqFocus', 'ReadAfterHeaderView');
+  nativeView ??= requireNativeView<ViewProps>('VeloqFocus', 'ReadAfterHeaderView');
   const NativeReadAfterHeader = nativeView;
   return <NativeReadAfterHeader style={styles.fill}>{children}</NativeReadAfterHeader>;
 }

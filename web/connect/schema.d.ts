@@ -243,6 +243,12 @@ export type FfiActivityDetailDataItem = {
    */
   highlights: FfiActivityHighlightsBundle;
   /**
+   * Cards on the Sections tab: one per section in `encounters`, whatever
+   * directions it was crossed in.
+   * Unit: count.
+   */
+  sectionCardCount: number;
+  /**
    * This activity's portion of every section it matches
    */
   sectionTraces: FfiSectionTrace[];
@@ -283,6 +289,18 @@ export type FfiActivityDetailDataItem = {
    * time or no zones to place it in.
    */
   powerZones: FfiPowerZoneBand[];
+  /**
+   * Seconds spent in the heart rate zones, the total of `hr_zones`. Zero
+   * when the activity has none.
+   * Unit: second.
+   */
+  hrZoneSeconds: number;
+  /**
+   * Seconds spent in the power zones, the total of `power_zones`. Zero
+   * when the activity has none.
+   * Unit: second.
+   */
+  powerZoneSeconds: number;
   /**
    * Section changes whose ledger rows name this activity, newest first.
    */
@@ -336,6 +354,11 @@ export type FfiActivityDetailDataItem = {
    * source says for each, which the edit sheet shows for a cleared field.
    */
   edits: FfiActivityEdits;
+  /**
+   * The labels the athlete put on the activity, as the library spells
+   * them, in the order they were added.
+   */
+  labels: string[];
   /**
    * Whether a regional orthophoto covers any of the activity's ground. None
    * when the activity has no bounds or no imagery providers are registered.
@@ -438,6 +461,11 @@ export type FfiActivityHighlightsBundle = {
    * One row per strength activity among the ids, with what its card paints.
    */
   strengthCards: FfiStrengthCardSummary[];
+  /**
+   * One row per activity among the ids that has a section indicator, each
+   * section counted once by its best standing.
+   */
+  sectionCounts: FfiActivitySectionCounts[];
 };
 
 /**
@@ -927,6 +955,33 @@ export type FfiActivityRouteHighlight = {
 };
 
 /**
+ * An activity's sections counted by card. A section crossed both ways is one,
+ * held at its best standing, so `prs + faster + slower <= sections`.
+ */
+export type FfiActivitySectionCounts = {
+  activityId: string;
+  /**
+   * Sections with a PR or trend indicator.
+   * Unit: count.
+   */
+  sections: number;
+  /**
+   * Unit: count.
+   */
+  prs: number;
+  /**
+   * Sections whose best standing is a faster trend, not a PR.
+   * Unit: count.
+   */
+  faster: number;
+  /**
+   * Sections whose best standing is a slower trend.
+   * Unit: count.
+   */
+  slower: number;
+};
+
+/**
  * An activity's chart series as they cross the bridge: no JSON, no per-value
  * objects. Every series but `latlng` is its samples as little-endian 64-bit
  * floats, read through a `Float64Array`, and a gap is NaN. `latlng` is the
@@ -1029,7 +1084,7 @@ export type FfiActivitySyncFailure = {
   message: string;
   /**
    * When the attempt failed, in epoch milliseconds, from
-   * [`super::attempts::now_ms`].
+   * [`crate::persistence::attempts::now_ms`].
    */
   failedAt: WholeNumber;
 };
@@ -1161,7 +1216,8 @@ export type FfiBackgroundJobsData = {
 };
 
 /**
- * When one backup destination last took a backup.
+ * When one backup destination last took a backup, and how much of the library
+ * it holds.
  */
 export type FfiBackupDestination = {
   /**
@@ -1172,6 +1228,13 @@ export type FfiBackupDestination = {
    * Unit: epoch_millisecond.
    */
   lastAt: number;
+  /**
+   * Rides in the month packs this destination holds, sealed under the
+   * library's key at the target it writes to now. A destination that took
+   * no pack holds none.
+   * Unit: count.
+   */
+  ridesBackedUp: number;
 };
 
 export type FfiBackupScreenData = {
@@ -1272,6 +1335,10 @@ export type FfiBestEffort = {
    * The same pace per mile, or per 100 yd for a swim.
    */
   paceImperialText: string | null;
+  /**
+   * Whether the athlete has not seen this best in the period read.
+   */
+  isNew: boolean;
 };
 
 /**
@@ -1292,6 +1359,13 @@ export type FfiBestEffortsData = {
    * The Ride and Run climbing families.
    */
   climbing: FfiClimbBests[];
+  /**
+   * The days of every period holding a best the athlete has not seen, in
+   * the page's order, zero for all time. Empty outside a visit that
+   * followed a new best.
+   * Unit: day.
+   */
+  newPeriods: number[];
 };
 
 /**
@@ -2272,6 +2346,23 @@ export type FfiExerciseGroup = {
    * Unit: second.
    */
   restSeconds: number[];
+  /**
+   * Whether any set of the group has a repetition count.
+   */
+  hasReps: boolean;
+  /**
+   * Whether any set of the group has a weight.
+   */
+  hasWeight: boolean;
+  /**
+   * Whether any set of the group has a duration.
+   */
+  hasTime: boolean;
+  /**
+   * Whether the best set differs in weight or repetitions from another set
+   * of the group. False for a group of one set and for a group with no best set.
+   */
+  bestSetStandsOut: boolean;
 };
 
 /**
@@ -2512,6 +2603,11 @@ export type FfiFeedCard = {
    */
   heatmapHidden: boolean;
   /**
+   * The labels the athlete put on the activity, as the library spells
+   * them, in the order they were added.
+   */
+  labels: string[];
+  /**
    * Whether a regional orthophoto covers any of the activity's ground, so a
    * surface choosing between imagery and the basemap knows the imagery is
    * sharp there. None when the activity has no bounds or no imagery
@@ -2679,6 +2775,10 @@ export type FfiFeedFilterBounds = {
    * Every device the library holds, most activities first.
    */
   devices: FfiFeedFacet[];
+  /**
+   * Every label the library holds, most activities first.
+   */
+  labels: FfiFeedFacet[];
 };
 
 /**
@@ -2697,8 +2797,15 @@ export type FfiFeedFilters = {
   devices: string[];
   flags: FfiFeedFlagFilter[];
   /**
+   * The athlete's labels; an activity carrying any listed one matches. A
+   * label is compared on its folded key, so case and spacing do not
+   * matter.
+   */
+  labels: string[];
+  /**
    * Only the rides the import run with this id stored, those stored beside
    * a candidate among them. None narrows nothing.
+   * Unit: identifier.
    */
   importRun: number | null;
 };
@@ -2707,7 +2814,13 @@ export type FfiFeedFilters = {
  * A yes-or-no fact about an activity a feed filter asks for.
  */
 export type FfiFeedFlag =
-  'indoor' | 'hasPower' | 'hasHeartRate' | 'hasTrack' | 'hiddenFromHeatmap' | 'needsAttention';
+  | 'indoor'
+  | 'hasPower'
+  | 'hasHeartRate'
+  | 'hasTrack'
+  | 'hiddenFromHeatmap'
+  | 'needsAttention'
+  | 'labelled';
 
 /**
  * A flag and the answer a row must give: `wanted` true keeps the activities
@@ -2716,6 +2829,34 @@ export type FfiFeedFlag =
 export type FfiFeedFlagFilter = {
   flag: FfiFeedFlag;
   wanted: boolean;
+};
+
+/**
+ * The totals of one label over a match.
+ */
+export type FfiFeedLabelTotal = {
+  /**
+   * The label as the library spells it.
+   */
+  label: string;
+  totals: FfiFeedTotals;
+};
+
+/**
+ * The totals of a match grouped by label. An activity with two labels is in
+ * both groups, so the groups do not add up to `total`, which counts each
+ * activity of the match once.
+ */
+export type FfiFeedLabelTotals = {
+  total: FfiFeedTotals;
+  /**
+   * One group per label the match carries, most activities first.
+   */
+  labels: FfiFeedLabelTotal[];
+  /**
+   * The activities of the match with no label.
+   */
+  unlabelled: FfiFeedTotals;
 };
 
 /**
@@ -2808,6 +2949,11 @@ export type FfiFeedTotals = {
  * tap reads nothing.
  */
 export type FfiFitnessScreenData = {
+  /**
+   * Whether a best effort is new since the athlete last visited the Best
+   * Efforts page.
+   */
+  hasNewBestEfforts: boolean;
   /**
    * The cycling eFTP compared across the chart's three months, with the
    * daily series of that window and every activity that moved it.
@@ -3006,6 +3152,15 @@ export type FfiFocusRange = {
    * `high` as pace text, as `low_pace`.
    */
   highPace: FfiPaceText | null;
+  /**
+   * Marks at round pace values per kilometre (per 100 m for a swim) inside
+   * the range, fastest first, for a sport read as a pace. Empty otherwise.
+   */
+  paceTicksMetric: FfiPaceTick[];
+  /**
+   * As `pace_ticks_metric`, per mile (per 100 yd for a swim).
+   */
+  paceTicksImperial: FfiPaceTick[];
   /**
    * Points drawn past the slow end.
    * Unit: count.
@@ -3322,7 +3477,8 @@ export type FfiHeatmapDay = {
    */
   date: string;
   /**
-   * Intensity bracket: 0 (none), 1 (light), 2 (medium-light), 3 (medium), 4 (high)
+   * Bracket of the day's total moving time: 0 (none), 1 (up to 45 min),
+   * 2 (up to 1.5 h), 3 (up to 2.5 h), 4 (beyond)
    * Unit: code.
    */
   intensity: number;
@@ -3331,6 +3487,12 @@ export type FfiHeatmapDay = {
    * Unit: second.
    */
   maxDuration: number;
+  /**
+   * Total moving time of the day's activities in seconds, the measure the
+   * intensity brackets.
+   * Unit: second.
+   */
+  totalDuration: number;
   /**
    * Number of activities on this day
    * Unit: count.
@@ -3647,6 +3809,11 @@ export type FfiInsightsData = {
    */
   recentPrs: FfiRecentPr[];
   /**
+   * Sections holding a record set inside the window, per sport. The
+   * workout list holds five rows, so a count taken from it stops at five.
+   */
+  recentPrCounts: FfiSportPrCount[];
+  /**
    * Sections held by the engine, for the section-readiness check
    * Unit: count.
    */
@@ -3920,6 +4087,21 @@ export type FfiJobRun = {
 };
 
 /**
+ * What one label in a change did: the spelling the library holds for it,
+ * whether it was added or removed, and the activities it changed, which an
+ * undo reverses exactly.
+ */
+export type FfiLabelChange = {
+  label: string;
+  added: boolean;
+  /**
+   * The activities that gained or lost the label. One that already stood
+   * as asked is not here.
+   */
+  activityIds: string[];
+};
+
+/**
  * One lap's time against the reference along the section.
  */
 export type FfiLapDelta = {
@@ -4104,6 +4286,17 @@ export type FfiLibraryCheck = {
 };
 
 /**
+ * One label of the library and how many activities carry it.
+ */
+export type FfiLibraryLabel = {
+  label: string;
+  /**
+   * Unit: count.
+   */
+  activityCount: number;
+};
+
+/**
  * What the library holds for one year and source, or for a total over them.
  * A row for a year and source has both set, a total by year has no source, a
  * total by source has no year and the overall total has neither.
@@ -4250,6 +4443,16 @@ export type FfiLinkActivityColumns = {
    * Absent under two rows holding both figures, or with no spread in `x`.
    */
   trend: FfiActivityColumnTrend | null;
+};
+
+/**
+ * What `activity.setEdit` is asked: the activity and the edit the athlete
+ * sets on it. A field left out is the source's value; every field out clears
+ * the edit.
+ */
+export type FfiLinkActivityEditAsk = {
+  activityId: string;
+  edit: FfiActivityEdit;
 };
 
 /**
@@ -4950,6 +5153,10 @@ export type FfiLinkDetectionPreviewStarted = {
    * Unit: epoch_millisecond.
    */
   retryAtMs: number | null;
+  /**
+   * What holds detection, when the outcome is "held" and the engine can name it.
+   */
+  hold: FfiDetectionHold | null;
 };
 
 /**
@@ -5397,6 +5604,43 @@ export type FfiLinkFamilyCount = {
    * Unit: count.
    */
   count: number;
+};
+
+/**
+ * What `feed.labelTotals` is asked: the feed filter whose matches are
+ * totalled per label.
+ */
+export type FfiLinkFeedLabelTotalsAsk = {
+  needle: string;
+  /**
+   * Empty matches every sport.
+   */
+  sportFamilies: FfiSportFamily[];
+  /**
+   * Unit: epoch_second.
+   */
+  oldestTs: number | null;
+  /**
+   * Unit: epoch_second.
+   */
+  newestTs: number | null;
+  /**
+   * Unit: metre.
+   */
+  minDistance: number | null;
+  /**
+   * Unit: metre.
+   */
+  maxDistance: number | null;
+  /**
+   * Unit: second.
+   */
+  minMovingTime: number | null;
+  /**
+   * Unit: second.
+   */
+  maxMovingTime: number | null;
+  filters: FfiFeedFilters;
 };
 
 /**
@@ -6080,7 +6324,8 @@ export type FfiLinkImportStatus = {
   skipped: number;
   /**
    * Files stored as a row of their own although more than one row could be
-   * their ride. Unit: count.
+   * their ride.
+   * Unit: count.
    */
   ambiguous: number;
   current: string | null;
@@ -6096,6 +6341,7 @@ export type FfiLinkImportStatus = {
   /**
    * The import run the job is, the id `feed.page` narrows to by
    * `filters.importRun`. None before a scan has made one.
+   * Unit: identifier.
    */
   runId: number | null;
   /**
@@ -6103,6 +6349,57 @@ export type FfiLinkImportStatus = {
    * with what a table needs to sort and draw it.
    */
   rows: FfiLinkImportRow[];
+};
+
+/**
+ * What `activity.setLabels` answers: for each label of the change, the
+ * activities it changed.
+ */
+export type FfiLinkLabelChanges = {
+  changes: FfiLabelChange[];
+};
+
+/**
+ * What `labels.rename` and `labels.remove` answer: the activities that
+ * carried the label.
+ */
+export type FfiLinkLabelIds = {
+  activityIds: string[];
+};
+
+/**
+ * What `labels.list` answers: every label of the library with how many
+ * activities carry it, the most used first.
+ */
+export type FfiLinkLabelList = {
+  labels: FfiLibraryLabel[];
+};
+
+/**
+ * What `labels.remove` is asked: the label to take off every activity.
+ */
+export type FfiLinkLabelRemoveAsk = {
+  label: string;
+};
+
+/**
+ * What `labels.rename` is asked: the label and the text it takes, which
+ * merges it into a label already held.
+ */
+export type FfiLinkLabelRenameAsk = {
+  from: string;
+  to: string;
+};
+
+/**
+ * What `activity.setLabels` is asked: the activities and the labels to add
+ * to and take off all of them, as one change; at most [`MAX_TOTAL_IDS`]
+ * activities.
+ */
+export type FfiLinkLabelsSetAsk = {
+  activityIds: string[];
+  add: string[];
+  remove: string[];
 };
 
 /**
@@ -8616,6 +8913,18 @@ export type FfiPaceText = {
 };
 
 /**
+ * An axis mark at a round pace: the speed it sits at and the text it prints.
+ */
+export type FfiPaceTick = {
+  /**
+   * Metres per second.
+   * Unit: metre_per_second.
+   */
+  speed: number;
+  pace: FfiPaceText;
+};
+
+/**
  * Pace trend data (critical speed for running/swimming).
  */
 export type FfiPaceTrend = {
@@ -10667,6 +10976,22 @@ export type FfiSectionEncounter = {
    */
   visitCount: number;
   /**
+   * The fastest complete traversal of this section in this direction, over
+   * the same laps that give `rank`. `None` for a fragment with no history.
+   * Unit: second.
+   */
+  bestTime: number | null;
+  /**
+   * `best_time` over this section's length as pace text per kilometre (per
+   * 100 m for a swim), no unit. `None` for a sport read as a speed.
+   */
+  bestPaceMetricText: string | null;
+  /**
+   * `best_time` over this section's length as pace text per mile (per 100 yd
+   * for a swim).
+   */
+  bestPaceImperialText: string | null;
+  /**
    * Historical lap times for sparkline (chronological, all activities in this direction)
    * Unit: second.
    */
@@ -11692,6 +12017,17 @@ export type FfiSportMix = {
    * for an empty library or a tie, which is no evidence for either sport.
    */
   dominant: string | null;
+};
+
+/**
+ * How many sections hold a recent record in one sport.
+ */
+export type FfiSportPrCount = {
+  sportType: string;
+  /**
+   * Unit: count.
+   */
+  count: number;
 };
 
 /**
@@ -13399,6 +13735,22 @@ export type Methods = {
     clock: never;
     hold: 'held';
   };
+  'feed.labelTotals': {
+    params: FfiLinkFeedLabelTotalsAsk;
+    result: FfiFeedLabelTotals;
+    reads: 'activities' | 'settings';
+    item: null;
+    clock: never;
+    hold: 'held';
+  };
+  'labels.list': {
+    params: FfiLinkNoAsk;
+    result: FfiLinkLabelList;
+    reads: 'activities';
+    item: null;
+    clock: never;
+    hold: 'held';
+  };
   'feed.summary': {
     params: FfiLinkSummaryAsk;
     result: FfiSummaryCardData;
@@ -14401,6 +14753,38 @@ export type Methods = {
   'heatmap.setHiddenMany': {
     params: FfiLinkHeatmapHiddenManyAsk;
     result: FfiLinkWriteDone;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: null;
+  };
+  'activity.setEdit': {
+    params: FfiLinkActivityEditAsk;
+    result: FfiActivityEdits;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: null;
+  };
+  'activity.setLabels': {
+    params: FfiLinkLabelsSetAsk;
+    result: FfiLinkLabelChanges;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: null;
+  };
+  'labels.rename': {
+    params: FfiLinkLabelRenameAsk;
+    result: FfiLinkLabelIds;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: null;
+  };
+  'labels.remove': {
+    params: FfiLinkLabelRemoveAsk;
+    result: FfiLinkLabelIds;
     reads: never;
     item: null;
     clock: never;

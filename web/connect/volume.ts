@@ -33,9 +33,9 @@ export const SPORT_FAMILIES: readonly SportFamily[] = [
   'other',
 ];
 
-export const DEFAULT_BUCKET: Bucket = 'month';
-export const DEFAULT_MEASURE: Measure = 'time';
-export const DEFAULT_VIEW: View = 'bars';
+const DEFAULT_BUCKET: Bucket = 'month';
+const DEFAULT_MEASURE: Measure = 'time';
+const DEFAULT_VIEW: View = 'bars';
 export const DEFAULT_PERIOD: Period = preset('last12Months');
 
 export type VolumeChoices = {
@@ -123,7 +123,7 @@ export function volumeRows(answer: Answer): VolumeRow[] {
 }
 
 /** The families the answer's cells name, in the order they first appear. */
-export function familiesOf(answer: Answer): string[] {
+function familiesOf(answer: Answer): string[] {
   return [...new Set(answer.buckets.flatMap((bucket) => bucket.cells.map((cell) => cell.family)))];
 }
 

@@ -47,6 +47,21 @@ function lineCrosses(
 }
 
 /**
+ * The top of a label box on the band's centre row. A box that would sit on the rule (the zero
+ * line) moves to the centre of the taller side of the band, and a band with neither side tall
+ * enough goes unnamed.
+ */
+function labelY(band: ZoneBandPx, height: number, rule: number | undefined): number | null {
+  const centred = (band.top + band.bottom) / 2 - height / 2;
+  if (rule === undefined || centred + height <= rule || centred >= rule) return centred;
+  const above = { top: band.top, bottom: Math.min(band.bottom, rule) };
+  const below = { top: Math.max(band.top, rule), bottom: band.bottom };
+  const side = above.bottom - above.top >= below.bottom - below.top ? above : below;
+  if (side.bottom - side.top < height) return null;
+  return (side.top + side.bottom) / 2 - height / 2;
+}
+
+/**
  * Each zone's name inside its band, on the band's centre row: at the left end
  * when the form line leaves that clear, else at the right end. A band shorter
  * than a label, or with neither end clear, goes unnamed and the readout names
@@ -57,14 +72,16 @@ export function zoneLabelSpots(
   line: readonly (readonly XY[])[],
   plot: { left: number; right: number },
   sizeOf: (zone: FormZone) => { width: number; height: number },
-  inset: number
+  inset: number,
+  rule?: number
 ): ZoneLabelSpot[] {
   const spots: ZoneLabelSpot[] = [];
   for (const band of bands) {
     const { width, height } = sizeOf(band.zone);
     if (band.bottom - band.top < height) continue;
     if (plot.right - plot.left < width + 2 * inset) continue;
-    const y = (band.top + band.bottom) / 2 - height / 2;
+    const y = labelY(band, height, rule);
+    if (y === null) continue;
     const ends = [plot.left + inset, plot.right - inset - width];
     const x = ends.find((left) => !lineCrosses(line, left, left + width, y, y + height));
     if (x !== undefined) spots.push({ zone: band.zone, x, y });

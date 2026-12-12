@@ -1,3 +1,4 @@
+import type { RoutePath } from '@/shared/app/navigation';
 import type {
   DataPoint,
   InsightMethodology,
@@ -41,7 +42,7 @@ function weeklySeries(weeks: WeeklyTotal[] | undefined, useTss: boolean): Series
   }));
 }
 
-function weeksTarget(weeks: WeeklyTotal[] | undefined, fallbackDays: number): string {
+function weeksTarget(weeks: WeeklyTotal[] | undefined, fallbackDays: number): RoutePath {
   const first = weeks?.[0];
   const last = weeks?.[weeks.length - 1];
   const days = first && last ? Math.ceil((last.start - first.start) / 86_400) + 7 : 0;

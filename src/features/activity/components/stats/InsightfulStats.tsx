@@ -7,11 +7,13 @@
  * - StatDetailSheet: the detail of one stat, shown in the stat sheet route
  */
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { spacing } from '@/theme';
+import { useTextScaleColumns } from '@/shared/ui';
+import { statListLayout } from '../../lib/statListLayout';
 import { useHasWellnessSource } from '@/features/wellness';
 import type { WellnessData } from '@/types';
 import type {
@@ -24,7 +26,7 @@ import type {
 } from 'veloqrs';
 import { useActivityStats } from './useActivityStats';
 import { StatCard } from './StatCard';
-import type { StatDetail } from './types';
+import type { StatDetail, StatStream } from './types';
 import type { ActivityNewGround } from '../../hooks/useActivitySectionHighlights';
 
 interface InsightfulStatsProps {
@@ -43,7 +45,14 @@ interface InsightfulStatsProps {
   heldBack?: FfiActivityHeldBack | null | undefined;
   /** Where the ride's data was filled from, from the same read. */
   provenance?: FfiActivityProvenance | null | undefined;
+  /** The streams whose lanes are drawn on the chart, whose titles already print their figure. */
+  shownLanes?: readonly StatStream[] | undefined;
 }
+
+/** Columns of label and value rows at the default text size. */
+const LIST_COLUMNS = 2;
+
+const NO_LANES: readonly StatStream[] = [];
 
 export function InsightfulStats({
   activity,
@@ -55,6 +64,7 @@ export function InsightfulStats({
   summary,
   heldBack,
   provenance,
+  shownLanes = NO_LANES,
 }: InsightfulStatsProps) {
   const { isDark } = useTheme();
   const openSheet = useSheetOpener();
@@ -77,17 +87,30 @@ export function InsightfulStats({
 
   const handleStatPress = useCallback(
     (stat: StatDetail) => {
-      void openSheet<StatDetail, never>('sheets/stat-detail', stat);
+      void openSheet('sheets/stat-detail', stat);
     },
     [openSheet]
   );
 
-  if (stats.length === 0) return null;
+  const columns = useTextScaleColumns(LIST_COLUMNS);
+  // The disclosure for the low-use figures is not drawn yet, so they follow the rows open.
+  const listed = useMemo(() => {
+    const { rows, more } = statListLayout(stats, shownLanes);
+    return [...rows, ...more];
+  }, [stats, shownLanes]);
+
+  if (listed.length === 0) return null;
 
   return (
     <View style={[styles.frame, styles.statsGrid]} testID="activity-stats-grid">
-      {stats.map((stat, index) => (
-        <StatCard key={index} stat={stat} isDark={isDark} onPress={handleStatPress} />
+      {listed.map((stat, index) => (
+        <StatCard
+          key={index}
+          stat={stat}
+          isDark={isDark}
+          onPress={handleStatPress}
+          width={columns === 1 ? '100%' : '50%'}
+        />
       ))}
     </View>
   );
@@ -96,11 +119,9 @@ export function InsightfulStats({
 const styles = StyleSheet.create({
   frame: {
     marginHorizontal: spacing.md,
-    marginTop: spacing.sm,
   },
   statsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
   },
 });

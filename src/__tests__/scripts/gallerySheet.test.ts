@@ -75,6 +75,12 @@ describe('gallerySheet', () => {
     expect(html).toContain('data-locale="de"');
   });
 
+  it('declares a device-width viewport in the head', () => {
+    const html = gallerySheet({ run: 'r', done: true, records: manifest.records.slice(0, 2) });
+    const head = html.slice(0, html.indexOf('<style>'));
+    expect(head).toMatch(/<meta name="viewport" content="width=device-width, initial-scale=1">/);
+  });
+
   it('keeps only the named entries', () => {
     const html = gallerySheet(manifest, ['badge']);
     expect(html).not.toContain('<h2>card</h2>');

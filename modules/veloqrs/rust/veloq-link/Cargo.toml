@@ -1,9 +1,9 @@
 [package]
 name = "veloq-link"
-version = "0.5.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 authors = ["Evan Thomas <evan@evanjt.com>"]
-license = "Apache-2.0"
+license.workspace = true
 publish = false
 description = "The remote link's wire protocol: pairing derivations, reply frames, STUN and, behind the client feature, a WebRTC client"
 
@@ -21,21 +21,21 @@ discover = ["dep:mdns-sd"]
 vault = []
 
 [dependencies]
-base64 = "0.23"
+base64 = { workspace = true }
 flate2 = "1"
-serde_json = { version = "1.0", features = ["raw_value"] }
+serde_json = { workspace = true, features = ["raw_value"] }
 subtle = "2.6"
-getrandom = { version = "0.4", optional = true }
-tungstenite = { version = "0.30", optional = true }
+getrandom = { workspace = true, optional = true }
+tungstenite = { workspace = true, optional = true }
 mdns-sd = { version = "0.22", optional = true, default-features = false }
 
 # SHA-256 and HMAC come from the operating system on Apple targets and from
 # `sha2` and `hmac` on the rest, so an Apple build holds no hash crate of its own.
 # The WebRTC stack takes its crypto providers by target the same way.
 [target.'cfg(target_vendor = "apple")'.dependencies]
-str0m = { version = "0.25", default-features = false, features = ["apple-crypto"], optional = true }
+str0m = { workspace = true, features = ["apple-crypto"], optional = true }
 
 [target.'cfg(not(target_vendor = "apple"))'.dependencies]
-str0m = { version = "0.25", default-features = false, features = ["rust-crypto"], optional = true }
+str0m = { workspace = true, features = ["rust-crypto"], optional = true }
 hmac = "0.13"
 sha2 = "0.11"

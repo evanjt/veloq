@@ -4,6 +4,7 @@ export {
   wellnessSourceLine,
   hrvLabel,
   hrvShortLabel,
+  WELLNESS_ROW_MIN_HEIGHT,
   showsSelfReport,
   type WellnessSourceKind,
 } from './lib';

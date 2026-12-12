@@ -20,6 +20,7 @@ const PLAIN = new Set([
   'zones',
   'periods',
   'strength',
+  'exercises',
   'recordings',
   'workouts',
   'live',
@@ -54,7 +55,7 @@ const MOVED_SETTINGS = new Map<string, { id: string; fixed: [string, string][] }
 ]);
 
 /** The screen an address no page is built for shows. Its id is the address as given, without the `#`. */
-export const NOT_FOUND = 'notfound';
+const NOT_FOUND = 'notfound';
 
 /**
  * Retired addresses. Each opens the screen it has now, with the query it is

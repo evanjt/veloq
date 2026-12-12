@@ -10,7 +10,11 @@
  * rather than reading as the `1Y` that means 365 days elsewhere.
  */
 
-import { PERIOD_OPTIONS, getPeriodStart } from '@/features/maps/lib/mapPeriod';
+import {
+  PERIOD_OPTIONS,
+  getPeriodStart,
+  periodSelectLabelKey,
+} from '@/features/maps/lib/mapPeriod';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import { PERIOD_DAYS } from '@/shared/app/period';
 import { RANGE_DAYS } from '@/features/routes/constants';
@@ -78,5 +82,11 @@ describe('the map period picker', () => {
     const start = getPeriodStart('all', new Date('2026-05-15T12:00:00Z'));
 
     expect(start.getFullYear()).toBeLessThanOrEqual(2000);
+  });
+
+  it('names the whole library on the button, not a bare "All" that reads as every sport', () => {
+    expect(periodSelectLabelKey('all')).toBe('maps.periodAllTime');
+    expect(labelFor(periodSelectLabelKey('all'))).toBe('All time');
+    expect(labelFor(periodSelectLabelKey('year'))).toBe('This year');
   });
 });

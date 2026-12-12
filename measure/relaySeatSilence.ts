@@ -20,7 +20,10 @@ import { randomBytes } from 'node:crypto';
 import { Agent } from 'node:https';
 import WebSocket from 'ws';
 
-import { createRemoteLink, type RelaySocket } from '../src/features/settings/lib/remoteLink';
+import {
+  createRemoteLink,
+  type RelaySocket,
+} from '../src/features/settings/lib/deviceLink/remoteLink';
 
 const HOST = 'auth.veloq.fit';
 const RELAY = `wss://${HOST}/link/`;
@@ -73,10 +76,7 @@ function proxiedAgent(proxyPort: number): Agent {
 }
 
 function relaySocket(who: string, url: string, proxyPort: number | null): RelaySocket {
-  const options =
-    proxyPort === null
-      ? {}
-      : { agent: proxiedAgent(proxyPort) };
+  const options = proxyPort === null ? {} : { agent: proxiedAgent(proxyPort) };
   const ws = new WebSocket(url, options as WebSocket.ClientOptions);
   const socket: RelaySocket = {
     send: (message) => ws.send(message),

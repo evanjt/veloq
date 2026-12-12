@@ -17,18 +17,17 @@
 // A count is a prompt to read the file, not a proof of what it writes.
 
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join, dirname, posix, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, posix, relative, resolve } from 'node:path';
 
 import { diskSources, indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 const flagValue = (name, fallback) => {
   const i = process.argv.indexOf(name);
   return i === -1 ? fallback : resolve(process.argv[i + 1]);
 };
 
-const ROOT = flagValue('--root', join(HERE, '..'));
+const ROOT = guardRoot(import.meta.url);
 const BASELINE_FILE = flagValue(
   '--baseline',
   join(ROOT, 'src/__tests__/__shared__/deviceWriteSites.json')
@@ -172,7 +171,6 @@ const TREES = [
   { dir: 'modules', ext: /\.(?:swift|m|mm)$/, patterns: SWIFT, under: /^modules\/[^/]+\/ios\// },
   { dir: 'widget/ios', ext: /\.(?:swift|m|mm)$/, patterns: SWIFT },
   { dir: 'push/ios', ext: /\.(?:swift|m|mm)$/, patterns: SWIFT },
-  { dir: 'watch/ios', ext: /\.(?:swift|m|mm)$/, patterns: SWIFT },
 ];
 
 /** Tests, generated bindings and the build-time config plugins write nothing on a device. */
@@ -296,12 +294,10 @@ if (moved.length === 0) {
 }
 
 console.error('A device write site moved. For each file below, say in DEVICE_WRITES in');
-console.error(
-  'src/__tests__/lib/backup.wipeLibraryForgetsTheBackupCarrier.test.ts whether the wipe'
-);
+console.error('src/__tests__/features/settings/lib/backup.test.tsx whether the wipe');
 console.error('deletes what it writes or keeps it and why, then record the count:\n');
 for (const [file, now, listed] of moved) {
   console.error(`  ${file}  ${now}, listed ${listed}`);
 }
-console.error('\n  npm run lint:device-writes -- --write');
+console.error('\n  npm run guard -- lint:device-writes --write');
 process.exit(1);

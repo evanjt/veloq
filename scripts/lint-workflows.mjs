@@ -85,6 +85,9 @@
 //              Gemfile, and no pod failure is swallowed. CI otherwise installs
 //              whatever release is newest, which the Podfile.lock the machines
 //              write never named
+//   timeouts   every job that runs steps sets timeout-minutes, since a job with none
+//              takes GitHub's six-hour default; a job that calls a reusable
+//              workflow is exempt, because the called workflow caps its own jobs
 //   runners    no job runs on a floating `-latest` label, directly, in a label
 //              list or through its matrix, since the hosted image under one
 //              moves on GitHub's date and can change a toolchain the generated
@@ -100,6 +103,9 @@
 //              key whose values are 1 to N, each once, since a count past the
 //              list or a fixed index leaves part of the suite unrun and every
 //              shard that did run reads green
+//   submodules a job whose steps run cargo in modules/veloqrs/rust checks out
+//              with `submodules: recursive`, since tracematch is a workspace
+//              member there and cargo cannot load the workspace without it
 //   splice     no `run:` body and no action's `script:` input expands
 //              `inputs.*`, `github.event.*` or `github.head_ref` in place,
 //              since the runner pastes the value into the shell text before
@@ -111,9 +117,9 @@
 import { load } from 'js-yaml';
 
 import { indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const rootFlag = process.argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : process.argv[rootFlag + 1];
+const root = guardRoot(import.meta.url);
 
 const ON_MAIN = "github.ref == 'refs/heads/main'";
 const OFF_MAIN = "github.ref != 'refs/heads/main'";
@@ -1419,6 +1425,32 @@ function checkTagDeploys(file, id, job) {
   });
 }
 
+// Subcommands that read Cargo.lock alone and never load the workspace members.
+const READS_LOCKFILE_ONLY = new Set(['audit', 'deny']);
+
+const WORKSPACE_DIR = /(^|\/)modules\/veloqrs\/rust\/?$/;
+
+/** A job that runs cargo in the Rust workspace needs the tracematch submodule checked out. */
+function checkSubmodules(file, id, steps) {
+  const inWorkspace = steps.some(
+    (step) =>
+      (WORKSPACE_DIR.test(text(step['working-directory'])) ||
+        /\bcd\s+(\.\/)?modules\/veloqrs\/rust\b/.test(text(step.run))) &&
+      cargoCommands(step.run).some(({ subcommand }) => !READS_LOCKFILE_ONLY.has(subcommand))
+  );
+  if (!inWorkspace) return;
+  const recursive = steps.some(
+    (step) => action(step) === 'actions/checkout' && text(step.with?.submodules) === 'recursive'
+  );
+  if (!recursive) {
+    fail(
+      file,
+      `job ${id}`,
+      'runs cargo in modules/veloqrs/rust without a checkout that has `submodules: recursive`, so the workspace member tracematch is missing and cargo cannot load it.'
+    );
+  }
+}
+
 /** The step a tag release runs to read the gate runs on main for the tagged sha. */
 const MAIN_GATES_CHECK = /check-main-gates\.mjs\s+"?\$\{\{\s*github\.sha\s*\}\}"?/;
 
@@ -1464,6 +1496,21 @@ function checkMainGates(file, jobs) {
 }
 
 const FLOATING_RUNNER = /-latest$/;
+
+/**
+ * A job that runs steps takes a cap, or a hung step runs for the six-hour default.
+ * A job that calls a reusable workflow is exempt: the called workflow caps its own jobs.
+ */
+function checkTimeout(file, id, job) {
+  if (typeof job.uses === 'string' || !Array.isArray(job.steps)) return;
+  if (job['timeout-minutes'] === undefined) {
+    fail(
+      file,
+      `job ${id}`,
+      "runs steps with no timeout-minutes, so a hung step runs for GitHub's six-hour default. Set timeout-minutes to the longest run it should take, with headroom."
+    );
+  }
+}
 
 /** The runner labels a job names, with each `matrix.KEY` expanded to its values. */
 function runnerLabels(job) {
@@ -1628,7 +1675,9 @@ for (const [file, { doc, isAction }] of parsed) {
     checkEmulatorDialogs(file, id, job.steps ?? []);
     checkCall(file, id, job, workflows);
     checkRunner(file, id, job);
+    checkTimeout(file, id, job);
     checkShards(file, id, job);
+    checkSubmodules(file, id, job.steps ?? []);
     checkPinned(file, `job ${id}`, job.uses);
     if (startsOnTagOnly(triggers)) checkTagDeploys(file, id, job);
   }

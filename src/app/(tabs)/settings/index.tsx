@@ -20,7 +20,7 @@ import { useTheme } from '@/shared/app';
 import { useAthlete } from '@/shared/app/useAthlete';
 import type { Athlete } from '@/types';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { SCHEME_LABEL_KEY, sourceFor, type AuthMethod } from '@/shared/app/source';
+import { sourceFor, type AuthMethod } from '@/shared/app/source';
 import { Stack } from 'expo-router';
 import { useRouteSettings } from '@/features/routes';
 import { useRecordingPreferences } from '@/features/recording';
@@ -44,6 +44,7 @@ import {
   useDashboardPreferences,
   useGarminConnectorState,
   useExperimental,
+  accountSubtitle,
   type GarminConnectorState,
   SettingsCard,
 } from '@/features/settings';
@@ -55,22 +56,10 @@ import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
 import { useOpenHistoryRangeFromLink } from '@/shared/app/historyRange';
 import { SCREEN_HEADERS, headerTitleOf } from '@/shared/app/screenHeaders';
 import { formatFileSize, formatFullDate } from '@/shared/format/format';
-import { getAppStorageSize } from '@/shared/storage/gpsStorage';
+import { useAppStorageBytes } from '@/features/settings/hooks/useAppStorageBytes';
 import { colors, darkColors, iconSize, layout, spacing, typography, sizes } from '@/theme';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { NameText } from '@/shared/ui/NameText';
-
-/** The account card's subtitle: the sign-in, then Garmin when its key is kept or needed. */
-function connectedAccountsLabel(
-  signIn: string,
-  garmin: string,
-  keyNeeded: string,
-  state: GarminConnectorState | null
-): string {
-  if (state === 'connected') return `${signIn}, ${garmin}`;
-  if (state === 'keyNeeded') return `${signIn}, ${garmin}: ${keyNeeded}`;
-  return signIn;
-}
 
 interface AccountRowProps {
   athlete?: Athlete | undefined;
@@ -90,18 +79,21 @@ function AccountRow({
   garminState,
 }: AccountRowProps) {
   const { t } = useTranslation();
+  const hideDemoBanner = useAuthStore((state) => state.hideDemoBanner);
   const profileUrl = athlete?.profileMedium;
 
   // The sign-in beside the Garmin key's state, when a key was ever connected.
-  const badgeLabel = connectedAccountsLabel(
-    t(SCHEME_LABEL_KEY[sourceFor({ authMethod })?.scheme ?? 'demo']),
-    t('garmin.title'),
-    t('garmin.keyNeeded'),
-    garminState
+  const subtitle = accountSubtitle(
+    {
+      scheme: sourceFor({ authMethod })?.scheme ?? 'demo',
+      demoBannerShown: !hideDemoBanner,
+      garminState,
+    },
+    t
   );
 
   return (
-    <SettingsCard spaceAbove="md">
+    <SettingsCard>
       <Row
         testID="settings-account-row"
         behaviour="navigate"
@@ -129,18 +121,35 @@ function AccountRow({
           <NameText style={textStyle('bodyBold', 'primary', isDark)}>
             {athlete?.name || t('settings.account')}
           </NameText>
-          <Txt style={[styles.accountBadge, isDark && settingsStyles.textSecondary]}>
-            {badgeLabel}
-          </Txt>
+          {subtitle ? (
+            <Txt style={[styles.accountBadge, isDark && settingsStyles.textSecondary]}>
+              {subtitle}
+            </Txt>
+          ) : null}
         </View>
       </Row>
     </SettingsCard>
   );
 }
 
+/** The root-stack screens the hub opens. */
+type SpokeRoute =
+  | 'display-settings'
+  | 'map-settings'
+  | 'summary-card-settings'
+  | 'athlete-thresholds'
+  | 'recording-settings'
+  | 'sensor-settings'
+  | 'notification-settings'
+  | 'detection-settings'
+  | 'backup-settings'
+  | 'linked-devices'
+  | 'import-collection'
+  | 'cache-settings';
+
 interface SpokeRowProps {
   /** The root-stack route the row opens, which is also where its title comes from. */
-  route: string;
+  route: SpokeRoute;
   icon: React.ComponentProps<typeof NavRow>['icon'];
   subtitle?: string | undefined;
   testID: string;
@@ -266,10 +275,7 @@ function SettingsScreenContent() {
     linkedCount === 0 ? t('remoteLink.none') : t('remoteLink.linkedCount', { count: linkedCount });
 
   // Subtitle: Cache
-  const [totalCacheSize, setTotalCacheSize] = useState(0);
-  useEffect(() => {
-    getAppStorageSize().then(setTotalCacheSize);
-  }, []);
+  const totalCacheSize = useAppStorageBytes();
 
   return (
     <ScreenSafeAreaView testID="settings-screen">
@@ -286,7 +292,7 @@ function SettingsScreenContent() {
       <ScreenScrollView
         ref={scrollRef}
         testID="settings-scrollview"
-        contentContainerStyle={{ paddingBottom: spacing.xl }}
+        contentContainerStyle={settingsStyles.scrollContent}
       >
         <OfflineRow />
 
@@ -304,7 +310,7 @@ function SettingsScreenContent() {
 
         {/* Grouped by what the athlete is doing, not by which subsystem owns
               the screen: that is how the heatmap toggle came to sit under sync. */}
-        <SectionTitle level="group" testID="settings-group-shows">
+        <SectionTitle level="group" testID="settings-group-shows" style={settingsStyles.groupLabel}>
           {t('settings.groupShows', 'Appearance')}
         </SectionTitle>
         <SettingsCard>
@@ -331,7 +337,11 @@ function SettingsScreenContent() {
           </RowGroup>
         </SettingsCard>
 
-        <SectionTitle level="group" testID="settings-group-collects">
+        <SectionTitle
+          level="group"
+          testID="settings-group-collects"
+          style={settingsStyles.groupLabel}
+        >
           {t('settings.groupCollects', 'Data & recording')}
         </SectionTitle>
         <SettingsCard>
@@ -340,7 +350,6 @@ function SettingsScreenContent() {
             <SpokeRow
               route="athlete-thresholds"
               icon="speedometer"
-              subtitle={t('thresholds.rowSubtitle')}
               testID="settings-nav-thresholds"
             />
             <SpokeRow
@@ -366,7 +375,7 @@ function SettingsScreenContent() {
 
         {/* Detection is a computation, but what the athlete manages on that
               screen is the catalogue it keeps, so it sits here. */}
-        <SectionTitle level="group" testID="settings-group-keeps">
+        <SectionTitle level="group" testID="settings-group-keeps" style={settingsStyles.groupLabel}>
           {t('settings.groupKeeps', 'Library & backup')}
         </SectionTitle>
         <SettingsCard>
@@ -394,7 +403,6 @@ function SettingsScreenContent() {
             <SpokeRow
               route="import-collection"
               icon="file-import-outline"
-              subtitle={t('importCollection.rowSubtitle')}
               testID="settings-nav-import-collection"
             />
             <SpokeRow

@@ -1,7 +1,7 @@
 # Local Backup. Backup Now
 # US-X2: "Backup Now" succeeds with local backend (writes .veloqdb, updates
 #        "Last backup" timestamp, shows success message)
-# US-X3: the export row's info sheet says what an export holds, home included
+# US-X3: the export row's text says what an export holds, home included
 #
 # Companion script: scripts/verify-backup-export.sh pulls the file from the
 # emulator and asserts it's a valid SQLite DB with the expected tables.
@@ -86,33 +86,11 @@ tags:
       id: "backup-export-button"
     timeout: 10000
 
-# US-X3: what an export holds is held behind the export row's info button
-# rather than drawn inline, so open it there and read it on the explainer sheet.
-- tapOn:
-    id: "backup-info-export"
-- extendedWaitUntil:
-    visible:
-      id: "explainer-sheet"
-    timeout: 10000
+# What an export holds is drawn as text above the export button.
 - assertVisible:
+    id: "backup-export-info"
     text: "Export saves everything, including your home location.*"
 - takeScreenshot: "screenshots/backup-export-info"
-# The close button is iOS's. An Android sheet draws none, system back closes it.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - tapOn:
-          id: "explainer-sheet-close"
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - back
-- extendedWaitUntil:
-    notVisible:
-      id: "explainer-sheet"
-    timeout: 10000
 
 - assertNotVisible:
     text: "NaN"

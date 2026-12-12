@@ -4,8 +4,9 @@
  * `pre-commit` alone, so a resolved conflict on `schema.rs` landed with no
  * merged-tree lint count and none of the suites the merge touched.
  *
- * Expected behaviour: `pre-commit` concluding a merge runs the merge battery,
- * and an ordinary commit does not.
+ * Expected behaviour: `pre-commit` concluding a merge runs the landing battery
+ * and no commit battery, and an ordinary commit runs the commit battery and
+ * not the landing one.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -56,6 +57,7 @@ function repoWithRealHook(): { root: string; ran: string; bin: string } {
     'run-local-hook.sh',
     'format-staged.sh',
     'merge-gates.sh',
+    'commit-gates.sh',
     'run-gates.sh',
   ]) {
     write(root, `scripts/${name}`, record(name), true);
@@ -94,7 +96,7 @@ function hookRan(ran: string): string[] {
 }
 
 describe('concluding a conflicted merge with git commit', () => {
-  it('runs the merge battery, after the index check and before the parallel gates', () => {
+  it('runs the landing battery after the index check, and not the commit battery', () => {
     const { root, ran, bin } = repoWithRealHook();
     runGit(['checkout', '-q', '-b', 'audit/side'], root);
     write(root, 'shared.txt', 'side\n');
@@ -114,7 +116,7 @@ describe('concluding a conflicted merge with git commit', () => {
     const order = hookRan(ran);
     expect(order).toContain('merge-gates.sh');
     expect(order.indexOf('merge-gates.sh')).toBeGreaterThan(order.indexOf('check-commit-index.sh'));
-    expect(order.indexOf('merge-gates.sh')).toBeLessThan(order.indexOf('run-gates.sh'));
+    expect(order).not.toContain('commit-gates.sh');
     expect(runGit(['log', '-1', '--format=%P'], root).trim().split(' ')).toHaveLength(2);
   });
 
@@ -126,7 +128,7 @@ describe('concluding a conflicted merge with git commit', () => {
     const { status, output } = commit(root, bin, ['-m', 'edited']);
 
     expect({ status, output }).toEqual({ status: 0, output: '' });
-    expect(hookRan(ran)).toContain('run-gates.sh');
+    expect(hookRan(ran)).toContain('commit-gates.sh');
     expect(hookRan(ran)).not.toContain('merge-gates.sh');
   });
 });

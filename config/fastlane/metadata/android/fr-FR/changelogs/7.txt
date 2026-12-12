@@ -1,8 +1,0 @@
-Nouveautés de la version 0.0.7 :
-
-- Correction de plusieurs plantages iOS (bouton de localisation, graphiques plein écran, création de sections)
-- Ajout d'un bouton pour afficher/masquer les activités sur la carte régionale
-- Nouvelles options de carte aérienne/satellite
-- Création de sections personnalisées avec légende de la carte
-- Amélioration de la stabilité lors du changement d'état de la carte
-- Assouplissement des exigences de points GPS pour la création de sections

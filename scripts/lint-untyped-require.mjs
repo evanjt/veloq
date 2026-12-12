@@ -3,11 +3,10 @@
 // export typechecks and throws on first call. The cast to `typeof import(…)`
 // makes `tsc` refuse the name. Applies to feature barrels, `@/features/<name>`. `--root` points the lint at another tree.
 
-import { resolve } from 'node:path';
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const rootArg = process.argv.indexOf('--root');
-const root = rootArg === -1 ? process.cwd() : resolve(process.argv[rootArg + 1]);
+const root = guardRoot(import.meta.url);
 
 const DESTRUCTURE =
   /=\s*require\(\s*(['"])(@\/features\/[a-z]+)\1\s*\)(\s*as\s+typeof\s+import\()?/g;

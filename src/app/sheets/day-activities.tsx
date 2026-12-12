@@ -17,31 +17,16 @@ import {
   formatLoad,
 } from '@/shared/format/format';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
-import type { ActivityType } from '@/types';
 import { NameText } from '@/shared/ui/NameText';
 import { FitText } from '@/shared/ui/FitText';
 
 /** The picker for a day with several activities, a sheet route answered with the chosen activity id. */
 
-export interface DayActivitiesInput {
-  activities: {
-    id: string;
-    name: string;
-    type: ActivityType;
-    load: number;
-    startDateLocal: string;
-    /** Seconds. */
-    movingTime: number;
-    /** Metres, zero for an activity that covers no ground. */
-    distance: number;
-  }[];
-}
-
 function DayActivitiesSheetContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const isMetric = useMetricSystem();
-  const { input, resolve } = useSheetRequest<DayActivitiesInput, string>();
+  const { input, resolve } = useSheetRequest<'sheets/day-activities'>();
 
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
@@ -60,14 +45,21 @@ function DayActivitiesSheetContent() {
             formatClockTime(activity.startDateLocal),
             formatDuration(activity.movingTime),
             activity.distance > 0 ? formatDistance(activity.distance, isMetric) : null,
-            activity.load > 0 ? `${t('metrics.trainingLoad')} ${formatLoad(activity.load)}` : null,
           ].filter((part): part is string => part !== null);
+          // The load is the figure compared down the list, so it sits in the trailing column.
+          const load = activity.load > 0 ? formatLoad(activity.load) : undefined;
           return (
             <Row
               key={activity.id}
               testID={`day-activity-${activity.id}`}
               behaviour="navigate"
-              accessibilityLabel={composeAccessibilityLabel(activity.name, ...details)}
+              accessibilityLabel={composeAccessibilityLabel(
+                activity.name,
+                ...details,
+                ...(load === undefined ? [] : [`${t('metrics.trainingLoad')} ${load}`])
+              )}
+              value={load}
+              valueTestID={`day-activity-load-${activity.id}`}
               onPress={() => resolve(activity.id)}
             >
               <SportIcon

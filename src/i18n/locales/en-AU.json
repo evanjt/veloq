@@ -10,8 +10,7 @@
     "noMatchedSections": "No matched sections yet",
     "noMatchedSectionsDescription": "Sections matching this activity will rock up here",
     "noRouteMatch": "No route match just yet",
-    "noRouteMatchDescription": "Do this route a few more times and we'll start tracking how you go, or reach back further in Settings to bring in older activities.",
-    "tapMuscle": "Tap for the details"
+    "noRouteMatchDescription": "Do this route a few more times and we'll start tracking how you go, or reach back further in Settings to bring in older activities."
   },
   "activitySummary": {
     "downloading": "Pulling this activity down…",
@@ -185,10 +184,10 @@
     "queuedOffline": "No connection. Your key's saved and will sign you in once you're back online.",
     "oauthFailed": "Sign in didn't work. Have another go.",
     "oauthAccessDenied": "Access was denied. Allow access and have another go at signing in.",
+    "oauthInterrupted": "Sign-in got interrupted. Have another go.",
     "oauthProxyRefused": "The sign-in service knocked back the request. Try again shortly.",
     "oauthUnreachable": "Couldn't reach the sign-in service. Check your connection and have another go.",
     "permissionUpgradeWrongAccount": "The access was granted to a different account ({{athleteId}}). Sign in with the account this device uses and have another go.",
-    "oauthInterrupted": "Sign-in got interrupted. Have another go.",
     "sessionDataKept": "Your activities, sections and settings are all still on this device.",
     "sessionSignedOut": "You've been signed out.",
     "sessionKeyRejected": "Your API key got knocked back."
@@ -237,7 +236,6 @@
     "routeOverlay": {
       "empty": "No saved routes for this sport just yet."
     },
-    "batteryOptNudge": "Long recordings go best with battery optimisation off for Veloq.",
     "signInDescription": "Recording needs your intervals.icu account, so the ride's got somewhere to go.",
     "writePermissionLocalOnly": "Recording works without it. The ride stays on this device till you grant upload access."
   },
@@ -279,10 +277,8 @@
     "nameTaken": "Another section's already got this name. Pick a different one."
   },
   "settings": {
-    "appTourDescription": "Have a look around and see how it all works",
     "rangeLockedMessage": "The local data range opens once the first sync is done. If it never gets going, check you're online and signed in.",
     "rangeLockedTitle": "Still getting set up",
-    "noData": "Nothin' here",
     "rescanFailed": "The rescan couldn't finish. Some activity tracks couldn't be read.",
     "syncStep": {
       "calendar": "Grabbing your calendar",
@@ -359,11 +355,10 @@
   "support": {
     "feedbackDescription": "Your feedback helps shape the app, so fire away.",
     "thankYou": "Legend, thanks for the support!",
-    "noCrashLog": "No crashes, all sweet",
-    "tipNote": "A tip's a donation. It unlocks nothing: Veloq's free for everyone."
+    "tipNote": "A tip's a donation. It unlocks nothing: Veloq's free for everyone.",
+    "noCrashLog": "No crashes, all sweet"
   },
   "sensors": {
-    "nonePaired": "No sensors paired yet. Give it a scan below to add one.",
     "searching": "Hunting for sensors nearby…",
     "bleUnavailable": "Bluetooth isn't available",
     "bleUnavailableHint": "This build doesn't come with Bluetooth support."

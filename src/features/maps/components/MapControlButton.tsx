@@ -32,7 +32,7 @@ export const MAP_CONTROL_SIZE = controlHeight.button;
 /** The gap between two map buttons, so their hit slops never overlap. */
 export const MAP_CONTROL_GAP = gapBetweenTargets(MAP_CONTROL_SIZE);
 
-export interface MapControlButtonProps {
+interface MapControlButtonProps {
   /** What a screen reader announces. Required: an icon has no text of its own. */
   accessibilityLabel: string;
   onPress: () => void;

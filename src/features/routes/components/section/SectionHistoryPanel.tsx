@@ -222,7 +222,7 @@ export function SectionHistoryPanel({
       {history.length === 0 ? (
         <EmptyState variant="inline" title={t('sectionHistory.empty')} />
       ) : (
-        history.map((e) => {
+        history.map((e, index) => {
           const d = e.details ?? NO_EVENT_DETAILS;
           const copy = changeCopy(
             t,
@@ -243,7 +243,11 @@ export function SectionHistoryPanel({
           return (
             <View
               key={e.id}
-              style={[styles.event, isDark && styles.eventDark]}
+              style={[
+                styles.event,
+                index > 0 && styles.eventRule,
+                index > 0 && isDark && styles.eventRuleDark,
+              ]}
               testID={`section-history-event-${e.kind}`}
             >
               <Txt role="caption" tone="secondary">
@@ -348,10 +352,13 @@ const styles = StyleSheet.create({
   },
   event: {
     paddingVertical: spacing.sm,
+  },
+  // Between events only, so the first one has no rule above it.
+  eventRule: {
     borderTopWidth: stroke.hairline,
     borderTopColor: colors.border,
   },
-  eventDark: {
+  eventRuleDark: {
     borderTopColor: darkColors.border,
   },
   chips: {

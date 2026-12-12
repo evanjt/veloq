@@ -9,6 +9,7 @@
  */
 import type { LIBERTY_SOURCES } from '@/features/maps/styles/liberty/sources';
 import { debug } from '@/shared/debug/debug';
+import { basemapStoreOrNull } from '@/shared/native/basemapStore';
 
 import { clampTileCacheBudgetMb } from './tileCacheBudget';
 
@@ -16,23 +17,6 @@ const log = debug.create('BasemapCache');
 
 /** The source the vector basemap is stored under, which is the style's own key. */
 const VECTOR_SOURCE: keyof typeof LIBERTY_SOURCES = 'openmaptiles';
-
-/**
- * The store, or null where there is no native module, which is the test bench
- * and the web.
- */
-function basemapStore(): import('veloqrs').BasemapManager | null {
-  try {
-    // Required lazily, not imported: `veloqrs` reaches the Turbo Module at
-    // import time, and the settings store this is called from is loaded in
-    // tests and on web, where that module does not exist.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { basemapStore } = require('veloqrs') as typeof import('veloqrs');
-    return basemapStore();
-  } catch {
-    return null;
-  }
-}
 
 /** Bytes in one megabyte of the tile limit, decimal like every storage figure shown. */
 export const BYTES_PER_BUDGET_MB = 1_000_000;
@@ -48,7 +32,7 @@ export function basemapBudgetBytes(mb: number): number {
  * still the athlete's, and the store takes it at the next launch.
  */
 export async function applyBasemapBudget(mb: number): Promise<void> {
-  const store = basemapStore();
+  const store = basemapStoreOrNull();
   if (!store) return;
   try {
     await store.setBudget(basemapBudgetBytes(mb));
@@ -66,7 +50,7 @@ export interface BasemapTileSizes {
 
 /** What the store holds, or null when it could not say. */
 export async function readBasemapTileSizes(): Promise<BasemapTileSizes | null> {
-  const store = basemapStore();
+  const store = basemapStoreOrNull();
   if (!store) return null;
   try {
     const [total, vector] = await Promise.all([
@@ -86,7 +70,7 @@ export async function readBasemapTileSizes(): Promise<BasemapTileSizes | null> {
  * failure, so a store with no path set cannot stop the rest of a clear.
  */
 export async function clearUnpinnedBasemapTiles(): Promise<void> {
-  const store = basemapStore();
+  const store = basemapStoreOrNull();
   if (!store) return;
   try {
     await store.clearUnpinnedTiles();
@@ -101,7 +85,7 @@ export async function clearUnpinnedBasemapTiles(): Promise<void> {
  */
 export function readBasemapTileCounts(): import('veloqrs').SourceTileCounts[] {
   try {
-    return basemapStore()?.tileCounts() ?? [];
+    return basemapStoreOrNull()?.tileCounts() ?? [];
   } catch (e) {
     log.warn('the tile counters could not be read:', e);
     return [];
@@ -111,7 +95,7 @@ export function readBasemapTileCounts(): import('veloqrs').SourceTileCounts[] {
 /** Zero the store's hit, miss and fetch counters. Quiet where there is no store. */
 export function resetBasemapTileCounts(): void {
   try {
-    basemapStore()?.resetTileCounts();
+    basemapStoreOrNull()?.resetTileCounts();
   } catch (e) {
     log.warn('the tile counters did not reset:', e);
   }

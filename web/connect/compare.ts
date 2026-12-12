@@ -4,7 +4,6 @@
 
 import type { ParseKeys } from 'i18next';
 
-import type { LatLng } from './fit';
 import { clock, km, kmh } from './format';
 import type { Card, Detail } from './feedReads';
 import { floatsOf } from './link';
@@ -148,34 +147,6 @@ export function lastAttemptIds(
     .slice(0, count)
     .map((attempt) => attempt.activityId);
   return before.length === 0 ? [] : [activityId, ...before];
-}
-
-/** A row of a section's pass table or a route's attempt table. */
-export type PassRow = { id: string; elapsed?: number | null };
-
-/** The table's rows in their order, each with its compare colour or null when not selected. */
-export function passTableRows<T extends PassRow>(
-  rows: readonly T[],
-  set: readonly Compared[]
-): (T & { colour: string | null })[] {
-  const colours = new Map(set.map((entry) => [entry.id, entry.colour]));
-  return rows.map((row) => ({ ...row, colour: colours.get(row.id) ?? null }));
-}
-
-/** A compared track: its vertices as latitude and longitude, with the colour its row has. */
-export type Track = { id: string; colour: string; points: readonly LatLng[] };
-
-/** What the map slot is handed: each compared id's track with its colour; an empty track is left out. */
-export function compareTracks(
-  set: readonly Compared[],
-  points: Readonly<Record<string, readonly LatLng[] | undefined>>
-): Track[] {
-  const tracks: Track[] = [];
-  for (const entry of set) {
-    const own = points[entry.id];
-    if (own && own.length > 0) tracks.push({ ...entry, points: own });
-  }
-  return tracks;
 }
 
 /** What a pass or an attempt adds to a card: its elapsed seconds. */
@@ -412,7 +383,7 @@ export function compareViewQuery(
 }
 
 /** The most points one grid may hold, which the engine caps at the same number. */
-export const MAX_GRID_POINTS = 2000;
+const MAX_GRID_POINTS = 2000;
 const GRID_STEP = 100;
 
 /** The grid points to ask for a chart `width` pixels wide: whole steps, so a small resize asks nothing new. */

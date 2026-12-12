@@ -20,6 +20,8 @@ import {
   ManagePanel,
   PageGrid,
   SegmentedControl,
+  Select,
+  TextField,
   SplitPane,
   StatStrip,
   StatTile,
@@ -59,6 +61,15 @@ import type { QueryClient, ReadError } from '../query';
 import { ReadNotice } from '../shell/StatePanes';
 import { useQueries, useRead, useReads, useRetryFailed } from '../useRead';
 import { useEdit } from '../useEdit';
+import {
+  activityEditForm,
+  activityEditOf,
+  presentFields,
+  refusedField,
+  type ActivityEditField,
+  type ActivityEditForm,
+} from '../activityEdit';
+import { SPORT_FAMILY_MEMBERS } from '@/shared/native/sportTaxonomy.generated';
 import { CompareAdd } from '../CompareAdd';
 import { settledNow, wallSeconds } from '../fitness';
 import { exerciseKey, type PickerRow } from '../workoutBuilder';
@@ -318,6 +329,8 @@ export function ActivityPage(props: {
   // The point a map entry asked to open on; read once, so dragging the grips never re-centres it.
   const [focus] = useState(() => (creating ? newSectionPoint(props.route ?? EMPTY_ROUTE) : null));
   const [managing, setManaging] = useState(false);
+  // The address holds `edit=1` when a list row asked for the page in its edit state.
+  const [editing, setEditing] = useState(queryValue(props.route ?? EMPTY_ROUTE, 'edit') === '1');
   // The activity against its last attempts on its route, opened in place, and why it did not open.
   // The address holds it as `compare`, so a reload or a shared link opens it again.
   const [compared, holdCompared] = useState<string[] | null>(() => {
@@ -375,6 +388,7 @@ export function ActivityPage(props: {
     <section id="activity-page">
       <ActivityHeader
         onManage={() => setManaging(true)}
+        onEdit={() => setEditing(true)}
         id={props.id}
         record={record}
         detailData={detailData}
@@ -387,6 +401,9 @@ export function ActivityPage(props: {
           props.queries && data && samples >= 5 && !creating ? () => setCreating(true) : null
         }
       />
+      {editing && props.queries ? (
+        <EditActivity id={props.id} onClose={() => setEditing(false)} />
+      ) : null}
       {managing && props.queries ? (
         <ManageActivity id={props.id} onClose={() => setManaging(false)} />
       ) : null}
@@ -550,7 +567,7 @@ function ActivityCompare(props: { set: readonly Compared[]; onClose: () => void 
 }
 
 /** The shared detail header: when and what, where the data came from, and what can be done with the activity. */
-function ActivityHeader(props: {
+type HeaderProps = {
   id: string;
   record: FfiActivityRecord | null | undefined;
   detailData: DetailData | undefined;
@@ -565,7 +582,27 @@ function ActivityHeader(props: {
   onCompareLast: (() => Promise<void>) | null;
   /** Opens the Manage panel. */
   onManage: () => void;
-}) {
+  /** Opens the edit panel for the name, sport, description and effort. */
+  onEdit: () => void;
+  /** Why the link takes no write now, or null while it does. */
+  editBlocked: ParseKeys | null;
+};
+
+function ActivityHeader(props: Omit<HeaderProps, 'editBlocked'>) {
+  return props.queries ? (
+    <HeaderWithEdit {...props} />
+  ) : (
+    <HeaderBody {...props} editBlocked={null} />
+  );
+}
+
+/** The header of a page that can write: it reads whether the link takes a write. */
+function HeaderWithEdit(props: Omit<HeaderProps, 'editBlocked'>) {
+  const { blocked } = useEdit();
+  return <HeaderBody {...props} editBlocked={blocked} />;
+}
+
+function HeaderBody(props: HeaderProps) {
   const { record, detailData, queries } = props;
   const { t } = useTranslation();
   const { run } = useSingleExport();
@@ -589,6 +626,13 @@ function ActivityHeader(props: {
     });
   }
   if (queries) {
+    items.push({
+      id: 'edit',
+      label: t('connectPage.activity.edit'),
+      onSelect: props.onEdit,
+      disabled: props.editBlocked !== null,
+      ...(props.editBlocked ? { hint: t(props.editBlocked) } : {}),
+    });
     items.push({
       id: 'manage',
       label: t('connectPage.activity.manage'),
@@ -1536,6 +1580,138 @@ export function ManageActivity(props: { id: string; onClose: () => void }) {
       closeLabel={t('common.close')}
       groups={groups}
       refusal={editor.refusal}
+      blockedReason={editor.blocked ? t(editor.blocked) : undefined}
+      onClose={props.onClose}
+    />
+  );
+}
+
+/** Every sport the engine files, once, in its families' order, with the current one when it is none of them. */
+function sportChoices(current: string | undefined): string[] {
+  const all = Object.values(SPORT_FAMILY_MEMBERS).flat() as string[];
+  return current && !all.includes(current) ? [current, ...all] : all;
+}
+
+/**
+ * The name, sport, description and effort of this activity as fields in place. A field holds the
+ * athlete's value, else the source's shows as its placeholder; a changed field has a control that
+ * puts the source's back. Save sends the fields that differ from the source in one write, and the
+ * change stays in Veloq: nothing goes to the source.
+ */
+function EditActivity(props: { id: string; onClose: () => void }) {
+  const { t } = useTranslation();
+  const editor = useEdit();
+  const detail = useRead('activity.detail', { id: props.id });
+  const edits = detail.data?.edits;
+  const [form, setForm] = useState<ActivityEditForm | null>(null);
+  const [sent, setSent] = useState<ActivityEditField | null>(null);
+  if (!edits) return null;
+  const held = form ?? activityEditForm(edits);
+  const source = edits.source;
+  const change = (field: ActivityEditField, value: string | null) =>
+    setForm({ ...held, [field]: value });
+  const save = async () => {
+    const edit = activityEditOf(held, source);
+    setSent(refusedField(edit));
+    if (
+      await editor.run({
+        kind: 'activityEdit',
+        activityId: props.id,
+        edit,
+        was: presentFields(edits.edited),
+      })
+    ) {
+      props.onClose();
+    }
+  };
+  const under = (field: ActivityEditField) => (sent === field ? (editor.refusal ?? null) : null);
+  const sourceControl = (field: ActivityEditField) =>
+    held[field] === null ? null : (
+      <Button
+        id={`activity-edit-source-${field}`}
+        size="sm"
+        variant="ghost"
+        onClick={() => change(field, null)}
+      >
+        {t('connectPage.activity.useSource')}
+      </Button>
+    );
+  const sports = sportChoices(held.sport ?? source.sport ?? undefined);
+  const field = (name: ActivityEditField, control: ReactNode) => (
+    <div key={name} className="activity-edit-field">
+      {control}
+      {sourceControl(name)}
+    </div>
+  );
+  const fields = (
+    <>
+      {field(
+        'name',
+        <TextField
+          label={t('recording.activityName')}
+          value={held.name ?? ''}
+          {...(source.name ? { placeholder: source.name } : {})}
+          error={under('name')}
+          onChange={(value) => change('name', value)}
+        />
+      )}
+      {field(
+        'sport',
+        <Select
+          label={t('recording.activityType')}
+          value={held.sport ?? source.sport ?? ''}
+          options={[
+            ...((held.sport ?? source.sport) ? [] : [{ value: '', label: '' }]),
+            ...sports.map((sport) => ({ value: sport, label: t(`activityTypes.${sport}`, sport) })),
+          ]}
+          error={under('sport')}
+          onChange={(value) => change('sport', value)}
+        />
+      )}
+      {field(
+        'description',
+        <TextField
+          label={t('activityDetail.edit.description')}
+          value={held.description ?? ''}
+          {...(source.description ? { placeholder: source.description } : {})}
+          error={under('description')}
+          onChange={(value) => change('description', value)}
+        />
+      )}
+      {field(
+        'rpe',
+        <TextField
+          label={t('recording.rpe')}
+          inputMode="numeric"
+          value={held.rpe ?? ''}
+          {...(source.rpe != null ? { placeholder: String(source.rpe) } : {})}
+          error={under('rpe')}
+          onChange={(value) => change('rpe', value)}
+        />
+      )}
+    </>
+  );
+  return (
+    <ManagePanel
+      id="activity-edit"
+      title={t('activityDetail.edit.title')}
+      hint={t('connectPage.activity.editKept')}
+      closeLabel={t('common.close')}
+      fields={fields}
+      groups={[]}
+      actions={
+        <>
+          <Button
+            variant="primary"
+            disabledReason={editor.blocked ? t(editor.blocked) : undefined}
+            onClick={() => void save()}
+          >
+            {t('common.save')}
+          </Button>
+          <Button onClick={props.onClose}>{t('common.cancel')}</Button>
+        </>
+      }
+      refusal={sent === null ? editor.refusal : null}
       blockedReason={editor.blocked ? t(editor.blocked) : undefined}
       onClose={props.onClose}
     />

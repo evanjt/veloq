@@ -49,7 +49,7 @@ export const LanguagePicker = React.memo(function LanguagePicker() {
       {/* Language Dropdown */}
       {showLanguages ? (
         <View style={styles.languageDropdown}>
-          <Card variant="outline" padding="none">
+          <Card variant="flat" padding="none">
             <LanguageList language={language} onSelect={handleLanguageChange} />
           </Card>
         </View>

@@ -22,7 +22,7 @@ const {
   FINDER_FILE,
   FINDER_SOURCE,
   VERSION,
-} = require('../../../scripts/patch-screens-sheet-scroll');
+} = require('../../../scripts/patches/screens-sheet-scroll');
 
 const projectRoot = join(__dirname, '../../..');
 const installed = readFileSync(

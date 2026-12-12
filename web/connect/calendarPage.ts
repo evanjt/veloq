@@ -21,7 +21,7 @@ export type Month = { year: number; month: number };
 export type DaySpan = { oldest: string; newest: string };
 
 /** The days a month's grid holds: six whole weeks. */
-export const GRID_DAYS = 42;
+const GRID_DAYS = 42;
 
 /** The items a day's cell lists before it ends in a count of the rest. */
 export const CELL_ROOM = 3;
@@ -52,7 +52,7 @@ export function monthText(month: Month): string {
 }
 
 /** A `YYYY-MM` address part as a month, or null for anything else. */
-export function parseMonth(text: string | null): Month | null {
+function parseMonth(text: string | null): Month | null {
   const match = /^(\d{4})-(\d{2})$/.exec(text ?? '');
   if (!match) return null;
   const month = Number(match[2]);
@@ -60,7 +60,7 @@ export function parseMonth(text: string | null): Month | null {
 }
 
 /** A `YYYY` address part as a year, or null for anything else. */
-export function parseYear(text: string | null): number | null {
+function parseYear(text: string | null): number | null {
   return /^\d{4}$/.test(text ?? '') ? Number(text) : null;
 }
 
@@ -155,12 +155,12 @@ export type CalendarAddress = {
 };
 
 /** An open item as its query value. */
-export function selectedText(selected: Selected): string {
+function selectedText(selected: Selected): string {
   return selected.kind === 'day' ? `day:${selected.day}` : `${selected.kind}:${selected.id}`;
 }
 
 /** A query value as an open item, or null for one that names none. */
-export function parseSelected(text: string | null): Selected | null {
+function parseSelected(text: string | null): Selected | null {
   if (!text) return null;
   const at = text.indexOf(':');
   const kind = text.slice(0, at);

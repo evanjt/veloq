@@ -1,0 +1,151 @@
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
+import { Platform } from 'react-native';
+import { DisconnectReason, LinkWakePlatform, remote } from 'veloqrs';
+import { i18n } from '@/i18n';
+import { confirmAction } from '@/shared/ui/dialog';
+import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
+import { experimentalOn } from '../experimental';
+import { linkDirectOn } from './linkDirect';
+import { answerNextGarminRequest } from '../garmin/garminLinkRequests';
+import { getExpoPushToken } from '../notifications/pushTokenRegistration';
+import { createRemoteLink, type RelaySocket, type RemoteLink } from './remoteLink';
+
+/** Its own tag, so releasing it never releases recording's keep-awake. */
+const KEEP_AWAKE_TAG = 'veloq-remote-link';
+
+const link = createRemoteLink({
+  enabled: () => experimentalOn('remoteLink'),
+  direct: linkDirectOn,
+  engine: {
+    linkedRooms: () => remote.linkedRooms(),
+    relayForRoom: (room) => remote.relayForRoom(room),
+    acceptOffer: (offer) => remote.acceptOffer(offer),
+    disconnectAll: (reason) => remote.disconnectAll(reason),
+    setInFront: (inFront) => remote.setInFront(inFront),
+    connectedCount: () => remote.connectedCount(),
+    transferUnderWay: () => remote.transferUnderWay(),
+    directListen: (open) => {
+      remote.directListen(open).catch(() => {});
+    },
+    setWakeToken: (token) =>
+      remote.setWakeToken(
+        token,
+        Platform.OS === 'ios' ? LinkWakePlatform.Ios : LinkWakePlatform.Android
+      ),
+  },
+  // Needs no sign-in and no notification preference: a link works for any source.
+  wakeToken: getExpoPushToken,
+  open: relaySocket,
+  keepAwake: {
+    on: () => {
+      activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => {});
+    },
+    off: () => {
+      deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => {});
+    },
+  },
+  diagnose: __DEV__ ? (line) => console.warn(`[remote link] ${line}`) : undefined,
+});
+
+function relaySocket(url: string): RelaySocket {
+  const ws = new WebSocket(url);
+  const socket: RelaySocket = {
+    send: (message) => ws.send(message),
+    close: () => ws.close(),
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+  };
+  ws.onopen = () => socket.onopen?.();
+  ws.onmessage = (event) => socket.onmessage?.({ data: event.data });
+  ws.onclose = () => socket.onclose?.();
+  return socket;
+}
+
+/**
+ * The name this phone gives a linked browser: the manufacturer and model
+ * Android reports. iOS exposes no device name to an app, so it sends none and
+ * the page keeps its generic words.
+ */
+export function deviceName(constants: { Brand?: string; Model?: string } | undefined): string {
+  const model = constants?.Model?.trim() ?? '';
+  const brand = constants?.Brand?.trim() ?? '';
+  if (!model) return brand;
+  return model.toLowerCase().startsWith(brand.toLowerCase()) ? model : `${brand} ${model}`.trim();
+}
+
+remote.setDeviceName(
+  Platform.OS === 'android'
+    ? deviceName(Platform.constants as { Brand?: string; Model?: string })
+    : ''
+);
+
+/** How often a connected browser's waiting Garmin request is looked for. */
+const PHONE_REQUEST_POLL_MS = 500;
+
+/** Ask the athlete to allow a key from a linked browser. A dismissal is a refusal. */
+function allowGarminKey(browser: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    confirmAction({
+      title: i18n.t('remoteLink.garminAllowTitle', { name: browser }),
+      message: i18n.t('remoteLink.garminAllowMessage'),
+      confirmLabel: i18n.t('remoteLink.garminAllow'),
+      cancelLabel: i18n.t('remoteLink.garminRefuse'),
+      required: true,
+      onConfirm: () => resolve(true),
+      onCancel: () => resolve(false),
+    });
+  });
+}
+
+let phonePoll: ReturnType<typeof setInterval> | null = null;
+let answering = false;
+
+function pollPhoneRequests(connected: number): void {
+  if (connected === 0) {
+    if (phonePoll !== null) clearInterval(phonePoll);
+    phonePoll = null;
+    return;
+  }
+  if (phonePoll !== null) return;
+  phonePoll = setInterval(() => {
+    if (answering) return;
+    answering = true;
+    answerNextGarminRequest({ engine: remote, allow: allowGarminKey })
+      .catch(() => {})
+      .finally(() => {
+        answering = false;
+      });
+  }, PHONE_REQUEST_POLL_MS);
+}
+
+link.subscribe(({ connected, transferUnderWay, rooms }) => {
+  useRemoteLinkStatus.setState({ connected, transferUnderWay, rooms });
+  pollPhoneRequests(connected);
+});
+
+function readLinked(): void {
+  useRemoteLinkStatus.setState({ linked: remote.listLinkedDevices().length });
+}
+
+/**
+ * The app's one remote link, driven by the foreground and the linked devices
+ * screen. Each foreground and refresh also reads how many browsers are linked.
+ */
+export const remoteLink: RemoteLink = {
+  ...link,
+  foreground() {
+    link.foreground();
+    readLinked();
+  },
+  refresh() {
+    link.refresh();
+    readLinked();
+  },
+};
+
+/** End every browser's connection now, as the connected banner's action. */
+export function disconnectRemoteLink(): void {
+  remote.disconnectAll(DisconnectReason.Disconnected);
+  useRemoteLinkStatus.setState({ connected: remote.connectedCount() });
+}

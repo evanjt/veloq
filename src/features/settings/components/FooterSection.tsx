@@ -1,71 +1,41 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
-import { useTheme } from '@/shared/app';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/shared/app/navigation';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
-import { colors, darkColors, spacing, typography } from '@/theme';
-import { Row, Txt } from '@/shared/ui';
+import { NavRow, RowGroup, SectionTitle } from '@/shared/ui';
+import { SettingsCard } from './SettingsCard';
+import { settingsStyles } from './settingsStyles';
 
 export function FooterSection() {
-  const { isDark } = useTheme();
   const { t } = useTranslation();
 
   return (
     <>
-      <Row
-        testID="settings-app-tour"
-        behaviour="navigate"
-        accessibilityLabel={t('settings.appTour')}
-        onPress={() => useWhatsNewStore.getState().startTour('tutorial')}
-      >
-        <View style={styles.toggleInfo}>
-          <Txt role="bodyBold">{t('settings.appTour')}</Txt>
-          <Text style={[styles.toggleDescription, isDark && styles.toggleDescriptionDark]}>
-            {t('settings.appTourDescription')}
-          </Text>
-        </View>
-      </Row>
-
-      <Row
-        testID="settings-release-notes"
-        behaviour="navigate"
-        accessibilityLabel={t('settings.releaseNotes')}
-        onPress={() => useWhatsNewStore.getState().startTour('whatsNew')}
-      >
-        <View style={styles.toggleInfo}>
-          <Txt role="bodyBold">{t('settings.releaseNotes')}</Txt>
-          <Text style={[styles.toggleDescription, isDark && styles.toggleDescriptionDark]}>
-            {t('settings.releaseNotesDescription')}
-          </Text>
-        </View>
-      </Row>
-
-      <Row
-        behaviour="navigate"
-        accessibilityLabel={t('about.title')}
-        onPress={() => navigateTo('/about')}
-      >
-        <View style={styles.toggleInfo}>
-          <Txt role="bodyBold">{t('about.title')}</Txt>
-        </View>
-      </Row>
+      <SectionTitle level="group" testID="settings-group-about" style={settingsStyles.groupLabel}>
+        {t('settings.groupAbout')}
+      </SectionTitle>
+      <SettingsCard>
+        <RowGroup>
+          <NavRow
+            testID="settings-app-tour"
+            icon="compass-outline"
+            title={t('settings.appTour')}
+            onPress={() => useWhatsNewStore.getState().startTour('tutorial')}
+          />
+          <NavRow
+            testID="settings-release-notes"
+            icon="newspaper-variant-outline"
+            title={t('settings.releaseNotes')}
+            onPress={() => useWhatsNewStore.getState().startTour('whatsNew')}
+          />
+          <NavRow
+            testID="settings-about"
+            icon="information-outline"
+            title={t('about.title')}
+            onPress={() => navigateTo('/about')}
+          />
+        </RowGroup>
+      </SettingsCard>
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  toggleInfo: {
-    flex: 1,
-    marginRight: spacing.md,
-  },
-  toggleDescription: {
-    ...typography.bodyCompact,
-    color: colors.textSecondary,
-    marginTop: spacing.xxs,
-  },
-  toggleDescriptionDark: {
-    color: darkColors.textSecondary,
-  },
-});

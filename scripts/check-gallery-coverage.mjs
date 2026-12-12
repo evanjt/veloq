@@ -38,6 +38,8 @@ export const EXEMPTIONS = {
   SyncPill: 'Reads the sync store, whose state a fixture cannot set.',
   ExplanationCard:
     'Draws engine-supplied explanation records, which a fixture would have to invent.',
+  ExplanationBody:
+    'Draws engine-supplied explanation records, which a fixture would have to invent.',
   CompassArrow:
     'Takes an Animated.Value driven by the map bearing; StaticCompassArrow has entries.',
 };

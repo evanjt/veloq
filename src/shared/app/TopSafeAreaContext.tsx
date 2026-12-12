@@ -8,7 +8,7 @@ import type { Edge, EdgeInsets } from 'react-native-safe-area-context';
 
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useSyncHealth } from '@/shared/native/useSyncHealth';
-import { useEngineStatus } from '@/features/routes/stores/EngineStatusStore';
+import { useEngineStatus } from '@/shared/native/engineStatus';
 import { spacing } from '@/theme';
 import {
   pickTopBanner,

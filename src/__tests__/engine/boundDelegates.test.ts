@@ -1,3 +1,4 @@
+// Mock split: @/shared/native/engine is never opened here, and the merged EngineClient file opens it
 /**
  * Scenario: a component names the delegate it reaches into, and the delegate
  * is bound to the one engine host rather than reached through a forward on the

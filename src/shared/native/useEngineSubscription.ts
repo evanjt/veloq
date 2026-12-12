@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 
-import { useEngineStatus } from '@/features/routes/stores/EngineStatusStore';
+import { useEngineStatus } from './engineStatus';
 
 import { getEngine, isEngineReady } from './engine';
 import { useEngineReady } from './useEngineReady';

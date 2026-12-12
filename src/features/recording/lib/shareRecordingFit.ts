@@ -1,7 +1,7 @@
 import { recordingFitExists } from '@/features/recording/lib/storage/recordingLibrary';
 import { shareCopyAs, type ShareAnchor } from '@/features/settings/light';
 import { formatLocalDate } from '@/shared/time/localDay';
-import type { RecordingLibraryEntry } from '@/types';
+import type { RecordingLibraryEntry } from '../types';
 
 /**
  * Send a recording's FIT file where the athlete chooses, answering whether the

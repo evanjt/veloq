@@ -13,7 +13,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 const script = resolve(__dirname, '../../../scripts/check-maestro-flows.mjs');
 
@@ -25,12 +25,20 @@ const BAD = [
   '',
 ].join('\n');
 
-function runOver(flows: Record<string, string>) {
+function writeUnder(root: string, path: string, text: string) {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text);
+}
+
+function runOver(flows: Record<string, string>, others: Record<string, string> = {}) {
   const fixture = mkdtempSync(join(tmpdir(), 'maestro-flows-'));
   try {
     mkdirSync(join(fixture, '.maestro/helpers'), { recursive: true });
     for (const [name, text] of Object.entries(flows)) {
-      writeFileSync(join(fixture, '.maestro', name), text);
+      writeUnder(fixture, join('.maestro', name), text);
+    }
+    for (const [path, text] of Object.entries(others)) {
+      writeUnder(fixture, path, text);
     }
     const result = spawnSync('node', [script, '--root', fixture], { encoding: 'utf8' });
     return { status: result.status, output: `${result.stdout}${result.stderr}` };
@@ -40,8 +48,9 @@ function runOver(flows: Record<string, string>) {
 }
 
 describe('the Maestro flow guard', () => {
-  it('passes when every flow parses, including one in a subdirectory', () => {
-    const result = runOver({ 'a.yaml': GOOD, 'helpers/b.yaml': GOOD });
+  it('passes when every flow parses, including one in a subdirectory a flow runs', () => {
+    const calls = [...GOOD.split('\n').slice(0, 3), '- runFlow: helpers/b.yaml', ''].join('\n');
+    const result = runOver({ 'a.yaml': calls, 'helpers/b.yaml': GOOD });
     expect(result.status).toBe(0);
     expect(result.output).toContain('2 flow files parse');
   });
@@ -119,6 +128,65 @@ describe('the Maestro flow guard', () => {
     );
     expect(result.output).not.toContain('.maestro/by-path.yaml');
     expect(result.output).not.toContain('.maestro/app-only.yaml');
+  });
+
+  it('names a helper that no flow runs and no script names, and passes one a flow runs', () => {
+    const calls = [
+      'appId: ${APP_ID}',
+      '---',
+      '- runFlow:',
+      '    file: helpers/reached.yaml',
+      '',
+    ].join('\n');
+    const result = runOver({
+      'a.yaml': calls,
+      'helpers/reached.yaml': GOOD,
+      'helpers/orphan.yaml': GOOD,
+    });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('.maestro/helpers/orphan.yaml');
+    expect(result.output).not.toContain('.maestro/helpers/reached.yaml');
+    expect(result.output).not.toContain('do not parse');
+  });
+
+  it('resolves a runFlow shorthand and a script path against the caller, and counts neither as a miss', () => {
+    const nested = ['appId: ${APP_ID}', '---', '- runFlow: ../helpers/shorthand.yaml', ''].join(
+      '\n'
+    );
+    const result = runOver(
+      {
+        'a.yaml': GOOD,
+        'nested/deep.yaml': nested,
+        'helpers/shorthand.yaml': GOOD,
+        'helpers/named-by-script.yaml': GOOD,
+      },
+      { 'scripts/run.sh': 'with-maestro.sh test .maestro/helpers/named-by-script.yaml\n' }
+    );
+    expect(result.status).toBe(0);
+    expect(result.output).toContain('4 flow files parse');
+  });
+
+  it('names a helper a flow reaches only from the wrong directory', () => {
+    const nested = ['appId: ${APP_ID}', '---', '- runFlow: helpers/wrong.yaml', ''].join('\n');
+    const result = runOver({
+      'a.yaml': GOOD,
+      'nested/deep.yaml': nested,
+      'helpers/wrong.yaml': GOOD,
+    });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('.maestro/helpers/wrong.yaml');
+  });
+
+  it('names a helper reached only through a helper that nothing runs', () => {
+    const outer = ['appId: ${APP_ID}', '---', '- runFlow: inner.yaml', ''].join('\n');
+    const result = runOver({
+      'a.yaml': GOOD,
+      'helpers/outer.yaml': outer,
+      'helpers/inner.yaml': GOOD,
+    });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('.maestro/helpers/outer.yaml');
+    expect(result.output).toContain('.maestro/helpers/inner.yaml');
   });
 
   it('fails when there is nothing to check', () => {

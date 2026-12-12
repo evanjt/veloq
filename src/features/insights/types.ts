@@ -1,3 +1,4 @@
+import type { RoutePath } from '@/shared/app/navigation';
 import type { FfiImprovementBasis } from 'veloqrs';
 import type { InsightTone } from '@/theme';
 import type { TrendDirection, TrendVerdict } from '@/shared/format/trend';
@@ -28,7 +29,7 @@ export type InsightCategory =
   | 'efficiency_trend'
   | 'section_changed';
 
-export type InsightPriority = 1 | 2 | 3 | 4 | 5;
+type InsightPriority = 1 | 2 | 3 | 4 | 5;
 
 /**
  * What a value is, for a reader that needs one value by name. The label is
@@ -47,7 +48,7 @@ export interface DataPoint {
   date?: number | undefined;
 }
 
-export interface InsightAlternative {
+interface InsightAlternative {
   key: string;
   label: string;
   isSelected: boolean;
@@ -126,7 +127,7 @@ export interface SupportingRoute {
   attemptCount: number;
   /** The last counted attempts' moving times, oldest first. */
   recentEfforts?: SeriesPoint[] | undefined;
-  navigationTarget: string;
+  navigationTarget: RoutePath;
 }
 
 /**
@@ -166,12 +167,12 @@ export type InsightHistory =
       kind: 'timeline' | 'sparkline' | 'bars';
       series: HistorySeries[];
       mark?: HistoryMark;
-      target: string;
+      target: RoutePath;
     }
   | {
       kind: 'line';
       points: LatLngShort[];
-      target: string;
+      target: RoutePath;
     }
   | {
       /**
@@ -214,9 +215,9 @@ export interface StalePrSheetSection {
   /** Says what the shaded gap is. */
   gapLabel: string;
   /** The section's screen, opened on the record's activity. */
-  sectionTarget: string;
+  sectionTarget: RoutePath;
   /** The record's activity, absent when the engine did not match one. */
-  activityTarget?: string | undefined;
+  activityTarget?: RoutePath | undefined;
 }
 
 export interface InsightSupportingData {
@@ -235,7 +236,7 @@ export interface InsightSupportingData {
    * The screen holding the series the card was read from, kept when the
    * series is too short to draw so the data link opens the same place.
    */
-  dataTarget?: string | undefined;
+  dataTarget?: RoutePath | undefined;
   /**
    * The change the card states beside its figure when it has no history to
    * draw, coloured by `trend`. Absent where the card reports no change.
@@ -278,7 +279,21 @@ export interface InsightMeta {
   placeName?: string | undefined;
   /** Optional signal-to-noise delta (|value − baseline| / stddev) - drives R6. */
   signalDelta?: number | undefined;
+  /**
+   * The fitness estimate a card's line states the current reading of: cycling
+   * eFTP, running critical speed or swim CSS. Two cards that state one reading
+   * are told apart by it.
+   */
+  fitnessMetric?: FitnessMetric | undefined;
+  /**
+   * On a stale PR, the same estimate as it stood on the record's day, printed
+   * as the card prints it. The list states it instead of the current reading
+   * when a milestone row already states that.
+   */
+  recordReading?: string | undefined;
 }
+
+export type FitnessMetric = 'power' | 'run' | 'swim';
 
 export interface Insight {
   id: string;
@@ -294,7 +309,7 @@ export interface Insight {
   icon: string;
   iconTone: InsightTone;
   body?: string;
-  navigationTarget?: string | undefined;
+  navigationTarget?: RoutePath | undefined;
   timestamp: number;
   isNew: boolean;
   alternatives?: InsightAlternative[];

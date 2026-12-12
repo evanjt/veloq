@@ -1,5 +1,6 @@
-import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform, TextStyle } from 'react-native';
+
+import { veloqAccessibility } from '@/shared/native/modules';
 
 import { typeTokens } from './tokens.generated';
 
@@ -15,10 +16,6 @@ export const typeface = {
 
 export type FaceWeight = (typeof typeface.weights)[number];
 
-interface VeloqAccessibilityModule {
-  boldText(): boolean;
-}
-
 /**
  * Whether the system's bold text setting was on at launch. The roles below are
  * spread into styles when their modules load, so the setting is read once, here,
@@ -27,10 +24,7 @@ interface VeloqAccessibilityModule {
  */
 function readBoldText(): boolean {
   try {
-    return (
-      requireOptionalNativeModule<VeloqAccessibilityModule>('VeloqAccessibility')?.boldText() ===
-      true
-    );
+    return veloqAccessibility()?.boldText() === true;
   } catch {
     return false;
   }
@@ -155,14 +149,6 @@ export const typography = {
     letterSpacing: typeTokens.heroNumber.letterSpacing,
     fontVariant: tabularFigures,
   },
-  largeNumber: {
-    fontFamily,
-    fontSize: typeTokens.largeNumber.fontSize,
-    fontWeight: faceWeight(typeTokens.largeNumber.fontWeight),
-    lineHeight: typeTokens.largeNumber.lineHeight,
-    letterSpacing: typeTokens.largeNumber.letterSpacing,
-    fontVariant: tabularFigures,
-  },
   headlineNumber: {
     fontFamily,
     fontSize: typeTokens.headlineNumber.fontSize,
@@ -186,14 +172,6 @@ export const typography = {
     lineHeight: typeTokens.statsValue.lineHeight,
     letterSpacing: typeTokens.statsValue.letterSpacing,
     fontVariant: tabularFigures,
-  },
-  statsLabel: {
-    fontFamily,
-    fontSize: typeTokens.statsLabel.fontSize,
-    fontWeight: faceWeight(typeTokens.statsLabel.fontWeight),
-    lineHeight: typeTokens.statsLabel.lineHeight,
-    letterSpacing: typeTokens.statsLabel.letterSpacing,
-    textTransform: 'uppercase' as const,
   },
   // The header above a group of rows in a grouped list. Case comes from the
   // transform, so the string under it stays as the translation spells it.
@@ -266,14 +244,6 @@ export const typography = {
     fontWeight: faceWeight(typeTokens.pillValue.fontWeight),
     lineHeight: typeTokens.pillValue.lineHeight,
     fontVariant: tabularFigures,
-  },
-  pillLabel: {
-    fontFamily,
-    fontSize: typeTokens.pillLabel.fontSize,
-    fontWeight: faceWeight(typeTokens.pillLabel.fontWeight),
-    lineHeight: typeTokens.pillLabel.lineHeight,
-    letterSpacing: typeTokens.pillLabel.letterSpacing,
-    textTransform: 'uppercase' as const,
   },
   // A badge's count, record word or signed change, in tabular figures so a
   // count keeps its width as it changes.

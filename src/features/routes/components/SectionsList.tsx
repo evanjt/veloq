@@ -15,24 +15,22 @@ import { useDetectionHold } from '@/features/routes/hooks/useDetectionHold';
 import { CUTOVER_FAILURE_KEYS } from '@/features/routes/lib/cutoverPhaseKeys';
 import { useElevationBackfill } from '@/features/routes/hooks/useElevationBackfill';
 import { useTheme } from '@/shared/app';
-import { useCacheDays } from '@/shared/app/useCacheDays';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import { useTranslation } from 'react-i18next';
 import { colors, darkColors, opacity, spacing } from '@/theme';
-import { useSections } from '@/features/routes/hooks/useSections';
 import {
   hidesBeyondDefault,
+  rowProximity,
   type SectionHideFlags,
   type SectionsSortOption,
 } from '@/features/routes/lib/routesScreenQuery';
 import { filterSummary } from '@/shared/format/filterSummary';
-import { Button, EmptyState, ErrorState, ExplanationCard } from '@/shared/ui';
+import { Button, Divider, EmptyState, ErrorState } from '@/shared/ui';
 import { ListSkeleton, RowSkeleton } from '@/features/routes/components/RowSkeleton';
 import { SectionRow } from './SectionRow';
 import { SectionSwipeAction, sectionSwipeAction, sectionSwipeKind } from './SectionSwipeAction';
-import { DataRangeFooter } from './DataRangeFooter';
-import { sectionsExplanation } from '@/features/routes/lib/explanationCopy';
 import { SectionsListHeader } from './SectionsListHeader';
+import { useListScrolled, type CatalogueWorkNotice, type SyncedSpan } from './CatalogueListHeader';
 import { CatalogueEmptyState } from './CatalogueEmptyState';
 import { useSectionCommands } from '@/features/routes/hooks/useCustomSections';
 import { navigateTo } from '@/shared/app/navigation';
@@ -49,11 +47,33 @@ import { sections, type FfiCatalogueEmptyReason, type SectionWithPolyline } from
 import { convertSectionWithPolylineToApp } from '@/shared/ffi/sectionConversions';
 import { rowIsUnchanged } from '@/shared/ui/rowMemo';
 import { confirmAction, inform } from '@/shared/ui/dialog';
+import { isSectionRetired } from '@/features/routes/lib/sectionFacts';
 import { removeSectionWithUndo, restoreSection } from '@/features/routes/lib/sectionVisibility';
 import type { AccessibleAction } from '@/shared/ui/accessibleActions';
 import { useScrollToTopOnReselect } from '@/shared/ui/tabReselect';
 
 const log = debug.create('SectionsList');
+
+/**
+ * The engine's page as rows, in the order it gave them. A repeated id is shown
+ * once, and a row the engine sent without its activity list or creation stamp
+ * gets an empty list and the current time.
+ */
+function pageRows(batchSections: SectionWithPolyline[] | undefined): FrequentSection[] {
+  const seenIds = new Set<string>();
+  const rows: FrequentSection[] = [];
+  for (const engine of batchSections ?? []) {
+    const row = convertSectionWithPolylineToApp(engine);
+    if (seenIds.has(row.id)) continue;
+    seenIds.add(row.id);
+    rows.push({
+      ...row,
+      activityIds: row.activityIds || [],
+      createdAt: row.createdAt || new Date().toISOString(),
+    });
+  }
+  return rows;
+}
 
 interface SectionsListProps {
   /** Pre-loaded engine sections with polylines from batch FFI call */
@@ -109,6 +129,10 @@ interface SectionsListProps {
   onRefresh?: (() => unknown) | undefined;
   /** A refresh or the sync it asked for is running */
   refreshing?: boolean | undefined;
+  /** The span of activities synced, shown under the count */
+  span?: SyncedSpan | null | undefined;
+  /** The sync or held line, while it holds */
+  workNotice?: CatalogueWorkNotice | null | undefined;
 }
 
 export type { SectionsSortOption };
@@ -118,7 +142,7 @@ interface SectionListItemProps {
   item: FrequentSection;
   isDark: boolean;
   isDisabled: boolean;
-  distanceFromUser?: number | undefined;
+  distanceFromUser?: number | null | undefined;
   onPress: (id: string) => void;
   onSwipeableOpen: (id: string) => void;
   onDelete: (item: FrequentSection) => void;
@@ -233,22 +257,22 @@ export const SectionsList = memo(function SectionsList({
   emptyReason = null,
   onRefresh,
   refreshing = false,
+  span,
+  workNotice,
 }: SectionsListProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
+  const { scrolled, onScroll } = useListScrolled();
   const listRef = useRef<FlatList<FrequentSection>>(null);
   useScrollToTopOnReselect('/insights', listRef);
 
+  // The engine ordered, searched, filtered and counted the catalogue before it
+  // paged it, so the rows arrive ready to render and the two review counts come
+  // with them. Doing any of it again here would read one page and call it the
+  // library.
   // The list record already carries its polyline, so a row needs no call of
   // its own.
-  const preloadedEngineSections = useMemo(
-    () => batchSections?.map(convertSectionWithPolylineToApp),
-    [batchSections]
-  );
-
-  const { sections: unifiedSections, count: totalCount } = useSections({
-    preloadedEngineSections,
-  });
+  const regularSections = useMemo(() => pageRows(batchSections), [batchSections]);
 
   const { removeSection } = useSectionCommands();
   const detectionHold = useDetectionHold();
@@ -263,15 +287,6 @@ export const SectionsList = memo(function SectionsList({
   const swipeableRefs = useRef<Map<string, SwipeableMethods | null>>(new Map());
   const openSwipeableRef = useRef<string | null>(null);
 
-  // Get cached date range from sync store (consolidated calculation)
-  const cacheDays = useCacheDays();
-
-  // The engine ordered, searched, filtered and counted the catalogue before it
-  // paged it, so the rows arrive ready to render and the two review counts come
-  // with them. Doing any of it again here would read one page and call it the
-  // library.
-  const regularSections = unifiedSections;
-
   // Toggle filter - pressing hides/shows that type
   const handleFilterPress = useCallback(
     (filterType: keyof SectionHideFlags) => {
@@ -282,7 +297,7 @@ export const SectionsList = memo(function SectionsList({
 
   useEffect(() => {
     if (!isLoading) completeFlowAfterFrame(FLOW_ADD_ONE);
-  }, [isLoading, unifiedSections]);
+  }, [isLoading, regularSections]);
 
   // Note: Activity traces are no longer pre-loaded to reduce memory usage
   // Each row draws the polyline its page carries
@@ -330,7 +345,7 @@ export const SectionsList = memo(function SectionsList({
 
   // The catalogue's own count, not the page's: a page the filters emptied is
   // not a library with no sections.
-  const catalogueCount = totalSectionCount ?? totalCount;
+  const catalogueCount = totalSectionCount ?? regularSections.length;
   const filtered =
     searchQuery.trim().length > 0 || sportType !== undefined || hidesBeyondDefault(hiddenFilters);
 
@@ -404,7 +419,7 @@ export const SectionsList = memo(function SectionsList({
       const swipeable = swipeableRefs.current.get(item.id);
       swipeable?.close();
 
-      if (item.disabled || item.supersededBy) {
+      if (isSectionRetired(item)) {
         restoreSection(item.id, t);
       } else {
         removeSectionWithUndo(item.id, t);
@@ -444,8 +459,8 @@ export const SectionsList = memo(function SectionsList({
         item={item}
         index={index}
         isDark={isDark}
-        isDisabled={!!(item.disabled || item.supersededBy)}
-        distanceFromUser={item.nearbyDistanceMeters}
+        isDisabled={isSectionRetired(item)}
+        distanceFromUser={rowProximity(sortOption, item.nearbyDistanceMeters)}
         onPress={handleSectionPress}
         onSwipeableOpen={handleSwipeableOpen}
         onDelete={handleDelete}
@@ -454,7 +469,7 @@ export const SectionsList = memo(function SectionsList({
         t={t as unknown as (key: string) => string}
       />
     ),
-    [isDark, handleSectionPress, handleSwipeableOpen, handleDelete, handleToggleHide, t]
+    [isDark, sortOption, handleSectionPress, handleSwipeableOpen, handleDelete, handleToggleHide, t]
   );
 
   // Offered only once the ledger holds a retired section, and kept on an empty list since a
@@ -487,10 +502,6 @@ export const SectionsList = memo(function SectionsList({
           icon="tag-outline"
           label={t('namedCorridors.link')}
         />
-        <DataRangeFooter days={cacheDays} isDark={isDark} />
-        <View style={styles.explanation}>
-          <ExplanationCard {...sectionsExplanation(t)} testID="sections-explanation" />
-        </View>
       </View>
     );
   };
@@ -499,6 +510,9 @@ export const SectionsList = memo(function SectionsList({
     <View style={styles.outerContainer}>
       <View style={styles.header}>
         <SectionsListHeader
+          span={span}
+          workNotice={workNotice}
+          scrolled={scrolled}
           searchQuery={searchQuery}
           onSearchChange={onSearchChange}
           displaySectionCount={displaySectionCount}
@@ -532,11 +546,14 @@ export const SectionsList = memo(function SectionsList({
         data={regularSections}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
+        ItemSeparatorComponent={RowSeparator}
         ListEmptyComponent={renderEmpty}
         ListFooterComponent={renderFooter}
         contentContainerStyle={regularSections.length === 0 ? styles.emptyList : styles.list}
         ListHeaderComponentStyle={{ margin: 0, padding: 0 }}
         showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         onEndReached={hasMore ? onLoadMore : undefined}
         onEndReachedThreshold={0.5}
@@ -555,16 +572,17 @@ export const SectionsList = memo(function SectionsList({
   );
 });
 
+/** The hairline between two rows, starting where their words do. */
+function RowSeparator() {
+  return <Divider inset="thumbnail" />;
+}
+
 const styles = StyleSheet.create({
   outerContainer: {
     flex: 1,
   },
   flatList: {
     marginTop: 0,
-  },
-  explanation: {
-    paddingTop: spacing.md,
-    paddingHorizontal: spacing.md,
   },
   list: {
     paddingBottom: spacing.xxl,

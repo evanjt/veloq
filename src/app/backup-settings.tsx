@@ -1,15 +1,14 @@
 import React from 'react';
-import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
-import { spacing } from '@/theme';
-import { BackupSection } from '@/features/settings';
+import { ScreenSafeAreaView } from '@/shared/ui';
+import { BackupSummary, SettingsScreen } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function BackupSettingsScreenContent() {
   return (
     <ScreenSafeAreaView testID="backup-settings-screen">
-      <ScreenScrollView contentContainerStyle={{ paddingBottom: spacing.xl }}>
-        <BackupSection />
-      </ScreenScrollView>
+      <SettingsScreen>
+        <BackupSummary />
+      </SettingsScreen>
     </ScreenSafeAreaView>
   );
 }

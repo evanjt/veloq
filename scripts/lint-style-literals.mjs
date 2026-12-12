@@ -5,7 +5,7 @@
 // scale rules refuse a literal colour, font size, spacing and radius outright;
 // the classes below them were written by hand at hundreds of sites before any
 // guard existed, so refusing them would fail every commit. Each is a ratchet,
-// the shape `lint-rgba-literals.mjs` uses: `scripts/style-literal-baseline.json`
+// the shape `lint-rgba-literals.mjs` uses: `scripts/baselines/style-literal-baseline.json`
 // holds, per class, the count each file still carries. A file above its
 // baseline fails, a file the baseline never listed fails, and a file the tree
 // has already beaten fails with the command that lowers it, so ground a sweep
@@ -46,6 +46,7 @@ import {
   offScaleWeightSites,
   parse,
 } from './lib/styleValues.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const flag = (name) => {
@@ -53,7 +54,7 @@ const flag = (name) => {
   return i === -1 ? undefined : process.argv[i + 1];
 };
 
-const ROOT = resolve(flag('--root') ?? join(HERE, '..'));
+const ROOT = guardRoot(import.meta.url);
 const CLASS = flag('--class');
 const WRITE = process.argv.includes('--write');
 const LIST = process.argv.includes('--list');
@@ -70,7 +71,9 @@ if (selected.length === 0) {
 
 const OFF_SCALE = 'font-weight-off-scale';
 const baselineFileOf = (cls) =>
-  resolve(flag('--baseline') ?? join(HERE, cls.baseline ?? 'style-literal-baseline.json'));
+  resolve(
+    flag('--baseline') ?? join(HERE, 'baselines', cls.baseline ?? 'style-literal-baseline.json')
+  );
 const has = (name) => selected.some((c) => c.name === name);
 
 /** Per file, the sizes it draws that are its own geometry, and why. */

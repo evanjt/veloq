@@ -1,7 +1,0 @@
-v0.3.4
-
-• Rute-PR'er sammenligner nu kun forsøg i samme retning
-• Sektions-PR'er bruger hurtigste tempo i stedet for korteste tid
-• Rutediagrammets Y-akse viser tid (kortere = højere)
-• PR-badge på aktivitetskort viser PR+Xs deltaformat
-• Ensartet PR på tværs af badges, diagrammer og detaljevisninger

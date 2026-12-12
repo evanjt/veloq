@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { RangeCoverage } from 'veloqrs';
 import { typography, themedStyles, type Palette } from '@/theme';
 import { useTheme } from '@/shared/app';
-import { BodyNotDownloaded, CHART_EMPTY_HEIGHT, EmptyState } from '@/shared/ui';
+import { BodyNotDownloaded, CHART_EMPTY_FULL, EmptyState } from '@/shared/ui';
 import type { EngineBodyStatus } from '@/shared/native/engineBodies';
 
 interface CurveEmptyStateProps {
@@ -42,12 +42,12 @@ export function CurveEmptyState({
       </View>
     );
   }
-  return <EmptyState variant="chart" title={emptyTitle} />;
+  return <EmptyState variant="chart" fill="full" title={emptyTitle} />;
 }
 
 const makeStyles = (palette: Palette) => ({
   notDownloadedFrame: {
-    minHeight: CHART_EMPTY_HEIGHT,
+    minHeight: CHART_EMPTY_FULL,
     justifyContent: 'center' as const,
     alignItems: 'center' as const,
   },

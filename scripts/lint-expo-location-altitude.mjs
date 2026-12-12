@@ -13,14 +13,12 @@
 // the environment and not a tracked file.
 import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const require = createRequire(import.meta.url);
-const { locationPackage, locationState } = require('./patch-expo-location.js');
+const { locationPackage, locationState } = require('./patches/expo-location.js');
 
-const argv = process.argv.slice(2);
-const rootFlag = argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 
 const pkg = locationPackage(root);
 if (!pkg) process.exit(0);
@@ -38,7 +36,7 @@ console.error('');
 console.error(
   state === 'unpatched'
     ? 'Patch it from the checkout that owns that node_modules:'
-    : 'Update scripts/patch-expo-location.js to the new lines, then run it there:'
+    : 'Update scripts/patches/expo-location.js to the new lines, then run it there:'
 );
-console.error('  node scripts/patch-expo-location.js');
+console.error('  node scripts/patches/expo-location.js');
 process.exit(1);

@@ -47,6 +47,10 @@ pub mod settings_keys {
     /// Whether a strength session's upload carries a plain-text summary of its
     /// sets in the description. On unless `"0"`.
     pub const STRENGTH_SUMMARY: &str = "veloq-strength-summary";
+    /// Which best efforts the athlete has seen and which are new since, as
+    /// JSON owned by `fitness::bests_seen`. Device-local: a backup does not
+    /// carry it and `clear` removes it.
+    pub const BEST_EFFORTS_SEEN: &str = "__best_efforts_seen";
     /// Minimum match percentage threshold (f64 stored as decimal string).
     pub const MATCH_MIN_MATCH_PCT: &str = "__match_min_match_pct";
     /// Endpoint distance threshold in metres (f64 stored as decimal string).

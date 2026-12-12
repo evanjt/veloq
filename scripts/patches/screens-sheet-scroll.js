@@ -1,0 +1,81 @@
+#!/usr/bin/env node
+// Reads `node_modules` on purpose: this patches the installed package, which is the
+// environment and not a tracked file.
+//
+// Material's sheet behaviour hands a drag to its content only through one view, the first
+// depth first that scrolls nested, and it looks for that view only when the sheet is laid
+// out. React Native lays a sheet's content out without laying the sheet out, so a card pushed
+// into a map sheet, a pager page changed inside one, or a body mounted after a loading state
+// leaves the behaviour holding the view it found before: a covered card moved out of view, or
+// one already gone. Every drag then starts outside that view and the sheet takes it, so at the
+// sheet's top stop the card on show does not scroll at all. This finds the view again as each
+// touch starts, before the behaviour reads it.
+//
+// The behaviour keeps that view in a package-private field, so the finder is a class in
+// Material's package compiled into this library. A Material release that renames the field
+// fails the build rather than the gesture.
+const { definePatch, runCli } = require('./lib');
+
+const FILE =
+  'android/src/main/java/com/swmansion/rnscreens/stack/views/ScreensCoordinatorLayout.kt';
+const FINDER_FILE =
+  'android/src/main/java/com/google/android/material/bottomsheet/SheetScrollingChild.java';
+const VERSION = '4.30.1';
+const HASH = '5dc4c64bdebedb3de9a705d2914244bb25b0e21a0281e39892bbc67d2ecfa104';
+
+const FINDER_SOURCE = `package com.google.android.material.bottomsheet;
+
+import android.view.View;
+import java.lang.ref.WeakReference;
+
+/** Finds a sheet's scrolling child again, which the behaviour otherwise does only at layout. */
+public final class SheetScrollingChild {
+    private SheetScrollingChild() {}
+
+    public static void refresh(BottomSheetBehavior<?> behavior, View sheet) {
+        behavior.nestedScrollingChildRef = new WeakReference<>(behavior.findScrollingChild(sheet));
+    }
+}
+`;
+
+/** Each edit as the package ships the lines and as the patch leaves them. */
+const EDITS = [
+  [
+    'import android.content.Context\n',
+    'import android.content.Context\nimport android.view.MotionEvent\n',
+  ],
+  [
+    'import androidx.coordinatorlayout.widget.CoordinatorLayout\n',
+    'import androidx.coordinatorlayout.widget.CoordinatorLayout\n' +
+      'import com.google.android.material.bottomsheet.SheetScrollingChild\n',
+  ],
+  [
+    `    override fun shouldDelayChildPressedState(): Boolean = fragment.screen.usesFormSheetPresentation()
+`,
+    `    override fun shouldDelayChildPressedState(): Boolean = fragment.screen.usesFormSheetPresentation()
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            fragment.screen.sheetBehavior?.let { SheetScrollingChild.refresh(it, fragment.screen) }
+        }
+        return super.onInterceptTouchEvent(ev)
+    }
+`,
+  ],
+];
+
+const patch = definePatch({
+  id: 'screens-sheet-scroll',
+  label: 'Screens sheet scroll patch',
+  sourceName: 'Screens',
+  package: 'react-native-screens',
+  version: VERSION,
+  hash: HASH,
+  file: FILE,
+  edits: EDITS,
+  extraFiles: [{ file: FINDER_FILE, source: FINDER_SOURCE }],
+});
+
+if (require.main === module) runCli('screens-sheet-scroll', patch.applyPatch);
+
+module.exports = { ...patch, FINDER_FILE, FINDER_SOURCE };

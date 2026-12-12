@@ -6,13 +6,11 @@
  * the route detail, section detail and activity Routes tab surfaces.
  */
 
-import React, { useState } from 'react';
+import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
-import { chartStyles, spacing } from '@/theme';
-import { Button } from '@/shared/ui';
+import { spacing } from '@/theme';
 import { ChartKey, type ChartKeyEntry } from '@/shared/charts';
 import { directionColour } from '@/features/routes/lib/directionColour';
 import type { ChartDirection } from '@/features/routes/lib/scatterData';
@@ -26,6 +24,11 @@ interface ScatterLegendProps {
   showOutsideBand?: boolean;
   showEstimated?: boolean;
   showTrend?: boolean;
+  /** Attempts drawn at the edge past the fast and slow ends of the range. */
+  fastCount?: number;
+  slowCount?: number;
+  /** Drawn at the end of the key's row, such as the links to the data behind the plot. */
+  trailing?: React.ReactNode;
 }
 
 export function ScatterLegend({
@@ -36,12 +39,23 @@ export function ScatterLegend({
   showOutsideBand = false,
   showEstimated = false,
   showTrend = false,
+  fastCount = 0,
+  slowCount = 0,
+  trailing,
 }: ScatterLegendProps) {
   const colour = directionColour(direction, isDark);
   const { t } = useTranslation();
-  const [showMethod, setShowMethod] = useState(false);
 
   const entries: ChartKeyEntry[] = [];
+  if (showTrend) {
+    entries.push({
+      kind: 'swatch',
+      // The key takes the trend line's own colour, which is what it names.
+      color: colour,
+      label: t('sections.legendTrend'),
+      testID: 'scatter-legend-trend',
+    });
+  }
   if (showRecord) {
     entries.push({
       kind: 'mark',
@@ -76,29 +90,29 @@ export function ScatterLegend({
       testID: 'scatter-legend-estimated',
     });
   }
+  if (fastCount > 0) {
+    entries.push({
+      kind: 'triangle',
+      color: colour,
+      label: `${t('sections.scatterOffScale', { count: fastCount })} ↑`,
+      testID: 'scatter-legend-off-scale-fast',
+    });
+  }
+  if (slowCount > 0) {
+    entries.push({
+      kind: 'triangle',
+      color: colour,
+      label: `${t('sections.scatterOffScale', { count: slowCount })} ↓`,
+      testID: 'scatter-legend-off-scale-slow',
+    });
+  }
 
   return (
     <View style={styles.legend} testID="scatter-legend">
-      {showTrend ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          label={t('sections.legendTrend')}
-          // The legend key takes the trend line's own colour, which is what it names.
-          icon={{ name: 'minus', ink: colour }}
-          onPress={() => setShowMethod((shown) => !shown)}
-        />
-      ) : null}
       {entries.length > 0 ? (
         <ChartKey isDark={isDark} testID="scatter-legend-key" entries={entries} />
       ) : null}
-      {showTrend && showMethod ? (
-        <Text
-          style={[chartStyles.chartLabel, isDark && chartStyles.chartLabelDark, styles.methodText]}
-        >
-          {t('sections.legendTrendMethod')}
-        </Text>
-      ) : null}
+      {trailing ? <View style={styles.trailing}>{trailing}</View> : null}
     </View>
   );
 }
@@ -107,14 +121,16 @@ const styles = StyleSheet.create({
   legend: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     alignItems: 'center',
     columnGap: spacing.md,
     marginTop: spacing.xs,
     paddingHorizontal: spacing.md,
   },
-  methodText: {
-    width: '100%',
-    textAlign: 'center',
+  trailing: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    columnGap: spacing.md,
+    marginLeft: 'auto',
   },
 });

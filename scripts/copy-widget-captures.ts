@@ -8,7 +8,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-import { WIDGET_PLACEMENTS, widgetDir, type WidgetPlatform } from './store-panels';
+import { WIDGET_PLACEMENTS, widgetDir, type WidgetPlatform } from './store/store-panels';
 
 const [platform, from, rawRoot] = process.argv.slice(2);
 if ((platform !== 'android' && platform !== 'ios') || !from || !rawRoot) {

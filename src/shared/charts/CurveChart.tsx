@@ -71,7 +71,7 @@ export interface FurtherSeries<T> {
   color: string;
 }
 
-export interface CurveChartProps<T extends ChartSample> {
+interface CurveChartProps<T extends ChartSample> {
   data: readonly T[];
   /**
    * Series drawn beside the first: a line each, or bars grouped with the
@@ -285,7 +285,6 @@ export function CurveChart<T extends ChartSample>({
         <ChartLabel {...(testID ? { testID: `${testID}-axis-title` } : {})}>{axisTitle}</ChartLabel>
       ) : null}
       <View style={[styles.row, plotRow]} testID={testID}>
-        <YAxisLabels ticks={yTicks} domain={yDomain} padding={PADDING} />
         <GestureDetector gesture={gesture}>
           <View style={chartStyles.chartWrapper} onLayout={onLayout} {...accessibilityProps}>
             <ChartCanvas
@@ -431,6 +430,7 @@ export function CurveChart<T extends ChartSample>({
             </View>
           </View>
         </GestureDetector>
+        <YAxisLabels ticks={yTicks} domain={yDomain} padding={PADDING} />
       </View>
     </ChartSurface>
   );

@@ -32,7 +32,7 @@ const rootArgs = flag('--root') ? ['--root', resolve(flag('--root'))] : [];
 
 /** The ratchet file a class is held in: its own when it names one, else the shared file. */
 const fileOf = (cls) =>
-  OVERRIDE ?? resolve(join(HERE, cls.baseline ?? 'style-literal-baseline.json'));
+  OVERRIDE ?? resolve(join(HERE, 'baselines', cls.baseline ?? 'style-literal-baseline.json'));
 
 /** The class a baseline key belongs to; the off-scale weight key is the weight class's. */
 const classOfKey = (key) =>

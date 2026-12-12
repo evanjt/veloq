@@ -61,6 +61,11 @@ function lapKey(lap: SectionLap): string {
   return `${lap.activityId}-${lap.startIndex}`;
 }
 
+/** An activity that rode the section more than once, the only kind the list shows. */
+export function isLapped(record: SectionPerformanceRecord): boolean {
+  return record.laps.length > 1;
+}
+
 function RecordMark({ testID, isDark, label }: { testID: string; isDark: boolean; label: string }) {
   return (
     <View testID={testID} accessible accessibilityRole="image" accessibilityLabel={label}>
@@ -106,7 +111,7 @@ export function SectionLapList({
   }, []);
   useBackDismiss(editing, cancel);
 
-  const lapped = useMemo(() => records.filter((r) => r.laps.length > 1), [records]);
+  const lapped = useMemo(() => records.filter(isLapped), [records]);
   const markedActivity = useMemo(() => {
     const rows = lapped.flatMap((r) =>
       r.laps.map((lap) => ({

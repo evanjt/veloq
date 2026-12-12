@@ -75,7 +75,7 @@ fn region_of(e: &catalogue::Exercise) -> Option<Region> {
 }
 
 fn works_muscle(category: u16, slug: &str) -> bool {
-    crate::fit::exercise_muscle_groups(category)
+    crate::strength::muscles::exercise_muscle_groups(category)
         .iter()
         .any(|m| m.intensity == 2 && m.slug == slug)
 }

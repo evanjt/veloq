@@ -7,9 +7,10 @@
  * took the record, the manifest last. An object a carrier did not take is owed
  * to it and sent alone on a later trigger, from the staged file, which stays
  * until no carrier owes it. The engine counts an object staged once it is
- * written, so nothing is staged again for a carrier that missed it. A month's
- * pack is marked carried once every carrier the run reached holds it, because
- * the backup status counts a month only when a destination has it.
+ * written, so nothing is staged again for a carrier that missed it. Each pack a
+ * carrier takes is reported with the carriers that took it and those that
+ * missed it, because the backup status counts what each destination holds, and
+ * counts a month for the library only once every carrier the run reached has it.
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
@@ -17,6 +18,7 @@ import { settings, type FfiSeal } from 'veloqrs';
 import { debug } from '@/shared/debug/debug';
 import { errorMessage } from '@/shared/format/errorMessage';
 import { getEngine } from '@/shared/native/engine';
+import { excludeFromBackup } from '@/shared/native/backupExclusion';
 import type { BackupBackend } from './backends/types';
 
 const log = debug.create('RidePacks');
@@ -131,6 +133,10 @@ export async function carryStagedPacks(
   let run: Staging;
   try {
     await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => {});
+    // Every run, not once: a wipe deletes the directory and its attribute with it.
+    if (excludeFromBackup(dir) === false) {
+      log.warn('the ride-pack staging directory is not excluded from the device backup');
+    }
     run = await stage(dir, seal);
   } catch (error) {
     log.warn('Staging the ride packs failed:', errorMessage(error));
@@ -205,7 +211,7 @@ async function carry(
       done += 1;
       setProgress({ done, total: allPacks.length });
     }
-    markTakenPacks(allPacks, recipients, remaining);
+    markTakenPacks(allPacks, recipients, plans, remaining);
     for (const carrier of recipients) {
       const plan = plans.get(carrier.id);
       const left = remaining.get(carrier.id);
@@ -236,22 +242,30 @@ async function carry(
 }
 
 /**
- * Mark each pack object every reached carrier took, so the backup status counts
- * its month as carried. A run that reached no carrier marks nothing.
+ * Tell the engine which carriers took each pack object and which of the others
+ * this run reached still lack it. The engine keeps each carrier's own record of
+ * the months it holds, and counts a month carried for the library only when no
+ * reached carrier lacks it. A carrier the run did not owe an object is named in
+ * neither list.
  */
 function markTakenPacks(
   names: string[],
   recipients: BackupBackend[],
+  plans: Map<string, OwedObjects>,
   remaining: Map<string, OwedObjects>
 ): void {
   if (recipients.length === 0) return;
   const engine = getEngine();
   if (!engine) return;
   for (const name of names) {
-    const takenByAll = recipients.every((c) => !remaining.get(c.id)?.packs.includes(name));
-    if (!takenByAll) continue;
+    const owedThis = recipients.filter((c) => plans.get(c.id)?.packs.includes(name));
+    const missed = owedThis
+      .filter((c) => remaining.get(c.id)?.packs.includes(name))
+      .map((c) => c.id);
+    const took = owedThis.map((c) => c.id).filter((id) => !missed.includes(id));
+    if (took.length === 0) continue;
     try {
-      engine.markPackCarried(name);
+      engine.markPackCarried(name, took, missed);
     } catch (error) {
       log.warn(`Marking ${name} carried failed:`, errorMessage(error));
     }

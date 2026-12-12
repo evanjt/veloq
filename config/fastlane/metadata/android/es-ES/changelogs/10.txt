@@ -1,7 +1,0 @@
-Novedades en 0.1.0:
-
-- Pestaña de fitness reorganizada con curvas de potencia/ritmo y zonas de entrenamiento
-- Rutas y secciones ordenadas por ritmo para actividades de carrera
-- Estadísticas semanales usan semanas calendario (lun-dom) como intervals.icu
-- Comparaciones anuales usan años calendario en lugar de períodos móviles
-- Mejoras de rendimiento en toda la aplicación

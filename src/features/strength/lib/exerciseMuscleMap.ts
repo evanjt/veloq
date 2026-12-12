@@ -2,7 +2,7 @@
  * The English name each muscle slug is shown under.
  *
  * The mapping from an exercise to its muscles belongs to the engine:
- * `exercise_muscle_groups` in `modules/veloqrs/rust/veloqrs/src/fit.rs` decides
+ * `exercise_muscle_groups` in `modules/veloqrs/rust/veloqrs/src/strength/muscles.rs` decides
  * which slugs a set reports, and nothing here repeats that table. What stays
  * here is the label, which is a UI concern and is translated nowhere else.
  *

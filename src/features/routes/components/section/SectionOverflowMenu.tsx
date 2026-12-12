@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { iconSize } from '@/theme';
+import { controlHeight, iconSize } from '@/theme';
 import { chromeMenuIcon, IconButton } from '@/shared/ui';
 import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { Icon } from '@/shared/ui/Icon';
@@ -21,17 +21,17 @@ interface SectionOverflowMenuProps {
   onOpenInMap?: (() => void) | undefined;
   /** Enters the bounds tool on the map. Absent for a section with no line to edit. */
   onEditBounds?: (() => void) | undefined;
-  /** Sends the section to the watch guide. Absent when the watch link is not on. */
-  onSendToWatch?: (() => void) | undefined;
   /** Opens the editor of the card's blocks. */
   onEditLayout?: (() => void) | undefined;
   /** The header's tint, so the trigger reads on the map and on the opaque header alike. */
   tint: string;
+  /** The chip behind the trigger over a map; none where the bar or the hero is the ground. */
+  chip?: string | null;
 }
 
 /**
  * The section page's actions, in the native header's overflow menu: Show on map
- * first, then Open in map, then Edit bounds, then send to watch, then Edit this screen, then rematch, then delete (custom) or remove and restore
+ * first, then Open in map, then Edit bounds, then Edit this screen, then rematch, then delete (custom) or remove and restore
  * (detected). The destructive row sits last, and delete asks for confirmation in its
  * handler.
  */
@@ -46,9 +46,9 @@ export function SectionOverflowMenu({
   onShowOnMap,
   onOpenInMap,
   onEditBounds,
-  onSendToWatch,
   onEditLayout,
   tint,
+  chip = null,
 }: SectionOverflowMenuProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -77,14 +77,6 @@ export function SectionOverflowMenu({
       label: t('sections.editBounds'),
       icon: 'content-cut',
       onPress: onEditBounds,
-    });
-  }
-  if (onSendToWatch) {
-    entries.push({
-      key: 'send-to-watch',
-      label: t('sections.sendToWatch'),
-      icon: 'watch',
-      onPress: onSendToWatch,
     });
   }
   if (onEditLayout) {
@@ -129,6 +121,7 @@ export function SectionOverflowMenu({
       onDismiss={() => setOpen(false)}
     >
       <IconButton
+        {...(chip !== null && { round: controlHeight.button, ground: chip, ink: tint })}
         testID="section-overflow-menu"
         accessibilityLabel={t('activity.moreActions')}
         onPress={() => setOpen(true)}

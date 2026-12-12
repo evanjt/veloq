@@ -1,4 +1,5 @@
-import type { ActivityType, RecordingMode, RecordingStatus } from '@/types';
+import type { RecordingMode, RecordingStatus } from '../types';
+import type { ActivityType } from '@/types';
 import { toActivityType } from '@/types';
 
 const GPS_TYPES: ActivityType[] = [

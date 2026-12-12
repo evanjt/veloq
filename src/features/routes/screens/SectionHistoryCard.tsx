@@ -14,7 +14,7 @@ import { versionSelection } from '../lib/sectionFocusSubject';
 import { type CardPlacement } from './cardPlacement';
 import { SheetCardScroll } from './SheetCardScroll';
 
-export interface SectionHistoryCardProps {
+interface SectionHistoryCardProps {
   /** The section's id. */
   id: string;
   /** Where the card sits: a map sheet names it, a route's stack header does. */
@@ -104,5 +104,5 @@ export function SectionHistoryCard({ id, placement = 'sheet' }: SectionHistoryCa
   );
 
   // A route's screen holds the scroll, so the card sits in it without one of its own.
-  return placement === 'screen' ? body : <SheetCardScroll>{body}</SheetCardScroll>;
+  return placement === 'screen' ? body : <SheetCardScroll reserveClose>{body}</SheetCardScroll>;
 }

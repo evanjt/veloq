@@ -4,11 +4,13 @@
  * of map and builds the context the map's specs are merged with.
  */
 
-import { useMemo } from 'react';
+import { useChooserTap, useSectionChooserEmphasis } from '../lib/chooserEmphasis';
+import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { maps } from 'veloqrs';
 
+import { ChartKey } from '@/shared/charts';
 import { mapPalette } from '@/theme';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { MapKeyRamp, MapKeySwatch } from './MapKey';
@@ -75,17 +77,20 @@ export function useDetailLayers(
     [wanted, readEngine]
   );
   const palette = useMemo(() => mapPalette(mapStyle), [mapStyle]);
+  const emphasis = useSectionChooserEmphasis();
+  const chooserTap = useChooserTap();
 
   const context = useMemo<ContextLayerInput>(
     () => ({
       heatmap: heatDrawn ? { base: mapStyle, generation } : null,
       sections: sectionsOn
-        ? { collection: library.sections, omitId: sectionId, palette, terrain }
+        ? { collection: library.sections, omitId: sectionId, palette, terrain, emphasis }
         : null,
       routes:
         routesOn && library.routeGeneration !== undefined
           ? { generation: library.routeGeneration, omitId: routeId, palette, terrain }
           : null,
+      chooserTap: { point: chooserTap, palette, terrain },
     }),
     [
       heatDrawn,
@@ -98,6 +103,8 @@ export function useDetailLayers(
       routeId,
       palette,
       terrain,
+      emphasis,
+      chooserTap,
     ]
   );
 
@@ -123,6 +130,24 @@ export function useDetailLayers(
       keyHint: ends.join(', '),
     });
   }
+  const activityLabel = t('activityDetail.lineKeyActivity');
+  const matchedLabel = t('activityDetail.lineKeyRoute');
+  const routeKey: ReactNode =
+    kind === 'activity' ? (
+      <MatchedRouteKey
+        isDark={isDark}
+        activity={{ colour: palette.route, label: activityLabel }}
+        matched={{ colour: palette.muted, label: matchedLabel }}
+      />
+    ) : (
+      <MapKeySwatch
+        testID={`${kind}-map-key-routes`}
+        stretch
+        swatch={palette.layer.routes.slice(0, LINE_KEY_COLOURS)}
+        edge={palette.edge}
+      />
+    );
+  const routeKeyHint = `${activityLabel}, ${matchedLabel}`;
   rows.push(
     {
       testID: `${kind}-map-layer-sections`,
@@ -146,15 +171,86 @@ export function useDetailLayers(
       label: t('maps.layerRoutes'),
       checked: routesOn,
       onPress: () => setDetailContext('routes', kind, !routesOn),
-      layerKey: routesOn ? (
-        <MapKeySwatch
-          testID={`${kind}-map-key-routes`}
-          stretch
-          swatch={palette.layer.routes.slice(0, LINE_KEY_COLOURS)}
-          edge={palette.edge}
-        />
-      ) : undefined,
+      layerKey: routesOn ? routeKey : undefined,
+      keyHint: kind === 'activity' ? routeKeyHint : undefined,
     }
   );
   return { context, rows };
+}
+
+/**
+ * The activity map's routes row keys the two lines the route read draws over it: the activity's
+ * own line and the matched route, each in its colour for the base the map draws on.
+ */
+function MatchedRouteKey({
+  isDark,
+  activity,
+  matched,
+}: {
+  isDark: boolean;
+  activity: { colour: string; label: string };
+  matched: { colour: string; label: string };
+}) {
+  return (
+    <ChartKey
+      isDark={isDark}
+      entries={[
+        {
+          kind: 'swatch',
+          color: activity.colour,
+          label: activity.label,
+          markTestID: 'route-key-activity',
+        },
+        {
+          kind: 'swatch',
+          color: matched.colour,
+          label: matched.label,
+          markTestID: 'route-key-route',
+        },
+      ]}
+    />
+  );
+}
+
+interface DetailMapLayerRowsOptions {
+  /** Prefix of the test IDs the rows carry, such as `section-map` or `route-map`. */
+  testIDPrefix: string;
+  /** Glyph of the style a tap draws next. */
+  styleIcon: MapLayerRow['icon'];
+  styleLabel: string;
+  onToggleStyle: () => void;
+  /** The 3D row, absent when the map has no line to tilt over. */
+  threeD?: { label: string; active: boolean; busy?: boolean; onToggle: () => void } | undefined;
+  /** The heatmap, sections and routes rows. */
+  context: readonly MapLayerRow[];
+}
+
+/** The rows of a detail map's layers menu: style and 3D, then the layers drawn over the map. */
+export function detailMapLayerRows({
+  testIDPrefix,
+  styleIcon,
+  styleLabel,
+  onToggleStyle,
+  threeD,
+  context,
+}: DetailMapLayerRowsOptions): MapLayerRow[] {
+  const rows: MapLayerRow[] = [
+    {
+      testID: `${testIDPrefix}-style-toggle`,
+      icon: styleIcon,
+      label: styleLabel,
+      onPress: onToggleStyle,
+    },
+  ];
+  if (threeD) {
+    rows.push({
+      testID: `${testIDPrefix}-3d-toggle`,
+      icon: 'terrain',
+      label: threeD.label,
+      checked: threeD.active,
+      busy: threeD.busy ?? false,
+      onPress: threeD.onToggle,
+    });
+  }
+  return [...rows, ...context];
 }

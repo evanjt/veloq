@@ -1,7 +1,0 @@
-Nyheder i 0.1.0:
-
-- Omorganiseret fitness-fane med kraft/tempo-kurver og træningszoner
-- Ruter og sektioner sorteret efter tempo for løbeaktiviteter
-- Ugentlige statistikker bruger kalendeuger (man-søn) som intervals.icu
-- Årssammenligninger bruger kalenderår i stedet for rullende perioder
-- Ydelsesforbedringer i hele appen

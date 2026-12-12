@@ -8,7 +8,7 @@ import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function InsightDebugSheetContent() {
   // Held so the request settles when the sheet leaves.
-  useSheetRequest<undefined, never>();
+  useSheetRequest<'sheets/insight-debug'>();
   return <InsightDebugPanel />;
 }
 

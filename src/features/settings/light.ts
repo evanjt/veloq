@@ -15,11 +15,11 @@ export {
   useDashboardPreferences,
   type SummaryCardPreferences,
 } from './stores/summaryCardPreferences';
-export { presentActivityNotification } from './lib/notificationService';
-export { refreshPushTokenRegistration } from './lib/pushTokenRegistration';
-export { shareCopyAs, shareText, type ShareAnchor } from './lib/shareFile';
+export { presentActivityNotification } from './lib/notifications/notificationService';
+export { refreshPushTokenRegistration } from './lib/notifications/pushTokenRegistration';
+export { shareCopyAs, shareText, type ShareAnchor } from '@/shared/native/shareFile';
 export {
   getNotificationPreferences,
   type NotificationPreferences,
 } from './stores/NotificationPreferencesStore';
-export { runLinkWakeDeferred } from './lib/runLinkWakeDeferred';
+export { runLinkWakeDeferred } from './lib/deviceLink/runLinkWakeDeferred';

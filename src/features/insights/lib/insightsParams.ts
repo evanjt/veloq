@@ -7,7 +7,7 @@
  */
 
 import type { InsightsParams } from 'veloqrs';
-import { isRouteMatchingEnabled } from '@/features/routes';
+import { isRouteMatchingEnabled } from '@/features/routes/light';
 
 import { insightsParamsFor } from './insightsParamsFor';
 

@@ -7,11 +7,8 @@
  */
 import type { SectionChangeInput } from '../generators/sectionChanged';
 import type { TrendDirection, TrendVerdict } from '@/shared/format/trend';
-import type {
-  generateStrengthInsights,
-  normaliseStrengthProgression,
-  normaliseStrengthSummary,
-} from '@/features/strength';
+import type { generateStrengthInsights } from '../generators/strength';
+import type { normaliseStrengthProgression, normaliseStrengthSummary } from '@/features/strength';
 import { decodeCoords } from 'veloqrs/src/coords';
 
 import type {
@@ -21,7 +18,13 @@ import type {
   SectionChange,
 } from 'veloqrs';
 
-import type { Insight, PeriodComparison, SectionRankingScores, SeriesPoint } from '../types';
+import type {
+  FitnessMetric,
+  Insight,
+  PeriodComparison,
+  SectionRankingScores,
+  SeriesPoint,
+} from '../types';
 import type { WellnessSourceKind } from '@/features/wellness';
 import { generateInsights, recordConsolidation } from './generateInsights';
 import type { ConsolidationDrop } from './generateInsights';
@@ -102,6 +105,40 @@ interface InsightsEnv {
 
 function isSectionStoryInsight(insight: Insight): boolean {
   return insight.category === 'stale_pr' || insight.category === 'efficiency_trend';
+}
+
+/**
+ * A stale PR row that repeats a reading a milestone row already states gives
+ * the reading on its record day instead, so the list prints each reading once.
+ * The milestone keeps the current reading and the change. Only the rows in
+ * `insights` count, so a milestone the athlete hid leaves its PR row's line as it is.
+ */
+export function withoutRepeatedReading(insights: Insight[], t: TFunc): Insight[] {
+  const stated = new Set<FitnessMetric>();
+  for (const insight of insights) {
+    const metric = insight.meta?.fitnessMetric;
+    if (insight.category === 'fitness_milestone' && metric != null) stated.add(metric);
+  }
+  if (stated.size === 0) return insights;
+
+  return insights.map((insight) => {
+    const metric = insight.meta?.fitnessMetric;
+    const name = insight.meta?.placeName;
+    const recordReading = insight.meta?.recordReading;
+    if (
+      insight.category !== 'stale_pr' ||
+      metric == null ||
+      name == null ||
+      recordReading == null ||
+      !stated.has(metric)
+    ) {
+      return insight;
+    }
+    return {
+      ...insight,
+      line: t('insights.line.stalePrReading', { name, value: recordReading }),
+    };
+  });
 }
 
 export function consolidateInsights(
@@ -351,7 +388,7 @@ export function computeInsightsFromData(
     const hiddenCategories = new Set(
       ffiData.blocks.filter((block) => !block.shown).map((block) => block.id)
     );
-    const coreInsights = generateInsights(
+    const shownInsights = generateInsights(
       {
         currentPeriod: toPeriod(ffiData.currentWeek),
         previousPeriod: toPeriod(ffiData.previousWeek),
@@ -390,6 +427,7 @@ export function computeInsightsFromData(
       t,
       env.strength.cards
     ).filter((insight) => !hiddenCategories.has(insight.category));
+    const coreInsights = withoutRepeatedReading(shownInsights, t);
 
     // A consolidation that throws leaves the list as the generators made it.
     let consolidated = coreInsights;

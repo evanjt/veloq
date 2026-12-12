@@ -14,7 +14,7 @@ import { trackedText } from './lib/indexedSources.mjs';
 import { readRustTrendMetrics, renderTrendTable } from './lib/trendTable';
 
 const REPO = path.resolve(__dirname, '..');
-const RUST = 'modules/veloqrs/rust/veloqrs/src/trend_table.rs';
+const RUST = 'modules/veloqrs/rust/veloqrs/src/stats/trend_table.rs';
 const OUT_REL = 'src/shared/format/trendTable.generated.ts';
 const OUT = path.join(REPO, OUT_REL);
 

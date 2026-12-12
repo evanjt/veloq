@@ -11,7 +11,7 @@ import {
   LOAD_METRIC,
 } from '@/features/insights/lib/engineEnums';
 import { ledgerDate } from '@/features/routes/lib/sectionLedger';
-import { generateStrengthInsights } from '@/features/strength/hooks/strengthInsights';
+import { generateStrengthInsights } from '@/features/insights/generators/strength';
 import {
   normaliseStrengthProgression,
   normaliseStrengthSummary,

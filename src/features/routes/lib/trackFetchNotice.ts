@@ -28,7 +28,7 @@ export function failureKey(failedIds: readonly string[]): string {
 }
 
 /** Whether every failing id was in the set the athlete closed, so only a new id is news. */
-export function isDismissed(failedIds: readonly string[], dismissedKey: string | null): boolean {
+function isDismissed(failedIds: readonly string[], dismissedKey: string | null): boolean {
   if (failedIds.length === 0 || dismissedKey === null) return false;
   const closed = new Set(dismissedKey.split(','));
   return failedIds.every((id) => closed.has(id));

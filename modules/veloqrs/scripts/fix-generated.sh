@@ -18,32 +18,6 @@ rewrite() {
   rm -f "$tmp"
 }
 
-# Fix include path in veloqrs.cpp
-rewrite cpp/veloqrs.cpp sed 's|#include "/generated/veloqrs.hpp"|#include "generated/veloqrs.hpp"|g'
-
-# Rename CMake library to veloqrs_jni to avoid conflict with Rust's libveloqrs.so.
-# Every rewrite here has to be a no-op on a file that already carries the fixed
-# names, because this runs after every regeneration. The imported target is the
-# Rust cdylib and keeps the name veloqrs: set_target_properties and the link
-# line below it both name it, so renaming it breaks the CMake configure.
-if [ -f android/CMakeLists.txt ]; then
-  # The last expression handles the multiline format where veloqrs is on its
-  # own indented line.
-  rewrite android/CMakeLists.txt sed \
-    -e '/SHARED IMPORTED/!s|add_library(veloqrs |add_library(veloqrs_jni |g' \
-    -e 's|target_link_libraries(veloqrs |target_link_libraries(veloqrs_jni |g' \
-    -e 's|target_link_libraries(veloqrs$|target_link_libraries(veloqrs_jni|g' \
-    -e 's|^  veloqrs$|  veloqrs_jni|g'
-fi
-
-# Ensure VeloqrsModule loads both libraries
-if [ -f android/src/main/java/com/veloq/VeloqrsModule.kt ]; then
-  if ! grep -q 'veloqrs_jni' android/src/main/java/com/veloq/VeloqrsModule.kt 2>/dev/null; then
-    rewrite android/src/main/java/com/veloq/VeloqrsModule.kt \
-      sed 's|System.loadLibrary("veloqrs")|System.loadLibrary("veloqrs")\n      System.loadLibrary("veloqrs_jni")|'
-  fi
-fi
-
 # The generator's own comments carry em dashes, which style.md bans and
 # `scripts/lint-prose.mjs` refuses across the whole index. These files are
 # the generator's text rather than ours and are rewritten wholesale on every
@@ -67,9 +41,5 @@ rewrite src/generated/veloqrs.ts awk '
   in_error && /^    static instanceOf\(/ { sub(/static instanceOf/, "static override instanceOf") }
   { print }
 '
-
-# Restore the custom iOS TurboModule files, but only the ones the generator
-# actually took. See restore-ios-turbomodule.sh for why that matters.
-"$(dirname "$0")/restore-ios-turbomodule.sh" "$(pwd)"
 
 echo "Fixed generated files"

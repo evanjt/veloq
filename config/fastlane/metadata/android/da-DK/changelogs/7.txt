@@ -1,8 +1,0 @@
-Nyheder i 0.0.7:
-
-- Rettet flere iOS-nedbrud (placeringsknap, fuldskærmsdiagrammer, sektionsoprettelse)
-- Tilføjet aktivitetskontakt i regional kortvisning
-- Nye luftfoto/satellitkort muligheder
-- Brugerdefineret sektionsoprettelse med kortforklaring
-- Forbedret stabilitet ved skift af korttilstande
-- Lempede GPS-punktkrav til sektionsoprettelse

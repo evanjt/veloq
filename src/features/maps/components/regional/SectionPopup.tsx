@@ -7,7 +7,7 @@ import { SportIcons } from '@/shared/activity/SportIcons';
 import type { FrequentSection } from '@/types';
 import { useFocusOnAppear } from '@/shared/ui/useFocusOnAppear';
 import { MapPopup } from './MapPopup';
-import { pageEfforts, type MapPagePreview } from './pageEfforts';
+import { pageEfforts, type MapPagePreview } from '../../lib/pageEfforts';
 
 import { iconSize } from '@/theme';
 

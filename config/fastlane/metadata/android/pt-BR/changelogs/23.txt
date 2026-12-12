@@ -1,7 +1,0 @@
-v0.3.4
-
-• PRs de rota agora comparam apenas tentativas na mesma direção
-• PRs de seção usam o ritmo mais rápido em vez do menor tempo
-• O eixo Y do gráfico de rota mostra tempo (menor = mais alto)
-• O badge de PR nos cartões mostra formato delta PR+Xs
-• PR consistente em badges, gráficos e visualizações detalhadas

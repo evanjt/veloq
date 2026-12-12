@@ -11,20 +11,14 @@
 // helper.
 //
 // A closure that names a write method under any unstamped way of taking the
-// engine fails. Test modules at the foot of the file seed engines directly and
-// are not read.
+// engine fails. A `#[cfg(test)]` item is cut out wherever it sits: a test module
+// seeds engines directly, and the production code after it is still read.
 
-import { join, dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { treeSources } from './lib/indexedSources.mjs';
+import { blankTestItems } from './lib/rustTestItems.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const flagValue = (name, fallback) => {
-  const i = process.argv.indexOf(name);
-  return i === -1 ? fallback : resolve(process.argv[i + 1]);
-};
-
-const ROOT = flagValue('--root', join(HERE, '..'));
+const ROOT = guardRoot(import.meta.url);
 const SYNC = 'modules/veloqrs/rust/veloqrs/src/objects/sync.rs';
 
 // Every way of taking the engine that does not check the install. The `_for`
@@ -42,9 +36,9 @@ if (bytes === undefined) {
   process.exit(1);
 }
 
-const whole = bytes.toString('utf8');
-const testModule = whole.search(/^#\[cfg\(test\)\]\r?\nmod \w+ \{/m);
-const source = testModule === -1 ? whole : whole.slice(0, testModule);
+// Blanked rather than removed, so a line read off the result is the line in
+// the file.
+const source = blankTestItems(bytes.toString('utf8'));
 
 // From the opening parenthesis to its match, so the closure body comes along.
 // Parentheses inside string literals are rare in these closures and would

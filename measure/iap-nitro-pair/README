@@ -1,0 +1,5 @@
+Probes for moving react-native-iap and react-native-nitro-modules together.
+Unpack the candidate versions first: npm pack <name>@<version>, then tar xzf into a directory.
+
+typecheck.sh <iap-dir> <nitro-dir>   typechecks src/shared/app/useDonation.ts against the pair
+plugin-resolve.cjs <iap-dir>         resolves the package as an Expo config plugin, as prebuild does

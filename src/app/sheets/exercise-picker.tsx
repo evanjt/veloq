@@ -1,9 +1,8 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import type { FfiExercisePickerRow } from 'veloqrs';
 
-import { ExercisePicker, type ExercisePickerSheetInput } from '@/features/strength';
+import { ExercisePicker } from '@/features/strength';
 import { goBack } from '@/shared/app/navigation';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { SheetHeader } from '@/shared/ui';
@@ -15,7 +14,7 @@ import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
  */
 function ExercisePickerSheetContent() {
   const { t } = useTranslation();
-  const { input, resolve } = useSheetRequest<ExercisePickerSheetInput, FfiExercisePickerRow>();
+  const { input, resolve } = useSheetRequest<'sheets/exercise-picker'>();
   if (!input) return null;
 
   return (

@@ -135,6 +135,9 @@ const TS_EXEMPT = [
   'analyzingroutes',
   'reanalyzesections',
   'reanalyzewarning',
+  'reanalyzedescription',
+  // A fixture of the British-forms check, which holds the American form on purpose.
+  'analysed, analyzed',
 ];
 
 // Exempt patterns that depend on case, which the lowercased substring lists above
@@ -150,13 +153,7 @@ const TS_EXEMPT_PATTERNS = [
 
 // Tests of the guards themselves, whose fixtures are the American spelling on
 // purpose: a guard test needs a line that fails.
-const TS_FIXTURE_FILES = [
-  'src/__tests__/bugs/auSpellingLintExitCode.vault.test.ts',
-  'src/__tests__/bugs/guardsReadTheIndex.vault.test.ts',
-  'src/__tests__/bugs/lintGuardGitEnv.vault.test.ts',
-  'src/__tests__/scripts/proseGuard.vault.test.ts',
-  'src/__tests__/i18n/enUsRegister.vault.test.ts',
-];
+const TS_FIXTURE_FILES = ['src/__tests__/scripts/lintProse.vault.test.ts'];
 
 // Left as spelled, in the tracematch submodule only. `ScaleName::Optimized`
 // is a public variant whose snake_case name is also the string the scale

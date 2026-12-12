@@ -1,8 +1,8 @@
 /**
  * Scenario: the cross-feature import ban runs in `npm run audit`.
  *
- * Expected behaviour: `src/features/CLAUDE.md` says a cross-feature import goes
- * through the barrel, `@/features/maps`, never a deep path. Any deep import
+ * Expected behaviour: a cross-feature import goes through the barrel,
+ * `@/features/maps`, never a deep path. Any deep import
  * fails, and no baseline file can excuse one. A barrel import, a light entry, a
  * feature reaching into itself and a test file are not counted.
  *
@@ -13,7 +13,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 
@@ -464,6 +464,103 @@ describe('cross-feature import ban', () => {
         'src/features/settings/index.ts': 'export const s = 1;\n',
       });
       expect(runLint(root).status).toBe(0);
+    });
+  });
+
+  describe('shared layer reaching into features', () => {
+    // `src/shared` is below the features: every specifier in it that resolves under
+    // `src/features`, an import or a `require()` at any depth, counts against a
+    // per-file baseline that may only fall.
+    const featureLib = { 'src/features/maps/lib/y.ts': 'export const y = 1;\n' };
+    const baselineOf = (root: string, counts: Record<string, number>): string => {
+      const file = join(root, 'shared-baseline.json');
+      writeFileSync(file, JSON.stringify(counts));
+      return file;
+    };
+
+    it('fails a static import from shared into a feature when no baseline lists it', () => {
+      const root = withTree({
+        'src/shared/x.ts': "import { y } from '@/features/maps/lib/y';\nexport const x = y;\n",
+        ...featureLib,
+      });
+      const { status, output } = runLint(root, '--shared-baseline', baselineOf(root, {}));
+      expect(status).toBe(1);
+      expect(output).toContain('src/shared/x.ts  1, baseline 0');
+    });
+
+    it('fails a function-scope require from shared into a feature', () => {
+      const root = withTree({
+        'src/shared/x.ts': "export const load = () => require('@/features/settings/lib/z').z;\n",
+        'src/features/settings/lib/z.ts': 'export const z = 1;\n',
+      });
+      const { status, output } = runLint(root, '--shared-baseline', baselineOf(root, {}));
+      expect(status).toBe(1);
+      expect(output).toContain('src/shared/x.ts  1, baseline 0');
+    });
+
+    it('counts a barrel import, a relative import and a re-export from shared', () => {
+      const root = withTree({
+        'src/shared/x.ts':
+          "import { m } from '@/features/maps';\nimport { y } from '../features/maps/lib/y';\nexport { y as w } from '@/features/maps/lib/y';\nexport const x = [m, y];\n",
+        'src/features/maps/index.ts': 'export const m = 1;\n',
+        ...featureLib,
+      });
+      const { status, output } = runLint(root, '--shared-baseline', baselineOf(root, {}));
+      expect(status).toBe(1);
+      expect(output).toContain('src/shared/x.ts  3, baseline 0');
+    });
+
+    it('passes a file at its baseline', () => {
+      const root = withTree({
+        'src/shared/x.ts': "import { y } from '@/features/maps/lib/y';\nexport const x = y;\n",
+        ...featureLib,
+      });
+      const baseline = baselineOf(root, { 'src/shared/x.ts': 1 });
+      expect(runLint(root, '--shared-baseline', baseline).status).toBe(0);
+    });
+
+    it('fails a file above its baseline', () => {
+      const root = withTree({
+        'src/shared/x.ts':
+          "import { y } from '@/features/maps/lib/y';\nexport const x = () => require('@/features/maps/lib/y');\n",
+        ...featureLib,
+      });
+      const baseline = baselineOf(root, { 'src/shared/x.ts': 1 });
+      const { status, output } = runLint(root, '--shared-baseline', baseline);
+      expect(status).toBe(1);
+      expect(output).toContain('src/shared/x.ts  2, baseline 1');
+    });
+
+    it('fails a file below its baseline, so the record is lowered', () => {
+      const root = withTree({
+        'src/shared/x.ts': 'export const x = 1;\n',
+        ...featureLib,
+      });
+      const baseline = baselineOf(root, { 'src/shared/x.ts': 2 });
+      const { status, output } = runLint(root, '--shared-baseline', baseline);
+      expect(status).toBe(1);
+      expect(output).toContain('src/shared/x.ts  0, baseline 2');
+    });
+
+    it('does not count a shared test, a shared import of shared, or a package', () => {
+      const root = withTree({
+        'src/shared/__tests__/x.test.ts': "import { y } from '@/features/maps/lib/y';\n",
+        'src/shared/a.ts':
+          "import { b } from './b';\nimport React from 'react';\nexport const a = b;\n",
+        'src/shared/b.ts': 'export const b = 1;\n',
+        ...featureLib,
+      });
+      expect(runLint(root, '--shared-baseline', baselineOf(root, {})).status).toBe(0);
+    });
+
+    it('writes the counts with --write', () => {
+      const root = withTree({
+        'src/shared/x.ts': "import { y } from '@/features/maps/lib/y';\nexport const x = y;\n",
+        ...featureLib,
+      });
+      const baseline = baselineOf(root, {});
+      expect(runLint(root, '--shared-baseline', baseline, '--write').status).toBe(0);
+      expect(JSON.parse(readFileSync(baseline, 'utf8'))).toEqual({ 'src/shared/x.ts': 1 });
     });
   });
 });

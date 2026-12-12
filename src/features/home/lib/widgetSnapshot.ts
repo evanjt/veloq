@@ -15,7 +15,7 @@ import { getIntlLocale } from '@/shared/format';
 import { isEngineReady } from '@/shared/native/engine';
 import { demoLibrary } from '@/shared/app/seedDemoEngine';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { getRecentRecordingTypes, getRecordedRecordingTypes } from '@/shared/recording';
+import { getRecentRecordingTypes, getRecordedRecordingTypes } from '@/features/recording/light';
 import { getActivityCategory } from '@/shared/activity/sportCategories';
 import { widgetPalette } from '@/shared/theme/widgetTheme';
 import { sportFamilyColours, type SportFamilyName } from '@/theme';
@@ -44,7 +44,7 @@ export const RECORD_PICKER_URL = 'veloq://record';
  * starts from a home screen has just shown they want to start without the app in
  * front, and an in-app start has shown nothing of the kind.
  */
-export const QUICK_START_MARK = 'from=quickstart';
+const QUICK_START_MARK = 'from=quickstart';
 
 /** What a launcher will show on a long press, and what that list is capped at. */
 export const RECORD_SHORTCUT_LIMIT = 3;
@@ -421,12 +421,12 @@ function sampleLibrary(): SampleWidgetLibrary {
  */
 function rankedInsights(t: TFunc, isMetric: boolean): Insight[] {
   try {
-    // Loaded here and not at the top: the ranking reaches the routes and strength
-    // screens, and a widget refresh that runs headless must be able to load this
-    // module without them.
+    // Loaded here and not at the top, and from the light entry: the insights barrel
+    // reaches the routes, strength and wellness components, and a widget refresh that
+    // runs headless must be able to rank without loading any of them.
     const { computeInsightsFromData, fetchInsightsDataFromEngine } =
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      require('@/features/insights') as typeof import('@/features/insights');
+      require('@/features/insights/light') as typeof import('@/features/insights/light');
     const data = fetchInsightsDataFromEngine()?.insightsData ?? null;
     return computeInsightsFromData(data, t, isMetric).insights;
   } catch {

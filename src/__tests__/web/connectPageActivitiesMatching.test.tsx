@@ -15,6 +15,7 @@ import { parse } from '../../../web/connect/router';
 import type { Session, Snapshot } from '../../../web/connect/session';
 import { card, newestFirst } from '../__shared__/connectDemoBase';
 import { demoResults } from '../__shared__/connectDemoLibrary';
+import { inertNode } from '../__shared__/connectKit';
 import { fakePhone } from '../__shared__/connectPhone';
 
 jest.mock('react-i18next', () => ({
@@ -128,7 +129,7 @@ async function mountSelectedAll() {
   const stand = fakePhone(handler);
   let root!: ReactTestRenderer;
   await act(async () => {
-    root = create(stand.wrap(<Shell />), { createNodeMock: () => ({}) });
+    root = create(stand.wrap(<Shell />), { createNodeMock: inertNode });
   });
   await settle();
   await act(async () => {

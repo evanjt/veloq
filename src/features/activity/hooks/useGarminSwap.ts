@@ -93,7 +93,6 @@ export function useGarminSwap(activityId: string, knownState?: FfiSwapState) {
         setState(await refresh());
         if (next.rereads) {
           requestSyncRefresh();
-          await queryClient.invalidateQueries({ queryKey: queryKeys.activities.all });
           await queryClient.invalidateQueries({ queryKey: queryKeys.activities.infinite.all });
         }
       } catch {

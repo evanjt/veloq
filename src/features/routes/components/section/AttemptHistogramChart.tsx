@@ -309,7 +309,7 @@ export function AttemptHistogramChart({
       </ChartLabel>
       {histogram.unbinnedOutsideBand > 0 && (
         <ChartLabel testID="attempt-histogram-outside-band" style={styles.caption}>
-          {t('sections.histogramOutsideBand', { attempts: histogram.unbinnedOutsideBand })}
+          {t('sections.histogramOutsideBand', { count: histogram.unbinnedOutsideBand })}
         </ChartLabel>
       )}
     </View>

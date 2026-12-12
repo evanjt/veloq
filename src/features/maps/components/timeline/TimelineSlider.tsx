@@ -28,7 +28,7 @@ import {
   addCalendarMonths,
   placeTickLabels,
 } from '@/features/maps/lib/timelineLayout';
-import { formatMonth, formatYear, getIntlLocale } from '@/shared/format/format';
+import { formatFullDate, formatMonth, formatYear, getIntlLocale } from '@/shared/format/format';
 import { denseExtent } from '@/shared/ui/DenseText';
 import { Txt } from '@/shared/ui/Txt';
 
@@ -59,6 +59,12 @@ interface TimelineSliderProps {
    * are unchanged and would not move them.
    */
   resetKey?: number;
+  /**
+   * The start date the handle is labelled with, and the footer reads the count with. The host
+   * passes the committed start, or the proposed one while a change is pending. Unset, neither
+   * shows a date.
+   */
+  startLabelDate?: Date;
 }
 
 // Larger touch area for handles
@@ -78,6 +84,8 @@ const STEP_ACTIONS = [{ name: 'increment' }, { name: 'decrement' }];
 /** Tick labels sit under the tick mark, and the row is tall enough for one line at the cap. */
 const TICK_LABEL_TOP = 6;
 const TICK_ROW_HEIGHT = TICK_LABEL_TOP + denseExtent(typography.caption.fontSize, 1.4);
+/** The start handle's date sits on a row above the track, one caption line tall. */
+const START_LABEL_ROW_HEIGHT = denseExtent(typography.caption.fontSize, 1.4);
 
 export function TimelineSlider({
   minDate,
@@ -91,6 +99,7 @@ export function TimelineSlider({
   fixedEnd = false,
   expandOnly = false,
   resetKey,
+  startLabelDate,
 }: TimelineSliderProps) {
   const { t } = useTranslation();
   const [trackWidth, setTrackWidth] = useState(0);
@@ -309,6 +318,15 @@ export function TimelineSlider({
   const formatHandleDate = (date: Date) =>
     date.toLocaleDateString(getIntlLocale(), { year: 'numeric', month: 'long', day: 'numeric' });
 
+  const footerText = isLoading
+    ? t('common.loading')
+    : startLabelDate
+      ? t('maps.activitiesSince', {
+          count: activityCount || 0,
+          date: formatFullDate(startLabelDate),
+        })
+      : t('maps.activitiesCount', { count: activityCount || 0 });
+
   // Built once per set of inputs. A rebuilt gesture is a new native handler, and one that replaces
   // a handler mid-drag drops the touch that handler holds, so the engine-driven re-renders while a
   // download runs must not build them again. A vertical move past the slop before a horizontal one
@@ -422,6 +440,22 @@ export function TimelineSlider({
   return (
     <View style={styles.wrapper} testID="timeline-slider">
       <View style={[styles.container, isDark && styles.containerDark]}>
+        {startLabelDate ? (
+          <View style={styles.startLabelRow}>
+            <Animated.View style={[styles.startLabel, startHandleStyle]}>
+              <Txt
+                dense
+                role="caption"
+                tone="secondary"
+                numberOfLines={1}
+                testID="timeline-slider-start-label"
+              >
+                {formatFullDate(startLabelDate)}
+              </Txt>
+            </Animated.View>
+          </View>
+        ) : null}
+
         {/* Slider track */}
         <GestureDetector gesture={trackTapGesture}>
           <View style={styles.sliderContainer} onLayout={onLayout} testID="timeline-slider-track">
@@ -536,9 +570,7 @@ export function TimelineSlider({
         {/* Activity count */}
         <View style={styles.footerRow}>
           <Txt dense role="captionBold">
-            {isLoading
-              ? t('common.loading')
-              : t('maps.activitiesCount', { count: activityCount || 0 })}
+            {footerText}
           </Txt>
         </View>
       </View>
@@ -551,12 +583,18 @@ const styles = StyleSheet.create({
   container: {
     backgroundColor: 'transparent',
     paddingVertical: spacing.sm,
-    paddingHorizontal: layout.cardMargin,
+    paddingHorizontal: spacing.md,
+  },
+  startLabelRow: {
+    height: START_LABEL_ROW_HEIGHT,
+  },
+  startLabel: {
+    position: 'absolute',
+    top: 0,
   },
   sliderContainer: {
     height: layout.minTapTarget,
     justifyContent: 'center',
-    marginHorizontal: spacing.md,
   },
   track: {
     position: 'absolute',
@@ -634,7 +672,6 @@ const styles = StyleSheet.create({
     position: 'relative',
     height: TICK_ROW_HEIGHT,
     marginTop: spacing.xxs,
-    marginHorizontal: spacing.md,
     overflow: 'visible',
   },
   tickMark: {

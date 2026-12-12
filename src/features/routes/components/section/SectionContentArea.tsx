@@ -6,89 +6,21 @@ import { InlineNotice } from '@/shared/ui/InlineNotice';
 import { layout, spacing } from '@/theme';
 import {
   SectionPerformanceSection,
-  type PerformanceSubject,
-  type SectionStreamsState,
+  type SectionPerformanceSectionProps,
 } from './SectionPerformanceSection';
-import type { SectionPerformanceRecord } from '@/features/routes/hooks/useSectionPerformances';
-import type { SectionTimeRange } from '@/features/routes/constants';
-import type { ShowAttemptRequest } from './PerformanceChartPanel';
-import type {
-  FfiAttemptHistograms,
-  FfiSectionLapCurves,
-  FfiRecordProgressions,
-  FfiScatterFocus,
-  FfiSectionTrendCurves,
-  FfiMergeCandidate,
-} from 'veloqrs';
-import type { DirectionStats, PerformanceDataPoint, RoutePoint } from '@/types';
-import type { SectionDeltaLine } from '@/features/routes/lib/deltaLayout';
-import type { SportTypeOption } from '../SportSelectButton';
-import type { ChartDirection } from '@/features/routes/lib/scatterData';
+import type { FfiMergeCandidate } from 'veloqrs';
 
 interface SectionContentAreaProps {
-  isDark: boolean;
-  /** What the attempts are of, a section unless said otherwise. */
-  subject?: PerformanceSubject | undefined;
+  /** The performance block the area stacks, with the attempts, sport and range on screen. */
+  performance: SectionPerformanceSectionProps;
   /** The section is removed; with `onToggleDisable`, a banner offers it back. */
   isSectionDisabled?: boolean | undefined;
   /** Sections close enough to merge; with `onMergePress`, a banner opens them. */
   mergeCandidates?: FfiMergeCandidate[] | undefined;
-  combinedChartData: (PerformanceDataPoint & { x: number })[];
-  /** The engine's trend curves for the range and sport on screen. */
-  trendCurves: FfiSectionTrendCurves;
-  /** The engine's attempt-time bins for the range and sport on screen. */
-  histograms?: FfiAttemptHistograms | undefined;
-  /** The engine's scatter range per direction, with the attempts past it counted. */
-  scatterFocus?: FfiScatterFocus | undefined;
-  /** The engine's record progression per direction. */
-  recordProgression?: FfiRecordProgressions | undefined;
-  /** The engine's lap delta curves for the range and sport on screen. */
-  curves?: FfiSectionLapCurves | undefined;
-  /** Called with the attempt the delta plot emphasises while it is shown, else null. */
-  onDeltaLineChange?: ((line: SectionDeltaLine | null) => void) | undefined;
-  /** Called with the direction the chart is on while both are drawn, else null. */
-  onShownDirectionChange?: ((direction: ChartDirection | null) => void) | undefined;
-  /** Called with the metres along the section the delta chart is scrubbed to, null when it ends. */
-  onScrubDistanceChange?: ((distanceM: number | null) => void) | undefined;
-  forwardStats: DirectionStats | null;
-  reverseStats: DirectionStats | null;
-  bestForwardRecord: SectionPerformanceRecord | null;
-  bestReverseRecord: SectionPerformanceRecord | null;
-  bestForwardIsRecord: boolean;
-  bestReverseIsRecord: boolean;
-  /**
-   * Every activity's time stream is read, so the bests on screen are the
-   * record. Until then no record mark is drawn. Absent means settled.
-   */
-  recordsSettled?: boolean | undefined;
-  /** The sport whose efforts are on screen, the one the engine answered for.
-   *  Units follow it: a section has no sport of its own. */
-  effectiveSportType?: string | undefined;
-  navActivityId?: string | undefined;
-  /** An attempt the chart is asked to select, and the call that spends the request. */
-  showAttempt?: ShowAttemptRequest | null | undefined;
-  onShowAttemptDone?: (() => void) | undefined;
-  effectiveReferenceId?: string | undefined;
-  showExcluded: boolean;
-  /** The excluded attempts the engine holds back for the range and sport, which a link can show. */
-  excludedCount: number;
-  sectionTimeRange: SectionTimeRange;
-  onActivitySelect: (activityId: string | null, activityPoints?: RoutePoint[], date?: Date) => void;
-  onExcludeActivity: (activityId: string) => void;
-  onIncludeActivity: (activityId: string) => void;
-  /** Opens the section's laps at an activity that lapped it. */
-  onOpenLaps?: ((activityId: string) => void) | undefined;
-  onSetAsReference: (activityId: string) => void;
-  onToggleShowExcluded: () => void;
-  onTimeRangeChange: (range: SectionTimeRange) => void;
+  /** Restores a removed section, offered by the banner. */
   onToggleDisable?: (() => void) | undefined;
+  /** Opens the merge sheet, offered by the banner. */
   onMergePress?: (() => void) | undefined;
-  /** The state of the time streams the lap times wait on. */
-  streams?: SectionStreamsState | undefined;
-  /** The sports the read offers, as chips beside the range; empty draws none. */
-  sportOptions?: readonly SportTypeOption[] | undefined;
-  /** Called with the chip tapped. */
-  onSelectSport?: ((sport: string) => void) | undefined;
   /** The rows the athlete's layout ranks before the chart. */
   above?: React.ReactNode;
   /** The rows that open the pages and sheets the card keeps off its own scroll, below the chart. */
@@ -96,46 +28,11 @@ interface SectionContentAreaProps {
 }
 
 export function SectionContentArea({
-  isDark,
-  subject = 'section',
+  performance,
   isSectionDisabled = false,
   mergeCandidates,
-  combinedChartData,
-  trendCurves,
-  histograms,
-  scatterFocus,
-  recordProgression,
-  curves,
-  onDeltaLineChange,
-  onShownDirectionChange,
-  onScrubDistanceChange,
-  forwardStats,
-  reverseStats,
-  bestForwardRecord,
-  bestReverseRecord,
-  bestForwardIsRecord,
-  bestReverseIsRecord,
-  recordsSettled,
-  effectiveSportType,
-  navActivityId,
-  showAttempt,
-  onShowAttemptDone,
-  effectiveReferenceId,
-  showExcluded,
-  excludedCount,
-  sectionTimeRange,
-  onActivitySelect,
-  onExcludeActivity,
-  onIncludeActivity,
-  onOpenLaps,
-  onSetAsReference,
-  onToggleShowExcluded,
-  onTimeRangeChange,
   onToggleDisable,
   onMergePress,
-  streams,
-  sportOptions,
-  onSelectSport,
   above,
   children,
 }: SectionContentAreaProps) {
@@ -174,44 +71,7 @@ export function SectionContentArea({
       {above}
 
       {/* Performance panel */}
-      <SectionPerformanceSection
-        subject={subject}
-        isDark={isDark}
-        sportType={effectiveSportType}
-        chartData={combinedChartData}
-        trendCurves={trendCurves}
-        histograms={histograms}
-        scatterFocus={scatterFocus}
-        recordProgression={recordProgression}
-        curves={curves}
-        onDeltaLineChange={onDeltaLineChange}
-        onShownDirectionChange={onShownDirectionChange}
-        onScrubDistanceChange={onScrubDistanceChange}
-        forwardStats={forwardStats}
-        reverseStats={reverseStats}
-        bestForwardRecord={bestForwardRecord}
-        bestReverseRecord={bestReverseRecord}
-        bestForwardIsRecord={bestForwardIsRecord}
-        bestReverseIsRecord={bestReverseIsRecord}
-        recordsSettled={recordsSettled}
-        onActivitySelect={onActivitySelect}
-        onExcludeActivity={onExcludeActivity}
-        onIncludeActivity={onIncludeActivity}
-        onOpenLaps={onOpenLaps}
-        onSetAsReference={onSetAsReference}
-        referenceActivityId={effectiveReferenceId}
-        showExcluded={showExcluded}
-        excludedCount={excludedCount}
-        onToggleShowExcluded={onToggleShowExcluded}
-        highlightedActivityId={navActivityId}
-        showAttempt={showAttempt}
-        onShowAttemptDone={onShowAttemptDone}
-        sectionTimeRange={sectionTimeRange}
-        onTimeRangeChange={onTimeRangeChange}
-        streams={streams}
-        sportOptions={sportOptions}
-        onSelectSport={onSelectSport}
-      />
+      <SectionPerformanceSection {...performance} />
 
       {children}
     </View>

@@ -13,6 +13,7 @@ import React from 'react';
 import { View, StyleSheet, Animated } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { colors, colorWithOpacity, darkColors, type MapPalette, spacing } from '@/theme';
+import { mapControlSet } from '../../lib/mapControlColumnLayout';
 import { MapKeyRamp, MapKeySwatch } from '../MapKey';
 import { MapControlButton } from '../MapControlButton';
 import {
@@ -27,7 +28,7 @@ import {
   sportMarkColour,
   type SportFamily,
 } from '../../lib/activityCategories';
-import { RECENCY_FADE } from './regionalMapLayerSpecs';
+import { RECENCY_FADE } from '../../lib/regionalMapLayerSpecs';
 import { SECTION_LINE_DASH } from '../../lib/mapLineWidths';
 import { FIT_GLYPH, LOCATE_GLYPH } from '@/features/maps/lib/mapGlyphs';
 import { MAP_CONTROL_COLUMN_GAP } from '../../lib/filterSheet';
@@ -169,12 +170,14 @@ export function MapControlStack({
   const hasActivities = activityCount > 0;
   const sectionsToggle = sectionCount > 0 ? onToggleSections : undefined;
   const routesToggle = routeCount > 0 ? onToggleRoutes : undefined;
-  const hasLayers = hasActivities || !!sectionsToggle || !!onToggleHeatmap || !!routesToggle;
+  const hasLayers =
+    can3D || hasActivities || !!sectionsToggle || !!onToggleHeatmap || !!routesToggle;
   const layers = useLayersMenu(hasLayers);
-  // The buttons the column draws above the layers control: 3D when there is something to tilt,
-  // the compass while the map is off north, and locate. The menu lines up beside them.
-  const buttonsAbove = Number(can3D) + Number(compassShown) + 1;
+  // Locate is the one button above the layers control, so the menu lines up below it. The compass
+  // comes last and never moves either.
+  const buttonsAbove = 1;
   const menuOpen = layers.open;
+  const buttons = mapControlSet('explore', { compassShown, layers: hasLayers });
   const recencyEnds = [t('maps.keyRecent'), t('maps.keyYearOrMore')] as const;
   const heatEnds = [t('maps.keyFewerPasses'), t('maps.keyMorePasses')] as const;
 
@@ -186,6 +189,15 @@ export function MapControlStack({
   };
 
   const rows: MapLayerRow[] = [];
+  if (can3D) {
+    rows.push({
+      testID: 'map-toggle-3d',
+      icon: 'terrain',
+      label: t(show3D ? 'maps.disable3D' : 'maps.enable3D'),
+      checked: show3D,
+      onPress: closing(onToggle3D),
+    });
+  }
   if (hasActivities) {
     rows.push({
       testID: 'map-toggle-activities',
@@ -295,44 +307,49 @@ export function MapControlStack({
   return (
     <>
       <View style={[styles.controlStack, { top }]}>
-        {can3D ? (
-          <ColumnButton
-            testID="map-toggle-3d"
-            active={show3D}
-            onPress={closing(onToggle3D)}
-            accessibilityLabel={show3D ? t('maps.disable3D') : t('maps.enable3D')}
-          >
-            <MapControlButton.Glyph name="terrain" />
-          </ColumnButton>
-        ) : null}
-
-        {compassShown ? (
-          <ColumnButton
-            testID="map-compass"
-            onPress={closing(onResetOrientation)}
-            accessibilityLabel={t('maps.resetOrientation')}
-          >
-            <MapControlButton.Compass rotation={bearingAnim} />
-          </ColumnButton>
-        ) : null}
-
-        <ColumnButton
-          testID="map-location"
-          active={userLocationActive}
-          disabled={locationLoading}
-          onPress={closing(onGetLocation)}
-          accessibilityLabel={t('maps.goToLocation')}
-        >
-          {locationLoading ? (
-            <MapControlButton.Spinner />
-          ) : (
-            <MapControlButton.Glyph name={LOCATE_GLYPH} />
-          )}
-        </ColumnButton>
-
-        {hasLayers ? (
-          <MapLayersButton testID="map-layers" open={menuOpen} onPress={layers.toggle} />
-        ) : null}
+        {buttons.map((button) => {
+          switch (button) {
+            case 'locate':
+              return (
+                <ColumnButton
+                  key={button}
+                  testID="map-location"
+                  active={userLocationActive}
+                  disabled={locationLoading}
+                  onPress={closing(onGetLocation)}
+                  accessibilityLabel={t('maps.goToLocation')}
+                >
+                  {locationLoading ? (
+                    <MapControlButton.Spinner />
+                  ) : (
+                    <MapControlButton.Glyph name={LOCATE_GLYPH} />
+                  )}
+                </ColumnButton>
+              );
+            case 'layers':
+              return (
+                <MapLayersButton
+                  key={button}
+                  testID="map-layers"
+                  open={menuOpen}
+                  onPress={layers.toggle}
+                />
+              );
+            case 'compass':
+              return (
+                <ColumnButton
+                  key={button}
+                  testID="map-compass"
+                  onPress={closing(onResetOrientation)}
+                  accessibilityLabel={t('maps.resetOrientation')}
+                >
+                  <MapControlButton.Compass rotation={bearingAnim} />
+                </ColumnButton>
+              );
+            default:
+              return null;
+          }
+        })}
       </View>
 
       {menuOpen ? (

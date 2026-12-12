@@ -16,7 +16,6 @@ import {
   feedQuery,
   feedSortChoice,
   readFeedQuery,
-  selectionAfter,
   nextFeedSort,
   FEED_SORTABLE,
 } from '../../../web/connect/table';
@@ -114,7 +113,8 @@ const empty = {
   minMovingTime: null,
   maxMovingTime: null,
   columns: null,
-  filters: { figures: [], sports: [], devices: [], flags: [], importRun: null },
+  groupBy: null,
+  filters: { figures: [], sports: [], devices: [], flags: [], labels: [], importRun: null },
 };
 
 describe('the hash query', () => {
@@ -131,10 +131,33 @@ describe('the hash query', () => {
       minMovingTime: 1800,
       maxMovingTime: 7200,
       columns: null,
-      filters: { figures: [], sports: [], devices: [], flags: [], importRun: null },
+      groupBy: null,
+      filters: { figures: [], sports: [], devices: [], flags: [], labels: [], importRun: null },
     };
     const hash = write({ screen: 'activities', id: null, query: feedQuery(state) });
     expect(readFeedQuery(parse(hash))).toEqual(state);
+  });
+
+  it('keeps a label filter in the address, with a comma, a space and an ampersand in the names', () => {
+    const state = {
+      ...empty,
+      filters: { ...empty.filters, labels: ['gravel, long', 'night ride', 'a&b'] },
+    };
+    const hash = write({ screen: 'activities', id: null, query: feedQuery(state) });
+    expect(readFeedQuery(parse(hash)).filters.labels).toEqual(state.filters.labels);
+  });
+
+  it('keeps the grouping by label in the address, and reads no grouping when it is absent', () => {
+    const grouped = { ...empty, groupBy: 'label' as const };
+    const hash = write({ screen: 'activities', id: null, query: feedQuery(grouped) });
+    expect(readFeedQuery(parse(hash)).groupBy).toBe('label');
+    expect(feedQuery(empty).some(([key]) => key === 'group')).toBe(false);
+    expect(readFeedQuery(parse('#/activities?group=nonsense')).groupBy).toBeNull();
+  });
+
+  it('offers a Labels column that no window width shows by default', () => {
+    expect(COLUMNS.map((c) => c.key)).toContain('labels');
+    expect(columnsForWidth(4000)).not.toContain('labels');
   });
 
   vaultIt('reads an empty query as no range, no sport, no sort and nothing selected', () => {
@@ -150,7 +173,8 @@ describe('the hash query', () => {
       minMovingTime: null,
       maxMovingTime: null,
       columns: null,
-      filters: { figures: [], sports: [], devices: [], flags: [], importRun: null },
+      groupBy: null,
+      filters: { figures: [], sports: [], devices: [], flags: [], labels: [], importRun: null },
     });
   });
 
@@ -168,7 +192,8 @@ describe('the hash query', () => {
       minMovingTime: null,
       maxMovingTime: null,
       columns: null,
-      filters: { figures: [], sports: [], devices: [], flags: [], importRun: null },
+      groupBy: null,
+      filters: { figures: [], sports: [], devices: [], flags: [], labels: [], importRun: null },
     });
     expect(readFeedQuery(parse('#/activities?sort=name:sideways')).sort).toBeNull();
   });
@@ -235,6 +260,7 @@ describe('the filter list in the hash query', () => {
       sports: ['Ride', 'Trail run, steep'],
       devices: ['Edge 840'],
       flags: [{ flag: 'indoor' as const, wanted: true }],
+      labels: [],
       importRun: null,
     },
   };
@@ -304,29 +330,6 @@ describe('boundsOf', () => {
 
   vaultIt('is unbounded with no preset', () => {
     expect(boundsOf(null, today)).toEqual({ oldestTs: null, newestTs: null });
-  });
-});
-
-describe('selectionAfter', () => {
-  const ids = ['a', 'b', 'c'];
-
-  vaultIt('steps down and up within the rows', () => {
-    expect(selectionAfter(ids, 'a', 'next')).toBe('b');
-    expect(selectionAfter(ids, 'c', 'previous')).toBe('b');
-  });
-
-  vaultIt('stops at the ends', () => {
-    expect(selectionAfter(ids, 'c', 'next')).toBe('c');
-    expect(selectionAfter(ids, 'a', 'previous')).toBe('a');
-  });
-
-  vaultIt('starts at the first row when nothing, or a row no longer loaded, is selected', () => {
-    expect(selectionAfter(ids, null, 'next')).toBe('a');
-    expect(selectionAfter(ids, 'gone', 'previous')).toBe('a');
-  });
-
-  vaultIt('selects nothing in an empty list', () => {
-    expect(selectionAfter([], null, 'next')).toBeNull();
   });
 });
 

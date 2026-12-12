@@ -76,7 +76,7 @@ it.each([
   'scripts/lib/build-container-entry.sh',
   'scripts/build-image/warm.sh',
   'scripts/build-image/toolchain.Dockerfile',
-  'scripts/rgba-baseline.json',
+  'scripts/baselines/rgba-baseline.json',
   'scripts/engine-orphan-allowlist.json',
   'scripts/feature-lazy-requires.json',
 ])('ignores %s, which no native build reads', (file) => {

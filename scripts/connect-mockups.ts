@@ -70,7 +70,10 @@ export const MOCKUPS: Record<string, { hash: string; ready: string }> = {
   },
   recordings: { hash: '#/recordings', ready: has('#recordings-list tr[data-row]') },
   recording: { hash: '#/recording/recording-1', ready: has('#recording-stats dt') },
-  settings: { hash: '#/settings/thresholds-settings', ready: has('#settings-zones-Ride tbody tr') },
+  settings: {
+    hash: '#/settings/thresholds-settings',
+    ready: has('#settings-thresholds-Ride tbody tr'),
+  },
 };
 
 /** The premium mock-ups, drawn in Mantine under the Veloq theme over the page's own tokens. */

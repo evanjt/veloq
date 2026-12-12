@@ -1,4 +1,4 @@
-import type { RecordingMode, RecordingStatus } from '@/types';
+import type { RecordingMode, RecordingStatus } from '../types';
 
 /**
  * The fill role of the recording bar's one main button. Start and Resume begin

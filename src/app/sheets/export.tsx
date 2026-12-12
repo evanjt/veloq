@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
-import type { ExportSheetInput } from '@/shared/app/exportSheet';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { SheetHeader } from '@/shared/ui';
 import { Txt } from '@/shared/ui/Txt';
@@ -24,7 +23,7 @@ import { colors, darkColors, iconSize, spacing } from '@/theme';
 function ExportSheetContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const { input } = useSheetRequest<ExportSheetInput, never>();
+  const { input } = useSheetRequest<'sheets/export'>();
   const {
     exportRouteGpx,
     exportRouteFit,

@@ -12,13 +12,10 @@
 // call through a receiver is checked only when the receiver is an object or class declared in
 // the same tree, so a framework method that shares a name is left alone.
 
-import { resolve } from 'node:path';
-
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const argv = process.argv.slice(2);
-const rootFlag = argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 const TREE = 'widget/android/java';
 
 /** The source with comments blanked and string contents replaced, so offsets and lines hold. */

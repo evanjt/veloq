@@ -6,46 +6,29 @@ import React, {
   useRef,
   useCallback,
   useMemo,
-  useSyncExternalStore,
   ReactNode,
 } from 'react';
 import { getSetting, removeSetting, setSetting } from '@/shared/storage';
 import type { MapStyleChoice, SmartFallback, TerrainCamera } from '@/features/maps';
-import {
-  deleteCameraOverride,
-  getCameraOverridesSnapshot,
-  setCameraOverride,
-  subscribeCameraOverrides,
-} from '@/features/maps/light';
 import type { ActivityType, Terrain3DMode } from '@/types';
-import { isActivityType } from '@/types';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import {
+  DEFAULT_PREFERENCES,
+  parseStoredOverrides,
+  parseStoredPreferences,
+  type ActivityMapOverride,
+  type MapPreferences,
+} from '../lib/mapPreferencesStorage';
+import {
+  forgetHeldOverrides,
+  useActivityMapOverrides,
+  type ActivityCameraState,
+} from '../hooks/useActivityMapOverrides';
+
+export type { ActivityMapOverride, MapPreferences, ActivityCameraState };
 
 const STORAGE_KEY = 'veloq-map-preferences';
 const ACTIVITY_OVERRIDES_KEY = 'veloq-map-activity-overrides';
-
-const VALID_TERRAIN_MODES = new Set<Terrain3DMode>(['off', 'smart', 'always']);
-
-export interface ActivityMapOverride {
-  style?: MapStyleChoice;
-  terrain3D?: boolean;
-}
-
-/** An activity's 3D choice and saved camera, as they stood before a capture. */
-export interface ActivityCameraState {
-  terrain3D: boolean | undefined;
-  camera: TerrainCamera | undefined;
-}
-
-export interface MapPreferences {
-  defaultStyle: MapStyleChoice;
-  /** The basemap smart draws where imagery is not sharp. */
-  smartFallback: SmartFallback;
-  globalMapStyle?: MapStyleChoice;
-  activityTypeStyles: Partial<Record<ActivityType, MapStyleChoice>>;
-  terrain3DMode: Terrain3DMode;
-  terrain3DModeByType: Partial<Record<ActivityType, Terrain3DMode>>;
-}
 
 interface MapPreferencesContextValue {
   preferences: MapPreferences;
@@ -87,108 +70,9 @@ type MapPreferenceActions = Pick<
   | 'restoreActivityCamera'
 >;
 
-const DEFAULT_PREFERENCES: MapPreferences = {
-  defaultStyle: 'light',
-  smartFallback: 'theme',
-  activityTypeStyles: {},
-  terrain3DMode: 'smart',
-  terrain3DModeByType: {},
-};
-
-/** Valid map style values */
-const VALID_MAP_STYLES = new Set<MapStyleChoice>(['light', 'dark', 'satellite', 'smart']);
-
-const VALID_SMART_FALLBACKS = new Set<SmartFallback>(['theme', 'light', 'dark']);
-
-/** Migrate legacy boolean terrain preferences to Terrain3DMode */
-function migrateBooleanTerrain(obj: Record<string, unknown>): {
-  terrain3DMode: Terrain3DMode;
-  terrain3DModeByType: Partial<Record<ActivityType, Terrain3DMode>>;
-} {
-  // Migrate terrain3DDefault: true → 'always', false → 'off'
-  let terrain3DMode: Terrain3DMode = DEFAULT_PREFERENCES.terrain3DMode;
-  if (typeof obj.terrain3DDefault === 'boolean') {
-    terrain3DMode = obj.terrain3DDefault ? 'always' : 'off';
-  } else if (
-    typeof obj.terrain3DMode === 'string' &&
-    VALID_TERRAIN_MODES.has(obj.terrain3DMode as Terrain3DMode)
-  ) {
-    terrain3DMode = obj.terrain3DMode as Terrain3DMode;
-  }
-
-  // Migrate terrain3DByType: boolean → Terrain3DMode
-  const terrain3DModeByType: Partial<Record<ActivityType, Terrain3DMode>> = {};
-  if (typeof obj.terrain3DByType === 'object' && obj.terrain3DByType !== null) {
-    for (const [key, val] of Object.entries(obj.terrain3DByType as Record<string, unknown>)) {
-      if (!isActivityType(key)) continue;
-      if (typeof val === 'boolean') {
-        terrain3DModeByType[key] = val ? 'always' : 'off';
-      }
-    }
-  } else if (typeof obj.terrain3DModeByType === 'object' && obj.terrain3DModeByType !== null) {
-    for (const [key, val] of Object.entries(obj.terrain3DModeByType as Record<string, unknown>)) {
-      if (!isActivityType(key) || !VALID_TERRAIN_MODES.has(val as Terrain3DMode)) continue;
-      terrain3DModeByType[key] = val as Terrain3DMode;
-    }
-  }
-
-  return { terrain3DMode, terrain3DModeByType };
-}
-
-/**
- * Validate and normalise stored preferences, handling migration from legacy booleans.
- */
-function parseStoredPreferences(value: unknown): MapPreferences | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const obj = value as Record<string, unknown>;
-
-  // Validate defaultStyle
-  if (
-    typeof obj.defaultStyle !== 'string' ||
-    !VALID_MAP_STYLES.has(obj.defaultStyle as MapStyleChoice)
-  ) {
-    return null;
-  }
-
-  // Validate activityTypeStyles if present
-  const activityTypeStyles: Partial<Record<ActivityType, MapStyleChoice>> = {};
-  if (typeof obj.activityTypeStyles === 'object' && obj.activityTypeStyles !== null) {
-    for (const [key, val] of Object.entries(obj.activityTypeStyles as Record<string, unknown>)) {
-      if (!isActivityType(key) || !VALID_MAP_STYLES.has(val as MapStyleChoice)) continue;
-      activityTypeStyles[key] = val as MapStyleChoice;
-    }
-  }
-
-  // Parse optional globalMapStyle
-  const globalMapStyle =
-    typeof obj.globalMapStyle === 'string' &&
-    VALID_MAP_STYLES.has(obj.globalMapStyle as MapStyleChoice)
-      ? (obj.globalMapStyle as MapStyleChoice)
-      : undefined;
-
-  const smartFallback = VALID_SMART_FALLBACKS.has(obj.smartFallback as SmartFallback)
-    ? (obj.smartFallback as SmartFallback)
-    : DEFAULT_PREFERENCES.smartFallback;
-
-  // Migrate or parse terrain3D settings
-  const { terrain3DMode, terrain3DModeByType } = migrateBooleanTerrain(obj);
-
-  return {
-    defaultStyle: obj.defaultStyle as MapStyleChoice,
-    smartFallback,
-    ...(globalMapStyle && { globalMapStyle }),
-    activityTypeStyles,
-    terrain3DMode,
-    terrain3DModeByType,
-  };
-}
-
 const MapPreferencesContext = createContext<MapPreferencesContextValue | null>(null);
 // Setters get their own context so a writer does not render on every value change.
 const MapPreferenceActionsContext = createContext<MapPreferenceActions | null>(null);
-
-/** Each mounted provider's way to drop the overrides it holds. */
-const overrideForgetters = new Set<() => void>();
 
 /**
  * Forget every per-activity override, in each mounted provider and stored.
@@ -196,7 +80,7 @@ const overrideForgetters = new Set<() => void>();
  * provider still holding them would write them all back with its next change.
  */
 export async function forgetActivityMapOverrides(): Promise<void> {
-  for (const forget of overrideForgetters) forget();
+  forgetHeldOverrides();
   await removeSetting(ACTIVITY_OVERRIDES_KEY).catch(() => {});
 }
 
@@ -222,14 +106,6 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
   // defaults before then would replace every stored value with the few held.
   const readSucceeded = useRef(false);
 
-  useEffect(() => {
-    const forget = () => setActivityOverrides({});
-    overrideForgetters.add(forget);
-    return () => {
-      overrideForgetters.delete(forget);
-    };
-  }, []);
-
   // Load on mount and again after a restore, with migration support
   const loadStored = useCallback(async () => {
     try {
@@ -246,33 +122,7 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
         }
       }
       setPreferences(nextPreferences);
-      const valid: Record<string, ActivityMapOverride> = {};
-      if (savedOverrides) {
-        try {
-          const parsed = JSON.parse(savedOverrides);
-          if (typeof parsed === 'object' && parsed !== null) {
-            for (const [key, val] of Object.entries(parsed)) {
-              if (typeof val !== 'object' || val === null) continue;
-              const entry = val as Record<string, unknown>;
-              const override: ActivityMapOverride = {};
-              if (
-                typeof entry.style === 'string' &&
-                VALID_MAP_STYLES.has(entry.style as MapStyleChoice)
-              ) {
-                override.style = entry.style as MapStyleChoice;
-              }
-              if (typeof entry.terrain3D === 'boolean') {
-                override.terrain3D = entry.terrain3D;
-              }
-              if (override.style !== undefined || override.terrain3D !== undefined) {
-                valid[key] = override;
-              }
-            }
-          }
-        } catch {
-          // Invalid JSON
-        }
-      }
+      const valid = savedOverrides ? parseStoredOverrides(savedOverrides) : {};
       setActivityOverrides(valid);
       readSucceeded.current = true;
     } catch {
@@ -461,112 +311,20 @@ export function MapPreferencesProvider({ children }: { children: ReactNode }) {
     [preferences, activityOverrides]
   );
 
-  // Save activity overrides to storage
-  const saveActivityOverrides = useCallback(
-    async (overrides: Record<string, ActivityMapOverride>) => {
-      if (!readSucceeded.current) {
-        await loadStored();
-        return;
-      }
-      await setSetting(ACTIVITY_OVERRIDES_KEY, JSON.stringify(overrides));
-    },
-    [loadStored]
-  );
-
-  // Set per-activity map override
-  const setActivityOverride = useCallback(
-    async (activityId: string, override: ActivityMapOverride) => {
-      setActivityOverrides((prev) => {
-        const existing = prev[activityId] ?? {};
-        const merged = { ...existing, ...override };
-        const next = { ...prev, [activityId]: merged };
-        saveActivityOverrides(next).catch((error) => {
-          if (__DEV__) {
-            console.warn('[MapPreferences] Failed to persist activity override:', error);
-          }
-        });
-        return next;
-      });
-    },
-    [saveActivityOverrides]
-  );
-
-  // Clear per-activity map override, the saved camera with it
-  const clearActivityOverride = useCallback(
-    async (activityId: string) => {
-      setActivityOverrides((prev) => {
-        const next = { ...prev };
-        delete next[activityId];
-        saveActivityOverrides(next).catch((error) => {
-          if (__DEV__) {
-            console.warn('[MapPreferences] Failed to persist activity override removal:', error);
-          }
-        });
-        return next;
-      });
-      await deleteCameraOverride(activityId);
-    },
-    [saveActivityOverrides]
-  );
-
-  // A saved camera is a 3D render of the activity, so the camera and the mode
-  // are written together and a capture never leaves the activity drawn flat.
-  const captureActivityCamera = useCallback(
-    (activityId: string, camera: TerrainCamera) => {
-      setActivityOverride(activityId, { terrain3D: true });
-      void setCameraOverride(activityId, camera);
-    },
-    [setActivityOverride]
-  );
-
-  // Undo of a capture: the mode and the camera go back to what they were.
-  const restoreActivityCamera = useCallback(
-    (activityId: string, previous: ActivityCameraState) => {
-      setActivityOverrides((prev) => {
-        const entry: ActivityMapOverride = { ...prev[activityId] };
-        if (previous.terrain3D === undefined) delete entry.terrain3D;
-        else entry.terrain3D = previous.terrain3D;
-        const next = { ...prev };
-        if (entry.style === undefined && entry.terrain3D === undefined) {
-          delete next[activityId];
-        } else {
-          next[activityId] = entry;
-        }
-        saveActivityOverrides(next).catch((error) => {
-          if (__DEV__) {
-            console.warn('[MapPreferences] Failed to persist activity override:', error);
-          }
-        });
-        return next;
-      });
-      void (previous.camera
-        ? setCameraOverride(activityId, previous.camera)
-        : deleteCameraOverride(activityId));
-    },
-    [saveActivityOverrides]
-  );
-
-  const cameras = useSyncExternalStore(subscribeCameraOverrides, getCameraOverridesSnapshot);
-  const getActivityCamera = useCallback(
-    (activityId: string): TerrainCamera | undefined => cameras.get(activityId),
-    [cameras]
-  );
-
-  // Check if an activity has a per-activity override
-  const hasActivityOverride = useCallback(
-    (activityId: string): boolean => {
-      return activityId in activityOverrides;
-    },
-    [activityOverrides]
-  );
-
-  // Get the override for an activity (if any)
-  const getActivityOverride = useCallback(
-    (activityId: string): ActivityMapOverride | undefined => {
-      return activityOverrides[activityId];
-    },
-    [activityOverrides]
-  );
+  const {
+    setActivityOverride,
+    clearActivityOverride,
+    captureActivityCamera,
+    restoreActivityCamera,
+    getActivityCamera,
+    hasActivityOverride,
+    getActivityOverride,
+  } = useActivityMapOverrides({
+    activityOverrides,
+    setActivityOverrides,
+    readSucceeded,
+    loadStored,
+  });
 
   // Check if any activity type has 3D terrain enabled (not 'off')
   const isAnyTerrain3DEnabled = useMemo(() => {

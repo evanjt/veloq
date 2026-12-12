@@ -136,19 +136,7 @@ link_container() {
 require_current_install() {
   local lock="$MAIN/package-lock.json" record="$MAIN/node_modules/.package-lock.json" stale
   [ -f "$lock" ] && [ -f "$record" ] || return 0
-  stale=$(node -e '
-    const fs = require("fs");
-    const pinned = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).packages || {};
-    const installed = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).packages || {};
-    for (const [path, entry] of Object.entries(installed)) {
-      if (!entry.version) continue;
-      const locked = (pinned[path] || {}).version;
-      if (locked !== entry.version) {
-        console.log(`${path} installed ${entry.version}, lockfile ${locked || "has none"}`);
-        process.exit(1);
-      }
-    }
-  ' "$lock" "$record") || {
+  stale=$(node "$SCRIPTS/install-drift.mjs" "$lock" "$record") || {
     say "the main checkout's install does not match its lockfile: $stale"
     say "run npm ci in $MAIN, then provision again."
     return 1

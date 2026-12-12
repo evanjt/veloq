@@ -605,11 +605,6 @@ impl Class {
         Self::ALL.into_iter().find(|class| class.token() == token)
     }
 
-    /// Whether confirming the run reads the entry again and stores or links it.
-    pub fn is_taken(self) -> bool {
-        matches!(self, Self::New | Self::Enhances)
-    }
-
     /// The outcome an entry confirming leaves alone is recorded with.
     fn settled_outcome(self) -> Option<Outcome> {
         match self {

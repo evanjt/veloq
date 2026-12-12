@@ -64,7 +64,7 @@ import type { UnreadableOriginal } from '../../src/features/settings/lib/unreada
 const STATUS_POLL_MS = 1000;
 const GATHER_LIMIT_MS = 3000;
 /** How long the page waits for the phone before it says the app has to be open, not in the background. */
-export const STILL_WAITING_MS = 30_000;
+const STILL_WAITING_MS = 30_000;
 /** A phone that refuses a browser stays silent, so an unanswered offer counts as a drop. */
 const ANSWER_LIMIT_MS = 15000;
 /** About a year. A browser whose certificate runs out links again. */
@@ -209,7 +209,7 @@ export type ImportPreview = NonNullable<Methods['import.preview']['result']['pre
  * The phase an import ends in: the athlete's own stop is `cancelled`, a stop the phone made
  * (`unreadable`, `unstorable`) is `stopped`, and anything else is `finished`.
  */
-export function importEndPhase(job: Methods['import.status']['result']): Upload['phase'] {
+function importEndPhase(job: Methods['import.status']['result']): Upload['phase'] {
   if (job.stopped === 'cancelled') return 'cancelled';
   return job.stopped ? 'stopped' : 'finished';
 }
@@ -1392,7 +1392,7 @@ export function createSession(env: Environment): Session {
                   return;
                 }
               }
-              show({ phase: 'sending' });
+              show({ phase: 'sending', done: 0 });
               await sendArchive({
                 file,
                 sha256,
@@ -1589,7 +1589,7 @@ export function createSession(env: Environment): Session {
 }
 
 /** What the phone lists this browser as. */
-export function browserName(agent: string) {
+function browserName(agent: string) {
   const browser = /Firefox\//.test(agent)
     ? 'Firefox'
     : /Edg\//.test(agent)

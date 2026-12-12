@@ -1,4 +1,6 @@
-import type { ActivityType, RecordingStatus } from '@/types';
+import type { RoutePath } from '@/shared/app/navigation';
+import type { RecordingStatus } from '../types';
+import type { ActivityType } from '@/types';
 
 /**
  * Where a way back into the session in the store leads. A stopped ride is still
@@ -14,7 +16,7 @@ export function sessionReturnRoute({
   status: RecordingStatus;
   activityType: ActivityType | null;
   savedToLibrary?: boolean;
-}): string | null {
+}): RoutePath | null {
   if (status === 'stopped') return savedToLibrary ? null : '/recording/review';
   if ((status === 'recording' || status === 'paused') && activityType) {
     return `/recording/${activityType}`;

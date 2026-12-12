@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 
-import type { DayActivitiesInput } from '@/app/sheets/day-activities';
+import type { DayActivitiesInput } from '@/features/activity/lib/dayActivitiesSheet';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { navigateTo } from '@/shared/app/navigation';
 
@@ -21,7 +21,7 @@ export function useOpenDayActivities(): (activities: DayActivity[]) => Promise<b
         navigateTo(`/activity/${first.id}`);
         return true;
       }
-      const result = await openSheet<DayActivitiesInput, string>('sheets/day-activities', {
+      const result = await openSheet('sheets/day-activities', {
         activities,
       });
       if (result.kind !== 'selected') return false;

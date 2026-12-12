@@ -3,8 +3,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { debug } from '@/shared/debug/debug';
-import { isActivityType, type RecordingBackup } from '@/types';
-import type { ReviewDraft } from '../../types';
+import { isActivityType } from '@/types';
+import type { ReviewDraft, RecordingBackup } from '../../types';
 import { replaceFile } from '@/shared/native/replaceFile';
 import { safeJsonParse } from '@/shared/validation/validation';
 import { documentFile } from './recordingFiles';

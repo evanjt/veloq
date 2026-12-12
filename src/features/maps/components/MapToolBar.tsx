@@ -23,7 +23,7 @@ import { layers, spacing, themePalette, typography } from '@/theme';
 /** The hint's tone: a prompt, a caution about the selection, or why the tool cannot save. */
 export type MapToolHintTone = 'muted' | 'warning' | 'error';
 
-export interface MapToolBarProps {
+interface MapToolBarProps {
   /** The tool's name with its live length, from `mapToolTitle`. */
   title: string;
   hint: string;
@@ -51,7 +51,7 @@ export interface MapToolBarProps {
 }
 
 /** A title line and a hint line between the bar's padding: 76. */
-export const MAP_TOOL_BAR_HEIGHT =
+const MAP_TOOL_BAR_HEIGHT =
   typography.bodyBold.lineHeight + typography.caption.lineHeight + spacing.xsPlus + 2 * spacing.md;
 
 export function MapToolBar({

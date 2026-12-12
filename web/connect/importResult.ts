@@ -18,17 +18,20 @@ export type ResultRow =
 export const RESULT_FILTERS = ['all', 'stored', 'duplicate', 'failed'] as const;
 export type ResultFilter = (typeof RESULT_FILTERS)[number];
 
-/** The table's rows: the stored activities as the phone lists them, then the failures. */
-export function resultRows(status: ImportStatus): ResultRow[] {
+/**
+ * The table's rows: the stored activities as the phone lists them, then the failures. An import the
+ * phone stopped before it walked anything answers with neither list, which reads as no rows.
+ */
+export function resultRows(status: Partial<Pick<ImportStatus, 'rows' | 'failures'>>): ResultRow[] {
   return [
-    ...status.rows.map((row): ResultRow => ({
+    ...(status.rows ?? []).map((row): ResultRow => ({
       outcome: row.outcome === 'duplicate' ? 'duplicate' : 'stored',
       id: row.key,
       name: row.name,
       date: row.date,
       sportType: row.sportType,
     })),
-    ...status.failures.map((failure): ResultRow => ({
+    ...(status.failures ?? []).map((failure): ResultRow => ({
       outcome: 'failed',
       name: failure.name,
       reason: failure.reason,
@@ -39,6 +42,14 @@ export function resultRows(status: ImportStatus): ResultRow[] {
 /** The rows `filter` keeps. */
 export const rowsShown = (rows: readonly ResultRow[], filter: ResultFilter): ResultRow[] =>
   filter === 'all' ? [...rows] : rows.filter((row) => row.outcome === filter);
+
+/** How many rows each filter keeps, `all` included. */
+export const outcomeCounts = (rows: readonly ResultRow[]): Record<ResultFilter, number> => ({
+  all: rows.length,
+  stored: rowsShown(rows, 'stored').length,
+  duplicate: rowsShown(rows, 'duplicate').length,
+  failed: rowsShown(rows, 'failed').length,
+});
 
 /** The columns the table sorts by. */
 export type ResultSortKey = 'date' | 'name' | 'outcome';

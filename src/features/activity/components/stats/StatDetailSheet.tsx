@@ -5,19 +5,16 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Card, Divider, Dot, SheetHeader } from '@/shared/ui';
-import { Txt, textTone } from '@/shared/ui/Txt';
-import { Icon } from '@/shared/ui/Icon';
+import { Divider, Dot, RowGroup, SheetHeader } from '@/shared/ui';
+import { Txt } from '@/shared/ui/Txt';
 import { StatTile } from '@/shared/ui/StatTile';
 import {
   chartStreamColour,
-  iconSize,
   layout,
   type Palette,
   spacing,
   themedStyles,
   typography,
-  sizes,
 } from '@/theme';
 import type { StatDetail } from './types';
 
@@ -36,9 +33,6 @@ export function StatDetailSheet({ stat, isDark, onClose }: StatDetailSheetProps)
       <SheetHeader title={stat.title} onClose={onClose} />
       <View style={styles.body}>
         <View style={styles.valueRow}>
-          <View testID="stat-icon-disc" style={styles.iconContainer}>
-            <Icon name={stat.icon} size={iconSize.xl} color={styles.icon.color} />
-          </View>
           <View style={styles.value}>
             <StatTile
               testID="stat-detail-value"
@@ -65,25 +59,26 @@ export function StatDetailSheet({ stat, isDark, onClose }: StatDetailSheetProps)
           </Txt>
         ) : null}
 
-        {stat.explanation ? (
-          <View style={styles.explanationBox}>
-            <Card variant="tinted" padding="sm">
-              <View style={styles.explanationHeader}>
-                <Icon
-                  name="information-outline"
-                  size={iconSize.sm}
-                  color={textTone('secondary', isDark)}
-                />
-                <Txt role="captionBold" tone="secondary">
-                  {t('activity.whatIsThis')}
-                </Txt>
-              </View>
-              <Txt role="bodyCompact" tone="secondary">
-                {stat.explanation}
-              </Txt>
-            </Card>
+        {stat.groups?.map((group, g) => (
+          <View key={group.title} testID={`stat-group-${g}`} style={styles.group}>
+            <Txt role="captionBold" tone="secondary" style={styles.groupTitle}>
+              {group.title}
+            </Txt>
+            <RowGroup inset="none">
+              {group.rows.map((row, i) => (
+                <View key={row.label} style={styles.groupRow}>
+                  <StatTile
+                    testID={`stat-group-${g}-row-${i}`}
+                    layout="row"
+                    size="sm"
+                    label={row.label}
+                    value={row.value}
+                  />
+                </View>
+              ))}
+            </RowGroup>
           </View>
-        ) : null}
+        ))}
 
         {stat.details && stat.details.length > 0 ? (
           <View style={styles.detailsList}>
@@ -99,6 +94,17 @@ export function StatDetailSheet({ stat, isDark, onClose }: StatDetailSheetProps)
                 <Divider style={styles.detailDivider} />
               </View>
             ))}
+          </View>
+        ) : null}
+
+        {stat.explanation ? (
+          <View testID="stat-explanation" style={styles.explanation}>
+            <Txt role="captionBold" tone="secondary" style={styles.explanationHeading}>
+              {t('activity.whatIsThis')}
+            </Txt>
+            <Txt role="bodyCompact" tone="secondary">
+              {stat.explanation}
+            </Txt>
           </View>
         ) : null}
       </View>
@@ -119,40 +125,24 @@ const makeStyles = (palette: Palette) => {
       alignItems: 'center',
       marginBottom: spacing.md,
     },
-    iconContainer: {
-      width: sizes.iconTileLg,
-      height: sizes.iconTileLg,
-      borderRadius: layout.borderRadius,
-      backgroundColor: palette.fillNeutral,
-      justifyContent: 'center',
-      alignItems: 'center',
-      marginRight: spacing.md,
-    },
-    icon: {
-      color: palette.textSecondary,
-    },
     value: {
       flex: 1,
     },
     provenance: {
       ...typography.caption,
       color: palette.textSecondary,
-      textAlign: 'center',
       marginBottom: spacing.md,
     },
     context: {
       ...typography.bodySmallBold,
-      textAlign: 'center',
       color: palette.textPrimary,
       marginBottom: spacing.md,
     },
-    explanationBox: {
+    explanation: {
+      marginTop: spacing.md,
       marginBottom: spacing.md,
     },
-    explanationHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xsPlus,
+    explanationHeading: {
       marginBottom: spacing.xs,
     },
     detailsList: {
@@ -161,8 +151,17 @@ const makeStyles = (palette: Palette) => {
     detailRow: {
       paddingTop: spacing.sm,
     },
+    groupRow: {
+      paddingVertical: spacing.sm,
+    },
     detailDivider: {
       marginTop: spacing.sm,
+    },
+    group: {
+      marginBottom: spacing.md,
+    },
+    groupTitle: {
+      marginBottom: spacing.xs,
     },
   });
 };

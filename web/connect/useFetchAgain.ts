@@ -12,7 +12,7 @@ import type { BulkAction } from './ui/DataTable';
 import { useQueries, useWrite } from './useRead';
 
 /** How often the job's progress is read while it runs. */
-export const FETCH_POLL_MS = 1000;
+const FETCH_POLL_MS = 1000;
 
 type Running = { done: number; total: number };
 

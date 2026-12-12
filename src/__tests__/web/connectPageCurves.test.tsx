@@ -95,9 +95,58 @@ const answer = {
   ],
 };
 
+const heartCurve = (secs: number[], bpm: number[], ids: string[], owed: number) => ({
+  sport: 'Ride',
+  secs,
+  bpm,
+  activityIds: ids,
+  activities: {},
+  startDate: null,
+  endDate: null,
+  days: 30,
+  owed,
+  computedAt: 0,
+  source: 'veloq',
+});
+
+const heartAnswer = {
+  curves: [
+    {
+      power: null,
+      pace: null,
+      hr: heartCurve([60, 300, 1200], [182, 165, 151], ['h1', 'h2', 'h3'], 0),
+    },
+    {
+      power: null,
+      pace: null,
+      hr: heartCurve([300, 1200], [170, 158], ['h4', 'h5'], 40),
+    },
+  ],
+  checkpoints: [
+    {
+      kind: 'duration',
+      checkpoint: 300,
+      windows: [
+        {
+          effort: effort(165, 'h2'),
+          change: null,
+          changeText: null,
+          best: false,
+        },
+        {
+          effort: effort(170, 'h4'),
+          change: 5,
+          changeText: { metricText: '+5 bpm', imperialText: '+5 bpm' },
+          best: true,
+        },
+      ],
+    },
+  ],
+};
+
 const results = demoResults() as unknown as Record<string, unknown>;
-const handler = (method: string) => {
-  if (method === 'fitness.curveSet') return answer;
+const handlerOf = (reply: unknown) => (method: string) => {
+  if (method === 'fitness.curveSet') return reply;
   if (method in results) return results[method];
   throw new Error(`unexpected read ${method}`);
 };
@@ -130,8 +179,11 @@ async function settle() {
   }
 }
 
-async function mount(hash = '#/curves?range=last30Days&w=prior,y2025') {
-  const stand = fakePhone(handler);
+async function mount(
+  hash = '#/curves?range=last30Days&w=prior,y2025',
+  { reply = answer, methods }: { reply?: unknown; methods?: readonly string[] } = {}
+) {
+  const stand = fakePhone(handlerOf(reply), methods);
   let root!: ReactTestRenderer;
   await act(async () => {
     root = create(
@@ -151,6 +203,13 @@ async function mount(hash = '#/curves?range=last30Days&w=prior,y2025') {
 
 const textOf = (node: ReactTestInstance | string): string =>
   typeof node === 'string' ? node : node.children.map(textOf).join('');
+
+/** The phone's method list without `fitness.hrCurve`, and with it. */
+const WITHOUT_HR = ['fitness.curveSet', 'fitness.powerCurve', 'fitness.paceCurve'];
+const WITH_HR = [...WITHOUT_HR, 'fitness.hrCurve'];
+
+/** Everything the rendered page holds as text and labels, for finding a control by its words. */
+const shown = (root: ReactTestRenderer): string => JSON.stringify(root.toJSON());
 
 describe('the Curves page', () => {
   it('asks once for all three windows', async () => {
@@ -209,5 +268,42 @@ describe('the Curves page', () => {
       cell?.props.onClick();
     });
     expect(textOf(root.root)).toContain('preview:b2');
+  });
+
+  it('offers heart rate in the kind switch only when the phone lists fitness.hrCurve', async () => {
+    const without = await mount('#/curves', { methods: WITHOUT_HR });
+    expect(shown(without.root)).toContain('connectPage.compare.curve.power');
+    expect(shown(without.root)).toContain('connectPage.compare.curve.pace');
+    expect(shown(without.root)).not.toContain('connectPage.compare.curve.hr');
+    without.root.unmount();
+    const withIt = await mount('#/curves', { methods: WITH_HR });
+    expect(shown(withIt.root)).toContain('connectPage.compare.curve.hr');
+  });
+
+  it('asks power for an address naming heart rate when the phone does not list it', async () => {
+    const { stand } = await mount('#/curves?kind=hr', { methods: WITHOUT_HR });
+    const ask = stand.callsOf('fitness.curveSet')[0]?.params as { kind: string };
+    expect(ask.kind).toBe('power');
+  });
+
+  it('prints the count still owed in the legend row of a window that has activities owed', async () => {
+    const { root } = await mount('#/curves?kind=hr&range=last30Days&w=prior', {
+      reply: heartAnswer,
+    });
+    const row = (token: string) =>
+      root.root.findAll(
+        (n) => n.type === 'li' && n.props['data-window'] === token
+      )[0] as ReactTestInstance;
+    expect(textOf(row('prior'))).toContain('connectPage.curves.owed:{"count":40}');
+    expect(textOf(row('scope'))).not.toContain('connectPage.curves.owed');
+  });
+
+  it('prints heart rate figures in beats per minute', async () => {
+    const { root } = await mount('#/curves?kind=hr&range=last30Days&w=prior', {
+      reply: heartAnswer,
+    });
+    const cells = root.root.findAll((n) => n.type === 'td' && n.props['data-window']);
+    expect(textOf(cells[0] as ReactTestInstance)).toContain('165 bpm');
+    expect(textOf(cells[1] as ReactTestInstance)).toContain('170 bpm');
   });
 });

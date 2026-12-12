@@ -4,6 +4,7 @@ import {
   FfiTargetMetric,
   type FfiPlanLine,
   type FfiPlannedEvent,
+  type FfiStepBlock,
   type FfiStepTarget,
 } from 'veloqrs';
 import { formatDurationHuman } from '@/shared/format/format';
@@ -113,34 +114,12 @@ export function formatLineDuration(seconds: number): string {
 }
 
 /**
- * A plan line's duration in the workout syntax the uploaded description is
- * read back with ("1m30s"), which is not translated.
- */
-function workoutSyntaxDuration(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  if (m === 0) return `${s}s`;
-  return s === 0 ? `${m}m` : `${m}m${s}s`;
-}
-
-/**
  * A plan line as the engine reads it: the text with its duration in seconds after it, since the
  * duration is held apart from the text and the engine reads one string a line.
  */
 export function engineLineText(line: PlanLine): string {
   if (line.durationSeconds == null) return line.text;
   return `${line.text || 'Rest'} ${Math.round(line.durationSeconds)} sec`;
-}
-
-/** The description the uploaded activity carries: one line per plan line. */
-export function planText(lines: readonly PlanLine[]): string {
-  return lines
-    .map((l) =>
-      l.durationSeconds != null
-        ? `${l.text} ${workoutSyntaxDuration(l.durationSeconds)}`.trim()
-        : l.text
-    )
-    .join('\n');
 }
 
 export function startFollow(
@@ -233,15 +212,17 @@ export function remainingMetres(state: FollowState, distance: number | null): nu
 export function followablePlan(
   events: readonly FfiPlannedEvent[],
   eventId: number
-): { name: string; lines: PlanLine[] } | null {
+): { name: string; lines: PlanLine[]; bar: FfiStepBlock[] } | null {
   const event = events.find((e) => e.id === eventId);
   if (!event || event.lines.length === 0) return null;
-  return { name: event.name, lines: event.lines.map(planLine) };
+  return { name: event.name, lines: event.lines.map(planLine), bar: event.bar };
 }
 
 /** The plan a recording follows, frozen when it starts, and the progress through it. */
 export interface WorkoutFollow {
   name: string;
+  /** The engine's step bar for the plan, frozen with the lines; empty when none was stored. */
+  bar: readonly FfiStepBlock[];
   follow: FollowState;
 }
 
@@ -262,6 +243,16 @@ function isTarget(value: unknown): value is StepTarget {
   const a = t.absolute as Record<string, unknown> | null;
   return (
     !!a && finite(a.low) != null && finite(a.high) != null && (a.units === 'W' || a.units === 'bpm')
+  );
+}
+
+function isBlock(value: unknown): value is FfiStepBlock {
+  if (!value || typeof value !== 'object') return false;
+  const b = value as Record<string, unknown>;
+  return (
+    finite(b.seconds) != null &&
+    typeof b.rest === 'boolean' &&
+    (b.zone == null || finite(b.zone) != null)
   );
 }
 
@@ -294,8 +285,10 @@ export function readWorkoutFollow(value: unknown): WorkoutFollow | null {
   if (finite(f.startedAt) == null || finite(f.lineStartedAt) == null) return null;
   if (f.lineStartDistance !== null && finite(f.lineStartDistance) == null) return null;
   if (f.finishedAt !== null && finite(f.finishedAt) == null) return null;
+  const bar = Array.isArray(w.bar) && w.bar.every(isBlock) ? (w.bar as FfiStepBlock[]) : [];
   return {
     name: w.name,
+    bar,
     follow: {
       lines: f.lines,
       index,

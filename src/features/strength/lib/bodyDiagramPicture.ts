@@ -2,6 +2,7 @@ import { Skia, PaintStyle, ClipOp, type SkPath, type SkPicture } from '@shopify/
 import type { ExtendedBodyPart } from 'react-native-body-highlighter';
 
 import { bodyFills, type BodyGender, type BodySide } from './bodyFills';
+import { BODY_BOX } from './bodyScale';
 import { BODY_DRAWINGS } from './bodyPaths.generated';
 
 export { bodyFills };
@@ -15,9 +16,6 @@ interface BodyViewBox {
   width: number;
   height: number;
 }
-
-/** The diagram's layout box at scale 1, as the library sizes it. */
-export const BODY_BOX = { width: 200, height: 400 };
 
 /** The outline's stroke in layout points, whatever the drawing's scale. */
 const OUTLINE_WIDTH = 2;

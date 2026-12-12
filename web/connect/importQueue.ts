@@ -20,7 +20,7 @@ const sameEntry = (a: DroppedEntry, b: DroppedEntry) =>
   a.path === b.path && a.file.size === b.file.size;
 
 /** `queue` with the readable `dropped` added after it, a file already queued added once. */
-export function queueAdded(queue: ImportQueue, dropped: readonly DroppedEntry[]): ImportQueue {
+function queueAdded(queue: ImportQueue, dropped: readonly DroppedEntry[]): ImportQueue {
   const entries = [...queue.entries];
   const refused: string[] = [];
   for (const entry of dropped) {

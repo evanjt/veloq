@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Writes the landing guard list as it would stand after the proposed changes, for
-// `node scripts/run-guards.mjs --set landing --guards <file>`: the guards whose rule moves into
+// Writes the guard list as it would stand after the proposed changes, for
+// `node scripts/run-guards.mjs --set all --guards <file>`: the guards whose rule moves into
 // ESLint are left out, and each multi-rule family runs as one process through
 // guard-one-process.mjs. The prose, export-graph and engine-reach merges are not simulated.
 //
@@ -30,7 +30,7 @@ const FAMILIES = {
 };
 
 const all = JSON.parse(
-  execFileSync('node', ['scripts/run-guards.mjs', '--set', 'landing', '--json'], { encoding: 'utf8' })
+  execFileSync('node', ['scripts/run-guards.mjs', '--set', 'all', '--json'], { encoding: 'utf8' })
 );
 const out = [];
 const seen = new Set();
@@ -52,4 +52,4 @@ for (const g of all) {
   });
 }
 console.log(JSON.stringify(out, null, 1));
-console.error(`${all.length} landing guards now, ${out.length} proposed`);
+console.error(`${all.length} guards now, ${out.length} proposed`);

@@ -11,10 +11,15 @@ import { useTranslation } from 'react-i18next';
 import type { RangeCoverage } from 'veloqrs';
 
 import { Button, ChartCard, ChartSkeleton, ErrorState, selectLabel } from '@/shared/ui';
-import { WellnessTrendsChart, useWellnessSource, type TimeRange } from '@/features/wellness';
+import {
+  WellnessTrendsChart,
+  WELLNESS_ROW_MIN_HEIGHT,
+  useWellnessSource,
+  type TimeRange,
+} from '@/features/wellness';
+import { formatShortDateWithWeekday } from '@/shared/format/format';
 import type { WellnessData } from '@/types';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
-import type { SmoothingSheetInput } from '@/app/sheets/smoothing';
 import { subscribeToRestore } from '@/shared/storage/restoreSignal';
 import { getSmoothingChipLabel, type SmoothingWindow } from '@/shared/math/smoothing';
 import {
@@ -22,7 +27,9 @@ import {
   writeWellnessSmoothing,
 } from '@/features/fitness/lib/wellnessSmoothingPreference';
 
-const CHART_HEIGHT = 200;
+/** The four rows a typical library draws. */
+const SKELETON_ROWS = 4;
+const CHART_HEIGHT = SKELETON_ROWS * WELLNESS_ROW_MIN_HEIGHT;
 
 interface WellnessTrendsCardProps {
   wellness: WellnessData[] | undefined;
@@ -49,6 +56,7 @@ export function WellnessTrendsCard({
 }: WellnessTrendsCardProps) {
   const { t } = useTranslation();
   const source = useWellnessSource();
+  const [readoutDate, setReadoutDate] = useState<string | null>(null);
   // Null until the stored choice is read, so neither the chip nor the chart names a window the athlete did not pick.
   const [smoothingWindow, setSmoothingWindow] = useState<SmoothingWindow | null>(null);
   useEffect(() => {
@@ -68,7 +76,7 @@ export function WellnessTrendsCard({
   const openSheet = useSheetOpener();
   const pickSmoothing = useCallback(async () => {
     if (smoothingWindow === null) return;
-    const result = await openSheet<SmoothingSheetInput, SmoothingWindow>('sheets/smoothing', {
+    const result = await openSheet('sheets/smoothing', {
       window: smoothingWindow,
       timeRange,
     });
@@ -85,6 +93,7 @@ export function WellnessTrendsCard({
     <ChartCard
       blockId="wellness-trends"
       title={t('wellnessScreen.trends')}
+      subtitle={readoutDate ? formatShortDateWithWeekday(readoutDate) : undefined}
       accessory={
         chipLabel === null ? undefined : (
           <Button
@@ -116,6 +125,7 @@ export function WellnessTrendsCard({
           smoothingWindow={smoothingWindow}
           held={held}
           source={source}
+          onReadoutDate={setReadoutDate}
         />
       )}
     </ChartCard>

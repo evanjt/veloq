@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { isAutoBackupEnabled, turnOnAutoBackup } from '@/features/settings/lib/autobackup';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
-import { openRecoverySetupStep } from '@/features/settings/lib/recoverySetup';
+import { openRecoverySetupStep } from '@/features/settings/lib/backup/recoverySetup';
 import { Card } from '@/shared/ui';
 import { ButtonRow } from '@/shared/ui/ButtonRow';
 import { Icon } from '@/shared/ui/Icon';

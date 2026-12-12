@@ -1,11 +1,12 @@
 import { create } from 'zustand';
 
 import { getSetting, removeSetting, setSetting } from '@/shared/storage';
-// Deep store import (same pattern as settings/lib/backup.ts): the recording
+// Deep store import (same pattern as settings/lib/backup/backup.ts): the recording
 // barrel would pull UI components into this lib-level module graph.
-import { SENSOR_STALE_MS, useRecordingStore } from '@/features/recording';
+import { SENSOR_STALE_MS, useRecordingStore } from '@/features/recording/light';
 import {
   chooseSensorSource,
+  recordingStreamOf,
   sensorSourceKey,
   type SensorSource,
   type SensorSourceOrigin,
@@ -202,8 +203,7 @@ export const useSensorStore = create<SensorState>((set, get) => ({
 
     // The recording store's sample-and-hold is the one live copy, with the one
     // stale window, and every tile and the recorder read it.
-    const recordingKind = kind === 'heartRate' ? 'heartrate' : kind;
-    useRecordingStore.getState().setSensorSample(recordingKind, value);
+    useRecordingStore.getState().setSensorSample(recordingStreamOf(kind), value);
   },
 
   dropSources: (sensorId) => {

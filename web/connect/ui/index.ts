@@ -25,6 +25,7 @@ export {
   DataTable,
   type BulkAction,
   type Column,
+  type RowGroup,
   type SortDirection,
   type TableLabels,
 } from './DataTable';

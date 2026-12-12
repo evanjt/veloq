@@ -26,13 +26,13 @@ import { getEngine } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { platformRecordUri } from '@/shared/storage/platformRecord';
 import { excludeExistingFromBackup } from '@/shared/native/backupExclusion';
-import { inBackupSlot } from '@/features/settings/lib/backupSlot';
-import { readBackupSeal, SEAL_WITHHELD } from '@/features/settings/lib/backupSeal';
+import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
+import { readBackupSeal, SEAL_WITHHELD } from '@/features/settings/lib/backup/backupSeal';
 import { debug } from '@/shared/debug/debug';
 import type { BackupBackend, BackupEntry } from './backends/types';
 import { backupCarriers } from './backends/carriers';
 import { removePlainBackups } from './backends/plainBackups';
-import { forgetOwedPackOffer } from '@/features/settings/lib/owedPackLedger';
+import { forgetOwedPackOffer } from '@/features/settings/lib/backup/owedPackLedger';
 import { forgetBackupFolder } from './backends/folderBackend';
 import { forgetGoogleDrive } from './backends/googleDriveBackend';
 import {
@@ -41,8 +41,6 @@ import {
   isBackupTransferError,
   type BackupFailureKind,
 } from './backends/errors';
-import { getWebdavConfig } from './webdavConfig';
-import { getGoogleDriveAccount } from './googleDriveAccount';
 import {
   carriersOwedObjects,
   carryOwedObjects,
@@ -51,56 +49,60 @@ import {
   ridePackStagingUri,
 } from './ridePacks';
 import { repairFromCarrierPacks } from './packRepair';
-import { ICLOUD_CONTAINER } from './backends/icloudBackend';
 import { zipFingerprint, type ZipFingerprint } from './zipFingerprint';
-import { backupFolderTarget } from '@/shared/native/backupFolder';
 import { readBackCopyUri } from '@/shared/storage/cacheFiles';
 import { TIME } from '@/shared/app/time';
 import { errorMessage } from '@/shared/format/errorMessage';
+import { plainPath } from '@/shared/native/plainPath';
+import {
+  DEVICE_FAILURE_ID,
+  SETTING_AUTO_BACKUP_ENABLED,
+  SETTING_DESTINATION_STAMPS,
+  SETTING_ICLOUD_ENABLED,
+  SETTING_ICLOUD_NOTICE_ANSWERED,
+  SETTING_LAST_BACKUP,
+  SETTING_LAST_FAILURE,
+  SETTING_OWED_CARRIERS,
+  SETTING_PLATFORM_RECORD_ANSWERED,
+  SETTING_RETIRED_BACKEND_ID,
+  SETTING_WAITING_ON_KEY,
+  anythingOwedDue,
+  backupMovedListeners,
+  clearBackupFailure,
+  getLastBackupTimestamp,
+  getOwedCarriers,
+  isAutoBackupEnabled,
+  notifyPausedForKey,
+  owedCarriersDue,
+  recordBackupFailure,
+  recordDeviceFailure,
+  stampDestination,
+  writeOwedCarriers,
+  writeWaitingOnKey,
+} from './backupLedger';
+
+export {
+  answerBackupMovedNotice,
+  backupMovedNoticeDue,
+  getBackupFailures,
+  getDestinationLastBackup,
+  getLastBackupFailure,
+  getLastBackupTimestamp,
+  hasEarlierIcloudBackups,
+  isAutoBackupEnabled,
+  isBackupPausedForRecoveryKey,
+  pruneStaleDestinationStamps,
+  subscribeBackupMovedNotice,
+  subscribeBackupPausedForKey,
+} from './backupLedger';
+export type { BackupDestination, BackupFailure } from './backupLedger';
 
 const log = debug.create('AutoBackup');
 
 const APP_VERSION = Constants.expoConfig?.version ?? '0.0.0';
 
-const SETTING_LAST_BACKUP = '__last_auto_backup';
-/** Retired: the carrier set replaced the single chosen backend. */
-const SETTING_RETIRED_BACKEND_ID = '__backup_backend';
-const SETTING_AUTO_BACKUP_ENABLED = '__auto_backup_enabled';
-// Diagnostic state rather than a preference, so deliberately not in PREFERENCE_KEYS
-const SETTING_LAST_FAILURE = '__last_backup_failure';
-/**
- * When each destination last took a backup, and which server or folder that
- * was. A carrier's stamp is the time its copy read back the same as the zip.
- */
-const SETTING_DESTINATION_STAMPS = '__last_backup_by_destination';
-/** Set once the platform zip is this library's own, or its offer was answered. */
-const SETTING_PLATFORM_RECORD_ANSWERED = '__platform_record_answered';
-/**
- * Held by an older build for the iCloud Drive switch. Nothing reads it now, and a wipe
- * still forgets it with the other backup settings.
- */
-const SETTING_ICLOUD_ENABLED = '__backup_icloud_enabled';
-/** Set once the athlete has answered the notice that backups no longer go to iCloud Drive. */
-const SETTING_ICLOUD_NOTICE_ANSWERED = '__backup_icloud_notice_answered';
-
-/** The carrier ids still owed the last zip, as a JSON array. */
-const SETTING_OWED_CARRIERS = '__backup_owed_carriers';
-/**
- * Set while a run has waited on the recovery key and no sealed run has since
- * completed. A scheduled run has no caller to show it to, so the backup screen
- * and the settings row read it from here.
- */
-const SETTING_WAITING_ON_KEY = '__backup_waiting_on_key';
-/** Told whenever the pause for the recovery key may have started or lifted. */
-const pausedForKeyListeners = new Set<() => void>();
-
 const MIN_INTERVAL_MS = TIME.DAY; // 24 hours
 const STALE_INTERVAL_MS = 7 * TIME.DAY; // 7 days
-
-/** Check if auto-backup is enabled (defaults to false). */
-export function isAutoBackupEnabled(): boolean {
-  return settings.getSetting(SETTING_AUTO_BACKUP_ENABLED) === '1';
-}
 
 /** Enable or disable auto-backup. */
 export function setAutoBackupEnabled(enabled: boolean): void {
@@ -168,272 +170,10 @@ export function markPlatformRecordAnswered(): void {
   settings.setSetting(SETTING_PLATFORM_RECORD_ANSWERED, '1');
 }
 
-/** Get timestamp of the last auto-backup, or null if never. */
-export function getLastBackupTimestamp(): number | null {
-  const value = settings.getSetting(SETTING_LAST_BACKUP);
-  return value != null ? Number(value) : null;
-}
-
-/** A place a run writes to: the device backup's zip, or one of the carriers. */
-export type BackupDestination = 'device' | 'webdav' | 'folder' | 'googleDrive';
-
-interface DestinationStamp {
-  at: number;
-  to: string;
-}
-
-/**
- * The server or folder a destination writes to now, or null when it is not set
- * up. A stamp is shown only while this still matches, so a new server or folder
- * starts with no date rather than the old one's.
- */
-function destinationTarget(id: string): string | null {
-  switch (id) {
-    case 'device':
-      return 'device';
-    case 'webdav':
-      return getWebdavConfig()?.url ?? null;
-    case 'folder':
-      return backupFolderTarget();
-    case 'googleDrive':
-      return getGoogleDriveAccount();
-    case 'icloud':
-      // No run writes there now. The stamp stays as the record of the earlier copies.
-      return ICLOUD_CONTAINER;
-    default:
-      return null;
-  }
-}
-
-function readDestinationStamps(): Record<string, DestinationStamp> {
-  const raw = settings.getSetting(SETTING_DESTINATION_STAMPS);
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw) as Record<string, DestinationStamp>;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeDestinationStamps(stamps: Record<string, DestinationStamp>): void {
-  settings.setSetting(SETTING_DESTINATION_STAMPS, JSON.stringify(stamps));
-}
-
-function stampDestination(id: string, at: number): void {
-  const to = destinationTarget(id);
-  if (to === null) return;
-  writeDestinationStamps({ ...readDestinationStamps(), [id]: { at, to } });
-}
-
-/** Whether a run once wrote a backup to iCloud Drive, which stays readable for a restore. */
-export function hasEarlierIcloudBackups(): boolean {
-  return readDestinationStamps().icloud !== undefined;
-}
-
-/**
- * Whether the athlete is still owed the one notice that automatic backups no
- * longer go to iCloud Drive: on iOS, auto-backup on, the iCloud switch not
- * turned off, an earlier run stamped there and the notice not yet answered.
- */
-export function backupMovedNoticeDue(platform: string): boolean {
-  return (
-    platform === 'ios' &&
-    isAutoBackupEnabled() &&
-    settings.getSetting(SETTING_ICLOUD_ENABLED) !== '0' &&
-    hasEarlierIcloudBackups() &&
-    settings.getSetting(SETTING_ICLOUD_NOTICE_ANSWERED) !== '1'
-  );
-}
-
-const backupMovedListeners = new Set<() => void>();
-
-/** Calls `listener` whenever the notice is answered or the settings are forgotten. */
-export function subscribeBackupMovedNotice(listener: () => void): () => void {
-  backupMovedListeners.add(listener);
-  return () => backupMovedListeners.delete(listener);
-}
-
-/** Record that the athlete answered the notice, by choosing a destination or dismissing it. */
-export function answerBackupMovedNotice(): void {
-  settings.setSetting(SETTING_ICLOUD_NOTICE_ANSWERED, '1');
-  backupMovedListeners.forEach((listener) => listener());
-}
-
-function stampMatchesTarget(
-  id: string,
-  stamp: DestinationStamp | undefined
-): stamp is DestinationStamp {
-  const to = destinationTarget(id);
-  return !!stamp && to !== null && stamp.to === to && typeof stamp.at === 'number';
-}
-
-/**
- * Removes the stamp of every destination whose server, folder or account is no
- * longer the one set up, so the engine's backup screen read lists only
- * destinations that still hold the date it shows. The targets live in the
- * keychain and settings, which the engine cannot compare.
- */
-export function pruneStaleDestinationStamps(): void {
-  const stamps = readDestinationStamps();
-  const kept = Object.fromEntries(
-    Object.entries(stamps).filter(([id, stamp]) => stampMatchesTarget(id, stamp))
-  );
-  if (Object.keys(kept).length === Object.keys(stamps).length) return;
-  writeDestinationStamps(kept);
-}
-
-/** When this destination, as it is set up now, last took a backup, or null. */
-export function getDestinationLastBackup(id: BackupDestination): number | null {
-  const stamp = readDestinationStamps()[id];
-  return stampMatchesTarget(id, stamp) ? stamp.at : null;
-}
-
 /** Read records awaiting a matching activity or ground for the backup screen. */
 export async function getUnplacedBackupRecords(): Promise<FfiUnplacedRecord[]> {
   const engine = getEngine();
   return engine ? engine.getUnplacedBackupRecords() : [];
-}
-
-export interface BackupFailure {
-  kind: BackupFailureKind;
-  status: number | null;
-  /** Epoch millis of the attempt */
-  at: number;
-}
-
-/**
- * The failures that need the user to act, by carrier id.
- *
- * Only permanent failures are kept. A backup that lost the network will be
- * retried without anyone doing anything, so standing text about it would be
- * noise rather than information.
- */
-export function getBackupFailures(): Record<string, BackupFailure> {
-  const raw = settings.getSetting(SETTING_LAST_FAILURE);
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw) as Record<string, BackupFailure>;
-    const failures: Record<string, BackupFailure> = {};
-    for (const [id, failure] of Object.entries(parsed ?? {})) {
-      if (typeof failure?.kind === 'string') failures[id] = failure;
-    }
-    return failures;
-  } catch {
-    return {};
-  }
-}
-
-/** The most recent failure across carriers, or null. */
-export function getLastBackupFailure(): BackupFailure | null {
-  const all = Object.values(getBackupFailures());
-  if (all.length === 0) return null;
-  return all.reduce((latest, next) => (next.at > latest.at ? next : latest));
-}
-
-function writeBackupFailures(failures: Record<string, BackupFailure>): void {
-  settings.setSetting(
-    SETTING_LAST_FAILURE,
-    Object.keys(failures).length === 0 ? '' : JSON.stringify(failures)
-  );
-}
-
-function clearBackupFailure(carrierId: string): void {
-  const failures = getBackupFailures();
-  if (!(carrierId in failures)) return;
-  delete failures[carrierId];
-  writeBackupFailures(failures);
-}
-
-/** The id the run's own failure is kept under, beside the carriers' ids. */
-const DEVICE_FAILURE_ID = 'device';
-
-/** A run that could not write the record archive on this phone, whatever the cause. */
-function recordDeviceFailure(): void {
-  writeBackupFailures({
-    ...getBackupFailures(),
-    [DEVICE_FAILURE_ID]: { kind: 'device', status: null, at: Date.now() },
-  });
-}
-
-function recordBackupFailure(carrierId: string, error: unknown): void {
-  if (!isBackupTransferError(error) || !error.permanent) return;
-  writeBackupFailures({
-    ...getBackupFailures(),
-    [carrierId]: { kind: error.kind, status: error.status, at: Date.now() },
-  });
-}
-
-/**
- * The carriers a run could not hand the zip to, for a reason that passes or
- * for a sign-in that lapsed.
- */
-function getOwedCarriers(): string[] {
-  const raw = settings.getSetting(SETTING_OWED_CARRIERS);
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    // An older build may have owed a carrier this one no longer has, such as iCloud Drive.
-    const known = new Set(backupCarriers.map((carrier) => carrier.id));
-    return Array.isArray(parsed)
-      ? parsed.filter((id): id is string => typeof id === 'string' && known.has(id))
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * The owed carriers a trigger sends to. One whose sign-in lapsed is waiting on
- * the athlete and goes when they sign in again, rather than on every trigger.
- */
-function owedCarriersDue(): string[] {
-  const failures = getBackupFailures();
-  return getOwedCarriers().filter((id) => failures[id]?.kind !== 'signin');
-}
-
-/** Whether a carrier is owed the record or a ride pack a trigger can send. */
-function anythingOwedDue(): boolean {
-  const known = new Set(backupCarriers.map((carrier) => carrier.id));
-  return owedCarriersDue().length > 0 || carriersOwedObjects().some((id) => known.has(id));
-}
-
-function notifyPausedForKey(): void {
-  pausedForKeyListeners.forEach((listener) => listener());
-}
-
-function writeWaitingOnKey(waiting: boolean): void {
-  const value = waiting ? '1' : '0';
-  if (settings.getSetting(SETTING_WAITING_ON_KEY) === value) return;
-  settings.setSetting(SETTING_WAITING_ON_KEY, value);
-  notifyPausedForKey();
-}
-
-/**
- * Whether automatic backup is on but its runs are held until the recovery key
- * is saved. Turning automatic backup off ends the pause from the athlete's side,
- * so the flag alone does not decide it.
- */
-export function isBackupPausedForRecoveryKey(): boolean {
-  return isAutoBackupEnabled() && settings.getSetting(SETTING_WAITING_ON_KEY) === '1';
-}
-
-/**
- * Call `listener` whenever the pause for the recovery key may have started or
- * lifted, including when automatic backup is switched on or off, so a screen
- * reads it again without waiting for a focus. Returns the function that stops it.
- */
-export function subscribeBackupPausedForKey(listener: () => void): () => void {
-  pausedForKeyListeners.add(listener);
-  return () => {
-    pausedForKeyListeners.delete(listener);
-  };
-}
-
-function writeOwedCarriers(ids: string[]): void {
-  const value = ids.length === 0 ? '' : JSON.stringify(ids);
-  if ((settings.getSetting(SETTING_OWED_CARRIERS) ?? '') === value) return;
-  settings.setSetting(SETTING_OWED_CARRIERS, value);
 }
 
 /** Whether the automatic schedule is due a run. */
@@ -579,7 +319,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     await inBackupSlot(() =>
       libraryMoved()
         ? Promise.resolve()
-        : engine.runRecordBackup(plainUriPath(recordPath), RecordScope.Automatic, seal)
+        : engine.runRecordBackup(plainPath(recordPath), RecordScope.Automatic, seal)
     );
     if (libraryMoved()) return NOTHING_WRITTEN;
     const writtenUri = platformRecordUri(sealed) ?? recordPath;
@@ -723,7 +463,7 @@ async function carryRidePacks(
   if (libraryMoved()) return;
   try {
     await carryStagedPacks(
-      (dir, sealed) => engine.runPackBackup(plainUriPath(dir), sealed),
+      (dir, sealed) => engine.runPackBackup(plainPath(dir), sealed),
       seal,
       recipients,
       absent,
@@ -764,10 +504,6 @@ async function pruneCarrier(carrier: BackupBackend, writtenId: string): Promise<
   } catch (error) {
     log.warn(`Pruning old backups on ${carrier.id} failed:`, errorMessage(error));
   }
-}
-
-function plainUriPath(uri: string): string {
-  return uri.startsWith('file://') ? uri.slice(7) : uri;
 }
 
 /**

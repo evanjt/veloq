@@ -2,25 +2,24 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { runWhenIdle } from '@/shared/async/runWhenIdle';
-import { useAuthStore } from '@/shared/app/AuthStore';
+import { selectDemoBannerShown, useAuthStore } from '@/shared/app/AuthStore';
 import { NoticeBanner } from '@/shared/ui/NoticeBanner';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { clearDemoData } from '@/shared/storage';
 import { engineErrorKey } from '@/shared/native/engineError';
 import { inform } from '@/shared/ui/dialog';
 
-export function DemoBanner() {
+/**
+ * Leaves demo mode for a sign-in and wipes the demo library. Every control
+ * that offers a sign-in from demo takes this path, so the wipe is owned here.
+ */
+export function useLeaveDemo(): () => Promise<void> {
   const { t } = useTranslation();
-  const isDemoMode = useAuthStore((state) => state.isDemoMode);
-  const hideDemoBanner = useAuthStore((state) => state.hideDemoBanner);
   const exitDemoMode = useAuthStore((state) => state.exitDemoMode);
   const queryClient = useQueryClient();
   const resetSyncDateRange = useSyncDateRange((state) => state.reset);
 
-  // Don't render if not in demo mode or if banner is hidden
-  if (!isDemoMode || hideDemoBanner) return null;
-
-  const handlePress = async () => {
+  return async () => {
     await exitDemoMode();
     resetSyncDateRange();
     // Defer data clearing until the navigation interaction completes. Calling
@@ -41,6 +40,15 @@ export function DemoBanner() {
       }
     });
   };
+}
+
+export function DemoBanner() {
+  const { t } = useTranslation();
+  const demoBannerShown = useAuthStore(selectDemoBannerShown);
+  const handlePress = useLeaveDemo();
+
+  // Don't render if not in demo mode or if banner is hidden
+  if (!demoBannerShown) return null;
 
   return (
     <NoticeBanner

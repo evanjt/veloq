@@ -25,7 +25,7 @@ export function OfflineRow() {
   const palette = isDark ? darkColors : colors;
 
   return (
-    <SettingsCard spaceAbove="md">
+    <SettingsCard>
       <Row testID="settings-offline-row">
         <Icon name="cloud-off-outline" size={iconSize.lg} color={palette.warningText} />
         <View style={styles.text}>

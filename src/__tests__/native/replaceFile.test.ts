@@ -30,7 +30,7 @@ describe('replaceFile', () => {
     await replaceFile('file:///docs/a.json.tmp', 'file:///docs/a.json');
 
     expect(native.replaceFile).toHaveBeenCalledWith('/docs/a.json.tmp', '/docs/a.json');
-    expect(mockRequireNativeModule).toHaveBeenCalledWith('VeloqBackupExclusion');
+    expect(mockRequireNativeModule).toHaveBeenCalledWith('VeloqReplaceFile');
     expect(FileSystem.moveAsync).not.toHaveBeenCalled();
   });
 

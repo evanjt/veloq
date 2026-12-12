@@ -1,7 +1,6 @@
 /**
- * What the insights header's information button says, and the card at the foot
- * of the Strength sub-tab. The Insights list leads with its cards, so its
- * explanation lives only behind the button.
+ * What the insights header's information button says on each sub-tab. No list
+ * ends in an explanation card, so each explanation lives only behind the button.
  *
  * There is one button and it sits above the tab strip, so it opens on all five
  * sub-tabs. The disclaimer belongs on every one of them. The ranking
@@ -16,27 +15,41 @@
 import type { ParseKeys, TFunction } from 'i18next';
 
 import type { Explanation, ExplanationRow } from '@/shared/ui/ExplanationCard';
+import { routesExplanation, sectionsExplanation } from '@/features/routes/light';
 import type { InsightCategory } from '../types';
 import type { WellnessSourceKind } from '@/features/wellness';
 
 /** The sub-tabs the header sits above. */
-export type InsightsTab = 'insights' | 'strength' | 'routes' | 'sections';
+type InsightsTab = 'insights' | 'strength' | 'routes' | 'sections';
 
 /**
- * `wellness` is the source that serves the library's wellness, which the
- * sources line names as the source of HRV.
+ * What the header's button opens for the active sub-tab: the generic body with its disclaimer,
+ * then the explanation that sub-tab owns. `wellness` is the source that serves the library's
+ * wellness, which the sources line names as the source of HRV.
  */
-export function aboutInsightsBody(
+export function aboutInsights(
   t: TFunction,
   tab: InsightsTab,
   wellness: WellnessSourceKind = null
-): string {
-  const body = t('insights.aboutBody') as string;
-  if (tab !== 'insights') return body;
-  const explained = insightsExplanation(t, wellness).rows.map((row) =>
-    row.label ? `${row.label}: ${row.text}` : row.text
-  );
-  return [body, t('insights.aboutRanking') as string, ...explained].join('\n\n');
+): Explanation {
+  const lead: ExplanationRow[] = [{ key: 'about', text: t('insights.aboutBody') as string }];
+  let own: readonly ExplanationRow[];
+  switch (tab) {
+    case 'insights':
+      lead.push({ key: 'ranking', text: t('insights.aboutRanking') as string });
+      own = insightsExplanation(t, wellness).rows;
+      break;
+    case 'strength':
+      own = strengthExplanation(t).rows;
+      break;
+    case 'routes':
+      own = routesExplanation(t).rows;
+      break;
+    case 'sections':
+      own = sectionsExplanation(t).rows;
+      break;
+  }
+  return { title: t('insights.aboutTitle') as string, rows: [...lead, ...own] };
 }
 
 /** The kinds the Insights card explains, each covering one or more categories. */
@@ -127,7 +140,7 @@ export function insightsExplanation(
   };
 }
 
-/** The card at the foot of the Strength sub-tab. */
+/** What the Strength sub-tab's explanation says. */
 export function strengthExplanation(t: TFunction): Explanation {
   return {
     title: t('insights.explanation.strengthTitle') as string,

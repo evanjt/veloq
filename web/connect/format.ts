@@ -94,12 +94,6 @@ export function paceText(minutes: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
-/** The axis unit that ticks a stored m/s speed on round km/h or mph, as `kmh` writes it. */
-export const speedAxisUnit = (): { kind: 'linear'; factor: number } => ({
-  kind: 'linear',
-  factor: units === 'imperial' ? 3600 / METRES_PER_MILE : 3.6,
-});
-
 /** A speed in metres a second as a number in the unit `speedUnit` names, for an axis titled with it. */
 export const speedValue = (speed: number) =>
   units === 'imperial' ? (speed * 3600) / METRES_PER_MILE : speed * 3.6;

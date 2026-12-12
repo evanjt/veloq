@@ -16,7 +16,7 @@ import { join } from 'node:path';
 
 import { gitFreeEnv, initFixtureRepo } from '../__shared__/gitFixture';
 
-const SCRIPT = join(__dirname, '../../../scripts/lint-maestro-open-link.mjs');
+const SCRIPT = join(__dirname, '../../../scripts/lint-source-rules.mjs');
 
 const roots: string[] = [];
 
@@ -33,7 +33,7 @@ function fixture(files: Record<string, string>): string {
 
 function runGuard(root: string): { status: number; output: string } {
   try {
-    const output = execFileSync('node', [SCRIPT, '--root', root], {
+    const output = execFileSync('node', [SCRIPT, '--rule', 'maestro-open-link', '--root', root], {
       env: gitFreeEnv(),
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],

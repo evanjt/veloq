@@ -46,6 +46,7 @@ const REGENERATE = `
 import { readFileSync, writeFileSync } from 'node:fs';
 const lines = readFileSync('src/methods.src', 'utf8').trim().split('\\n');
 writeFileSync('web/connect/schema.json', 'gen:' + lines.join(' ') + '\\n');
+writeFileSync('modules/veloqrs/cpp/generated/veloqrs.hpp', 'hpp:' + lines.join(' ') + '\\n');
 `;
 
 function locale(keys: Record<string, string>): string {
@@ -60,11 +61,13 @@ function conflicted(): { root: string; claudeMarker: string; files: string } {
   copyReal(root, 'scripts/land-resolve.sh');
   copyReal(root, 'scripts/bounded-step.sh');
   copyReal(root, 'scripts/merge-locale-json.mjs');
+  copyReal(root, 'scripts/lib/generated-files.txt');
   write(root, 'scripts/provision-job-tree.sh', '#!/bin/sh\nexit 0\n', 0o755);
   write(root, 'scripts/regenerate-link-files.mjs', REGENERATE);
   write(root, 'bin/claude', `#!/bin/sh\ntouch ${claudeMarker}\nexit 0\n`, 0o755);
   write(root, 'src/methods.src', 'a\nmid\nz\n');
   write(root, 'web/connect/schema.json', 'gen:a mid z\n');
+  write(root, 'modules/veloqrs/cpp/generated/veloqrs.hpp', 'hpp:a mid z\n');
   write(root, 'src/i18n/locales/en.json', locale({ first: '1', last: '9' }));
   runGit(['init', '-q', '-b', 'main'], root);
   runGit(['add', '-A'], root);
@@ -72,11 +75,13 @@ function conflicted(): { root: string; claudeMarker: string; files: string } {
   runGit(['checkout', '-q', '-b', 'job'], root);
   write(root, 'src/methods.src', 'a\nmid\nz\nc\n');
   write(root, 'web/connect/schema.json', 'gen:a mid z c\n');
+  write(root, 'modules/veloqrs/cpp/generated/veloqrs.hpp', 'hpp:a mid z c\n');
   write(root, 'src/i18n/locales/en.json', locale({ first: '1', fromJob: 'j', last: '9' }));
   runGit(['commit', '-q', '-am', 'Job'], root);
   runGit(['checkout', '-q', 'main'], root);
   write(root, 'src/methods.src', 'a\nb\nmid\nz\n');
   write(root, 'web/connect/schema.json', 'gen:a b mid z\n');
+  write(root, 'modules/veloqrs/cpp/generated/veloqrs.hpp', 'hpp:a b mid z\n');
   write(root, 'src/i18n/locales/en.json', locale({ first: '1', fromMain: 'm', last: '9' }));
   runGit(['commit', '-q', '-am', 'Main'], root);
   const pick = spawnSync('git', ['cherry-pick', 'job'], { cwd: root, env: gitFreeEnv() });
@@ -105,6 +110,7 @@ describe('land resolver settles derived files itself', () => {
   it('regenerates a generated file and unions locale keys with no model call', () => {
     const { root, claudeMarker, files } = conflicted();
     expect(files).toContain('web/connect/schema.json');
+    expect(files).toContain('modules/veloqrs/cpp/generated/veloqrs.hpp');
     expect(files).toContain('src/i18n/locales/en.json');
 
     const run = resolver(root, files);
@@ -113,6 +119,9 @@ describe('land resolver settles derived files itself', () => {
     expect(existsSync(claudeMarker)).toBe(false);
     expect(runGit(['diff', '--name-only', '--diff-filter=U'], root).trim()).toBe('');
     expect(readFileSync(join(root, 'web/connect/schema.json'), 'utf8')).toBe('gen:a b mid z c\n');
+    expect(readFileSync(join(root, 'modules/veloqrs/cpp/generated/veloqrs.hpp'), 'utf8')).toBe(
+      'hpp:a b mid z c\n'
+    );
     const keys = Object.keys(
       JSON.parse(readFileSync(join(root, 'src/i18n/locales/en.json'), 'utf8'))
     );
@@ -154,6 +163,7 @@ describe('land resolver settles the engine pin', () => {
     const claudeMarker = join(root, 'claude.called');
     copyReal(root, 'scripts/land-resolve.sh');
     copyReal(root, 'scripts/bounded-step.sh');
+    copyReal(root, 'scripts/lib/generated-files.txt');
     write(root, 'scripts/provision-job-tree.sh', '#!/bin/sh\nexit 0\n', 0o755);
     write(root, 'bin/claude', `#!/bin/sh\ntouch ${claudeMarker}\nexit 0\n`, 0o755);
     write(root, 'README.md', 'x\n');

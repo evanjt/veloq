@@ -8,34 +8,43 @@ import { formatWeight } from '@/shared/format/weight';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { Row, SheetHeader, sheetScrollProps } from '@/shared/ui';
-import { ALL_DATA_FIELDS, CALORIES_ASSUMED_AGE, useCaloriesWeight } from '@/features/recording';
+import {
+  ALL_DATA_FIELDS,
+  CALORIES_ASSUMED_AGE,
+  groupDataFields,
+  useCaloriesWeight,
+} from '@/features/recording';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import type { DataFieldType } from '@/types';
 import { goBack } from '@/shared/app/navigation';
 
 /**
  * The data field picker for a recording tile, a sheet route opened with `openSheet` and answered
- * with the chosen `DataFieldType`.
+ * with the chosen `DataFieldType`. The fields are listed under their group captions.
  */
 
-export interface FieldPickerSheetInput {
-  selectedField: DataFieldType | null;
-  /** Fields the list leaves out, so adding a tile offers only a field not yet shown. */
-  excludedFields?: readonly DataFieldType[];
-}
+type PickerEntry =
+  { kind: 'header'; key: string; title: string } | { kind: 'field'; field: DataFieldType };
 
 function FieldPickerSheetContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const { input, resolve } = useSheetRequest<FieldPickerSheetInput, DataFieldType>();
+  const { input, resolve } = useSheetRequest<'sheets/field-picker'>();
   const selectedField = input?.selectedField ?? null;
   const fields = ALL_DATA_FIELDS.filter((f) => !input?.excludedFields?.includes(f));
+  const entries: PickerEntry[] = groupDataFields(fields).flatMap((group) => [
+    {
+      kind: 'header' as const,
+      key: group.key,
+      title: t(`recording.fieldGroups.${group.key}`),
+    },
+    ...group.fields.map((field) => ({ kind: 'field' as const, field })),
+  ]);
   const caloriesWeight = useCaloriesWeight();
   const isMetric = useMetricSystem();
 
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const accentText = isDark ? darkColors.actionLink : colors.actionLink;
 
   return (
     <View style={styles.sheet}>
@@ -46,26 +55,32 @@ function FieldPickerSheetContent() {
       />
       <FlatList
         testID="field-picker-list"
-        data={fields}
-        keyExtractor={(item) => item}
+        data={entries}
+        keyExtractor={(entry) => (entry.kind === 'header' ? `header-${entry.key}` : entry.field)}
         style={styles.list}
-        initialNumToRender={fields.length}
+        initialNumToRender={entries.length}
         {...sheetScrollProps}
         renderItem={({ item }) => {
-          const isSelected = item === selectedField;
+          if (item.kind === 'header') {
+            return (
+              <Text style={[styles.sectionHeader, { color: textSecondary }]}>{item.title}</Text>
+            );
+          }
+          const field = item.field;
+          const isSelected = field === selectedField;
           return (
             <Row
               behaviour="select"
               selected={isSelected}
-              accessibilityLabel={t(`recording.fields.${item}`)}
-              testID={`field-option-${item}`}
-              onPress={() => resolve(item)}
+              accessibilityLabel={t(`recording.fields.${field}`)}
+              testID={`field-option-${field}`}
+              onPress={() => resolve(field)}
             >
               <View style={styles.rowLabel}>
-                <Text style={[styles.rowText, { color: isSelected ? accentText : textPrimary }]}>
-                  {t(`recording.fields.${item}`)}
+                <Text style={[styles.rowText, { color: textPrimary }]}>
+                  {t(`recording.fields.${field}`)}
                 </Text>
-                {item === 'calories' ? (
+                {field === 'calories' ? (
                   <Text style={[styles.rowNote, { color: textSecondary }]}>
                     {t('recording.caloriesMethod', { age: CALORIES_ASSUMED_AGE })}
                     {caloriesWeight.assumed
@@ -91,6 +106,10 @@ const styles = StyleSheet.create({
   },
   list: {
     paddingHorizontal: spacing.md,
+  },
+  sectionHeader: {
+    ...typography.sectionHeader,
+    paddingTop: spacing.md,
   },
   rowLabel: {
     flex: 1,

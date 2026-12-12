@@ -5,9 +5,8 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { type Palette, spacing, themedStyles, typography } from '@/theme';
 import { CurveChart, useChartColors } from '@/shared/charts';
-import { CurveEmptyState } from './CurveEmptyState';
-import { ChartReadout, ErrorState, Row, SwitchRow, textStyle } from '@/shared/ui';
-import { CurveLoadingPlaceholder } from './CurveLoadingPlaceholder';
+import { CurveStates, curveStateOf } from './CurveStates';
+import { ChartReadout, Row, SwitchRow, textStyle } from '@/shared/ui';
 import {
   CURVE_PLOT_HEIGHT,
   paceAxisUnit,
@@ -73,13 +72,8 @@ export function PaceCurveChart({
 
   const {
     data: curve,
-    isLoading,
     isPlaceholderData,
-    error,
-    coverage,
-    bodyStatus,
-    retryBody,
-    refetch,
+    ...query
   } = usePaceCurve({
     sport,
     days,
@@ -206,40 +200,16 @@ export function PaceCurveChart({
     }
   }, [displayData]);
 
-  const awaitingBody = bodyStatus === 'waiting' && chartData.length === 0;
-
-  if (isLoading || awaitingBody) {
+  const curveState = curveStateOf(query, chartData.length > 0);
+  if (curveState) {
     return (
-      <View style={styles.container}>
-        <CurveLoadingPlaceholder plotHeight={plotHeight} />
-      </View>
-    );
-  }
-
-  if (error) {
-    return (
-      <View style={[styles.container, { minHeight: plotHeight }]}>
-        <ErrorState
-          variant="inline"
-          error={error}
-          onRetry={() => void refetch()}
-          testID="pace-curve-failed"
-        />
-      </View>
-    );
-  }
-
-  if (chartData.length === 0) {
-    return (
-      <View style={styles.container}>
-        <CurveEmptyState
-          coverage={coverage}
-          bodyStatus={bodyStatus}
-          onRetry={retryBody}
-          testIDPrefix="pace-curve"
-          emptyTitle={t('stats.noPaceData')}
-        />
-      </View>
+      <CurveStates
+        state={curveState}
+        query={query}
+        plotHeight={plotHeight}
+        testIDPrefix="pace-curve"
+        emptyTitle={t('stats.noPaceData')}
+      />
     );
   }
 

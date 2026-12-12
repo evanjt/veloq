@@ -15,6 +15,7 @@ import type {
   FfiActivityEdit,
   FfiActivityIndicator,
   FfiActivityNewGround,
+  FfiActivitySectionCounts,
   FfiActivityNotification,
   FfiPulledRideEntry,
   FfiActivityRecord,
@@ -25,6 +26,8 @@ import type {
   FfiFeedCardsPage,
   FfiFeedFilterBounds,
   FfiFeedFilters,
+  FfiLabelChange,
+  FfiLibraryLabel,
   FfiPreviewTrack,
   FfiStrengthCardSummary,
 } from '../generated/veloqrs';
@@ -215,6 +218,61 @@ export function setActivityEdit(
   }
 }
 
+/** A label write's answer, or the engine's sentence for why it refused. */
+export type LabelWrite<T> = { ok: true; value: T } | { ok: false; reason: string };
+
+/**
+ * The engine's words for a refusal. Across the binding an error's `message` is
+ * the variant's name, and the sentence is in `inner.msg`.
+ */
+function refusalOf(e: unknown): string {
+  const msg = (e as { inner?: { msg?: unknown } } | null)?.inner?.msg;
+  if (typeof msg === 'string') return msg;
+  return e instanceof Error ? e.message : String(e);
+}
+
+function labelWrite<T>(host: DelegateHost, name: string, run: () => T): LabelWrite<T> {
+  if (!host.ready) return { ok: false, reason: 'engine not ready' };
+  try {
+    const value = host.timed(name, run);
+    host.notifyAll('activities');
+    return { ok: true, value };
+  } catch (e) {
+    return { ok: false, reason: refusalOf(e) };
+  }
+}
+
+/**
+ * Add labels to activities and take labels off them, as one change that writes every activity or
+ * none. Answers, per label, the activities it changed, which an undo reverses.
+ */
+export function setActivityLabels(
+  host: DelegateHost,
+  activityIds: string[],
+  add: string[],
+  remove: string[]
+): LabelWrite<FfiLabelChange[]> {
+  return labelWrite(host, 'setActivityLabels', () =>
+    host.engine.activities().setActivityLabels(activityIds, add, remove)
+  );
+}
+
+/** Rename a label everywhere, merging it into `to` when that is held. The activities it changed. */
+export function renameLabel(host: DelegateHost, from: string, to: string): LabelWrite<string[]> {
+  return labelWrite(host, 'renameLabel', () => host.engine.activities().renameLabel(from, to));
+}
+
+/** Take a label off every activity. The activities that carried it. */
+export function removeLabel(host: DelegateHost, label: string): LabelWrite<string[]> {
+  return labelWrite(host, 'removeLabel', () => host.engine.activities().removeLabel(label));
+}
+
+/** Every label of the library with how many activities carry it, the most used first. */
+export function getLibraryLabels(host: DelegateHost): FfiLibraryLabel[] {
+  if (!host.ready) return [];
+  return host.timed('libraryLabels', () => host.engine.activities().libraryLabels());
+}
+
 /**
  * Hand the engine one exercise session from a health platform's store. Throws
  * while the engine is not open, so a read never moves its token past a session
@@ -261,6 +319,8 @@ export interface ActivityHighlightsBundle {
   newGround: FfiActivityNewGround[];
   /** One row per strength activity among the ids, with what its feed card paints. */
   strengthCards: FfiStrengthCardSummary[];
+  /** Each activity's sections counted by card, a section crossed both ways once. */
+  sectionCounts: FfiActivitySectionCounts[];
 }
 
 /**
@@ -273,7 +333,13 @@ export function getActivityHighlightsBundle(
   activityIds: string[]
 ): ActivityHighlightsBundle {
   if (!host.ready || activityIds.length === 0) {
-    return { indicators: [], routeHighlights: [], newGround: [], strengthCards: [] };
+    return {
+      indicators: [],
+      routeHighlights: [],
+      newGround: [],
+      strengthCards: [],
+      sectionCounts: [],
+    };
   }
   return host.timed('getActivityHighlightsBundle', () =>
     host.engine.activities().getHighlightsBundle(activityIds)
@@ -359,7 +425,13 @@ export function getFeedCards(
 }
 
 /** Filters that pass every row. */
-export const NO_FEED_FILTERS: FfiFeedFilters = { figures: [], sports: [], devices: [], flags: [] };
+export const NO_FEED_FILTERS: FfiFeedFilters = {
+  figures: [],
+  sports: [],
+  devices: [],
+  flags: [],
+  labels: [],
+};
 
 function windowQuery(oldestTs: number, newestTs: number): FfiActivityBodiesQuery {
   return { oldestTs, newestTs, needle: '', sportFamilies: [], offset: 0, filters: NO_FEED_FILTERS };
@@ -378,7 +450,7 @@ export type FeedCardsSearch = Pick<
   | 'maxDistance'
   | 'minMovingTime'
   | 'maxMovingTime'
-> & { filters?: FfiFeedFilters };
+> & { filters?: Partial<FfiFeedFilters> };
 
 /**
  * The feed's search and sport family chips over every stored activity as
@@ -392,7 +464,10 @@ export function searchFeedCards(
 ): FfiFeedCardsPage | undefined {
   if (!host.ready) return undefined;
   return host.timed('searchFeedCards', () =>
-    host.engine.activities().getFeedCards({ ...query, filters: query.filters ?? NO_FEED_FILTERS })
+    host.engine.activities().getFeedCards({
+      ...query,
+      filters: { ...NO_FEED_FILTERS, ...query.filters },
+    })
   );
 }
 

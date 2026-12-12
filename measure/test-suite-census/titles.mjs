@@ -6,6 +6,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const CASE = /\b(?:it|test|vaultIt|vaultTest)((?:\.[A-Za-z]+)*)\s*\(/g;
 const TITLE = /^\s*\(?\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/;
@@ -30,7 +31,7 @@ function afterCall(source, open) {
   return source.length;
 }
 
-function caseTitles(source) {
+export function caseTitles(source) {
   const titles = [];
   for (const match of source.matchAll(CASE)) {
     const lineStart = source.lastIndexOf('\n', match.index) + 1;
@@ -43,20 +44,24 @@ function caseTitles(source) {
   return titles;
 }
 
-const args = process.argv.slice(2);
-if (args.length === 0) {
-  console.error('usage: node measure/test-suite-census/titles.mjs FILE_OR_DIR...');
-  process.exit(2);
-}
+function main() {
+  const args = process.argv.slice(2);
+  if (args.length === 0) {
+    console.error('usage: node measure/test-suite-census/titles.mjs FILE_OR_DIR...');
+    process.exit(2);
+  }
 
-const missing = args.filter((path) => !existsSync(path));
-if (missing.length) {
-  console.error(`no such file or directory: ${missing.join(', ')}`);
-  process.exit(1);
-}
+  const missing = args.filter((path) => !existsSync(path));
+  if (missing.length) {
+    console.error(`no such file or directory: ${missing.join(', ')}`);
+    process.exit(1);
+  }
 
-for (const file of args.flatMap((path) => testFiles(resolve(path)))) {
-  for (const title of caseTitles(readFileSync(file, 'utf8'))) {
-    console.log(`${relative(process.cwd(), file)}\t${title}`);
+  for (const file of args.flatMap((path) => testFiles(resolve(path)))) {
+    for (const title of caseTitles(readFileSync(file, 'utf8'))) {
+      console.log(`${relative(process.cwd(), file)}\t${title}`);
+    }
   }
 }
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) main();

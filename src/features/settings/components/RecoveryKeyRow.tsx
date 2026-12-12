@@ -1,55 +1,19 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
+import React, { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { router } from 'expo-router';
 
-import { Button, Row, Txt } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
-import { useTheme } from '@/shared/app';
-import { colors, darkColors, iconSize } from '@/theme';
+import { NavRow } from '@/shared/ui';
 import { confirmAction } from '@/shared/ui/dialog';
 import { formatFullDate } from '@/shared/format/format';
-import { backupKey, type RecoveryStatus } from '@/features/settings/lib/backupKey';
-import { settingsStyles } from './settingsStyles';
+import { backupKey, type RecoveryStatus } from '@/features/settings/lib/backup/backupKey';
 
 /**
- * The recovery key as the key owner holds it: Not saved or Saved on its date,
- * and while unsaved that backups wait on it. A tap opens the key behind the
- * device lock, and Change makes a new one.
+ * The destructive confirm behind Change, shared by the row and the recovery
+ * key screen, so both ask the same question and make the same new key.
  */
-export function RecoveryKeyRow() {
+export function useConfirmChangeRecoveryKey(): () => void {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
-  const [status, setStatus] = useState<RecoveryStatus | null>(null);
-
-  const readStatus = useCallback(() => {
-    let active = true;
-    backupKey
-      .recoveryStatus()
-      .then((read) => {
-        if (active) setStatus(read);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  // Read again on every write of the key, so a key just confirmed reads Saved.
-  useEffect(() => {
-    let release = readStatus();
-    const unsubscribe = backupKey.onRecoveryStatusChanged(() => {
-      release();
-      release = readStatus();
-    });
-    return () => {
-      release();
-      unsubscribe();
-    };
-  }, [readStatus]);
-
-  const handleChange = useCallback(() => {
+  return useCallback(() => {
     confirmAction({
       title: t('backup.recoveryKeyChangeTitle'),
       message: t('backup.recoveryKeyChangeMessage'),
@@ -60,48 +24,28 @@ export function RecoveryKeyRow() {
       },
     });
   }, [t]);
+}
+
+/**
+ * The recovery key as the key owner holds it: Not saved, or Saved on its date.
+ * One target opens the key screen, where the key is shown and changed. The
+ * status is read once by the screen that also leads with it, so the row and
+ * that lead agree.
+ */
+export function RecoveryKeyRow({ status }: { status: RecoveryStatus | null }) {
+  const { t } = useTranslation();
 
   const state = status?.saved
     ? t('backup.recoveryKeySavedOn', { date: formatFullDate(status.savedOn) })
     : t('backup.recoveryKeyNotSaved');
-  const consequence = status && !status.saved ? t('backup.recoveryKeyConsequence') : null;
-  const iconColor = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
-    <Row
+    <NavRow
       testID="backup-recovery-key"
+      icon="key-outline"
+      title={t('backup.sectionRecoveryKey')}
+      subtitle={state}
       onPress={() => router.push('/recovery-key')}
-      behaviour="navigate"
-      accessibilityLabel={t('backup.sectionRecoveryKey')}
-      accessibilityValue={consequence ? `${state}. ${consequence}` : state}
-      accessory={
-        <Button
-          testID="backup-recovery-key-change"
-          label={t('backup.recoveryKeyChange')}
-          variant="ghost"
-          size="sm"
-          onPress={handleChange}
-        />
-      }
-    >
-      <Icon name="key-outline" size={iconSize.lg} color={iconColor} />
-      <View style={styles.fill}>
-        <Text
-          testID="backup-recovery-key-status"
-          style={[settingsStyles.actionRowText, isDark && settingsStyles.textLight]}
-        >
-          {state}
-        </Text>
-        {consequence ? (
-          <Txt testID="backup-recovery-key-consequence" role="caption" tone="secondary">
-            {consequence}
-          </Txt>
-        ) : null}
-      </View>
-    </Row>
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  fill: { flex: 1 },
-});

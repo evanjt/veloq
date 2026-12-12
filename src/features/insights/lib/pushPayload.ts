@@ -7,10 +7,6 @@
  * flat. The worker sends `{ event_type, athlete_id, activity_id }`.
  */
 
-import type { FitnessPlace } from '@/shared/app/fitnessEntry';
-import { HISTORY_RANGE_PARAM } from '@/shared/app/historyRangeParam';
-import { parseSystemLink, RECORDING_ENTRY_SCREEN } from '@/shared/app/systemLink';
-
 export type PushPayloadShape = 'dataString' | 'body' | 'flat' | 'nested' | 'none';
 
 /** What a link wake names: the wake id, and whether the page asked for a notification. */
@@ -189,105 +185,4 @@ export function tapTargetFromPushData(data: unknown): PushTapTarget | null {
   }
 
   return null;
-}
-
-/**
- * Whether an entry may open in the library signed in now: only when it names
- * that athlete. The tray can outlive the library it came from, when a wipe's
- * dismissal fails or a push lands before the previous athlete's token is
- * unregistered, and an entry that names nobody predates the stamp. Signed out,
- * nothing opens, whichever form the absence takes.
- */
-export function isForSignedInAthlete(
-  named: string | undefined,
-  signedIn: string | null | undefined
-): boolean {
-  return !!signedIn && named === signedIn;
-}
-
-/**
- * The query parameter naming the athlete on the activity link the native
- * Android poster opens (`ActivityNotificationPoster.kt`).
- */
-export const ACTIVITY_LINK_ATHLETE_PARAM = 'athlete';
-
-function linkAthlete(query: string | undefined): string | undefined | null {
-  let named: string | undefined | null = null;
-  for (const pair of (query ?? '').split('&')) {
-    const [key, value = ''] = pair.split('=');
-    if (key !== ACTIVITY_LINK_ATHLETE_PARAM) continue;
-    try {
-      named = decodeURIComponent(value.replace(/\+/g, ' ')) || undefined;
-    } catch {
-      named = undefined;
-    }
-  }
-  return named;
-}
-
-/**
- * The routes a link from outside the app may open: the screens a widget, a
- * notification, the sign-in callback or a test flow publishes, each one a
- * screen with its own way back. A sheet, the recording review and the login
- * screen are reached only from inside the app, and a sheet opened cold has no
- * request to answer and renders nothing.
- */
-const ENTRY_ROUTES: readonly RegExp[] = [
-  /^$/,
-  /^(fitness|insights|map)$/,
-  /^(activity|route|recordings)\/[^/]+$/,
-  /^section\/((history|laps)\/)?[^/]+$/,
-  RECORDING_ENTRY_SCREEN,
-  /^(record|recordings|routes)$/,
-  /^oauth\/callback$/,
-  /^(settings|account|about|display-settings|cache-settings|summary-card-settings)$/,
-  /^(notification-settings|backup-settings)$/,
-];
-
-/** The developer screens, which a link opens only for a developer. */
-const DEVELOPER_ROUTES = /^(debug|detection-preview|route-grouping-preview|linked-devices)$/;
-
-/**
- * The deep link to open, or null to open the app where it is.
- *
- * Only a route the app publishes as an entry opens; a link to a sheet, the
- * recording review, the login screen or any route not on that list opens
- * nothing. The developer screens open only when `developer` holds, which the
- * caller decides from the unlocked debug switch or the development build.
- *
- * The native Android entry opens its activity by link rather than through the
- * tap handler, so the link carries the athlete and passes the same check. An
- * activity link that names another athlete, or names none after the parameter
- * is present, opens nothing; one without the parameter is the app's or a
- * widget's own and passes. A link to the retired summary route is checked the
- * same way and sent to the activity. A link to the retired health tab, whose
- * cards and charts the fitness tab now holds under the same chart names, is
- * sent to fitness with its query and, unless it names a page, the calendar
- * page. A chart it names still opens on the page that draws that chart.
- */
-export function openableSystemPath(
-  path: string,
-  signedIn: string | null | undefined,
-  developer = false
-): string | null {
-  const { route, screen } = parseSystemLink(path);
-  const retiredHealth = /^training\/?(?:\?([^#]*))?(?:#.*)?$/.exec(route);
-  if (retiredHealth) {
-    const query = new URLSearchParams(retiredHealth[1] ?? '');
-    if (!query.has('tab')) query.set('tab', 'calendar' satisfies FitnessPlace);
-    return `/fitness?${query.toString()}`;
-  }
-  if (screen === 'sync-settings') return `/settings?${HISTORY_RANGE_PARAM}=1`;
-  const link = /^(activity|summary)\/([^/?#]+)\/?(?:\?([^#]*))?(?:#.*)?$/.exec(route);
-  if (!link) {
-    if (ENTRY_ROUTES.some((entry) => entry.test(screen))) return path;
-    return developer && DEVELOPER_ROUTES.test(screen) ? path : null;
-  }
-  const [, kind, id, query] = link;
-  const named = linkAthlete(query);
-  if (kind === 'summary') {
-    return isForSignedInAthlete(named ?? undefined, signedIn) ? `/activity/${id}` : null;
-  }
-  if (named === null) return path;
-  return isForSignedInAthlete(named, signedIn) ? path : null;
 }

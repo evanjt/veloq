@@ -8,14 +8,16 @@
  * is under the screen when it opens and back returns to it.
  */
 
-let pending: string | null = null;
+import type { RoutePath } from './navigation';
 
-export function setPostEntryRoute(route: string | null): void {
+let pending: RoutePath | null = null;
+
+export function setPostEntryRoute(route: RoutePath | null): void {
   pending = route;
 }
 
 /** The destination, once. A second call finds none. */
-export function takePostEntryRoute(): string | null {
+export function takePostEntryRoute(): RoutePath | null {
   const route = pending;
   pending = null;
   return route;

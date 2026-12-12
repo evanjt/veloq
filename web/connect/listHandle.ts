@@ -23,7 +23,7 @@ export function registerList(handle: ListHandle): () => void {
 }
 
 /** Send a list key to the primary list. False when no list is mounted. */
-export function driveList(action: 'next' | 'previous' | 'open'): boolean {
+function driveList(action: 'next' | 'previous' | 'open'): boolean {
   const handle = mounted[mounted.length - 1];
   if (!handle) return false;
   if (action === 'open') handle.open();

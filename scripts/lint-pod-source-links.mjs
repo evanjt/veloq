@@ -7,15 +7,13 @@
 // Android's Gradle follows links, which is why the same link looks right there.
 
 import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
 
 import { gitFreeEnv } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const POD_DIR = 'modules/veloqrs/ios/';
 
-const argv = process.argv.slice(2);
-const rootFlag = argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 
 const listing = execFileSync('git', ['ls-files', '-s', '-z', '--', POD_DIR], {
   cwd: root,

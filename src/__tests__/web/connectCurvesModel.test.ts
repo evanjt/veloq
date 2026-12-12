@@ -13,7 +13,9 @@ import {
   curvesChoices,
   curvesQuery,
   figuresAt,
+  kindsOffered,
   lineOf,
+  owedOf,
   positionsOf,
   type Answer,
 } from '../../../web/connect/curves';
@@ -40,6 +42,20 @@ describe('the curves address', () => {
     expect(choices.sport).toBe('Ride');
     expect(choices.extra).toEqual(['prior']);
     expect(curvesQuery(parse('#/curves'), curvesChoices(parse('#/curves'))).query).toEqual([]);
+  });
+});
+
+describe('the kinds the phone offers', () => {
+  it('offers heart rate only when the phone lists its curve method', () => {
+    const lists = (listed: readonly string[]) => (method: string) => listed.includes(method);
+    expect(kindsOffered(lists([]))).toEqual(['power', 'pace']);
+    expect(kindsOffered(lists(['fitness.hrCurve']))).toEqual(['power', 'pace', 'hr']);
+  });
+
+  it('falls back to power for an address naming heart rate the phone does not offer', () => {
+    const offered = kindsOffered(() => false);
+    expect(curvesChoices(parse('#/curves?kind=hr'), offered).kind).toBe('power');
+    expect(curvesChoices(parse('#/curves?kind=hr')).kind).toBe('hr');
   });
 });
 
@@ -104,6 +120,24 @@ describe('placing the answer', () => {
     expect(lineOf(answer, 0, 'power').xs).toEqual([60, 300]);
     expect(lineOf(answer, 2, 'power').xs).toEqual([]);
     expect(lineOf(answer, 9, 'power').xs).toEqual([]);
+  });
+
+  it('reads the heart-rate activities still owed, zero for another kind or a window with no curve', () => {
+    const heart = (owed: number) =>
+      ({ secs: [300], bpm: [170], activityIds: ['h'], owed }) as never;
+    const owing = {
+      curves: [
+        { power: null, pace: null, hr: heart(0) },
+        { power: null, pace: null, hr: heart(40) },
+        { power: null, pace: null, hr: null },
+      ],
+      checkpoints: [],
+    } as unknown as Answer;
+    expect(owedOf(owing, 0, 'hr')).toBe(0);
+    expect(owedOf(owing, 1, 'hr')).toBe(40);
+    expect(owedOf(owing, 2, 'hr')).toBe(0);
+    expect(owedOf(owing, 1, 'power')).toBe(0);
+    expect(owedOf(owing, 9, 'hr')).toBe(0);
   });
 
   it('lists every window at a duration, none where a window has no sample', () => {

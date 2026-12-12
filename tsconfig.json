@@ -9,17 +9,13 @@
     "ignoreDeprecations": "6.0",
     "types": ["jest", "node", "react", "geojson", "expo/types"],
     "paths": {
-      "@/*": ["src/*"],
-      "@/theme": ["src/theme"],
-      "@/i18n": ["src/i18n"]
+      "@/*": ["src/*"]
     },
     "resolveJsonModule": true,
     "incremental": true,
     "tsBuildInfoFile": ".tsbuildinfo"
   },
   "include": [
-    "app/**/*.ts",
-    "app/**/*.tsx",
     "src/**/*.ts",
     "src/**/*.tsx",
     "modules/**/*.ts",

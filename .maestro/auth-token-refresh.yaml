@@ -45,17 +45,7 @@ tags:
 # have a clean starting point.
 onFlowComplete:
   - runFlow:
-      when:
-        visible:
-          id: "login-screen"
-      commands:
-        - tapOn:
-            id: "login-demo-button"
-        - extendedWaitUntil:
-            visible:
-              id: "home-screen"
-            timeout: 15000
-            optional: true
+      file: helpers/return-to-demo.yaml
 ---
 - runFlow:
     file: helpers/setup-demo-mode.yaml

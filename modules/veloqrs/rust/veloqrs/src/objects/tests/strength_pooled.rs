@@ -50,7 +50,7 @@ fn seed_strength() {
 }
 
 fn primary_slug() -> String {
-    fit::exercise_muscle_groups(CATEGORY)
+    muscles::exercise_muscle_groups(CATEGORY)
         .iter()
         .find(|m| m.intensity == 2)
         .expect("a primary muscle for the category")
@@ -184,7 +184,7 @@ fn test_pooled_reads_match_the_engine_on_a_seeded_library() {
     assert_eq!(
         format!("{groups:?}"),
         format!("{:?}", {
-            fit::aggregate_muscle_groups(&sets)
+            muscles::aggregate_muscle_groups(&sets)
                 .into_iter()
                 .map(|g| FfiMuscleGroup {
                     slug: g.slug,
@@ -262,7 +262,7 @@ fn secondary_muscle_takes_half_of_each_set_in_the_period_read() {
     let _guard = serial_global_state();
     let _tmp = init_global_engine("strength_secondary_activity.db");
     seed_strength();
-    let secondary = fit::exercise_muscle_groups(CATEGORY)
+    let secondary = muscles::exercise_muscle_groups(CATEGORY)
         .iter()
         .find(|muscle| muscle.intensity == 1)
         .unwrap()
@@ -296,7 +296,7 @@ fn test_card_summary_counts_active_sets_only_and_aggregates_muscles_once() {
     assert_eq!(card.active_set_count, 2);
     assert_eq!(card.exercise_count, 1);
     assert_eq!(card.total_volume_kg, 40.0 * 8.0 + 42.5 * 8.0);
-    let expected: Vec<(String, u8)> = fit::aggregate_muscle_groups(&sets)
+    let expected: Vec<(String, u8)> = muscles::aggregate_muscle_groups(&sets)
         .into_iter()
         .map(|g| (g.slug, g.intensity))
         .collect();

@@ -12,9 +12,8 @@ import { usePowerCurve } from '../hooks/usePowerCurve';
 import { formatDurationHuman, formatEnergy, formatPower, powerParts } from '@/shared/format/format';
 import { getCurrentLanguage } from '@/i18n';
 import { formatWeightRounded } from '@/shared/format/weight';
-import { CurveEmptyState } from './CurveEmptyState';
-import { ChartReadout, ErrorState, ToggleButton } from '@/shared/ui';
-import { CurveLoadingPlaceholder } from './CurveLoadingPlaceholder';
+import { CurveStates, curveStateOf } from './CurveStates';
+import { ChartReadout, ToggleButton } from '@/shared/ui';
 import { formatDecimal } from '@/shared/format';
 
 interface PowerCurveChartProps {
@@ -106,16 +105,7 @@ export const PowerCurveChart = React.memo(function PowerCurveChart({
   const chartColors = useChartColors();
   const lineColor = color ?? chartColors.powerCurve;
 
-  const {
-    data: curve,
-    isLoading,
-    isPlaceholderData,
-    error,
-    coverage,
-    bodyStatus,
-    retryBody,
-    refetch,
-  } = usePowerCurve({ sport, days });
+  const { data: curve, isPlaceholderData, ...query } = usePowerCurve({ sport, days });
 
   // Per kilogram is the one comparison that survives a change of body weight.
   // Offered only when the body carried the series, and never persisted: it is
@@ -197,40 +187,16 @@ export const PowerCurveChart = React.memo(function PowerCurveChart({
     [ftpValue, perKg, t, unit, weight, isMetric]
   );
 
-  const awaitingBody = bodyStatus === 'waiting' && chartData.length === 0;
-
-  if (isLoading || awaitingBody) {
+  const curveState = curveStateOf(query, chartData.length > 0);
+  if (curveState) {
     return (
-      <View style={styles.container} testID="power-curve-loading">
-        <CurveLoadingPlaceholder plotHeight={plotHeight} />
-      </View>
-    );
-  }
-
-  if (error) {
-    return (
-      <View style={[styles.container, { minHeight: plotHeight }]}>
-        <ErrorState
-          variant="inline"
-          error={error}
-          onRetry={() => void refetch()}
-          testID="power-curve-failed"
-        />
-      </View>
-    );
-  }
-
-  if (chartData.length === 0) {
-    return (
-      <View style={styles.container}>
-        <CurveEmptyState
-          coverage={coverage}
-          bodyStatus={bodyStatus}
-          onRetry={retryBody}
-          testIDPrefix="power-curve"
-          emptyTitle={t('stats.noPowerData')}
-        />
-      </View>
+      <CurveStates
+        state={curveState}
+        query={query}
+        plotHeight={plotHeight}
+        testIDPrefix="power-curve"
+        emptyTitle={t('stats.noPowerData')}
+      />
     );
   }
 

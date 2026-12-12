@@ -60,7 +60,7 @@ src/shared/app/AuthStore.ts	logic	5	src/__tests__/providers/authStore.test.ts sr
 src/features/insights/generators/stalePr.ts	logic	4	src/__tests__/components/insightSheetStalePrFiguresOnce.test.tsx src/__tests__/hooks/stalePrDetection.test.ts src/__tests__/hooks/stalePrEngineOnly.test.ts src/__tests__/hooks/stalePrSheetWallClock.test.ts
 src/features/maps/lib/htmlBuilders/snapshotWorker.ts	logic	4	src/__tests__/components/maps/snapshotWorkerRelease.test.tsx src/__tests__/lib/maps/snapshotWorkerBootsOffline.vault.test.ts src/__tests__/lib/maps/snapshotWorkerHeartbeat.test.ts src/__tests__/lib/maps/snapshotWorkerTransport.vault.test.ts
 src/features/recording/lib/recordingSession.ts	logic	4	src/__tests__/lib/recordingSession.test.ts src/__tests__/lib/recordingSessionAutoPause.test.ts src/__tests__/lib/recordingSessionForegroundService.test.ts src/__tests__/lib/recordingSessionNotification.vault.test.ts
-src/features/settings/lib/backup.ts	logic	3	src/__tests__/hooks/recordBackupExportCancel.test.tsx src/__tests__/hooks/recordBackupExportCeiling.test.tsx src/__tests__/lib/backupRestoreValidation.test.ts
+src/features/settings/lib/backup/backup.ts	logic	3	src/__tests__/hooks/recordBackupExportCancel.test.tsx src/__tests__/hooks/recordBackupExportCeiling.test.tsx src/__tests__/lib/backupRestoreValidation.test.ts
 src/features/routes/hooks/useSectionActions.ts	logic	3	src/__tests__/hooks/useSectionActionsRefusal.test.ts src/__tests__/hooks/useSectionActionsRematch.vault.test.ts src/__tests__/hooks/useSectionActionsUnflagRefusal.test.ts
 oauth-proxy/src/worker.ts	logic	3	src/__tests__/services/authWorkerRoutes.test.ts src/__tests__/services/linkRelayWorker.vault.test.ts src/__tests__/services/oauthWorkerCallback.vault.test.ts
 src/shared/app/MapSheetHost.tsx	logic	2	src/__tests__/app/mapSheetHost.test.tsx src/__tests__/app/mapSheetHostSecondSubject.test.tsx
@@ -79,7 +79,7 @@ src/features/maps/hooks/useMapCamera.ts	logic	2	src/__tests__/hooks/useMapCamera
 src/features/routes/hooks/useRouteGroups.ts	logic	2	src/__tests__/hooks/useRouteGroupsSportFilter.test.ts src/__tests__/hooks/useRouteGroupsUnnamed.test.ts
 src/features/routes/hooks/useSectionTrim.ts	logic	2	src/__tests__/hooks/useSectionTrimDepartedRides.test.ts src/__tests__/hooks/useSectionTrimExpandShrink.test.ts
 src/features/home/hooks/useTodayWorkout.ts	logic	2	src/__tests__/hooks/useTodayWorkoutRefresh.test.tsx src/__tests__/hooks/useTodayWorkoutWindow.test.ts
-src/features/settings/lib/backupKey.ts	logic	2	src/__tests__/lib/backupKeyLinkExport.test.ts src/features/settings/lib/__tests__/backupKey.test.ts
+src/features/settings/lib/backup/backupKey.ts	logic	2	src/__tests__/lib/backupKeyLinkExport.test.ts src/features/settings/lib/__tests__/backupKey.test.ts
 web/connect/format.ts	logic	2	src/__tests__/lib/connectChartNumberFormat.test.ts src/__tests__/lib/connectDayFormat.test.ts
 src/features/activity/lib/engineStreams.ts	logic	2	src/__tests__/lib/engineStreamsDemo.test.ts src/__tests__/lib/engineStreamsKey.test.ts
 oauth-proxy/src/link/wake.ts	logic	2	src/__tests__/lib/linkWakeOrigins.test.ts src/__tests__/services/linkRelayWake.test.ts

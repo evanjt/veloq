@@ -3,10 +3,18 @@ import { Platform } from 'react-native';
 import { excludeExistingFromBackup, excludeFromBackup } from '@/shared/native/backupExclusion';
 
 const mockRequireNativeModule = jest.fn();
-jest.mock('expo-modules-core', () => ({
-  ...jest.requireActual('expo-modules-core'),
-  requireOptionalNativeModule: (name: string) => mockRequireNativeModule(name),
-}));
+// `expo` loads its own modules while the imports resolve, before the mock above is
+// initialised, so those calls reach the real helper.
+jest.mock('expo-modules-core', () => {
+  const actual = jest.requireActual('expo-modules-core');
+  return {
+    ...actual,
+    requireOptionalNativeModule: (name: string) =>
+      typeof mockRequireNativeModule === 'function'
+        ? mockRequireNativeModule(name)
+        : actual.requireOptionalNativeModule(name),
+  };
+});
 
 describe('excludeFromBackup', () => {
   const os = Platform.OS;

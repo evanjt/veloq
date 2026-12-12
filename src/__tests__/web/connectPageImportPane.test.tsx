@@ -16,7 +16,7 @@ import {
   type ReactTestRenderer,
 } from 'react-test-renderer';
 
-import { ImportPane, isAcceptedFile } from '../../../web/connect/ImportPane';
+import { ImportPane } from '../../../web/connect/ImportPane';
 import { bundleSize, type DroppedEntry } from '../../../web/connect/importFiles';
 import { EMPTY_QUEUE, setImportQueue } from '../../../web/connect/importQueue';
 import type { ImportPreview, Upload } from '../../../web/connect/session';
@@ -76,6 +76,28 @@ const progress = (root: ReactTestRenderer) =>
   root.root.findAll((n) => n.props.id === 'import-progress' && typeof n.type === 'string')[0];
 
 describe('the import pane', () => {
+  it('draws the empty state as a drop panel and a table of what can be dropped', async () => {
+    const root = await mount(
+      <ImportPane
+        upload={null}
+        notice={null}
+        importArchive={jest.fn()}
+        stopImport={jest.fn()}
+        confirmImport={jest.fn()}
+      />
+    );
+    expect(textOf(root.root.findByProps({ id: 'import-drop' }))).toContain(
+      'connectPage.import.dropPanel'
+    );
+    const rows = root.root.findAll(
+      (n) => n.type === 'tr' && n.parent?.parent?.props.id === 'import-kinds'
+    );
+    expect(rows).toHaveLength(4);
+    expect(root.root.findAll((n) => n.type === 'h2')).toHaveLength(0);
+    expect(root.root.findByProps({ id: 'import-file-choose' }).props.variant).toBe('primary');
+    expect(root.root.findByProps({ id: 'import-folder-choose' }).props.variant).toBe('secondary');
+  });
+
   it('calls importArchive once with the chosen file on Start', async () => {
     const importArchive = jest.fn(async () => undefined);
     const root = await mount(
@@ -199,6 +221,25 @@ describe('the import pane', () => {
     expect(table).toContain('unreadable');
   });
 
+  it.each([
+    ['unreadable', 'connectPage.import.stoppedUnreadable'],
+    ['unstorable', 'connectPage.import.stoppedUnstorable'],
+  ])('names the reason when the phone stopped the import as %s', async (stopped, words) => {
+    const root = await mount(
+      <ImportPane
+        upload={upload({
+          phase: 'stopped',
+          job: { ...JOB, state: 'stopped', stopped, stored: 0, alreadyStored: 0, failed: 0 },
+        })}
+        notice={null}
+        importArchive={jest.fn()}
+        stopImport={jest.fn()}
+        confirmImport={jest.fn()}
+      />
+    );
+    expect(textOf(root.root.findByProps({ id: 'import-status' }))).toBe(words);
+  });
+
   it('draws every class the scan counted and confirms only on the button', async () => {
     const confirmImport = jest.fn();
     const totals = { new: 4, enhances: 1, held: 2, notActivity: 3, unsupported: 5, unreadable: 6 };
@@ -314,17 +355,6 @@ describe('the import pane', () => {
     expect(root.root.findAllByProps({ id: 'import-start' })).toHaveLength(0);
   });
 
-  it.each(['a.zip', 'a.FIT', 'a.fit.gz', 'a.gz', 'a.gpx', 'a.tcx', 'a.tar', 'a.tgz'])(
-    'accepts %s',
-    (name) => {
-      expect(isAcceptedFile(name)).toBe(true);
-    }
-  );
-
-  it.each(['a.txt', 'fit', ''])('refuses %s', (name) => {
-    expect(isAcceptedFile(name)).toBe(false);
-  });
-
   const fileOf = (name: string, bytes: number) => new File([new Uint8Array(bytes)], name);
 
   const dropMany = async (root: ReactTestRenderer, files: File[]) => {
@@ -349,7 +379,7 @@ describe('the import pane', () => {
     const files = [fileOf('a.fit', 300), fileOf('b.fit', 200), fileOf('c.gpx', 100)];
     await dropMany(root, files);
     expect(importArchive).not.toHaveBeenCalled();
-    expect(root.root.findByProps({ id: 'import-queue-files' }).findAllByType('li')).toHaveLength(3);
+    expect(root.root.findByProps({ id: 'import-queue-files' }).findAllByType('tr')).toHaveLength(3);
     await start(root);
     expect(importArchive).toHaveBeenCalledTimes(1);
     const sent = importArchive.mock.calls[0][0];
@@ -399,7 +429,7 @@ describe('the import pane', () => {
     expect(importArchive).not.toHaveBeenCalled();
   });
 
-  it('tells a browser without the import right so, and offers nothing to send', async () => {
+  it('tells a browser without the import right so, and offers no folder or Start', async () => {
     const root = await mount(
       <ImportPane
         upload={null}
@@ -410,10 +440,66 @@ describe('the import pane', () => {
         canImport={false}
       />
     );
-    expect(textOf(root.root.findByProps({ id: 'import-no-right' }))).toBe(
+    expect(textOf(root.root.findByProps({ id: 'import-no-right' }))).toContain(
       'connectPage.import.noRight'
     );
-    expect(root.root.findAll((n) => n.props.id === 'import-file')).toHaveLength(0);
+    expect(root.root.findAll((n) => n.props.id === 'import-folder')).toHaveLength(0);
+    expect(root.root.findAll((n) => n.props.id === 'import-start')).toHaveLength(0);
+  });
+
+  it('draws a browser without the import right as a card with a way to the devices and a disabled picker', async () => {
+    const root = await mount(
+      <ImportPane
+        upload={null}
+        notice={null}
+        importArchive={jest.fn()}
+        stopImport={jest.fn()}
+        confirmImport={jest.fn()}
+        canImport={false}
+      />
+    );
+    const card = root.root.findByProps({ id: 'import-no-right' });
+    expect(textOf(card.findByType('h3'))).toBe('connectPage.import.noRightTitle');
+    const devices = root.root.find((n) => n.type === 'a' && n.props.id === 'import-open-devices');
+    expect(devices.props.href).toBe('#/settings/linked-devices');
+    const choose = root.root.find(
+      (n) => n.type === 'button' && n.props.id === 'import-file-choose'
+    );
+    expect(choose.props.disabled).toBe(true);
+    expect(textOf(root.root.findByProps({ id: 'import-no-right-drop' }))).toBe(
+      'connectPage.import.noRightDrop'
+    );
+  });
+
+  it('lists the queue as a table with its totals, a before-you-start panel and the actions on top', async () => {
+    const root = await mount(
+      <ImportPane
+        upload={null}
+        notice={null}
+        importArchive={jest.fn()}
+        stopImport={jest.fn()}
+        confirmImport={jest.fn()}
+      />
+    );
+    await dropMany(root, [fileOf('a.fit', 300), fileOf('b.fit', 200)]);
+    const table = root.root.findByProps({ id: 'import-queue-table' });
+    expect(table.findAllByType('tr')).toHaveLength(3);
+    expect(textOf(root.root.findByProps({ id: 'import-before-start' }))).toContain(
+      'connectPage.import.beforeStartTitle'
+    );
+    const queue = root.root.findByProps({ id: 'import-queue' });
+    const order = queue
+      .findAll((n) => typeof n.props.id === 'string' && typeof n.type === 'string')
+      .map((n) => n.props.id as string);
+    const tableAt = order.indexOf('import-queue-table');
+    for (const id of ['import-remove-all', 'import-add-more', 'import-start']) {
+      expect(order.indexOf(id)).toBeGreaterThanOrEqual(0);
+      expect(order.indexOf(id)).toBeLessThan(tableAt);
+    }
+    await act(async () => {
+      root.root.findByProps({ id: 'import-remove-all' }).props.onClick();
+    });
+    expect(root.root.findAllByProps({ id: 'import-queue' })).toHaveLength(0);
   });
 
   vaultIt('names the file in hand while the phone imports', async () => {
@@ -534,13 +620,46 @@ describe('the import pane', () => {
       expect(none.root.root.findAllByProps({ id: 'import-open-added' })).toHaveLength(0);
     });
 
+    const segments = (root: ReactTestRenderer) =>
+      root.root.findAll((n) => n.type === 'button' && n.props.role === 'radio').map(textOf);
+
+    it('counts each outcome on its filter chip', async () => {
+      const { root } = await mountResult();
+      expect(segments(root)).toEqual([
+        'connectPage.import.filterAll 4',
+        'connectPage.import.outcomeStored 2',
+        'connectPage.import.outcomeDuplicate 1',
+        'connectPage.import.outcomeFailed 1',
+      ]);
+    });
+
+    it('draws each outcome as a badge of its tone', async () => {
+      const { root } = await mountResult();
+      const tones = root.root
+        .findAll((n) => n.props['data-kit'] === 'badge' && typeof n.type === 'string')
+        .map((n) => n.props['data-tone']);
+      expect(tones).toEqual(['warning', 'good', 'good', 'bad']);
+    });
+
+    it('lists the failures with their reasons in a side panel', async () => {
+      const { root } = await mountResult();
+      const panel = textOf(root.root.findByProps({ id: 'import-failed-panel' }));
+      expect(panel).toContain('broken.fit');
+      expect(panel).toContain('no records in the file');
+    });
+
+    it('draws no failed panel when nothing failed', async () => {
+      const { root } = await mountResult({ ...finished, failures: [], failed: 0 });
+      expect(root.root.findAllByProps({ id: 'import-failed-panel' })).toHaveLength(0);
+    });
+
     it('shows only the failures when filtered to them', async () => {
       const { root } = await mountResult();
       const failedSegment = root.root.find(
         (n) =>
           n.type === 'button' &&
           n.props.role === 'radio' &&
-          textOf(n) === 'connectPage.import.outcomeFailed'
+          textOf(n).startsWith('connectPage.import.outcomeFailed')
       );
       await act(async () => {
         failedSegment.props.onClick();

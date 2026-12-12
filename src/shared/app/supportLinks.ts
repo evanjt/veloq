@@ -11,7 +11,7 @@ import type { TFunction } from 'i18next';
 
 import { openExternal } from '@/shared/app/openExternal';
 import { getCrashLog, formatCrashLog } from '@/shared/debug/crashLog';
-import { shareFile, type ShareAnchor } from '@/features/settings/lib/shareFile';
+import { shareFile, type ShareAnchor } from '@/shared/native/shareFile';
 import { inform } from '@/shared/ui/dialog';
 import { informShareFailed } from '@/shared/ui/shareFailure';
 

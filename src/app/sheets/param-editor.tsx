@@ -37,7 +37,7 @@ function refusalKey(input: ParamEditorSheetInput) {
 function ParamEditorSheetContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const { input, resolve } = useSheetRequest<ParamEditorSheetInput, number>();
+  const { input, resolve } = useSheetRequest<'sheets/param-editor'>();
   const [text, setText] = useState(input?.initial ?? '');
   if (!input) return null;
 
@@ -90,12 +90,13 @@ function ParamEditorSheetContent() {
   };
 
   return (
-    <View testID={prefix} style={styles.sheet}>
-      <SheetHeader title={input.label} {...actions} />
+    <View testID={prefix}>
+      <SheetHeader title={input.name} {...actions} />
       <View style={styles.body}>
         <TextField
           testID={input.kind === 'param' ? 'param-editor-input' : 'grouping-editor-input'}
-          label={input.label}
+          label={input.name}
+          hideLabel
           unit={input.unit?.label}
           value={text}
           onChangeText={setText}
@@ -123,8 +124,7 @@ function ParamEditorSheetContent() {
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1 },
-  body: { flex: 1, paddingHorizontal: layout.screenPadding, gap: spacing.sm },
+  body: { paddingHorizontal: layout.screenPadding, gap: spacing.sm },
   note: { ...typography.caption },
 });
 

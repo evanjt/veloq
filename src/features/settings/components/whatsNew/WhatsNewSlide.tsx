@@ -11,7 +11,7 @@ import {
   TOUR_SLIDE_PADDING_TOP,
   tourCardWidth,
   tourSlideLayout,
-} from '../../lib/tourSlideFit';
+} from '../../lib/tour/tourSlideFit';
 import { Icon } from '@/shared/ui/Icon';
 
 interface WhatsNewSlideProps {

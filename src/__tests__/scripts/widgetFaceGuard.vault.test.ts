@@ -77,6 +77,17 @@ it('fails on a TextView in a configure screen too, nested in its layout', () => 
   expect(runGuard(root).output).toContain('widget_tide_configure.xml: TextView @+id/tide_pick');
 });
 
+it('refuses a tree whose layouts moved out of the layout directory, rather than passing it', () => {
+  const root = mkdtempSync(join(tmpdir(), 'widget-face-'));
+  roots.push(root);
+  const moved = join(root, 'widget/android/res/layouts');
+  mkdirSync(moved, { recursive: true });
+  writeFileSync(join(moved, 'widget_tide.xml'), column(label('tide_time')));
+  const { status, output } = runGuard(root);
+  expect(status).not.toBe(0);
+  expect(output).toContain('read nothing');
+});
+
 it('passes when every TextView names the widget family', () => {
   const root = tree({
     'widget_tide.xml': column(

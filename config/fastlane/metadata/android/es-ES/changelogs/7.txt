@@ -1,8 +1,0 @@
-Novedades en 0.0.7:
-
-- Corregidos varios fallos en iOS (botón de ubicación, gráficos a pantalla completa, creación de secciones)
-- Añadido interruptor de actividades en la vista de mapa regional
-- Nuevas opciones de mapa aéreo/satélite
-- Creación de secciones personalizadas con leyenda del mapa
-- Mejorada la estabilidad al cambiar estados del mapa
-- Reducidos los requisitos de puntos GPS para crear secciones

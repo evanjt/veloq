@@ -15,7 +15,7 @@ export interface SensorSource {
   lastSampleAt: number;
 }
 
-export interface SensorSourceContext {
+interface SensorSourceContext {
   /** The paired sensors in the order they were paired, carrying the athlete's choices. */
   knownSensors: KnownSensor[];
   now: number;
@@ -108,4 +108,44 @@ export function metricsSuppliedBy(
 ): SensorMetric[] {
   const kinds = new Set([...sensor.kinds, ...(supplied ?? []), ...(sensor.preferredFor ?? [])]);
   return ALL_KINDS.filter((kind) => kinds.has(kind) || advertises(sensor, kind));
+}
+
+/** The recording store's sample-and-hold stream a metric's values are written to. */
+export type RecordingStream = 'heartrate' | 'power' | 'cadence';
+
+const RECORDING_STREAM: Record<SensorMetric, RecordingStream> = {
+  heartRate: 'heartrate',
+  power: 'power',
+  cadence: 'cadence',
+};
+
+/** The recording stream a sensor metric is written to and recorded from. */
+export function recordingStreamOf(metric: SensorMetric): RecordingStream {
+  return RECORDING_STREAM[metric];
+}
+
+/**
+ * The metrics a paired sensor is the recorded source of, each with the sample
+ * the recording store last holds for it. Nothing shows unless the link is
+ * connected, and only on the sensor a metric is recorded from, so the number
+ * beside a strap is the one the ride would take.
+ */
+export function liveSamplesFor<S>({
+  sensorId,
+  connected,
+  metrics,
+  activeSources,
+  latestSensor,
+}: {
+  sensorId: string;
+  connected: boolean;
+  metrics: readonly SensorMetric[];
+  activeSources: Partial<Record<SensorMetric, string>>;
+  latestSensor: Partial<Record<RecordingStream, S | null>>;
+}): { kind: SensorMetric; sample: S }[] {
+  if (!connected) return [];
+  return metrics.flatMap((kind) => {
+    const sample = latestSensor[recordingStreamOf(kind)];
+    return activeSources[kind] === sensorId && sample ? [{ kind, sample }] : [];
+  });
 }

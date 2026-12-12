@@ -1,0 +1,41 @@
+# Walks the dialogs a first run can put over a screen: the notification prompt,
+# the Activity Notifications sheet, the What's New carousel and the in-app tour.
+# Each step taps only when its text is visible, so the file runs on any screen.
+# "Don't allow" is tapped only when the caller sets DENY_NOTIFICATION_PROMPT,
+# because a flow that answers the prompt itself must find it still up.
+
+appId: ${APP_ID}
+---
+- runFlow:
+    when:
+      true: ${typeof DENY_NOTIFICATION_PROMPT !== 'undefined'}
+    commands:
+      - runFlow:
+          when:
+            visible: "Don.t allow"
+          commands:
+            - tapOn: "Don.t allow"
+
+- runFlow:
+    when:
+      visible: "Not Now"
+    commands:
+      - tapOn: "Not Now"
+
+- runFlow:
+    when:
+      visible: "Done"
+    commands:
+      - tapOn: "Done"
+
+- runFlow:
+    when:
+      visible: "Skip"
+    commands:
+      - tapOn: "Skip"
+
+- runFlow:
+    when:
+      visible: "Close"
+    commands:
+      - tapOn: "Close"

@@ -1,11 +1,11 @@
 /**
- * Hook for managing user-created sections.
- * Uses unified sections table via Rust engine.
+ * Custom section conversion and commands. The sections a screen shows arrive
+ * in its own engine read; this file turns them into the app's shape and runs
+ * the create, delete and rename commands.
  */
 
-import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEngineSubscription } from '@/shared/native/useEngineSubscription';
+import { useCallback, useMemo } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { SectionRenameError } from '../lib/sectionRenameFailure';
 import { decodeCoords, sections as sectionsNs } from 'veloqrs';
 import type { Section as NativeSection } from 'veloqrs';
@@ -17,31 +17,19 @@ import { shortCoordsFromNative } from '@/shared/ffi/shortPoints';
 const log = debug.create('CustomSections');
 
 interface UseCustomSectionsOptions {
-  /** Filter by sport type */
-  sportType?: string | undefined;
-  /** Whether to run the hook (default: true). When false, returns empty defaults without FFI calls. */
-  enabled?: boolean | undefined;
-  /** Custom sections a caller already read, seeded so the query skips its own FFI call. */
+  /** Custom sections a caller already read, in the order the engine gave them. */
   preComputedSections?: NativeSection[] | undefined;
 }
 
 interface UseCustomSectionsResult {
-  /** Custom sections */
+  /** Custom sections, in the order the caller's engine read gave them */
   sections: Section[];
-  /** Total count */
-  count: number;
-  /** Loading state */
-  isLoading: boolean;
-  /** Error state */
-  error: Error | null;
   /** Create a new section */
   createSection: (params: CreateSectionParams) => Promise<Section>;
   /** Delete a section */
   removeSection: (sectionId: string) => Promise<void>;
   /** Rename a section */
   renameSection: (sectionId: string, name: string) => Promise<void>;
-  /** Refresh the sections list */
-  refresh: () => Promise<void>;
 }
 
 export interface CreateSectionParams {
@@ -142,15 +130,9 @@ export function useSectionCommands(): SectionCommands {
         throw new Error(`Failed to delete section ${sectionId}`);
       }
 
-      // Optimistically remove from cache to prevent stale data showing in activity detail
-      queryClient.setQueryData(
-        queryKeys.sections.custom,
-        (old: Section[] | undefined) => old?.filter((s) => s.id !== sectionId) ?? []
-      );
-
       await invalidate();
     },
-    [invalidate, queryClient]
+    [invalidate]
   );
 
   // Rename a section
@@ -176,76 +158,15 @@ export function useSectionCommands(): SectionCommands {
  * Uses Rust engine unified sections table.
  */
 export function useCustomSections(options: UseCustomSectionsOptions = {}): UseCustomSectionsResult {
-  const { sportType, enabled = true, preComputedSections } = options;
-  const queryClient = useQueryClient();
+  const { preComputedSections } = options;
   const commands = useSectionCommands();
 
-  // A caller that already read the sections owns the answer. Seeding the query
-  // was not enough: a cache another screen primed wins over `initialData`, so
-  // the bundle's list was dropped and the engine read anyway.
-  const skipOwnFfiCall = preComputedSections !== undefined;
-
-  // Load custom sections from unified sections table
-  const {
-    data: rawSections,
-    isLoading,
-    error,
-    refetch,
-  } = useQuery<Section[]>({
-    queryKey: queryKeys.sections.custom,
-    enabled: enabled && !skipOwnFfiCall,
-    queryFn: async () => {
-      // Get custom sections from unified table
-      return toAppSections(sectionsNs.getSectionsByType('custom'));
-    },
-    // SQLite is the source and the engine says when it moved, so the clock
-    // only bounds how long a read that missed the announcement can be wrong.
-    // An edit used to sit unread for the whole five minutes.
-    staleTime: 1000 * 60 * 5,
-  });
-
-  // The engine's own announcement, which a rename, a trim or a detection apply
-  // all raise. Without it this read was refreshed by nothing at all.
-  const sectionsTrigger = useEngineSubscription(['sections']);
-  const firstTrigger = useRef(sectionsTrigger);
-  useEffect(() => {
-    if (sectionsTrigger === firstTrigger.current) return;
-    void queryClient.invalidateQueries({ queryKey: queryKeys.sections.custom });
-  }, [queryClient, sectionsTrigger]);
-
-  const preComputed = useMemo(
-    () => (preComputedSections ? toAppSections(preComputedSections) : undefined),
+  // The engine's read already holds the order (newest first, from the query
+  // that built it), so the conversion keeps it as given.
+  const sections = useMemo(
+    () => (preComputedSections ? toAppSections(preComputedSections) : []),
     [preComputedSections]
   );
 
-  // Filter and sort sections
-  const sections = useMemo(() => {
-    let filtered = preComputed ?? rawSections ?? [];
-
-    // A sport keeps the sections it has taken, whichever sport took them most.
-    if (sportType) {
-      filtered = filtered.filter((s) => s.sportTypes.includes(sportType));
-    }
-
-    // Sort by creation date (newest first)
-    filtered = [...filtered].sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
-
-    return filtered;
-  }, [preComputed, rawSections, sportType]);
-
-  // Refresh
-  const refresh = useCallback(async () => {
-    await refetch();
-  }, [refetch]);
-
-  return {
-    sections,
-    count: sections.length,
-    isLoading,
-    error: error as Error | null,
-    ...commands,
-    refresh,
-  };
+  return { sections, ...commands };
 }

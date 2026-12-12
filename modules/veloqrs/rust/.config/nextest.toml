@@ -26,6 +26,49 @@ fail-fast = false
 [profile.ci.junit]
 path = "junit.xml"
 
+# The Vault run: the ci settings, and a default-filter that leaves out the
+# ignored tests the vault marker does not cover. A filterset cannot match an
+# ignore reason, so each excluded test is named by its path. Each line below
+# gives the reason its source ignore states. tests/test_layout.rs holds this
+# filter against the `#[ignore]` attributes in src/ and tests/, so a new ignore
+# that is not marked vault has to be named here, and a rename fails the guard.
+#
+#   provisional_locked_database_leaves_no_rows   manual timing of the five-second SQLite lock timeout
+#   provisional_long_ride_timing                 manual host timing for the save call budget
+#   what_a_reconstruction_costs_against_a_cached_body   a measurement; run it deliberately
+#   activity_columns_cost_over_two_thousand_bodies      measurement
+#   nearby_routes_cost                           a timing, run by hand in release
+#   reload_cost_against_a_real_library           a reload timing against a real library, run by hand
+#   the_top_candidate_names_each_set_and_unknown_stays_unknown   needs the private fenix fixture
+#   a_rest_set_carries_no_category               needs the private fenix fixture
+#   the_unnamed_set_keeps_its_work               needs the private fenix fixture
+#   report (upgrade_scale)                       a measurement, not a regression: run by hand
+[profile.vault]
+test-threads = 16
+slow-timeout = { period = "60s", terminate-after = 4 }
+fail-fast = false
+default-filter = '''
+not (
+  (binary_id(=veloqrs) & (
+    test(=persistence::activities::tests::provisional_locked_database_leaves_no_rows) |
+    test(=persistence::activities::tests::provisional_long_ride_timing) |
+    test(=persistence::bodies::tests::what_a_reconstruction_costs_against_a_cached_body) |
+    test(=persistence::fitness::activity_columns::tests::activity_columns_cost_over_two_thousand_bodies) |
+    test(=persistence::nearby_routes_cost::nearby_routes_cost) |
+    test(=persistence::reload_cost::reload_cost_against_a_real_library)
+  )) |
+  (binary_id(=veloqrs::app) & (
+    test(=fit_strength_candidates::a_rest_set_carries_no_category) |
+    test(=fit_strength_candidates::the_top_candidate_names_each_set_and_unknown_stays_unknown) |
+    test(=fit_strength_candidates::the_unnamed_set_keeps_its_work)
+  )) |
+  (binary_id(=veloqrs::migration) & test(=upgrade_scale::report))
+)
+'''
+
+[profile.vault.junit]
+path = "junit.xml"
+
 # The Rust Coverage measure reads its failures from this file, to tell a vault
 # test that fails, which the Vault workflow reads, from a core test, which fails
 # the nightly. The profile inherits everything else from default.

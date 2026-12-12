@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { requireOptionalNativeModule } from 'expo-modules-core';
+
+import { veloqAccessibility } from '@/shared/native/modules';
 
 /**
  * The iOS Button Shapes setting, which React Native does not expose. It is read
@@ -8,15 +9,7 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
  * such setting and reads off, as does a build with no module to ask.
  */
 
-interface VeloqAccessibilityModule {
-  buttonShapes(): boolean;
-  addListener?(
-    name: 'onButtonShapesChange',
-    listener: (event: { enabled: boolean }) => void
-  ): { remove(): void };
-}
-
-const native = requireOptionalNativeModule<VeloqAccessibilityModule>('VeloqAccessibility');
+const native = veloqAccessibility();
 
 let setting: boolean | null = null;
 let following = false;

@@ -19,7 +19,7 @@ const root = resolve(rootArg < 0 ? '.' : process.argv[rootArg + 1]);
 const ALLOWED = new Set([
   'src/shared/app/credentialKeychain.ts',
   'src/shared/app/AuthStore.ts',
-  'src/features/settings/lib/garminConnector.ts',
+  'src/features/settings/lib/garmin/garminConnector.ts',
   'src/features/settings/components/GarminConnector.tsx',
 ]);
 const NAMES = /GARMIN_KEY_STORAGE_KEY|garmin_personal_key/;

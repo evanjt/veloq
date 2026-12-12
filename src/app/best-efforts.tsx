@@ -17,7 +17,8 @@ import {
 import { textStyle } from '@/shared/ui/Txt';
 import { Icon } from '@/shared/ui/Icon';
 import { ValueRow, ValueRowsSkeleton } from '@/shared/ui/ValueRow';
-import type { Period } from '@/shared/app/period';
+import { ValueRowGroup } from '@/shared/ui/ValueRowGroup';
+import { periodRangeDays, type Period } from '@/shared/app/period';
 import {
   BEST_EFFORTS_SPORT,
   BEST_EFFORTS_PERIODS,
@@ -32,15 +33,15 @@ import {
   type ClimbBest,
   type ClimbStatus,
 } from '@/features/stats';
+import { useBestEffortsVisit } from '@/features/fitness';
 import { ExperimentalOnly } from '@/features/settings';
 import { useTheme } from '@/shared/app';
-import { formatDurationOrNull } from '@/shared/format/format';
-import { formatDecimal } from '@/shared/format';
 import {
   BEST_EFFORT_ROW_COUNT,
   ClimbingBestRows,
   ClimbingStatusNote,
-  formatEffortValue,
+  bestEffortDisplay,
+  bestEffortRows,
   PRIMARY_SPORT_FAMILY,
   type PrimarySport,
 } from '@/features/fitness';
@@ -74,15 +75,16 @@ function SportSection({ sport, efforts, curve, isLoading, isDark }: SportSection
   // The values are text, so they take the primary ink; the family shows in the header glyph.
   const sportColor = sportMarkColour(PRIMARY_SPORT_FAMILY[sport], isDark);
   const valueInk = themePalette(isDark).textPrimary;
-  const hasAnyValue = efforts.some((e) => e.value !== null);
+  const read = bestEffortRows(efforts);
+  const hasAnyValue = read.rows.length > 0;
   const notFetched = curve !== undefined && !curve.fetched;
 
   const sectionTitle =
     sport === 'Cycling'
       ? t('bestEffortsScreen.powerBests')
       : sport === 'Running'
-        ? t('bestEffortsScreen.paceBests')
-        : t('bestEffortsScreen.swimBests');
+        ? t('filters.running')
+        : t('filters.swimming');
 
   return (
     <View style={styles.frame} testID={`best-efforts-section-${sport}`}>
@@ -116,40 +118,61 @@ function SportSection({ sport, efforts, curve, isLoading, isDark }: SportSection
         ) : !hasAnyValue ? (
           <EmptyState variant="inline" title={t('statsScreen.noEffortData')} />
         ) : (
-          efforts.map((effort, index) => {
-            const timeStr = formatDurationOrNull(effort.time);
-            const perKgUnit = t('units.wattsPerKg');
-            const perKg =
-              sport === 'Cycling' && effort.wattsPerKg !== null
-                ? `${formatDecimal(effort.wattsPerKg, 2)} ${perKgUnit}`
-                : null;
-            const shownTime = sport === 'Cycling' ? perKg : timeStr;
-            const valueText = formatEffortValue(effort, sport, t('units.watts'), isMetric);
-            const isLast = index === efforts.length - 1;
-
-            return (
-              <ValueRow
-                key={effort.checkpoint}
-                testID={`best-efforts-row-${sport}-${effort.checkpoint}`}
-                label={effort.label}
-                value={valueText}
-                secondary={shownTime}
-                valueColor={valueInk}
-                isLast={isLast}
-                activity={
-                  effort.activity && effort.activityId
-                    ? { id: effort.activityId, ...effort.activity }
-                    : undefined
-                }
+          <>
+            {read.notDownloaded > 0 ? (
+              <Txt
+                role="caption"
+                tone="secondary"
+                style={styles.cardCaption}
+                testID={`best-efforts-activities-not-downloaded-${sport}`}
               >
-                {effort.value !== null ? (
-                  <Txt role="caption" tone="secondary">
-                    {t('activitySummary.notDownloaded')}
-                  </Txt>
-                ) : null}
-              </ValueRow>
-            );
-          })
+                {t('bestEffortsScreen.activitiesNotDownloaded', { count: read.notDownloaded })}
+              </Txt>
+            ) : null}
+            <ValueRowGroup>
+              {read.rows.map((effort, index) => {
+                const display = bestEffortDisplay(
+                  effort,
+                  sport,
+                  t('units.watts'),
+                  t('units.wattsPerKg'),
+                  isMetric
+                );
+                const isLast = index === read.rows.length - 1;
+
+                return (
+                  <ValueRow
+                    key={effort.checkpoint}
+                    testID={`best-efforts-row-${sport}-${effort.checkpoint}`}
+                    label={effort.label}
+                    value={display.lead}
+                    secondary={display.secondary}
+                    valueColor={valueInk}
+                    isLast={isLast}
+                    activity={
+                      effort.activity && effort.activityId
+                        ? {
+                            id: effort.activityId,
+                            ...effort.activity,
+                            dateTone: effort.isNew ? 'record' : undefined,
+                          }
+                        : undefined
+                    }
+                  />
+                );
+              })}
+            </ValueRowGroup>
+            {read.missingLabels.length > 0 ? (
+              <Txt
+                role="caption"
+                tone="secondary"
+                style={styles.cardCaption}
+                testID={`best-efforts-no-effort-${sport}`}
+              >
+                {t('bestEffortsScreen.noEffortYet', { labels: read.missingLabels.join(', ') })}
+              </Txt>
+            ) : null}
+          </>
         )}
       </Card>
     </View>
@@ -211,11 +234,28 @@ function BestEffortsScreenContent() {
   const params = useLocalSearchParams<{ period?: string }>();
   const [period, setPeriod] = useState<Period>(() => bestEffortsPeriodFromParam(params.period));
 
+  useBestEffortsVisit();
   const days = bestEffortsDays(period);
   const { data, isLoading, error, refetch, curves } = useBestEfforts(days, SHOWN);
+  // Every read of the visit names the same periods, so the chips keep their shine while the next
+  // period's read is still loading.
+  const [lastNewPeriods, setLastNewPeriods] = useState<readonly number[]>([]);
+  const readNewPeriods = data?.newPeriods;
+  if (readNewPeriods !== undefined && readNewPeriods.join(',') !== lastNewPeriods.join(',')) {
+    setLastNewPeriods(readNewPeriods);
+  }
+  const newPeriods = readNewPeriods ?? lastNewPeriods;
+  const highlighted = new Set(
+    BEST_EFFORTS_PERIODS.filter((option) => newPeriods.includes(periodRangeDays(option.id))).map(
+      (option) => option.id
+    )
+  );
+  // A new best's date line is the time since its start, read against the clock
+  // when the rows are built.
+  const [now] = useState(() => Date.now());
   const effortsBySport = useMemo(
-    () => new Map(SPORTS.map((sport) => [sport, bestEffortsOf(data, sport, t)])),
-    [data, t]
+    () => new Map(SPORTS.map((sport) => [sport, bestEffortsOf(data, sport, t, now)])),
+    [data, t, now]
   );
 
   const climbingBySport = useMemo(
@@ -235,6 +275,7 @@ function BestEffortsScreenContent() {
           testID="best-efforts-range"
           value={period}
           options={BEST_EFFORTS_PERIODS}
+          highlighted={highlighted}
           onChange={setPeriod}
         />
       </View>
@@ -246,11 +287,11 @@ function BestEffortsScreenContent() {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={[styles.subtitle, isDark && styles.subtitleDark]}>
-          {period === 'all'
-            ? t('bestEffortsScreen.allTimeSubtitle')
-            : t('bestEffortsScreen.windowSubtitle', { count: days })}
-        </Text>
+        {period === 'all' ? (
+          <Text style={[styles.subtitle, isDark && styles.subtitleDark]}>
+            {t('bestEffortsScreen.allTimeSubtitle')}
+          </Text>
+        ) : null}
 
         {error != null ? (
           <ErrorState
@@ -308,6 +349,9 @@ const styles = StyleSheet.create({
   },
   frame: {
     marginBottom: spacing.md,
+  },
+  cardCaption: {
+    marginVertical: spacing.sm,
   },
   cardHeader: {
     flexDirection: 'row',

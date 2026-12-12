@@ -633,26 +633,14 @@ enum Fetched {
     Failed(NetError),
 }
 
-/// Whether this failure says the connection is gone rather than answering for
-/// one activity.
-///
-/// A 404 or a body that will not parse is upstream replying about one
-/// activity. Counting those would wedge the queue: it is derived in the same
-/// order every pass, so a permanently 404-ing prefix would stop every future
-/// pass in the same place.
-fn is_connectivity(e: &NetError) -> bool {
-    match e {
-        NetError::Transport(_) => true,
-        NetError::Http { status, .. } => *status >= 500,
-        _ => false,
-    }
-}
-
 /// Whether this failure is upstream answering for the one activity asked
 /// about, so the ask counts against it. A refused credential speaks for the
-/// whole account and is not counted.
+/// whole account and is not counted, and neither is a connectivity failure:
+/// a 404 or a body that will not parse is upstream replying about one
+/// activity, and counting those would wedge the queue, since it is derived in
+/// the same order every pass.
 fn says_something_about_the_activity(e: &NetError) -> bool {
-    !is_connectivity(e) && !e.is_refusal() && !matches!(e, NetError::Unauthorized)
+    !e.is_connectivity() && !e.is_refusal() && !matches!(e, NetError::Unauthorized)
 }
 
 /// One activity's series, reduced to the index space its stored track is in,
@@ -1077,7 +1065,7 @@ fn drain_queue_with_auth(
 
         for (_, result) in &results {
             match result {
-                Fetched::Failed(e) if is_connectivity(e) => consecutive_failures += 1,
+                Fetched::Failed(e) if e.is_connectivity() => consecutive_failures += 1,
                 _ => consecutive_failures = 0,
             }
         }

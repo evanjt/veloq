@@ -17,6 +17,7 @@
 
 import React, { memo, useCallback, useEffect, useMemo, type ComponentType } from 'react';
 import { BackHandler, Platform, StyleSheet, View } from 'react-native';
+import type { RoutePath } from './navigation';
 import { ResourceSavingView } from 'expo-router/react-navigation';
 import { useTranslation } from 'react-i18next';
 
@@ -56,7 +57,7 @@ export type MapSheetCardRegistry = Partial<
  * Where each kind's detail screen sits, its id following. A calendar has no screen of its own: out
  * of a sheet it opens as the subject's card, which holds the link to it.
  */
-const DETAIL_PATHS: Record<MapSheetCardKind, string> = {
+const DETAIL_PATHS = {
   route: '/route/',
   section: '/section/',
   activity: '/activity/',
@@ -65,7 +66,7 @@ const DETAIL_PATHS: Record<MapSheetCardKind, string> = {
   'section-laps': '/section/laps/',
   'section-calendar': '/section/',
   'route-calendar': '/route/',
-};
+} as const satisfies Record<MapSheetCardKind, string>;
 
 /** What a screen reader calls a card's close control, by the card's kind. */
 const CLOSE_LABELS = {
@@ -79,9 +80,11 @@ const CLOSE_LABELS = {
   'route-calendar': 'maps.closeCalendarCard',
 } as const satisfies Record<MapSheetCardKind, string>;
 
+type DetailPath = `${(typeof DETAIL_PATHS)[MapSheetCardKind]}${string}`;
+
 /** The detail screen a subject opens as outside a sheet, its defined params as the query. */
-export function detailHref(subject: MapSheetCardSubject): string {
-  const path = `${DETAIL_PATHS[subject.kind]}${encodeURIComponent(subject.id)}`;
+export function detailHref(subject: MapSheetCardSubject): RoutePath {
+  const path: DetailPath = `${DETAIL_PATHS[subject.kind]}${encodeURIComponent(subject.id)}`;
   const query = Object.entries(subject.params ?? {})
     .filter((entry): entry is [string, string] => entry[1] !== undefined)
     .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`)

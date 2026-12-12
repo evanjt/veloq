@@ -1,4 +1,0 @@
-v0.3.6
-
-• Fixed in-app purchase reliability on iOS
-• Faster activity sync with batch ingestion

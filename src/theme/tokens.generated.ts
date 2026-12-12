@@ -124,7 +124,7 @@ export const easingTokens = {
 export const typeTokens = {
   screenTitle: { fontSize: 28, lineHeight: 34, fontWeight: '700', letterSpacing: -0.5 },
   sectionTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', letterSpacing: -0.3 },
-  cardTitle: { fontSize: 18, lineHeight: 24, fontWeight: '600', letterSpacing: -0.2 },
+  cardTitle: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.2 },
   body: { fontSize: 16, lineHeight: 22, fontWeight: '400' },
   bodyBold: { fontSize: 16, lineHeight: 22, fontWeight: '600' },
   bodyMedium: { fontSize: 15, lineHeight: 21, fontWeight: '400' },
@@ -134,14 +134,12 @@ export const typeTokens = {
   bodyCompactBold: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
   heroNumber: { fontSize: 48, lineHeight: 56, fontWeight: '700', letterSpacing: -1 },
   statsHero: { fontSize: 44, lineHeight: 50, fontWeight: '700', letterSpacing: -0.5 },
-  largeNumber: { fontSize: 36, lineHeight: 42, fontWeight: '700', letterSpacing: -0.8 },
   headlineNumber: { fontSize: 32, lineHeight: 38, fontWeight: '700', letterSpacing: -0.6 },
   statsValueLarge: { fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -0.4 },
   statsValue: { fontSize: 20, lineHeight: 26, fontWeight: '700', letterSpacing: -0.3 },
-  metricValue: { fontSize: 18, lineHeight: 24, fontWeight: '600' },
+  metricValue: { fontSize: 16, lineHeight: 22, fontWeight: '700' },
   tableValue: { fontSize: 14, lineHeight: 20, fontWeight: '400' },
   pillValue: { fontSize: 14, lineHeight: 18, fontWeight: '700' },
-  statsLabel: { fontSize: 12, lineHeight: 16, fontWeight: '400', letterSpacing: 0.3 },
   sectionHeader: { fontSize: 12, lineHeight: 16, fontWeight: '600', letterSpacing: 0.3 },
   caption: { fontSize: 12, lineHeight: 16, fontWeight: '400' },
   captionBold: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
@@ -150,7 +148,6 @@ export const typeTokens = {
   tabLabel: { fontSize: 11, lineHeight: 14, fontWeight: '400' },
   tabLabelSelected: { fontSize: 11, lineHeight: 14, fontWeight: '700' },
   micro: { fontSize: 10, lineHeight: 12, fontWeight: '400', letterSpacing: 0.2 },
-  pillLabel: { fontSize: 9, lineHeight: 11, fontWeight: '600', letterSpacing: 0.3 },
   code: { fontSize: 13, lineHeight: 20, fontWeight: '400' },
 } as const;
 

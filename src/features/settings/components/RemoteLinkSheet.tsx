@@ -10,9 +10,9 @@ import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
 import { Button, EmptyState, Icon, Row, SheetHeader } from '@/shared/ui';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
-import { linkedDeviceState } from '../lib/linkedDeviceState';
-import { scopeSummary } from '../lib/linkedDeviceScope';
-import { disconnectRemoteLink } from '../lib/remoteLinkSession';
+import { linkedDeviceState } from '../lib/deviceLink/linkedDeviceState';
+import { scopeSummary } from '../lib/deviceLink/linkedDeviceScope';
+import { disconnectRemoteLink } from '../lib/deviceLink/remoteLinkSession';
 
 /**
  * Every linked browser with whether it is connected and since when, opened from

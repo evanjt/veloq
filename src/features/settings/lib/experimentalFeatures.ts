@@ -1,3 +1,4 @@
+import type { RoutePath } from '@/shared/app/navigation';
 import type { ParseKeys } from 'i18next';
 import type { FfiExperimentalExamples } from 'veloqrs';
 
@@ -9,7 +10,7 @@ interface ExperimentalFeature {
   titleKey: ParseKeys;
   blurbKey: ParseKeys;
   /** Where the link on the experimental page goes, when it is the same for every library. */
-  route?: string;
+  route?: RoutePath;
   /** The engine's example for features that show on a section in the athlete's own library. */
   example?: keyof FfiExperimentalExamples;
 }
@@ -18,7 +19,7 @@ interface ExperimentalFeature {
 export function featureRoute(
   feature: ExperimentalFeature,
   examples: FfiExperimentalExamples | undefined
-): string | null {
+): RoutePath | null {
   if (feature.route) return feature.route;
   const sectionId = feature.example ? examples?.[feature.example] : undefined;
   return sectionId ? `/section/${sectionId}` : null;

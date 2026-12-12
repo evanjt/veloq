@@ -1,14 +1,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
 
-interface VeloqReplaceFileModule {
-  replaceFile(from: string, to: string): void;
-}
-
-function plainPath(path: string): string {
-  return path.startsWith('file://') ? path.slice(7) : path;
-}
+import { veloqReplaceFile } from './modules';
+import { plainPath } from './plainPath';
 
 /**
  * Move a file over an existing destination so the destination is either the
@@ -24,7 +18,7 @@ function plainPath(path: string): string {
  */
 export async function replaceFile(from: string, to: string): Promise<void> {
   if (Platform.OS === 'ios') {
-    const mod = requireOptionalNativeModule<VeloqReplaceFileModule>('VeloqBackupExclusion');
+    const mod = veloqReplaceFile();
     if (mod) {
       mod.replaceFile(plainPath(from), plainPath(to));
       return;

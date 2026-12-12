@@ -747,7 +747,7 @@ describe('the map tab over its library read', () => {
       const view = await renderStaged(mapScreen());
       const controls = view.getByTestId('map-filter-controls');
       expect(within(controls).getByTestId('map-period-select')).toHaveTextContent(
-        'period.long.all'
+        'maps.periodAllTime'
       );
       expect(within(controls).getByTestId('map-sport-Ride-count')).toHaveTextContent('12');
       expect(within(controls).getByTestId('map-sport-Run-count')).toHaveTextContent('30');
@@ -804,8 +804,15 @@ describe('the map tab over its library read', () => {
       });
       const view = await renderStaged(mapScreen());
       const detail = view.getByTestId('map-sheet-detail');
-      expect(within(detail).getByText('245:195 · 50 without GPS')).toBeTruthy();
+      expect(within(detail).getByText('245:195')).toBeTruthy();
+      expect(view.queryByText('50 without GPS')).toBeNull();
+
+      await fireEvent.press(view.getByTestId('map-status-line'));
+      expect(
+        within(view.getByTestId('map-status-detail')).getByText('50 without GPS')
+      ).toBeTruthy();
       expect(view.queryByText(/downloading/)).toBeNull();
+      expect(view.getByLabelText('245:195 · 50 without GPS')).toBeTruthy();
       expect(mockMapView).toHaveBeenLastCalledWith(
         expect.objectContaining({ mapLabel: '245:195 · 50 without GPS' })
       );
@@ -824,7 +831,13 @@ describe('the map tab over its library read', () => {
       });
       const view = await renderStaged(mapScreen());
       const detail = view.getByTestId('map-sheet-detail');
-      expect(within(detail).getByText('292:0 · 12 downloading')).toBeTruthy();
+      expect(within(detail).getByText('292:0')).toBeTruthy();
+      expect(view.queryByText('12 downloading')).toBeNull();
+
+      await fireEvent.press(view.getByTestId('map-status-line'));
+      expect(
+        within(view.getByTestId('map-status-detail')).getByText('12 downloading')
+      ).toBeTruthy();
       expect(view.queryByText(/without GPS/)).toBeNull();
       expect(mockMapView).toHaveBeenLastCalledWith(
         expect.objectContaining({ mapLabel: '292:0 · 12 downloading' })
@@ -843,11 +856,11 @@ describe('the map tab over its library read', () => {
         unmapped: { withoutGps: 3, downloading: 1 },
       });
       const view = await renderStaged(mapScreen());
+      await fireEvent.press(view.getByTestId('map-status-line'));
       expect(
-        within(view.getByTestId('map-sheet-detail')).getByText(
-          '292:0 · 3 without GPS · 1 downloading'
-        )
+        within(view.getByTestId('map-status-detail')).getByText('3 without GPS · 1 downloading')
       ).toBeTruthy();
+      expect(view.getByLabelText('292:0 · 3 without GPS · 1 downloading')).toBeTruthy();
 
       mockUseMap.mockReturnValue({
         activities: [],
@@ -871,7 +884,7 @@ describe('the map tab over its library read', () => {
       });
       const rows = await view.findAllByRole('menuitem');
       expect(rows.map((row) => row.props.accessibilityLabel)).toEqual([
-        'period.long.all',
+        'maps.periodAllTime',
         'maps.periodThisYear',
         'period.long.6m',
         'period.long.3m',
@@ -879,7 +892,7 @@ describe('the map tab over its library read', () => {
         'period.long.7d',
       ]);
       const checked = rows.filter((row) => row.props.accessibilityState?.checked);
-      expect(checked.map((row) => row.props.accessibilityLabel)).toEqual(['period.long.all']);
+      expect(checked.map((row) => row.props.accessibilityLabel)).toEqual(['maps.periodAllTime']);
 
       await act(async () => {
         await fireEvent.press(view.getByLabelText('period.long.1m'));

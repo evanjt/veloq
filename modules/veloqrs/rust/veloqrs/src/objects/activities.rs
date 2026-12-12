@@ -8,8 +8,14 @@ pub(crate) fn highlights_bundle(
     conn: &rusqlite::Connection,
     activity_ids: &[String],
 ) -> crate::FfiActivityHighlightsBundle {
+    let indicators =
+        crate::persistence::indicators::pooled::activity_indicators(conn, activity_ids);
     crate::FfiActivityHighlightsBundle {
-        indicators: crate::persistence::indicators::pooled::activity_indicators(conn, activity_ids),
+        section_counts: crate::persistence::indicators::section_counts_of(
+            activity_ids,
+            &indicators,
+        ),
+        indicators,
         route_highlights: crate::persistence::fitness::derivations::pooled::route_highlights(
             conn,
             activity_ids,
@@ -274,6 +280,19 @@ impl ActivityManager {
         })?
     }
 
+    /// The totals of what a feed filter matches, one group per label the
+    /// matched activities carry and one for those with none. An activity with
+    /// two labels is in both groups, and `total` counts it once.
+    fn get_feed_label_totals(
+        &self,
+        query: crate::FfiActivityBodiesQuery,
+    ) -> Result<crate::FfiFeedLabelTotals, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::activities::pooled::feed_label_totals(conn, &query)
+                .map_err(|err| VeloqError::database(format!("{}", err)))
+        })?
+    }
+
     /// Display names for a batch of activity ids, for a caller that holds ids
     /// and has to draw something an athlete recognises.
     ///
@@ -515,6 +534,40 @@ impl ActivityManager {
         edit: crate::persistence::activity_edits::ActivityEdit,
     ) -> Result<(), VeloqError> {
         with_engine(|e| e.set_activity_edit(&activity_id, &edit))?.map_err(VeloqError::database)
+    }
+
+    /// Add `add` to every activity in `activity_ids` and take `remove` off
+    /// them, as one change: every activity changes or none does. Answers, per
+    /// label, the activities it changed, which an undo reverses. Nothing is
+    /// sent to a source.
+    fn set_activity_labels(
+        &self,
+        activity_ids: Vec<String>,
+        add: Vec<String>,
+        remove: Vec<String>,
+    ) -> Result<Vec<crate::persistence::activity_labels::LabelChange>, VeloqError> {
+        with_engine(|e| e.set_activity_labels(&activity_ids, &add, &remove))?
+            .map_err(VeloqError::database)
+    }
+
+    /// Rename a label on every activity that carries it, merging it into `to`
+    /// where `to` is held already. Answers the activities that carried `from`.
+    fn rename_label(&self, from: String, to: String) -> Result<Vec<String>, VeloqError> {
+        with_engine(|e| e.rename_label(&from, &to))?.map_err(VeloqError::database)
+    }
+
+    /// Take a label off every activity, answering the ones that carried it.
+    fn remove_label(&self, label: String) -> Result<Vec<String>, VeloqError> {
+        with_engine(|e| e.remove_label(&label))?.map_err(VeloqError::database)
+    }
+
+    /// Every label of the library with how many activities carry it, the most
+    /// used first.
+    fn library_labels(
+        &self,
+    ) -> Result<Vec<crate::persistence::activity_labels::LibraryLabel>, VeloqError> {
+        with_reader(crate::persistence::activity_labels::library_labels)?
+            .map_err(|e| VeloqError::database(e.to_string()))
     }
 
     /// Store an exercise session a health platform handed over, or link it to

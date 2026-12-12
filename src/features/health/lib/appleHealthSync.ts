@@ -11,25 +11,17 @@
  * leaves the anchor where the last good page put it, so the next read starts
  * at the failure. A session the engine already holds is a repeat it absorbs.
  */
+import type { AppleNativePage } from '@/shared/native/appleHealthTypes';
+
 import type { HealthEngine } from './healthConnectSync';
+
+export type { AppleNativePage };
 
 /** The source name the engine files these workouts under. */
 export const APPLE_HEALTH_SOURCE = 'apple-health';
 
 /** Workouts a page holds at most, so one page's join stays small. */
 export const APPLE_HEALTH_PAGE_SIZE = 25;
-
-/** One page of an anchored read: what changed since the anchor asked for. */
-export interface AppleNativePage {
-  /** Each session as JSON text, in the engine's session shape. */
-  sessions: string[];
-  /** The UUIDs of workouts deleted since the anchor. */
-  deleted: string[];
-  /** The anchor that follows this page. */
-  anchor: string;
-  /** More changes wait behind `anchor`. */
-  more: boolean;
-}
 
 export interface AppleNativePlatform {
   readPage(query: { anchor: string | null; limit: number }): Promise<AppleNativePage>;

@@ -10,7 +10,9 @@ import { Alert } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import ExplainerSheet from '@/app/sheets/explainer';
-import { InfoButton } from '@/features/settings/components/InfoButton';
+import { InfoButton } from '@/shared/ui/InfoButton';
+import { openExplainer } from '@/shared/app/explainer';
+import { openExternal } from '@/shared/app/openExternal';
 import { initialiseI18n, i18n } from '@/i18n';
 
 const mockPush = jest.fn();
@@ -26,6 +28,7 @@ jest.mock('expo-router', () => ({
   },
   useLocalSearchParams: () => mockParams,
 }));
+jest.mock('@/shared/app/openExternal', () => ({ openExternal: jest.fn() }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false }),
@@ -100,5 +103,42 @@ describe('explainer sheet', () => {
     await render(<ExplainerSheet />);
     expect(screen.queryByRole('header')).toBeNull();
     expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('explainer sheet with a structured explanation', () => {
+  const explanation = {
+    title: 'Tide tables',
+    rows: [
+      { key: 'slack', label: 'Slack water', text: 'lasts a few minutes.' },
+      { key: 'ebb', text: 'The ebb runs out.', dotColor: '#123456' },
+    ],
+    links: {
+      heading: 'Read more',
+      items: [{ key: 'tables', label: 'Harbour tables', url: 'https://tides.example/tables' }],
+    },
+  };
+
+  async function openStructured() {
+    openExplainer({ title: explanation.title, explanation });
+    mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
+    await render(<ExplainerSheet />);
+  }
+
+  it('draws each row and opens a link through the way out of the app', async () => {
+    await openStructured();
+    expect(screen.getByText(/Slack water/)).toBeTruthy();
+    expect(screen.getByText('The ebb runs out.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Harbour tables'));
+    expect(openExternal).toHaveBeenCalledWith('https://tides.example/tables');
+  });
+
+  it('opens from an info button given an explanation', async () => {
+    await render(<InfoButton testID="info-tides" title="Tide tables" explanation={explanation} />);
+    await fireEvent.press(screen.getByTestId('info-tides'));
+    mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
+    await screen.unmount();
+    await render(<ExplainerSheet />);
+    expect(screen.getByText('Harbour tables')).toBeTruthy();
   });
 });

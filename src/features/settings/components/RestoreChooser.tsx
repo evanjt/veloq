@@ -21,17 +21,17 @@ import {
   signInToGoogleDrive,
 } from '../lib/autobackup/backends/googleDriveBackend';
 import { icloudBackend, isIcloudSupported } from '../lib/autobackup/backends/icloudBackend';
-import { describeBackupFailure } from '../lib/backupFailure';
-import { restoreBackendEntry, type RestoredPackOffer } from '../lib/restoreBackendEntry';
-import type { PackRestoreProgress } from '../lib/packRestore';
-import { acceptPackOffer, type PackOfferEngine } from '../lib/restorePackOffer';
-import { resumeOwedPacksOnDevice } from '../lib/owedPackResume';
+import { describeBackupFailure } from '../lib/backup/backupFailure';
+import { restoreBackendEntry, type RestoredPackOffer } from '../lib/backup/restoreBackendEntry';
+import type { PackRestoreProgress } from '../lib/backup/packRestore';
+import { acceptPackOffer, type PackOfferEngine } from '../lib/backup/restorePackOffer';
+import { resumeOwedPacksOnDevice } from '../lib/backup/owedPackResume';
 import { getEngine } from '@/shared/native/engine';
 import { PackRestoreCard } from './PackRestoreCard';
 import { BackupEntryRow } from './BackupEntryRow';
 import { WebdavConfigForm, type WebdavConfigFormHandle } from './WebdavConfigForm';
 import { inform } from '@/shared/ui/dialog';
-import { showRestoreNotice } from '../lib/restoreNotice';
+import { showRestoreNotice } from '../lib/backup/restoreNotice';
 
 interface RestoreChooserProps {
   /** A backup was restored, or held for the sign-in. */

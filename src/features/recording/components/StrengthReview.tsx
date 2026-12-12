@@ -81,7 +81,6 @@ export function StrengthReview({
       haptics.success();
       const noticeKey = savedNoticeKey(outcome);
       if (noticeKey === null) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.activities.all });
         queryClient.invalidateQueries({ queryKey: queryKeys.activities.infinite.all });
         requestSyncRefresh();
       } else {

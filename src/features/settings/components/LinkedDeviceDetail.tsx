@@ -19,8 +19,8 @@ import {
 import { useBackDismiss } from '@/shared/app/useBackDismiss';
 import { Button, SectionTitle, SwitchRow, TextField } from '@/shared/ui';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
-import { linkedDeviceState } from '../lib/linkedDeviceState';
-import { ADJUSTABLE_RIGHTS, scopeSentences, scopeWith } from '../lib/linkedDeviceScope';
+import { linkedDeviceState } from '../lib/deviceLink/linkedDeviceState';
+import { ADJUSTABLE_RIGHTS, scopeSentences, scopeWith } from '../lib/deviceLink/linkedDeviceScope';
 import { SettingsCard } from './SettingsCard';
 
 /** What a client said it is, in the athlete's words. */

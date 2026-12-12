@@ -10,8 +10,8 @@ import { Button, Txt } from '@/shared/ui';
 import { formatFileSize } from '@/shared/format/format';
 import { spacing } from '@/theme';
 
-import type { PackRestoreProgress, PackRestoreSummary } from '../lib/packRestore';
-import type { PendingPackOffer } from '../lib/restorePackOffer';
+import type { PackRestoreProgress, PackRestoreSummary } from '../lib/backup/packRestore';
+import type { PendingPackOffer } from '../lib/backup/restorePackOffer';
 
 interface PackRestoreCardProps {
   pending: PendingPackOffer;

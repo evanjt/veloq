@@ -4,14 +4,14 @@ import { Text } from 'react-native-paper';
 import { RoundedRect } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
 import { useTheme } from '@/shared/app';
-import { chartStyles, colors, darkColors, spacing, typography } from '@/theme';
+import { chartStyles, colors, darkColors, spacing, typography, chartHeight } from '@/theme';
 import { Card, ComponentErrorBoundary, ChangeChip } from '@/shared/ui';
 import { useChartColors, useMeasuredWidth } from '@/shared/charts';
 import type { Insight } from '@/types';
 import { InsightHistoryChart } from '../InsightHistoryChart';
 import { ChartLabel } from '@/shared/charts/ChartLabel';
 
-const CHART_HEIGHT = 140;
+const CHART_HEIGHT = chartHeight.trend;
 const CHART_PADDING = { top: 12, bottom: 28, left: 8, right: 8 };
 
 interface PeriodComparisonContentProps {

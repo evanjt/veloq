@@ -434,18 +434,6 @@ pub fn exported_rows(conn: &Connection, key: &str) -> Result<Option<Vec<u8>>, Ro
         .transpose()
 }
 
-/// The deflated rows entry for `key`, without reading its original. `None`
-/// for a key the library holds nothing for.
-///
-/// # Errors
-///
-/// Fails when a table cannot be read or the rows cannot be encoded.
-pub fn packed_rows(conn: &Connection, key: &str) -> Result<Option<Vec<u8>>, RowsError> {
-    collect_ride(conn, key)?
-        .map(|ride| pack_rows(&ride))
-        .transpose()
-}
-
 /// What a ride puts in its pack: the original under `original.fit` when one is
 /// kept, then each file held beside it under `original-<n>.fit`, then the decoded rows under `streams.bin`, then, for a ride with no
 /// original, a standard file built from those rows under `activity.fit`. Empty

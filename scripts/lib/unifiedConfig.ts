@@ -58,7 +58,7 @@ export function readRustSectionDefaults(source: string): UnifiedConfig {
   }
 
   const config: Partial<UnifiedConfig> = {};
-  for (const line of block[1].split('\n')) {
+  for (const line of (block[1] ?? '').split('\n')) {
     const field = line.trim().match(/^([a-z_]+)\s*:\s*(.+?),\s*$/);
     if (!field) continue;
     const name = FIELDS[field[1]];

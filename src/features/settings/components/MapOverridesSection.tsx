@@ -1,7 +1,5 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
-import { useTheme } from '@/shared/app';
 import { useTranslation } from 'react-i18next';
 import {
   SPORT_FAMILY_LABELS,
@@ -9,14 +7,12 @@ import {
   type SportFamily,
 } from '@/shared/activity/sportCategories';
 import { useMapPreferences } from '../stores/MapPreferencesContext';
-import { clearTerrainPreviews, type MapStyleChoice } from '@/features/maps';
-import { colors, darkColors, iconSize, spacing, typography, themePalette } from '@/theme';
-import { RowDivider } from '@/shared/ui/RowGroup';
-import { SelectButton } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
+import { RowGroup } from '@/shared/ui/RowGroup';
+import { Row, Txt } from '@/shared/ui';
+import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
+import { navigateTo } from '@/shared/app/navigation';
 import { groupStyleState, groupTerrainState } from '../lib/mapStyleGroupState';
 import { TERRAIN_LABELS } from '../lib/mapOverrides';
-import { settingsStyles } from './settingsStyles';
 import type { ActivityType, Terrain3DMode } from '@/types';
 import { toActivityType } from '@/types';
 import { SettingsCard } from './SettingsCard';
@@ -31,11 +27,12 @@ export const MAP_ACTIVITY_GROUPS: {
   types: SPORT_FAMILY_MEMBERS[key].map(toActivityType),
 }));
 
-const MAP_STYLES_WITH_DEFAULT = ['default', 'light', 'dark', 'satellite', 'smart'] as const;
-type StyleOption = (typeof MAP_STYLES_WITH_DEFAULT)[number];
-const TERRAIN_MODES: Terrain3DMode[] = ['off', 'smart', 'always'];
+export const MAP_STYLES_WITH_DEFAULT = ['default', 'light', 'dark', 'satellite', 'smart'] as const;
+export type StyleOption = (typeof MAP_STYLES_WITH_DEFAULT)[number];
+export const TERRAIN_MODES: Terrain3DMode[] = ['off', 'smart', 'always'];
 
-const STYLE_LABELS: Record<StyleOption, string> = {
+/** Each style's label key. A sport's `default` reads as following the explore map, so it has its own key there. */
+export const STYLE_LABELS: Record<StyleOption, string> = {
   default: 'settings.default',
   light: 'settings.light',
   dark: 'settings.dark',
@@ -43,61 +40,30 @@ const STYLE_LABELS: Record<StyleOption, string> = {
   smart: 'settings.smartSatellite',
 };
 
-/** The Explore Map and per-sport style and 3D choices, on their own screen. */
+/** The Explore Map's style, then one row per sport that opens its own choose sheet. */
 export function MapOverridesSection() {
-  const { isDark } = useTheme();
-  const palette = themePalette(isDark);
   const { t } = useTranslation();
-  const {
-    preferences: mapPreferences,
-    setGlobalMapStyle,
-    setActivityGroupStyle,
-    setTerrain3DModeGroup,
-  } = useMapPreferences();
+  const { preferences: mapPreferences } = useMapPreferences();
 
-  const chooseGlobalMapStyle = async (choice: StyleOption) => {
-    await setGlobalMapStyle(choice === 'default' ? null : (choice as MapStyleChoice));
-    await clearTerrainPreviews();
-  };
-
-  const chooseActivityGroupStyle = async (types: ActivityType[], choice: StyleOption) => {
-    await setActivityGroupStyle(types, choice === 'default' ? null : (choice as MapStyleChoice));
-    await clearTerrainPreviews();
-  };
-
-  const chooseGroupTerrain = async (types: ActivityType[], mode: Terrain3DMode) => {
-    await setTerrain3DModeGroup(types, mode);
-    await clearTerrainPreviews();
-  };
-
-  const styleOptions = MAP_STYLES_WITH_DEFAULT.map((value) => ({
-    value,
-    label: t(STYLE_LABELS[value] as 'settings.default'),
-  }));
-
-  const terrainOptions = TERRAIN_MODES.map((value) => ({
-    value,
-    label: t(TERRAIN_LABELS[value] as 'settings.terrain3DOff'),
-  }));
+  const exploreStyleLabel = t(
+    STYLE_LABELS[mapPreferences.globalMapStyle ?? 'default'] as 'settings.default'
+  );
+  const exploreName = t('settings.exploreMapStyle');
 
   return (
-    <SettingsCard spaceAbove="lg">
-      <View style={styles.overridesContainer}>
-        <View style={styles.overrideRow}>
-          <Icon name="map-outline" size={iconSize.md} color={palette.actionPrimary} />
-          <Text style={[styles.overrideLabel, isDark && settingsStyles.textLight]}>
-            {t('settings.exploreMapStyle')}
-          </Text>
-          <SelectButton
-            testID="map-style-pill-explore"
-            accessibilityLabel={t('settings.exploreMapStyle')}
-            value={mapPreferences.globalMapStyle ?? 'default'}
-            options={styleOptions}
-            onChange={chooseGlobalMapStyle}
-          />
-        </View>
-
-        <RowDivider inset="none" space="xs" />
+    <SettingsCard>
+      <RowGroup inset="none">
+        <Row
+          testID="map-override-row-explore"
+          icon="map-outline"
+          behaviour="navigate"
+          value={exploreStyleLabel}
+          valueTestID="map-override-value-explore"
+          accessibilityLabel={composeAccessibilityLabel(exploreName, exploreStyleLabel)}
+          onPress={() => navigateTo({ pathname: '/sheets/explore-map-style' })}
+        >
+          <Txt>{exploreName}</Txt>
+        </Row>
 
         {MAP_ACTIVITY_GROUPS.map(({ key, labelKey, types }) => {
           const style = groupStyleState(types, mapPreferences.activityTypeStyles);
@@ -107,63 +73,43 @@ export function MapOverridesSection() {
             mapPreferences.terrain3DMode
           );
           const sportName = t(labelKey as 'sportFamilies.ride');
+          const summary = t('settings.mapOverrideSummary', {
+            style: style.mixed
+              ? t('settings.mixed')
+              : style.value === 'default'
+                ? t('settings.sameAsExploreMap')
+                : t(STYLE_LABELS[style.value] as 'settings.light'),
+            mode: terrain.mixed
+              ? t('settings.mixed')
+              : t(TERRAIN_LABELS[terrain.value] as 'settings.terrain3DOff'),
+          });
 
           return (
-            <View key={key} style={styles.overrideRow}>
-              <Text style={[styles.overrideLabel, isDark && settingsStyles.textLight]}>
-                {sportName}
-              </Text>
-              <SelectButton
-                testID={`map-style-pill-${key}`}
-                accessibilityLabel={sportName}
-                value={style.mixed ? null : style.value}
-                unmatchedLabel={t('settings.mixed')}
-                options={styleOptions}
-                onChange={(choice) => chooseActivityGroupStyle(types, choice)}
-              />
-              <SelectButton
-                testID={`map-terrain-pill-${key}`}
-                accessibilityLabel={t('settings.terrain3D')}
-                value={terrain.mixed ? null : terrain.value}
-                unmatchedLabel={t('settings.mixed')}
-                options={terrainOptions}
-                onChange={(choice) => chooseGroupTerrain(types, choice)}
-              />
-            </View>
+            <Row
+              key={key}
+              testID={`map-override-row-${key}`}
+              behaviour="navigate"
+              accessibilityLabel={composeAccessibilityLabel(sportName, summary)}
+              onPress={() =>
+                navigateTo({ pathname: '/sheets/map-override', params: { family: key } })
+              }
+            >
+              <View style={styles.sportText}>
+                <Txt>{sportName}</Txt>
+                <Txt role="bodySmall" tone="secondary">
+                  {summary}
+                </Txt>
+              </View>
+            </Row>
           );
         })}
-
-        <Text
-          style={[
-            styles.hintText,
-            { color: isDark ? darkColors.textSecondary : colors.textSecondary },
-          ]}
-        >
-          {t('settings.defaultMapHint')}
-        </Text>
-      </View>
+      </RowGroup>
     </SettingsCard>
   );
 }
 
 const styles = StyleSheet.create({
-  overridesContainer: {
-    padding: spacing.md,
-  },
-  overrideRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: spacing.sm,
-    gap: spacing.xs,
-  },
-  overrideLabel: {
-    ...typography.bodySmallBold,
-    color: colors.textPrimary,
+  sportText: {
     flex: 1,
-    flexShrink: 1,
-  },
-  hintText: {
-    ...typography.caption,
-    marginTop: spacing.md,
   },
 });

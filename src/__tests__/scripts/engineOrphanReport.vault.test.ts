@@ -118,6 +118,79 @@ describe('engine orphan reach --check', () => {
     expect(r.stderr).toContain('dead');
   });
 
+  describe('callers that are not the app', () => {
+    // A crate whose methods are each called from one place only.
+    function crateWith(files: Record<string, string>, methods: string[], allow: object) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orphans-callers-'));
+      const crate = path.join(dir, 'modules/veloqrs/rust/veloqrs');
+      fs.mkdirSync(path.join(dir, 'scripts'));
+      const fns = methods.map((m) => `    pub fn ${m}(&self) {}`).join('\n');
+      const all = { 'src/lib.rs': `impl PersistentEngine {\n${fns}\n}\n`, ...files };
+      for (const [rel, text] of Object.entries(all)) {
+        fs.mkdirSync(path.dirname(path.join(crate, rel)), { recursive: true });
+        fs.writeFileSync(path.join(crate, rel), text);
+      }
+      fs.writeFileSync(
+        path.join(dir, 'scripts/engine-orphan-allowlist.json'),
+        JSON.stringify(allow)
+      );
+      return spawnSync('npx', [...RUN, '--check', '--root', dir], { cwd: REPO, encoding: 'utf8' });
+    }
+
+    it('lists a method called only from an inline test module as test-only', () => {
+      const r = crateWith(
+        {
+          'src/a.rs':
+            'fn app() {}\n#[cfg(test)]\nmod tests {\n    fn t(e: E) {\n        e.inline_only();\n    }\n}\n',
+        },
+        ['inline_only'],
+        { testOnly: {}, noCallers: {} }
+      );
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('inline_only');
+      expect(r.stderr).toContain('a test-only method');
+    });
+
+    it('lists a method called only from a tests directory under src as test-only', () => {
+      const r = crateWith(
+        { 'src/objects/tests/x.rs': 'fn t(e: E) {\n    e.dir_only();\n}\n' },
+        ['dir_only'],
+        { testOnly: {}, noCallers: {} }
+      );
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('a test-only method');
+    });
+
+    it('lists a method called only from a file named for tests as test-only', () => {
+      const r = crateWith(
+        { 'src/store_tests.rs': 'fn t(e: E) {\n    e.file_only();\n}\n' },
+        ['file_only'],
+        { testOnly: {}, noCallers: {} }
+      );
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('a test-only method');
+    });
+
+    it.each(['benches', 'examples'])('does not call a method used from %s uncalled', (dir) => {
+      const r = crateWith(
+        { [`${dir}/b.rs`]: 'fn t(e: E) {\n    e.side_only();\n}\n' },
+        ['side_only'],
+        { testOnly: { side_only: 'read by a bench' }, noCallers: {} }
+      );
+      expect(r.stderr).not.toContain('no callers');
+      expect(r.status).toBe(0);
+    });
+
+    it('keeps a method called from production code out of both lists', () => {
+      const r = crateWith(
+        { 'src/a.rs': 'fn app(e: E) {\n    e.live();\n}\n#[cfg(test)]\nmod tests {}\n' },
+        ['live'],
+        { testOnly: {}, noCallers: {} }
+      );
+      expect(r.status).toBe(0);
+    });
+  });
+
   it('fails on a listed method that is no longer present', () => {
     const r = fixture([], [], { testOnly: { gone: 'read by a test' }, noCallers: {} });
     expect(r.status).toBe(1);

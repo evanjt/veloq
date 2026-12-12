@@ -19,7 +19,7 @@ import {
 import { queryValue, withQuery, type Route } from './router';
 
 /** The lab's address. */
-export const LAB_SCREEN = 'detection';
+const LAB_SCREEN = 'detection';
 
 export type LabMode = 'sections' | 'grouping';
 
@@ -33,9 +33,10 @@ export type PreviewSection = Methods['detection.previewCurrent']['result']['sect
 export type PreviewPayload = NonNullable<Methods['detection.previewTake']['result']['payload']>;
 export type PreviewProgress = Methods['detection.previewProgress']['result'];
 export type StartAsk = Methods['detection.previewStart']['params'];
+export type PreviewHold = Methods['detection.previewStart']['result']['hold'];
 
 /** The methods the lab asks: a phone that lists none of them is offered no way in. */
-export const LAB_METHODS = [
+const LAB_METHODS = [
   'detection.previewAreas',
   'detection.previewCurrent',
   'detection.previewStart',
@@ -133,7 +134,8 @@ export type Drawn =
 
 /** What the lab says beside the map. A refusal carries the start's own word. */
 export type LabNotice =
-  { kind: 'refused'; outcome: string; retryAtMs: number | null } | { kind: 'runFailed' };
+  | { kind: 'refused'; outcome: string; retryAtMs: number | null; hold: PreviewHold }
+  | { kind: 'runFailed' };
 
 export type RunState = {
   /** The run the last release started; answers about an earlier one are dropped. */
@@ -141,7 +143,7 @@ export type RunState = {
   /** A run was asked for and has not ended. */
   inFlight: boolean;
   /** Where the run in flight stands, once the phone has said. */
-  progress: { phase: string; percent: number } | null;
+  progress: { phase: string; percent: number; completed: number; total: number } | null;
   drawn: Drawn | null;
   notice: LabNotice | null;
 };
@@ -166,7 +168,13 @@ export type LabEvent =
   | { type: 'current'; sections: PreviewSection[] | null }
   /** A slider released or a number committed: run the preview with these values. */
   | ({ type: 'release' } & StartAsk)
-  | { type: 'started'; generation: number; outcome: string; retryAtMs: number | null }
+  | {
+      type: 'started';
+      generation: number;
+      outcome: string;
+      retryAtMs: number | null;
+      hold: PreviewHold;
+    }
   | { type: 'progress'; generation: number; progress: PreviewProgress }
   | { type: 'taken'; generation: number; payload: PreviewPayload | null }
   /** An ask about the run failed on the link, or the phone no longer knows the run. */
@@ -190,7 +198,7 @@ export function labStep(state: RunState, event: LabEvent): Step {
           state: {
             ...state,
             drawn: null,
-            notice: { kind: 'refused', outcome: 'notOwed', retryAtMs: null },
+            notice: { kind: 'refused', outcome: 'notOwed', retryAtMs: null, hold: null },
           },
           effects: [],
         };
@@ -227,7 +235,12 @@ export function labStep(state: RunState, event: LabEvent): Step {
         return { state, effects: [{ ask: 'progress', generation: state.generation }] };
       }
       return ended(state, {
-        notice: { kind: 'refused', outcome: event.outcome, retryAtMs: event.retryAtMs },
+        notice: {
+          kind: 'refused',
+          outcome: event.outcome,
+          retryAtMs: event.retryAtMs,
+          hold: event.hold,
+        },
       });
     case 'progress':
       switch (event.progress.state) {
@@ -235,7 +248,12 @@ export function labStep(state: RunState, event: LabEvent): Step {
           return {
             state: {
               ...state,
-              progress: { phase: event.progress.phase, percent: event.progress.percent },
+              progress: {
+                phase: event.progress.phase,
+                percent: event.progress.percent,
+                completed: event.progress.completed,
+                total: event.progress.total,
+              },
             },
             effects: [{ ask: 'progress', generation: state.generation }],
           };

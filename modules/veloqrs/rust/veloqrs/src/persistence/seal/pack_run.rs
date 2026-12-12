@@ -401,32 +401,61 @@ fn pack_months(
     })
 }
 
-/// Marks the month a pack object carried, once every carrier the run reached
-/// holds it. `name` is the object's name as the run staged it, and the mark
-/// lands only on the row for the key that name is sealed under, so an object
-/// from an older key or an older month's bytes marks nothing.
+/// Records which destinations took a staged pack object. `name` is the object's
+/// name as the run staged it, and only the row for the key that name is sealed
+/// under is touched, so an object from an older key marks nothing.
+///
+/// Each destination in `took` records the object as the one it holds for the
+/// month, with the rides it holds and the target its stamp names now. The month
+/// counts as carried for the library only when `took` is not empty and no
+/// destination in `missed`, the others the run reached, still lacks it.
 ///
 /// # Errors
 ///
 /// Fails when the state cannot be read or written.
-pub fn mark_pack_carried(conn: &Connection, name: &str) -> rusqlite::Result<()> {
+pub fn mark_pack_carried(
+    conn: &Connection,
+    name: &str,
+    took: &[String],
+    missed: &[String],
+) -> rusqlite::Result<()> {
     let transaction = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-    let rows: Vec<(String, Vec<u8>)> = {
-        let mut statement = transaction.prepare("SELECT month, key_id FROM pack_state")?;
+    let rows: Vec<(String, Vec<u8>, i64)> = {
+        let mut statement = transaction.prepare("SELECT month, key_id, rides FROM pack_state")?;
         statement
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
-            })?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect::<Result<_, _>>()?
     };
-    for (month, key_id) in rows {
+    let targets = destination_targets(&transaction)?;
+    for (month, key_id, rides) in rows {
         let (Ok(month), Ok(key_id)) = (
             month.parse::<Month>(),
             <[u8; KEY_ID_LEN]>::try_from(key_id.as_slice()),
         ) else {
             continue;
         };
-        if pack_name(&key_id, month) == name {
+        if pack_name(&key_id, month) != name {
+            continue;
+        }
+        for destination in took {
+            let Some(target) = targets.get(destination) else {
+                continue;
+            };
+            transaction.execute(
+                "INSERT INTO pack_carried (destination, month, target, key_id, rides)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT (destination, month) DO UPDATE SET
+                     target = excluded.target, key_id = excluded.key_id, rides = excluded.rides",
+                params![
+                    destination,
+                    month.to_string(),
+                    target,
+                    key_id.as_slice(),
+                    rides
+                ],
+            )?;
+        }
+        if !took.is_empty() && missed.is_empty() {
             transaction.execute(
                 "UPDATE pack_state SET carried = 1 WHERE month = ?1 AND key_id = ?2",
                 params![month.to_string(), key_id.as_slice()],
@@ -434,6 +463,57 @@ pub fn mark_pack_carried(conn: &Connection, name: &str) -> rusqlite::Result<()> 
         }
     }
     transaction.commit()
+}
+
+/// The setting each destination's stamp is kept under: its last backup time and
+/// the server, folder or account it wrote to.
+pub const DESTINATION_STAMPS_KEY: &str = "__last_backup_by_destination";
+
+/// Each stamped destination's target, by id. A stamp with no target is left
+/// out, so a destination with nothing to write to holds nothing.
+pub(crate) fn destination_targets(conn: &Connection) -> rusqlite::Result<BTreeMap<String, String>> {
+    let raw = crate::persistence::settings::setting_from(conn, DESTINATION_STAMPS_KEY)?;
+    Ok(raw
+        .and_then(|raw| serde_json::from_str::<BTreeMap<String, serde_json::Value>>(&raw).ok())
+        .map(|stamps| {
+            stamps
+                .into_iter()
+                .filter_map(|(id, stamp)| Some((id, stamp.get("to")?.as_str()?.to_string())))
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// The rides each destination holds sealed, by id: the rides of each month
+/// whose object it took under the key the library seals that month under now,
+/// while it still writes to the target it took them at.
+pub(crate) fn rides_held_by_destination(
+    conn: &Connection,
+) -> rusqlite::Result<BTreeMap<String, u32>> {
+    let targets = destination_targets(conn)?;
+    let mut statement = conn.prepare(
+        "SELECT c.destination, c.target, c.rides
+         FROM pack_carried c
+         JOIN pack_state s ON s.month = c.month AND s.key_id = c.key_id",
+    )?;
+    let mut held: BTreeMap<String, u32> = BTreeMap::new();
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?,
+        ))
+    })?;
+    for row in rows {
+        let (destination, target, rides) = row?;
+        if targets.get(&destination) != Some(&target) {
+            continue;
+        }
+        let rides = u32::try_from(rides).unwrap_or(0);
+        let total = held.entry(destination).or_default();
+        *total = total.saturating_add(rides);
+    }
+    Ok(held)
 }
 
 fn save_state(conn: &Connection, sealing: &Sealing, sealed: &[Month1]) -> Result<(), String> {

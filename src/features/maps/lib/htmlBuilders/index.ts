@@ -5,26 +5,9 @@ export {
   buildReleaseSnapshotMapScript,
   buildSnapshotWorkerHtml,
 } from './snapshotWorker';
-export {
-  buildSettleInsetScript,
-  consoleBridgeScript,
-  mapLibreHead,
-  tileProtocolsScript,
-} from './shared';
-export type { SettleInsetAction } from './shared';
-export { resolveStyleForWebView, resolveStyleExpression } from './styleResolution';
-export {
-  buildMapSurfaceHtml,
-  buildApplyScript,
-  buildSetStyleScript,
-  buildSetCameraScript,
-  buildFitBoundsScript,
-  buildResetOrientationScript,
-  buildQueryFeaturesScript,
-  buildClusterLeavesScript,
-  buildClusterExpansionZoomScript,
-  buildProjectPointsScript,
-} from './mapSurface';
+export { buildSettleInsetScript, mapLibreHead } from './shared';
+export { resolveStyleForWebView } from './styleResolution';
+export { buildMapSurfaceHtml, buildApplyScript, buildSetStyleScript } from './mapSurface';
 export type {
   MapCameraSpec,
   MapGeoJSONData,

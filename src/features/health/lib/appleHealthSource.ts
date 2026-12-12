@@ -9,6 +9,7 @@
  */
 import { FfiSourceKind, settings } from 'veloqrs';
 
+import { APPLE_HEALTH_AVAILABLE } from './appleHealthAvailable';
 import { appleHealthAnchorStore } from './appleHealthAnchor';
 import { syncAppleWellness } from './appleHealthWellness';
 import type { AppleWellnessEngine, AppleWellnessPlatform } from './appleHealthWellness';
@@ -135,13 +136,14 @@ async function readWellness(): Promise<void> {
 }
 
 /**
- * Run the read when the source is connected: the workouts, then the wellness
- * while it is on. Resolves true when the workout read ran to its end, and false
- * when none ran or it failed; the anchor stays at the last stored page, so the
- * next read resumes. A failed read of either kind never stops the other.
+ * Run the read when the source is connected and the build offers it: the
+ * workouts, then the wellness while it is on. Resolves true when the workout
+ * read ran to its end, and false when none ran or it failed; the anchor stays at
+ * the last stored page, so the next read resumes. A failed read of either kind
+ * never stops the other.
  */
 export async function readAppleHealthIfEnabled(): Promise<boolean> {
-  if (!isEnabled()) return false;
+  if (!APPLE_HEALTH_AVAILABLE || !isEnabled()) return false;
   const read = await readWorkouts();
   await readWellness();
   return read;

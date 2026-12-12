@@ -12,10 +12,12 @@ import type { ChartConfig, ChartTypeId } from '@/features/activity';
 import { measuresPower } from '@/shared/activity/activityUtils';
 import type { ActivityStreams, ActivityInterval, ActivityType } from '@/types';
 import { finiteExtent, type Extent } from '@/shared/charts/extent';
+import { fittedAxis } from '@/shared/charts/axisLabels';
 import { minMaxBuckets } from '@/shared/charts/minMaxBuckets';
 import { isolateNumeric, KM_TO_MI, MPS_TO_KPH } from '@/shared/format/format';
 import { paceMinutesFromSpeed, speedFromPaceMinutes } from '@/shared/math/kinematics';
 import { ABSENT } from '@/shared/format/absent';
+import { chartHeight } from '@/theme/chartConstants';
 
 /**
  * One input series derived from a chart config + streams. The colour is not
@@ -123,17 +125,25 @@ export interface SeriesInfo extends DataSeries {
   kind: LaneKind;
 }
 
-/** A lane's plot height when the page scrolls, and its title above it. */
-export const LANE_PLOT_HEIGHT = 56;
+/** A lane's title above its plot. */
 export const LANE_TITLE_HEIGHT = 18;
 /** The distance or time axis under the last lane. */
 export const LANE_AXIS_HEIGHT = 20;
 /** No lane is squeezed below its two tick labels when a fixed height is shared out. */
-const LANE_MIN_PLOT_HEIGHT = 32;
+const LANE_MIN_PLOT_HEIGHT = chartHeight.strip;
+
+/**
+ * A scrolling page's plot height for each lane: one lane is tall, and the
+ * stack gives up height per lane as lanes are added.
+ */
+function scrollingPlotHeight(lanes: number): number {
+  if (lanes <= 1) return 128;
+  return lanes === 2 ? 80 : 64;
+}
 
 /**
  * The height of each lane's plot and of the whole stack. With no height given
- * every lane is the lane height and the stack grows, since the page scrolls;
+ * the plot height follows the lane count and the stack grows, since the page scrolls;
  * given one, as the full screen view gives, the lanes share what the titles
  * and the axis leave. `titleHeight` is the title as the text size draws it.
  */
@@ -145,7 +155,7 @@ export function laneStack(
   const lanes = Math.max(1, count);
   const plotHeight =
     height === undefined
-      ? LANE_PLOT_HEIGHT
+      ? scrollingPlotHeight(lanes)
       : Math.max(
           LANE_MIN_PLOT_HEIGHT,
           Math.floor((height - LANE_AXIS_HEIGHT - lanes * titleHeight) / lanes)
@@ -158,17 +168,21 @@ function laneKind(config: ChartConfig): LaneKind {
 }
 
 /**
- * A lane's [bottom, top] from its stream's extent. A quantity measured from
- * zero starts at zero, grade spans zero either side, and every other stream
- * fills its lane from its lowest sample to its highest. A flat stream is given
- * a unit either side, so its line sits mid-lane rather than on the floor.
+ * A lane's [bottom, top] from its stream's extent. A line stream is fitted to
+ * round ends around its own lowest and highest samples, with no zero floor.
+ * Grade keeps zero inside its domain, and a context stream fills its lane from
+ * its lowest sample to its highest. A flat stream is given a unit either side,
+ * so its line sits mid-lane rather than on the floor.
  */
 function laneDomain(config: ChartConfig, extent: Extent | null): [number, number] {
   if (!extent) return [0, 1];
-  let low = extent.min;
-  let high = extent.max;
-  if (config.zeroBased || config.lane === 'signed') low = Math.min(low, 0);
-  if (config.lane === 'signed') high = Math.max(high, 0);
+  if (config.lane !== 'context') {
+    const axis = fittedAxis([extent.min, extent.max], {
+      baseline: config.lane === 'signed' ? 'signed' : 'free',
+    });
+    if (axis.high > axis.low) return [axis.low, axis.high];
+  }
+  const { min: low, max: high } = extent;
   if (high === low) return low === 0 ? [0, 1] : [low - 1, high + 1];
   return [low, high];
 }
@@ -472,4 +486,18 @@ export function computeIntervalBands(
 
     return { startX, endX, bandColour, averages, isWork };
   });
+}
+
+/** The bands drawn as a wash behind the lanes: work intervals only, recovery is left unshaded. */
+export function shadedBands(bands: readonly IntervalBand[]): IntervalBand[] {
+  return bands.filter((band) => band.isWork);
+}
+
+/** The work band holding the scrubbed x, whose averages the lanes mark; none at rest. */
+export function bandUnderScrub(
+  bands: readonly IntervalBand[],
+  x: number | undefined
+): IntervalBand | null {
+  if (x === undefined) return null;
+  return shadedBands(bands).find((band) => x >= band.startX && x <= band.endX) ?? null;
 }

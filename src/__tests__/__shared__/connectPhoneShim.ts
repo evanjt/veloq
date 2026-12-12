@@ -86,6 +86,15 @@ export interface Windowed {
   routes?: Record<string, unknown>;
   /** The exercise picker's answer for an empty query; a query narrows its rows by display name. */
   picker?: Record<string, unknown>;
+  /** What each activity holds for a comparison: its extent on each axis and its streams, by id. */
+  compare?: Record<string, CompareHeld>;
+}
+
+/** One activity's streams, evenly sampled over its whole length, by the stream's comparison name. */
+export interface CompareHeld {
+  distance: number;
+  seconds: number;
+  lines: Record<string, number[]>;
 }
 
 /**
@@ -193,6 +202,68 @@ export function pickerFor(base: Record<string, unknown>, ask: Record<string, unk
   for (const key in base) answer[key] = base[key];
   answer.rows = rows;
   return answer;
+}
+
+/**
+ * Floats as the engine sends a series: 32-bit little-endian, in base64.
+ *
+ * `instrument` embeds this function's source in the page, so it holds no nested function.
+ */
+export function floatsText(values: number[]) {
+  const bytes = new Uint8Array(new Float32Array(values).buffer);
+  let text = '';
+  for (let at = 0; at < bytes.length; at++) text += String.fromCharCode(bytes[at] as number);
+  return btoa(text);
+}
+
+/**
+ * The comparison the engine answers: a shared grid from zero to the longest ride on the asked
+ * axis, and each ride's streams read off that grid, NaN past the ride's own end and for a stream
+ * the ride lacks. The values are 32-bit floats in base64.
+ *
+ * `instrument` embeds this function's source in the page, so it holds no nested function.
+ */
+export function compareSeriesFor(held: Record<string, CompareHeld>, ask: Record<string, unknown>) {
+  const ids = (ask.ids as string[]) || [];
+  const types = (ask.types as string[]) || [];
+  const byTime = ask.axis === 'time';
+  const points = Math.max(2, Number(ask.points) || 2);
+  let longest = 0;
+  for (let at = 0; at < ids.length; at++) {
+    const entry = held[ids[at] as string];
+    if (entry) longest = Math.max(longest, byTime ? entry.seconds : entry.distance);
+  }
+  const grid: number[] = [];
+  for (let at = 0; at < points; at++) grid.push((longest * at) / (points - 1));
+  const activities: unknown[] = [];
+  for (let at = 0; at < ids.length; at++) {
+    const id = ids[at] as string;
+    const entry = held[id];
+    if (!entry) continue;
+    const extent = byTime ? entry.seconds : entry.distance;
+    const lines: unknown[] = [];
+    for (let kind = 0; kind < types.length; kind++) {
+      const stream = entry.lines[types[kind] as string];
+      const values: number[] = [];
+      for (let point = 0; point < points; point++) {
+        const fraction = extent > 0 ? (grid[point] as number) / extent : 2;
+        if (!stream || stream.length === 0 || fraction > 1) {
+          values.push(NaN);
+        } else {
+          const place = fraction * (stream.length - 1);
+          const low = Math.floor(place);
+          const high = Math.min(stream.length - 1, low + 1);
+          const share = place - low;
+          values.push(
+            (stream[low] as number) + ((stream[high] as number) - (stream[low] as number)) * share
+          );
+        }
+      }
+      lines.push({ series: types[kind], values: floatsText(values) });
+    }
+    activities.push({ id, lines });
+  }
+  return { xs: floatsText(grid), activities };
 }
 
 /** The days of a series that fall inside the ask's bounds, both inclusive, and the rest of the answer. */
@@ -363,6 +434,9 @@ export function answerAsk(
   if (windowed && windowed.picker && method === 'strength.picker') {
     return { result: pickerFor(windowed.picker, params || {}) };
   }
+  if (windowed && windowed.compare && method === 'compare.series') {
+    return { result: compareSeriesFor(windowed.compare, params || {}) };
+  }
   if (windowed && windowed.days && windowed.days[method]) {
     return { result: daysFor(windowed.days[method] as DaysLibrary, params || {}) };
   }
@@ -418,6 +492,8 @@ export function instrument(script: Script): string {
   var feedPageFor = ${feedPageFor.toString()};
   var routesScreenFor = ${routesScreenFor.toString()};
   var pickerFor = ${pickerFor.toString()};
+  var floatsText = ${floatsText.toString()};
+  var compareSeriesFor = ${compareSeriesFor.toString()};
   var daysFor = ${daysFor.toString()};
   var answerAsk = ${answerAsk.toString()};
   var keepWrite = ${keepWrite.toString()};

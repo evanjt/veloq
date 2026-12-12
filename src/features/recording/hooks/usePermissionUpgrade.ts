@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { errorMessage } from '@/shared/format/errorMessage';
 
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { sourceFor } from '@/shared/app/source';
 import {
   startOAuthFlow,
   handleOAuthCallback,
@@ -29,9 +30,11 @@ interface UsePermissionUpgrade {
   isUpgrading: boolean;
   error: string | null;
   /**
-   * True when the last attempt could not reach the sign-in service. The
-   * upgrade cannot finish then, and a personal API key is checked with
-   * intervals.icu directly, without the proxy, so the prompt offers that route.
+   * True when the last attempt could not reach the sign-in service and the
+   * session is an intervals.icu account. The upgrade cannot finish then, and a
+   * personal API key is checked with intervals.icu directly, without the proxy,
+   * so the prompt offers that route. Signing out of a Garmin session would drop
+   * the Garmin key, so that session is never offered it.
    */
   offersApiKey: boolean;
 }
@@ -45,8 +48,10 @@ export function usePermissionUpgrade(): UsePermissionUpgrade {
 
   const upgradePermissions = useCallback(async (): Promise<PermissionUpgradeResult> => {
     const fail = (message: string, unreachable = false): PermissionUpgradeResult => {
+      const intervalsAccount =
+        sourceFor({ authMethod: useAuthStore.getState().authMethod })?.id === 'intervals';
       setError(message);
-      setOffersApiKey(unreachable);
+      setOffersApiKey(unreachable && intervalsAccount);
       return { granted: false, error: message };
     };
 

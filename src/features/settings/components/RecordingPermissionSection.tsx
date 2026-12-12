@@ -20,7 +20,7 @@ export function RecordingPermissionSection() {
   if (!missing) return null;
 
   return (
-    <SettingsCard spaceAbove="md">
+    <SettingsCard>
       <NavRow
         icon="shield-alert-outline"
         tone="warning"

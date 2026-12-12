@@ -12,8 +12,8 @@ import { cameraMove } from '@/theme';
 /** A fix younger than this is reused rather than asking the GPS again. */
 export const LOCATION_CACHE_MAX_AGE_MS = 30000;
 
-export const LOCATE_ZOOM = 13;
-export const LOCATE_EASE_MS = cameraMove.move;
+const LOCATE_ZOOM = 13;
+const LOCATE_EASE_MS = cameraMove.move;
 
 interface LocationFix {
   coords: [number, number]; // [lng, lat]

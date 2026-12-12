@@ -1,4 +1,4 @@
-import { createDateSeededRandom } from '@/data/demo/random';
+import { createSeededRandom } from '@/shared/demo/random';
 
 type TrainingPhase =
   | 'offseason'
@@ -257,7 +257,7 @@ export function getTrainingDay(daysAgo: number, dateStr: string): TrainingDayCon
   const span = phase.startDaysAgo - phase.endDaysAgo;
   const progress = span > 0 ? (phase.startDaysAgo - daysAgo) / span : 1;
 
-  const rng = createDateSeededRandom(dateStr + '-periodization');
+  const rng = createSeededRandom(dateStr + '-periodization');
 
   const ftpWatts = Math.round(lerp(phase.ftpStart, phase.ftpEnd, progress));
   const runPaceMs = lerp(phase.runPaceStart, phase.runPaceEnd, progress);

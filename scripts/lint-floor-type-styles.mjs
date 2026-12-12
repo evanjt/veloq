@@ -1,27 +1,27 @@
 #!/usr/bin/env node
-// The two smallest type styles, `pillLabel` at 9px and `micro` at 10px, are
-// the floor of the scale and are for one or two words: a chip value, an axis
-// tick, a zone letter. A sentence set at either is the line a reader cannot
+// The smallest type style, `micro` at 10px, is
+// the floor of the scale and is for one or two words: a chip value, an axis
+// tick, a zone letter. A sentence set at it is the line a reader cannot
 // read at the largest text size, so a sentence takes `caption`. Licence and
 // attribution text is the one sentence allowed at `micro`.
 //
 // Most reads left are chart ticks and chip values still being moved to the
 // chart text size, so this is a ratchet in the shape of
-// `lint-font-size-pluck.mjs`. `scripts/floor-type-style-baseline.json` holds
+// `lint-font-size-pluck.mjs`. `scripts/baselines/floor-type-style-baseline.json` holds
 // the reads each file still carries. A file above its baseline fails, a file
 // the baseline never listed fails, and a file the tree has already beaten
 // fails with the flag to paste back.
 //
-// Counted: every `typography.pillLabel` and `typography.micro`, spread or
+// Counted: every `typography.micro`, spread or
 // plucked.
 //
 // Not counted: `src/theme/`, which defines the roles, and tests.
 
-import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { treeView } from './lib/indexedSources.mjs';
-import { settleRatchet } from './lib/baselineRatchet.mjs';
+import { fileCountRatchet } from './lib/baselineRatchet.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const flagValue = (name, fallback) => {
@@ -29,14 +29,17 @@ const flagValue = (name, fallback) => {
   return i === -1 ? fallback : resolve(process.argv[i + 1]);
 };
 
-const ROOT = flagValue('--root', join(HERE, '..'));
-const BASELINE_FILE = flagValue('--baseline', join(HERE, 'floor-type-style-baseline.json'));
+const ROOT = guardRoot(import.meta.url);
+const BASELINE_FILE = flagValue(
+  '--baseline',
+  join(HERE, 'baselines', 'floor-type-style-baseline.json')
+);
 const SRC = join(ROOT, 'src');
 const WRITE = process.argv.includes('--write');
 
 const EXEMPT = ['src/theme/', 'src/__tests__/'];
 
-const FLOOR_READ = /\btypography\.(?:pillLabel|micro)\b/g;
+const FLOOR_READ = /\btypography\.micro\b/g;
 
 const tree = treeView(ROOT, [relative(ROOT, SRC)]);
 
@@ -52,49 +55,18 @@ for (const file of tree.files(
   if (hits > 0) counts[rel] = hits;
 }
 
-const sorted = Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
-const total = () => Object.values(counts).reduce((a, b) => a + b, 0);
-
-if (WRITE) {
-  writeFileSync(BASELINE_FILE, JSON.stringify(sorted, null, 2) + '\n');
-  console.log(
-    `floor type style baseline written: ${total()} across ${Object.keys(counts).length} files`
-  );
-  process.exit(0);
-}
-
-const baseline = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
-const over = [];
-const under = [];
-for (const [file, n] of Object.entries(counts)) {
-  const allowed = baseline[file] ?? 0;
-  if (n > allowed) over.push([file, n, allowed]);
-  else if (n < allowed) under.push([file, n, allowed]);
-}
-for (const file of Object.keys(baseline)) {
-  if (!(file in counts)) under.push([file, 0, baseline[file]]);
-}
-
-if (over.length === 0 && under.length === 0) {
-  console.log(
-    `floor type style guard: ${total()} across ${Object.keys(counts).length} files, all at baseline.`
-  );
-  process.exit(0);
-}
-
-if (over.length > 0) {
-  console.error('A read of the 9px pillLabel or the 10px micro style past the baseline. They');
-  console.error('are for one or two words; a sentence takes `...typography.caption`, and');
-  console.error('licence or attribution text alone may sit at micro.\n');
-  for (const [file, n, allowed] of over) {
-    console.error(`  ${file}  ${n}, baseline ${allowed}`);
-  }
-}
 process.exit(
-  settleRatchet({
-    over,
-    under,
-    line: ([file, n, allowed]) => `  ${file}  ${n}, baseline ${allowed}`,
-    writeCommand: 'npm run lint:floor-type-styles -- --write',
+  fileCountRatchet({
+    counts,
+    baselineFile: BASELINE_FILE,
+    label: 'floor type style guard',
+    header: [
+      'A read of the 10px micro style past the baseline. They',
+      'are for one or two words; a sentence takes `...typography.caption`, and',
+      'licence or attribution text alone may sit at micro.',
+      '',
+    ],
+    writeCommand: 'npm run guard -- lint:floor-type-styles --write',
+    write: WRITE,
   })
 );

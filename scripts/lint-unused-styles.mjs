@@ -6,9 +6,9 @@ import { posix } from 'node:path';
 import ts from 'typescript';
 
 import { indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const flag = process.argv.indexOf('--root');
-const root = flag < 0 ? process.cwd() : process.argv[flag + 1];
+const root = guardRoot(import.meta.url);
 const sources = indexedSources(root, ['src']);
 refuseEmptyListing(sources, 'unused styles');
 

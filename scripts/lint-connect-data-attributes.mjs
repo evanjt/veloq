@@ -6,7 +6,7 @@
 //
 // Refused: a `data-name` set in `web/connect/` TSX that none of those read.
 //
-// Attributes already set without a reader are listed in `scripts/connect-data-attributes-baseline.json`.
+// Attributes already set without a reader are listed in `scripts/baselines/connect-data-attributes-baseline.json`.
 // The list only shrinks: an entry that is now read, or no longer set, is refused until it is removed.
 //
 // Usage: node scripts/lint-connect-data-attributes.mjs [--root DIR]
@@ -14,10 +14,9 @@
 import { readFileSync } from 'node:fs';
 
 import { treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const args = process.argv.slice(2);
-const rootAt = args.indexOf('--root');
-const root = rootAt === -1 ? process.cwd() : args[rootAt + 1];
+const root = guardRoot(import.meta.url);
 
 // `data-name=` in JSX, or `'data-name':` / `"data-name":` in an object spread onto an element.
 const SET = /(?:^|[\s{(,])(?:['"])?(data-[a-z][a-z0-9-]*)(?:['"])?\s*(?:=|:(?!:))/gm;
@@ -56,8 +55,10 @@ for (const file of all) {
   }
 }
 
-const baselinePath = new URL('./connect-data-attributes-baseline.json', import.meta.url);
-const baseline = new Set(rootAt === -1 ? JSON.parse(readFileSync(baselinePath, 'utf8')) : []);
+const baselinePath = new URL('./baselines/connect-data-attributes-baseline.json', import.meta.url);
+const baseline = new Set(
+  !process.argv.includes('--root') ? JSON.parse(readFileSync(baselinePath, 'utf8')) : []
+);
 const failures = [];
 for (const [name, rel] of setters) {
   const read = readers.some(

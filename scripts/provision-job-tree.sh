@@ -16,8 +16,10 @@
 # the hooks), and the machine's engine library cache is filled for the tree's
 # Rust source, so a tree whose change never touches Rust compiles none.
 #
-# The main checkout's install serves only a tree on the same lockfile. A tree
-# on another, or beside a main checkout with no install, installs its own.
+# The main checkout's install serves only a tree on the same lockfile, and only
+# while it holds the versions that lockfile pins. A tree on another, beside a
+# main checkout with no install, or beside an install that has drifted from the
+# lockfile, installs its own.
 #
 # A tree an earlier job used is provisioned again for the next, and carries
 # what that job left in its ignored files: an install made for another
@@ -119,6 +121,19 @@ lockfile_stale() {
   fi
 }
 
+# The first package the main checkout's install holds at another version than
+# its lockfile pins, as install-drift.mjs names it. Status 0 when it has drifted,
+# with the line printed; status 1 when it matches, or there is no install to read.
+main_install_drift() {
+  local lock="$MAIN/package-lock.json" record="$MAIN/node_modules/.package-lock.json" drift
+  [ -f "$lock" ] && [ -f "$record" ] || return 1
+  drift=$(node "$SCRIPTS/install-drift.mjs" "$lock" "$record") || {
+    echo "${drift:-the install record or lockfile could not be read}"
+    return 0
+  }
+  return 1
+}
+
 # The lockfile's top-level packages the tree's `node_modules` lacks, one per
 # line. An install can match its stamp, or its links the main checkout's
 # install, and still omit a package the lockfile pins. A package a platform may
@@ -189,6 +204,9 @@ if ! own_install_current; then
   elif ! same_lockfile; then
     say "this tree's lockfile is not the main checkout's, so it installs its own."
     install_own
+  elif drift=$(main_install_drift); then
+    say "the main checkout's install does not match its lockfile ($drift), so this tree installs its own."
+    install_own
   elif own_install; then
     say "this tree's install was made for another lockfile, so it links the main checkout's."
     rm -rf "$TREE/node_modules"
@@ -226,10 +244,14 @@ fi
 # The typed routes are written when Expo starts and git ignores them, so a tree
 # an earlier job used keeps the routes of that job's branch. `tsc` reads that
 # file in place of the plain string routes a tree without it has, and rejects
-# every route literal the file does not list, among them the placeholder paths
-# the tests pass to a router. The main checkout holds none, so a job tree holds
-# none either, and its `tsc` gate reads what the main checkout's reads.
-rm -f "$TREE/.expo/types/router.d.ts"
+# every route literal the file does not list. The tree writes its own, so the
+# `tsc` gate reads the routes of this branch and no other. Not fatal: the type
+# check writes them again.
+if [ -d "$TREE/src/app" ]; then
+  if ! node "$SCRIPTS/generate-typed-routes.cjs" "$TREE" >&2; then
+    say "could not write the typed routes; the type check writes them."
+  fi
+fi
 
 # Not fatal: the bindings check builds what is missing, under the same lock.
 if ! "$TREE/modules/veloqrs/scripts/host-library.sh" >/dev/null; then

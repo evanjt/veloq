@@ -8,15 +8,13 @@
 // nobody reads keep `toFixed`. `--root` points the lint at another tree.
 
 import { indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const rootFlag = process.argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : process.argv[rootFlag + 1];
+const root = guardRoot(import.meta.url);
 
 // Values written with `toFixed` that no athlete reads as a number, by file and
 // the expression before `.toFixed`, each for its reason.
 const UNREAD = new Map([
-  // The developer timing rows under the charts.
-  ['src/features/activity/components/ActivityChartsSection.tsx', ['m.maxMs', 'm.totalMs']],
   // Part of a memo key, never shown.
   ['src/features/routes/hooks/useRoutesScreenData.ts', ['userLat', 'userLng']],
   // The text a number field is filled with, read back by `parseDecimalInput`,

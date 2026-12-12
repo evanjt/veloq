@@ -1,7 +1,6 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useQueryClient } from '@tanstack/react-query';
 import { colors, darkColors, layout, spacing, typography, sizes } from '@/theme';
 import { useTheme } from '@/shared/app';
 import { Button, Card, EmptyState, Stepper, CollapsibleSection, Txt } from '@/shared/ui';
@@ -12,7 +11,6 @@ import { getEngine } from '@/shared/native/engine';
 import { useLastSyncSuccessAt, useTrackStage } from '@/shared/native/useSyncStatus';
 import { attemptEngineRead, engineErrorKey, engineErrorText } from '@/shared/native/engineError';
 import { i18n } from '@/i18n';
-import { queryKeys } from '@/shared/query/queryKeys';
 import { FfiTrackStep, type PersistentEngineStats, activities, detection } from 'veloqrs';
 import { ABSENT } from '@/shared/format/absent';
 import { formatEpochDayUtc } from '@/shared/format/format';
@@ -67,7 +65,6 @@ function Section({
 
 export function SyncDebugSection() {
   const { isDark } = useTheme();
-  const queryClient = useQueryClient();
 
   // A new reader on every activities announcement, which re-runs both reads.
   const readActivities = useEngineRead(['activities']);
@@ -146,12 +143,10 @@ export function SyncDebugSection() {
       setForceSyncStatus('All activities already synced');
       inform({ title: 'Force Sync', message: 'All activities already synced - nothing to fetch.' });
     }
-    // Invalidate cache to fetch fresh activity list from API
-    queryClient.invalidateQueries({ queryKey: queryKeys.activities.all });
     // Fire syncReset to force useRouteDataSync to re-check engine state
     // (invalidateQueries alone won't trigger re-sync if API returns same data)
     engine?.triggerRefresh('syncReset');
-  }, [queryClient, engine, alignment.missingFromEngine.length]);
+  }, [engine, alignment.missingFromEngine.length]);
 
   // Remove N activities handler
   const handleRemoveActivities = useCallback(() => {
@@ -189,8 +184,7 @@ export function SyncDebugSection() {
         } else {
           // Trigger background section detection to recompute groups + sections
           detection.startSectionDetection();
-          // Invalidate cache + fire syncReset to trigger re-sync of removed activities
-          queryClient.invalidateQueries({ queryKey: queryKeys.activities.all });
+          // Fire syncReset to trigger re-sync of removed activities
           engine.triggerRefresh('syncReset');
           const refusalNote = refused.length > 0 ? `\n\nKept:\n${refused.join('\n')}` : '';
           inform({
@@ -200,7 +194,7 @@ export function SyncDebugSection() {
         }
       },
     });
-  }, [apiActivities, engine, removeCount, queryClient]);
+  }, [apiActivities, engine, removeCount]);
 
   // Hard re-sync handler
   const handleHardResync = useCallback(() => {
@@ -215,7 +209,6 @@ export function SyncDebugSection() {
       onConfirm: () => {
         void engine.clear().then(
           () => {
-            queryClient.invalidateQueries({ queryKey: queryKeys.activities.all });
             inform({ title: 'Done', message: 'Engine cleared. Full re-sync triggered.' });
           },
           (error: unknown) => {
@@ -227,7 +220,7 @@ export function SyncDebugSection() {
         );
       },
     });
-  }, [engine, queryClient]);
+  }, [engine]);
 
   const mutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
 

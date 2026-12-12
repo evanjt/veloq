@@ -168,6 +168,51 @@ fn the_backfill_writes_a_line_for_every_stored_track_once() {
     assert_eq!(activity_lines::backfill(&engine.db).unwrap(), 0);
 }
 
+/// Scenario: another connection holds the write lock and commits while a
+/// backfill batch is reading the tracks it owes lines for.
+///
+/// Expected behaviour: the batch waits for the lock and writes its lines,
+/// rather than failing on a read snapshot the other commit made stale.
+#[test]
+fn a_backfill_batch_waits_out_a_writer_that_commits_meanwhile() {
+    let dir = TempDir::new().unwrap();
+    let mut engine = library(&dir);
+    engine
+        .add_activity("a".into(), winding(20.0, 0.0), "Run".into())
+        .unwrap();
+    engine.db.execute("DELETE FROM activity_lines", []).unwrap();
+    let path = dir.path().join("library.db");
+
+    let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+    let other_path = path.clone();
+    let writer = std::thread::spawn(move || {
+        let other = Connection::open(other_path).unwrap();
+        other
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        other
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS probe (x INTEGER); INSERT INTO probe VALUES (1)",
+            )
+            .unwrap();
+        locked_tx.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        other.execute_batch("COMMIT").unwrap();
+    });
+    locked_rx.recv().unwrap();
+
+    let batch = Connection::open(path).unwrap();
+    batch
+        .busy_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    let written = activity_lines::backfill_batch(&batch, 50);
+    writer.join().unwrap();
+
+    assert_eq!(written.expect("the batch outlasts the other writer"), 1);
+    assert_eq!(line_rows(&batch), 1);
+}
+
 #[test]
 fn a_stored_line_is_read_back_only_while_it_has_a_line() {
     let dir = TempDir::new().unwrap();

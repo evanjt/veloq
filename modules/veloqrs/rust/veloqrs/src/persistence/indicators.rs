@@ -694,6 +694,70 @@ impl PersistentEngine {
     }
 }
 
+/// An activity's sections counted by card: a section crossed both ways is one,
+/// held at its best standing across the directions (PR, then faster, then
+/// slower). A stable trend is a section and in no standing. Indicators of other
+/// kinds are not sections.
+pub(crate) fn section_counts(
+    activity_id: &str,
+    indicators: &[crate::FfiActivityIndicator],
+) -> crate::FfiActivitySectionCounts {
+    use std::collections::HashMap;
+
+    // 2 PR, 1 faster, -1 slower, 0 stable.
+    let mut best: HashMap<&str, i8> = HashMap::new();
+    for ind in indicators {
+        let rank = match ind.indicator_type.as_str() {
+            "section_pr" => 2,
+            "section_trend" => ind.trend.signum(),
+            _ => continue,
+        };
+        let held = best.entry(ind.target_id.as_str()).or_insert(rank);
+        // A stable section (0) holds above a slower one (-1), and sits in no bucket.
+        if rank > *held {
+            *held = rank;
+        }
+    }
+    let at = |rank: i8| best.values().filter(|&&r| r == rank).count() as u32;
+    crate::FfiActivitySectionCounts {
+        activity_id: activity_id.to_string(),
+        sections: best.len() as u32,
+        prs: at(2),
+        faster: at(1),
+        slower: at(-1),
+    }
+}
+
+/// The counts of every activity in `activity_ids` that has a section
+/// indicator, in the order the ids come.
+pub(crate) fn section_counts_of(
+    activity_ids: &[String],
+    indicators: &[crate::FfiActivityIndicator],
+) -> Vec<crate::FfiActivitySectionCounts> {
+    activity_ids
+        .iter()
+        .filter_map(|id| {
+            let own: Vec<crate::FfiActivityIndicator> = indicators
+                .iter()
+                .filter(|i| &i.activity_id == id)
+                .cloned()
+                .collect();
+            let counts = section_counts(id, &own);
+            (counts.sections > 0).then_some(counts)
+        })
+        .collect()
+}
+
+/// How many cards the Sections tab lists for these encounters: one per section,
+/// whatever directions it was crossed in.
+pub(crate) fn encounter_card_count(encounters: &[crate::FfiSectionEncounter]) -> u32 {
+    encounters
+        .iter()
+        .map(|e| e.section_id.as_str())
+        .collect::<std::collections::HashSet<_>>()
+        .len() as u32
+}
+
 /// Indicator reads that need no engine, only its database.
 ///
 /// The engine method above is this same read on the write connection, so a
@@ -752,6 +816,86 @@ pub(crate) mod pooled {
                 vec![]
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod section_count_tests {
+    use super::section_counts;
+    use crate::FfiActivityIndicator;
+
+    fn indicator(kind: &str, section: &str, direction: &str, trend: i8) -> FfiActivityIndicator {
+        FfiActivityIndicator {
+            activity_id: "ride".into(),
+            indicator_type: kind.into(),
+            target_id: section.into(),
+            target_name: section.into(),
+            direction: direction.into(),
+            lap_time: 60.0,
+            trend,
+            label: String::new(),
+        }
+    }
+
+    /// Scenario: section A is crossed both ways, a PR forward and a faster trend
+    /// in reverse; section B once, slower. Expected behaviour: A counts once, as
+    /// a PR, so the chip and the tab agree on two sections.
+    #[test]
+    fn a_section_crossed_both_ways_counts_once_by_its_best_standing() {
+        let counts = section_counts(
+            "ride",
+            &[
+                indicator("section_pr", "A", "same", 1),
+                indicator("section_trend", "A", "reverse", 1),
+                indicator("section_trend", "B", "same", -1),
+            ],
+        );
+        assert_eq!(
+            (counts.sections, counts.prs, counts.faster, counts.slower),
+            (2, 1, 0, 1)
+        );
+    }
+
+    #[test]
+    fn faster_beats_slower_across_directions_and_stable_counts_in_no_bucket() {
+        let counts = section_counts(
+            "ride",
+            &[
+                indicator("section_trend", "A", "same", -1),
+                indicator("section_trend", "A", "reverse", 1),
+                indicator("section_trend", "C", "same", 0),
+                indicator("route_trend", "R", "same", 1),
+            ],
+        );
+        assert_eq!(
+            (counts.sections, counts.prs, counts.faster, counts.slower),
+            (2, 0, 1, 0)
+        );
+    }
+
+    #[test]
+    fn no_indicators_count_nothing() {
+        let counts = section_counts("ride", &[]);
+        assert_eq!(
+            (counts.sections, counts.prs, counts.faster, counts.slower),
+            (0, 0, 0, 0)
+        );
+    }
+
+    #[test]
+    fn standings_never_exceed_sections() {
+        let counts = section_counts(
+            "ride",
+            &[
+                indicator("section_pr", "A", "same", 1),
+                indicator("section_pr", "A", "reverse", 1),
+                indicator("section_trend", "A", "same", 1),
+                indicator("section_trend", "B", "same", 1),
+                indicator("section_trend", "C", "same", -1),
+            ],
+        );
+        assert!(counts.prs + counts.faster + counts.slower <= counts.sections);
+        assert_eq!((counts.prs, counts.faster, counts.slower), (1, 1, 1));
     }
 }
 

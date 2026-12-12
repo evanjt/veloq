@@ -4,7 +4,7 @@ import { attemptEngineRead } from '@/shared/native/engineError';
 import { BODY_STORED_CHANNEL, payloadKind } from '@/shared/native/engineChannels';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { activities, decodeCoords, FfiPoolSwimState } from 'veloqrs';
-import { requestFitFile } from '@/features/strength/light';
+import { requestFitFile } from '@/shared/native/requestFitFile';
 import type {
   ActivityHighlightsBundle,
   ActivityLedgerChange,
@@ -59,6 +59,8 @@ export interface ActivityDetailBundle {
   encounters: SectionEncounter[];
   /** Section indicators and route highlights for this activity */
   highlights: ActivityHighlightsBundle;
+  /** Cards on the Sections tab, one per section in `encounters`. */
+  sectionCardCount: number;
   /** This activity's portion of each section, keyed by section ID */
   sectionTraces: Record<string, LatLng[]>;
   /** Sections where this activity holds the record */
@@ -73,6 +75,9 @@ export interface ActivityDetailBundle {
   hrZones: HrZoneBand[];
   /** The power zone bands in watts and the time in each, from the engine; empty with no power zone time */
   powerZones: PowerZoneBand[];
+  /** Seconds across `hrZones` and across `powerZones`, totalled by the engine */
+  hrZoneSeconds: number;
+  powerZoneSeconds: number;
   /** This activity's contribution against a rest day, when it has training load. */
   fitnessImpact?: ActivityFitnessImpact | undefined;
   /** The speed, times and cadence stored with the activity, read without its streams */
@@ -99,6 +104,8 @@ export interface ActivityDetailBundle {
   heatmapHidden: boolean;
   /** The name, sport, description and effort the athlete set, and the source's for each */
   edits: FfiActivityEdits;
+  /** The labels the athlete put on the activity, as the library spells them, in the order added */
+  labels: string[];
   /** The screen's cards and chart lanes in the athlete's order, hidden ones included */
   blocks: FfiLayoutBlock[];
 }
@@ -161,7 +168,9 @@ function fetchActivityDetailData(activityId: string): DetailRead {
         routeHighlights: result.highlights.routeHighlights,
         newGround: result.highlights.newGround,
         strengthCards: result.highlights.strengthCards,
+        sectionCounts: result.highlights.sectionCounts,
       },
+      sectionCardCount: result.sectionCardCount,
       sectionTraces: buildTraces(result.sectionTraces),
       prSectionIds: new Set(result.prSectionIds),
       preview: result.preview,
@@ -169,6 +178,8 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       maxHrSource: result.maxHrSource,
       hrZones: result.hrZones,
       powerZones: result.powerZones,
+      hrZoneSeconds: result.hrZoneSeconds,
+      powerZoneSeconds: result.powerZoneSeconds,
       fitnessImpact: result.fitnessImpact,
       summary: result.summary,
       ledgerChanges: result.ledgerChanges,
@@ -182,6 +193,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       provenance: result.provenance ?? null,
       heatmapHidden: result.heatmapHidden,
       edits: result.edits,
+      labels: result.labels,
       blocks: result.blocks,
     },
     error: undefined,

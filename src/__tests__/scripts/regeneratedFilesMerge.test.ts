@@ -22,6 +22,8 @@ const GENERATED = [
   'web/connect/schema.d.ts',
   'web/connect/schema.json',
   'modules/veloqrs/src/generated/veloqrs.ts',
+  'modules/veloqrs/src/generated/veloqrs-ffi.ts',
+  'modules/veloqrs/cpp/generated/veloqrs.cpp',
 ];
 
 const boxes: string[] = [];

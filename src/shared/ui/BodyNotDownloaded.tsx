@@ -14,7 +14,10 @@ import { type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
+import { selectDemoBannerShown, useAuthStore } from '@/shared/app/AuthStore';
+import { navigateTo } from '@/shared/app/navigation';
 import { waitEnded, type EngineBodyStatus } from '@/shared/native/engineBodies';
+import { Button } from './Button';
 import { RetryButton } from './ErrorState';
 import { StatusLine } from './StatusLine';
 
@@ -37,6 +40,23 @@ function reasonKey(status: EngineBodyStatus) {
   return null;
 }
 
+/** The one control the block offers under a body that did not land. */
+type NotFoundAction = 'signIn' | 'retry' | 'none';
+
+/**
+ * The control under a body that did not land. Retry only once the wait has ended, since that
+ * is the one state asking again can change. Signed out offers Sign in, unless the demo banner
+ * already offers it. Offline offers nothing, because the connection asks again by itself.
+ */
+export function notFoundAction(
+  status: EngineBodyStatus,
+  bannerOffersSignIn: boolean
+): NotFoundAction {
+  if (status === 'notConfigured') return bannerOffersSignIn ? 'none' : 'signIn';
+  if (waitEnded(status)) return 'retry';
+  return 'none';
+}
+
 export function BodyNotDownloaded({
   message,
   status,
@@ -47,11 +67,22 @@ export function BodyNotDownloaded({
 }: BodyNotDownloadedProps) {
   const { t } = useTranslation();
   const reason = reasonKey(status);
+  const bannerOffersSignIn = useAuthStore(selectDemoBannerShown);
+  const action = notFoundAction(status, bannerOffersSignIn);
   return (
     <StatusLine tone="info" message={message} testID={testID} style={style}>
       <Text style={textStyle}>{message}</Text>
       {reason ? <Text style={textStyle}>{t(reason)}</Text> : null}
-      {waitEnded(status) && <RetryButton onPress={onRetry} testID={`${testID}-retry`} />}
+      {action === 'signIn' && (
+        <Button
+          label={t('activitySummary.signIn')}
+          variant="primary"
+          size="sm"
+          onPress={() => navigateTo('/login')}
+          testID={`${testID}-sign-in`}
+        />
+      )}
+      {action === 'retry' && <RetryButton onPress={onRetry} testID={`${testID}-retry`} />}
     </StatusLine>
   );
 }

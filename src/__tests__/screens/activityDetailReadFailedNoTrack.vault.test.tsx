@@ -17,8 +17,6 @@ import {
   type MapSheetHostValue,
 } from '@/shared/app/MapSheetHost';
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
-
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
 
 jest.mock('@/shared/app', () => ({

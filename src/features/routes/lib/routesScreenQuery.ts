@@ -101,3 +101,16 @@ export function sectionCountsOf(
   const total = page?.sectionCount ?? 0;
   return { total, shown: page?.filteredSectionCount ?? total, custom: page?.customCount ?? 0 };
 }
+
+/**
+ * The distance a row draws from the athlete, in metres. Only the Nearby order
+ * ranks by it, so under any other order the figure beside the length would be
+ * unexplained. Null when there is none to draw.
+ */
+export function rowProximity(
+  sort: SectionsSortOption | RoutesSortOption,
+  distanceM: number | null | undefined
+): number | null {
+  if (sort !== 'nearby') return null;
+  return distanceM != null && Number.isFinite(distanceM) ? distanceM : null;
+}

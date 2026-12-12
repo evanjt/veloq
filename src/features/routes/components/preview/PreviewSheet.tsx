@@ -19,7 +19,7 @@ import { useInScreenSheet } from '@/shared/ui/InScreenSheet';
 import { colors, darkColors, layout, spacing, stroke } from '@/theme';
 
 /** The share of the window the expanded sheet takes. */
-export const SHEET_EXPANDED_SHARE = 0.55;
+const SHEET_EXPANDED_SHARE = 0.55;
 
 interface PreviewSheetProps {
   /** Always shown: the diff summary, the run state and the decision. */

@@ -148,7 +148,7 @@ const STAND_INS: Record<string, StandIns> = {
   '@/shared/app/useAthlete': {
     largeTitle: () => ({ useAthlete: () => ({ athlete: null, data: null }) }),
   },
-  '@/shared/storage/gpsStorage': {
+  '@/shared/storage/librarySize': {
     largeTitle: () => ({ getAppStorageSize: jest.fn().mockResolvedValue(0) }),
   },
   '@/features/routes/hooks/useNamedCorridors': {

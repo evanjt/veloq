@@ -1,7 +1,7 @@
 //! Times creating and reading a custom section along a long road, in a library
 //! of rides that travel it plus unrelated rides.
 //!
-//!     cargo run --release -p veloqrs --example long_section_cost
+//!     cargo run --release -p veloqrs --features measure --example long_section_cost
 
 use std::time::Instant;
 

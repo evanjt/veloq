@@ -267,7 +267,23 @@ function stagingFor(dir) {
   return staging;
 }
 
+/** The process that started this one, taken before any compile begins. */
+const STARTING_PARENT = process.ppid;
+
+/**
+ * Whether the process that started this build has gone. A stopped Gradle
+ * daemon leaves its builder running, outside the lock, and an orphaned build
+ * must not publish output no waiting build asked for.
+ */
+function orphaned() {
+  return process.ppid !== STARTING_PARENT;
+}
+
 function publish(staging, dir) {
+  if (orphaned()) {
+    fs.rmSync(staging, { recursive: true, force: true });
+    throw new BuildError('the process that started this build has gone; nothing was published');
+  }
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   fs.renameSync(staging, dir);

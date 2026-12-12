@@ -40,9 +40,12 @@ import type { NearbyRouteView } from '../lib/nearbyRouteView';
 import { FollowedRouteChip } from './FollowedRouteChip';
 import { LOCATE_GLYPH } from '@/features/maps';
 import { isPositioned } from '@/shared/geo/routePreview';
-
-/** Zoom held while the camera follows the current position. */
-const FOLLOW_ZOOM = 15;
+import {
+  FOLLOW_ZOOM,
+  initialRecordingCamera,
+  positionOf,
+  type InitialRecordingCamera,
+} from '../lib/initialRecordingCamera';
 
 /**
  * The basemap the athlete cycled to while riding, or null for the theme's.
@@ -73,6 +76,24 @@ const REVIEW_FIT_PADDING = {
   left: 40,
 } as const;
 
+/**
+ * The camera for `waiting`, where nothing places the map yet. The live screen
+ * covers the map with its waiting strip until the first fix, so the placeholder
+ * is not shown there.
+ */
+const WAITING_CAMERA = { center: [0, 0] as LngLat, zoom: 2 };
+
+function cameraFor(start: InitialRecordingCamera) {
+  switch (start.kind) {
+    case 'review':
+      return { bounds: start.bounds, padding: REVIEW_FIT_PADDING };
+    case 'follow':
+      return { center: start.center, zoom: start.zoom };
+    default:
+      return WAITING_CAMERA;
+  }
+}
+
 const NO_ROUTES: readonly NearbyRouteView[] = [];
 const INTERACTIVE_LAYERS = [NEARBY_ROUTE_HIT_LAYER];
 
@@ -86,6 +107,11 @@ interface RecordingMapProps {
    */
   coordinateCount?: number | undefined;
   currentLocation: { latitude: number; longitude: number } | null;
+  /**
+   * The fix the entry screen held when Start was tapped. It opens the camera
+   * until the live position lands; a live position always wins over it.
+   */
+  entryFix?: { latitude: number; longitude: number } | null | undefined;
   /**
    * The current fix's accuracy in metres, drawn as a ring on the ground around
    * the position. The entry screen passes it while the fix is acquiring.
@@ -116,6 +142,7 @@ function RecordingMapInner({
   coordinates,
   coordinateCount,
   currentLocation,
+  entryFix,
   accuracy,
   fitBounds,
   trimStart,
@@ -246,13 +273,7 @@ function RecordingMapInner({
 
   // Memoised so a fix at the same coordinates is the same array, which the
   // camera effect below depends on.
-  const followTarget: LngLat | null = useMemo(
-    () =>
-      currentLocation && isPositioned(currentLocation.latitude, currentLocation.longitude)
-        ? [currentLocation.longitude, currentLocation.latitude]
-        : null,
-    [currentLocation]
-  );
+  const followTarget = useMemo(() => positionOf(currentLocation), [currentLocation]);
 
   const reviewBounds = useMemo(
     () => (fitBounds ? boundsOfLngLat(line.points) : null),
@@ -294,11 +315,13 @@ function RecordingMapInner({
 
   const initialCamera = useMemo(
     () =>
-      reviewBounds
-        ? { bounds: reviewBounds, padding: REVIEW_FIT_PADDING }
-        : followTarget
-          ? { center: followTarget, zoom: FOLLOW_ZOOM }
-          : { center: [0, 0] as LngLat, zoom: 2 },
+      cameraFor(
+        initialRecordingCamera({
+          reviewBounds,
+          followTarget,
+          entryFix: positionOf(entryFix),
+        })
+      ),
     // Only the first value matters: later moves go through the ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Later camera moves use the ref.
     []
@@ -369,6 +392,13 @@ function RecordingMapInner({
 
 export const RecordingMap = React.memo(RecordingMapInner);
 
+/**
+ * The width from the map's right edge that the control column takes, with the
+ * margin beside it. An overlay drawn at the top of the map stops short of this,
+ * so it never draws under a control.
+ */
+export const MAP_OVERLAY_RIGHT_INSET = layout.minTapTarget + spacing.md;
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -378,7 +408,7 @@ const styles = StyleSheet.create({
   followed: {
     position: 'absolute',
     left: spacing.sm,
-    right: layout.minTapTarget + spacing.md,
+    right: MAP_OVERLAY_RIGHT_INSET,
     top: spacing.sm,
   },
   controls: {

@@ -1,0 +1,608 @@
+//! Section Detail Batch Types.
+
+use super::*;
+use serde::{Deserialize, Serialize};
+
+/// How a section left the catalogue, for the page that can no longer show it.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSectionRetirement {
+    /// dissolved, merged or superseded
+    pub kind: String,
+    pub at: String,
+    /// The live section that took its ground, following the chain to its end
+    pub into: Option<String>,
+    /// Display name of `into`, when it has one
+    pub into_name: Option<String>,
+}
+
+/// An activity row in the section detail read.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSectionActivityRow {
+    pub activity_id: String,
+    pub name: String,
+    pub sport_type: String,
+    /// Unix seconds, as stored by the engine.
+    /// Unit: epoch_second.
+    pub start_time: f64,
+    /// Unit: metre.
+    pub distance: f64,
+    /// Unit: second.
+    pub moving_time: u32,
+    /// Metres per second; zero when moving time is zero.
+    /// Unit: metre_per_second.
+    pub average_speed: f64,
+}
+
+/// An attempt the athlete left out of a route, with what names it in a list.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiExcludedAttempt {
+    pub activity_id: String,
+    pub name: String,
+    /// Unix seconds, as stored by the engine.
+    /// Unit: epoch_second.
+    pub date: f64,
+    /// Unit: second.
+    pub moving_time: u32,
+}
+
+/// The section detail reads that do not depend on time streams.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSectionDetailData {
+    /// Total activities held by the engine
+    /// Unit: count.
+    pub activity_count: u32,
+    /// The section itself, or `None` when the ID is unknown
+    pub section: Option<FfiSection>,
+    /// How the section left the catalogue, when the ID has no row and the
+    /// ledger holds its departure
+    pub retirement: Option<FfiSectionRetirement>,
+    /// Sections this one could merge with
+    pub merge_candidates: Vec<FfiMergeCandidate>,
+    /// Activities the user excluded from this section
+    pub excluded_activity_ids: Vec<String>,
+    /// Whether the original bounds can still be restored
+    pub has_original_bounds: bool,
+    /// Display rows for every activity on the section
+    pub activity_rows: Vec<FfiSectionActivityRow>,
+    /// Simplified GPS signatures for scrub-time trace display
+    pub map_signatures: Vec<FfiMapSignature>,
+    /// Activities whose time streams still have to be fetched
+    pub missing_time_stream_ids: Vec<String>,
+    /// The section's change ledger, oldest first
+    pub history: Vec<FfiSectionHistoryEvent>,
+    /// Every stored geometry version, with the pinned one flagged
+    pub geometry_versions: Vec<FfiSectionGeometryVersion>,
+    /// The pinned version, or `None` when the section follows the newest cut
+    /// Unit: identifier.
+    pub pinned_version: Option<f64>,
+    /// The section card's blocks in the order the athlete's layout draws them,
+    /// hidden ones included.
+    pub blocks: Vec<FfiLayoutBlock>,
+    /// Whether a regional orthophoto covers any of this ground, so the map
+    /// choosing between imagery and the basemap knows the imagery is sharp
+    /// there. None when the ground has no bounds or no imagery providers are
+    /// registered.
+    pub imagery_sharp: Option<bool>,
+}
+
+/// The purpose preset in force and how the athlete's layouts stand against it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiPurposeState {
+    /// One of `lean`, `racer`, `endurance`, `commuter`, `strength`, `pool_and_track`, `data`.
+    pub purpose: String,
+    /// True when the athlete chose none and the engine inferred it from the library.
+    pub inferred: bool,
+    /// True when a screen's stored layout differs from the preset.
+    pub custom: bool,
+}
+
+/// One block of a screen, in the order the athlete's layout draws it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLayoutBlock {
+    /// The block's id, one of the screen's registry.
+    pub id: String,
+    /// Whether the screen draws it. A hidden block still lists, so an editor can show it again.
+    pub shown: bool,
+    /// An anchor is always shown and its toggle is not offered.
+    pub anchor: bool,
+}
+
+/// One block as the athlete arranged it, to be stored for a screen.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLayoutChoice {
+    pub id: String,
+    pub shown: bool,
+}
+
+/// How many traversals of a section one sport made over the chosen range.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSectionSportCount {
+    pub sport_type: String,
+    /// Laps the chart would plot under this sport, not activities.
+    /// Unit: count.
+    pub count: u32,
+}
+
+/// One attempt a map sheet previews under a page's head figures.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiPreviewEffort {
+    pub activity_id: String,
+    pub activity_name: String,
+    /// Unit: second.
+    pub time_seconds: f64,
+}
+
+/// The best and the latest attempt a map sheet previews, from the read that
+/// serves the page itself.
+#[derive(Debug, Clone, Default, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiPagePreview {
+    /// The faster of the two directions' bests.
+    pub best: Option<FfiPreviewEffort>,
+    /// The attempt with the newest date.
+    pub latest: Option<FfiPreviewEffort>,
+}
+
+/// A section where an activity holds the record, with its time there.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiPreviewRecord {
+    pub section_name: String,
+    /// Unit: second.
+    pub time_seconds: f64,
+}
+
+/// What a map sheet previews of an activity's page: the sections where it
+/// holds the record.
+#[derive(Debug, Clone, Default, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiActivityPreview {
+    pub records: Vec<FfiPreviewRecord>,
+}
+
+/// The section detail reads that need lap times, all for one sport and one
+/// range, so no two figures on the screen disagree about which laps count.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSectionPerformanceData {
+    /// The sport this answer is for: the one asked for, or with none asked
+    /// on ground more than one sport has taken, the one with the most
+    /// outings. `None` when no traversal has a known sport.
+    pub sport_type: Option<String>,
+    /// Laps per sport over the range, the pills' counts, most outings first.
+    pub sport_counts: Vec<FfiSectionSportCount>,
+    /// Year and month performance history over the whole record, or `None`
+    /// with no records
+    pub calendar_summary: Option<crate::CalendarSummary>,
+    /// Per-activity performance records inside the range, with the bests and
+    /// direction stats taken over them
+    pub performances: FfiSectionPerformanceResult,
+    /// Pre-computed chart payload for the range
+    pub chart_data: FfiSectionChartData,
+    /// The excluded traversals inside the range, as chart points, for the
+    /// show-excluded view. Never counted, fitted or ranked.
+    pub excluded_points: Vec<FfiSectionChartPoint>,
+    /// Every activity's laps over the whole record, included and excluded,
+    /// each flagged: the lap list, where an excluded lap keeps its undo.
+    pub lap_records: Vec<crate::SectionPerformanceRecord>,
+    /// True when the forward best shown is the forward record: the same lap
+    /// as the best over the whole included history, and a strict beat of that
+    /// history's second best. A ranged best that is not is only the best of
+    /// the range.
+    pub best_forward_is_record: bool,
+    /// The same for the reverse best.
+    pub best_reverse_is_record: bool,
+    /// The trend curve and band over the counted attempts of the range, for
+    /// the scatter chart.
+    pub trend_curves: FfiSectionTrendCurves,
+    /// The histogram of those attempts' section times, per direction.
+    pub histograms: FfiAttemptHistograms,
+    /// Each recorded wellness variable's relationship to attempt speed over
+    /// the counted attempts, per direction.
+    pub correlations: Vec<FfiSectionCorrelation>,
+    /// Complete pairs a variable needed before its correlation carries a
+    /// figure: the floor every `TooFew` above fell short of.
+    /// Unit: count.
+    pub correlation_floor: u32,
+    /// Each lap's time won or lost against the section's reference at every
+    /// point along it, for the laps inside the range. `None` when neither
+    /// direction holds a lap to compare with its reference.
+    pub curves: Option<FfiSectionLapCurves>,
+    /// True when this read left the curves owed rather than computing them:
+    /// a detail screen's read serves them only once held, and
+    /// `SectionManager::load_detail_performance` computes them off the JS
+    /// thread.
+    pub curves_pending: bool,
+    /// Aerobic efficiency over the answered sport's counted efforts across the
+    /// whole record, or `None` with fewer than three that carry heart rate.
+    pub efficiency_trend: Option<FfiEfficiencyTrend>,
+    /// The range each direction's scatter axis draws, with the points past it
+    /// counted. Speed on a section, time on a route.
+    pub scatter_focus: FfiScatterFocus,
+    /// Each direction's record progression over the whole included history,
+    /// whatever the range: the screen draws the steps inside the range and
+    /// carries the level in from before it.
+    pub record_progression: FfiRecordProgressions,
+    /// The forward line under the card's stats, `None` with no counted
+    /// forward attempt in the range.
+    pub forward_line: Option<FfiDirectionLine>,
+    /// The same for the reverse direction.
+    pub reverse_line: Option<FfiDirectionLine>,
+    /// What a map sheet previews of the page: its best and latest attempt.
+    pub preview: FfiPagePreview,
+}
+
+/// Whose attempts a performance read answers: a section's laps, or a route's
+/// whole activities in the section read's shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiPerformanceSubject {
+    Section,
+    Route,
+}
+
+/// Which lap a direction's deltas are measured against. The stored curves are
+/// measured against `Record` or `AthleteSet`; the others are references a
+/// chart re-bases onto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiReferenceSource {
+    /// The direction's record over the whole included history.
+    Record,
+    /// The activity the athlete set as the section's reference.
+    AthleteSet,
+    /// The lap that held the direction's record before the current one.
+    PreviousRecord,
+    /// The point-by-point median of the laps other than the record.
+    Typical,
+}
+
+/// Why a lap in range has no delta curve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiLapDeltaMissingReason {
+    /// The activity has no stored time stream.
+    NoTimeStream,
+    /// The stored time stream is not the track's length, so its indices are
+    /// not the track's.
+    MisalignedTimeStream,
+    /// The activity has no track, or the lap does not advance along the
+    /// section's line by a grid step.
+    NotProjectable,
+}
+
+/// A run of 32-bit floats, held once and shared by every read that keeps it,
+/// so a clone copies a pointer and not the values. It crosses the bridge as
+/// its values in little-endian bytes and arrives as a `Float32Array`, so a
+/// long curve is one copy rather than a lift per value. Both platforms the
+/// app ships on are little-endian, which is the order a `Float32Array` reads.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FfiFloat32Array(std::sync::Arc<[f32]>);
+
+impl FfiFloat32Array {
+    pub fn to_le_bytes(&self) -> Vec<u8> {
+        self.0
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect()
+    }
+
+    /// `None` for bytes that are not a whole number of floats.
+    pub fn from_le_bytes(bytes: &[u8]) -> Option<Self> {
+        let (floats, remainder) = bytes.as_chunks::<4>();
+        if !remainder.is_empty() {
+            return None;
+        }
+        Some(Self(
+            floats
+                .iter()
+                .map(|&four| f32::from_le_bytes(four))
+                .collect(),
+        ))
+    }
+}
+
+impl std::ops::Deref for FfiFloat32Array {
+    type Target = [f32];
+
+    fn deref(&self) -> &[f32] {
+        &self.0
+    }
+}
+
+impl<'a> IntoIterator for &'a FfiFloat32Array {
+    type Item = &'a f32;
+    type IntoIter = std::slice::Iter<'a, f32>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl From<Vec<f32>> for FfiFloat32Array {
+    fn from(values: Vec<f32>) -> Self {
+        Self(values.into())
+    }
+}
+
+/// The link carries the floats as the same little-endian bytes the bridge
+/// does, written as one base64 string like every other byte field.
+impl serde::Serialize for FfiFloat32Array {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        crate::remote::bytes::serialize(&self.to_le_bytes(), serializer)
+    }
+}
+
+uniffi::custom_type!(FfiFloat32Array, Vec<u8>, {
+    lower: |floats| floats.to_le_bytes(),
+    try_lift: |bytes| match FfiFloat32Array::from_le_bytes(&bytes) {
+        Some(floats) => Ok(floats),
+        None => uniffi::deps::anyhow::bail!("{} bytes are not a run of f32", bytes.len()),
+    },
+});
+
+/// The distance-domain deltas of one sport's laps on a section, per direction.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSectionLapCurves {
+    /// Metres between two points of a lap's `delta_secs`.
+    /// Unit: metre.
+    pub grid_step_m: f64,
+    /// Metres each of a lap's `split_delta_secs` spans; the last is short.
+    /// Unit: metre.
+    pub split_step_m: f64,
+    /// The section's line length the grid runs over.
+    /// Unit: metre.
+    pub section_length_m: f64,
+    pub forward: Option<FfiDirectionDeltas>,
+    pub reverse: Option<FfiDirectionDeltas>,
+}
+
+/// One direction's laps measured against its reference, on an axis running
+/// in the direction of travel.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiDirectionDeltas {
+    pub reference_activity_id: String,
+    pub reference_source: FfiReferenceSource,
+    /// Oldest first. The reference is among them, level with itself, when it
+    /// is inside the range.
+    pub laps: Vec<FfiLapDelta>,
+    /// Laps inside the range that could not be drawn, and why.
+    pub missing: Vec<FfiLapDeltaMissing>,
+    /// The largest number of seconds any of `laps` is behind or ahead of the
+    /// reference, 0 when none has a finite delta.
+    /// Unit: second.
+    pub peak_delta_secs: f32,
+    /// The typical lap's time against the reference per split, over the laps
+    /// other than the reference. `None` when no split has enough laps.
+    pub split_summary: Option<FfiSplitSummary>,
+    /// The typical lap's delta at each grid point, the median over the laps
+    /// other than the reference that reach it. NaN at a point fewer laps
+    /// reach than a typical lap needs, and `None` when no point has enough.
+    pub typical_delta_secs: Option<FfiFloat32Array>,
+    /// The lap that held the record before the current one, measured against
+    /// the reference like every lap, whatever the range. `None` when the
+    /// record has never been beaten or that lap has no curve.
+    pub previous_record: Option<FfiLapDelta>,
+    /// The reference the chart opens on for the highlighted attempt: the
+    /// athlete's own when set, else the record, else the previous record when
+    /// the highlighted attempt is the record and so level with itself.
+    pub default_reference: FfiReferenceSource,
+}
+
+/// Each split's distribution of `split_delta_secs` over a direction's laps,
+/// the reference left out, in travel order. A split's median is NaN under
+/// the laps a typical lap needs and its quartiles NaN under the laps a spread
+/// needs.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSplitSummary {
+    pub median_secs: FfiFloat32Array,
+    pub lower_quartile_secs: FfiFloat32Array,
+    pub upper_quartile_secs: FfiFloat32Array,
+    /// The laps with a finite delta over each split, which its figures come
+    /// from.
+    /// Unit: index.
+    pub laps: Vec<u32>,
+}
+
+/// One lap's time against the reference along the section.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLapDelta {
+    pub activity_id: String,
+    /// Joins the curve to its chart point and lap row.
+    /// Unit: index.
+    pub start_index: u32,
+    /// Unix seconds
+    /// Unit: epoch_second.
+    pub activity_date: f64,
+    /// Seconds behind the reference (positive) or ahead of it (negative) at
+    /// each grid point from the start of travel, zero at the first shared point and
+    /// NaN outside the covered range.
+    pub delta_secs: FfiFloat32Array,
+    /// The change in delta over each split, in travel order. NaN for a split
+    /// the lap does not fully cover.
+    pub split_delta_secs: FfiFloat32Array,
+    /// The lap's own seconds over each split, on the split grid of
+    /// `split_delta_secs`. NaN for a split the lap does not fully cover.
+    pub split_secs: FfiFloat32Array,
+    /// The delta at the end of the section, only for a lap that covers both
+    /// of its ends.
+    /// Unit: second.
+    pub end_delta_secs: Option<f32>,
+}
+
+/// A stream a lap's series can be read from.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, uniffi::Enum,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiLapSeriesKind {
+    Speed,
+    HeartRate,
+    Power,
+    Cadence,
+    /// Seconds behind the leading chosen lap at each grid point.
+    TimeGap,
+}
+
+/// What the chosen laps of a section or route did along it, on the grid the
+/// delta curves use, and the line's own profile.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLapSeriesRead {
+    /// Metres between two points of a series.
+    /// Unit: metre.
+    pub grid_step_m: f64,
+    /// The line's length the grid runs over.
+    /// Unit: metre.
+    pub length_m: f64,
+    /// The line's elevation, `None` when the stored line holds none.
+    pub profile: Option<FfiLineProfile>,
+    pub laps: Vec<FfiLapSeries>,
+    /// The laps asked for that have no series, with why.
+    pub missing: Vec<FfiLapSeriesMissing>,
+}
+
+/// The line's elevation and grade at each grid point.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLineProfile {
+    /// Unit: metre.
+    pub elevation_m: FfiFloat32Array,
+    /// The grade over the 100 m centred on each point, shorter at the ends of
+    /// the line.
+    /// Unit: percent.
+    pub grade_percent: FfiFloat32Array,
+}
+
+/// One lap's streams on its own axis, which runs from the far end of the line
+/// for a reverse lap. A point is NaN where the lap has no sample, and a stream
+/// the activity does not hold, or that was not asked for, is `None`.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLapSeries {
+    pub activity_id: String,
+    /// Unit: index.
+    pub start_index: u32,
+    /// "same" or "reverse".
+    pub direction: String,
+    /// Unit: metre_per_second.
+    pub speed: Option<FfiFloat32Array>,
+    /// Unit: beat_per_minute.
+    pub heart_rate: Option<FfiFloat32Array>,
+    /// Unit: watt.
+    pub power: Option<FfiFloat32Array>,
+    /// Unit: varies.
+    pub cadence: Option<FfiFloat32Array>,
+    /// Seconds behind the leading chosen lap at each grid point, NaN where the
+    /// lap's clock does not reach.
+    /// Unit: second.
+    pub time_gap: Option<FfiFloat32Array>,
+}
+
+/// A lap asked for with no series.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLapSeriesMissing {
+    pub activity_id: String,
+    /// Unit: index.
+    pub start_index: u32,
+    pub reason: FfiLapDeltaMissingReason,
+}
+
+/// A lap inside the range with no curve.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLapDeltaMissing {
+    pub activity_id: String,
+    /// Unit: index.
+    pub start_index: u32,
+    /// Unix seconds
+    /// Unit: epoch_second.
+    pub activity_date: f64,
+    pub reason: FfiLapDeltaMissingReason,
+}
+
+/// One point on a trend curve with its band, clamped to the attempts' range.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiTrendBandPoint {
+    /// Unix seconds
+    /// Unit: epoch_second.
+    pub time: f64,
+    /// Unit: second.
+    pub value: f64,
+    /// Unit: second.
+    pub upper: f64,
+    /// Unit: second.
+    pub lower: f64,
+}
+
+/// The Gaussian kernel trend of a section's counted attempts, per direction
+/// and axis. `None` for a direction with fewer than two attempts. Excluded
+/// attempts are never in it.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSectionTrendCurves {
+    /// Speed in m/s, forward attempts
+    pub forward_speed: Option<Vec<FfiTrendBandPoint>>,
+    /// Section time in seconds, forward attempts
+    pub forward_time: Option<Vec<FfiTrendBandPoint>>,
+    /// Speed in m/s, reverse attempts
+    pub reverse_speed: Option<Vec<FfiTrendBandPoint>>,
+    /// Section time in seconds, reverse attempts
+    pub reverse_time: Option<Vec<FfiTrendBandPoint>>,
+}
+
+/// The counted attempts' times binned for the histogram plot, per direction.
+/// `None` for a direction with fewer than three counted attempts. Excluded
+/// attempts are never in it.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiAttemptHistograms {
+    pub forward: Option<FfiAttemptHistogram>,
+    pub reverse: Option<FfiAttemptHistogram>,
+}
+
+/// Equal-width bins of attempt time. Bin `i` covers
+/// `[start_secs + i * bin_width_secs, start_secs + (i + 1) * bin_width_secs)`
+/// and the last bin is closed.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiAttemptHistogram {
+    /// Unit: second.
+    pub start_secs: f64,
+    /// Unit: second.
+    pub bin_width_secs: f64,
+    /// Unit: count.
+    pub counts: Vec<u32>,
+    /// A section's speed in m/s over each bin edge, `counts.len() + 1` values,
+    /// so the axis is labelled in the scatter's unit. `None` for a route,
+    /// whose attempts differ in length and whose scatter plots time. An edge
+    /// at zero seconds reads 0.
+    /// Unit: metre_per_second.
+    pub edge_speeds: Option<Vec<f64>>,
+    /// Each of `edge_speeds` as pace text, for a sport read as a pace. `None`
+    /// where `edge_speeds` is, and for any other sport. An edge with no pace
+    /// is `None` in its place.
+    pub edge_pace: Option<Vec<Option<FfiPaceText>>>,
+    /// Attempts in the bins.
+    /// Unit: count.
+    pub binned: u32,
+    /// Route attempts the scatter draws that the bins leave out for lying
+    /// outside the distance band. Zero for a section.
+    /// Unit: count.
+    pub unbinned_outside_band: u32,
+}

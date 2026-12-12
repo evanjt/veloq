@@ -21,7 +21,7 @@ import {
 import { isSwimmingActivity, readsAsPace } from '@/shared/activity/activityUtils';
 import { paceMinutesFromSample } from '@/shared/math/kinematics';
 import type { ChartStream } from '@/theme';
-import { DEFAULT_AUTO_PAUSE_KMH, stoppedSpeedMs } from '@/shared/recording';
+import { DEFAULT_AUTO_PAUSE_KMH, stoppedSpeedMs } from '@/features/recording/light';
 import { cadenceUnitLabel } from './cadenceUnit';
 
 // Used when no activity is loaded: the lowest stop speed, walking's.

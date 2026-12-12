@@ -12,7 +12,7 @@ import { generatePeriodComparisonInsights } from '@/features/insights/generators
 import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
 import { generateEfficiencyTrendInsights } from '@/features/insights/generators/efficiencyTrend';
 import { generateSectionChangedInsights } from '@/features/insights/generators/sectionChanged';
-import { generateStrengthInsights } from '@/features/strength/hooks/strengthInsights';
+import { generateStrengthInsights } from '@/features/insights/generators/strength';
 import type { Insight, TFunc } from '@/features/insights/types';
 import type { StrengthProgressionRecord, StrengthSummary } from '@/features/strength/types';
 import type { EfficiencyTrend, StalePrOpportunity } from 'veloqrs';

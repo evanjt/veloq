@@ -46,7 +46,7 @@ export function PreviewSectionPopover({ section, newNumber, onClose }: PreviewSe
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
-    <Card variant="outline" padding="md" style={styles.card} testID="preview-section-popover">
+    <Card variant="floating" padding="md" style={styles.card} testID="preview-section-popover">
       <Stack row justify="between" gap="sm">
         <NameText style={[styles.name, { color: textPrimary }]}>
           {section.name ?? t('settings.previewNewSectionName', { number: newNumber ?? 1 })}

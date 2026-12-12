@@ -101,8 +101,8 @@ if "$MAESTRO" ${device[@]+"${device[@]}"} test -e "APP_ID=$app_id" ${targets[@]+
 fi
 
 # Maestro names each testcase after the flow file's basename, so a failed
-# testcase maps straight back to a file. `maestroFlowTags` holds that mapping
-# by forbidding a `name:` override in a flow header.
+# testcase maps straight back to a file. demoMaestroFlowTags.vault.test.ts holds
+# that mapping by forbidding a `name:` override in a flow header.
 #
 # A dead device is not a failed flow. Under software GL a MapLibre surface
 # starves Maestro's driver, `viewHierarchy` and `takeScreenshot` throw

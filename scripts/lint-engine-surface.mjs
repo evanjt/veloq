@@ -24,23 +24,45 @@
 
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { join, dirname, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative } from 'node:path';
 
-import { gitFreeEnv } from './lib/indexedSources.mjs';
+import { gitFreeEnv, trackedText } from './lib/indexedSources.mjs';
 import { ENGINE_CANDIDATE_ERE, reachesEngine } from './lib/engineReach.mjs';
-
-const HERE = dirname(fileURLToPath(import.meta.url));
+import { guardRoot } from './lib/guardArgs.mjs';
 
 function flag(name, fallback) {
   const i = process.argv.indexOf(name);
   return i === -1 ? fallback : process.argv[i + 1];
 }
 
-const ROOT = resolve(flag('--root', resolve(HERE, '..')));
+const ROOT = guardRoot(import.meta.url);
 const LIST_CALL_SITES = process.argv.includes('--list-call-sites');
-const STORE_CEILING = Number(flag('--store-ceiling', '0'));
+const CEILINGS = 'config/suite-ceilings.json';
 const SRC = join(ROOT, 'src');
+
+/**
+ * The store ceiling: `--store-ceiling` when given, else the `storeCeiling` that
+ * `config/suite-ceilings.json` holds. A tree with no integer there is refused,
+ * since a missing ceiling read as zero would refuse every store the tree has.
+ */
+function storeCeiling() {
+  if (process.argv.includes('--store-ceiling')) return Number(flag('--store-ceiling', '0'));
+  let ceilings;
+  try {
+    ceilings = JSON.parse(trackedText(ROOT, CEILINGS) ?? '');
+  } catch {
+    ceilings = undefined;
+  }
+  if (!Number.isInteger(ceilings?.storeCeiling)) {
+    console.error(
+      `${CEILINGS} is missing or has no integer storeCeiling, so the stores have no ceiling.`
+    );
+    process.exit(1);
+  }
+  return ceilings.storeCeiling;
+}
+
+const STORE_CEILING = storeCeiling();
 
 // What counts as reaching the engine is `lib/engineReach.mjs`, which the
 // render-read lint reads too. `git grep`, which reads a line at a time, only
@@ -174,7 +196,7 @@ function check(label, files, ceiling, what) {
   if (count < ceiling) {
     failed = true;
     console.error(`${label}: ${count} ${what}, ceiling ${ceiling}.`);
-    console.error(`Lower the ceiling to ${count} in package.json's lint:engine-surface script,`);
+    console.error(`Lower storeCeiling to ${count} in ${CEILINGS},`);
     console.error('or the next commit gives the ground back.');
     console.error('');
   }

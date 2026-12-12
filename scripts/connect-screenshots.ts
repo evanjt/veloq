@@ -16,6 +16,7 @@ import { resolve } from 'node:path';
 import { contactSheet } from './lib/contactSheet';
 import { exportBuilderHref } from '../web/connect/exportBuilder';
 import { phoneScript } from '../src/__tests__/__shared__/connectPhoneScripts';
+import { BACKUP_CAPTURES } from '../src/__tests__/__shared__/connectBackupAnswers';
 import {
   COMPARED_RIDES,
   SHOWN_ACTIVITY,
@@ -90,6 +91,10 @@ export type Capture = {
 
 const has = (selector: string) => `document.querySelector(${JSON.stringify(selector)}) !== null`;
 
+/** The backup pane has drawn the state the phone's answer leaves it in. */
+const backupDrawn = (state: 'never' | 'current' | 'behind') =>
+  has(`#settings-backup-state[data-state="${state}"]`);
+
 /**
  * Chooses the first `count` rows of a table: a click on the first, then, once the page has drawn
  * that, a shift-click on the last.
@@ -98,6 +103,16 @@ const chooseRows = (table: string, count: number) => {
   const rows = JSON.stringify(`${table} tbody tr[data-row]`);
   return `(() => { const rows = () => document.querySelectorAll(${rows}); rows()[0]?.click(); setTimeout(() => rows()[${count - 1}]?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })), 300); })()`;
 };
+
+/** A panel below a detail page's chart, found by its test id and brought to the top of the shot. */
+const panel = (hash: string, testId: string): Capture => ({
+  hash,
+  ready: has(`[data-testid="${testId}"]`),
+  then: {
+    do: `document.querySelector(${JSON.stringify(`[data-testid="${testId}"]`)})?.scrollIntoView({ block: 'start' })`,
+    until: 'true',
+  },
+});
 
 /**
  * The lane chart's SVG group, which the activity-coloured capture hovers. The chart's More menu
@@ -193,6 +208,11 @@ export const ROUTES: Record<string, Capture> = {
     hash: '#/calendar/2026',
     ready: `${has('#calendar-year .calendar-year-done')} && ${has('#calendar-year .calendar-year-marker')}`,
   },
+  // The week of the library's last day: each day's done training, a paired plan and today marked.
+  'calendar-week': {
+    hash: '#/calendar/2026-W45',
+    ready: `document.querySelectorAll('#calendar-week-view .calendar-week-day').length === 7 && ${has('#calendar-week-view .calendar-item')}`,
+  },
   // A month before the library with nothing done or planned.
   'calendar-empty': { hash: '#/calendar/2025-06', ready: has('#calendar-empty') },
   fitness: { hash: '#/fitness', ready: has('#fitness-tiles') },
@@ -223,7 +243,7 @@ export const ROUTES: Record<string, Capture> = {
   // Settings opens on its first section.
   settings: {
     hash: '#/settings',
-    ready: has('#settings-zones-Ride tbody tr'),
+    ready: has('#settings-title'),
   },
   'settings-display': {
     hash: '#/settings/display-settings',
@@ -240,7 +260,7 @@ export const ROUTES: Record<string, Capture> = {
   },
   'settings-thresholds': {
     hash: '#/settings/thresholds-settings',
-    ready: has('#settings-zones-Ride tbody tr'),
+    ready: has('#settings-thresholds-Ride tbody tr'),
   },
   // The detection lab on the live catalogue of the first riding area.
   'detection-lab': {
@@ -259,7 +279,9 @@ export const ROUTES: Record<string, Capture> = {
   'detection-lab-held': {
     hash: '#/detection',
     fresh: true,
-    answers: { 'detection.previewStart': { outcome: 'held', retryAtMs: null } },
+    answers: {
+      'detection.previewStart': { outcome: 'held', retryAtMs: null, hold: 'elevationPaused' },
+    },
     ready: has(`${LAB_SLIDER} [role="slider"]`),
     then: { do: RELEASE_LAB_SLIDER, until: has('[data-notice="held"]') },
   },
@@ -269,9 +291,29 @@ export const ROUTES: Record<string, Capture> = {
   },
   // Library opens on Status; Backup is one of its sections.
   library: { hash: '#/library', ready: has('#settings-status dd') },
-  'library-backup': {
+  // The backup pane in each state a backup leaves: the demo library has never backed up, and each
+  // capture after it changes one field of a library that has, or of the demo's never answer.
+  'library-backup': { hash: '#/library/backup', ready: backupDrawn('never') },
+  'library-backup-current': {
     hash: '#/library/backup',
-    ready: has('#settings-backup dd'),
+    answers: { 'status.backup': BACKUP_CAPTURES.current },
+    ready: backupDrawn('current'),
+  },
+  'library-backup-behind': {
+    hash: '#/library/backup',
+    answers: { 'status.backup': BACKUP_CAPTURES.behind },
+    ready: backupDrawn('behind'),
+  },
+  // A backup running over one already taken, so the state line stays and the running line is added.
+  'library-backup-running': {
+    hash: '#/library/backup',
+    answers: { 'status.backup': BACKUP_CAPTURES.running },
+    ready: has('#settings-backup-running'),
+  },
+  'library-backup-left-out': {
+    hash: '#/library/backup',
+    answers: { 'status.backup': BACKUP_CAPTURES.leftOut },
+    ready: has('#settings-backup-left-out'),
   },
   // The import centre empty, with three files dropped elsewhere on the page and waiting for Start,
   // and for a browser linked without the import right.
@@ -403,6 +445,7 @@ export const ROUTES: Record<string, Capture> = {
     ready: has('#export-selection') + ' && ' + has('#export-estimate-rides'),
   },
   route: { hash: '#/route/route-0', ready: has('#route-attempts tbody tr[data-row]') },
+  'route-years': panel('#/route/route-0', 'detail-years'),
   // A view of the route's attempts chosen by the chart's view switch, and an attempt chosen in the table.
   'route-spread': {
     hash: '#/route/route-0',
@@ -472,6 +515,11 @@ export const ROUTES: Record<string, Capture> = {
     ready: has('#section-compare-tiles figure.chart'),
   },
   section: { hash: '#/section/section-0', ready: has('#section-header') },
+  // The four panels under the section's chart: years, splits, what moves with the time, efficiency.
+  'section-years': panel('#/section/section-0', 'detail-years'),
+  'section-splits': panel('#/section/section-0', 'detail-splits'),
+  'section-moves-with': panel('#/section/section-0', 'detail-moves-with'),
+  'section-efficiency': panel('#/section/section-0', 'detail-efficiency'),
   // Three laps chosen in the table, drawn along the section over its elevation profile.
   'section-overlay': {
     hash: '#/section/section-0?view=overlay',
@@ -559,6 +607,15 @@ export const ROUTES: Record<string, Capture> = {
   'strength-muscle': {
     hash: '#/strength?range=last90Days&muscle=chest',
     ready: has('#strength-exercises tbody tr') + ' && ' + has('[data-muscle][data-chosen]'),
+  },
+  exercises: { hash: '#/exercises', ready: has('#exercises tbody tr') },
+  'exercises-selected': {
+    hash: '#/exercises',
+    ready: has('#exercises tbody tr'),
+    then: {
+      do: `document.querySelectorAll('#exercises tbody tr input[type="checkbox"]').forEach((box, at) => { if (at < 2) box.click() })`,
+      until: has('#exercises [data-kit="table-bulk"]'),
+    },
   },
   exercise: { hash: '#/exercise/0', ready: has('#exercise-sessions tbody tr') },
   recordings: { hash: '#/recordings', ready: has('#recordings-list tr[data-row]') },

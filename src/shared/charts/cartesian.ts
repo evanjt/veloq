@@ -17,6 +17,17 @@ export interface ProjectedPoint {
   yValue: number;
 }
 
+/**
+ * The height of the box a plot of `plotHeight` is drawn in, the padding around it included. The
+ * padding holds the value labels and the date row, so the plot itself is the height the token names.
+ */
+export function plotBoxHeight(
+  plotHeight: number,
+  padding: Pick<ChartPadding, 'top' | 'bottom'>
+): number {
+  return plotHeight + padding.top + padding.bottom;
+}
+
 export function chartBoundsFor(width: number, height: number, padding: ChartPadding): ChartBounds {
   return {
     left: padding.left,

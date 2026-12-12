@@ -127,6 +127,9 @@ widget-captures/
 # The images the Expo config names, which a fresh clone needs to build.
 !src/assets/*.png
 !config/fastlane/metadata/android/*/images/*.png
+!modules/veloqrs/assets/basemap/**/*.png
+!modules/veloqrs/rust/veloqrs/floor/**/*.png
+!/docs/icon.png
 
 # Worktrees
 .worktrees/
@@ -135,6 +138,12 @@ widget-captures/
 # The one README the link examples are documented in.
 !modules/veloqrs/rust/veloqrs/examples/link/README.md
 !python/veloq-link/README.md
+# Tracked Markdown the repository ships, named at the root so nothing else is un-ignored.
+!/README.md
+!/CHANGELOG.md
+!/THIRD_PARTY_LICENSES.md
+!/oauth-proxy/README.md
+!/.maestro/README.md
 
 # Private device databases and exports. Real training data never enters the repo.
 modules/veloqrs/rust/veloqrs/tests/fixtures/private/
@@ -152,16 +161,7 @@ modules/veloq-live-activity/ios/RecordingActivity*.swift
 
 # Maestro JUnit reports, written by a run and never read back.
 maestro-*-retest.xml
-!modules/veloqrs/assets/basemap/**/*.png
-!modules/veloqrs/rust/veloqrs/floor/**/*.png
-# The app's own images, which app.json names and a fresh clone builds from.
-!src/assets/*.png
-# The watch app's icon, which its asset catalogue names and a clone needs to archive the watch app.
-!watch/ios/VeloqWatch/Assets.xcassets/AppIcon.appiconset/*.png
 .tsbuild/
-
-# App Store videos, built by a command from the committed stills.
-config/fastlane/store-assets/**/*.mp4
 
 # Screenshots of the connect page, written by npm run connect:screenshots
 connect-screenshots/
@@ -171,5 +171,9 @@ connect-screenshots/
 __pycache__/
 *.pyc
 
-# The connect page the veloq command embeds, from npm run package:connect -- --dir connect-page
+# The connect page the veloq command embeds, written by scripts/package-connect-page.mjs --dir connect-page
 connect-page/
+
+# Patch files written at the root to prove a test fails before a fix; a working file, never tracked.
+/*.patch
+/*.diff

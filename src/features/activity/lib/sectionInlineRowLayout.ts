@@ -1,6 +1,6 @@
 import { SPARKLINE_RANGE_WIDTH } from '@/shared/charts';
 import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
-import { iconSize, spacing, typography } from '@/theme';
+import { iconSize, spacing, stroke, typography } from '@/theme';
 
 /**
  * Geometry of one direction row on an activity's section card: a text column
@@ -14,8 +14,14 @@ import { iconSize, spacing, typography } from '@/theme';
 export const SECTION_PLOT_WIDTH = 80;
 /** Two caption lines, so the range beside it reads as one block. */
 export const SECTION_PLOT_HEIGHT = 2 * typography.caption.lineHeight;
-/** The column the direction rows indent past, as wide as the card's index disc. */
-export const DIRECTION_LABEL_WIDTH = 26;
+/** The colour key ahead of the section name, the hue the map draws the section in. */
+export const SECTION_KEY_SIZE = spacing.md;
+/** The column the direction rows indent past: the colour key and the gap after it. */
+export const DIRECTION_LABEL_WIDTH = SECTION_KEY_SIZE + spacing.sm;
+/** The room above and below a row's lines. */
+export const SECTION_ROW_PADDING = spacing.xs;
+/** The name line's height. */
+const SECTION_NAME_LINE_HEIGHT = typography.bodyBold.lineHeight;
 /** The direction arrow ahead of the text column. */
 export const DIRECTION_BADGE_WIDTH = iconSize.sm;
 /** Room for a place ring and its digit, the widest marker but the partial word. */
@@ -24,6 +30,31 @@ export const MARKER_SLOT_WIDTH = denseExtent(typography.caption.fontSize, 2);
 export const DIRECTION_ROW_GAP = spacing.xs;
 /** The pace headline's role. */
 export const PACE_TYPE = typography.bodyCompactBold;
+
+/** The pace line over the distance and traversals line, which the plot sits beside. */
+const DIRECTION_TEXT_HEIGHT = PACE_TYPE.lineHeight + typography.caption.lineHeight;
+/** The hairline above a second direction's line. */
+const DIRECTION_DIVIDER = stroke.hairline;
+
+/**
+ * A section row's height, in dp, at the default layout: the name line, then one
+ * line per direction. Text lines grow with the text size up to the dense cap, and
+ * the plot, which is drawn at a fixed size, is never the taller part.
+ */
+export function sectionRowHeight({
+  directions,
+  fontScale,
+}: {
+  directions: number;
+  fontScale: number;
+}): number {
+  const scale = Math.min(Math.max(fontScale, 1), DENSE_TEXT_SCALE);
+  const name = Math.ceil(SECTION_NAME_LINE_HEIGHT * scale);
+  const line = Math.max(Math.ceil(DIRECTION_TEXT_HEIGHT * scale), SECTION_PLOT_HEIGHT);
+  const count = Math.max(directions, 1);
+  const dividers = (count - 1) * (spacing.xs + DIRECTION_DIVIDER);
+  return 2 * SECTION_ROW_PADDING + name + count * line + dividers;
+}
 
 /** The longest pace the headline holds unshrunk, such as "10:30 /100yd" at its narrow glyphs. */
 const PACE_EMS = 6;

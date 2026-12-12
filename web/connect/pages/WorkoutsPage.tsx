@@ -6,7 +6,7 @@
 // is saved or renamed.
 
 import type { ParseKeys } from 'i18next';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { muscleName } from '../../../src/features/strength/lib/muscleNames';
@@ -18,6 +18,7 @@ import { usePageName } from '../shell/pageName';
 import { ReadNotice } from '../shell/StatePanes';
 import { useTableLabels } from '../tableLabels';
 import { filterCount, readFilterText, withFilterText } from '../ui/filterText';
+import { registerShortcuts } from '../shortcuts';
 import { useFilterDraft, useLastAnswered } from '../useFilterDraft';
 import { useBatch } from '../useBatch';
 import { useLeaveGuard } from '../useLeaveGuard';
@@ -46,14 +47,29 @@ import {
 } from '../ui';
 import {
   blankDraft,
+  cellAbove,
+  cellBelow,
   clearedBody,
+  copiedFromAbove,
+  duplicated,
   editedSet,
+  groupedSelection,
+  isEmptySet,
+  movedBlock,
+  nextCell,
+  previousCell,
+  restoredExercises,
+  selectedRange,
+  toggledSelection,
+  ungroupedSelection,
+  withoutExercises,
   exerciseKey,
   fromGroup,
   fromWorkout,
   isChanged,
   missingFields,
   leavesWorkout,
+  grouped,
   movedExercise,
   movedTo,
   namesOf,
@@ -61,6 +77,9 @@ import {
   pickerAsk,
   reorderStep,
   restoredExercise,
+  typedRest,
+  ungrouped,
+  withRest,
   restoreAsk,
   saveAsk,
   tappedBody,
@@ -72,6 +91,7 @@ import {
   withoutSet,
   withSet,
   withSetsFrom,
+  type Cell,
   type Draft,
   type DraftExercise,
   type PickerRow,
@@ -87,7 +107,7 @@ type Picker = Methods['strength.picker']['result'];
 const NO_ROWS: Picker['rows'] = [];
 
 /** The builder's address for a workout not saved yet. */
-export const NEW_WORKOUT = 'new';
+const NEW_WORKOUT = 'new';
 
 /** The builder for a new workout. */
 const NEW_ROUTE: Route = { screen: 'workout', id: NEW_WORKOUT, query: [] };
@@ -151,7 +171,7 @@ function SetField(props: {
   label: string;
   value: number | null;
   onCommit: (value: number | null) => void;
-  onEnter: () => void;
+  onKey: (event: KeyboardEvent<HTMLInputElement>) => void;
 }) {
   const [typedText, setText] = useState(props.value === null ? '' : String(props.value));
   const text =
@@ -173,10 +193,37 @@ function SetField(props: {
         setText(next);
         props.onCommit(value);
       }}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter') return;
-        event.preventDefault();
-        props.onEnter();
+      onKeyDown={props.onKey}
+    />
+  );
+}
+
+/** A rest field: keeps what is typed, hands the draft seconds only when the text is a time. */
+function RestField(props: {
+  id: string;
+  label: string;
+  value: number | null;
+  onCommit: (secs: number | null) => void;
+}) {
+  const [typedText, setText] = useState(props.value === null ? '' : String(props.value));
+  const text =
+    typedRest(typedText) === props.value
+      ? typedText
+      : props.value === null
+        ? ''
+        : String(props.value);
+  return (
+    <TextField
+      id={props.id}
+      hideLabel
+      label={props.label}
+      inputMode="numeric"
+      value={text}
+      onChange={(next) => {
+        const secs = typedRest(next);
+        if (secs === undefined) return;
+        setText(next);
+        props.onCommit(secs);
       }}
     />
   );
@@ -308,6 +355,10 @@ function WorkoutsList({ route }: { route: Route }) {
 
   const startFrom = (group: Group) => {
     handoff = fromGroup(group);
+    go(NEW_ROUTE);
+  };
+  const duplicate = (workout: NonNullable<typeof previewed>) => {
+    handoff = duplicated(fromWorkout(workout), t('connectPage.workouts.copySuffix'));
     go(NEW_ROUTE);
   };
 
@@ -450,6 +501,12 @@ function WorkoutsList({ route }: { route: Route }) {
                   trigger={t('connectPage.activity.more')}
                   items={[
                     {
+                      id: 'duplicate',
+                      disabled: previewed === undefined,
+                      label: t('connectPage.workouts.duplicate'),
+                      onSelect: () => previewed && duplicate(previewed),
+                    },
+                    {
                       id: 'delete',
                       ...(blocked ? { disabled: true, hint: t(blocked) } : {}),
                       label: t('connectPage.workouts.delete'),
@@ -489,6 +546,9 @@ function WorkoutBuilder({ route }: { route: Route }) {
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const focusAfter = useRef<string | null>(null);
+  // The exercises chosen to act on together, by index, and the one a range is taken from.
+  const [selected, setSelected] = useState<number[]>([]);
+  const [anchor, setAnchor] = useState<number | null>(null);
   const deletes = useDeleteWorkouts((rows) => {
     if (editing === null || !rows.some((row) => row.id === editing)) return;
     setStarted(draft);
@@ -589,6 +649,7 @@ function WorkoutBuilder({ route }: { route: Route }) {
     if (!gone) return;
     const next = withoutExercise(draft, at);
     const goneGroups = draft.groups.filter((group) => !next.groups.includes(group));
+    setSelected([]);
     setDraft(next);
     toast(
       t('connectPage.workouts.exerciseRemoved', { exercise: nameFor(gone.category, gone.name) }),
@@ -601,10 +662,122 @@ function WorkoutBuilder({ route }: { route: Route }) {
 
   // A move keeps the keyboard on the card that moved, so the next key press moves it again.
   const move = (at: number, by: -1 | 1) => {
+    if (selected.length > 1 && selected.includes(at)) {
+      const block = movedBlock(draft, selected, by);
+      if (block.draft === draft) return;
+      const to = at + by;
+      const edge = by === 1 ? Math.max(...block.selected) : Math.min(...block.selected);
+      focusAfter.current = cardId(block.selected.includes(to) ? to : edge);
+      setSelected(block.selected);
+      setDraft(block.draft);
+      return;
+    }
     const next = movedExercise(draft, at, by);
     if (next === draft) return;
     focusAfter.current = cardId(at + by);
+    setSelected([]);
     setDraft(next);
+  };
+
+  const removeSelected = () => {
+    const taken = selected.flatMap((at) => {
+      const exercise = draft.exercises[at];
+      return exercise ? [{ at, exercise }] : [];
+    });
+    if (taken.length === 0) return;
+    const next = withoutExercises(draft, selected);
+    const goneGroups = draft.groups.filter((group) => !next.groups.includes(group));
+    setSelected([]);
+    setDraft(next);
+    toast(t('connectPage.workouts.exercisesRemoved', { count: taken.length }), {
+      label: t('connectPage.workouts.undo'),
+      run: () => setDraft((held) => restoredExercises(held, taken, goneGroups)),
+    });
+  };
+
+  const choose = (at: number, event: MouseEvent) => {
+    if ((event.target as HTMLElement).closest('input, button, a, [role="menuitem"]')) return;
+    if (event.shiftKey) {
+      const from = anchor ?? selected[0] ?? at;
+      setAnchor(from);
+      setSelected(selectedRange(from, at));
+    } else if (event.ctrlKey || event.metaKey) {
+      setAnchor(at);
+      setSelected(toggledSelection(selected, at));
+    }
+  };
+
+  // Shift with an arrow on a focused card widens the selection by the card it lands on.
+  const extend = (at: number, by: -1 | 1) => {
+    const to = at + by;
+    if (to < 0 || to >= draft.exercises.length) return;
+    const from = selected.length > 0 && anchor !== null ? anchor : at;
+    setAnchor(from);
+    setSelected(selectedRange(from, to));
+    document.getElementById(cardId(to))?.focus();
+  };
+
+  // The keys the builder wires, listed in the keyboard sheet while it is on view.
+  useEffect(
+    () =>
+      registerShortcuts([
+        { keys: ['←', '→', '↑', '↓'], label: 'connectPage.keys.setCells', group: 'page' },
+        { keys: ['Enter'], label: 'connectPage.keys.setDown', group: 'page' },
+        { keys: ['Ctrl', 'D'], label: 'connectPage.keys.setCopyAbove', group: 'page' },
+        { keys: ['Backspace'], label: 'connectPage.keys.setRemoveEmpty', group: 'page' },
+        { keys: ['Shift', '↑', '↓'], label: 'connectPage.keys.exerciseSelect', group: 'page' },
+        { keys: ['Alt', '↑', '↓'], label: 'connectPage.keys.exerciseMove', group: 'page' },
+        { keys: ['Alt', 'G'], label: 'connectPage.keys.exerciseGroup', group: 'page' },
+      ]),
+    []
+  );
+
+  const cellField = (cell: Cell) =>
+    fieldId(cell.exercise, cell.set, (SET_FIELDS[cell.column] ?? SET_FIELDS[0])[0]);
+  const focusCell = (cell: Cell | null): boolean => {
+    if (cell === null) return false;
+    document.getElementById(cellField(cell))?.focus();
+    return true;
+  };
+
+  /** What a key does in a set field: the grid's moves, a row copied down, an empty row removed. */
+  const cellKey = (event: KeyboardEvent<HTMLInputElement>, cell: Cell) => {
+    const input = event.currentTarget;
+    const edgeStart = input.selectionStart === 0 && input.selectionEnd === 0;
+    const edgeEnd =
+      input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
+    const rows = draft.exercises[cell.exercise]?.sets.length ?? 0;
+    const row = draft.exercises[cell.exercise]?.sets[cell.set];
+    if (event.altKey) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (cell.set + 1 < rows) {
+        focusCell({ ...cell, set: cell.set + 1 });
+      } else {
+        focusAfter.current = cellField({ ...cell, set: cell.set + 1 });
+        setDraft(withSet(draft, cell.exercise));
+      }
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      focusCell(event.key === 'ArrowDown' ? cellBelow(draft, cell) : cellAbove(draft, cell));
+    } else if (event.key === 'ArrowRight' && edgeEnd && !event.shiftKey) {
+      if (focusCell(nextCell(draft, cell))) event.preventDefault();
+    } else if (event.key === 'ArrowLeft' && edgeStart && !event.shiftKey) {
+      if (focusCell(previousCell(draft, cell))) event.preventDefault();
+    } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') {
+      event.preventDefault();
+      setDraft(copiedFromAbove(draft, cell.exercise, cell.set));
+    } else if (event.key === 'Backspace' && input.value === '' && row && isEmptySet(row)) {
+      if (rows <= 1) return;
+      event.preventDefault();
+      focusAfter.current = cellField({ ...cell, set: Math.max(0, cell.set - 1) });
+      setDraft(withoutSet(draft, cell.exercise, cell.set));
+    }
+  };
+
+  const duplicate = () => {
+    handoff = duplicated(draft, t('connectPage.workouts.copySuffix'));
+    go(NEW_ROUTE);
   };
 
   const savedRow = editing === null ? undefined : workouts.value?.find((row) => row.id === editing);
@@ -670,6 +843,11 @@ function WorkoutBuilder({ route }: { route: Route }) {
               label={t('connectPage.workouts.more')}
               trigger={t('connectPage.workouts.more')}
               items={[
+                {
+                  id: 'duplicate',
+                  label: t('connectPage.workouts.duplicate'),
+                  onSelect: duplicate,
+                },
                 {
                   id: 'delete',
                   ...(blocked ? { disabled: true, hint: t(blocked) } : {}),
@@ -766,6 +944,46 @@ function WorkoutBuilder({ route }: { route: Route }) {
           {draft.exercises.length === 0 ? (
             <EmptyState title={t('connectPage.workouts.empty')} />
           ) : null}
+          {selected.length > 0 ? (
+            <div
+              id="workout-selection"
+              className="workout-selection"
+              role="toolbar"
+              aria-label={t('connectPage.workouts.selection')}
+            >
+              <span className="meta">
+                {t('connectPage.workouts.selectedCount', { count: selected.length })}
+              </span>
+              <Button size="sm" variant="ghost" onClick={() => move(Math.min(...selected), -1)}>
+                {t('connectPage.workouts.up')}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => move(Math.max(...selected), 1)}>
+                {t('connectPage.workouts.down')}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={selected.length < 2}
+                onClick={() => setDraft(groupedSelection(draft, selected))}
+              >
+                {t('connectPage.workouts.groupSelected')}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={!selected.some((at) => draft.exercises[at]?.groupNo !== null)}
+                onClick={() => setDraft(ungroupedSelection(draft, selected))}
+              >
+                {t('connectPage.workouts.ungroupSelected')}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={removeSelected}>
+                {t('connectPage.workouts.removeSelected')}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelected([])}>
+                {t('connectPage.workouts.clearSelection')}
+              </Button>
+            </div>
+          ) : null}
           <ol id="workout-exercises">
             {draft.exercises.map((exercise, at) => (
               <li
@@ -775,7 +993,36 @@ function WorkoutBuilder({ route }: { route: Route }) {
                 tabIndex={0}
                 data-over={over === at && dragging !== at ? true : undefined}
                 data-dragging={dragging === at || undefined}
+                data-selected={selected.includes(at) || undefined}
+                onClick={(event) => choose(at, event)}
+                data-grouped={exercise.groupNo !== null || undefined}
+                data-group-first={
+                  (exercise.groupNo !== null &&
+                    draft.exercises[at - 1]?.groupNo !== exercise.groupNo) ||
+                  undefined
+                }
+                data-group-last={
+                  (exercise.groupNo !== null &&
+                    draft.exercises[at + 1]?.groupNo !== exercise.groupNo) ||
+                  undefined
+                }
                 onKeyDown={(event) => {
+                  if (event.target === event.currentTarget) {
+                    if (event.shiftKey && !event.altKey && /^Arrow(Up|Down)$/.test(event.key)) {
+                      event.preventDefault();
+                      extend(at, event.key === 'ArrowDown' ? 1 : -1);
+                      return;
+                    }
+                    if (event.key === 'Escape' && selected.length > 0) {
+                      setSelected([]);
+                      return;
+                    }
+                  }
+                  if (event.altKey && event.key.toLowerCase() === 'g') {
+                    event.preventDefault();
+                    setDraft(exercise.groupNo === null ? grouped(draft, at) : ungrouped(draft, at));
+                    return;
+                  }
                   const step = reorderStep(event);
                   if (step === null) return;
                   event.preventDefault();
@@ -787,7 +1034,10 @@ function WorkoutBuilder({ route }: { route: Route }) {
                 }}
                 onDrop={(event) => {
                   event.preventDefault();
-                  if (dragging !== null) setDraft(movedTo(draft, dragging, at));
+                  if (dragging !== null) {
+                    setSelected([]);
+                    setDraft(movedTo(draft, dragging, at));
+                  }
                   setDragging(null);
                   setOver(null);
                 }}
@@ -835,6 +1085,30 @@ function WorkoutBuilder({ route }: { route: Route }) {
                     >
                       {'\u2193'}
                     </Button>
+                    {exercise.groupNo !== null ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setSelected([]);
+                          setDraft(ungrouped(draft, at));
+                        }}
+                      >
+                        {t('connectPage.workouts.takeOutOfGroup')}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={at === 0}
+                        onClick={() => {
+                          setSelected([]);
+                          setDraft(grouped(draft, at));
+                        }}
+                      >
+                        {t('connectPage.workouts.groupWithAbove')}
+                      </Button>
+                    )}
                     <Button size="sm" variant="ghost" onClick={() => removeExercise(at)}>
                       {t('connectPage.workouts.removeExercise')}
                     </Button>
@@ -865,17 +1139,9 @@ function WorkoutBuilder({ route }: { route: Route }) {
                               onCommit={(value) =>
                                 setDraft(editedSet(draft, at, index, key, value))
                               }
-                              onEnter={() => {
-                                const next = SET_FIELDS[column + 1];
-                                if (next) {
-                                  document.getElementById(fieldId(at, index, next[0]))?.focus();
-                                } else if (index + 1 < exercise.sets.length) {
-                                  document.getElementById(fieldId(at, index + 1, 'reps'))?.focus();
-                                } else {
-                                  focusAfter.current = fieldId(at, index + 1, 'reps');
-                                  setDraft(withSet(draft, at));
-                                }
-                              }}
+                              onKey={(event) =>
+                                cellKey(event, { exercise: at, set: index, column })
+                              }
                             />
                           </td>
                         ))}
@@ -922,6 +1188,40 @@ function WorkoutBuilder({ route }: { route: Route }) {
                     />
                   ) : null}
                 </div>
+                {exercise.groupNo === null ? (
+                  <label className="workout-rest">
+                    <span className="meta">{t('connectPage.workouts.restHeading')}</span>
+                    <RestField
+                      id={`workout-rest-${at}`}
+                      label={t('connectPage.workouts.restAfterExercise', {
+                        exercise: nameFor(exercise.category, exercise.name),
+                      })}
+                      value={exercise.restSecs}
+                      onCommit={(secs) => setDraft(withRest(draft, { exercise: at }, secs))}
+                    />
+                  </label>
+                ) : null}
+                {exercise.groupNo !== null &&
+                draft.exercises[at + 1]?.groupNo !== exercise.groupNo ? (
+                  <label className="workout-rest workout-group-rest">
+                    <span className="meta">
+                      {t('connectPage.workouts.groupLabel', { n: exercise.groupNo })}
+                      {' · '}
+                      {t('connectPage.workouts.restHeading')}
+                    </span>
+                    <RestField
+                      id={`workout-group-rest-${exercise.groupNo}`}
+                      label={t('connectPage.workouts.restAfterGroup', { n: exercise.groupNo })}
+                      value={
+                        draft.groups.find((group) => group.groupNo === exercise.groupNo)
+                          ?.restSecs ?? null
+                      }
+                      onCommit={(secs) =>
+                        setDraft(withRest(draft, { group: exercise.groupNo ?? 0 }, secs))
+                      }
+                    />
+                  </label>
+                ) : null}
               </li>
             ))}
           </ol>

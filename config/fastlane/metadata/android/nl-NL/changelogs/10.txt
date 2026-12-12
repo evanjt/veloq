@@ -1,7 +1,0 @@
-Nieuw in 0.1.0:
-
-- Fitness-tabblad gereorganiseerd met vermogen/tempo-curves en trainingszones
-- Routes en secties gesorteerd op tempo voor hardloopactiviteiten
-- Weekstatistieken gebruiken kalenderweken (ma-zo) zoals intervals.icu
-- Jaarvergelijkingen gebruiken kalenderjaren in plaats van rollende periodes
-- Prestatieverbeteringen in de hele app

@@ -19,6 +19,7 @@ import {
   TrackPreview,
   normaliseTrackPoints,
 } from '@/shared/ui';
+import { ROW_PREVIEW_HEIGHT, ROW_PREVIEW_WIDTH } from '@/shared/ui/trackRowLayout';
 import { Stack } from '@/shared/ui/Stack';
 import { Txt } from '@/shared/ui/Txt';
 import { useTheme } from '@/shared/app';
@@ -37,9 +38,6 @@ import { navigateTo } from '@/shared/app/navigation';
 import { confirmAction } from '@/shared/ui/dialog';
 import { shortCoordsFromNative } from '@/shared/ffi/shortPoints';
 
-const PREVIEW_WIDTH = 64;
-const PREVIEW_HEIGHT = 44;
-
 function FootprintPreview({
   footprint,
   isDark,
@@ -49,7 +47,12 @@ function FootprintPreview({
 }) {
   const points = useMemo(() => normaliseTrackPoints(shortCoordsFromNative(footprint)), [footprint]);
   return (
-    <TrackPreview points={points} isDark={isDark} width={PREVIEW_WIDTH} height={PREVIEW_HEIGHT} />
+    <TrackPreview
+      points={points}
+      isDark={isDark}
+      width={ROW_PREVIEW_WIDTH}
+      height={ROW_PREVIEW_HEIGHT}
+    />
   );
 }
 
@@ -90,6 +93,7 @@ function NamedCorridorsScreenContent() {
             testID="named-corridors-empty"
             icon="map-marker-path"
             title={t('namedCorridors.empty')}
+            description={t('namedCorridors.emptyHint')}
           />
         ) : (
           corridors.map((corridor) => {

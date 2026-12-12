@@ -1,5 +1,0 @@
-v0.3.1
-
-• Apoya el proyecto con propinas desde la pantalla de inicio o ajustes
-• Motor nativo actualizado (UniFFI 0.31)
-• Actualizaciones de dependencias para estabilidad y rendimiento

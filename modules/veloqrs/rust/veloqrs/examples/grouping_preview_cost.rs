@@ -25,8 +25,8 @@
 //!   VELOQ_RUNS=5   runs per strictness, default 3
 //!
 //! Build for the handset with `cargo ndk -t arm64-v8a build --release -p
-//! veloqrs --example grouping_preview_cost`, push the binary, and delete it and
-//! the database copy afterwards.
+//! veloqrs --features measure --example grouping_preview_cost`, push the
+//! binary, and delete it and the database copy afterwards.
 
 use std::time::Instant;
 

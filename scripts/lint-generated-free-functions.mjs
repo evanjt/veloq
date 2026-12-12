@@ -14,16 +14,11 @@
 // covered the day it is generated. The module's own sources and the tests, which
 // mock the module, are not counted.
 
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { treeSources, trackedText } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 // `--root` points the guard at another tree, so the rule itself can be tested.
-const rootFlag = process.argv.indexOf('--root');
-const ROOT =
-  rootFlag === -1
-    ? resolve(dirname(fileURLToPath(import.meta.url)), '..')
-    : resolve(process.argv[rootFlag + 1]);
+const ROOT = guardRoot(import.meta.url);
 const GENERATED = 'modules/veloqrs/src/generated/veloqrs.ts';
 
 const generated = trackedText(ROOT, GENERATED);

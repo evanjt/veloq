@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { TEXT_PX, estimateWidth, type Measure } from './scale';
 
 /** The width a chart is drawn at until its element has been measured, and where there is no browser. */
-export const FALLBACK_WIDTH = 640;
+const FALLBACK_WIDTH = 640;
 
 /**
  * The width of `ref`'s element in pixels, read at mount and again whenever it

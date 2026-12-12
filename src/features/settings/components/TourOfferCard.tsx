@@ -13,7 +13,7 @@ import Constants from 'expo-constants';
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 
 import { useTourOffer } from '../hooks/useFeedAsk';
-import type { TourOffer } from '../lib/tourOffer';
+import type { TourOffer } from '../lib/tour/tourOffer';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
 
 export function TourOfferCard() {

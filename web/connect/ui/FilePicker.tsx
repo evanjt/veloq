@@ -18,6 +18,8 @@ export function FilePicker(props: {
   multiple?: boolean;
   directory?: boolean;
   variant?: ButtonVariant;
+  /** Draws the button but offers no choice, for a browser not allowed to send. */
+  disabled?: boolean;
 }) {
   const { variant = 'secondary' } = props;
   const reset = useRef<() => void>(null);
@@ -28,7 +30,12 @@ export function FilePicker(props: {
     ...(props.directory ? { webkitdirectory: '' } : {}),
   };
   const draw = (buttonProps: object) => (
-    <Button {...buttonProps} id={`${props.id}-choose`} variant={variant}>
+    <Button
+      {...buttonProps}
+      id={`${props.id}-choose`}
+      variant={variant}
+      {...(props.disabled ? { disabled: true } : {})}
+    >
       {props.label}
     </Button>
   );

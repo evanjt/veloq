@@ -553,7 +553,7 @@ fn cancel_every_job() {
 }
 
 fn cancel_jobs_except_sync() {
-    crate::http::cancel_all_downloads();
+    crate::net::tracks::queue::cancel_all_downloads();
     if let Some(handle) = crate::persistence::persistent_engine_ffi::SECTION_DETECTION_HANDLE
         .lock_recover()
         .as_ref()
@@ -1177,11 +1177,18 @@ impl VeloqEngine {
         with_reader(crate::net::import::repair::packs_owed_repair)?.map_err(VeloqError::database)
     }
 
-    /// Mark the month a staged pack object carried, once every carrier the run
-    /// reached holds it. `name` is the object's name as the pack run staged it.
-    fn mark_pack_carried(&self, name: String) -> Result<(), VeloqError> {
+    /// Record that the destinations in `took` hold a staged pack object, and
+    /// mark its month carried once no destination in `missed`, the others the
+    /// run reached, lacks it. `name` is the object's name as the pack run
+    /// staged it.
+    fn mark_pack_carried(
+        &self,
+        name: String,
+        took: Vec<String>,
+        missed: Vec<String>,
+    ) -> Result<(), VeloqError> {
         crate::persistence::settings_conn::with_settings_conn(|conn| {
-            crate::persistence::seal::pack_run::mark_pack_carried(conn, &name)
+            crate::persistence::seal::pack_run::mark_pack_carried(conn, &name, &took, &missed)
         })
         .ok_or(VeloqError::NotInitialized)?
         .map_err(|error| VeloqError::database(error.to_string()))
@@ -2242,7 +2249,8 @@ mod tests {
         use std::io::Write;
 
         use crate::governor::{AuthMethod, Governor, NoopPolicy};
-        use crate::http::{ActivityFetcher, DownloadPriority};
+        use crate::net::tracks::fetcher::ActivityFetcher;
+        use crate::net::tracks::queue::DownloadPriority;
         use crate::net::transport::Transport;
 
         let _guard = serial_global_state();
@@ -2266,7 +2274,7 @@ mod tests {
         let governor = Arc::new(Governor::new(1000, Box::new(NoopPolicy)));
         let transport = Transport::with_governor(base, AuthMethod::ApiKey("test"), governor)
             .expect("fake transport");
-        let run = crate::ffi::start_fetch_and_store_with_fetcher(
+        let run = crate::net::tracks::run::start_fetch_and_store_with_fetcher(
             vec!["old-athlete".into()],
             vec![],
             DownloadPriority::Bulk,

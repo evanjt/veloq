@@ -84,14 +84,32 @@ fn an_empty_window_has_no_volumes_and_a_maximum_of_zero() {
     assert_eq!(summary.max_weighted_sets, 0.0);
 }
 
-/// Scenario: a window whose most trained muscle has twelve weighted sets.
-/// Expected behaviour: the summary names the most sets each shade covers, one
-/// fifth of the maximum per step, to a tenth of a set, the last at the maximum.
+/// Scenario: windows whose most trained muscle has 88, 12, 7.5 and 3.3 weighted sets.
+/// Expected behaviour: the ceilings step on 1, 2, 2.5 or 5 times a power of ten, the
+/// smallest step whose five ceilings reach the maximum.
 #[test]
-fn shade_ceilings_step_a_fifth_of_the_maximum_to_a_tenth_of_a_set() {
-    assert_eq!(diagram_shade_ceilings(12.0), vec![2.4, 4.8, 7.2, 9.6, 12.0]);
-    assert_eq!(diagram_shade_ceilings(7.5), vec![1.5, 3.0, 4.5, 6.0, 7.5]);
-    assert_eq!(diagram_shade_ceilings(3.3), vec![0.7, 1.3, 2.0, 2.6, 3.3]);
+fn shade_ceilings_step_on_round_numbers_that_reach_the_maximum() {
+    assert_eq!(
+        diagram_shade_ceilings(88.0),
+        vec![20.0, 40.0, 60.0, 80.0, 100.0]
+    );
+    assert_eq!(
+        diagram_shade_ceilings(12.0),
+        vec![2.5, 5.0, 7.5, 10.0, 12.5]
+    );
+    assert_eq!(diagram_shade_ceilings(7.5), vec![2.0, 4.0, 6.0, 8.0, 10.0]);
+    assert_eq!(diagram_shade_ceilings(3.3), vec![1.0, 2.0, 3.0, 4.0, 5.0]);
+    assert_eq!(diagram_shade_ceilings(10.0), vec![2.0, 4.0, 6.0, 8.0, 10.0]);
+    assert_eq!(diagram_shade_ceilings(0.3), vec![0.1, 0.2, 0.3, 0.4, 0.5]);
+}
+
+/// Expected behaviour: a muscle's shade is the first step whose ceiling covers it.
+#[test]
+fn diagram_shade_brackets_by_the_round_ceilings() {
+    assert_eq!(diagram_shade(18.0, 88.0), 1);
+    assert_eq!(diagram_shade(20.0, 88.0), 1);
+    assert_eq!(diagram_shade(20.1, 88.0), 2);
+    assert_eq!(diagram_shade(88.0, 88.0), 5);
 }
 
 /// Expected behaviour: a window with nothing trained, or a non-finite or

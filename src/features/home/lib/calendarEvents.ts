@@ -4,7 +4,7 @@
  * The Rust sync replaces a whole window rather than upserting into it, so an
  * event cancelled on intervals.icu disappears here too.
  */
-import { fitness, FfiPlannedCategory, type FfiPlannedEvent } from 'veloqrs';
+import { fitness, FfiPlannedCategory, sync, type FfiPlannedEvent } from 'veloqrs';
 import { dayEndEpochSeconds, dayStartEpochSeconds } from '@/shared/time/startDate';
 
 /**
@@ -14,6 +14,14 @@ import { dayEndEpochSeconds, dayStartEpochSeconds } from '@/shared/time/startDat
  */
 export function readCalendarEvents(oldest: string, newest: string): FfiPlannedEvent[] {
   return fitness.getPlannedEvents(dayStartEpochSeconds(oldest), dayEndEpochSeconds(newest));
+}
+
+/**
+ * Asks the engine to pull the calendar for a window from intervals.icu. The refresh stores the window
+ * and announces it, so a reader re-reads once it has run.
+ */
+export function refreshPlannedWorkouts(oldest: string, newest: string): void {
+  sync.syncCalendarEvents(oldest, newest);
 }
 
 /**

@@ -2,12 +2,13 @@ import { useDrawnMapStyle } from '@/features/maps';
 import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Text } from 'react-native-paper';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { useTranslation } from 'react-i18next';
 import type { FeedCard } from '@/types';
 import type { FfiLayoutBlock } from 'veloqrs';
 import { toActivityType } from '@/types';
-import { SportIcon } from '@/shared/activity/SportIcon';
+import { ActivityCardSportTile } from './ActivityCardSportTile';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { formatRelativeDateTime, formatPrGap } from '@/shared/format/format';
 import { METRIC_PRESENTATION } from '@/shared/format/metricPresentation';
@@ -24,8 +25,6 @@ import {
   slopToMinTapTarget,
   spacing,
   typography,
-  themePalette,
-  sizes,
 } from '@/theme';
 import { useMapPreferences } from '@/features/settings';
 import { type TerrainSnapshotWebViewRef } from '@/features/maps';
@@ -37,6 +36,8 @@ import { ActivityStubAction } from './ActivityStubAction';
 import { useRetryActivitySync } from '../hooks/useRetryActivitySync';
 import { SkylineBar } from './SkylineBar';
 import { cardPrimaryStats, cardStatOrder } from '../lib/cardPrimaryStats';
+import { feedSectionBadge } from '../lib/feedSectionBadge';
+import { getGradientTheme } from '../lib/cardGradientTheme';
 import { StrengthActivityCard, type StrengthCardData } from '@/features/strength';
 import { debug } from '@/shared/debug/debug';
 import { rowIsUnchanged } from '@/shared/ui/rowMemo';
@@ -54,7 +55,11 @@ import { Icon } from '@/shared/ui/Icon';
 import { Badge, BADGE_HEIGHT } from '@/shared/ui/Badge';
 import { Card } from '@/shared/ui/Card';
 import { contextMenuHoldIsNative } from '@/shared/ui/ContextMenu';
-import { activityCardA11yLabel, routeChipSpeech } from '../lib/activityCardA11yLabel';
+import {
+  activityCardA11yLabel,
+  routeChipSpeech,
+  type SectionStandingCounts,
+} from '../lib/activityCardA11yLabel';
 import { freshLoginTimeline } from '@/shared/debug/freshLoginTimeline';
 
 import {
@@ -91,16 +96,8 @@ interface ActivityCardProps {
   onStatLayoutChanged?: (() => void) | undefined;
   /** Forces re-render when theme changes (enableFreeze suppresses useColorScheme updates) */
   colorScheme?: boolean | undefined;
-  /** Section highlights for this activity (PRs, trends) from batch FFI query */
-  sectionHighlights?:
-    | {
-        sectionName: string;
-        isPr: boolean;
-        trend: number; // -1=slower, 0=neutral, 1=faster vs preceding avg
-        startIndex: number;
-        endIndex: number;
-      }[]
-    | undefined;
+  /** The engine's count of this activity's sections by card, PRs and trends. */
+  sectionCounts?: SectionStandingCounts | undefined;
   /** Route highlight for this activity (trend, PR) */
   routeHighlight?:
     | {
@@ -113,92 +110,6 @@ interface ActivityCardProps {
     | undefined;
 }
 
-// White text theme (used on any dark/satellite map, or dark theme + light map)
-const WHITE_TEXT = {
-  text: ink.white,
-  textSecondary: colorWithOpacity(ink.white, opacity.strong),
-  dot: colorWithOpacity(ink.white, opacity.disabled),
-  divider: colorWithOpacity(ink.white, opacity.tint2),
-  secondaryText: colorWithOpacity(ink.white, opacity.strong),
-  shadow: colorWithOpacity(ink.black, opacity.strong),
-};
-
-// Dark text theme (only for light theme + light map)
-const DARK_TEXT = {
-  text: colors.textPrimary,
-  textSecondary: colors.textSecondary,
-  dot: colorWithOpacity(ink.black, opacity.tint4),
-  divider: colorWithOpacity(ink.black, opacity.tint2),
-  secondaryText: colors.textSecondary,
-  shadow: colorWithOpacity(ink.white, opacity.strong),
-};
-
-// Gradient + text combos driven by app theme x map style
-const GRADIENT = {
-  // Light theme + light map: white wash blends into light UI
-  lightLight: {
-    top: [
-      colorWithOpacity(ink.white, opacity.solid),
-      colorWithOpacity(ink.white, opacity.disabled),
-      'transparent',
-    ] as const,
-    bottom: [
-      'transparent',
-      colorWithOpacity(ink.white, opacity.pressed),
-      colorWithOpacity(ink.white, opacity.solid),
-    ] as const,
-    ...DARK_TEXT,
-  },
-  // Light theme + dark map: subtle scrim, map already provides contrast
-  lightDark: {
-    top: [
-      colorWithOpacity(ink.black, opacity.disabled),
-      colorWithOpacity(ink.black, opacity.tint3),
-      'transparent',
-    ] as const,
-    bottom: [
-      'transparent',
-      colorWithOpacity(ink.black, opacity.tint4),
-      colorWithOpacity(ink.black, opacity.disabled),
-    ] as const,
-    ...WHITE_TEXT,
-  },
-  // Dark theme + light map: strong dark scrim to blend into dark UI
-  darkLight: {
-    top: [
-      colorWithOpacity(ink.black, opacity.pressed),
-      colorWithOpacity(ink.black, opacity.tint4),
-      'transparent',
-    ] as const,
-    bottom: [
-      'transparent',
-      colorWithOpacity(ink.black, opacity.dim),
-      colorWithOpacity(ink.black, opacity.pressed),
-    ] as const,
-    ...WHITE_TEXT,
-  },
-  // Dark theme + dark map: subtle scrim, everything already dark
-  darkDark: {
-    top: [
-      colorWithOpacity(ink.black, opacity.disabled),
-      colorWithOpacity(ink.black, opacity.tint3),
-      'transparent',
-    ] as const,
-    bottom: [
-      'transparent',
-      colorWithOpacity(ink.black, opacity.tint4),
-      colorWithOpacity(ink.black, opacity.pressed),
-    ] as const,
-    ...WHITE_TEXT,
-  },
-};
-
-function getGradientTheme(isDark: boolean, mapStyle: string) {
-  const isMapDark = mapStyle === 'dark' || mapStyle === 'satellite';
-  if (isDark) return isMapDark ? GRADIENT.darkDark : GRADIENT.darkLight;
-  return isMapDark ? GRADIENT.lightDark : GRADIENT.lightLight;
-}
-
 export const ActivityCard = React.memo(
   function ActivityCard({
     activity,
@@ -206,7 +117,7 @@ export const ActivityCard = React.memo(
     snapshotRef,
     startupTrack,
     snapshotReady,
-    sectionHighlights,
+    sectionCounts,
     routeHighlight,
     strengthData,
     statLayout,
@@ -218,7 +129,6 @@ export const ActivityCard = React.memo(
     }
     const { t } = useTranslation();
     const { isDark } = useTheme();
-    const palette = themePalette(isDark);
     const isMetric = useMetricSystem();
     const [menuVisible, setMenuVisible] = useState(false);
     const largeText = useLargeText();
@@ -265,7 +175,8 @@ export const ActivityCard = React.memo(
       !!routeHighlight &&
       (routeHighlight.isPr ||
         (routeHighlight.timeDeltaSeconds != null && routeHighlight.timeDeltaSeconds > 0));
-    const showsSectionChip = !!sectionHighlights && sectionHighlights.length > 0;
+    const showsSectionChip = !!sectionCounts && sectionCounts.sections > 0;
+    const sectionBadge = feedSectionBadge(sectionCounts);
 
     // The chips and the hold sit inside the card's one element, so a screen
     // reader reaches them here.
@@ -341,74 +252,62 @@ export const ActivityCard = React.memo(
     };
 
     // Shared secondary stats row used by both compact and full card. It does not
-    // scroll: a sideways pan here would take a diagonal swipe in the feed.
-    const secondaryStatsRow = (textColor: string) => (
-      <View testID={`activity-card-${activity.id}-secondary-stats`} style={styles.secondaryRow}>
-        {/* A second touch area for the card's own press. The card's label speaks
-            these stats, so a screen reader never reaches this. */}
-        {/* press-area: the card's second touch area over its secondary stats */}
-        <PressTarget
-          accessible={false}
-          accessibilityRole="none"
-          importantForAccessibility="no-hide-descendants"
-          accessibilityElementsHidden
-          onPress={handlePress}
-          hitSlop={SECONDARY_ROW_SLOP}
-          style={styles.secondaryStats}
-        >
-          {!!activity.trainingLoad && (
-            <View style={styles.secondaryStat}>
-              <Icon
-                name={METRIC_PRESENTATION.load.icon}
-                size={iconSize.sm}
-                color={palette.actionPrimary}
-              />
-              <FitText
-                testID={`activity-card-${activity.id}-load`}
-                style={[styles.secondaryStatValue, { color: textColor }]}
-              >
-                {METRIC_PRESENTATION.load.format(activity.trainingLoad)}
-              </FitText>
-            </View>
-          )}
-          {averageHeartRate ? (
-            <View style={styles.secondaryStat}>
-              <Icon
-                name={METRIC_PRESENTATION.heartRate.icon}
-                size={iconSize.sm}
-                color={colors.errorText}
-              />
-              <FitText
-                testID={`activity-card-${activity.id}-heart-rate`}
-                style={[styles.secondaryStatValue, { color: textColor }]}
-              >
-                {METRIC_PRESENTATION.heartRate.format(averageHeartRate)}
-              </FitText>
-            </View>
-          ) : null}
-          {averagePower ? (
-            <View style={styles.secondaryStat}>
-              <Icon
-                name={METRIC_PRESENTATION.power.icon}
-                size={iconSize.sm}
-                color={isDark ? darkColors.warningText : colors.warningText}
-              />
-              <FitText
-                testID={`activity-card-${activity.id}-power`}
-                style={[styles.secondaryStatValue, { color: textColor }]}
-              >
-                {METRIC_PRESENTATION.power.format(averagePower)}
-              </FitText>
-            </View>
-          ) : null}
-        </PressTarget>
-      </View>
-    );
-
-    const sectionCounts = {
-      prs: sectionHighlights?.filter((h) => h.isPr).length ?? 0,
-      faster: sectionHighlights?.filter((h) => h.trend === 1 && !h.isPr).length ?? 0,
-      slower: sectionHighlights?.filter((h) => h.trend === -1 && !h.isPr).length ?? 0,
+    // scroll: a sideways pan here would take a diagonal swipe in the feed. Each
+    // stat is text in the row's ink, with a middot between stats. Past the dense
+    // cap the row wraps and its values keep their size.
+    const secondaryStatsRow = (textColor: string) => {
+      const StatText = largeText ? Text : FitText;
+      const secondaryStats: { testID: string; text: string }[] = [];
+      if (activity.trainingLoad) {
+        secondaryStats.push({
+          testID: `activity-card-${activity.id}-load`,
+          text: t('units.loadValue', {
+            value: METRIC_PRESENTATION.load.format(activity.trainingLoad),
+          }),
+        });
+      }
+      if (averageHeartRate) {
+        secondaryStats.push({
+          testID: `activity-card-${activity.id}-heart-rate`,
+          text: METRIC_PRESENTATION.heartRate.format(averageHeartRate),
+        });
+      }
+      if (averagePower) {
+        secondaryStats.push({
+          testID: `activity-card-${activity.id}-power`,
+          text: METRIC_PRESENTATION.power.format(averagePower),
+        });
+      }
+      return (
+        <View testID={`activity-card-${activity.id}-secondary-stats`} style={styles.secondaryRow}>
+          {/* A second touch area for the card's own press. The card's label speaks
+              these stats, so a screen reader never reaches this. */}
+          {/* press-area: the card's second touch area over its secondary stats */}
+          <PressTarget
+            accessible={false}
+            accessibilityRole="none"
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
+            onPress={handlePress}
+            hitSlop={SECONDARY_ROW_SLOP}
+            style={[styles.secondaryStats, largeText && styles.flowSecondaryStats]}
+          >
+            {secondaryStats.map((stat, index) => (
+              <View key={stat.testID} style={styles.secondaryStat}>
+                {index > 0 && (
+                  <StatText style={[styles.secondaryStatValue, { color: textColor }]}>·</StatText>
+                )}
+                <StatText
+                  testID={stat.testID}
+                  style={[styles.secondaryStatValue, { color: textColor }]}
+                >
+                  {stat.text}
+                </StatText>
+              </View>
+            ))}
+          </PressTarget>
+        </View>
+      );
     };
 
     const menuIsNative = contextMenuHoldIsNative();
@@ -491,14 +390,7 @@ export const ActivityCard = React.memo(
               >
                 {/* Header: icon + name/date stacked + no-map indicator */}
                 <Stack row>
-                  <View style={[styles.iconContainer, { backgroundColor: activityColor }]}>
-                    <SportIcon
-                      type={sport}
-                      size={iconSize.sm}
-                      color={colors.textOnFill}
-                      ground={activityColor}
-                    />
-                  </View>
+                  <ActivityCardSportTile sport={sport} color={activityColor} />
                   <View style={styles.compactTitleColumn}>
                     <Stack row>
                       <NameText style={[styles.compactName, { color: compactTextColor }]}>
@@ -557,7 +449,7 @@ export const ActivityCard = React.memo(
       {
         activity,
         isMetric,
-        sectionHighlights,
+        sectionCounts,
         routeHighlight,
         statOrder,
       },
@@ -603,14 +495,7 @@ export const ActivityCard = React.memo(
     const header = (
       <>
         <Stack row pointerEvents="box-none" testID={`activity-card-${activity.id}-title-row`}>
-          <View style={[styles.iconContainer, { backgroundColor: activityColor }]}>
-            <SportIcon
-              type={sport}
-              size={iconSize.sm}
-              color={colors.textOnFill}
-              ground={activityColor}
-            />
-          </View>
+          <ActivityCardSportTile sport={sport} color={activityColor} />
           <View style={styles.overlayTitleColumn}>
             <NameText
               style={[
@@ -668,7 +553,7 @@ export const ActivityCard = React.memo(
           {/* Right column: section trend indicators + PR counts. */}
           {showsSectionChip ? (
             <View style={[styles.rightColumn, largeText && styles.flowRightColumn]}>
-              {sectionHighlights && showsSectionChip ? (
+              {sectionCounts && showsSectionChip ? (
                 // press-area: a chip that carries section counts
                 <PressTarget
                   accessibilityRole="button"
@@ -683,40 +568,24 @@ export const ActivityCard = React.memo(
                   hitSlop={CHIP_SLOP}
                   style={TREND_BADGE}
                 >
-                  {(() => {
-                    const { faster: improving, slower: declining, prs: prCount } = sectionCounts;
-                    return (
-                      <>
-                        {prCount > 0 && (
-                          <Badge
-                            tone="record"
-                            icon="trophy"
-                            text={prCount}
-                            isDark={isDark}
-                            testID={`activity-card-${activity.id}-pr-pill`}
-                          />
-                        )}
-                        {improving > 0 && (
-                          <Badge
-                            tone="positive"
-                            icon="trending-up"
-                            text={improving}
-                            isDark={isDark}
-                            testID={`activity-card-${activity.id}-improving-pill`}
-                          />
-                        )}
-                        {declining > 0 && (
-                          <Badge
-                            tone="negative"
-                            icon="trending-down"
-                            text={declining}
-                            isDark={isDark}
-                            testID={`activity-card-${activity.id}-declining-pill`}
-                          />
-                        )}
-                      </>
-                    );
-                  })()}
+                  {sectionBadge?.kind === 'pr' && (
+                    <Badge
+                      tone="record"
+                      icon="trophy"
+                      text={sectionBadge.count}
+                      isDark={isDark}
+                      testID={`activity-card-${activity.id}-pr-pill`}
+                    />
+                  )}
+                  {sectionBadge?.kind === 'faster' && (
+                    <Badge
+                      tone="positive"
+                      icon="trending-up"
+                      text={sectionBadge.count}
+                      isDark={isDark}
+                      testID={`activity-card-${activity.id}-improving-pill`}
+                    />
+                  )}
                 </PressTarget>
               ) : null}
             </View>
@@ -840,7 +709,7 @@ export const ActivityCard = React.memo(
           prev.startupTrack,
           prev.colorScheme,
           prev.snapshotReady,
-          prev.sectionHighlights,
+          prev.sectionCounts,
           prev.routeHighlight,
           prev.strengthData,
           prev.statLayout,
@@ -854,7 +723,7 @@ export const ActivityCard = React.memo(
           next.startupTrack,
           next.colorScheme,
           next.snapshotReady,
-          next.sectionHighlights,
+          next.sectionCounts,
           next.routeHighlight,
           next.strengthData,
           next.statLayout,
@@ -924,19 +793,15 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.lg,
     zIndex: ABOVE_PRESS_OVERLAY,
   },
-  iconContainer: {
-    width: sizes.iconTile,
-    height: sizes.iconTile,
-    borderRadius: layout.borderRadiusSm,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   overlayTitleColumn: {
     flex: 1,
     marginLeft: spacing.sm,
   },
   // The title column gives up the width, so the chip's time is never cut.
+  // Top-aligned in the title row, so its top sits on the card's top inset
+  // rather than centred on the name and date block.
   routeChip: {
+    alignSelf: 'flex-start',
     marginLeft: spacing.sm,
     flexShrink: 0,
   },
@@ -997,7 +862,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.smPlus,
-    gap: spacing.smPlus,
+    gap: spacing.xs,
+  },
+  flowSecondaryStats: {
+    flexWrap: 'wrap',
   },
   secondaryStat: {
     flexDirection: 'row',

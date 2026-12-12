@@ -17,7 +17,7 @@ import { sourceFor } from '@/shared/app/source';
 
 import { backupMovedNoticeDue, subscribeBackupMovedNotice } from '../lib/autobackup';
 import { useSurfaceShown } from '../lib/experimental';
-import { setupSlidesAnswerable, tourOffer, type TourOffer } from '../lib/tourOffer';
+import { setupSlidesAnswerable, tourOffer, type TourOffer } from '../lib/tour/tourOffer';
 import type { LaunchAsk } from '../lib/launchSurfaces';
 import { getTutorialSetupSlides } from '../components/whatsNew/slides';
 import { useNotificationPreferences } from '../stores/NotificationPreferencesStore';

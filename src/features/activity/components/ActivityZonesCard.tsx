@@ -8,7 +8,7 @@ import type {
   PowerZoneBand,
 } from 'veloqrs';
 import { SheetCardScroll, type CardScrollProps } from '@/features/routes';
-import { Card, ComponentErrorBoundary, DeviceAttribution } from '@/shared/ui';
+import { ComponentErrorBoundary, Divider, DeviceAttribution } from '@/shared/ui';
 import { spacing } from '@/theme';
 import { useActivity } from '../hooks';
 import { useActivityDetailData } from '../hooks/useActivityDetailData';
@@ -24,6 +24,9 @@ interface ActivityZonesContentProps {
   hrZones?: HrZoneBand[] | undefined;
   /** The engine-resolved power bands and time in each, from the detail screen read. */
   powerZones?: PowerZoneBand[] | undefined;
+  /** The seconds the engine totals across each set of bands. */
+  hrZoneSeconds?: number | undefined;
+  powerZoneSeconds?: number | undefined;
   /** The max heart rate the bands divide, and where it came from. */
   maxHR?: number | undefined;
   maxHrSource?: FfiMaxHrSource | undefined;
@@ -40,6 +43,8 @@ export function ActivityZonesContent({
   activityId,
   hrZones,
   powerZones,
+  hrZoneSeconds,
+  powerZoneSeconds,
   maxHR,
   maxHrSource,
   provenance,
@@ -47,25 +52,31 @@ export function ActivityZonesContent({
   return (
     <>
       {hrZones && hrZones.length > 0 ? (
-        <View style={styles.card}>
-          <Card variant="raised" padding="none">
-            <View style={styles.chartBody}>
-              <ComponentErrorBoundary part="hrZonesChart" debugName="HR Zones Chart">
-                <HRZonesChart hrZones={hrZones} maxHR={maxHR} maxHrSource={maxHrSource} />
-              </ComponentErrorBoundary>
-            </View>
-          </Card>
+        <View style={styles.chart}>
+          <ComponentErrorBoundary part="hrZonesChart" debugName="HR Zones Chart">
+            <HRZonesChart
+              hrZones={hrZones}
+              maxHR={maxHR}
+              maxHrSource={maxHrSource}
+              hrZoneSeconds={hrZoneSeconds}
+              leadsCard
+            />
+          </ComponentErrorBoundary>
         </View>
       ) : null}
+      {hrZones && hrZones.length > 0 && powerZones && powerZones.length > 0 ? (
+        <Divider space="lg" />
+      ) : null}
       {powerZones && powerZones.length > 0 ? (
-        <View style={styles.card}>
-          <Card variant="raised" padding="none">
-            <View style={styles.chartBody}>
-              <ComponentErrorBoundary part="powerZonesChart" debugName="Power Zones Chart">
-                <PowerZonesChart powerZones={powerZones} ftp={activity.ftp} />
-              </ComponentErrorBoundary>
-            </View>
-          </Card>
+        <View style={styles.chart}>
+          <ComponentErrorBoundary part="powerZonesChart" debugName="Power Zones Chart">
+            <PowerZonesChart
+              powerZones={powerZones}
+              ftp={activity.ftp}
+              powerZoneSeconds={powerZoneSeconds}
+              leadsCard={!(hrZones && hrZones.length > 0)}
+            />
+          </ComponentErrorBoundary>
         </View>
       ) : null}
       {activity.deviceName ? (
@@ -98,6 +109,8 @@ export function ActivityZonesCard({ id, Scroll = SheetCardScroll }: ActivityZone
         activityId={id}
         hrZones={detail?.hrZones}
         powerZones={detail?.powerZones}
+        hrZoneSeconds={detail?.hrZoneSeconds}
+        powerZoneSeconds={detail?.powerZoneSeconds}
         maxHR={detail?.maxHR}
         maxHrSource={detail?.maxHrSource}
         provenance={detail?.provenance}
@@ -107,8 +120,7 @@ export function ActivityZonesCard({ id, Scroll = SheetCardScroll }: ActivityZone
 }
 
 const styles = StyleSheet.create({
-  card: { marginBottom: spacing.sm },
-  chartBody: {
+  chart: {
     paddingHorizontal: spacing.sm,
     paddingTop: spacing.xs,
     paddingBottom: spacing.sm,

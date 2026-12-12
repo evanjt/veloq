@@ -20,9 +20,11 @@ import {
   seriesTable,
   useChartColors,
   useChartGestures,
+  withPeriod,
   type SummarySeries,
 } from '@/shared/charts';
 import { sortByDateId } from '@/shared/activity/activityUtils';
+import { PERIOD_LABEL_KEYS } from '@/shared/app/period';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { toDisplayWeight, weightUnitLabel } from '@/shared/format/weight';
 import {
@@ -49,6 +51,7 @@ import type { TimeRange } from '../hooks';
 import {
   hrvLabel,
   wellnessRowDomain,
+  WELLNESS_ROW_MIN_HEIGHT,
   wellnessRowMarker,
   wellnessRowReading,
   wellnessRowStats,
@@ -72,6 +75,11 @@ interface WellnessTrendsChartProps {
   held?: boolean;
   /** Which source serves the library's wellness. Absent, the chart names none. */
   source?: FfiWellnessSource | undefined;
+  /**
+   * Called with the date the chart reads out, the scrubbed day or at rest the newest
+   * reading, so the card can name it in its header.
+   */
+  onReadoutDate?: ((date: string | null) => void) | undefined;
 }
 
 interface MetricChartData {
@@ -88,6 +96,12 @@ function splitSleepDuration(hours: number): { hours: number; minutes: number } {
 
 const SPARKLINE_PADDING = { left: 4, right: 4, top: 8, bottom: 8 } as const;
 
+/**
+ * The least each row's scale spans, a display floor beside the 15% padding: hours for
+ * sleep, kilograms for weight, beats per minute and milliseconds for the rest.
+ */
+const MIN_SPAN = { hrv: 5, rhr: 3, sleep: 0.5, sleepScore: 0, weightKg: 0.5 } as const;
+
 const WINDOW_COMMIT_MARK = 'wellness:window-commit';
 
 interface MetricConfig {
@@ -96,6 +110,8 @@ interface MetricConfig {
   label: string;
   unit: string;
   formatValue: (v: number) => string;
+  /** The least the row's scale spans, in the row's own units. */
+  minSpan: number;
 }
 
 interface RowScale {
@@ -166,6 +182,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
   coverage,
   held = false,
   source,
+  onReadoutDate,
 }: WellnessTrendsChartProps) {
   const { t } = useTranslation();
   const sourceKind = wellnessSourceKind(source);
@@ -179,7 +196,6 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
   // metric and column.
   const [contentHeights, setContentHeights] = useState<Record<string, number>>({});
   // The hint names the gesture until the reader has found it.
-  const [explored, setExplored] = useState(false);
 
   // Calculate effective smoothing window
   const effectiveWindow = useMemo(
@@ -295,6 +311,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
         label: hrvLabel(sourceKind, t),
         unit: t('units.ms'),
         formatValue: (v) => formatDecimal(v, 0),
+        minSpan: MIN_SPAN.hrv,
       });
     if (rhrData.length > 0)
       metrics.push({
@@ -303,6 +320,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
         label: t('wellness.restingHR'),
         unit: t('units.bpm'),
         formatValue: (v) => formatDecimal(v, 0),
+        minSpan: MIN_SPAN.rhr,
       });
     if (sleepData.length > 0)
       metrics.push({
@@ -311,6 +329,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
         label: t('wellness.sleep'),
         unit: '',
         formatValue: (v) => t('wellness.sleepDuration', splitSleepDuration(v)),
+        minSpan: MIN_SPAN.sleep,
       });
     if (sleepScoreData.length > 0)
       metrics.push({
@@ -319,6 +338,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
         label: t('wellness.sleepScore'),
         unit: '',
         formatValue: (v) => formatDecimal(v, 0),
+        minSpan: MIN_SPAN.sleepScore,
       });
     if (weightData.length > 0)
       metrics.push({
@@ -327,6 +347,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
         label: t('wellness.weight'),
         unit: weightUnitLabel(isMetric),
         formatValue: (v) => formatDecimal(v, 1),
+        minSpan: toDisplayWeight(MIN_SPAN.weightKg, isMetric),
       });
     return metrics;
   }, [hrvData, rhrData, sleepData, sleepScoreData, weightData, t, isMetric, sourceKind]);
@@ -363,14 +384,17 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
       });
       return {
         summary: lanesSummary(title, lanes, t),
-        table: seriesTable(title, t('charts.column.date'), lanes),
+        table: withPeriod(
+          seriesTable(title, t('charts.column.date'), lanes),
+          t(PERIOD_LABEL_KEYS.short[timeRange])
+        ),
       };
     };
     const hasRows = activeMetrics.some((metric) =>
       metric.data.some((d) => Number.isFinite(d.rawValue))
     );
     return { hasRows, read: build };
-  }, [activeMetrics, sortedData, dayLabels, t]);
+  }, [activeMetrics, sortedData, dayLabels, t, timeRange]);
 
   const sparklineWidth = sparklineColumn.width;
   const leftPadding = sparklineColumn.left;
@@ -402,10 +426,6 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
     );
   }, [chartWidth, totalDays, leftPadding, sortedData]);
 
-  const handleInteractionChange = useCallback((active: boolean) => {
-    if (active) setExplored(true);
-  }, []);
-
   const describeDay = useCallback(
     (day: WellnessData, idx: number) =>
       [
@@ -430,7 +450,6 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
   } = useChartGestures<WellnessData>({
     data: sortedData,
     accessibilityLabel: t('wellnessScreen.trends'),
-    onInteractionChange: handleInteractionChange,
     describePoint: describeDay,
   });
 
@@ -449,7 +468,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
     if (activeMetrics.length === 0 || sparklineWidth <= 0) return null;
     return activeMetrics.map((metric, i) => {
       const yOffset = i * sparklineHeight;
-      const domain = wellnessRowDomain(metric.data);
+      const domain = wellnessRowDomain(metric.data, metric.minSpan);
       const scale = rowScale(
         sparklineWidth,
         sparklineHeight,
@@ -586,6 +605,10 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
   }, []);
 
   const selectedDate = selectedDay?.id ?? null;
+  const readoutDate = selectedDate ?? newestReadingDate;
+  useEffect(() => {
+    onReadoutDate?.(readoutDate);
+  }, [onReadoutDate, readoutDate]);
   const sourceLine = wellnessSourceLine(sourceKind, t);
 
   if (!data || data.length === 0 || !hasAnyData) {
@@ -621,22 +644,6 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
 
   return (
     <View style={styles.container}>
-      {/* Date header - the scrubbed day, or at rest the newest reading */}
-      <View style={styles.dateHeader}>
-        <Txt role="bodySmallBold" dense>
-          {selectedDate
-            ? formatShortDateWithWeekday(selectedDate)
-            : newestReadingDate
-              ? formatShortDateWithWeekday(newestReadingDate)
-              : t('time.today')}
-        </Txt>
-        {!explored && (
-          <Txt role="caption" tone="secondary" dense testID="wellness-explore-hint">
-            {t('wellness.dragToExplore')}
-          </Txt>
-        )}
-      </View>
-
       <ChartSurface reading={reading} style={styles.lanes} held={held}>
         <GestureDetector gesture={gesture}>
           <View testID="wellness-trends-surface" {...accessibilityProps}>
@@ -703,6 +710,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
                     unit={metric.unit}
                     caption={metricDisplayValues[i]?.caption?.text ?? ' '}
                     captionTestID={metricDisplayValues[i]?.caption?.testID}
+                    captionLines={1}
                   />
                 </View>
                 {i < activeMetrics.length - 1 ? <Divider style={styles.metricRule} /> : null}
@@ -754,15 +762,15 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
 });
 
 /** A row's height at the default text size; a row grows past it when its values need more. */
-const MIN_ROW_HEIGHT = 50;
+const MIN_ROW_HEIGHT = WELLNESS_ROW_MIN_HEIGHT;
 /** A row's padding above and below its columns. */
 const ROW_PADDING = spacing.xs;
 /** What a row adds to its tallest column: its padding and the rule under it. */
 const ROW_CHROME = 2 * ROW_PADDING + stroke.hairline;
 /** The label column fits about nine characters of the label at the cap, and wraps past that. */
 const LABEL_COLUMN_WIDTH = denseExtent(typography.caption.fontSize, 5.4);
-/** The value column fits a five-figure reading such as "103.4" at the cap. */
-const VALUE_COLUMN_WIDTH = denseExtent(typography.pillValue.fontSize, 3);
+/** The value column fits the average caption "avg 7h 37m" on one line at the cap. */
+const VALUE_COLUMN_WIDTH = denseExtent(typography.caption.fontSize, 6.2);
 
 const makeStyles = () =>
   StyleSheet.create({
@@ -770,13 +778,6 @@ const makeStyles = () =>
     // The rows set their own height, so the plot is sized by them rather than filling.
     lanes: {
       flex: 0,
-    },
-    dateHeader: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: spacing.sm,
-      paddingHorizontal: spacing.xs,
     },
     metricRow: {
       flexDirection: 'row',

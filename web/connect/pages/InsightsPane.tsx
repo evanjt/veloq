@@ -5,10 +5,10 @@
 // on the headline opens the card in a drawer beside the grid with what the face
 // does not say: its caption, history, supporting figures and method.
 
-import { Card, CloseButton, PageGrid, Skeleton, TitleButton } from '../ui';
+import { Card, CloseButton, PageGrid, PageHeader, Skeleton, TitleButton } from '../ui';
 import type { ReadError } from '../query';
 import { ReadNotice } from '../shell/StatePanes';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { usePageActionsRegistered } from '../paletteActions';
 import { useTranslation } from 'react-i18next';
 
@@ -263,6 +263,7 @@ export function InsightsPane({
   openCard,
   onOpenCard,
   planned,
+  views,
 }: {
   parts: InsightsParts | undefined;
   /** Why the bundle has no answer, with none held. */
@@ -274,6 +275,8 @@ export function InsightsPane({
   onOpenCard: (id: string | null) => void;
   /** The planned events of the coming fortnight, once the phone has answered; the next workout is named. */
   planned: PlannedEvent[] | undefined;
+  /** The saved views control of the page header. */
+  views?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const settings = useMemo(
@@ -303,6 +306,7 @@ export function InsightsPane({
   }, [openInsight]);
   return (
     <section id="insights-page">
+      <PageHeader views={views} />
       {data === undefined ? (
         error ? (
           <ReadNotice

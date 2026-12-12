@@ -6,6 +6,7 @@ import { TodayRows } from '@/features/routes';
 import { InsightListCard } from './InsightListCard';
 import { EmptyState, ErrorState, useScrollEndInset, PressTarget, Txt } from '@/shared/ui';
 import { Card } from '@/shared/ui/Card';
+import { RowDivider, RowGroup } from '@/shared/ui/RowGroup';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import { formatRelativeDate } from '@/shared/format/format';
 import { spacing, layout } from '@/theme';
@@ -27,6 +28,8 @@ interface InsightsPanelProps {
   hrvWithheldSince?: string | null | undefined;
   /** The newest form reading from the same bundle, null when there is no wellness */
   form?: TodayForm | null | undefined;
+  /** Sections holding a record set this week, by sport, as the engine counts them */
+  recentPrCounts?: Readonly<Record<string, number>> | undefined;
   /**
    * If set, opens the matching insight's detail sheet on mount. Set by a tapped
    * insight notification (`/(tabs)/insights?insightId=...`). Calls
@@ -49,6 +52,7 @@ export const InsightsPanel = React.memo(function InsightsPanel({
   onRetry,
   hrvWithheldSince,
   form = null,
+  recentPrCounts,
   initialInsightId,
   onInsightOpened,
   onRefresh,
@@ -62,12 +66,12 @@ export const InsightsPanel = React.memo(function InsightsPanel({
   const openSheet = useSheetOpener();
   const handleInsightPress = useCallback(
     (insight: Insight) => {
-      void openSheet<Insight, never>('sheets/insight', insight);
+      void openSheet('sheets/insight', insight);
     },
     [openSheet]
   );
   const handleLongPress = useCallback(() => {
-    if (__DEV__) void openSheet<undefined, never>('sheets/insight-debug', undefined);
+    if (__DEV__) void openSheet('sheets/insight-debug', undefined);
   }, [openSheet]);
 
   // Open the deep-linked insight once it appears in the list.
@@ -79,6 +83,21 @@ export const InsightsPanel = React.memo(function InsightsPanel({
       onInsightOpened?.();
     }
   }, [initialInsightId, insights, onInsightOpened, handleInsightPress]);
+
+  const todayRows = (rows: React.ReactElement) =>
+    __DEV__ ? (
+      // press-area: a long press on the insight rows, in development builds
+      <PressTarget
+        accessibilityRole="button"
+        accessibilityLabel={t('insights.title')}
+        onLongPress={handleLongPress}
+        delayLongPress={CONFIRM_HOLD_MS}
+      >
+        {rows}
+      </PressTarget>
+    ) : (
+      rows
+    );
 
   return (
     <View style={styles.container} testID="insights-panel">
@@ -94,50 +113,56 @@ export const InsightsPanel = React.memo(function InsightsPanel({
         }
       >
         <View style={styles.list}>
-          {__DEV__ ? (
-            // press-area: a long press on the insight rows, in development builds
-            <PressTarget
-              accessibilityRole="button"
-              accessibilityLabel={t('insights.title')}
-              onLongPress={handleLongPress}
-              delayLongPress={CONFIRM_HOLD_MS}
-            >
-              <TodayRows form={form} />
-            </PressTarget>
-          ) : (
-            <TodayRows form={form} />
-          )}
-          {hrvWithheldSince ? (
-            <Card variant="raised" padding="sm" testID="insights-stale-row">
-              <Txt role="caption" tone="secondary" testID="insights-stale-wellness">
-                {t('insights.wellnessFromLastSync', {
-                  date: formatRelativeDate(hrvWithheldSince),
-                })}
-              </Txt>
+          {insights.length > 0 || hrvWithheldSince ? (
+            <Card variant="flat" padding="none" testID="insights-surface">
+              {todayRows(<TodayRows form={form} recentPrCounts={recentPrCounts} followed />)}
+              {hrvWithheldSince ? (
+                <>
+                  <View style={styles.staleRow} testID="insights-stale-row">
+                    <Txt role="caption" tone="secondary" testID="insights-stale-wellness">
+                      {t('insights.wellnessFromLastSync', {
+                        date: formatRelativeDate(hrvWithheldSince),
+                      })}
+                    </Txt>
+                  </View>
+                  {insights.length > 0 ? <RowDivider inset="edge" /> : null}
+                </>
+              ) : null}
+              {insights.length > 0 ? (
+                <View testID="insights-card-list">
+                  <RowGroup>
+                    {insights.map((insight) => (
+                      <InsightListCard
+                        key={insight.id}
+                        insight={insight}
+                        onPress={handleInsightPress}
+                      />
+                    ))}
+                  </RowGroup>
+                </View>
+              ) : null}
             </Card>
-          ) : null}
-          {insights.length > 0 ? (
-            <View style={styles.cardList} testID="insights-card-list">
-              {insights.map((insight) => (
-                <InsightListCard key={insight.id} insight={insight} onPress={handleInsightPress} />
-              ))}
-            </View>
-          ) : failed && onRetry ? (
-            <View testID="insights-failed">
-              <ErrorState
-                error={undefined}
-                fallbackKey="insights.couldNotBuild"
-                onRetry={onRetry}
-              />
-            </View>
           ) : (
-            <EmptyState
-              variant="compact"
-              testID="insights-empty"
-              icon="lightbulb-outline"
-              title={t('insights.noInsights')}
-              description={t('insights.noInsightsHint')}
-            />
+            <>
+              {todayRows(<TodayRows form={form} recentPrCounts={recentPrCounts} surface />)}
+              {failed && onRetry ? (
+                <View testID="insights-failed">
+                  <ErrorState
+                    error={undefined}
+                    fallbackKey="insights.couldNotBuild"
+                    onRetry={onRetry}
+                  />
+                </View>
+              ) : (
+                <EmptyState
+                  variant="compact"
+                  testID="insights-empty"
+                  icon="lightbulb-outline"
+                  title={t('insights.noInsights')}
+                  description={t('insights.noInsightsHint')}
+                />
+              )}
+            </>
           )}
           {routesNotice}
         </View>
@@ -156,7 +181,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     gap: spacing.xxs,
   },
-  cardList: {
-    gap: spacing.xxs,
+  staleRow: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
 });

@@ -6,12 +6,12 @@
 // base string copies its punctuation with it.
 
 import { indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const LOCALES = /^src\/i18n\/locales\/[^/]+\.json$/;
 const THREE_DOTS = '...';
 
-const rootFlag = process.argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : process.argv[rootFlag + 1];
+const root = guardRoot(import.meta.url);
 
 const tracked = indexedSources(root, ['src/i18n/locales']);
 refuseEmptyListing(tracked, 'Locale ellipsis guard');

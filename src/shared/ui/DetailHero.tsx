@@ -32,7 +32,7 @@ import { useTheme } from '@/shared/app/useTheme';
 
 type MaterialIconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 
-export const heroTextStyles = StyleSheet.create({
+const heroTextStyles = StyleSheet.create({
   name: {
     ...typography.statsValue,
     color: colors.textOnFill,
@@ -100,7 +100,7 @@ export function HeroPeek({ testID, children }: { testID?: string; children: Reac
   );
 }
 
-export interface HeroDateLineProps {
+interface HeroDateLineProps {
   children: React.ReactNode;
   testID?: string;
   /**
@@ -128,7 +128,7 @@ export function HeroDateLine({ children, testID, fit = true }: HeroDateLineProps
 /** The side of the sport chip before a hero's name. */
 const TYPE_ICON_SIZE = 28;
 
-export interface HeroNameRowProps {
+interface HeroNameRowProps {
   name: string;
   nameTestID?: string;
   /** Sport-type icon chip shown before the name. */
@@ -227,7 +227,7 @@ export interface HeroStat {
   label: string;
 }
 
-export interface HeroStatsRowProps {
+interface HeroStatsRowProps {
   /** Stats rendered with dot dividers; null/undefined entries are skipped. */
   stats: (HeroStat | null | undefined)[];
   testID?: string;

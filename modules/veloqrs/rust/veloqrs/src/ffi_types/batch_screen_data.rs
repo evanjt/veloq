@@ -1,0 +1,497 @@
+//! Batch Screen Data Types.
+
+use serde::{Deserialize, Serialize};
+use tracematch::Bounds;
+
+/// Group summary with the representative polyline for the Routes screen.
+/// Avoids N separate getRepresentativeRoute() calls.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiGroupWithPolyline {
+    pub group_id: String,
+    pub representative_id: String,
+    /// Unit: count.
+    pub activity_count: u32,
+    pub custom_name: Option<String>,
+    #[serde(default, with = "crate::remote::bounds::option")]
+    pub bounds: Option<Bounds>,
+    /// Distance in meters (from representative activity's metrics)
+    /// Unit: metre.
+    pub distance_meters: f64,
+    /// Delta+varint encoded coordinates
+    #[serde(with = "crate::remote::bytes")]
+    pub encoded_polyline: Vec<u8>,
+    /// All sport types present in this group's activities
+    pub sport_types: Vec<String>,
+    /// Moving time in seconds of the fastest attempt not excluded from the
+    /// route, `None` when no attempt has a time.
+    /// Unit: second.
+    pub best_time: Option<f64>,
+    /// Great-circle distance from the athlete's position to the centre of the
+    /// route's bounds, the figure the Nearby order sorts by. `None` without a
+    /// position or without bounds.
+    /// Unit: metre.
+    pub nearby_distance_meters: Option<f64>,
+}
+
+/// A section as the regional map draws it: a line, a colour key and a label.
+///
+/// The map used to take the whole `FfiSection` for this, which clones
+/// `activity_ids`, one `activity_portions` record per traversal and the point
+/// density per section, then converted every portion in JavaScript and threw all
+/// of it away. These are the six fields the map actually reads.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiMapSection {
+    pub id: String,
+    /// The live name when the section has one, so the caller needs no overlay read.
+    pub name: Option<String>,
+    /// Every sport whose included outings have taken the section, sorted.
+    pub sport_types: Vec<String>,
+    /// Traversals, one per pass.
+    /// Unit: count.
+    pub visit_count: u32,
+    /// Unit: metre.
+    pub distance_meters: f64,
+    /// climb, descent, rolling, flat or loop; None when nothing says. With the
+    /// grade below, this is what the auto-generated label is built from, so the
+    /// map's names do not change when it stops taking the whole record.
+    pub klass: Option<String>,
+    /// Steepest grade (%) held over 300 m of the slice.
+    /// Unit: percent.
+    pub max_grade_percent: Option<f64>,
+    /// Start of the newest included, complete traversal; None when it has none.
+    /// Unit: epoch_second.
+    pub last_date: Option<f64>,
+    /// Delta+varint encoded coordinates, as every other track leaves the engine.
+    #[serde(with = "crate::remote::bytes")]
+    pub encoded_polyline: Vec<u8>,
+}
+
+/// A retired section as the old-versus-new map draws it: the ledger's record
+/// of it and its newest stored line that decodes.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiRetiredMapSection {
+    pub section: crate::persistence::sections::RetiredSection,
+    /// Delta+varint encoded coordinates; `None` when no stored version decodes.
+    #[serde(with = "crate::remote::bytes::option")]
+    pub encoded_polyline: Option<Vec<u8>>,
+}
+
+/// A catalogue row as the old-versus-new map draws it, hidden rows included.
+/// A row whose line will not decode has nothing to draw and is left out.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiCurrentMapSection {
+    pub id: String,
+    pub name: Option<String>,
+    pub is_user_defined: bool,
+    pub pinned: bool,
+    /// Disabled, or hidden behind the section `superseded_by` names.
+    pub hidden: bool,
+    pub superseded_by: Option<String>,
+    /// Its stored length.
+    /// Unit: metre.
+    pub distance_meters: f64,
+    /// Traversals, one per pass.
+    /// Unit: count.
+    pub visit_count: u32,
+    /// Delta+varint encoded coordinates.
+    #[serde(with = "crate::remote::bytes")]
+    pub encoded_polyline: Vec<u8>,
+}
+
+/// Why a retired section and a catalogue row are shown together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiRetiredPairLink {
+    /// The ledger's `into` chain from the retired section ends at the row.
+    Ledger,
+    /// The row is hidden behind the retired section's id.
+    Supersedes,
+    /// The two lines share ground.
+    Ground,
+}
+
+/// One retired section set against one catalogue row.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiRetiredMapPair {
+    pub retired_id: String,
+    pub current_id: String,
+    pub link: FfiRetiredPairLink,
+    /// The larger of the two coverage fractions, for a `Ground` pair only.
+    /// Unit: ratio.
+    pub overlap: Option<f64>,
+}
+
+/// Everything the old-versus-new sections map draws, in one read.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiRetiredMapData {
+    pub retired: Vec<FfiRetiredMapSection>,
+    pub current: Vec<FfiCurrentMapSection>,
+    pub pairs: Vec<FfiRetiredMapPair>,
+    /// The engine is still working out which lines share ground, so a line
+    /// whose ground pairs are owed lists only its ledger and supersedes links.
+    pub pairs_pending: bool,
+}
+
+/// Section summary with embedded polyline for the Routes screen.
+/// Carries each section's line so the screen needs no per-section read.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSectionWithPolyline {
+    pub id: String,
+    pub section_type: String,
+    pub name: Option<String>,
+    /// Unit: count.
+    pub visit_count: u32,
+    /// Unit: metre.
+    pub distance_meters: f64,
+    /// Unit: count.
+    pub activity_count: u32,
+    /// Unit: ratio.
+    pub confidence: f64,
+    pub scale: Option<String>,
+    #[serde(default, with = "crate::remote::bounds::option")]
+    pub bounds: Option<Bounds>,
+    /// Delta+varint encoded coordinates
+    #[serde(with = "crate::remote::bytes")]
+    pub encoded_polyline: Vec<u8>,
+    /// Every sport whose included outings have taken the section, sorted.
+    pub sport_types: Vec<String>,
+    pub is_user_defined: bool,
+    pub disabled: bool,
+    pub superseded_by: Option<String>,
+    /// Unit: metre.
+    pub elevation_gain_m: Option<f64>,
+    /// Unit: metre.
+    pub elevation_loss_m: Option<f64>,
+    /// Unit: percent.
+    pub avg_grade_percent: Option<f64>,
+    /// Unit: percent.
+    pub max_grade_percent: Option<f64>,
+    pub klass: Option<String>,
+    pub is_lift: bool,
+    /// Unit: point.
+    pub rank_score: Option<f64>,
+    /// Unit: point.
+    pub sport_rank_score: Option<f64>,
+    /// The section's record was set on its most recent outing. The feed card
+    /// and the activity plot both mark a record; this is the same fact keyed by
+    /// section, so the sections list can mark it too.
+    pub latest_is_record: bool,
+    /// Faster or slower in the selected sport, or the sport with most visits.
+    /// Unit: code.
+    pub trend: Option<i8>,
+    /// Great-circle distance from the athlete's position to the centre of the
+    /// section's bounds, the figure the Nearby order sorts by. `None` without
+    /// a position or without bounds.
+    /// Unit: metre.
+    pub nearby_distance_meters: Option<f64>,
+    /// The fastest timed, complete pass in the selected sport, or in every
+    /// sport when none is selected. `None` when no pass is timed.
+    /// Unit: second.
+    pub best_time_secs: Option<f64>,
+    /// Start of the newest timed, complete pass, in the same sport scope.
+    /// Unit: epoch_second.
+    pub last_attempt: Option<f64>,
+}
+
+/// The order the routes list is in. `Nearby` is the engine's own distance
+/// ranking, which is why the order is an argument rather than something the
+/// list redoes after it has been paged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiGroupSort {
+    Nearby,
+    Activities,
+    Distance,
+    Name,
+}
+
+impl FfiGroupSort {
+    /// Whether the order runs high to low when the query names no direction:
+    /// the biggest and longest first, the nearest and the first name first.
+    pub fn descending_by_default(self) -> bool {
+        matches!(self, Self::Activities | Self::Distance)
+    }
+}
+
+/// The order the sections list is in. `Signature` is the engine's
+/// interestingness percentile, pooled or within one sport.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiSectionSort {
+    Nearby,
+    Signature,
+    Visits,
+    Distance,
+    Name,
+    /// Fastest best time first.
+    Best,
+    /// Most recent attempt first.
+    Last,
+}
+
+impl FfiSectionSort {
+    /// Whether the order runs high to low when the query names no direction:
+    /// the most visited, highest ranked, longest and most recent first, the
+    /// nearest, fastest and first name first.
+    pub fn descending_by_default(self) -> bool {
+        matches!(
+            self,
+            Self::Signature | Self::Visits | Self::Distance | Self::Last
+        )
+    }
+}
+
+/// The four kinds the sections list can hide, and the recent-record narrowing.
+/// Each kind is true when it is hidden, which is how the screen holds them.
+/// `recent_record_days` above zero keeps only the sections that hold a record
+/// set inside that many days, judged as the insights read judges its recent
+/// records with `recent_record_min_outings`; zero keeps every section.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FfiSectionFilters {
+    pub hide_custom: bool,
+    pub hide_auto: bool,
+    pub hide_disabled: bool,
+    pub hide_unaccepted: bool,
+    /// Keeps only the shown auto sections the athlete has not accepted, the
+    /// subset the review counter counts.
+    pub only_unaccepted: bool,
+    /// Unit: day.
+    pub recent_record_days: u32,
+    /// Unit: count.
+    pub recent_record_min_outings: u32,
+}
+
+/// Everything the Routes screen asks for in one call. The order, the search and
+/// the filters are arguments because they have to be applied before the page is
+/// taken: a sort over the page returns the longest route of the first fifty,
+/// not of the library.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FfiRoutesScreenQuery {
+    /// Unit: count.
+    pub group_limit: u32,
+    /// Unit: count.
+    pub group_offset: u32,
+    /// Unit: count.
+    pub section_limit: u32,
+    /// Unit: count.
+    pub section_offset: u32,
+    /// Unit: count.
+    pub min_group_activity_count: u32,
+    pub group_sort: FfiGroupSort,
+    /// Whether the group order runs high to low. `None` is the order's own
+    /// direction (`FfiGroupSort::descending_by_default`).
+    pub group_descending: Option<bool>,
+    /// Case-insensitive substring of the group name. Empty matches everything.
+    pub group_search: String,
+    pub section_sort: FfiSectionSort,
+    /// Whether the section order runs high to low. `None` is the order's own
+    /// direction (`FfiSectionSort::descending_by_default`). A section with no
+    /// rank stays last in either direction, and a removed section follows every
+    /// shown one.
+    pub section_descending: Option<bool>,
+    /// Case-insensitive substring of the section name. Empty matches everything.
+    pub section_search: String,
+    pub section_filters: FfiSectionFilters,
+    /// Keeps the groups whose members include this sport. A group is in every
+    /// sport any member was recorded in, so a mixed route shows under each.
+    pub group_sport_type: Option<String>,
+    /// Keeps the sections taken in this sport, and makes `Signature` read the
+    /// within-sport percentile rather than the pooled one.
+    pub section_sport_type: Option<String>,
+    /// Unit: degree.
+    pub user_lat: f64,
+    /// Unit: degree.
+    pub user_lng: f64,
+}
+
+impl FfiRoutesScreenQuery {
+    fn has_user_location(&self) -> bool {
+        self.user_lat.is_finite() && self.user_lng.is_finite()
+    }
+
+    /// The group order the read applies and whether it runs high to low.
+    /// `Nearby` with no place to measure from is the count order, as the list
+    /// always read it.
+    pub(crate) fn group_order(&self) -> (FfiGroupSort, bool) {
+        let sort = match self.group_sort {
+            FfiGroupSort::Nearby if !self.has_user_location() => FfiGroupSort::Activities,
+            sort => sort,
+        };
+        let descending = self
+            .group_descending
+            .unwrap_or_else(|| sort.descending_by_default());
+        (sort, descending)
+    }
+
+    /// The section order the read applies and whether it runs high to low.
+    /// `Nearby` with no place to measure from is the visit order.
+    pub(crate) fn section_order(&self) -> (FfiSectionSort, bool) {
+        let sort = match self.section_sort {
+            FfiSectionSort::Nearby if !self.has_user_location() => FfiSectionSort::Visits,
+            sort => sort,
+        };
+        let descending = self
+            .section_descending
+            .unwrap_or_else(|| sort.descending_by_default());
+        (sort, descending)
+    }
+}
+
+impl Default for FfiRoutesScreenQuery {
+    /// The screen's own defaults: a page of fifty in the order the lists open
+    /// in, nothing searched and nothing hidden.
+    fn default() -> Self {
+        Self {
+            group_limit: 50,
+            group_offset: 0,
+            section_limit: 50,
+            section_offset: 0,
+            min_group_activity_count: 0,
+            group_sort: FfiGroupSort::Activities,
+            group_descending: None,
+            group_search: String::new(),
+            section_sort: FfiSectionSort::Visits,
+            section_descending: None,
+            section_search: String::new(),
+            section_filters: FfiSectionFilters {
+                hide_custom: false,
+                hide_auto: false,
+                hide_disabled: false,
+                hide_unaccepted: false,
+                only_unaccepted: false,
+                recent_record_days: 0,
+                recent_record_min_outings: 0,
+            },
+            group_sport_type: None,
+            section_sport_type: None,
+            user_lat: f64::NAN,
+            user_lng: f64::NAN,
+        }
+    }
+}
+
+/// All data needed by the Routes screen in a single FFI call.
+/// Supports pagination via limit/offset for groups and sections.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiRoutesScreenData {
+    /// Unit: count.
+    pub activity_count: u32,
+    /// How many routes the minimum activity count leaves, before the search and
+    /// the sport narrow them. A group ridden once is not a route, so it is not
+    /// counted here.
+    /// Unit: count.
+    pub group_count: u32,
+    /// Unit: count.
+    pub section_count: u32,
+    /// Unit: epoch_second.
+    pub oldest_date: Option<f64>,
+    /// Unit: epoch_second.
+    pub newest_date: Option<f64>,
+    pub groups: Vec<FfiGroupWithPolyline>,
+    pub sections: Vec<FfiSectionWithPolyline>,
+    /// Whether more groups are available beyond the current page
+    pub has_more_groups: bool,
+    /// Whether more sections are available beyond the current page
+    pub has_more_sections: bool,
+    /// Whether route groups need recomputation (stale after activity removal)
+    pub groups_dirty: bool,
+    /// What keeps the owed regroup from running. An upgrade leaves it to the
+    /// detector cutover, which waits behind the elevation download, so this is
+    /// the hold ranked as the sections page ranks it while the cutover holds
+    /// the regroup. `None` when no regroup is owed, when one is in flight, or
+    /// when nothing holds it, and `groups_dirty` then means it is running or
+    /// about to.
+    pub groups_hold: Option<FfiDetectionHold>,
+    /// How many groups the minimum activity count, the sport and the search
+    /// leave. This is what the page is taken out of, and what `has_more_groups`
+    /// is measured against. `group_count` is the scope it is taken out of.
+    /// Unit: count.
+    pub filtered_group_count: u32,
+    /// How many sections the search and the hidden filters leave.
+    /// Unit: count.
+    pub filtered_section_count: u32,
+    /// Auto sections the athlete has not accepted, over the whole catalogue and
+    /// not the page, because this is the "N to review" figure.
+    /// Unit: count.
+    pub unaccepted_auto_count: u32,
+    /// Auto sections the athlete has accepted, over the whole catalogue.
+    /// Unit: count.
+    pub accepted_auto_count: u32,
+    /// Custom sections over the whole catalogue. The chip beside it filters the
+    /// catalogue, so a page-sized tally would be a lower bound nothing labels.
+    /// Unit: count.
+    pub custom_count: u32,
+    /// Auto sections the athlete disabled or a custom one superseded, over the
+    /// whole catalogue. Taken before `hide_disabled` runs, which is the filter
+    /// this figure is the count for and which hides them by default. Distinct
+    /// from `ledger_retired_count`: a disabled row is still in the catalogue,
+    /// a ledger retirement has left it.
+    /// Unit: count.
+    pub removed_count: u32,
+    /// Sections that left the catalogue through a fired retirement and still
+    /// hold a ledger, the graveyard the retired screen lists, a record
+    /// restore's pending states included. This is what the entry points to the
+    /// graveyard gate on, and it is not the `removed_count` of disabled rows.
+    /// Unit: count.
+    pub ledger_retired_count: u32,
+    /// Of those, the ones that hold an `archived` row: the cutover's, or a
+    /// record restore's pending state. A later detect that dissolves a section
+    /// leaves no archived row, so a library with no cutover reads zero here,
+    /// which is what the "your matching changed" card gates on.
+    /// Unit: count.
+    pub archived_retired_count: u32,
+    /// The sports the athlete has activities in, which the sport chips offer.
+    pub available_sport_types: Vec<String>,
+    /// Why the routes catalogue holds no route with the minimum activity
+    /// count, whatever the search and the sport filter. `None` while it holds
+    /// one, so an empty page under a search is a search that matched nothing.
+    pub group_empty_reason: Option<FfiCatalogueEmptyReason>,
+    /// Why the sections catalogue holds no section of any kind, hidden or not.
+    /// `None` while it holds one.
+    pub section_empty_reason: Option<FfiCatalogueEmptyReason>,
+}
+
+/// Why a routes or sections catalogue is empty, so the list states its cause
+/// rather than promising rows that cannot come.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum FfiCatalogueEmptyReason {
+    /// No stored activity in the synced range has a GPS track, so detection
+    /// has nothing to compare: trainer, pool or strength sessions only.
+    NoGpsActivities,
+    /// Activities with GPS that no detect has seen yet, and nothing holding
+    /// the detect that would see them.
+    NotYetRun { awaiting: u32 },
+    /// A detect is running now. `phase` is the detector's own phase token.
+    Running { phase: String, percent: u32 },
+    /// A detect is owed and something is refusing it.
+    Held { hold: FfiDetectionHold },
+    /// Every activity with GPS has been through a detect and none met the
+    /// threshold: the least activities on a shared path that make one.
+    NoneFound { min_activities: u32 },
+}
+
+/// What is refusing a detect that is owed.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum FfiDetectionHold {
+    /// The athlete paused the elevation download, and only resuming it lifts
+    /// the hold.
+    ElevationPaused,
+    /// An elevation pass is running and holds detection until it ends.
+    ElevationRunning,
+    /// Stored tracks are still owed elevation and wait on the network.
+    ElevationWaiting { remaining: u32 },
+    /// The detector migration has to run before any other detect.
+    Cutover,
+}

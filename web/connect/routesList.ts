@@ -62,11 +62,16 @@ export const COLUMNLESS_SORTS: Record<Kind, readonly string[]> = {
  * The sport families the routes list offers a chip for, the ones the engine's list filter
  * resolves to a whole family: it matches any sport of the family of the one it is asked for.
  */
-export const ROUTE_FAMILIES = ['ride', 'run', 'foot'] as const;
+export const ROUTE_FAMILIES = ['ride', 'run', 'swim', 'foot'] as const;
 export type RouteFamily = (typeof ROUTE_FAMILIES)[number];
 
 /** The sport the engine is asked for to match a family: its first member. */
-const FAMILY_ASKED: Record<RouteFamily, string> = { ride: 'Ride', run: 'Run', foot: 'Walk' };
+const FAMILY_ASKED: Record<RouteFamily, string> = {
+  ride: 'Ride',
+  run: 'Run',
+  swim: 'Swim',
+  foot: 'Walk',
+};
 
 const isFamily = (text: string | null): text is RouteFamily =>
   (ROUTE_FAMILIES as readonly (string | null)[]).includes(text);

@@ -7,6 +7,9 @@
  * beside the reading wherever the two can differ.
  */
 
+/** A row's least height in dp, which the chart and the card's skeleton both draw to. */
+export const WELLNESS_ROW_MIN_HEIGHT = 48;
+
 interface WellnessPoint {
   x: number;
   date: string;
@@ -80,11 +83,20 @@ export function wellnessRowStats(points: readonly WellnessPoint[]): WellnessRowS
 /**
  * The row's vertical scale, padded by 15% each side. It spans the raw readings
  * as well as the smoothed line, so the printed low and high lie inside it.
+ * `minSpan` is a display floor: a row whose data spans less is widened to it,
+ * centred on the data, so a wobble of a beat does not fill the row.
  */
-export function wellnessRowDomain(points: readonly WellnessPoint[]): { min: number; max: number } {
+export function wellnessRowDomain(
+  points: readonly WellnessPoint[],
+  minSpan = 0
+): { min: number; max: number } {
   const values = points.flatMap((d) => [d.value, d.rawValue]);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const range = max - min || 1;
-  return { min: min - range * 0.15, max: max + range * 0.15 };
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const range = high - low || 1;
+  const min = low - range * 0.15;
+  const max = high + range * 0.15;
+  const shortfall = minSpan - (max - min);
+  if (shortfall <= 0) return { min, max };
+  return { min: min - shortfall / 2, max: max + shortfall / 2 };
 }

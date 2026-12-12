@@ -4,6 +4,13 @@
  * them, so the subject's line draws over the heat.
  */
 import { colourIndexExpression, type MapBase, type MapPalette } from '@/theme';
+import {
+  CHOOSER_TAP_SOURCE_ID,
+  chooserTapData,
+  chooserTapLayer,
+  type ChooserEmphasis,
+} from './chooserEmphasis';
+import type { LngLat } from './coordinates';
 import { heatmapRasterPaint } from './heatmapPaint';
 import { HEATMAP_SOURCE_ID, heatmapRasterSource } from './heatmapTiles';
 import type { MapLayerSpec, MapSourceSpec } from './htmlBuilders/mapSurface';
@@ -35,18 +42,44 @@ interface ContextLineInput {
   terrain: boolean;
 }
 
+/** The section chooser's tap point, drawn as a dot with the subject's palette and scale. */
+interface ChooserTapInput {
+  /** The point the open chooser was opened at, or null while none is open. */
+  point: LngLat | null;
+  palette: MapPalette;
+  /** The map is tilted over terrain: the dot is drawn at `MAP_3D_SCALE`. */
+  terrain: boolean;
+}
+
 export interface ContextLayerInput {
   /** The heatmap's base and finished tile passes, or null while it is off. */
   heatmap: { base: MapBase; generation: number } | null;
   /** The library's sections as the engine's overlay decoded, or null/absent while off. */
-  sections?: (ContextLineInput & { collection: GeoJSON.FeatureCollection }) | null;
+  sections?:
+    | (ContextLineInput & {
+        collection: GeoJSON.FeatureCollection;
+        /** The section chooser's emphasis while it is open over the map. */
+        emphasis?: ChooserEmphasis | null;
+      })
+    | null;
   /** The library's route lines at the engine's route generation, or null/absent while off. */
   routes?: (ContextLineInput & { generation: number }) | null;
+  /** The section chooser's tap point, marked over the context it is opened from, or absent. */
+  chooserTap?: ChooserTapInput | null;
 }
 
 interface ContextLayerSpecs {
   sources: Record<string, MapSourceSpec>;
   layers: MapLayerSpec[];
+}
+
+/** The source and dot marking the section chooser's tap point, mounted with the context. */
+function chooserTapSpecs({ point, palette, terrain }: ChooserTapInput): ContextLayerSpecs {
+  const scale = terrain ? MAP_3D_SCALE : 1;
+  return {
+    sources: { [CHOOSER_TAP_SOURCE_ID]: { kind: 'geojson', data: chooserTapData(point) } },
+    layers: [chooserTapLayer(point, palette, scale)],
+  };
 }
 
 /**
@@ -90,7 +123,12 @@ function routeContextLayers({ omitId, palette, terrain }: ContextLineInput): Map
 }
 
 /** The section lines, dashed in each section's own colour, in the Map tab's styling. */
-function sectionContextLayers({ omitId, palette, terrain }: ContextLineInput): MapLayerSpec[] {
+function sectionContextLayers({
+  omitId,
+  palette,
+  terrain,
+  emphasis,
+}: ContextLineInput & { emphasis?: ChooserEmphasis | null }): MapLayerSpec[] {
   const scale = terrain ? MAP_3D_SCALE : 1;
   return [
     {
@@ -101,7 +139,7 @@ function sectionContextLayers({ omitId, palette, terrain }: ContextLineInput): M
       paint: {
         'line-color': palette.edge,
         'line-width': lineWidthRamp(SECTION_LINE_WIDTHS, OVERLAY_EDGE_MARGIN, scale),
-        'line-opacity': 1,
+        'line-opacity': emphasis?.opacity ?? 1,
       },
       ...omitSubject(omitId),
     },
@@ -112,9 +150,9 @@ function sectionContextLayers({ omitId, palette, terrain }: ContextLineInput): M
       layout: { 'line-cap': 'butt', 'line-join': 'round' },
       paint: {
         'line-color': colourIndexExpression(palette.layer.sections, ['get', 'colorIndex']),
-        'line-width': lineWidthRamp(SECTION_LINE_WIDTHS, 0, scale),
+        'line-width': emphasis?.width ?? lineWidthRamp(SECTION_LINE_WIDTHS, 0, scale),
         'line-dasharray': [...SECTION_LINE_DASH],
-        'line-opacity': 0.95,
+        'line-opacity': emphasis?.opacity ?? 0.95,
       },
       ...omitSubject(omitId),
     },
@@ -156,9 +194,11 @@ export function contextLayerSpecs({
 }
 
 /**
- * `specs` with the context beneath its layers; `specs` itself when nothing is turned on. The
- * context lines are hit-tested after the subject's own layers, so the subject wins a tie, and the
- * sections before the routes, as the Map tab stacks them.
+ * `specs` with the context beneath its layers and the chooser's tap dot over them; `specs` itself
+ * when nothing is turned on, so the layer list keeps its identity while the subject moves. The
+ * dot is mounted with the context: the chooser opens only from a tap on that context. The context
+ * lines are hit-tested after the subject's own layers, so the subject wins a tie, and the sections
+ * before the routes, as the Map tab stacks them.
  */
 export function withContextLayers(
   specs: MapSubjectSpecs,
@@ -166,14 +206,17 @@ export function withContextLayers(
 ): MapSubjectSpecs {
   const context = contextLayerSpecs(input);
   if (context.layers.length === 0) return specs;
+  const tap: ContextLayerSpecs = input.chooserTap
+    ? chooserTapSpecs(input.chooserTap)
+    : { sources: {}, layers: [] };
   const hitLayers = [
     ...(input.sections ? [CONTEXT_SECTIONS_HIT_LAYER_ID] : []),
     ...(input.routes ? [CONTEXT_ROUTES_HIT_LAYER_ID] : []),
   ];
   return {
     ...specs,
-    sources: { ...context.sources, ...specs.sources },
-    layers: [...context.layers, ...specs.layers],
+    sources: { ...context.sources, ...tap.sources, ...specs.sources },
+    layers: [...context.layers, ...specs.layers, ...tap.layers],
     interactiveLayers:
       hitLayers.length === 0
         ? specs.interactiveLayers

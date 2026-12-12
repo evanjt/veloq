@@ -31,34 +31,12 @@ export function toActivityType(value: string | undefined | null): ActivityType {
 /** GPS point for route representation. The one short shape, under its own name. */
 export type RoutePoint = LatLngShort;
 
-/**
- * Compact route representation for efficient storage and comparison.
- * Uses Douglas-Peucker simplification to reduce points.
- */
+/** The representative's line and length the route detail draws its trace and distance from. */
 interface RouteSignature {
-  /** Activity ID this signature belongs to */
-  activityId: string;
-  /** Simplified route points (typically 50-100 points) */
+  /** The representative's points, as the route detail draws them */
   points: RoutePoint[];
-  /** Total route distance in meters */
+  /** The route's distance in meters */
   distance: number;
-  /** Route bounding box for quick filtering */
-  bounds: {
-    minLat: number;
-    maxLat: number;
-    minLng: number;
-    maxLng: number;
-  };
-  /** Pre-computed center point for 120Hz map rendering */
-  center: RoutePoint;
-  /** Geohash of start region (~500m grid) for fast matching */
-  startRegionHash: string;
-  /** Geohash of end region (~500m grid) for fast matching */
-  endRegionHash: string;
-  /** Is this a loop (start/end close together) */
-  isLoop: boolean;
-  /** Total elevation gain in meters */
-  elevationGain?: number;
 }
 
 /** Route group - a collection of activities on the same/similar route */
@@ -67,7 +45,7 @@ export interface RouteGroup {
   id: string;
   /** Display name (auto-generated or user-set) */
   name: string;
-  /** Representative route signature (from the first/best activity) - optional for engine groups */
+  /** Representative line and distance from the route detail read, null when that read has none */
   signature?: RouteSignature | null | undefined;
   /** Stored representative activity's route points */
   representativePoints?: RoutePoint[] | undefined;
@@ -101,27 +79,6 @@ export interface RouteGroup {
 
 /** Direction of route match */
 export type MatchDirection = 'same' | 'reverse' | 'partial';
-
-/** A route discovered during processing (group of matching activities) */
-export interface DiscoveredRouteInfo {
-  id: string;
-  /** Name from the first/primary activity */
-  name: string;
-  /** Activity type (Ride, Run, etc.) */
-  type: string;
-  /** IDs of all activities in this route */
-  activityIds: string[];
-  /** Names of activities for display */
-  activityNames: string[];
-  /** Number of activities grouped */
-  activityCount: number;
-  /** Average match percentage across all pairs */
-  avgMatchPercentage: number;
-  /** Route preview points */
-  previewPoints?: { x: number; y: number }[];
-  /** Route distance in meters */
-  distance?: number;
-}
 
 // =============================================================================
 // Sections (Unified auto-detected + custom sections)

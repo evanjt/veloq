@@ -7,6 +7,7 @@
  * just described.
  */
 
+import type { RoutePath } from './navigation';
 import type { PrimarySport } from '@/features/fitness/stores';
 import { PERIOD_DAYS, SPAN_PERIODS } from '@/shared/app/period';
 import type { TimeRange } from '@/shared/app/timeRange';
@@ -151,7 +152,7 @@ export function fitnessEntryFromParams(params: {
 }
 
 /** Expo router hands a repeated param as an array. The first one wins. */
-export function first(value: string | string[] | undefined): string | undefined {
+function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
@@ -165,7 +166,7 @@ export function rangeCovering(days: number): TimeRange {
 }
 
 /** The link a card uses to open the fitness tab on its own window, chart or page. */
-export function fitnessTarget(entry: Partial<FitnessEntry>): string {
+export function fitnessTarget(entry: Partial<FitnessEntry>): RoutePath {
   const params = new URLSearchParams();
   if (entry.range) params.set('range', entry.range);
   if (entry.date) params.set('date', entry.date);

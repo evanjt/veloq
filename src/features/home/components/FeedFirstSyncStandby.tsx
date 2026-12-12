@@ -38,7 +38,7 @@ import { useThrottledValue } from '@/shared/ui/useThrottledValue';
 import { colors, darkColors, spacing, typography } from '@/theme';
 
 /** The least time between two changes of the counts. */
-export const FIRST_SYNC_COUNT_PACE_MS = 1000;
+const FIRST_SYNC_COUNT_PACE_MS = 1000;
 
 /**
  * The status with its counts held to `FIRST_SYNC_COUNT_PACE_MS`. The step is

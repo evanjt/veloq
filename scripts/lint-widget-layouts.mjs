@@ -17,17 +17,24 @@
 // the smallest size the label may shrink to. The label must shrink, since a translation can be
 // several times the English word and a fixed text size clips it.
 //
-// The layouts are read from the disk on purpose: a layout is a resource file the build reads as it
-// stands, and the test points `--root` at fixture trees that are not repositories.
+// The layouts, the info files and the theme come from the tree the commit records: the index inside
+// a checkout, and the disk for a fixture root that is not a repository. A layout directory that
+// moved or was renamed leaves nothing to check, which is refused rather than passed.
+//
+// Usage: node scripts/lint-widget-layouts.mjs [--root DIR]
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const argv = process.argv.slice(2);
-const rootFlag = argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(argv[rootFlag + 1]);
-const res = join(root, 'widget/android/res');
-const dir = join(res, 'layout');
+const root = guardRoot(import.meta.url);
+const sources = treeSources(root, ['widget/android/res']);
+const text = (path) => sources.get(path)?.toString('utf8');
+const LAYOUT = /^widget\/android\/res\/layout\/([^/]+\.xml)$/;
+const INFO = /^widget\/android\/res\/xml\/[^/]+\.xml$/;
+const layouts = [...sources]
+  .map(([path, bytes]) => [LAYOUT.exec(path)?.[1], bytes])
+  .filter(([file]) => file !== undefined);
+refuseEmptyListing(new Map(layouts), 'lint-widget-layouts: widget layouts');
 
 const attr = (tag, name) => tag.match(new RegExp(`android:${name}="([^"]*)"`))?.[1];
 
@@ -107,13 +114,10 @@ function violations(node, file, out) {
 }
 
 const dimensions = new Map();
-const theme = join(res, 'values/widget_theme.xml');
-if (existsSync(theme)) {
-  for (const [, name, value] of readFileSync(theme, 'utf8').matchAll(
-    /<dimen name="([^"]+)">([\d.]+)(?:dp|sp)<\/dimen>/g
-  )) {
-    dimensions.set(name, Number(value));
-  }
+for (const [, name, value] of (text('widget/android/res/values/widget_theme.xml') ?? '').matchAll(
+  /<dimen name="([^"]+)">([\d.]+)(?:dp|sp)<\/dimen>/g
+)) {
+  dimensions.set(name, Number(value));
 }
 
 /** A size in dp or sp, or `undefined` when it is absent, or a name for a missing dimension. */
@@ -179,29 +183,24 @@ function fixedCell(node, file, cell, out) {
 }
 
 const found = [];
-let files = [];
-try {
-  files = readdirSync(dir).filter((f) => f.endsWith('.xml'));
-} catch {
-  process.exit(0);
-}
-for (const file of files) {
-  for (const node of parse(readFileSync(join(dir, file), 'utf8'))) violations(node, file, found);
+for (const [file, bytes] of layouts) {
+  for (const node of parse(bytes.toString('utf8'))) violations(node, file, found);
 }
 
-let infos = [];
-try {
-  infos = readdirSync(join(res, 'xml')).filter((f) => f.endsWith('.xml'));
-} catch {
-  infos = [];
-}
-for (const name of infos) {
-  const xml = readFileSync(join(res, 'xml', name), 'utf8');
+for (const [path, bytes] of sources) {
+  if (!INFO.test(path)) continue;
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const xml = bytes.toString('utf8');
   const layout = attr(xml, 'initialLayout')?.replace('@layout/', '');
   if (attr(xml, 'resizeMode') !== 'none' || !layout) continue;
   const cell = { width: size(attr(xml, 'minWidth')), height: size(attr(xml, 'minHeight')) };
   const file = `${layout}.xml`;
-  const [rootNode] = parse(readFileSync(join(dir, file), 'utf8'));
+  const layoutXml = text(`widget/android/res/layout/${file}`);
+  if (layoutXml === undefined) {
+    found.push(`${name}: initialLayout @layout/${layout} has no layout file`);
+    continue;
+  }
+  const [rootNode] = parse(layoutXml);
   if (rootNode) fixedCell(rootNode, file, cell, found);
 }
 

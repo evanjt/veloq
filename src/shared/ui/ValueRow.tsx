@@ -1,4 +1,4 @@
-import React, { type ReactNode } from 'react';
+import React, { useId, type ReactNode } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTheme } from '@/shared/app';
@@ -7,9 +7,18 @@ import { composeAccessibilityLabel } from './accessibilityLabel';
 import { ChangeChip } from './ChangeChip';
 import { Row } from './Row';
 import { Shimmer, SkeletonGroup } from './Shimmer';
-import { spacing, themePalette, typography, stroke, layout } from '@/theme';
+import {
+  spacing,
+  themePalette,
+  typography,
+  stroke,
+  layout,
+  verdictColor,
+  type VerdictRung,
+} from '@/theme';
 import type { TrendDirection, TrendVerdict } from '@/shared/format/trend';
 import { NameText } from './NameText';
+import { useLabelColumn } from './ValueRowGroup';
 
 /** The activity a value was set in, as the label read names it. */
 interface ValueRowActivity {
@@ -17,6 +26,8 @@ interface ValueRowActivity {
   name: string;
   /** Left out where the row's label already states the date. */
   date?: string;
+  /** The verdict rung the date line is drawn in, the secondary ink when left out. */
+  dateTone?: VerdictRung | undefined;
 }
 
 interface ValueRowProps {
@@ -40,6 +51,8 @@ interface ValueRowProps {
   testID?: string | undefined;
   /** What the activity column shows when no activity is known, such as a note. */
   children?: ReactNode;
+  /** The label column's width, when the row is not inside a ValueRowGroup. */
+  labelWidth?: number | undefined;
 }
 
 /**
@@ -62,13 +75,36 @@ export function ValueRow({
   activity,
   testID,
   children,
+  labelWidth,
 }: ValueRowProps) {
   const { isDark } = useTheme();
+  const column = useLabelColumn();
+  const measureId = useId();
+  const width = labelWidth ?? column?.width ?? undefined;
   const palette = themePalette(isDark);
 
   const body = (
     <>
-      <Text style={[styles.label, { color: palette.textSecondary }]}>{label}</Text>
+      {column ? (
+        <Text
+          style={[styles.label, styles.labelMeasure]}
+          numberOfLines={1}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          onLayout={(event) => column.report(measureId, event.nativeEvent.layout.width)}
+        >
+          {label}
+        </Text>
+      ) : null}
+      <Text
+        style={[
+          styles.label,
+          { color: palette.textSecondary },
+          width !== undefined && { width, flexShrink: 0 },
+        ]}
+      >
+        {label}
+      </Text>
       <View style={styles.valueColumn} testID={testID ? `${testID}-value` : undefined}>
         <Text style={[styles.value, { color: valueColor }]}>{value}</Text>
         {secondary ? (
@@ -92,7 +128,16 @@ export function ValueRow({
               {activity.name}
             </NameText>
             {activity.date ? (
-              <Text style={[styles.secondary, { color: palette.textSecondary }]}>
+              <Text
+                style={[
+                  styles.secondary,
+                  {
+                    color: activity.dateTone
+                      ? verdictColor(activity.dateTone, isDark)
+                      : palette.textSecondary,
+                  },
+                ]}
+              >
                 {activity.date}
               </Text>
             ) : null}
@@ -184,6 +229,10 @@ const styles = StyleSheet.create({
     ...typography.bodySmallBold,
     minWidth: spacing.xxl,
     flexShrink: 1,
+  },
+  labelMeasure: {
+    position: 'absolute',
+    opacity: 0,
   },
   labelPlaceholder: {
     width: spacing.xxl,

@@ -34,7 +34,7 @@ appId: ${APP_ID}
 - tapOn: { id: "map-overrides-row", optional: true }
 - runFlow:
     file: shot.yaml
-    env: { NAME: "map-overrides", ID: "map-style-pill-.*" }
+    env: { NAME: "map-overrides", ID: "map-override-row-.*" }
 
 - runFlow:
     file: go.yaml

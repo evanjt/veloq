@@ -188,7 +188,6 @@ describe('ciAreas', () => {
   it.each([
     'widget/ios/Widget.swift',
     'push/android/Receiver.kt',
-    'watch/ios/Shell.swift',
     'ios/Podfile',
     'src/plugins/withLantern.js',
   ])('reads %s as native', (path) => {
@@ -199,7 +198,6 @@ describe('ciAreas', () => {
     'app.json',
     'app.config.js',
     'modules/veloq-focus/index.ts',
-    'expo-modules/lantern/ios/Module.swift',
     'react-native.config.js',
     'scripts/lib/app-identity.js',
     'scripts/lib/build-stamp.js',

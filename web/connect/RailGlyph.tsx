@@ -5,6 +5,7 @@
 export type RailIcon =
   | 'calendar'
   | 'explore'
+  | 'exercises'
   | 'curves'
   | 'feed'
   | 'fitness'
@@ -42,6 +43,7 @@ const SHAPES: Record<RailIcon, string[]> = {
     'M18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
     'M8 17h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6',
   ],
+  exercises: ['M5 4h14v16H5z', 'M9 8h6', 'M9 12h6', 'M9 16h6', 'M7 8h.01', 'M7 12h.01', 'M7 16h.01'],
   strength: ['M3 10v4', 'M6 7v10', 'M18 7v10', 'M21 10v4', 'M6 12h12'],
   workouts: ['M5 4h14v16H5z', 'M9 9h6', 'M9 13h6', 'M9 17h3'],
   recordings: ['M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z'],

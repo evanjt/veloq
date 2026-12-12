@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 import { FfiInitOutcome, type FfiStorageShortfall } from 'veloqrs';
 
-import type { EngineInitReason } from '@/features/routes/stores/EngineStatusStore';
+import type { EngineInitReason } from '@/shared/native/engineStatus';
 import { formatFileSize } from '@/shared/format/format';
 import { navigateTo } from '@/shared/app/navigation';
 import { offerCrashLog, openForum, openStorePage } from '@/shared/app/supportLinks';

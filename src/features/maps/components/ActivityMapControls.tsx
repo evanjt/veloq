@@ -3,9 +3,13 @@ import { useTranslation } from 'react-i18next';
 
 import { getStyleIcon, type MapStyleType } from './mapStyles';
 import { MapControlButton } from './MapControlButton';
-import { activityMapControlCount, useMapControlColumn } from '../lib/mapControlColumnLayout';
+import {
+  activityMapControlCount,
+  mapControlSet,
+  useMapControlColumn,
+} from '../lib/mapControlColumnLayout';
 import { styles } from './ActivityMapView.styles';
-import { LOCATE_GLYPH } from '@/features/maps/lib/mapGlyphs';
+import { detailMapLayerRows } from './DetailMapLayers';
 import { layout, type MapPalette } from '@/theme';
 import { DivergingKeyScale } from './DivergingKeyScale';
 import {
@@ -16,8 +20,6 @@ import {
   type MapLayerRow,
 } from './MapLayersMenu';
 
-/** Buttons above the layers button in the column: the style toggle. */
-const CONTROLS_ABOVE_LAYERS = 1;
 const NO_ROWS: MapLayerRow[] = [];
 
 interface ActivityMapControlsProps {
@@ -36,10 +38,8 @@ interface ActivityMapControlsProps {
   onToggle3D: () => void;
   bearingAnim: Animated.Value;
   onResetOrientation: () => void;
-  locationLoading: boolean;
-  /** Whether a location dot is drawn, so the button shows its active style. */
-  userLocationActive: boolean;
-  onGetLocation: () => void;
+  /** Whether the camera is off north-up flat, so the compass is drawn. */
+  compassShown: boolean;
   enableFullscreen: boolean;
   onOpenFullscreen: () => void;
   /** Height of the map the column sits in; bounds it so no button leaves the map. */
@@ -62,9 +62,7 @@ export function ActivityMapControls({
   onToggle3D,
   bearingAnim,
   onResetOrientation,
-  locationLoading,
-  userLocationActive,
-  onGetLocation,
+  compassShown,
   enableFullscreen,
   onOpenFullscreen,
   mapHeight,
@@ -74,17 +72,10 @@ export function ActivityMapControls({
   const { t } = useTranslation();
   const { top, maxHeight, width } = useMapControlColumn(
     mapHeight,
-    activityMapControlCount({
-      shown: true,
-      hasGradientData,
-      hasContextRows: contextRows.length > 0,
-      hasRoute,
-      enableFullscreen,
-    })
+    activityMapControlCount({ shown: true, enableFullscreen, compassShown })
   );
 
-  const hasLayers = hasGradientData || contextRows.length > 0;
-  const layers = useLayersMenu(hasLayers);
+  const layers = useLayersMenu(true);
   const gradientRows: MapLayerRow[] = hasGradientData
     ? [
         {
@@ -102,7 +93,29 @@ export function ActivityMapControls({
         },
       ]
     : [];
-  const rows = [...gradientRows, ...contextRows];
+  const rows = detailMapLayerRows({
+    testIDPrefix: 'activity-map',
+    styleIcon: getStyleIcon(nextStyle),
+    styleLabel: t('maps.toggleStyle'),
+    onToggleStyle: () => {
+      layers.close();
+      onToggleStyle();
+    },
+    threeD: hasRoute
+      ? {
+          label: t(is3DMode ? 'maps.disable3D' : 'maps.enable3D'),
+          active: is3DMode,
+          busy: is3DLoading,
+          onToggle: () => {
+            layers.close();
+            // Terrain is loading, so a press would only queue a second change.
+            if (!is3DLoading) onToggle3D();
+          },
+        }
+      : undefined,
+    context: [...gradientRows, ...contextRows],
+  });
+  const buttons = mapControlSet('activity', { compassShown, fullscreen: enableFullscreen });
 
   return (
     <>
@@ -110,76 +123,43 @@ export function ActivityMapControls({
         testID="activity-map-controls"
         style={[styles.controlsContainer, { top, maxHeight, width }]}
       >
-        {/* Style toggle */}
-        <MapControlButton
-          testID="activity-map-style-toggle"
-          accessibilityLabel={t('maps.toggleStyle')}
-          onPress={onToggleStyle}
-        >
-          <MapControlButton.Glyph name={getStyleIcon(nextStyle)} />
-        </MapControlButton>
-
-        {/* Layers - only shown when there is a layer to toggle */}
-        {hasLayers ? (
-          <MapLayersButton
-            testID="activity-map-layers"
-            open={layers.open}
-            onPress={layers.toggle}
-          />
-        ) : null}
-
-        {/* 3D toggle */}
-        {hasRoute ? (
-          <MapControlButton
-            testID="activity-map-3d-toggle"
-            accessibilityLabel={is3DMode ? t('maps.disable3D') : t('maps.enable3D')}
-            accessibilityState={{ busy: is3DLoading }}
-            selected={is3DMode}
-            onPress={onToggle3D}
-            disabled={is3DLoading}
-          >
-            {is3DLoading ? (
-              <MapControlButton.Spinner testID="activity-map-3d-busy" />
-            ) : (
-              <MapControlButton.Glyph name="terrain" />
-            )}
-          </MapControlButton>
-        ) : null}
-
-        {/* Compass */}
-        <MapControlButton
-          accessibilityLabel={t('maps.resetOrientation')}
-          onPress={onResetOrientation}
-        >
-          <MapControlButton.Compass rotation={bearingAnim} />
-        </MapControlButton>
-
-        {/* GPS location */}
-        <MapControlButton
-          testID="activity-map-location"
-          accessibilityLabel={t('maps.goToLocation')}
-          accessibilityState={{ busy: locationLoading }}
-          selected={userLocationActive}
-          onPress={onGetLocation}
-          disabled={locationLoading}
-        >
-          {locationLoading ? (
-            <MapControlButton.Spinner />
-          ) : (
-            <MapControlButton.Glyph name={LOCATE_GLYPH} />
-          )}
-        </MapControlButton>
-
-        {/* Fullscreen expand */}
-        {enableFullscreen ? (
-          <MapControlButton
-            testID="activity-map-fullscreen"
-            accessibilityLabel={t('maps.openFullscreen')}
-            onPress={onOpenFullscreen}
-          >
-            <MapControlButton.Glyph name="fullscreen" />
-          </MapControlButton>
-        ) : null}
+        {buttons.map((button) => {
+          switch (button) {
+            case 'layers':
+              return (
+                <MapLayersButton
+                  key={button}
+                  testID="activity-map-layers"
+                  open={layers.open}
+                  onPress={layers.toggle}
+                />
+              );
+            case 'fullscreen':
+              return (
+                <MapControlButton
+                  key={button}
+                  testID="activity-map-fullscreen"
+                  accessibilityLabel={t('maps.openFullscreen')}
+                  onPress={onOpenFullscreen}
+                >
+                  <MapControlButton.Glyph name="fullscreen" />
+                </MapControlButton>
+              );
+            case 'compass':
+              return (
+                <MapControlButton
+                  key={button}
+                  testID="activity-map-compass"
+                  accessibilityLabel={t('maps.resetOrientation')}
+                  onPress={onResetOrientation}
+                >
+                  <MapControlButton.Compass rotation={bearingAnim} />
+                </MapControlButton>
+              );
+            default:
+              return null;
+          }
+        })}
       </View>
       {layers.open ? (
         <MapLayersMenu
@@ -188,7 +168,7 @@ export function ActivityMapControls({
           rows={rows}
           isDark={isDark}
           onClose={layers.close}
-          {...layersMenuPlacement(top, CONTROLS_ABOVE_LAYERS, layout.cardMargin)}
+          {...layersMenuPlacement(top, 0, layout.cardMargin)}
         />
       ) : null}
     </>

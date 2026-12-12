@@ -7,15 +7,13 @@
 // to its method, so the flow opens a row and expands the method. The recording
 // shot shows a ride with its track, so it waits for a distance above zero.
 
-import { resolve } from 'node:path';
 import { loadAll } from 'js-yaml';
 import { trackedText } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const FLOW = '.maestro/store-capture.yaml';
 
-const argv = process.argv.slice(2);
-const rootFlag = argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 
 const failures = [];
 

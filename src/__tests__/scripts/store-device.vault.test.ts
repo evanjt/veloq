@@ -2,9 +2,9 @@ import { spawnSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { STORE_AVD, deviceFrame } from '../../../scripts/store-device';
-import { storePalette, storePaletteFor } from '../../../scripts/store-theme';
-import { CAPTURED_STEMS, SHOT_LAYOUTS } from '../../../scripts/store-shots';
+import { STORE_AVD, deviceFrame } from '../../../scripts/store/store-device';
+import { storePalette, storePaletteFor } from '../../../scripts/store/store-theme';
+import { CAPTURED_STEMS, SHOT_LAYOUTS } from '../../../scripts/store/store-shots';
 import {
   SHIPPED_VARIANT,
   VARIANTS,
@@ -12,13 +12,13 @@ import {
   variantNamed,
   variantPalette,
   variantStems,
-} from '../../../scripts/store-variants';
+} from '../../../scripts/store/store-variants';
 
 const projectRoot = path.join(__dirname, '../../..');
 
-const capture = path.join(projectRoot, 'scripts/store-capture.sh');
+const capture = path.join(projectRoot, 'scripts/store/store-capture.sh');
 
-const captureIos = path.join(projectRoot, 'scripts/store-capture-ios.sh');
+const captureIos = path.join(projectRoot, 'scripts/store/store-capture-ios.sh');
 
 const APP = (
   require('../../../scripts/lib/app-identity.js') as { IDENTITIES: { dev: { appId: string } } }

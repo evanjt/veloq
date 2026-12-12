@@ -1,9 +1,0 @@
-What's new in 0.0.4:
-
-- All screen orientations now supported (landscape and portrait)
-- iPad screenshot support for App Store
-- Fixed Android TurboModuleRegistry loading error
-- Fixed iOS fastlane build paths
-- Improved section traversal direction detection
-- Updated to Xcode 26.2 and latest iOS SDK
-- E2E test improvements and stability fixes

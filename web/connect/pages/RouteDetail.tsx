@@ -117,7 +117,7 @@ const EMPTY_READ = { chartData: { hasReverseRuns: false } } as Performance;
 const DEFAULT_ORDER = { column: "rank", descending: false } as const;
 
 /** The three reads a route's detail is drawn from, asked once for the page and the pane alike. */
-export function useRouteModel(id: string | null, timeRangeDays: number) {
+function useRouteModel(id: string | null, timeRangeDays: number) {
   const asks = id ? routePageAsks(id, timeRangeDays) : null;
   return {
     detail: useRouteRead<RouteDetailResult>("route.detail", asks?.detail ?? null),
@@ -128,7 +128,7 @@ export function useRouteModel(id: string | null, timeRangeDays: number) {
 export type RouteModel = ReturnType<typeof useRouteModel>;
 
 /** The attempts as the table and the map's colouring use them, the engine's best marked. */
-export function attemptsOfModel(model: RouteModel): Attempt[] {
+function attemptsOfModel(model: RouteModel): Attempt[] {
   const best = model.attempts.value?.best?.activityId;
   return (model.attempts.value?.performances ?? []).map((p) => ({
     activityId: p.activityId,
@@ -144,7 +144,7 @@ export function attemptsOfModel(model: RouteModel): Attempt[] {
 }
 
 /** The activity the engine measures one direction's attempts against, when it has named one. */
-export function referenceOf(
+function referenceOf(
   model: RouteModel,
   direction: Direction,
 ): { id: string; source: string } | null {
@@ -155,7 +155,7 @@ export function referenceOf(
  * Which side of the chosen direction's reference the picked attempt finished, for the map's
  * colouring. Null with no attempt picked or no attempts.
  */
-export function pickedSide(
+function pickedSide(
   model: RouteModel,
   picked: string | null,
   direction: Direction,

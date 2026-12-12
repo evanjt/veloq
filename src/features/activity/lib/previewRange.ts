@@ -13,7 +13,7 @@
  */
 
 /** The first and last card the list currently reports as visible. */
-export interface VisibleRange {
+interface VisibleRange {
   first: number;
   last: number;
 }

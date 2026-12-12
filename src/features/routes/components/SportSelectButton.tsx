@@ -12,8 +12,7 @@ import React from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { useTheme } from '@/shared/app';
-import { FitText, SelectButton, textStyle } from '@/shared/ui';
+import { SelectButton, type SelectButtonProps } from '@/shared/ui';
 import { attemptCountKeys } from '@/features/routes/lib/detailPeek';
 
 export interface SportTypeOption {
@@ -30,6 +29,7 @@ interface SportSelectButtonProps {
   all?: { label: string; onSelect: () => void } | undefined;
   /** Whose page it is: a route's menu counts activities, a section's counts traversals. */
   subject?: 'route' | 'section' | undefined;
+  size?: SelectButtonProps<string>['size'];
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
@@ -44,10 +44,10 @@ export function SportSelectButton({
   all,
   style,
   subject = 'section',
+  size,
   testID = 'section-sport',
 }: SportSelectButtonProps) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
   const nameOf = (type: string) => t(`activityTypes.${type}`, type);
   const countKey = attemptCountKeys(subject).count;
   // The page's Peek states the count for the sport on show, so the trigger says the sport only.
@@ -57,18 +57,13 @@ export function SportSelectButton({
       ? nameOf(type)
       : `${t(`activityTypes.${type}`, type)} · ${t(countKey, { count })}`;
 
-  const [only] = options;
-  if (only === undefined) return null;
-  if (options.length === 1 && all === undefined) {
-    return (
-      <FitText testID={testID} style={[textStyle('body', 'primary', isDark), style as never]}>
-        {nameOf(only.type)}
-      </FitText>
-    );
-  }
+  if (options.length === 0) return null;
+  // One sport with no All entry leaves nothing to choose, and the Peek states the sport.
+  if (options.length === 1 && all === undefined) return null;
   return (
     <SelectButton
       testID={testID}
+      {...(size !== undefined && { size })}
       {...(style !== undefined && { style })}
       accessibilityLabel={t('sections.sportFilter')}
       options={[

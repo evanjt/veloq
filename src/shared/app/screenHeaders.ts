@@ -5,10 +5,10 @@
  * the two auth screens, the redirect, the full-screen recorder and the routes
  * list. The recorder's route turns the platform's header on itself when it
  * shows the manual or strength form, titled with the sport. Everything else
- * takes the platform's header, titled from one i18n key,
- * which is the rule in `src/shared/ui/CLAUDE.md`. The settings hub titles the
- * row that opens a screen from the same key, so the two never read differently. A screen has no header code
- * of its own. `overMap` is the header of a map-hero detail screen: transparent
+ * takes the platform's header, titled from one i18n key. The settings hub titles
+ * the row that opens a screen from the same key, so the two never read
+ * differently. A screen has no header code of its own. `overMap` is the header
+ * of a map-hero detail screen: transparent
  * and visually untitled, so the platform's back control floats over the hero.
  * A state of that screen with no hero to show takes the opaque header instead,
  * through `noHeroHeaderOptions`.
@@ -17,6 +17,9 @@
  */
 
 import type { ParseKeys } from 'i18next';
+import React from 'react';
+
+import { HeroBackButton } from '@/shared/app/HeroHeaderButtons';
 
 import { colors, colorWithOpacity, darkColors, SHEET_CORNER_RADIUS, spacing } from '@/theme';
 
@@ -49,8 +52,11 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'sheets/tile-cache-budget': null,
   'sheets/param-editor': null,
   'sheets/rename': null,
+  'sheets/threshold-editor': null,
   'sheets/recovery-key': null,
   'sheets/export-form': null,
+  'sheets/webdav': null,
+  'sheets/home-privacy': null,
   'sheets/pairing-ask': null,
   'sheets/day-activities': null,
   'sheets/smoothing': null,
@@ -67,10 +73,15 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'sheets/remote-link': null,
   'sheets/export': null,
   'sheets/language': null,
+  'sheets/purpose': null,
+  'sheets/map-override': null,
+  'sheets/explore-map-style': null,
   'sheets/insight-debug': null,
   'sheets/edit-layout': null,
   'sheets/activity-edit': null,
+  'sheets/activity-labels': null,
   'sheets/exercise-picker': null,
+  'sheets/exercise-source-info': null,
 
   'activity/[id]': { overMap: true },
   'exercise/[category]': { titleKey: 'strength.history', largeTitle: true },
@@ -179,11 +190,14 @@ export function screenAnimation(name: string): 'none' | 'default' {
  * never a list of fractions, so two sheets for the same job open the same way.
  *
  * - `read`: shows something short, so the sheet is as tall as its content.
- * - `choose`: a picker, form or long list, opening at 60% and dragging to the full window.
+ * - `form`: a few fields and their actions, so the sheet is as tall as its content: a floor
+ *   under short content leaves empty space between the fields and the actions.
+ * - `choose`: a picker or long list, opening at 60% and dragging to the full window.
  * - `fullscreen`: a long scrolling body that takes the whole window at one stop.
  */
 export const SHEET_PURPOSES = {
   read: 'fitToContents',
+  form: 'fitToContents',
   choose: [0.6, 1],
   fullscreen: [1],
 } as const satisfies Record<string, number[] | 'fitToContents'>;
@@ -208,10 +222,13 @@ export const SCREEN_SHEETS: Record<string, SheetEntry> = {
   'sheets/activity-type': 'choose',
   'sheets/insight': { purpose: 'content', detents: [0.5, 1] },
   'sheets/tile-cache-budget': 'read',
-  'sheets/param-editor': 'choose',
-  'sheets/rename': 'choose',
+  'sheets/param-editor': 'form',
+  'sheets/rename': 'form',
+  'sheets/threshold-editor': 'form',
   'sheets/recovery-key': 'choose',
   'sheets/export-form': 'choose',
+  'sheets/webdav': 'form',
+  'sheets/home-privacy': 'choose',
   'sheets/pairing-ask': 'choose',
   'sheets/day-activities': 'read',
   'sheets/smoothing': 'read',
@@ -228,10 +245,15 @@ export const SCREEN_SHEETS: Record<string, SheetEntry> = {
   'sheets/remote-link': 'read',
   'sheets/export': 'read',
   'sheets/language': 'choose',
+  'sheets/purpose': 'choose',
+  'sheets/map-override': 'choose',
+  'sheets/explore-map-style': 'choose',
   'sheets/insight-debug': 'fullscreen',
   'sheets/edit-layout': 'choose',
   'sheets/activity-edit': 'choose',
+  'sheets/activity-labels': 'choose',
   'sheets/exercise-picker': 'choose',
+  'sheets/exercise-source-info': 'read',
 };
 
 /** The stops a sheet route rests at, or undefined for a route that is not a sheet. */
@@ -254,15 +276,17 @@ const SCROLL_ROOT_SHEETS: ReadonlySet<string> = new Set([
   'sheets/chart-data',
   'sheets/merge-confirm',
   'sheets/language',
+  'sheets/purpose',
   'sheets/insight-debug',
   'sheets/edit-layout',
   'sheets/activity-edit',
+  'sheets/activity-labels',
 ]);
 
 /** The height the map sheet's lowest stop shows above the bottom inset: the title and key stats. */
 const MAP_SHEET_PEEK = 150;
 /** The map sheet's resting stop, as a fraction of the window. */
-const MAP_SHEET_HALF = 0.52;
+const MAP_SHEET_HALF = 0.65;
 /** The strip of map the map sheet leaves above itself at its highest stop. */
 const MAP_SHEET_STRIP = 72;
 /** The least gap between two stops, so a window too short for the sizes above keeps three. */
@@ -591,32 +615,50 @@ export function largeTitleScreenOptions(
   return { headerLargeTitle: true, headerLargeStyle: { backgroundColor: 'transparent' } };
 }
 
+/** What lies under a hero header's controls: a map, the strength diagrams, or no hero at all. */
+type HeroGround = 'map' | 'diagrams' | 'none';
+
 /**
- * The chrome of a map-hero detail screen: the tint of the platform's back control, the status
- * bar's glyph style and the header's background, answered together so they never disagree. Over
- * the hero the bar is transparent and its glyphs white, held by the hero's top scrim on any
- * basemap. Once the hero has scrolled away the page passes under the bar, so it takes the theme's
- * surface and text, and the status bar the style that reads on that surface. A screen with no
- * hero is in the scrolled state from the start.
+ * The chrome of a hero header, answered together so the tint, the control ground, the bar, the
+ * status bar and the title never disagree. Over a map the controls sit on a round chip of the
+ * theme's raised surface, in the theme's text ink, since the map follows the app theme and no
+ * shade band is drawn over it. Over the diagrams the hero is the raised surface itself, so the
+ * text ink reads directly and no chip is drawn. In both the bar is transparent and the title is
+ * left to the hero. Past the hero, or with no hero, the bar is opaque in the theme's surface and
+ * draws the title.
  */
-export function mapHeroChrome({
+export function heroChrome({
+  ground,
   scrolledPastHero,
   isDark,
 }: {
+  ground: HeroGround;
   scrolledPastHero: boolean;
   isDark: boolean;
-}): { tint: string; statusBarStyle: 'light' | 'dark'; headerBackgroundColor: string } {
-  if (!scrolledPastHero) {
+}): {
+  tint: string;
+  statusBarStyle: 'light' | 'dark';
+  headerBackgroundColor: string;
+  controlGround: string | null;
+  titleDrawn: boolean;
+} {
+  const palette = isDark ? darkColors : colors;
+  const statusBarStyle = isDark ? 'light' : 'dark';
+  if (ground === 'none' || scrolledPastHero) {
     return {
-      tint: colors.textOnFill,
-      statusBarStyle: 'light',
-      headerBackgroundColor: 'transparent',
+      tint: palette.textPrimary,
+      statusBarStyle,
+      headerBackgroundColor: palette.surface,
+      controlGround: null,
+      titleDrawn: true,
     };
   }
   return {
-    tint: isDark ? darkColors.textPrimary : colors.textPrimary,
-    statusBarStyle: isDark ? 'light' : 'dark',
-    headerBackgroundColor: isDark ? darkColors.surface : colors.surface,
+    tint: palette.textPrimary,
+    statusBarStyle,
+    headerBackgroundColor: 'transparent',
+    controlGround: ground === 'map' ? palette.surfaceRaised : null,
+    titleDrawn: false,
   };
 }
 
@@ -628,7 +670,7 @@ export function mapHeroChrome({
  * has already padded the status bar the header is told to leave it alone.
  */
 export function stackHeaderOptions(os: string, isDark: boolean, topSlotFilled = false) {
-  const chrome = mapHeroChrome({ scrolledPastHero: true, isDark });
+  const chrome = heroChrome({ ground: 'none', scrolledPastHero: true, isDark });
   return {
     headerShadowVisible: os !== 'android',
     headerStyle: { backgroundColor: chrome.headerBackgroundColor },
@@ -658,19 +700,26 @@ export function screenGestureOptions(name: string): { fullScreenGestureEnabled?:
  * once the read has it. Both screen readers then find the screen's name in its header and iOS
  * names the next screen's back control after it, while nothing is drawn over the hero. Once the
  * hero has scrolled away the bar stays laid over the page, so nothing under it moves, and takes
- * the colours `mapHeroChrome` gives that state.
+ * the colours `heroChrome` gives that state.
  */
 export function overMapHeaderOptions({
   title,
   isDark,
   scrolledPastHero = false,
+  ground = 'map',
 }: {
   title?: string | undefined;
   isDark: boolean;
   scrolledPastHero?: boolean;
+  ground?: Exclude<HeroGround, 'none'>;
 }) {
-  const chrome = mapHeroChrome({ scrolledPastHero, isDark });
+  const chrome = heroChrome({ ground, scrolledPastHero, isDark });
+  const chipGround = chrome.controlGround;
   return {
+    ...(chipGround !== null && {
+      headerLeft: () =>
+        React.createElement(HeroBackButton, { ground: chipGround, tint: chrome.tint }),
+    }),
     headerTransparent: true,
     headerShadowVisible: false,
     headerStyle: { backgroundColor: chrome.headerBackgroundColor },
@@ -679,6 +728,13 @@ export function overMapHeaderOptions({
     ...(title !== undefined && { title }),
   };
 }
+
+/**
+ * Clears a `headerLeft` an earlier state set, so the platform's own back control draws again. The
+ * navigator reads an absent function as the platform's, but its option type forbids an explicit
+ * `undefined`, so the value is typed as the function it replaces.
+ */
+const PLATFORM_BACK = undefined as never;
 
 /**
  * The header of a map-hero detail screen in a state with no hero: the opaque platform header in
@@ -698,6 +754,7 @@ export function noHeroHeaderOptions({
   const themed = stackHeaderOptions(os, isDark);
   return {
     headerTransparent: false,
+    headerLeft: PLATFORM_BACK,
     ...themed,
     headerTitleStyle: { color: themed.headerTintColor },
     ...(title !== undefined && { title }),

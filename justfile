@@ -32,7 +32,7 @@ audit:
 
 # The pre-commit gates, run on the working tree
 check:
-    ./scripts/run-gates.sh "audit:node scripts/run-guards.mjs --set commit" "tsc:npx tsc -b" "lint:npm run lint" "test:npm run test:changed" "rustfmt:npm run lint:rust-fmt" "rusttests:npm run lint:rust-tests"
+    ./scripts/commit-gates.sh --tree
 
 # Format all source with Prettier
 format:

@@ -47,13 +47,8 @@ import * as heatmapDelegates from './delegates/heatmap';
 import type { HeatmapDay } from './delegates/shared-types';
 
 // Declarations live in ./delegates/shared-types.ts; re-exported here so
-// existing consumers (e.g. `import { FfiMergeCandidate } from '...'`) keep working.
-export type {
-  FfiActivityRouteHighlight,
-  FfiActivityIndicator,
-  FfiMergeCandidate,
-  SectionEncounter,
-} from './delegates/shared-types';
+// existing consumers keep working.
+export type { SectionEncounter } from './delegates/shared-types';
 
 /** Pre-computed daily activity intensity from Rust heatmap cache. Re-exported from delegates. */
 export type { HeatmapDay };
@@ -70,7 +65,7 @@ function setEngineDebugLogging(enabled: boolean): void {
  * `sync` is the pre-existing coarse channel and stays: `syncSettled` fans out
  * on both so a subscriber written against either keeps working.
  */
-export type EngineEvent =
+type EngineEvent =
   | 'sync'
   | 'syncProgress'
   | 'syncSettled'
@@ -94,16 +89,16 @@ export type EngineEvent =
   | 'remoteWrote';
 
 /** What an announcement carries. Events with no subject carry nothing. */
-export type EnginePayload =
+type EnginePayload =
   | { kind: string; activityId: string }
   | { activityIds: string[] }
   | { activityId: string }
   | { phase: string };
 
-export type EngineListener = (payload?: EnginePayload) => void;
+type EngineListener = (payload?: EnginePayload) => void;
 
 /** What `engineEventDiagnostics` reports about the Rust to JavaScript seam. */
-export interface EngineEventDiagnostics {
+interface EngineEventDiagnostics {
   live: boolean;
   bindingInitError: string | null;
   observerError: string | null;
@@ -764,13 +759,14 @@ class EngineClient implements DelegateHost {
   }
 
   /**
-   * Mark the month a staged pack object carried, once every carrier the run
-   * reached holds it. `name` is the object's name as the run staged it, and
+   * Record that the destinations in `took` hold a staged pack object, and mark
+   * its month carried once no destination in `missed`, the others the run
+   * reached, lacks it. `name` is the object's name as the run staged it, and
    * marks nothing when the state holds no pack under that name.
    */
-  markPackCarried(name: string): void {
+  markPackCarried(name: string, took: string[], missed: string[]): void {
     if (!this.ready) throw new Error('Engine not initialised');
-    this.engine.markPackCarried(name);
+    this.engine.markPackCarried(name, took, missed);
   }
 
   /**

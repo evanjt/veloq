@@ -16,6 +16,32 @@ export const PLOT_LABEL_KEYS = {
   delta: 'sections.viewAheadOrBehind',
 } as const satisfies Record<PerformancePlotType, string>;
 
+/** The fewest counted attempts that draw a plot; fewer read as the engine's comparison and rows. */
+const PLOT_MIN_ATTEMPTS = 3;
+
+/** What the panel draws for a history: the attempts as rows under three counted, else the plot. */
+export function performanceViewKind(countedAttempts: number): 'rows' | 'plot' {
+  return countedAttempts < PLOT_MIN_ATTEMPTS ? 'rows' : 'plot';
+}
+
+/** Whether an attempt counts toward the plot: not excluded and inside the distance band. */
+export function isCountedAttempt(point: ScatterChartPoint): boolean {
+  return point.isExcluded !== true && point.outsideDistanceBand !== true;
+}
+
+/** Whether the direction word and arrow are drawn: only when both directions have attempts. */
+export function showsDirectionRow(forwardCount: number, reverseCount: number): boolean {
+  return forwardCount > 0 && reverseCount > 0;
+}
+
+/** The attempts the plot draws: those at other distances only while the toggle is on. */
+export function visibleAttempts<T extends { outsideDistanceBand?: boolean | undefined }>(
+  points: readonly T[],
+  showOther: boolean
+): T[] {
+  return showOther ? [...points] : points.filter((point) => point.outsideDistanceBand !== true);
+}
+
 /**
  * The views offered, in their fixed order. Over time always, Spread when the
  * engine has bins for the direction, Ahead or behind when it has lap curves.
@@ -31,9 +57,22 @@ export function availablePlots(data: {
 }
 
 /**
+ * The view menu for the views available: its options, and whether it is
+ * disabled. One view leaves nothing to choose, so the menu stays drawn and
+ * reads that view rather than vanishing.
+ */
+export function performanceViewMenu(available: readonly PerformancePlotType[]): {
+  options: PerformancePlotType[];
+  disabled: boolean;
+} {
+  return { options: [...available], disabled: available.length < 2 };
+}
+
+/**
  * The attempt the card opens on, so it is never empty: this activity when the
- * shown attempts hold it, else the most recent counted attempt, else the most
- * recent one.
+ * shown attempts hold it, else the most recent attempt that is counted and
+ * inside the distance band, else the most recent counted attempt, else the
+ * most recent one.
  */
 export function initialAttempt(
   shown: readonly ScatterChartPoint[],
@@ -49,5 +88,10 @@ export function initialAttempt(
         newest === undefined || point.date.getTime() >= newest.date.getTime() ? point : newest,
       undefined
     );
-  return latest(shown.filter((point) => point.isExcluded !== true)) ?? latest(shown);
+  const counted = shown.filter((point) => point.isExcluded !== true);
+  return (
+    latest(counted.filter((point) => point.outsideDistanceBand !== true)) ??
+    latest(counted) ??
+    latest(shown)
+  );
 }

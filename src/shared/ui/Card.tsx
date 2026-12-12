@@ -2,11 +2,11 @@
  * The app's card container.
  *
  * Every card drew its own radius, shadow and dark ground, so three cards on
- * one scroll had three looks. This is the one container: `flat` draws no
- * shadow, `raised` draws the card shadow, `tinted` is a wash over the page
- * for a panel inside a card or a detail sheet, and `outline` is the surface
- * with a hairline edge, and `floating` is the raised ground at an elevation role, for
- * a card drawn over a map. A floating card is placed by a wrapper, since the
+ * one scroll had three looks. This is the one container: `flat` is the
+ * default ground and draws no shadow, `raised` draws the card shadow and is
+ * for the feed's tap-to-open cards only, `tinted` is a wash over the page
+ * for a panel inside a card, or the one figure set apart in a detail sheet, which holds at most one tinted panel and no other card, and `floating` is the raised
+ * ground at an elevation role, for a card drawn over a map. A floating card is placed by a wrapper, since the
  * caller's style carries no position. All share one radius. Content that runs to the edge takes `padding="none"`.
  *
  * The caller can lay it out and nothing else. Width, flex and self-alignment
@@ -22,7 +22,6 @@ import { useTheme } from '@/shared/app';
 import {
   colors,
   colorWithOpacity,
-  darkColors,
   layout,
   opacity,
   raised,
@@ -38,11 +37,14 @@ import { CardHeader } from './CardHeader';
 import { PressTarget } from './PressTarget';
 import { accessibleActions, type AccessibleAction } from './accessibleActions';
 
-export type CardVariant = 'flat' | 'raised' | 'tinted' | 'outline' | 'floating';
+export type CardVariant = 'flat' | 'raised' | 'tinted' | 'floating';
 /** The elevation role a floating card is drawn at. */
-export type CardElevation = 'modal' | 'mapOverlay';
-/** `compact` is the inset of a panel: the medium step across and the small step down. */
-export type CardPadding = 'none' | 'sm' | 'compact' | 'md';
+type CardElevation = 'modal' | 'mapOverlay';
+/**
+ * `compact` is the inset of a panel: the card step across and the small step down. `chart` is the
+ * inset of a chart card: the small-plus step across and at the top, with no bottom inset.
+ */
+export type CardPadding = 'none' | 'sm' | 'compact' | 'md' | 'chart';
 
 export type CardLayoutStyle = Pick<
   ViewStyle,
@@ -68,6 +70,8 @@ interface CardBaseProps {
   pointerEvents?: ViewProps['pointerEvents'];
   /** The card's heading, drawn above the content in the card title role. */
   title?: string | undefined;
+  /** A caption under the title that qualifies it, such as the unit its figures are in. */
+  subtitle?: string | undefined;
   /** A control or figure beside the title. */
   titleAccessory?: React.ReactNode;
   children?: React.ReactNode;
@@ -105,8 +109,9 @@ export type CardProps =
 
 const PADDING: Record<Exclude<CardPadding, 'none'>, ViewStyle> = {
   sm: { padding: spacing.sm },
-  compact: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  md: { padding: spacing.md },
+  compact: { paddingHorizontal: layout.cardPadding, paddingVertical: spacing.sm },
+  md: { padding: layout.cardPadding },
+  chart: { paddingHorizontal: spacing.smPlus, paddingTop: spacing.smPlus },
 };
 
 function groundOf(
@@ -128,13 +133,6 @@ function groundOf(
       return {
         backgroundColor: themePalette(isDark).surfaceTinted,
         borderRadius: card.borderRadius,
-      };
-    case 'outline':
-      return {
-        backgroundColor: isDark ? darkColors.surface : colors.surface,
-        borderRadius: card.borderRadius,
-        borderWidth: stroke.hairline,
-        borderColor: isDark ? darkColors.border : colors.border,
       };
     default:
       return { backgroundColor: card.backgroundColor, borderRadius: card.borderRadius };
@@ -177,6 +175,7 @@ export function Card({
   verdict,
   pointerEvents,
   title,
+  subtitle,
   titleAccessory,
   children,
   onPress,
@@ -208,6 +207,7 @@ export function Card({
       {title != null && (
         <CardHeader
           title={title}
+          subtitle={subtitle}
           accessory={titleAccessory}
           testID={testID ? `${testID}-header` : undefined}
         />

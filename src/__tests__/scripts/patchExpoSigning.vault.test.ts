@@ -65,7 +65,7 @@ function resolve(ids) {
 module.exports = { resolve };
 `
       );
-      const patch = path.join(root, 'scripts/patch-expo-signing.js');
+      const patch = path.join(root, 'scripts/patches/expo-signing.js');
       const result = spawnSync('node', [patch], { cwd: fixture, encoding: 'utf8' });
       expect(result.status).toBe(0);
       expect(spawnSync('node', [patch], { cwd: fixture }).status).toBe(0);

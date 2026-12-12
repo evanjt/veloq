@@ -173,16 +173,21 @@ function insideWorktree(output) {
 const MEMORY_UNIT = { b: 1, k: 1024, m: 1024 ** 2, g: 1024 ** 3 };
 // A rustc or clang++ at peak holds about this much, so the cap bounds how many run at once.
 const COMPILER_BYTES = 3 * 1024 ** 3;
+// Gradle's daemon (4 GB heap, metaspace) and the Kotlin daemon sit in the same cap as the compilers.
+const JVM_RESERVE_BYTES = 6 * 1024 ** 3;
 
 /**
  * How many compilers one capped container runs at once: its CPU cap, less when
  * the memory cap holds fewer. Cargo and CMake default to every core they see,
  * and a native build over a 12g cap was killed for memory in its engine compile.
+ * The Gradle JVMs hold part of the cap while the compilers run, and a cap that
+ * counted only the compilers killed the daemon, the largest process, during
+ * `buildRustLibrary`.
  */
 function compilerWidth(limits) {
   const match = /^([0-9]+)([bkmg])$/i.exec(limits.memory);
   const bytes = Number(match[1]) * MEMORY_UNIT[match[2].toLowerCase()];
-  return Math.max(1, Math.min(Math.ceil(Number(limits.cpus)), Math.floor(bytes / COMPILER_BYTES)));
+  return Math.max(1, Math.min(Math.ceil(Number(limits.cpus)), Math.floor((bytes - JVM_RESERVE_BYTES) / COMPILER_BYTES)));
 }
 
 /**

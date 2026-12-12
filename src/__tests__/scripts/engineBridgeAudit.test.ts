@@ -54,7 +54,7 @@ function runAudit(hookSource: string, backupSource = BACKUP): { status: number; 
   const files: Record<string, string> = {
     'src/shared/query/queryKeys.ts': QUERY_KEYS,
     'src/shared/app/GlobalDataSync.tsx': GLOBAL_SYNC,
-    'src/features/settings/lib/backup.ts': backupSource,
+    'src/features/settings/lib/backup/backup.ts': backupSource,
     'src/features/widgets/useWidget.ts': hookSource,
   };
   for (const [file, text] of Object.entries(files)) {

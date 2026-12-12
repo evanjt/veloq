@@ -4,7 +4,7 @@
 //! worker the way a forced re-detect does with no processed set and no
 //! evidence cache, waits for it, applies the result and prints the wall time.
 //!
-//!     cargo run --release -p veloqrs --example cold_detect_timing -- 3
+//!     cargo run --release -p veloqrs --features measure --example cold_detect_timing -- 3
 
 use std::time::Instant;
 

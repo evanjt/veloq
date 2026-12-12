@@ -17,7 +17,7 @@ import {
   writeToSharedFolder,
 } from '@/shared/native/backupFolder';
 import { BACKUP_NAME_PREFIX } from './backupName';
-import { backupExtension, type BackupExtension } from '../../backupFileKind';
+import { backupExtension, type BackupExtension } from '../../backup/backupFileKind';
 
 /** Resolve the backup directory at call time (not module load time). */
 function getBackupDir(): string {

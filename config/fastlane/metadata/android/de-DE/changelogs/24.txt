@@ -1,4 +1,0 @@
-v0.3.5
-
-• Trinkgeld-Buttons werden jetzt in allen Konfigurationen angezeigt
-• Verbesserte Zuverlässigkeit beim Laden von In-App-Käufen

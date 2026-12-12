@@ -20,14 +20,14 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useEngineStatus } from '@/features/routes';
+import { useEngineStatus } from '@/shared/native/engineStatus';
 
 import {
   quarantineNoticeParts,
   quarantineRidesLost,
   type QuarantineNoticeKey,
-} from '../lib/quarantineNotice';
-import { clearQuarantineReport } from '../lib/quarantineReport';
+} from '../lib/backup/quarantineNotice';
+import { clearQuarantineReport } from '../lib/backup/quarantineReport';
 import { useLaunchSurfaces } from '../hooks/useLaunchSurfaces';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
 import { inform } from '@/shared/ui/dialog';

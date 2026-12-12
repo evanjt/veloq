@@ -100,7 +100,7 @@ export const ZoneDistributionChart = React.memo(function ZoneDistributionChart({
       />
 
       <View style={styles.bars}>
-        <ZoneHistogram title={displayTitle} bands={bands} />
+        <ZoneHistogram title={displayTitle} period={displayPeriodLabel} bands={bands} />
       </View>
 
       {/* Total time */}

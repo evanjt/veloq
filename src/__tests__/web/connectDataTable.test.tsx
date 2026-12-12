@@ -22,7 +22,6 @@ import {
   moveColumnTo,
   offerMatching,
   readColumnOrder,
-  readHidden,
   readWidths,
   rowIntent,
   scrollToRow,
@@ -158,11 +157,11 @@ describe('the table model', () => {
   vaultIt('keeps hidden columns, ignores a corrupt store and never hides the last column', () => {
     const storage = memory();
     writeHidden(storage, 'feed', ['metres']);
-    expect(readHidden(storage, 'feed')).toEqual(['metres']);
-    expect(readHidden(storage, 'other')).toEqual([]);
+    expect(storedHidden(storage, 'feed')).toEqual(['metres']);
+    expect(storedHidden(storage, 'other')).toBeNull();
     storage.data.set('veloq-connect-columns:bad', '{not json');
-    expect(readHidden(storage, 'bad')).toEqual([]);
-    expect(readHidden(null, 'feed')).toEqual([]);
+    expect(storedHidden(storage, 'bad')).toBeNull();
+    expect(storedHidden(null, 'feed')).toBeNull();
     expect(toggleColumn(['metres'], ['name', 'metres'], 'name')).toEqual(['metres']);
     expect(toggleColumn([], ['name', 'metres'], 'name')).toEqual(['name']);
   });

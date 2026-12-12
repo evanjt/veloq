@@ -45,16 +45,18 @@ import {
   useSurfaceAttribution,
   useSharedTerrain3D,
   useTerrainFallback,
-  useLocateUser,
   buildSubjectTerrain,
-  buildUserLocationCollection,
   HIGHLIGHT_THROTTLE_MS,
   MapLayersMenu,
   type MapStyleType,
   layersMenuPlacement,
   useDetailLayers,
+  detailMapLayerRows,
+  getStyleIcon,
+  useCompassShown,
   useLayersMenu,
   withContextLayers,
+  type MapCameraState,
   type MapPressEvent,
 } from '@/features/maps';
 import { buildRouteLayers, routeMapSpecs } from './routeMapLayerSpecs';
@@ -188,7 +190,7 @@ export function RouteMapView({
     routeId: routeGroup.id,
     terrain: is3D,
   });
-  const layersMenu = useLayersMenu(interactive && detailLayers.rows.length > 0);
+  const layersMenu = useLayersMenu(interactive);
 
   // 3D tilts the surface over the elevation model. A surface with no tiles for it lies flat again.
   const toggle3D = useCallback(() => setIs3D((current) => !current), [setIs3D]);
@@ -199,23 +201,18 @@ export function RouteMapView({
     [is3D]
   );
 
-  const { userLocation, locationLoading, locate } = useLocateUser();
-  const userLocationGeoJSON = useMemo(
-    () => buildUserLocationCollection(userLocation),
-    [userLocation]
-  );
   const [bearingAnim] = useState(() => new Animated.Value(0));
   useEffect(() => {
     return () => {
       bearingAnim.stopAnimation();
     };
   }, [bearingAnim]);
+  const [compassShown, reportCamera] = useCompassShown();
   const handleBearingChange = useCallback(
     (bearing: number) => bearingAnim.setValue(-bearing),
     [bearingAnim]
   );
   const resetOrientation = useCallback(() => surfaceRef.current?.resetOrientation(), []);
-  const handleGetLocation = useCallback(() => locate(surfaceRef.current), [locate]);
 
   // Memoised so the empty fallback is one array rather than a fresh one each
   // render, which recomputed every projection below it.
@@ -360,16 +357,12 @@ export function RouteMapView({
           effortsTappable: onEffortPress !== undefined,
           shownDirection,
           terrain: is3D,
-          userLocationGeoJSON,
-          hasUserLocation: userLocation !== null,
         }),
         detailLayers.context
       ),
     [
       detailLayers.context,
       is3D,
-      userLocationGeoJSON,
-      userLocation,
       routeCoords,
       routeLine,
       fadedTraces,
@@ -431,11 +424,25 @@ export function RouteMapView({
 
   // The control column sits on the map's right edge, so the route is fitted clear of it.
   const overlayTop = headerBottom + spacing.sm;
-  const controlFlags = {
-    layers: detailLayers.rows.length > 0,
-    threeD: true,
-    fullscreen: false,
-  };
+  const menuRows = detailMapLayerRows({
+    testIDPrefix: 'route-map',
+    styleIcon: getStyleIcon(nextMapStyle),
+    styleLabel: t('maps.toggleStyle'),
+    onToggleStyle: () => {
+      layersMenu.close();
+      toggleMapStyle();
+    },
+    threeD: {
+      label: t(is3D ? 'maps.disable3D' : 'maps.enable3D'),
+      active: is3D,
+      onToggle: () => {
+        layersMenu.close();
+        toggle3D();
+      },
+    },
+    context: detailLayers.rows,
+  });
+  const controlFlags = { fullscreen: false, compassShown };
   const {
     maxHeight: controlsMaxHeight,
     width: controlsWidth,
@@ -456,7 +463,20 @@ export function RouteMapView({
 
   // The first fit is the surface's starting view, so only a later inset moves the camera.
   const { markMoved } = useSettleCamera(cameraPadding ?? NO_INSET, surfaceRef, mapReady);
-  const handleRegionChanging = useCallback(() => markMoved(), [markMoved]);
+  const handleRegionChanging = useCallback(
+    (state: MapCameraState) => {
+      markMoved();
+      reportCamera(state);
+    },
+    [markMoved, reportCamera]
+  );
+  const handleRegionDidChange = useCallback(
+    (state: MapCameraState) => {
+      trackAttribution(state);
+      reportCamera(state);
+    },
+    [trackAttribution, reportCamera]
+  );
 
   if (!bounds || displayPoints.length === 0) {
     return (
@@ -494,7 +514,7 @@ export function RouteMapView({
         // The fullscreen map covers the hero, so the hero holds no map under it.
         released={!screenFocused || isFullscreen}
         onPress={onPress || onContextPress || onEffortPress ? handleSurfacePress : undefined}
-        onRegionDidChange={trackAttribution}
+        onRegionDidChange={handleRegionDidChange}
       />
       <AttributionOverlay
         sheetKey={sheetKey}
@@ -512,27 +532,20 @@ export function RouteMapView({
           top={overlayTop}
           maxHeight={controlsMaxHeight}
           width={controlsWidth}
-          nextStyle={nextMapStyle}
-          onToggleStyle={toggleMapStyle}
           layersOpen={layersMenu.open}
           onToggleLayers={layersMenu.toggle}
-          is3D={is3D}
-          onToggle3D={toggle3D}
           bearing={bearingAnim}
           onResetOrientation={resetOrientation}
-          locationLoading={locationLoading}
-          locationActive={userLocation !== null}
-          onGetLocation={handleGetLocation}
         />
       ) : null}
-      {interactive && detailLayers.rows.length > 0 && layersMenu.open ? (
+      {interactive && layersMenu.open ? (
         <MapLayersMenu
           testID="route-map-layers-menu"
           backdropTestID="route-map-layers-backdrop"
-          rows={detailLayers.rows}
+          rows={menuRows}
           isDark={isDark}
           onClose={layersMenu.close}
-          {...layersMenuPlacement(overlayTop, 1, layout.cardMargin)}
+          {...layersMenuPlacement(overlayTop, 0, layout.cardMargin)}
         />
       ) : null}
       {/* The layers drawn over the route's own line, named. */}

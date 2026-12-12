@@ -23,16 +23,40 @@ export interface FeedFilter {
   range: FeedRange | null;
   distance: NumericRange | null;
   duration: NumericRange | null;
+  /** The library's labels chosen, spelt as it holds them. An activity carrying any one matches. */
+  labels: ReadonlySet<string>;
 }
 
-/** A name, a sport chip, a distance or a duration is on, so the engine's search read lists the feed. */
+/** A name, a sport chip, a distance, a duration or a label is on, so the engine's search read lists the feed. */
 export function isFeedSearch({
   searchText,
   groups,
   distance,
   duration,
+  labels,
 }: Omit<FeedFilter, 'range'>): boolean {
-  return searchText.trim().length > 0 || groups.size > 0 || distance !== null || duration !== null;
+  return (
+    searchText.trim().length > 0 ||
+    groups.size > 0 ||
+    distance !== null ||
+    duration !== null ||
+    labels.size > 0
+  );
+}
+
+/** The engine's filter record for the chosen labels, or nothing to send when none is chosen. */
+export function feedFilterLabelsQuery({ labels }: Pick<FeedFilter, 'labels'>): {
+  filters?: { labels: string[] };
+} {
+  return labels.size > 0 ? { filters: { labels: [...labels] } } : {};
+}
+
+/** The chosen labels with one switched: chosen when it was not, cleared when it was. */
+export function toggleFeedLabel(labels: ReadonlySet<string>, label: string): Set<string> {
+  const next = new Set(labels);
+  if (next.has(label)) next.delete(label);
+  else next.add(label);
+  return next;
 }
 
 /** A search, a sport chip, a distance, a duration or a date range is narrowing the feed. */
@@ -77,13 +101,15 @@ export function feedFilterBoundsQuery({
   };
 }
 
-export type FeedFilterChipKind = 'date' | 'distance' | 'duration' | 'sport' | 'name';
+type FeedFilterChipKind = 'date' | 'distance' | 'duration' | 'sport' | 'label' | 'name';
 
 export interface FeedFilterChip {
   kind: FeedFilterChipKind;
   label: string;
   /** The sport a sport chip names, so its cross clears that sport alone. */
   group?: FeedGroup;
+  /** The label a label chip names, so its cross clears that label alone. */
+  value?: string;
 }
 
 interface ChipFormat {
@@ -95,7 +121,7 @@ interface ChipFormat {
 
 /**
  * The chips naming what is set, in the order the collapsed row shows them: date,
- * distance, duration, each sport, then the name. A filter that is not set has none.
+ * distance, duration, each sport, each label, then the name. A filter that is not set has none.
  */
 export function feedFilterChips(filter: FeedFilter, format: ChipFormat): FeedFilterChip[] {
   const name = filter.searchText.trim();
@@ -111,6 +137,11 @@ export function feedFilterChips(filter: FeedFilter, format: ChipFormat): FeedFil
       kind: 'sport' as const,
       label: format.sport(group),
       group,
+    })),
+    ...[...filter.labels].map((label) => ({
+      kind: 'label' as const,
+      label,
+      value: label,
     })),
     ...(name ? [{ kind: 'name' as const, label: name }] : []),
   ];

@@ -8,13 +8,8 @@ import { navigateTo } from '@/shared/app/navigation';
 import { colors, darkColors, iconSize, spacing, typography, stroke } from '@/theme';
 import type { StrengthBalancePair } from '@/types';
 
-import {
-  balanceStatusLabelKey,
-  formatSetCount,
-  formatBalanceRatio,
-  type BalanceCopyKey,
-} from '../lib/formatting';
-import { Card, IconButton, Stack, Txt } from '@/shared/ui';
+import { formatSetCount, formatBalanceRatio, type BalanceCopyKey } from '../lib/formatting';
+import { Card, IconButton, Stack } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { StrengthBalanceScale } from './StrengthBalanceScale';
 
@@ -23,8 +18,8 @@ interface StrengthBalanceViewProps {
 }
 
 /**
- * A split between two muscles has no better side, so the badges draw neutral
- * and name the band the ratio falls in rather than grading it.
+ * A split between two muscles has no better side, so each ratio draws neutral
+ * rather than graded. The bands the ratios fall in are named in the (i) sheet.
  */
 export const StrengthBalanceView = React.memo(function StrengthBalanceView({
   visibleBalancePairs,
@@ -42,6 +37,7 @@ export const StrengthBalanceView = React.memo(function StrengthBalanceView({
         variant="flat"
         testID="strength-volume-split"
         title={t('insights.strengthBalance.volumeSplit')}
+        subtitle={t('insights.strengthBalance.formula')}
         titleAccessory={
           <IconButton accessibilityLabel={t('strength.pairsInfoTitle')} onPress={openInfo}>
             <Icon
@@ -61,34 +57,42 @@ export const StrengthBalanceView = React.memo(function StrengthBalanceView({
               index > 0 && isDark && styles.balanceRowBorderDark,
             ]}
           >
-            <Stack row justify="between" gap="sm">
-              <Text style={[styles.balanceRowTitle, isDark && styles.balanceRowTitleDark]}>
+            <Stack row justify="between" align="center" gap="sm">
+              <Text
+                style={[styles.balanceRowTitle, isDark && styles.balanceRowTitleDark]}
+                numberOfLines={1}
+              >
                 {pair.label}
               </Text>
-              <Txt role="caption" tone="secondary">
-                {t(balanceStatusLabelKey(pair.status))}
-              </Txt>
+              <Text style={[styles.balanceRatioText, isDark && styles.balanceRatioTextDark]}>
+                {formatBalanceRatio(pair, balanceCopy)}
+              </Text>
             </Stack>
 
-            <View style={styles.balanceValueRow}>
-              <Text style={[styles.balanceValueText, isDark && styles.balanceValueTextDark]}>
+            <View style={styles.balanceBarRow}>
+              <Text
+                style={[styles.balanceValueText, isDark && styles.balanceValueTextDark]}
+                numberOfLines={1}
+              >
                 {pair.leftLabel} {formatSetCount(pair.leftWeightedSets)}
               </Text>
-              <Text style={[styles.balanceValueText, isDark && styles.balanceValueTextDark]}>
+              <View style={styles.balanceScale}>
+                <StrengthBalanceScale
+                  leftWeightedSets={pair.leftWeightedSets}
+                  rightWeightedSets={pair.rightWeightedSets}
+                />
+              </View>
+              <Text
+                style={[
+                  styles.balanceValueText,
+                  styles.balanceValueEnd,
+                  isDark && styles.balanceValueTextDark,
+                ]}
+                numberOfLines={1}
+              >
                 {pair.rightLabel} {formatSetCount(pair.rightWeightedSets)}
               </Text>
             </View>
-
-            <View style={styles.balanceScale}>
-              <StrengthBalanceScale
-                leftWeightedSets={pair.leftWeightedSets}
-                rightWeightedSets={pair.rightWeightedSets}
-              />
-            </View>
-
-            <Text style={[styles.balanceRatioText, isDark && styles.balanceRatioTextDark]}>
-              {formatBalanceRatio(pair, balanceCopy)}
-            </Text>
           </View>
         ))}
       </Card>
@@ -101,7 +105,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   balanceRow: {
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.xsPlus,
   },
   balanceRowBorder: {
     borderTopWidth: stroke.hairline,
@@ -118,27 +122,29 @@ const styles = StyleSheet.create({
   balanceRowTitleDark: {
     color: darkColors.textPrimary,
   },
-  balanceValueRow: {
+  balanceBarRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    alignItems: 'center',
     marginTop: spacing.xs,
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
   balanceValueText: {
     ...typography.caption,
-    flex: 1,
+    flexShrink: 1,
     color: colors.textSecondary,
+  },
+  balanceValueEnd: {
+    textAlign: 'right',
   },
   balanceValueTextDark: {
     color: darkColors.textSecondary,
   },
   balanceScale: {
-    marginTop: spacing.xs,
+    flex: 1,
   },
   balanceRatioText: {
     ...typography.captionBold,
     color: colors.textPrimary,
-    marginTop: spacing.xsPlus,
   },
   balanceRatioTextDark: {
     color: darkColors.textPrimary,

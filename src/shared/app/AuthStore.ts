@@ -190,7 +190,9 @@ export async function releasePushRegistration(
     const pendingFor: string | null = resolvePendingUnregisterAthleteId();
     if (!getNotificationPreferences().enabled && !pendingFor) return;
     if (!options.credentialRejected) {
-      const { unregisterPushToken } = require('@/features/settings/lib/pushTokenRegistration');
+      const {
+        unregisterPushToken,
+      } = require('@/features/settings/lib/notifications/pushTokenRegistration');
       const unregistered = await unregisterPushToken(pendingFor ?? athleteId).catch(() => false);
       if (unregistered) {
         useNotificationPreferences.getState().clearPendingUnregister();
@@ -464,7 +466,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       } = require('@/features/settings/stores/NotificationPreferencesStore');
       const prefs = getNotificationPreferences();
       if (prefs.enabled) {
-        const { registerPushToken } = require('@/features/settings/lib/pushTokenRegistration');
+        const {
+          registerPushToken,
+        } = require('@/features/settings/lib/notifications/pushTokenRegistration');
         registerPushToken(trimmedAthleteId);
       }
     } catch {
@@ -530,7 +534,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // and signing out of that session disconnects Garmin.
     if (endsGarminSession) {
       try {
-        const { disconnectGarmin } = require('@/features/settings/lib/garminConnector');
+        const { disconnectGarmin } = require('@/features/settings/lib/garmin/garminConnector');
         await disconnectGarmin();
       } catch (error) {
         // The identity is already gone, so a key that could not be removed signs nobody in.
@@ -641,11 +645,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         deleteCredential(secureStoreIo, ACCESS_TOKEN_STORAGE_KEY),
       ]);
       const { useUploadPermissionStore } =
-        require('@/features/recording') as typeof import('@/features/recording');
+        require('@/features/recording/light') as typeof import('@/features/recording/light');
       useUploadPermissionStore.getState().reset();
     }
     if (kind === 'garmin') {
-      const { disconnectGarmin } = require('@/features/settings/lib/garminConnector');
+      const { disconnectGarmin } = require('@/features/settings/lib/garmin/garminConnector');
       await disconnectGarmin();
     }
     if (kind === 'appleHealth') {
@@ -695,7 +699,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     ]);
 
     const { useUploadPermissionStore } =
-      require('@/features/recording') as typeof import('@/features/recording');
+      require('@/features/recording/light') as typeof import('@/features/recording/light');
     useUploadPermissionStore.getState().reset();
     await mirrorLibraryCount();
 
@@ -764,4 +768,12 @@ export function ensureCredentialsHydrated(): Promise<void> {
       });
   }
   return hydrating;
+}
+
+/**
+ * Whether the demo banner is on screen. The banner offers Sign in while it is, so a
+ * screen that would offer its own Sign in checks this first.
+ */
+export function selectDemoBannerShown(state: { isDemoMode: boolean; hideDemoBanner: boolean }) {
+  return state.isDemoMode && !state.hideDemoBanner;
 }

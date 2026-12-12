@@ -25,6 +25,7 @@ import { feedSportGroup, type FeedGroup } from '../lib/feedActivityGroups';
 import { firstRangePage, olderRangePage, type FeedRange } from '../lib/feedRange';
 import {
   feedFilterBoundsQuery,
+  feedFilterLabelsQuery,
   isFeedSearch,
   type FeedFilter,
   type FeedSizeBounds,
@@ -161,7 +162,7 @@ export function useInfiniteActivities() {
   };
 }
 
-const NO_SIZE = { distance: null, duration: null } as const;
+const NO_SIZE = { distance: null, duration: null, labels: new Set<string>() } as const;
 
 /** Activities per page of a feed search. */
 const SEARCH_PAGE_SIZE = 30;
@@ -178,7 +179,7 @@ function readSearchPage(
   range: FeedRange | null,
   offset: number,
   limit: number,
-  bounds: FeedSizeBounds = {}
+  bounds: FeedSizeBounds & ReturnType<typeof feedFilterLabelsQuery> = {}
 ): FeedSearchPage | undefined {
   const page = activities.searchFeedCards({
     ...bounds,
@@ -216,13 +217,16 @@ export function useFeedSearch(
   searchText: string,
   groups: ReadonlySet<FeedGroup>,
   range: FeedRange | null = null,
-  size: Pick<FeedFilter, 'distance' | 'duration'> = NO_SIZE
+  size: Pick<FeedFilter, 'distance' | 'duration' | 'labels'> = NO_SIZE
 ) {
   const athleteId = useAuthStore((s) => s.athleteId);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const needle = searchText.trim();
   const searching = isFeedSearch({ searchText, groups, ...size });
-  const bounds = useMemo(() => feedFilterBoundsQuery(size), [size]);
+  const bounds = useMemo(
+    () => ({ ...feedFilterBoundsQuery(size), ...feedFilterLabelsQuery(size) }),
+    [size]
+  );
   const countOnly = !searching && range !== null;
   const limit = countOnly ? 0 : SEARCH_PAGE_SIZE;
   const enabled = isAuthenticated && (searching || countOnly);

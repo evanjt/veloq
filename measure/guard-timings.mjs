@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 // Times every guard of a set alone, one after another, and writes one JSON row per guard:
-// its name, kind, path scope, wall time and exit code. Reads the list from the runner's own
+// its name, kind, wall time and exit code. Reads the list from the runner's own
 // --json output, so it times what the gate runs.
 //
-// Usage: node measure/guard-timings.mjs [--set landing] [--out file.json]
+// Usage: node measure/guard-timings.mjs [--set all] [--out file.json]
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 
 const argv = process.argv.slice(2);
-const set = argv.includes('--set') ? argv[argv.indexOf('--set') + 1] : 'landing';
+const set = argv.includes('--set') ? argv[argv.indexOf('--set') + 1] : 'all';
 const out = argv.includes('--out') ? argv[argv.indexOf('--out') + 1] : `/tmp/guard-timings-${set}.json`;
 
 const guards = JSON.parse(
@@ -22,7 +22,6 @@ for (const g of guards) {
   const started = process.hrtime.bigint();
   const r = spawnSync(bin, args, {
     encoding: 'utf8',
-    env: { ...process.env, VELOQ_GUARD_SET: set },
     timeout: (g.bound ?? 120) * 1000,
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -31,7 +30,6 @@ for (const g of guards) {
   rows.push({
     name: g.name,
     kind: g.kind,
-    paths: g.paths ?? null,
     cmd: g.cmd.join(' '),
     ms: Math.round(ms),
     code: r.status,

@@ -1,9 +1,11 @@
 name: Vault
 
-# The vault suites, on every push to main. A vault test runs only under VELOQ_VAULT=1 or
-# `--features vault`, and no other job on the push sets either. The land gate judges only that the
-# merged tree builds and keeps stored data safe, so this is where a landing that breaks a vault test
-# turns red. Pull requests do not run it: the vault runs on demand and before a release, and on main.
+# The vault suites, on every push to main. The Jest legs set VELOQ_VAULT=1. A veloqrs vault test is
+# ignored in Rust Tests, and this workflow's Rust leg runs those ignored tests through
+# `--run-ignored ignored-only`, so the core tests Rust Tests already ran are not run again. The land
+# gate judges only that the merged tree builds and keeps stored data safe, so this is where a landing
+# that breaks a vault test turns red. Pull requests do not run it: the vault runs on demand and before
+# a release, and on main.
 on:
   push:
     branches: [main, 'ci/**']
@@ -52,8 +54,8 @@ jobs:
   rust:
     name: Rust vault (partition ${{ matrix.partition }}/3)
     runs-on: ubuntu-24.04
-    # The Rust Tests job with the vault feature on, which un-ignores the vault tests, split the same
-    # way and capped the same way.
+    # The veloqrs tests Rust Tests leaves ignored under the vault reason, split the same way and
+    # capped the same way.
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -66,23 +68,19 @@ jobs:
         with:
           submodules: recursive
 
+      # The build is the one Rust Tests compiles, with the same features, so this leg restores the
+      # cache under Rust Tests' key and saves none: Rust Tests saves it on main.
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@fb523f40495206854c36b250850817ae0f83e3d1 # 1.99.0
-
-      # Only leg 1 saves it on main, so the three legs do not write the same key in a race.
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        uses: ./.github/actions/setup-rust-host
         with:
-          workspaces: modules/veloqrs/rust
-          key: vault
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.partition == 1 }}
-          cache-on-failure: true
+          cache-key: test
+          add-job-id-key: false
+          save-if: false
+          nextest: true
 
-      - name: Install nextest
-        uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
-        with:
-          tool: nextest
-
+      # The vault profile (modules/veloqrs/rust/.config/nextest.toml) leaves out the ignored tests that
+      # carry their own reasons (timings, measurements and a private fixture), by name.
       - name: Run the vault tests
         working-directory: modules/veloqrs/rust
-        run: cargo nextest run -p veloqrs --features synthetic,vault --profile ci --partition hash:${{ matrix.partition }}/3
+        run: |
+          cargo nextest run -p veloqrs --features synthetic --profile vault --run-ignored ignored-only --partition hash:${{ matrix.partition }}/3

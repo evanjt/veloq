@@ -72,7 +72,7 @@ it('passes a call that names the app locale, a test file and the debug screens',
   const root = fixture({
     'src/ok.ts': OWNED,
     'src/__tests__/a.test.ts': 'd.toLocaleDateString();\n',
-    'src/app/debug.tsx': 'd.toLocaleString();\n',
+    'src/features/settings/components/DebugScreen.tsx': 'd.toLocaleString();\n',
     'src/features/routes/components/SyncDebugSection.tsx': 'd.toLocaleTimeString();\n',
   });
 

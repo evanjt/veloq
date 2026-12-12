@@ -4,7 +4,7 @@ import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
-  IconButton,
+  InfoButton,
   InlineNotice,
   ScreenSafeAreaView,
   type SwipeableTab,
@@ -12,10 +12,14 @@ import {
 } from '@/shared/ui';
 import { Stack as UiStack } from '@/shared/ui/Stack';
 import { Badge } from '@/shared/ui/Badge';
-import { Icon } from '@/shared/ui/Icon';
-import { aboutInsightsBody, InsightsPanel, StrengthTab, useInsights } from '@/features/insights';
 import {
-  DateRangeSummary,
+  aboutInsights,
+  InsightsPanel,
+  StrengthTab,
+  useInsights,
+  useReopenInsightOnFocus,
+} from '@/features/insights';
+import {
   RoutesList,
   type RoutesSortOption,
   SectionsList,
@@ -37,13 +41,12 @@ import { strengthPeriodOf, useStrengthTabState } from '@/features/strength';
 import type { StrengthPeriod } from '@/types';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { isExtendedFetchRunning } from '@/shared/app/extendedFetch';
-import { formatTrackStage } from '@/features/maps';
+import { formatTrackStage } from '@/shared/format/syncProgress';
 import { logScreenRender } from '@/shared/debug/renderTimer';
 import { useSyncRefreshNotice } from '@/shared/native/useSyncRefreshNotice';
 import { useTrackStage } from '@/shared/native/useSyncStatus';
-import { colors, darkColors, iconSize, spacing } from '@/theme';
+import { spacing } from '@/theme';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
-import { openExplainer } from '@/shared/app/explainer';
 import { useWellnessSource, wellnessSourceKind } from '@/features/wellness';
 
 type TabType = 'insights' | 'strength' | 'routes' | 'sections';
@@ -71,7 +74,8 @@ function InsightsScreenContent() {
     period?: string;
   }>();
   const setParams = useSetOwnParams();
-  const { insights, failed, retry, form, markAsSeen, hrvWithheldSince } = useInsights();
+  const { insights, failed, retry, form, recentPrCounts, markAsSeen, hrvWithheldSince } =
+    useInsights();
   const strengthTab = useStrengthTabState();
   const hasStrength = strengthTab !== 'hidden';
   const { location: userLocation, requestPermission } = useUserLocation();
@@ -150,7 +154,6 @@ function InsightsScreenContent() {
       {
         key: 'insights',
         label: t('insights.title', 'Insights'),
-        icon: 'lightbulb-outline',
       },
     ];
 
@@ -158,7 +161,6 @@ function InsightsScreenContent() {
       result.push({
         key: 'strength',
         label: t('insights.strength', 'Strength'),
-        icon: 'dumbbell',
       });
     }
 
@@ -166,13 +168,11 @@ function InsightsScreenContent() {
       result.push({
         key: 'routes',
         label: t('trainingScreen.routes'),
-        icon: 'map-marker-path',
       });
 
       result.push({
         key: 'sections',
         label: t('trainingScreen.sections'),
-        icon: 'road-variant',
       });
     }
 
@@ -202,6 +202,10 @@ function InsightsScreenContent() {
   const handleInsightOpened = useCallback(() => {
     setParams({ insightId: undefined });
   }, [setParams]);
+
+  // Back from a tab screen an insight's sheet linked to reopens that sheet.
+  const reopenInsight = useCallback((id: string) => setParams({ insightId: id }), [setParams]);
+  useReopenInsightOnFocus(reopenInsight);
 
   useFocusEffect(
     useCallback(() => {
@@ -280,15 +284,14 @@ function InsightsScreenContent() {
     [requestPermission, userLocation]
   );
 
-  const { oldestSyncedDate, newestSyncedDate, activityCount } = useMemo(() => {
+  const { oldestSyncedDate, newestSyncedDate } = useMemo(() => {
     const count = routesData?.activityCount ?? 0;
     if (count === 0) {
-      return { oldestSyncedDate: null, newestSyncedDate: null, activityCount: 0 };
+      return { oldestSyncedDate: null, newestSyncedDate: null };
     }
     return {
       oldestSyncedDate: syncOldest,
       newestSyncedDate: syncNewest,
-      activityCount: count,
     };
   }, [routesData?.activityCount, syncOldest, syncNewest]);
 
@@ -315,21 +318,15 @@ function InsightsScreenContent() {
     [timelineSyncProgress?.message, groupsDirty, groupsHold, t]
   );
 
-  // The date range and the sync line belong to the Routes and Sections pages,
-  // which both read the same catalogue, so each page draws its own copy.
-  const dateRangeSummary = useMemo(
-    () => (
-      <DateRangeSummary
-        activityCount={activityCount}
-        oldestDate={oldestSyncedDate}
-        newestDate={newestSyncedDate}
-        isDark={isDark}
-        isLoading={!routesData}
-        syncMessage={routesBanner?.busy ? routesBanner.text : null}
-        heldMessage={routesBanner && !routesBanner.busy ? routesBanner.text : null}
-      />
-    ),
-    [activityCount, routesBanner, isDark, newestSyncedDate, oldestSyncedDate, routesData]
+  // The sync and held line, and the synced span, are the lists' own header
+  // content: both pages read the same catalogue.
+  const syncedSpan = useMemo(
+    () => ({ oldestDate: oldestSyncedDate, newestDate: newestSyncedDate }),
+    [oldestSyncedDate, newestSyncedDate]
+  );
+  const workNotice = useMemo(
+    () => (routesBanner ? { text: routesBanner.text, busy: routesBanner.busy } : null),
+    [routesBanner]
   );
 
   // Routes and sections are off, so their tabs are gone: this row on the list
@@ -363,6 +360,7 @@ function InsightsScreenContent() {
         onRetry={retry}
         hrvWithheldSince={hrvWithheldSince}
         form={form}
+        recentPrCounts={recentPrCounts}
         initialInsightId={insightId}
         onInsightOpened={handleInsightOpened}
         onRefresh={requestRefresh}
@@ -376,6 +374,7 @@ function InsightsScreenContent() {
       retry,
       hrvWithheldSince,
       form,
+      recentPrCounts,
       insightId,
       handleInsightOpened,
       requestRefresh,
@@ -387,8 +386,9 @@ function InsightsScreenContent() {
   const routesPage = useMemo(
     () => (
       <View key="routes" style={styles.routeTabPage}>
-        {dateRangeSummary}
         <RoutesList
+          span={syncedSpan}
+          workNotice={workNotice}
           onRefresh={requestRefresh}
           isRefreshing={isDataSyncing}
           batchGroups={routesData?.groups ?? []}
@@ -412,7 +412,8 @@ function InsightsScreenContent() {
       </View>
     ),
     [
-      dateRangeSummary,
+      syncedSpan,
+      workNotice,
       requestRefresh,
       isDataSyncing,
       routesData,
@@ -432,8 +433,9 @@ function InsightsScreenContent() {
   const sectionsPage = useMemo(
     () => (
       <View key="sections" style={styles.routeTabPage}>
-        {dateRangeSummary}
         <SectionsList
+          span={syncedSpan}
+          workNotice={workNotice}
           batchSections={routesData?.sections}
           onLoadMore={loadMoreSections}
           hasMore={hasMoreSections}
@@ -464,7 +466,8 @@ function InsightsScreenContent() {
       </View>
     ),
     [
-      dateRangeSummary,
+      syncedSpan,
+      workNotice,
       routesData,
       loadMoreSections,
       hasMoreSections,
@@ -496,22 +499,11 @@ function InsightsScreenContent() {
             isDark={isDark}
             testID="insights-beta-marker"
           />
-          <IconButton
+          <InfoButton
             testID="insights-about-button"
-            accessibilityLabel={t('insights.aboutTitle')}
-            onPress={() =>
-              openExplainer({
-                title: t('insights.aboutTitle'),
-                body: aboutInsightsBody(t, activeTab, wellnessKind),
-              })
-            }
-          >
-            <Icon
-              name="information-outline"
-              size={iconSize.md}
-              color={isDark ? darkColors.textSecondary : colors.textSecondary}
-            />
-          </IconButton>
+            title={t('insights.aboutTitle')}
+            explanation={aboutInsights(t, activeTab, wellnessKind)}
+          />
         </UiStack>
       ),
     }),

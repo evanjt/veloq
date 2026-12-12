@@ -1,10 +1,33 @@
-# The style ratchets lower counts in their baseline files, so those merge by the
-# lower count per key rather than as text. The driver is named in git config
-# by scripts/install-merge-drivers.mjs, which `prepare` runs.
-scripts/style-literal-baseline.json merge=ratchet-baseline
-scripts/style-combo-baseline.json merge=ratchet-baseline
+# A ratchet baseline whose guard only lets a count fall merges by the lower count per key rather
+# than as text, so two sweeps that each lower a count meet without a hand. The driver is named in
+# git config by scripts/install-merge-drivers.mjs, which `prepare` runs. Not marked: the baselines
+# a guard raises on purpose (engine-write-lock, rust-coverage), the timing config (ffi), and the
+# maps the driver refuses because they hold strings or lists (chart-height, connect-data-attributes,
+# ffi-twin-records, maestro-id, modal-sheet, react-native-text).
+scripts/baselines/button-row-sibling-baseline.json merge=ratchet-baseline
+scripts/baselines/connect-bare-controls-baseline.json merge=ratchet-baseline
+scripts/baselines/empty-state-style-baseline.json merge=ratchet-baseline
+scripts/baselines/engine-date-reads-baseline.json merge=ratchet-baseline
+scripts/baselines/engine-read-empty-baseline.json merge=ratchet-baseline
+scripts/baselines/floor-type-style-baseline.json merge=ratchet-baseline
+scripts/baselines/font-size-pluck-baseline.json merge=ratchet-baseline
+scripts/baselines/hand-rolled-button-baseline.json merge=ratchet-baseline
+scripts/baselines/heading-token-baseline.json merge=ratchet-baseline
+scripts/baselines/icon-size-baseline.json merge=ratchet-baseline
+scripts/baselines/light-only-role-baseline.json merge=ratchet-baseline
+scripts/baselines/local-card-surface-baseline.json merge=ratchet-baseline
+scripts/baselines/rgba-baseline.json merge=ratchet-baseline
+scripts/baselines/roleless-pressable-baseline.json merge=ratchet-baseline
+scripts/baselines/row-chevron-baseline.json merge=ratchet-baseline
+scripts/baselines/settings-card-baseline.json merge=ratchet-baseline
+scripts/baselines/shared-feature-imports-baseline.json merge=ratchet-baseline
+scripts/baselines/single-line-text-baseline.json merge=ratchet-baseline
+scripts/baselines/style-combo-baseline.json merge=ratchet-baseline
+scripts/baselines/style-literal-baseline.json merge=ratchet-baseline
+scripts/baselines/unchecked-index-baseline.json merge=ratchet-baseline
 
-# Generated from the link method table and the engine's exports. A merge keeps
+# Generated from the link method table and the engine's exports. Every path here is listed in
+# scripts/lib/generated-files.txt, which check-generated-files.mjs holds to this block. A merge keeps
 # this side's text and the landing regenerates all three over the merged tree
 # (scripts/regenerate-link-files.mjs), so two branches that each add a link
 # method never conflict here.
@@ -15,6 +38,9 @@ web/connect/schema.d.ts merge=regenerated
 web/connect/schema.json merge=regenerated
 docs/api/index.html merge=regenerated
 modules/veloqrs/src/generated/veloqrs.ts merge=regenerated
+modules/veloqrs/src/generated/veloqrs-ffi.ts merge=regenerated
+modules/veloqrs/cpp/generated/veloqrs.cpp merge=regenerated
+modules/veloqrs/cpp/generated/veloqrs.hpp merge=regenerated
 
 # Locale files take every key either side added (scripts/merge-locale-json.mjs).
 src/i18n/locales/*.json merge=locale-json

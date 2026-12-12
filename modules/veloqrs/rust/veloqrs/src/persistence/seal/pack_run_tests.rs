@@ -543,15 +543,162 @@ fn a_carried_pack_marks_its_month_backed_up_under_its_key() {
     let sealing = cheap_sealing(b"1234");
     run(&engine, dir.path(), &sealing);
 
+    let took = ["folder".to_string()];
     let other_key = [9u8; KEY_ID_LEN];
-    mark_pack_carried(&engine.db, &pack_name(&other_key, month("2023-11"))).unwrap();
-    mark_pack_carried(&engine.db, &pack_name(&sealing.key_id, month("2023-10"))).unwrap();
+    mark_pack_carried(
+        &engine.db,
+        &pack_name(&other_key, month("2023-11")),
+        &took,
+        &[],
+    )
+    .unwrap();
+    mark_pack_carried(
+        &engine.db,
+        &pack_name(&sealing.key_id, month("2023-10")),
+        &took,
+        &[],
+    )
+    .unwrap();
     let screen = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
     assert_eq!((screen.rides_backed_up, screen.months_pending), (0, 2));
 
-    mark_pack_carried(&engine.db, &pack_name(&sealing.key_id, month("2023-11"))).unwrap();
+    mark_pack_carried(
+        &engine.db,
+        &pack_name(&sealing.key_id, month("2023-11")),
+        &took,
+        &[],
+    )
+    .unwrap();
     let screen = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
     assert_eq!((screen.rides_backed_up, screen.months_pending), (2, 1));
+}
+
+fn destination_rides(engine: &PersistentEngine) -> Vec<(String, u32)> {
+    crate::persistence::screens::backup_screen_data(&engine.db)
+        .unwrap()
+        .destinations
+        .iter()
+        .map(|d| (d.id.clone(), d.rides_backed_up))
+        .collect()
+}
+
+fn carry_to(engine: &PersistentEngine, sealing: &Sealing, month_text: &str, took: &[&str]) {
+    let took: Vec<String> = took.iter().map(ToString::to_string).collect();
+    mark_pack_carried(
+        &engine.db,
+        &pack_name(&sealing.key_id, month(month_text)),
+        &took,
+        &[],
+    )
+    .unwrap();
+}
+
+/// Scenario: a folder and a server both take the first backup of November and
+/// December. A ride then joins December, and only the folder takes the month
+/// sealed again; the server misses it. The server is then pointed at another
+/// address, and the device's own copy holds no packs at all.
+///
+/// Expected behaviour: each destination answers the rides of the months it
+/// holds: the folder all four, the server the three of its older December and
+/// November, a new address none, and the device none. The library-wide count
+/// leaves December out while a destination the run reached misses it.
+#[test]
+fn each_destination_answers_the_rides_it_holds_from_the_runs_it_took() {
+    use crate::persistence::settings::set_settings_on;
+    let stamps = |webdav_to: &str| {
+        vec![(
+            "__last_backup_by_destination".to_string(),
+            format!(
+                r#"{{"device":{{"at":1,"to":"device"}},"folder":{{"at":2,"to":"f"}},"webdav":{{"at":3,"to":"{webdav_to}"}}}}"#
+            ),
+        )]
+    };
+    let engine = seeded();
+    set_settings_on(&engine.db, &stamps("https://dav.example")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    assert_eq!(
+        destination_rides(&engine),
+        [
+            ("device".to_string(), 0),
+            ("folder".to_string(), 0),
+            ("webdav".to_string(), 0)
+        ]
+    );
+
+    run(&engine, dir.path(), &sealing);
+    carry_to(&engine, &sealing, "2023-11", &["folder", "webdav"]);
+    carry_to(&engine, &sealing, "2023-12", &["folder", "webdav"]);
+    assert_eq!(
+        destination_rides(&engine),
+        [
+            ("device".to_string(), 0),
+            ("folder".to_string(), 3),
+            ("webdav".to_string(), 3)
+        ]
+    );
+
+    seed_ride(&engine.db, "d", DECEMBER + 60);
+    run(&engine, dir.path(), &sealing);
+    mark_pack_carried(
+        &engine.db,
+        &pack_name(&sealing.key_id, month("2023-12")),
+        &["folder".to_string()],
+        &["webdav".to_string()],
+    )
+    .unwrap();
+    assert_eq!(
+        destination_rides(&engine),
+        [
+            ("device".to_string(), 0),
+            ("folder".to_string(), 4),
+            ("webdav".to_string(), 3)
+        ]
+    );
+    assert_eq!(carried_months(&engine), ["2023-11"]);
+
+    set_settings_on(&engine.db, &stamps("https://other.example")).unwrap();
+    assert_eq!(
+        destination_rides(&engine),
+        [
+            ("device".to_string(), 0),
+            ("folder".to_string(), 4),
+            ("webdav".to_string(), 0)
+        ]
+    );
+}
+
+/// Scenario: both destinations took every month, then a new data key seals
+/// every month again and neither has taken the new objects yet.
+///
+/// Expected behaviour: a destination holds nothing sealed under the key the
+/// library now uses, so each answers none until it takes the new packs.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_destination_holds_nothing_under_a_key_the_library_left() {
+    use crate::persistence::settings::set_settings_on;
+    let engine = seeded();
+    set_settings_on(
+        &engine.db,
+        &[(
+            "__last_backup_by_destination".to_string(),
+            r#"{"folder":{"at":2,"to":"f"}}"#.to_string(),
+        )],
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let first = cheap_sealing(b"1234");
+    run(&engine, dir.path(), &first);
+    carry_to(&engine, &first, "2023-11", &["folder"]);
+    carry_to(&engine, &first, "2023-12", &["folder"]);
+    assert_eq!(destination_rides(&engine), [("folder".to_string(), 3)]);
+
+    let mut second = cheap_sealing(b"1234");
+    second.key_id = [9; KEY_ID_LEN];
+    run(&engine, dir.path(), &second);
+    assert_eq!(destination_rides(&engine), [("folder".to_string(), 0)]);
+    carry_to(&engine, &second, "2023-11", &["folder"]);
+    assert_eq!(destination_rides(&engine), [("folder".to_string(), 2)]);
 }
 
 #[test]

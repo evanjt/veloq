@@ -5,8 +5,8 @@ import { layout, spacing, typography } from '@/theme';
 /** Geometry of a `TrackRow` and the skeleton that stands in for it. */
 export const ROW_PREVIEW_WIDTH = 48;
 export const ROW_PREVIEW_HEIGHT = 36;
-export const ROW_MARGIN_HORIZONTAL = spacing.md;
-export const ROW_MARGIN_BOTTOM = spacing.xxs;
+export const ROW_PADDING_HORIZONTAL = spacing.md;
+const ROW_PADDING_VERTICAL = spacing.sm;
 
 /**
  * The containers a track row stands in, and its skeleton with it.
@@ -14,9 +14,21 @@ export const ROW_MARGIN_BOTTOM = spacing.xxs;
  * tall with a proximity tag as without one.
  */
 export const rowContainers = StyleSheet.create({
-  wrapper: {
-    marginHorizontal: ROW_MARGIN_HORIZONTAL,
-    marginBottom: ROW_MARGIN_BOTTOM,
+  wrapper: {},
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: layout.minTapTarget,
+    paddingHorizontal: ROW_PADDING_HORIZONTAL,
+    paddingVertical: ROW_PADDING_VERTICAL,
+  },
+  count: {
+    ...typography.caption,
+    fontVariant: ['tabular-nums'],
+    textAlign: 'right',
+  },
+  countCell: {
+    flexShrink: 0,
   },
   previewBox: {
     width: ROW_PREVIEW_WIDTH,
@@ -26,6 +38,7 @@ export const rowContainers = StyleSheet.create({
   },
   infoContainer: {
     flex: 1,
+    minWidth: 0,
     marginLeft: spacing.sm,
     marginRight: spacing.xs,
   },
@@ -35,6 +48,7 @@ export const rowContainers = StyleSheet.create({
   },
   metaRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     marginTop: spacing.xxs,
     gap: spacing.sm,

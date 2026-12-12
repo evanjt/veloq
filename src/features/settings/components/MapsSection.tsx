@@ -64,7 +64,7 @@ export function MapsSection() {
 
   // The screen's large title already says Maps, so the one card carries no label.
   return (
-    <SettingsCard spaceAbove="lg">
+    <SettingsCard>
       <View style={styles.headerRow}>
         <Txt role="bodySmallBold">{t('settings.terrain3D')}</Txt>
         <ToggleButtonRow

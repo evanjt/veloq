@@ -1,4 +1,9 @@
-import { getActivities, fixtures, getActivityMap, getActivityStreams } from '@/data/demo/fixtures';
+import {
+  getActivities,
+  fixtures,
+  getActivityMap,
+  getActivityStreams,
+} from '@/shared/demo/activity';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -24,10 +29,7 @@ const KNOWN_PACKS = new Set([
   'pack-recording-long',
 ]);
 
-const UNTIERED_FLOWS = new Set([
-  'first-sync-section-growth.yaml',
-  'backup-import-recovery-key.yaml',
-]);
+const UNTIERED_FLOWS = new Set(['first-sync-section-growth.yaml']);
 
 const flowFiles = fs
   .readdirSync(MAESTRO_DIR)
@@ -150,13 +152,13 @@ function stretchSpeeds(track: Track, times: number[], keep: (i: number) => boole
   return speeds;
 }
 
-type Fixtures = typeof import('@/data/demo/fixtures');
+type Fixtures = typeof import('@/shared/demo/activity');
 
 function activitiesOn(day: Date): Routed[] {
   jest.useFakeTimers({ now: day, doNotFake: ['setTimeout', 'setInterval', 'setImmediate'] });
   let loaded: Routed[] = [];
   jest.isolateModules(() => {
-    const fixtures: Fixtures = require('@/data/demo/fixtures');
+    const fixtures: Fixtures = require('@/shared/demo/activity');
     loaded = fixtures.getActivities() as unknown as Routed[];
   });
   jest.useRealTimers();

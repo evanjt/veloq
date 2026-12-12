@@ -21,6 +21,7 @@ import { rule as commentLineRefs } from './lib/prose/commentLineRefs.mjs';
 import { rule as emDashes } from './lib/prose/emDashes.mjs';
 import { rule as jsdocTags } from './lib/prose/jsdocTags.mjs';
 import { rule as serviceName } from './lib/prose/serviceName.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const RULES = [emDashes, serviceName, jsdocTags, commentLineRefs, auSpelling, auditIds];
 
@@ -28,8 +29,7 @@ const TRACEMATCH = 'modules/veloqrs/rust/tracematch';
 
 const args = process.argv.slice(2);
 const flag = (name) => args.indexOf(name);
-const rootAt = flag('--root');
-const root = rootAt === -1 ? process.cwd() : args[rootAt + 1];
+const root = guardRoot(import.meta.url);
 
 const wanted = [];
 args.forEach((arg, i) => {

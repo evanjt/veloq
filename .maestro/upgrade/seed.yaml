@@ -26,25 +26,9 @@ appId: ${APP_ID}
     optional: true
 
 - runFlow:
-    when:
-      visible: "Not Now"
-    commands:
-      - tapOn: "Not Now"
-- runFlow:
-    when:
-      visible: "Done"
-    commands:
-      - tapOn: "Done"
-- runFlow:
-    when:
-      visible: "Skip"
-    commands:
-      - tapOn: "Skip"
-- runFlow:
-    when:
-      visible: "Close"
-    commands:
-      - tapOn: "Close"
+    file: ../helpers/dismiss-first-run-dialogs.yaml
+    env:
+      DENY_NOTIFICATION_PROMPT: "1"
 
 - extendedWaitUntil:
     visible:

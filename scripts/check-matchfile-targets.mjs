@@ -7,8 +7,9 @@
 // app.json. A plugin that adds an Xcode target exports `targetBundleId`, the
 // function that names the target, and this guard calls it with the app's
 // identifier. Every identifier so derived, and the app's own, must appear in the
-// Matchfile's app_identifier list. A target plugin that exports no
-// `targetBundleId` is refused, because its identifier could not be checked.
+// Matchfile's app_identifier list, and the list may hold no other. A target
+// plugin that exports no `targetBundleId` is refused, because its identifier
+// could not be checked.
 //
 // Usage: node scripts/check-matchfile-targets.mjs [--root DIR]
 
@@ -72,6 +73,15 @@ for (const entry of app?.plugins ?? []) {
 for (const { id, source } of expected) {
   if (!identifiers.has(id)) {
     fail(`config/fastlane/Matchfile does not list ${id}, the bundle id of ${source}`);
+  }
+}
+
+// The list is judged both ways: an identifier no plugin adds has no target to
+// sign, and `match` fails on an App ID that was never created for it.
+const expectedIds = new Set(expected.map(({ id }) => id));
+for (const id of identifiers) {
+  if (!expectedIds.has(id)) {
+    fail(`config/fastlane/Matchfile lists ${id}, which no target in app.json adds`);
   }
 }
 

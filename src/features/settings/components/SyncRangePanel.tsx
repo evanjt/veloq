@@ -30,7 +30,6 @@ import {
 import { inform } from '@/shared/ui/dialog';
 import { Button, Txt } from '@/shared/ui';
 import { ProgressBar } from '@/shared/ui/ProgressRow';
-import { SettingsCard } from './SettingsCard';
 
 export function SyncRangePanel() {
   const { isDark } = useTheme();
@@ -118,99 +117,92 @@ export function SyncRangePanel() {
 
   return (
     <>
-      <SettingsCard>
-        {/* Timeline slider */}
-        <View style={styles.sliderWrap}>
-          <TimelineSlider
-            minDate={minDateForSlider}
-            maxDate={maxDateForSlider}
-            startDate={cachedStartDate}
-            endDate={cachedEndDate}
-            onRangeChange={handleRangeChange}
-            resetKey={resetKey}
-            isLoading={isSyncing}
-            activityCount={cacheStats.totalActivities}
-            isDark={isDark}
-            fixedEnd
-            expandOnly
+      {/* Timeline slider, labelled with the committed or proposed start */}
+      <TimelineSlider
+        minDate={minDateForSlider}
+        maxDate={maxDateForSlider}
+        startDate={cachedStartDate}
+        endDate={cachedEndDate}
+        onRangeChange={handleRangeChange}
+        resetKey={resetKey}
+        isLoading={isSyncing}
+        activityCount={cacheStats.totalActivities}
+        isDark={isDark}
+        fixedEnd
+        expandOnly
+        startLabelDate={proposedStart ?? cachedStartDate}
+      />
+
+      {/* What the proposed range costs, and what it unlocks */}
+      {proposedStart ? (
+        <View style={styles.costRow}>
+          {cost ? (
+            <Txt
+              testID="history-range-cost"
+              style={[styles.progressText, isDark && styles.progressTextDark]}
+            >
+              {t('settings.historyCost', { activities: cost.count })}
+            </Txt>
+          ) : null}
+          {cost?.kind === 'days' ? (
+            <Txt
+              testID="history-range-days"
+              style={[styles.progressText, isDark && styles.progressTextDark]}
+            >
+              {t('settings.largeHistoryDaysTitle', { count: cost.days })}
+            </Txt>
+          ) : null}
+          <Txt style={[styles.progressText, isDark && styles.progressTextDark]}>
+            {t('settings.historyUnlocks')}
+          </Txt>
+          <Button
+            testID="history-range-confirm"
+            style={styles.confirm}
+            label={t('settings.historyConfirm')}
+            onPress={confirm}
           />
         </View>
+      ) : null}
 
-        {/* What the proposed range costs, and what it unlocks */}
-        {proposedStart ? (
-          <View style={styles.costRow}>
-            {cost ? (
-              <Txt
-                testID="history-range-cost"
-                style={[styles.progressText, isDark && styles.progressTextDark]}
-              >
-                {t('settings.historyCost', { activities: cost.count })}
+      {/* The range's tracks, owed or downloading */}
+      {progress ? (
+        <View
+          style={[
+            styles.progressRow,
+            {
+              backgroundColor: isDark
+                ? colorWithOpacity(palette.actionPrimary, opacity.tint2)
+                : colorWithOpacity(palette.actionPrimary, opacity.tint1),
+            },
+          ]}
+        >
+          <ProgressBar
+            done={progress.done}
+            total={progress.total}
+            label={progress.label}
+            fillTestID="settings-sync-range-progress-fill"
+          />
+          <Txt style={[styles.progressText, isDark && styles.progressTextDark]}>
+            {progress.label}
+            {progress.detail ? ` (${progress.detail})` : null}
+          </Txt>
+          {limitLines ? (
+            <>
+              <Txt style={[styles.progressText, isDark && styles.progressTextDark]}>
+                {limitLines.today}
               </Txt>
-            ) : null}
-            {cost?.kind === 'days' ? (
-              <Txt
-                testID="history-range-days"
-                style={[styles.progressText, isDark && styles.progressTextDark]}
-              >
-                {t('settings.largeHistoryDaysTitle', { count: cost.days })}
+              <Txt role="caption" tone="secondary" testID="settings-sync-range-limit-reset">
+                {limitLines.reset}
               </Txt>
-            ) : null}
-            <Txt style={[styles.progressText, isDark && styles.progressTextDark]}>
-              {t('settings.historyUnlocks')}
-            </Txt>
-            <Button
-              testID="history-range-confirm"
-              style={styles.confirm}
-              label={t('settings.historyConfirm')}
-              onPress={confirm}
-            />
-          </View>
-        ) : null}
-
-        {/* The range's tracks, owed or downloading */}
-        {progress ? (
-          <View
-            style={[
-              styles.progressRow,
-              {
-                backgroundColor: isDark
-                  ? colorWithOpacity(palette.actionPrimary, opacity.tint2)
-                  : colorWithOpacity(palette.actionPrimary, opacity.tint1),
-              },
-            ]}
-          >
-            <ProgressBar
-              done={progress.done}
-              total={progress.total}
-              label={progress.label}
-              fillTestID="settings-sync-range-progress-fill"
-            />
-            <Txt style={[styles.progressText, isDark && styles.progressTextDark]}>
-              {progress.label}
-              {progress.detail ? ` (${progress.detail})` : null}
-            </Txt>
-            {limitLines ? (
-              <>
-                <Txt style={[styles.progressText, isDark && styles.progressTextDark]}>
-                  {limitLines.today}
-                </Txt>
-                <Txt role="caption" tone="secondary" testID="settings-sync-range-limit-reset">
-                  {limitLines.reset}
-                </Txt>
-              </>
-            ) : null}
-          </View>
-        ) : null}
-      </SettingsCard>
+            </>
+          ) : null}
+        </View>
+      ) : null}
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  sliderWrap: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
   costRow: {
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.sm,

@@ -162,7 +162,7 @@ require('./jest.vaultGlobals');
 // files and test the transfer, not the seal. A suite that tests the unsaved
 // key, or a sealed run, installs its own source, or none.
 beforeEach(() => {
-  const { setBackupSealSource } = require('@/features/settings/lib/backupSeal');
+  const { setBackupSealSource } = require('@/features/settings/lib/backup/backupSeal');
   setBackupSealSource(async () => undefined);
 });
 

@@ -161,6 +161,37 @@ export const sportFamilyColours = {
   dark: sportFamilySteps(colourTokens.dark),
 } as const;
 
+/** Every name the storage bar's key can print. A key, never a literal. */
+export type StorageLabelKey =
+  | 'settings.storageDatabase'
+  | 'settings.storageHeatmap'
+  | 'settings.storageVector'
+  | 'settings.storageGround'
+  | 'settings.storagePreviews'
+  | 'settings.storageBackups'
+  | 'settings.storageOther';
+
+function storageHues(t: Tokens): Record<StorageLabelKey, string> {
+  return {
+    'settings.storageDatabase': t['storage-database'],
+    'settings.storageHeatmap': t['storage-heatmap'],
+    'settings.storageVector': t['storage-vector'],
+    'settings.storageGround': t['storage-ground'],
+    'settings.storagePreviews': t['storage-previews'],
+    'settings.storageBackups': t['storage-backups'],
+    'settings.storageOther': t['storage-other'],
+  };
+}
+
+// Each storage category's own hue, kept wherever the category is drawn: the
+// breakdown bar and its key. Other is grey because it is the remainder of the
+// app's total, not a category. The hues are marks on the card surface and take
+// no label.
+export const storagePalette = {
+  light: storageHues(colourTokens.light),
+  dark: storageHues(colourTokens.dark),
+} as const;
+
 // =============================================================================
 // SECTION OVERLAY PALETTE
 // =============================================================================

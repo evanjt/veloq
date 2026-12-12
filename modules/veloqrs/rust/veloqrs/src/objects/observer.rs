@@ -504,18 +504,62 @@ fn deliver(queued: &Queued) {
 #[cfg(test)]
 pub(crate) mod recorder {
     use super::EngineObserver;
+    use crate::persistence::PERSISTENT_ENGINE;
     use crate::poison::Recover;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+    use std::time::{Duration, Instant};
+
+    /// How long `wait_for` lets a missing announcement hold the run up.
+    const WAIT_BOUND: Duration = Duration::from_secs(30);
+
+    /// How long a track read at an announcement waits for the engine lock.
+    /// Three orders of magnitude over the milliseconds a neighbour's hold
+    /// takes, and a lock the announcing thread still holds never clears
+    /// however long this is.
+    const TRACK_READ_CEILING: Duration = Duration::from_secs(2);
+
+    /// One `gps_track_stored` announcement as the engine stood inside it: the
+    /// activity, whether the write lock was free for the announcing thread to
+    /// take, and how many points the track held.
+    pub(crate) type TrackRead = (String, bool, usize);
 
     pub(crate) struct Recorder {
         events: Mutex<Vec<String>>,
+        heard: Condvar,
+        track_reads: Option<Mutex<Vec<TrackRead>>>,
     }
 
     impl Recorder {
         pub(crate) fn new() -> Arc<Self> {
             Arc::new(Self {
                 events: Mutex::new(Vec::new()),
+                heard: Condvar::new(),
+                track_reads: None,
             })
+        }
+
+        /// As `new`, and also reads the engine inside each `gps_track_stored`
+        /// announcement, for the tests that assert what the engine held at
+        /// that point. Opt-in: a read under a lock the announcing thread
+        /// holds waits the full ceiling, so the other tests do not take it.
+        pub(crate) fn reading_tracks() -> Arc<Self> {
+            Arc::new(Self {
+                events: Mutex::new(Vec::new()),
+                heard: Condvar::new(),
+                track_reads: Some(Mutex::new(Vec::new())),
+            })
+        }
+
+        /// The track reads taken at each `gps_track_stored` announcement so
+        /// far, once the announcements queued so far have been delivered.
+        /// Panics unless the recorder was made by `reading_tracks`.
+        pub(crate) fn track_reads(&self) -> Vec<TrackRead> {
+            super::flush();
+            self.track_reads
+                .as_ref()
+                .expect("track_reads needs a recorder made by reading_tracks")
+                .lock_recover()
+                .clone()
         }
 
         /// What it has heard once every announcement queued so far has been
@@ -527,11 +571,70 @@ pub(crate) mod recorder {
         /// or not something was announced.
         pub(crate) fn events(&self) -> Vec<String> {
             super::flush();
-            self.events.lock_recover().clone()
+            self.lock().clone()
+        }
+
+        /// How many announcements named exactly `name` have arrived once every
+        /// announcement queued so far has been delivered.
+        pub(crate) fn count(&self, name: &str) -> usize {
+            super::flush();
+            self.lock().iter().filter(|event| *event == name).count()
+        }
+
+        /// Block until `count` announcements named `name` have arrived, and
+        /// panic if they have not within the bound. The wait is on the
+        /// delivery itself, so it does not need the queue drained first.
+        pub(crate) fn wait_for(&self, name: &str, count: usize) {
+            let deadline = Instant::now() + WAIT_BOUND;
+            let mut events = self.lock();
+            while events.iter().filter(|event| *event == name).count() < count {
+                let left = deadline.saturating_duration_since(Instant::now());
+                assert!(
+                    !left.is_zero(),
+                    "{name} was announced {} times, expected {count}",
+                    events.iter().filter(|event| *event == name).count()
+                );
+                events = self
+                    .heard
+                    .wait_timeout(events, left)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
+            }
+        }
+
+        fn lock(&self) -> MutexGuard<'_, Vec<String>> {
+            self.events.lock_recover()
         }
 
         fn push(&self, event: &str) {
-            self.events.lock_recover().push(event.to_string());
+            self.lock().push(event.to_string());
+            self.heard.notify_all();
+        }
+    }
+
+    /// The track's point count, read once the engine lock is free for this
+    /// thread to take, and whether it was free.
+    ///
+    /// A `Mutex` is not reentrant, so a lock this thread still holds is never
+    /// free, and no amount of retrying finds it so. A neighbour's hold is
+    /// milliseconds and frees on its own. Retrying up to the ceiling tells the
+    /// two apart by waiting, not by timing, and reports a lock still busy at
+    /// the ceiling as busy rather than hanging.
+    fn read_track_once_free(activity_id: &str) -> (bool, usize) {
+        let until = Instant::now() + TRACK_READ_CEILING;
+        loop {
+            if let Ok(mut guard) = PERSISTENT_ENGINE.try_lock() {
+                let points = guard
+                    .as_mut()
+                    .and_then(|engine| engine.get_gps_track(activity_id))
+                    .map(|track| track.len())
+                    .unwrap_or(0);
+                return (true, points);
+            }
+            if Instant::now() >= until {
+                return (false, 0);
+            }
+            std::thread::sleep(Duration::from_millis(2));
         }
     }
 
@@ -552,6 +655,12 @@ pub(crate) mod recorder {
             self.push(&format!("time_streams_stored:{}", activity_ids.join(",")));
         }
         fn gps_track_stored(&self, activity_id: String) {
+            if let Some(reads) = &self.track_reads {
+                let (free, points) = read_track_once_free(&activity_id);
+                reads
+                    .lock_recover()
+                    .push((activity_id.clone(), free, points));
+            }
             self.push(&format!("gps_track_stored:{activity_id}"));
         }
         fn gps_tracks_mutated(&self, activity_ids: Vec<String>) {

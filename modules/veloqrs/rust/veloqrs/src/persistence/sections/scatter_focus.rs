@@ -3,12 +3,16 @@
 //! One stopped attempt would otherwise stretch the axis until the rest sit in
 //! a line, so the range covers the 5th to 95th percentile of the direction's
 //! counted attempts, widened to hold the record and the highlighted attempt,
-//! and padded. A point past it is flagged on the side it lies, and the screen
-//! draws it at the edge. A section ranges on speed and a route on time, the
-//! axis each screen draws.
+//! and padded. A counted point past it is flagged on the side it lies, and the
+//! screen draws it at the edge. An attempt outside the distance band is never
+//! flagged or counted: inside the range it is drawn as it is, and past the
+//! range it is not drawn at all. The range holds counted attempts at any
+//! count; an outside-band attempt sets it only when none is counted. A section ranges on speed and a route on
+//! time, the axis each screen draws.
 
 use crate::{
-    FfiFocusRange, FfiOffScale, FfiPerformanceSubject, FfiScatterFocus, FfiSectionChartPoint,
+    FfiFocusRange, FfiOffScale, FfiPerformanceSubject, FfiRecordStep, FfiScatterFocus,
+    FfiSectionChartPoint,
 };
 
 /// Lower and upper percentile of the counted attempts the range covers.
@@ -18,7 +22,7 @@ const HIGH_PERCENTILE: f64 = 0.95;
 /// Fewest counted attempts a direction needs before any is flagged. Below
 /// ten, the 5th and 95th percentiles sit within one attempt of the fastest
 /// and slowest, so trimming would cut a real attempt rather than a tail; the
-/// range then holds every point.
+/// range then holds every counted point.
 const MIN_TRIMMED_ATTEMPTS: usize = 10;
 
 /// Share of the range's span added at each end.
@@ -59,6 +63,45 @@ fn side(value: f64, range: &FfiFocusRange, subject: FfiPerformanceSubject) -> Ff
     }
 }
 
+/// Where `point` lies against its direction's `range`. An attempt outside the
+/// distance band is never past the range, so it is never flagged.
+fn flag(
+    point: &FfiSectionChartPoint,
+    range: &FfiFocusRange,
+    subject: FfiPerformanceSubject,
+) -> FfiOffScale {
+    if point.outside_distance_band {
+        FfiOffScale::None
+    } else {
+        side(axis_value(point, subject), range, subject)
+    }
+}
+
+/// The range of the direction `point` belongs to, if that direction has one.
+fn range_of<'a>(
+    focus: &'a FfiScatterFocus,
+    point: &FfiSectionChartPoint,
+) -> Option<&'a FfiFocusRange> {
+    if point.direction == "reverse" {
+        focus.reverse.as_ref()
+    } else {
+        focus.forward.as_ref()
+    }
+}
+
+/// Whether the scatter leaves `point` undrawn: an attempt outside the distance
+/// band that lies past its direction's range. The attempt list keeps it.
+pub(crate) fn is_undrawn(
+    point: &FfiSectionChartPoint,
+    focus: &FfiScatterFocus,
+    subject: FfiPerformanceSubject,
+) -> bool {
+    point.outside_distance_band
+        && range_of(focus, point).is_some_and(|range| {
+            side(axis_value(point, subject), range, subject) != FfiOffScale::None
+        })
+}
+
 /// One direction's range over its drawn points, or `None` with no point.
 fn direction_range(
     drawn: &[&FfiSectionChartPoint],
@@ -79,10 +122,15 @@ fn direction_range(
             quantile(&counted, HIGH_PERCENTILE),
         )
     } else {
-        let all = values(&mut drawn.iter());
+        // Outside-band attempts set the range only when no attempt is counted.
+        let held = if counted.is_empty() {
+            values(&mut drawn.iter())
+        } else {
+            counted
+        };
         (
-            all.iter().copied().reduce(f64::min)?,
-            all.iter().copied().reduce(f64::max)?,
+            held.iter().copied().reduce(f64::min)?,
+            held.iter().copied().reduce(f64::max)?,
         )
     };
     // The record and the highlighted attempt are what the screen is about, so
@@ -106,6 +154,8 @@ fn direction_range(
         high_pace: None,
         low_pace: None,
         mid_pace: None,
+        pace_ticks_metric: Vec::new(),
+        pace_ticks_imperial: Vec::new(),
         low: low - pad,
         high: high + pad,
         slow_count: 0,
@@ -138,7 +188,7 @@ pub(crate) fn scatter_focus(
             focus.forward.as_mut()
         };
         let Some(range) = range else { continue };
-        point.off_scale = side(axis_value(point, subject), range, subject);
+        point.off_scale = flag(point, range, subject);
         match point.off_scale {
             FfiOffScale::Slow => range.slow_count += 1,
             FfiOffScale::Fast => range.fast_count += 1,
@@ -146,6 +196,33 @@ pub(crate) fn scatter_focus(
         }
     }
     focus
+}
+
+/// Fewest record steps inside the range for the progression to be returned.
+const MIN_PROGRESSION_STEPS: usize = 2;
+
+/// Empties `steps` unless at least two of them lie inside `range`, on the axis
+/// the screen draws: one step is a point, not a staircase.
+pub(crate) fn limit_progression(
+    steps: &mut Vec<FfiRecordStep>,
+    range: Option<&FfiFocusRange>,
+    subject: FfiPerformanceSubject,
+) {
+    let inside = range.map_or(0, |range| {
+        steps
+            .iter()
+            .filter(|step| {
+                let value = match subject {
+                    FfiPerformanceSubject::Section => step.speed,
+                    FfiPerformanceSubject::Route => step.section_time,
+                };
+                (range.low..=range.high).contains(&value)
+            })
+            .count()
+    });
+    if inside < MIN_PROGRESSION_STEPS {
+        steps.clear();
+    }
 }
 
 /// Flag `points` against a focus already taken, counting none of them: the
@@ -156,14 +233,8 @@ pub(crate) fn flag_against(
     subject: FfiPerformanceSubject,
 ) {
     for point in points.iter_mut() {
-        let range = if point.direction == "reverse" {
-            focus.reverse.as_ref()
-        } else {
-            focus.forward.as_ref()
-        };
-        point.off_scale = range.map_or(FfiOffScale::None, |range| {
-            side(axis_value(point, subject), range, subject)
-        });
+        point.off_scale =
+            range_of(focus, point).map_or(FfiOffScale::None, |range| flag(point, range, subject));
     }
 }
 

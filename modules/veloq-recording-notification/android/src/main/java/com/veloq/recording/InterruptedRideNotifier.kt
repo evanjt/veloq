@@ -3,6 +3,7 @@ package com.veloq.recording
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.os.Build
 import androidx.core.app.NotificationCompat
 
 private const val PREFERENCES = "veloq-recording-interrupted"
@@ -52,9 +53,12 @@ object InterruptedRideNotifier {
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
     // Default importance, unlike the silent service channel: the rider's phone
     // is in a pocket, and a ride that stopped recording is worth a sound.
-    manager.createNotificationChannel(
-      NotificationChannel(CHANNEL_ID, notice.channel, NotificationManager.IMPORTANCE_DEFAULT)
-    )
+    // Channels exist from Android 8 (API 26); the minimum is 24.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      manager.createNotificationChannel(
+        NotificationChannel(CHANNEL_ID, notice.channel, NotificationManager.IMPORTANCE_DEFAULT)
+      )
+    }
     manager.notify(NOTICE_TAG, NOTICE_ID, build(context, notice))
   }
 

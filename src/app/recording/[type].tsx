@@ -18,17 +18,20 @@ import {
   useRecordingPreferences,
   fieldsForMode,
   RecordingMap,
+  MapWaitingStrip,
+  positionOf,
   ConnectedDataFieldGrid,
   ControlBar,
   ManualEntry,
+  MapCollapseControl,
   TimerHeader,
   StatusSlot,
   UnlockTrack,
-  IndoorDisplay,
   useLocationPermission,
   useRecordingScreenState,
   useRecordingScreenColors,
   useRecordingColumnLayout,
+  tileModeOf,
   useRecordingLock,
   useStatusPulseAnimation,
   useGpsWarningClearEffect,
@@ -55,10 +58,7 @@ import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { useSensorSession, useSensorIssue } from '@/features/sensors';
 import { useNearbyRouteOverlay } from '@/shared/app/useNearbyRouteOverlay';
 import { spacing, themePalette } from '@/theme';
-import type { ActivityTypeSheetInput } from '@/app/sheets/activity-type';
-import type { FieldPickerSheetInput } from '@/app/sheets/field-picker';
-import type { RouteOverlaySheetInput } from '@/app/sheets/route-overlay';
-import type { ActivityType, DataFieldType } from '@/types';
+import type { ActivityType } from '@/types';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { useAnnounceOnAppear } from '@/shared/ui/useAnnounceOnAppear';
 
@@ -128,12 +128,14 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
   const { gpsWarning, gpsWarningOpensSettings, setGpsWarning, splitBanner, setSplitBanner } =
     useRecordingScreenState();
 
-  const { textPrimary, textSecondary, bg, surface, border } = useRecordingScreenColors();
+  const { textPrimary, textSecondary, bg, surface } = useRecordingScreenColors();
   const { isDark } = useTheme();
   const palette = themePalette(isDark);
 
   const dataFields = useRecordingPreferences((s) => s.dataFields);
   const setSlotField = useRecordingPreferences((s) => s.setSlotField);
+  const mapCollapsedByMode = useRecordingPreferences((s) => s.mapCollapsed);
+  const setMapCollapsed = useRecordingPreferences((s) => s.setMapCollapsed);
 
   const statusPulse = useStatusPulseAnimation(status);
   const { isLocked, lock, unlock } = useRecordingLock(status);
@@ -141,6 +143,7 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
   // The location watch, the indoor tick, auto-pause and the crash backup are
   // owned by the recording session, so the screen only reads what they publish.
   const currentLocation = useRecordingLiveStore((s) => s.currentLocation);
+  const entryFix = useRecordingLiveStore((s) => s.entryFix);
   const accuracy = useRecordingLiveStore((s) => s.accuracy);
   const autoPaused = useRecordingLiveStore((s) => s.autoPaused);
   const backgroundTrackingFailed = useRecordingLiveStore((s) => s.backgroundTrackingFailed);
@@ -187,7 +190,6 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
   const openReview = useCallback(() => navigateTo('/recording/review'), []);
   const openSensorPairing = useCallback(() => navigateTo('/sensor-settings'), []);
   const dismissGpsWarning = useCallback(() => setGpsWarning(null), [setGpsWarning]);
-  const column = useRecordingColumnLayout();
   const bottomPadding = bottomClearance;
   const unlockTrackStyle = useMemo(
     () => ({ paddingTop: spacing.sm, paddingBottom: bottomPadding }),
@@ -211,12 +213,26 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
     () => fieldsForMode(dataFields, mode, currentActivityType),
     [dataFields, mode, currentActivityType]
   );
+  const mapCollapsed = mapCollapsedByMode[mode] ?? false;
+  const toggleMapCollapsed = useCallback(
+    () => setMapCollapsed(mode, !mapCollapsed),
+    [setMapCollapsed, mode, mapCollapsed]
+  );
+  // Until a fix lands there is nothing to place the map on: the slot takes the
+  // collapsed height under a waiting strip, and the athlete's own choice returns
+  // with the first fix.
+  const waitingForFix = positionOf(currentLocation) === null && positionOf(entryFix) === null;
+  const column = useRecordingColumnLayout({
+    mode,
+    fieldCount: effectiveFields.length,
+    mapCollapsed: mapCollapsed || waitingForFix,
+  });
 
   // In-place tile customisation (long-press a tile while unlocked)
   const openSheet = useSheetOpener();
   const editField = useCallback(
     async (index: number) => {
-      const result = await openSheet<FieldPickerSheetInput, DataFieldType>('sheets/field-picker', {
+      const result = await openSheet('sheets/field-picker', {
         selectedField: effectiveFields[index] ?? null,
       });
       if (result.kind === 'selected') setSlotField(mode, index, result.value, currentActivityType);
@@ -225,7 +241,7 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
   );
 
   const openTypePicker = useCallback(async () => {
-    const result = await openSheet<ActivityTypeSheetInput, ActivityType>('sheets/activity-type', {
+    const result = await openSheet('sheets/activity-type', {
       selectedType: currentActivityType,
       mode: 'recording',
     });
@@ -233,7 +249,7 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
   }, [openSheet, currentActivityType, handleChangeType]);
 
   const openRoutePicker = useCallback(async () => {
-    const result = await openSheet<RouteOverlaySheetInput, string | null>('sheets/route-overlay', {
+    const result = await openSheet('sheets/route-overlay', {
       activityType: currentActivityType,
       selectedRouteId: followedRouteId,
       nearby: nearbyRoutes,
@@ -376,31 +392,46 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
         {/* The map stays mounted at zero height rather than unmounting */}
         <View
           testID="recording-map-slot"
-          style={column.mapHeight === null ? styles.mainContent : { height: column.mapHeight }}
+          style={[
+            styles.mapSlot,
+            column.mapHeight === null ? styles.mainContent : { height: column.mapHeight },
+          ]}
           pointerEvents={isLocked ? 'none' : 'auto'}
         >
           {mode === 'gps' ? (
-            <RecordingMap
-              coordinates={coordinates}
-              coordinateCount={latlngLength}
-              currentLocation={currentLocation}
-              nearbyRoutes={nearbyRoutes}
-              followedRoute={followedRoute}
-              onFollowRoute={chooseRoute}
-              onStopFollowing={stopFollowing}
-              onOpenRoutePicker={openRoutePicker}
-              style={styles.map}
-            />
-          ) : (
-            <IndoorDisplay activityType={currentActivityType} surface={surface} border={border} />
-          )}
+            <>
+              <RecordingMap
+                coordinates={coordinates}
+                coordinateCount={latlngLength}
+                currentLocation={currentLocation}
+                entryFix={entryFix}
+                nearbyRoutes={nearbyRoutes}
+                followedRoute={followedRoute}
+                onFollowRoute={chooseRoute}
+                onStopFollowing={stopFollowing}
+                onOpenRoutePicker={openRoutePicker}
+                style={styles.map}
+              />
+              {waitingForFix ? <MapWaitingStrip surface={surface} color={textSecondary} /> : null}
+              {column.mapHeight && !waitingForFix ? (
+                <MapCollapseControl
+                  collapsed={mapCollapsed}
+                  onToggle={toggleMapCollapsed}
+                  surface={surface}
+                  color={textPrimary}
+                />
+              ) : null}
+            </>
+          ) : null}
         </View>
 
-        <View testID="recording-column-tiles" onLayout={column.onTilesLayout}>
+        <View testID="recording-column-tiles">
           <ConnectedDataFieldGrid
             fields={effectiveFields}
+            rowHeight={column.tileRowHeight}
             isMetric={isMetric}
             activityType={currentActivityType}
+            mode={tileModeOf(mode)}
             onLongPressField={isLocked ? undefined : editField}
             onEmptySensorTap={isLocked ? undefined : openSensorPairing}
           />

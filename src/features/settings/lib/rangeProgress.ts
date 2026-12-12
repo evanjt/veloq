@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 import type { LibraryCoverage, FfiTrackStage } from 'veloqrs';
 
-import { formatTrackStage } from '@/features/maps';
+import { formatTrackStage } from '@/shared/format/syncProgress';
 
 /** What the range panel's progress row draws. */
 interface RangeProgress {

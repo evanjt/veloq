@@ -22,7 +22,6 @@ import {
   BodyNotDownloaded,
   EmptyState,
   ErrorState,
-  ExplanationCard,
   PeriodPicker,
   useScrollEndInset,
   Spinner,
@@ -36,7 +35,6 @@ import { SyncState } from 'veloqrs';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import type { StrengthPeriod, MuscleVolume } from '@/types';
 import { PERIOD_LABEL_KEYS, DEFAULT_PERIOD } from '@/shared/app/period';
-import { strengthExplanation } from '../lib/aboutCopy';
 
 interface StrengthTabProps {
   /**
@@ -233,6 +231,7 @@ export const StrengthTab = React.memo(function StrengthTab({
           <StrengthBodyDiagram
             bodyData={bodyData}
             volumes={summary?.muscleVolumes}
+            periodLabel={periodLabel}
             gender={gender}
             shadeCeilings={shadeCeilings}
             selectedVolume={selectedVolume}
@@ -263,8 +262,6 @@ export const StrengthTab = React.memo(function StrengthTab({
           ) : null}
 
           <StrengthBalanceView visibleBalancePairs={visibleBalancePairs} />
-
-          <ExplanationCard {...strengthExplanation(t)} testID="strength-explanation" />
         </>
       )}
     </ScrollView>

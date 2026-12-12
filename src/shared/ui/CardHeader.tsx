@@ -56,10 +56,18 @@ export interface CardHeaderProps {
   title: string;
   /** A caption under the title that qualifies it, such as the span it covers. */
   subtitle?: string | undefined;
+  /**
+   * Caps the subtitle at this many lines and holds that many lines of height,
+   * so a caption that changes length moves nothing below the header. Unset, the
+   * subtitle wraps to whatever it takes.
+   */
+  subtitleLines?: number | undefined;
   /** A control or figure at the trailing edge: a picker, a count, a value. */
   accessory?: React.ReactNode;
   /** A glyph before the title that marks what the card is about. */
   leading?: React.ReactNode;
+  /** A control set beside the title text, such as an info button for the card's method. */
+  titleAccessory?: React.ReactNode;
   /** The one figure the card leads with, drawn at the trailing edge, formatted with its unit. */
   value?: string | undefined;
   /** The way the value moved, drawn as an arrow before it. Ignored without a value. */
@@ -74,8 +82,10 @@ export interface CardHeaderProps {
 export function CardHeader({
   title,
   subtitle,
+  subtitleLines,
   accessory,
   leading,
+  titleAccessory,
   value,
   trend,
   onValuePress,
@@ -119,20 +129,36 @@ export function CardHeader({
       </Stack>
     ) : null;
 
+  const heading = (
+    <Text
+      testID={testID ? `${testID}-title` : undefined}
+      accessibilityRole="header"
+      accessibilityLabel={headingLabel}
+      style={[styles.title, { color: palette.textPrimary }]}
+    >
+      {title}
+    </Text>
+  );
+
   const titleBlock = (
     <View style={styles.titleBlock}>
-      <Text
-        testID={testID ? `${testID}-title` : undefined}
-        accessibilityRole="header"
-        accessibilityLabel={headingLabel}
-        style={[styles.title, { color: palette.textPrimary }]}
-      >
-        {title}
-      </Text>
+      {titleAccessory == null ? (
+        heading
+      ) : (
+        <View style={styles.titleLine}>
+          {heading}
+          {titleAccessory}
+        </View>
+      )}
       {subtitle != null && (
         <Text
           testID={testID ? `${testID}-subtitle` : undefined}
-          style={[styles.subtitle, { color: palette.textSecondary }]}
+          numberOfLines={subtitleLines}
+          style={[
+            styles.subtitle,
+            subtitleLines != null && { minHeight: subtitleLines * typography.caption.lineHeight },
+            { color: palette.textSecondary },
+          ]}
         >
           {subtitle}
         </Text>
@@ -178,6 +204,12 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   titleBlock: {
+    flexShrink: 1,
+  },
+  titleLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
     flexShrink: 1,
   },
   leadingBlock: {

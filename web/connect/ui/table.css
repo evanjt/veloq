@@ -240,6 +240,17 @@
   color: var(--colour-text-secondary);
 }
 
+/* A group's head row: the label and its count under the primary column, the subtotals under the
+   figure columns, set apart from the rows it opens onto. */
+[data-kit='table'] tbody tr[data-group-head] {
+  background: var(--colour-surface-raised);
+  font-weight: var(--web-type-title-weight);
+}
+
+[data-kit='table'] tr[data-group-head] [data-group-count] {
+  color: var(--colour-text-secondary);
+}
+
 /* A row that opens its page shows a pointer, and its primary link is stretched over the
    whole row so a click anywhere, a ctrl-click and a middle click all reach the browser. */
 [data-kit='table'][data-open] tbody tr {
@@ -424,7 +435,7 @@
 [data-kit='table'] :is(th, td)[data-pinned] {
   position: sticky;
   inset-inline-start: 0;
-  z-index: 1;
+  z-index: var(--layer-raised);
   background: var(--colour-surface);
 }
 

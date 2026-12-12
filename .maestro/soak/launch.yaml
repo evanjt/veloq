@@ -1,5 +1,8 @@
 # Open the app on the home screen. A session left signed in is kept as found,
 # and a signed-out app enters demo mode, which does not survive a relaunch.
+# The first-run helper is not used here: it taps any visible "Close", and the
+# sync-error banner, mounted above every screen, shows one over the home screen
+# while a sync has failed. The ladder leaves that banner as found.
 appId: ${APP_ID}
 ---
 - launchApp:

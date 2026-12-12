@@ -128,6 +128,7 @@ export function getFitnessScreenData(
       previousCoverage: RangeCoverage.NotFetched,
     };
     return {
+      hasNewBestEfforts: false,
       blocks: [],
       ftpTrend: EMPTY_FTP_TREND,
       ftpTrendCoverage: RangeCoverage.NotFetched,
@@ -473,6 +474,14 @@ export function getPaceCurve(
 export function getBestEffortsData(host: DelegateHost, days: number): FfiBestEffortsData | null {
   if (!host.ready) return null;
   return host.timed('getBestEffortsData', () => host.engine.fitness().getBestEffortsData(days));
+}
+
+/**
+ * Begin a visit to the Best Efforts page. The bests that are new since the last
+ * visit are marked in the reads that follow, and the next visit finds none.
+ */
+export function beginBestEffortsVisit(host: DelegateHost): void {
+  host.write('beginBestEffortsVisit', () => host.engine.fitness().beginBestEffortsVisit());
 }
 
 /** An activity's laps, or null if its body was never fetched or will not parse. */

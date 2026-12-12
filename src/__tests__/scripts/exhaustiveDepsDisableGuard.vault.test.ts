@@ -8,6 +8,7 @@ import { gitFreeEnv, initFixtureRepo } from '../__shared__/gitFixture';
 const ROOT = join(__dirname, '../../..');
 const SCRIPT = join(ROOT, 'scripts/lint-exhaustive-deps-disables.mjs');
 const SOURCES = join(ROOT, 'scripts/lib/indexedSources.mjs');
+const GUARD_ARGS = join(ROOT, 'scripts/lib/guardArgs.mjs');
 const roots: string[] = [];
 
 function runGuard(source: string, file = 'src/effect.ts'): { status: number; output: string } {
@@ -17,6 +18,7 @@ function runGuard(source: string, file = 'src/effect.ts'): { status: number; out
   mkdirSync(join(root, file, '..'), { recursive: true });
   writeFileSync(join(root, 'scripts/lint-exhaustive-deps-disables.mjs'), readFileSync(SCRIPT));
   writeFileSync(join(root, 'scripts/lib/indexedSources.mjs'), readFileSync(SOURCES));
+  writeFileSync(join(root, 'scripts/lib/guardArgs.mjs'), readFileSync(GUARD_ARGS));
   writeFileSync(join(root, file), source);
   initFixtureRepo(root);
   try {

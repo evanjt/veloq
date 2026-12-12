@@ -23,7 +23,7 @@ import { CardHeader } from './CardHeader';
 import { Icon, type IconName } from './Icon';
 
 /** One answer the card offers, drawn as a small button. */
-export interface OfferAction {
+interface OfferAction {
   label: string;
   onPress: ButtonProps['onPress'];
   testID?: string;
@@ -31,7 +31,7 @@ export interface OfferAction {
   loading?: boolean;
 }
 
-export interface OfferCardProps {
+interface OfferCardProps {
   title: string;
   /** The glyph before the title that marks what the offer is about. */
   icon: IconName;
@@ -66,7 +66,7 @@ export function OfferCard({
 
   return (
     <View testID={testID} accessibilityRole={alert ? 'alert' : undefined}>
-      <Card variant="raised">
+      <Card variant="flat">
         <CardHeader
           title={title}
           leading={<Icon name={icon} size={iconSize.lg} color={palette.textPrimary} />}
@@ -93,7 +93,7 @@ export function OfferCard({
   );
 }
 
-export interface OfferLineProps {
+interface OfferLineProps {
   children: React.ReactNode;
   /** `primary` for the thing the offer names, such as the backup it found; `secondary` otherwise. */
   tone?: 'primary' | 'secondary';

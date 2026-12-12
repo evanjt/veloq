@@ -16,12 +16,11 @@ import { fireEvent, render, screen, within } from '@testing-library/react-native
 import { decodeCoords, type FfiMergeCandidate } from 'veloqrs';
 
 import MergeConfirmSheet from '@/app/sheets/merge-confirm';
-import { openSheet } from '@/shared/app/sheetRequest';
+import { openSheet, type SheetContracts, type SheetRoute } from '@/shared/app/sheetRequest';
 import { sheetScrollPlacement } from '../__shared__/sheetScrollPlacement';
 import { rootScreenLayout } from '@/shared/ui/rootScreenLayout';
 import { i18n, initialiseI18n } from '@/i18n';
 import { formatPercent } from '@/shared/format/number';
-import type { MergeConfirmSheetInput, MergeConfirmSheetResult } from '@/features/routes';
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -29,7 +28,6 @@ const mockPreviewDropped = jest.fn();
 let mockParams: { request?: string } = {};
 let mockIsMetric = true;
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: {
@@ -70,19 +68,19 @@ const MAIN = {
 const OTHER = candidate();
 const THIRD = candidate({ sectionId: 'sec-c', name: 'Third Climb', visitCount: 9 });
 
-async function open<I, R>(route: string, input: I, Sheet: React.ComponentType) {
-  const result = openSheet<I, R>(route, input);
+async function open<K extends SheetRoute>(
+  route: K,
+  input: SheetContracts[K]['input'],
+  Sheet: React.ComponentType
+) {
+  const result = openSheet(route, input);
   mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
   const tree = await render(rootScreenLayout({ route: { name: route }, children: <Sheet /> }));
   return { result, tree };
 }
 
 const openMerge = (candidates: FfiMergeCandidate[], primary = MAIN) =>
-  open<MergeConfirmSheetInput, MergeConfirmSheetResult>(
-    'sheets/merge-confirm',
-    { primary, candidates },
-    MergeConfirmSheet
-  );
+  open('sheets/merge-confirm', { primary, candidates }, MergeConfirmSheet);
 
 const iconNames = () =>
   screen.UNSAFE_getAllByType(MaterialCommunityIcons).map((icon) => icon.props.name as string);

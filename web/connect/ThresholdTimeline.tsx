@@ -102,7 +102,8 @@ export function ThresholdTimeline({ history, now }: { history: ThresholdHistory;
   const { t, i18n } = useTranslation();
   const sports = historySports(history);
   const [chosen, setChosen] = useState<string | null>(null);
-  const [lit, setLit] = useState<number | null>(null);
+  const [tableLit, setLit] = useState<number | null>(null);
+  const [under, setUnder] = useState<{ ms: number; field?: ChangeField } | null>(null);
   const sport = chosen && sports.includes(chosen) ? chosen : (sports[0] ?? null);
 
   const units = unitSystemNow();
@@ -120,6 +121,12 @@ export function ThresholdTimeline({ history, now }: { history: ThresholdHistory;
   const heldAt = (x: number) =>
     ftp.reduce<number | null>((held, [at, value]) => (at <= x ? value : held), null);
   const eftpAt = new Map([...marks, ...eftp]);
+  const chartLit = under
+    ? rows.findIndex(
+        (row) => row.date * 1000 === under.ms && (!under.field || row.field === under.field)
+      )
+    : -1;
+  const lit = tableLit ?? (chartLit >= 0 ? chartLit : null);
   const litRow = lit === null ? null : rows[lit];
   const nowRows = (
     history.sports?.find((entry) => entry.sport === sport)?.lanes.map((lane) => lane.field) ?? []
@@ -180,6 +187,7 @@ export function ThresholdTimeline({ history, now }: { history: ThresholdHistory;
                   },
                 }
               : {})}
+            onAt={(index) => setUnder(index === null ? null : { ms: xs[index] ?? NaN })}
             picked={litRow ? xs.indexOf(litRow.date * 1000) : null}
             format={(value) => String(Math.round(value))}
             height={CHART_HEIGHT}
@@ -209,6 +217,13 @@ export function ThresholdTimeline({ history, now }: { history: ThresholdHistory;
                 colour: streamColour('pace'),
                 points: pace.points,
               }}
+              onAt={(index) =>
+                setUnder(
+                  index === null
+                    ? null
+                    : { ms: pace.points[index]?.[0] ?? NaN, field: 'thresholdPace' }
+                )
+              }
               picked={
                 litRow?.field === 'thresholdPace'
                   ? pace.points.findIndex(([x]) => x === litRow.date * 1000)

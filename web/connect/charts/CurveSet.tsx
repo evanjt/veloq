@@ -140,7 +140,6 @@ export function CurveSet(props: CurveSetProps) {
     <figure
       className="chart curve curve-set"
       ref={ref}
-      data-position={here ?? undefined}
     >
       <svg
         width={width}

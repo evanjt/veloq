@@ -18,16 +18,11 @@
 // and its own declaration. Naming it bare, as the export list does, is fine.
 // Anything else is the cursor path and fails here.
 
-import { join, dirname, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative } from 'node:path';
 import { treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const flagValue = (name, fallback) => {
-  const i = process.argv.indexOf(name);
-  return i === -1 ? fallback : resolve(process.argv[i + 1]);
-};
-const ROOT = flagValue('--root', join(HERE, '..'));
+const ROOT = guardRoot(import.meta.url);
 
 const GENERATED = 'modules/veloqrs/src/generated';
 

@@ -7,9 +7,9 @@
 // a component's look is decided by Mantine props, the theme and the kit's own stylesheets.
 
 import { indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const rootFlag = process.argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : process.argv[rootFlag + 1];
+const root = guardRoot(import.meta.url);
 
 const KIT = ['web/connect/ui/', 'web/connect/charts/'];
 const BARE = /^(svg|section|table|td|th)(?![\w-])/;

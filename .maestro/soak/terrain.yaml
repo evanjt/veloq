@@ -14,8 +14,10 @@ tags:
             TARGET: "activity-detail-screen"
       - extendedWaitUntil:
           visible:
-            id: "activity-map-3d-toggle"
+            id: "activity-map-layers"
           timeout: 30000
+      - tapOn:
+          id: "activity-map-layers"
       - tapOn:
           id: "activity-map-3d-toggle"
       - waitForAnimationToEnd:
@@ -26,6 +28,8 @@ tags:
           duration: 400
       - assertNotVisible:
           id: "map-unavailable"
+      - tapOn:
+          id: "activity-map-layers"
       - tapOn:
           id: "activity-map-3d-toggle"
       - runFlow: ../helpers/go-back.yaml

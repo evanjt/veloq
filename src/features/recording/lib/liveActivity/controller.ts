@@ -3,7 +3,7 @@ import { i18n } from '@/i18n';
 import { formatDistance } from '@/shared/format/format';
 import { getIsMetric } from '@/shared/app/UnitPreferenceStore';
 import { movingMsAt, useRecordingStore } from '@/features/recording/stores/RecordingStore';
-import { getSportCategory } from '@/shared/recording/sportCategoryDetector';
+import { getSportCategory } from '@/features/recording/lib/sportCategoryDetector';
 import { formatRecordingSpeed } from '@/features/recording/lib/formatRecordingSpeed';
 import {
   pauseRecordingManually,

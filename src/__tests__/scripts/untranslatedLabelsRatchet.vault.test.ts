@@ -17,10 +17,9 @@ const REPO = path.resolve(__dirname, '../../..');
 const GUARD = path.join(REPO, 'scripts/lint-untranslated-labels.mjs');
 
 const DEBUG_SCREENS = [
-  'src/app/debug.tsx',
+  'src/features/settings/components/DebugScreen.tsx',
   'src/app/dev-gallery.tsx',
   'src/features/insights/components/InsightDebugPanel.tsx',
-  'src/features/routes/components/DebugInfoPanel.tsx',
   'src/features/routes/components/SyncDebugSection.tsx',
 ];
 
@@ -149,6 +148,6 @@ describe('the untranslated label guard', () => {
     const run = runGuard(treeWith({}, { debugScreens: DEBUG_SCREENS.slice(1) }));
 
     expect(run.status).toBe(1);
-    expect(run.output).toContain('src/app/debug.tsx');
+    expect(run.output).toContain('src/features/settings/components/DebugScreen.tsx');
   });
 });

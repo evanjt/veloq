@@ -16,17 +16,18 @@
 //
 // Count names: i18next selects a plural form only for a placeholder named `count`, so an `en-GB`
 // string whose one placeholder sits before a plural noun under another name reads "1 efforts".
+//
+// Orphans: a key a locale holds whose base `en-GB` lacks is reported. A retired key stays in a
+// locale's file until something deletes it, and no check of the placeholders or forms reaches it.
 
 import ts from 'typescript';
+import { LOCALES_DIR, PLURAL_SUFFIX, REFERENCE, flatten } from './lib/localeBundles.mjs';
 import { refuseEmptyListing, trackedText, treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const rootFlag = process.argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : process.argv[rootFlag + 1];
+const root = guardRoot(import.meta.url);
 
-const LOCALES_DIR = 'src/i18n/locales';
 const TYPES_FILE = 'src/i18n/types.ts';
-const REFERENCE = 'en-GB';
-const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
 // Words ending in s after a value that are not plural nouns.
 const NOT_PLURAL = new Set([
   'is',
@@ -42,15 +43,6 @@ const NOT_PLURAL = new Set([
 ]);
 // The counts a screen interpolates are whole numbers well inside this range.
 const COUNT_RANGE = 10000;
-
-function flatten(value, prefix = '', out = new Map()) {
-  for (const [key, child] of Object.entries(value)) {
-    const path = prefix ? `${prefix}.${key}` : key;
-    if (child && typeof child === 'object' && !Array.isArray(child)) flatten(child, path, out);
-    else out.set(path, child);
-  }
-  return out;
-}
 
 export function placeholders(value) {
   if (typeof value !== 'string') return new Set();
@@ -151,7 +143,10 @@ for (const [locale, bundle] of bundles) {
   for (const [key, value] of bundle) {
     const base = key.replace(PLURAL_SUFFIX, '');
     const allowed = referenceBases.get(base);
-    if (!allowed) continue;
+    if (!allowed) {
+      failures.push(`${locale}: ${key} is not in ${REFERENCE}`);
+      continue;
+    }
     const expected = reference.has(key) ? placeholders(reference.get(key)) : allowed;
     const actual = placeholders(value);
     const category = key.match(PLURAL_SUFFIX)?.[1];

@@ -282,27 +282,27 @@ src/__tests__/bugs/sensorSampleOwner.test.ts	app	behaviour	src/features/sensors/
 src/__tests__/bugs/sensorSessionColdStore.test.ts	app	mock	src/features/sensors/store.ts	sensors	becomes the unit file	
 src/__tests__/bugs/sensorSilentLink.test.ts	app	behaviour	src/features/sensors/store.ts	sensors	becomes the unit file	
 src/__tests__/bugs/sensorSourceArbitration.test.ts	app	behaviour	src/features/sensors/store.ts	sensors	becomes the unit file	
-src/__tests__/bugs/duplicateCopiesLeaveTheDeviceBackup.test.ts	app	behaviour	src/features/settings/lib/databaseSidecars.ts	settings	becomes the unit file	
+src/__tests__/bugs/duplicateCopiesLeaveTheDeviceBackup.test.ts	app	behaviour	src/features/settings/lib/backup/databaseSidecars.ts	settings	becomes the unit file	
 src/__tests__/bugs/failedDestructiveSignOut.test.tsx	app	mock	src/features/settings/components/ProfileAccountSection.tsx	settings	becomes the unit file	
 src/__tests__/bugs/mapPreferencesWriteAfterFailedRead.test.tsx	app	mock	src/features/settings/index.ts	settings	merge into the unit file	src/__tests__/features/demoMapStyle.vault.test.tsx
 src/__tests__/bugs/notificationConsentBeforeToken.test.ts	app	behaviour	src/features/settings/stores/NotificationPreferencesStore.ts	settings	becomes the unit file	
 src/__tests__/bugs/notificationNoticeOwedOnHydration.test.ts	app	behaviour	src/features/settings/stores/NotificationPreferencesStore.ts	settings	becomes the unit file	
 src/__tests__/bugs/notificationsOffWithoutPush.test.tsx	app	bug-repeat	src/features/settings/components/NotificationSection.tsx	settings	merge into the unit file	src/__tests__/shared/source/sourceScreens.vault.test.tsx
-src/__tests__/bugs/panicRecoveryKeepsLineTimeAndOnce.test.ts	app	behaviour	src/features/settings/lib/databaseSidecars.ts	settings	becomes the unit file	
+src/__tests__/bugs/panicRecoveryKeepsLineTimeAndOnce.test.ts	app	behaviour	src/features/settings/lib/backup/databaseSidecars.ts	settings	becomes the unit file	
 src/__tests__/bugs/pendingUnregisterSurvivesSignOut.test.ts	app	behaviour	src/features/settings/stores/NotificationPreferencesStore.ts	settings	becomes the unit file	
 src/__tests__/bugs/plainSignOutCopy.vault.test.tsx	vault	behaviour	src/features/settings/components/ProfileAccountSection.tsx	settings	becomes the unit file	
 src/__tests__/bugs/privacyPageNamesBackupCarriers.vault.test.ts	vault	behaviour	src/features/settings/lib/autobackup/backends/carriers.ts	settings	becomes the unit file	
-src/__tests__/bugs/pushTokenRegistersOnChange.test.ts	app	mock	src/features/settings/lib/pushTokenRegistration.ts	settings	becomes the unit file	
-src/__tests__/bugs/restoreReloadsMapPreferences.test.tsx	app	bug-repeat	src/features/settings/lib/backup.ts	settings	merge into the unit file	src/__tests__/lib/backupRestoreValidation.test.ts
-src/__tests__/bugs/restoreTileCacheBudget.test.ts	app	bug-repeat	src/features/settings/lib/backup.ts	settings	merge into the unit file	src/__tests__/lib/backupRestoreValidation.test.ts
-src/__tests__/bugs/rustPanicLogReachesCrashLog.test.ts	app	mock	src/features/settings/lib/databaseSidecars.ts	settings	becomes the unit file	
+src/__tests__/bugs/pushTokenRegistersOnChange.test.ts	app	mock	src/features/settings/lib/notifications/pushTokenRegistration.ts	settings	becomes the unit file	
+src/__tests__/bugs/restoreReloadsMapPreferences.test.tsx	app	bug-repeat	src/features/settings/lib/backup/backup.ts	settings	merge into the unit file	src/__tests__/lib/backupRestoreValidation.test.ts
+src/__tests__/bugs/restoreTileCacheBudget.test.ts	app	bug-repeat	src/features/settings/lib/backup/backup.ts	settings	merge into the unit file	src/__tests__/lib/backupRestoreValidation.test.ts
+src/__tests__/bugs/rustPanicLogReachesCrashLog.test.ts	app	mock	src/features/settings/lib/backup/databaseSidecars.ts	settings	becomes the unit file	
 src/__tests__/bugs/settingsBackupTimeOffRender.test.tsx	app	behaviour	src/features/settings/hooks/useLastBackupTimestamp.ts	settings	becomes the unit file	
 src/__tests__/bugs/strengthSlideIsTranslated.vault.test.tsx	vault	bug-repeat	src/features/settings/components/whatsNew/StrengthSlide.tsx	settings	merge into the unit file	src/__tests__/components/strengthTourSlide.vault.test.tsx
 src/__tests__/bugs/tourShowMeLandsOnSections.vault.test.ts	vault	bug-repeat	src/features/settings/components/whatsNew/slides.ts	settings	merge into the unit file	src/__tests__/components/whatsNew/tutorialSlides.test.ts
 src/__tests__/bugs/tourSlidePictureFits.vault.test.tsx	vault	bug-repeat	src/features/settings/components/whatsNew/WhatsNewSlide.tsx	settings	merge into the unit file	src/__tests__/components/sectionHeadings.test.tsx
-src/__tests__/bugs/unboundedTsFetches.test.ts	app	behaviour	src/features/settings/lib/pushTokenRegistration.ts	settings	becomes the unit file	
+src/__tests__/bugs/unboundedTsFetches.test.ts	app	behaviour	src/features/settings/lib/notifications/pushTokenRegistration.ts	settings	becomes the unit file	
 src/__tests__/bugs/webdavClearForgetsOnRejection.test.ts	app	bug-repeat	src/features/settings/lib/autobackup/webdavConfig.ts	settings	merge into the unit file	src/__tests__/lib/webdavUrl.test.ts
-src/__tests__/bugs/wipeLibraryForgetsTheBackupCarrier.test.ts	app	bug-repeat	src/features/settings/lib/backup.ts	settings	merge into the unit file	src/__tests__/lib/backupRestoreValidation.test.ts
+src/__tests__/bugs/wipeLibraryForgetsTheBackupCarrier.test.ts	app	bug-repeat	src/features/settings/lib/backup/backup.ts	settings	merge into the unit file	src/__tests__/lib/backupRestoreValidation.test.ts
 src/__tests__/bugs/boundaryCrashesAreRecorded.test.tsx	app	mock	src/shared/ui/ScreenErrorBoundary.tsx	shared	merge into the unit file	src/__tests__/components/fallbackAnnouncements.vault.test.tsx
 src/__tests__/bugs/cachedAthleteIdentity.test.ts	app	behaviour	src/shared/storage/cachedAthleteId.ts	shared	becomes the unit file	
 src/__tests__/bugs/crashLogProvenance.test.ts	app	behaviour	src/shared/debug/crashLog.ts	shared	becomes the unit file	

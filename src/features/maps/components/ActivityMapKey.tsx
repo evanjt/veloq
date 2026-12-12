@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Txt } from '@/shared/ui/Txt';
 import type { MapPalette } from '@/theme';
-import type { ActivityKeyRow } from './activityMapKey';
+import type { ActivityKeyRow } from '../lib/activityMapKey';
 import { DivergingKeyScale } from './DivergingKeyScale';
 import { MapKey, MapKeySwatch } from './MapKey';
 

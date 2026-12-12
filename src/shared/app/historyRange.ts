@@ -12,7 +12,7 @@ export { HISTORY_RANGE_PARAM };
  * is.
  */
 export function openHistoryRange(): void {
-  void openSheet<Record<string, never>, never>('sheets/history-range', {});
+  void openSheet('sheets/history-range', {});
 }
 
 /**

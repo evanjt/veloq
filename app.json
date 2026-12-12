@@ -65,14 +65,7 @@
         "ACCESS_WIFI_STATE",
         "INTERNET",
         "POST_NOTIFICATIONS",
-        "VIBRATE",
-        "android.permission.health.READ_EXERCISE",
-        "android.permission.health.READ_EXERCISE_ROUTES",
-        "android.permission.health.READ_HEART_RATE",
-        "android.permission.health.READ_POWER",
-        "android.permission.health.READ_SPEED",
-        "android.permission.health.READ_DISTANCE",
-        "android.permission.health.READ_ELEVATION_GAINED"
+        "VIBRATE"
       ],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
@@ -80,10 +73,6 @@
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE"
       ]
-    },
-    "web": {
-      "favicon": "./src/assets/favicon.png",
-      "bundler": "metro"
     },
     "plugins": [
       [
@@ -99,7 +88,6 @@
       "./src/plugins/with-r8-config",
       "./src/plugins/with-android-backup",
       "./src/plugins/with-android-bluetooth",
-      "./src/plugins/with-android-health-connect",
       "./src/plugins/with-plain-http-transport",
       "./src/plugins/with-android-new-intent",
       "./src/plugins/with-backup-file-types",
@@ -148,11 +136,9 @@
       ],
       "./src/plugins/with-app-groups",
       "./src/plugins/with-ios-health",
-      "react-native-health-connect",
       "./src/plugins/with-android-widget",
       "./src/plugins/with-ios-widget",
       "./src/plugins/with-ios-push-extension",
-      "./src/plugins/with-ios-watch",
       "expo-router",
       [
         "expo-screen-orientation",
@@ -217,7 +203,7 @@
         "expo-build-properties",
         {
           "android": {
-            "minSdkVersion": 26
+            "minSdkVersion": 24
           },
           "ios": {
             "deploymentTarget": "16.4",

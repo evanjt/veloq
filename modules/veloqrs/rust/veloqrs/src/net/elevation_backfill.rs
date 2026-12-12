@@ -1497,22 +1497,6 @@ enum Stopped {
     },
 }
 
-/// Whether this failure says the connection is gone rather than answering for
-/// one activity.
-///
-/// A transport error, an exhausted budget and a 5xx all mean the next request
-/// will fare no better. A 404 or a body that would not parse is upstream
-/// replying about one track, and counting those would wedge the queue: the
-/// order is re-derived the same way every run, so a permanently 404-ing
-/// prefix would stop every future pass at the same place.
-fn is_connectivity(e: &NetError) -> bool {
-    match e {
-        NetError::Transport(_) => true,
-        NetError::Http { status, .. } => *status >= 500,
-        _ => false,
-    }
-}
-
 /// Ask again for the tracks the connection refused, in bounded rounds that
 /// wait longer each time.
 ///
@@ -2115,7 +2099,7 @@ impl Plan {
             }
             Fetched::Failed(e) => {
                 BACKFILL.failed.fetch_add(1, Ordering::Relaxed);
-                if is_connectivity(&e) {
+                if e.is_connectivity() {
                     log::warn!("[Elevation] {} refused, worth asking again: {}", id, e);
                     let sport = sport(&id);
                     self.refused.push((id, sport));
@@ -2205,7 +2189,10 @@ fn store_batch(
                     // Provenance follows the points the engine kept, so a track
                     // left flat by an unusable series reads as unavailable.
                     all_states.extend(to_store.iter().map(|(id, points, _)| {
-                        (id.clone(), crate::ffi::elevation_state_of(points))
+                        (
+                            id.clone(),
+                            crate::net::tracks::run::elevation_state_of(points),
+                        )
                     }));
                     // The re-ingest reset the series to unknown.
                     if let Err(e) = engine.record_elevation_source(sources) {
@@ -2339,7 +2326,7 @@ fn store_wide_answers(
                     }
                     if answer.latlng.len() >= 2 {
                         let points = answer.points();
-                        let state = crate::ffi::elevation_state_of(&points);
+                        let state = crate::net::tracks::run::elevation_state_of(&points);
                         let source = elevation_source_of(&points, answer.series);
                         let sport =
                             crate::sport::sport_or_unknown(sports.get(id.as_str()).copied());
@@ -2517,7 +2504,7 @@ fn resolve_sources_with(
                 // Owed and never counted against the track, and the walk
                 // stops once this batch is settled.
                 Fetched::Failed(e) if e.is_refusal() => refused = true,
-                Fetched::Failed(e) if is_connectivity(&e) => {
+                Fetched::Failed(e) if e.is_connectivity() => {
                     consecutive_failures += 1;
                 }
                 // Upstream replied with nothing to compare the points with.

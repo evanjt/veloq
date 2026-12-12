@@ -1,4 +1,0 @@
-v0.3.5
-
-• Correction des boutons de pourboire qui n'apparaissaient pas dans certaines configurations
-• Amélioration de la fiabilité du chargement des achats intégrés

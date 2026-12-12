@@ -19,6 +19,7 @@ import {
   encodeTrack,
   heatTilePng,
   isoLocal,
+  labelsOf,
   lengthOf,
   newestFirst,
   seconds,
@@ -92,6 +93,10 @@ function powerBands(a: DemoActivity) {
   }));
 }
 
+function sumSeconds(bands: readonly { seconds: number }[]) {
+  return bands.reduce((total, band) => total + band.seconds, 0);
+}
+
 const STRENGTH = [
   { category: 0, label: 'Bench press', equipment: 'barbell', base: 62 },
   { category: 28, label: 'Back squat', equipment: 'barbell', base: 85 },
@@ -156,6 +161,10 @@ function exerciseSets(a: DemoActivity): Result<'activity.exerciseSets'> {
       sets: mine,
       bestSet: mine[2] ?? null,
       restSeconds: [90, 90],
+      hasReps: true,
+      hasWeight: true,
+      hasTime: true,
+      bestSetStandsOut: true,
     });
   }
   return {
@@ -223,6 +232,7 @@ function highlightsOf(a: DemoActivity): Result<'feed.highlights'> {
   const prRoute = route !== null && newestFirst.find((x) => x.route === route) === a;
   return {
     indicators: [],
+    sectionCounts: [],
     routeHighlights:
       route === null
         ? []
@@ -353,6 +363,12 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
             isPr: false,
             isComplete: true,
             rank: 3,
+            bestTime: Math.min(
+              ...onRoute(route).map((x) => passTime(x, route)),
+              passTime(a, route)
+            ),
+            bestPaceMetricText: null,
+            bestPaceImperialText: null,
             visitCount: onRoute(route).length,
             historyTimes: onRoute(route)
               .slice(-8)
@@ -385,6 +401,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     matchedSections: route === null ? [] : [withoutRanks(sectionRows()[route] as SectionRow)],
     customSections: [],
     encounters: encounter,
+    sectionCardCount: encounter.length,
     memberships: [],
     highlights: highlightsOf(a),
     sectionTraces:
@@ -396,6 +413,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     maxHr: MAX_HR,
     maxHrSource: 'sportSettings',
     hrZones: zoneBands(a),
+    hrZoneSeconds: sumSeconds(zoneBands(a)),
     summary: {
       movingTime: a.seconds,
       elapsedTime: Math.round(a.seconds * 1.04),
@@ -410,6 +428,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
       cadenceUnit: a.sport.type === 'Run' ? 'stepsPerMinute' : 'rpm',
     },
     powerZones: a.avgPower ? powerBands(a) : [],
+    powerZoneSeconds: a.avgPower ? sumSeconds(powerBands(a)) : 0,
     ledgerChanges: [],
     intervalsId: a.id,
     poolSwim: a.sport.family === 'water' && !a.sport.gps ? poolSwim(a) : null,
@@ -424,6 +443,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
       edited: { name: null, sport: null, description: null, rpe: null },
       source: { name: a.name, sport: a.sport.type, description: null, rpe: null },
     },
+    labels: labelsOf(a),
     imagerySharp: null,
     blocks: [],
   };
@@ -1939,6 +1959,7 @@ function bestEfforts(): Result<'fitness.bestEfforts'> {
           activity: named(rides[at]),
           paceMetricText: null,
           paceImperialText: null,
+          isNew: false,
         })),
       },
     ],
@@ -1967,6 +1988,7 @@ function bestEfforts(): Result<'fitness.bestEfforts'> {
         ],
       },
     ],
+    newPeriods: [],
   };
 }
 
@@ -2236,6 +2258,32 @@ function totalsOf(library: readonly DemoActivity[]): Result<'feed.totals'> {
   };
 }
 
+/** The totals of the library per label, the labelled activities in each group and the rest apart. */
+function labelTotalsOf(library: readonly DemoActivity[]): Result<'feed.labelTotals'> {
+  const names = [...new Set(library.flatMap(labelsOf))];
+  const groups = names
+    .map((label) => ({
+      label,
+      totals: totalsOf(library.filter((a) => labelsOf(a).includes(label))),
+    }))
+    .sort((a, b) => b.totals.count - a.totals.count || a.label.localeCompare(b.label));
+  return {
+    total: totalsOf(library),
+    labels: groups,
+    unlabelled: totalsOf(library.filter((a) => labelsOf(a).length === 0)),
+  };
+}
+
+/** Every label of the library and how many activities carry it, the most used first. */
+function labelListOf(library: readonly DemoActivity[]): Result<'labels.list'> {
+  return {
+    labels: labelTotalsOf(library).labels.map((group) => ({
+      label: group.label,
+      activityCount: group.totals.count,
+    })),
+  };
+}
+
 /** The library's span as the engine answers it: every start, and only the positive distances and times. */
 function filterBoundsOf(library: readonly DemoActivity[]): Result<'feed.filterBounds'> {
   const distances = library.map((a) => a.distance).filter((d) => d > 0);
@@ -2251,6 +2299,7 @@ function filterBoundsOf(library: readonly DemoActivity[]): Result<'feed.filterBo
     figures: [],
     sports: [],
     devices: [],
+    labels: [],
   };
 }
 
@@ -2268,9 +2317,12 @@ export function moreResults(
       routeHighlights: known.flatMap((a) => highlightsOf(a).routeHighlights).filter((h) => h.isPr),
       newGround: known.flatMap((a) => highlightsOf(a).newGround),
       strengthCards: known.flatMap((a) => highlightsOf(a).strengthCards),
+      sectionCounts: [],
     },
     'feed.filterBounds': filterBoundsOf(everyActivity),
     'feed.totals': totalsOf(everyActivity),
+    'feed.labelTotals': labelTotalsOf(everyActivity),
+    'labels.list': labelListOf(everyActivity),
     'activity.summary': activityDetail(shown).summary,
     'activity.detail': activityDetail(shown),
     'activity.range': activityRange(shown),
@@ -2400,11 +2452,11 @@ export function moreResults(
     'heatmap.underPoint': { total: 0, truncated: false, traceCap: 100, groups: [], activities: [] },
     'detection.settings': {
       enabled: true,
-      strictness: { minMatchPct: 80, endpointThreshold: 50 },
+      strictness: { minMatchPct: 75, endpointThreshold: 200 },
       sectionConfig: {
         proximityThreshold: 50,
-        minSectionLength: 200,
-        maxSectionLength: 5_000,
+        minSectionLength: 300,
+        maxSectionLength: 3_000,
         minActivities: 3,
         divergenceThreshold: 30,
       },
@@ -2491,7 +2543,7 @@ export function moreResults(
       groups: [{ key: 'preview-group-0', activityIds: ['demo-test-0', 'demo-test-1'] }],
       spreads: [{ groupId: 'route-0', previewGroups: 1 }],
     },
-    'detection.previewStart': { outcome: 'started', retryAtMs: null },
+    'detection.previewStart': { outcome: 'started', retryAtMs: null, hold: null },
     'detection.previewCancel': { cancelled: true },
     'settings.thresholds': {
       profile: [
@@ -2576,6 +2628,13 @@ export function moreResults(
     'route.resetReference': done,
     'heatmap.setHidden': done,
     'heatmap.setHiddenMany': done,
+    'activity.setEdit': {
+      edited: { name: null, sport: null, description: null, rpe: null },
+      source: { name: null, sport: null, description: null, rpe: null },
+    },
+    'activity.setLabels': { changes: [] },
+    'labels.rename': { activityIds: [] },
+    'labels.remove': { activityIds: [] },
     'activity.readyMany': done,
     'activity.stopReadyMany': done,
     'detection.setEnabled': done,

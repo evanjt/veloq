@@ -11,10 +11,10 @@ import {
 import { Icon } from '@/shared/ui/Icon';
 import { useTranslation } from 'react-i18next';
 import { iconSize, layout, spacing, typography } from '@/theme';
-import { createSharedStyles } from '@/styles';
 import { useTheme } from '@/shared/app';
 import { INTERVALS_URLS } from '@/features/auth';
 import { DataAttribution, DeveloperRows, SettingsCard } from '@/features/settings';
+import { settingsStyles } from '@/features/settings/components/settingsStyles';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { navigateTo } from '@/shared/app/navigation';
 import {
@@ -29,28 +29,29 @@ import { Txt } from '@/shared/ui/Txt';
 
 function AboutScreenContent() {
   const { t } = useTranslation();
-  const { isDark, colors: themeColors } = useTheme();
-  const shared = createSharedStyles(isDark);
+  const { colors: themeColors } = useTheme();
 
   return (
     <ScreenSafeAreaView testID="about-screen">
-      <ScreenScrollView contentContainerStyle={styles.content}>
+      <ScreenScrollView contentContainerStyle={settingsStyles.scrollContent}>
         {/* App Info */}
         <SettingsCard testID="about-app-info">
           <View style={styles.appInfo}>
-            <Image
-              source={appIcon}
-              style={styles.appIcon}
-              accessibilityIgnoresInvertColors
-              accessible={false}
-            />
-            <SectionTitle align="center" style={styles.appName}>
-              Veloq
-            </SectionTitle>
-            <Txt style={[styles.appDescription, shared.textSecondary]}>
-              {t('about.description')}
-            </Txt>
-            <Txt testID="about-disclaimer" style={[styles.disclaimer, shared.textSecondary]}>
+            <View style={styles.appHeader}>
+              <Image
+                source={appIcon}
+                style={styles.appIcon}
+                accessibilityIgnoresInvertColors
+                accessible={false}
+              />
+              <View style={styles.appHeaderText}>
+                <SectionTitle>Veloq</SectionTitle>
+                <Txt tone="secondary" style={styles.appDescription}>
+                  {t('about.description')}
+                </Txt>
+              </View>
+            </View>
+            <Txt testID="about-disclaimer" tone="secondary" style={styles.disclaimer}>
               {t('about.disclaimer')}
             </Txt>
           </View>
@@ -110,7 +111,7 @@ function AboutScreenContent() {
               onPress={() => navigateTo('/licenses')}
             >
               <Icon name="file-document-multiple" size={iconSize.lg} color={themeColors.primary} />
-              <Txt style={[styles.linkText, shared.text]}>{t('about.thirdPartyLicenses')}</Txt>
+              <Txt style={styles.linkText}>{t('about.thirdPartyLicenses')}</Txt>
             </Row>
             <ExternalLinkRow
               testID="about-link-source"
@@ -144,35 +145,34 @@ function AboutScreenContent() {
 
 const styles = {
   // Static styles
-  content: {
-    paddingBottom: spacing.xl,
-  },
   appInfo: {
-    alignItems: 'center' as const,
-    padding: spacing.lg,
+    padding: spacing.md,
   },
-  appName: {
-    marginBottom: spacing.xs,
+  appHeader: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: spacing.smPlus,
+  },
+  appHeaderText: {
+    flex: 1,
   },
   appDescription: {
-    ...typography.bodySmall,
-    textAlign: 'center' as const,
+    ...typography.caption,
+    marginTop: spacing.xs,
   },
   disclaimer: {
-    ...typography.bodySmall,
-    marginTop: spacing.md,
-    textAlign: 'center' as const,
+    ...typography.caption,
+    marginTop: spacing.sm,
   },
   linkText: {
     flex: 1,
     ...typography.body,
   },
   appIcon: {
-    width: layout.appIconSize,
-    height: layout.appIconSize,
+    width: 40,
+    height: 40,
     borderRadius: layout.borderRadiusAppIcon,
     borderCurve: 'continuous' as const,
-    marginBottom: spacing.md,
   },
 };
 

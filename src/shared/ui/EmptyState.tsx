@@ -9,8 +9,10 @@
  * - `inline` sits inside a card or under a chart's title. It draws no disc, so
  *   the card keeps its density: the title at `bodySmall` 600, the hint at
  *   `caption`, and a small secondary button when there is an action.
- * - `chart` stands in for a chart's plot: the inline form, centred in the one
- *   height every chart's empty shares, so no chart sizes its own.
+ * - `chart` stands in for a chart's plot: the inline form, held at a minimum
+ *   height. `fill="inline"`, the default, holds `CHART_EMPTY_INLINE`, for a chart
+ *   on a screen with other blocks. `fill="full"` holds `CHART_EMPTY_FULL`, for a
+ *   chart that is the only content of its tab.
  *
  * Both discs are the neutral fill, and the icon on them is the muted icon.
  *
@@ -28,10 +30,13 @@ import { StatusLine, type StatusTone } from './StatusLine';
 import { useTheme } from '@/shared/app';
 import { iconSize, layout, spacing, themePalette, typography } from '@/theme';
 
-/** The height a chart's empty holds in place of its plot, the same on every chart. */
-export const CHART_EMPTY_HEIGHT = 160;
+/** The height a chart's empty holds on a screen with other blocks: one cause line and one action. */
+export const CHART_EMPTY_INLINE = 72;
+/** The height a chart's empty holds where the chart is the only content of its tab. */
+export const CHART_EMPTY_FULL = 160;
 
 type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
+type ChartFill = 'inline' | 'full';
 
 interface EmptyStateCommon {
   /** The cause line: what is missing. */
@@ -56,12 +61,14 @@ type EmptyStateProps = EmptyStateCommon &
   (
     | { variant?: 'screen' | 'compact'; icon: IconName }
     | { variant: 'inline'; icon?: never }
-    | { variant: 'chart'; icon?: never }
+    | { variant: 'chart'; fill?: ChartFill; icon?: never }
   );
 
 export function EmptyState(props: EmptyStateProps) {
   if (props.variant === 'inline') return <InlineEmptyState {...props} />;
-  if (props.variant === 'chart') return <InlineEmptyState {...props} chart />;
+  if (props.variant === 'chart') {
+    return <InlineEmptyState {...props} chart={props.fill ?? 'inline'} />;
+  }
   return <DiscEmptyState {...props} />;
 }
 
@@ -74,8 +81,8 @@ function InlineEmptyState({
   actionLoading = false,
   tone = 'info',
   testID = 'empty-state',
-  chart = false,
-}: EmptyStateCommon & { chart?: boolean }) {
+  chart,
+}: EmptyStateCommon & { chart?: ChartFill }) {
   const { isDark } = useTheme();
   const palette = themePalette(isDark);
 
@@ -83,7 +90,11 @@ function InlineEmptyState({
     <StatusLine
       tone={tone}
       message={[title, description]}
-      style={[styles.inlineContainer, chart && styles.chartContainer]}
+      style={[
+        styles.inlineContainer,
+        chart === 'full' && styles.chartFull,
+        chart === 'inline' && styles.chartInline,
+      ]}
       testID={testID}
     >
       <Text style={[styles.inlineTitle, { color: palette.textPrimary }]} testID={`${testID}-title`}>
@@ -233,8 +244,11 @@ const styles = StyleSheet.create({
     paddingVertical: INLINE_SPACING,
     gap: INLINE_SPACING,
   },
-  chartContainer: {
-    minHeight: CHART_EMPTY_HEIGHT,
+  chartInline: {
+    minHeight: CHART_EMPTY_INLINE,
+  },
+  chartFull: {
+    minHeight: CHART_EMPTY_FULL,
   },
   inlineTitle: {
     ...typography.bodySmallBold,

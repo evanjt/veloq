@@ -207,6 +207,7 @@ fn test_feed_page_narrows_by_figure_device_and_flag() {
                 wanted: true,
             }],
             sports: Vec::new(),
+            labels: Vec::new(),
             import_run: None,
         },
     };
@@ -267,4 +268,143 @@ fn test_feed_text_matches_device_tags_and_description() {
     let mut ids = feed_ids(&engine, &query);
     ids.sort();
     assert_eq!(ids, ["by-device", "by-note", "by-tag"]);
+}
+
+fn label_query(
+    labels: &[&str],
+    flags: Vec<crate::FfiFeedFlagFilter>,
+) -> crate::FfiActivityBodiesQuery {
+    crate::FfiActivityBodiesQuery {
+        oldest_ts: None,
+        newest_ts: None,
+        needle: String::new(),
+        sport_families: Vec::new(),
+        offset: 0,
+        limit: None,
+        min_distance: None,
+        max_distance: None,
+        min_moving_time: None,
+        max_moving_time: None,
+        sort: None,
+        filters: crate::FfiFeedFilters {
+            labels: labels.iter().map(|l| (*l).to_owned()).collect(),
+            flags,
+            ..Default::default()
+        },
+    }
+}
+
+/// Five stored rides: `g1` and `g2` carry "gravel", `r1` "race", `both` the
+/// two, and `bare` none.
+fn labelled_library() -> PersistentEngine {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let rows = [
+        ("g1", 1_000, 10_000.0),
+        ("g2", 2_000, 20_000.0),
+        ("r1", 3_000, 30_000.0),
+        ("both", 4_000, 40_000.0),
+        ("bare", 5_000, 50_000.0),
+    ];
+    for (id, date, distance) in rows {
+        let raw =
+            format!(r#"{{"id":"{id}","type":"Ride","distance":{distance},"moving_time":3600}}"#);
+        engine
+            .upsert_activity_bodies_with_metrics(&[(id.into(), date, raw)])
+            .expect("body");
+    }
+    let ids = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+    engine
+        .set_activity_labels(&ids(&["g1", "g2", "both"]), &ids(&["gravel"]), &[])
+        .expect("gravel");
+    engine
+        .set_activity_labels(&ids(&["r1", "both"]), &ids(&["Race"]), &[])
+        .expect("race");
+    engine
+}
+
+/// Scenario: five rides, two labelled "gravel", one "race", one both, one
+/// neither.
+///
+/// Expected behaviour: a label filter keeps the rides carrying any listed
+/// label, the flag filter keeps the unlabelled ones, and each page's count
+/// matches its rows.
+#[test]
+fn test_feed_page_narrows_by_label_and_the_labelled_flag() {
+    let engine = labelled_library();
+    let count = |query: &crate::FfiActivityBodiesQuery| {
+        let page = super::pooled::feed_card_page(&engine.db, query).expect("page");
+        assert_eq!(page.matched_count as usize, page.cards.len());
+        page.matched_count
+    };
+    assert_eq!(count(&label_query(&["gravel"], Vec::new())), 3);
+    assert_eq!(count(&label_query(&["gravel", "race"], Vec::new())), 4);
+    let unlabelled = vec![crate::FfiFeedFlagFilter {
+        flag: crate::FfiFeedFlag::Labelled,
+        wanted: false,
+    }];
+    let query = label_query(&[], unlabelled);
+    assert_eq!(count(&query), 1);
+    assert_eq!(feed_ids(&engine, &query), ["bare"]);
+}
+
+/// Scenario: the same five rides.
+///
+/// Expected behaviour: one totals group per label, an activity with two
+/// labels counted under both, the unlabelled rides apart, and the match's
+/// own total counting each activity once.
+#[test]
+fn test_feed_label_totals_group_a_match_by_label() {
+    let engine = labelled_library();
+    let query = label_query(&[], Vec::new());
+    let answer = super::pooled::feed_label_totals(&engine.db, &query).expect("totals");
+    assert_eq!(answer.total.count, 5);
+    let labels: Vec<(&str, u32, f64)> = answer
+        .labels
+        .iter()
+        .map(|group| {
+            (
+                group.label.as_str(),
+                group.totals.count,
+                group.totals.distance.sum,
+            )
+        })
+        .collect();
+    assert_eq!(labels, [("gravel", 3, 70_000.0), ("Race", 2, 70_000.0)]);
+    assert_eq!(answer.unlabelled.count, 1);
+    assert_eq!(answer.unlabelled.distance.sum, 50_000.0);
+    let ids: Vec<String> = ["g1", "g2", "both"].map(String::from).to_vec();
+    let gravel =
+        super::pooled::feed_totals(&engine.db, super::pooled::TotalsOf::Ids(&ids)).expect("by ids");
+    assert_eq!(answer.labels[0].totals, gravel);
+}
+
+/// Scenario: the labelled library, and one with no labels.
+///
+/// Expected behaviour: a label spelt in another case matches, one nobody
+/// carries matches nothing, the label combines with a distance bound, the
+/// facet list is most used first, and a library with no labels lists none.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn test_feed_label_filter_edges_and_facets() {
+    let engine = labelled_library();
+    assert_eq!(
+        feed_ids(&engine, &label_query(&["  GRAVEL "], Vec::new())).len(),
+        3
+    );
+    assert!(feed_ids(&engine, &label_query(&["nobody"], Vec::new())).is_empty());
+    let mut bounded = label_query(&["gravel"], Vec::new());
+    bounded.min_distance = Some(15_000.0);
+    assert_eq!(feed_ids(&engine, &bounded), ["both", "g2"]);
+
+    let bounds = super::super::screens::pooled::feed_filter_bounds(&engine.db).expect("bounds");
+    let facets: Vec<(&str, u32)> = bounds
+        .labels
+        .iter()
+        .map(|facet| (facet.value.as_str(), facet.count))
+        .collect();
+    assert_eq!(facets, [("gravel", 3), ("Race", 2)]);
+
+    let bare = PersistentEngine::in_memory().expect("engine");
+    let bounds = super::super::screens::pooled::feed_filter_bounds(&bare.db).expect("bounds");
+    assert!(bounds.labels.is_empty());
 }

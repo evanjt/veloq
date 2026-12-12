@@ -105,7 +105,7 @@ function StatsGridSkeleton() {
           <View key={cell} testID="weekly-summary-skeleton-cell" style={styles.statItem}>
             <Shimmer
               width="60%"
-              height={typography.statsValueLarge.lineHeight}
+              height={typography.statsValue.lineHeight}
               borderRadius={layout.borderRadiusXs}
             />
             <Shimmer
@@ -236,7 +236,7 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
               <View key={stat} style={styles.statItem}>
                 <StatTile
                   testID={`weekly-summary-${stat}`}
-                  size="lg"
+                  size="md"
                   label={label}
                   value={value}
                   delta={statDelta(stat, comparison?.moves[stat] ?? null)}
@@ -278,7 +278,7 @@ const styles = StyleSheet.create({
   statItem: {
     width: '50%',
     paddingHorizontal: spacing.xs,
-    marginBottom: spacing.md,
+    marginBottom: spacing.sm,
   },
   comparisonLabel: {
     ...typography.caption,

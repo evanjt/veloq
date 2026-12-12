@@ -1,0 +1,55 @@
+name: Setup Rust for the host
+description: Install the pinned Rust toolchain, restore the rust-cache for modules/veloqrs/rust, and optionally install nextest
+
+# The toolchain is the one rust-toolchain.toml at the repository root names, so
+# the jobs that share these caches compile with the release the tree is
+# formatted with. The cache is saved on main only, and a caller can narrow that
+# save further but never widen it.
+
+inputs:
+  components:
+    description: 'Comma-separated rustup components to add'
+    required: false
+    default: ''
+  cache-key:
+    description: 'Key passed to Swatinem/rust-cache, shared with every job that restores the same cache'
+    required: true
+  add-job-id-key:
+    description: 'Whether rust-cache appends the job id to the key ("true" or "false")'
+    required: false
+    default: 'true'
+  save-if:
+    description: 'Narrows the cache save below main ("true" or "false"); it cannot widen it'
+    required: false
+    default: 'true'
+  nextest:
+    description: 'Install cargo-nextest after the cache is restored ("true" or "false")'
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    # rust-toolchain.toml at the repository root decides which compiler cargo runs
+    # there, so the toolchain has to be the release that file names.
+    - name: Setup Rust toolchain
+      uses: dtolnay/rust-toolchain@fb523f40495206854c36b250850817ae0f83e3d1 # 1.99.0
+      with:
+        components: ${{ inputs.components }}
+
+    - name: Cache Rust dependencies
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      with:
+        workspaces: modules/veloqrs/rust
+        key: ${{ inputs.cache-key }}
+        add-job-id-key: ${{ inputs.add-job-id-key }}
+        cache-on-failure: true
+        # Pull requests read main's cache and write none, so they cannot evict it.
+        save-if: ${{ github.ref == 'refs/heads/main' && inputs.save-if == 'true' }}
+
+    # Installed after the cache is restored, so the cache saves its binary.
+    - name: Install nextest
+      if: inputs.nextest == 'true'
+      uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+      with:
+        tool: nextest

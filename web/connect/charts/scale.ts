@@ -1,11 +1,22 @@
 // The chart kit's arithmetic: margins from measured labels, the plot box, value
 // and time axes with tick labels that never overlap, a stack of lanes on one x
-// domain, brushing, and the bins, trend and calendar the other kinds draw. Pure,
+// domain, brushing, and the bins and trend the other kinds draw. Pure,
 // so a test drives it without a browser. Extents, tick steps and curve paths
 // come from the app's shared chart modules.
 
-import { niceScale } from '@/shared/charts/axisLabels';
 import { finiteExtent } from '@/shared/charts/extent';
+import {
+  durationTicks,
+  niceScale,
+  timeTickValues,
+  valueAxis,
+  type AxisUnit,
+  type TimeTickUnit,
+  type ValueAxis,
+} from '@/shared/charts/axisLabels';
+
+export { durationTicks, valueAxis };
+export type { AxisUnit, ValueAxis };
 
 export type Box = { left: number; right: number; top: number; bottom: number };
 export type Margins = Box;
@@ -138,57 +149,6 @@ export function plotBox(width: number, height: number, margins: Margins): Box {
     right: Math.max(left + 1, width - margins.right),
     top: margins.top,
     bottom: Math.max(margins.top + 1, height - margins.bottom),
-  };
-}
-
-export type ValueAxis = { low: number; high: number; ticks: number[] };
-
-/**
- * What a value axis is written in. A linear unit multiplies the stored value
- * by `factor` for display (3.6 turns m/s into km/h), and a duration is seconds.
- */
-export type AxisUnit = { kind: 'linear'; factor: number } | { kind: 'duration'; signed?: boolean };
-
-/** The seconds steps a duration axis may use, whole seconds, minutes or hours. */
-const DURATION_STEPS = [
-  1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10_800, 21_600, 43_200, 86_400,
-];
-
-function durationAxis(low: number, high: number, intervals: number): ValueAxis {
-  const span = Math.max(high - low, 1);
-  const step =
-    DURATION_STEPS.find((candidate) => Math.ceil(span / candidate) <= intervals) ??
-    (DURATION_STEPS[DURATION_STEPS.length - 1] as number);
-  const first = Math.floor(low / step) * step;
-  const last = Math.max(Math.ceil(high / step) * step, first + step);
-  const ticks: number[] = [];
-  for (let t = first; t <= last; t += step) ticks.push(t);
-  return { low: first, high: last, ticks };
-}
-
-/**
- * A value axis over every finite value, rounded out to round values of the
- * unit the reader sees: 1, 2 or 5 times a power of ten for a plain or linear
- * unit, whole seconds, minutes or hours for a duration. `zero` pins the low
- * end at or below zero, which bars and areas need for their length to mean
- * something.
- */
-export function valueAxis(
-  values: readonly number[],
-  zero: boolean,
-  intervals = 4,
-  unit?: AxisUnit
-): ValueAxis {
-  const extent = finiteExtent(values);
-  const low = extent ? (zero ? Math.min(0, extent.min) : extent.min) : 0;
-  const high = extent ? (zero ? Math.max(0, extent.max) : extent.max) : 1;
-  if (unit?.kind === 'duration') return durationAxis(low, high, intervals);
-  const factor = unit?.kind === 'linear' && unit.factor > 0 ? unit.factor : 1;
-  const scale = niceScale([low * factor, high * factor], intervals);
-  return {
-    low: scale.domain[0] / factor,
-    high: scale.domain[1] / factor,
-    ticks: scale.ticks.map((tick) => tick / factor),
   };
 }
 
@@ -342,46 +302,7 @@ export function categoryTicks(
 export type Tick = { value: number; label: string };
 export type PlacedTick = Tick & { x: number; left: number; width: number };
 
-const HOUR = 3_600_000;
-const DAY = 86_400_000;
-
-type TimeStep = { unit: 'hour' | 'day' | 'week' | 'month' | 'year'; every: number };
-
-const TIME_STEPS: TimeStep[] = [
-  ...[1, 3, 6, 12].map((every): TimeStep => ({ unit: 'hour', every })),
-  ...[1, 2].map((every): TimeStep => ({ unit: 'day', every })),
-  ...[1, 2].map((every): TimeStep => ({ unit: 'week', every })),
-  ...[1, 2, 3, 6].map((every): TimeStep => ({ unit: 'month', every })),
-  ...[1, 2, 5, 10, 20, 50, 100].map((every): TimeStep => ({ unit: 'year', every })),
-];
-
-const MONDAY_EPOCH_DAY = 4;
-
-/** The ticks of one step inside the domain, on calendar boundaries in UTC. */
-function stepTicks(low: number, high: number, step: TimeStep): number[] {
-  const out: number[] = [];
-  if (step.unit === 'hour' || step.unit === 'day' || step.unit === 'week') {
-    const size = step.unit === 'hour' ? HOUR : step.unit === 'day' ? DAY : 7 * DAY;
-    const unit = size * step.every;
-    const origin = step.unit === 'week' ? MONDAY_EPOCH_DAY * DAY : 0;
-    for (let t = origin + Math.ceil((low - origin) / unit) * unit; t <= high; t += unit)
-      out.push(t);
-    return out;
-  }
-  const start = new Date(low);
-  const perUnit = step.unit === 'year' ? 12 : 1;
-  const every = step.every * perUnit;
-  let index = start.getUTCFullYear() * 12 + start.getUTCMonth();
-  index = Math.ceil(index / every) * every;
-  for (; ; index += every) {
-    const t = Date.UTC(Math.floor(index / 12), index % 12, 1);
-    if (t > high) break;
-    if (t >= low) out.push(t);
-  }
-  return out;
-}
-
-const FORMATS: Record<TimeStep['unit'], Intl.DateTimeFormatOptions> = {
+const FORMATS: Record<TimeTickUnit, Intl.DateTimeFormatOptions> = {
   hour: { hour: '2-digit', minute: '2-digit' },
   day: { day: 'numeric', month: 'short' },
   week: { day: 'numeric', month: 'short' },
@@ -396,37 +317,9 @@ const FORMATS: Record<TimeStep['unit'], Intl.DateTimeFormatOptions> = {
  * parse as UTC midnight, so UTC is the zone a tick falls on.
  */
 export function timeTicks(domain: [number, number], max: number, locale: string): Tick[] {
-  const [low, high] = domain;
-  let chosen: { step: TimeStep; ticks: number[] } | null = null;
-  for (const step of TIME_STEPS) {
-    const ticks = stepTicks(low, high, step);
-    if (ticks.length <= max) {
-      chosen = { step, ticks };
-      break;
-    }
-  }
-  if (!chosen) {
-    // A span of centuries: widen the year step until it fits.
-    for (let every = 100; chosen === null; every *= 2) {
-      const step: TimeStep = { unit: 'year', every };
-      const ticks = stepTicks(low, high, step);
-      if (ticks.length <= max) chosen = { step, ticks };
-    }
-  }
-  const format = new Intl.DateTimeFormat(locale, { ...FORMATS[chosen.step.unit], timeZone: 'UTC' });
+  const chosen = timeTickValues(domain, max);
+  const format = new Intl.DateTimeFormat(locale, { ...FORMATS[chosen.unit], timeZone: 'UTC' });
   return chosen.ticks.map((value) => ({ value, label: format.format(value) }));
-}
-
-/** At most `max` ticks over a span of seconds, on a step of whole seconds, minutes or hours. */
-export function durationTicks(domain: [number, number], max: number): number[] {
-  const [low, high] = domain;
-  let ticks: number[] = [];
-  for (const step of DURATION_STEPS) {
-    ticks = [];
-    for (let t = Math.ceil(low / step) * step; t <= high; t += step) ticks.push(t);
-    if (ticks.length <= max) return ticks;
-  }
-  return ticks;
 }
 
 /** At most about `intervals` round values inside `domain`. */
@@ -660,45 +553,6 @@ export function logX(domain: [number, number], left: number, right: number): XSc
         ? low
         : Math.exp(Math.log(low) + (Math.min(Math.max(pixel - left, 0), width) / width) * span),
   };
-}
-
-export type CalendarCell = { date: string; row: number; column: number };
-
-/** The day number of a `YYYY-MM-DD` date, days since the epoch in UTC. */
-const dayNumber = (date: string) => Math.floor(Date.parse(date) / DAY);
-
-/**
- * Days placed in week columns, Monday on the top row. The first column holds
- * the earliest date's week, and the columns count up from it.
- */
-export function calendarLayout(dates: readonly string[]): CalendarCell[] {
-  const numbers = dates.map(dayNumber).filter(Number.isFinite);
-  if (numbers.length === 0) return [];
-  const rowOf = (day: number) => (((day + 3) % 7) + 7) % 7;
-  const first = Math.min(...numbers);
-  const origin = first - rowOf(first);
-  return dates.flatMap((date) => {
-    const day = dayNumber(date);
-    if (!Number.isFinite(day)) return [];
-    return [{ date, row: rowOf(day), column: Math.floor((day - origin) / 7) }];
-  });
-}
-
-/** The gap between calendar cells. */
-export const CALENDAR_GAP = 2;
-/** Room left of the calendar weeks for the weekday labels. */
-export const CALENDAR_WEEKDAY_ROOM = 28;
-const CALENDAR_MIN_CELL = 6;
-const CALENDAR_MAX_CELL = 14;
-
-/**
- * The cell size every calendar year draws with: the one the longest row fits
- * in `width`, so a short year is no larger than a full one.
- */
-export function calendarCellSize(width: number, columnCounts: readonly number[]): number {
-  const longest = Math.max(1, ...columnCounts);
-  const fit = Math.floor((width - CALENDAR_WEEKDAY_ROOM) / longest) - CALENDAR_GAP;
-  return Math.max(CALENDAR_MIN_CELL, Math.min(CALENDAR_MAX_CELL, fit));
 }
 
 /** The tooltip's padding on each side, matching its stylesheet. */

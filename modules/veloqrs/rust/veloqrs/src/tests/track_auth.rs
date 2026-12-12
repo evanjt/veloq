@@ -5,8 +5,8 @@ use crate::objects::{SYNC_SERVICE, SyncState};
 use httpmock::prelude::*;
 use std::sync::Arc;
 
-fn unauthorized_result() -> crate::http::ActivityMapResult {
-    crate::http::ActivityMapResult {
+fn unauthorized_result() -> crate::net::tracks::fetcher::ActivityMapResult {
+    crate::net::tracks::fetcher::ActivityMapResult {
         activity_id: "a1".to_string(),
         latlngs: None,
         elevations: None,
@@ -105,7 +105,7 @@ fn a_track_run_parks_on_a_401_only_when_the_profile_confirms_it() {
         let run = start_fetch_and_store(
             vec!["a1".to_string()],
             vec![],
-            crate::http::DownloadPriority::Bulk,
+            crate::net::tracks::queue::DownloadPriority::Bulk,
         );
         run_result(run);
 
@@ -152,7 +152,7 @@ fn a_sign_out_stops_the_track_run_and_stores_nothing_after_it() {
     let server = MockServer::start();
     let _base = crate::objects::sync::test_base_url(server.base_url());
     crate::objects::set_credentials_from_native("api_key", "key", "1").expect("credential");
-    let ids: Vec<String> = (0..crate::http::MAX_CONCURRENCY + 10)
+    let ids: Vec<String> = (0..crate::net::tracks::fetcher::MAX_CONCURRENCY + 10)
         .map(|i| format!("out-{i}"))
         .collect();
     let mocks: Vec<_> = ids
@@ -168,14 +168,18 @@ fn a_sign_out_stops_the_track_run_and_stores_nothing_after_it() {
         })
         .collect();
 
-    let run = start_fetch_and_store(ids.clone(), vec![], crate::http::DownloadPriority::Bulk);
+    let run = start_fetch_and_store(
+        ids.clone(),
+        vec![],
+        crate::net::tracks::queue::DownloadPriority::Bulk,
+    );
     wait_for_a_hit(&mocks);
     crate::objects::sync::clear_test_credentials();
     let result = run_result(run);
 
     let dispatched: usize = mocks.iter().map(httpmock::Mock::calls).sum();
     assert!(
-        dispatched <= crate::http::MAX_CONCURRENCY,
+        dispatched <= crate::net::tracks::fetcher::MAX_CONCURRENCY,
         "dispatched {dispatched} track requests after the sign-out"
     );
     assert!(
@@ -227,7 +231,11 @@ fn a_sign_out_stops_the_time_stream_tail() {
         }));
     }
 
-    let run = start_fetch_and_store(ids.clone(), vec![], crate::http::DownloadPriority::Bulk);
+    let run = start_fetch_and_store(
+        ids.clone(),
+        vec![],
+        crate::net::tracks::queue::DownloadPriority::Bulk,
+    );
     wait_for_a_hit(&time_mocks);
     crate::objects::sync::clear_test_credentials();
     run_result(run);
@@ -276,7 +284,11 @@ fn a_401_on_the_time_stream_tail_parks_and_asks_nothing_more() {
             }));
         }
 
-        let run = start_fetch_and_store(ids.clone(), vec![], crate::http::DownloadPriority::Bulk);
+        let run = start_fetch_and_store(
+            ids.clone(),
+            vec![],
+            crate::net::tracks::queue::DownloadPriority::Bulk,
+        );
         run_result(run);
 
         let asked: usize = time_mocks.iter().map(httpmock::Mock::calls).sum();

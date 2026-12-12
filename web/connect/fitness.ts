@@ -9,7 +9,7 @@ import type { Methods } from './schema';
 export const FITNESS_PERIOD: Period = preset('last90Days');
 
 /** The spans, in days, the screen read works out its season and decoupling figures over. */
-export const SCREEN_SPAN_DAYS = [42, 90, 180, 365] as const;
+const SCREEN_SPAN_DAYS = [42, 90, 180, 365] as const;
 
 /** The next longer span the screen read offers than `days`, or null when none is longer. */
 export const widerRange = (days: number): number | null =>

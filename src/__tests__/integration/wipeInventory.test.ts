@@ -1,0 +1,596 @@
+import fs from 'fs';
+import path from 'path';
+import type { TFunction } from 'i18next';
+import {
+  WIPE_INVENTORY,
+  wipeConfirmMessage,
+  wipeLineText,
+  wipeLines,
+  clearAccountData,
+  clearAuthOnly,
+} from '@/shared/storage';
+import { resolvedLocale } from '@/__tests__/i18n/resolvedLocale';
+import { getEngine, getRouteDbPath, isEngineReady } from '@/shared/native/engine';
+import { getSetting, setSetting } from '@/shared/storage/settingsStorage';
+import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
+import {
+  readInsightFingerprint,
+  writeInsightFingerprint,
+} from '@/features/insights/lib/fingerprintStore';
+import { useInsightsStore } from '@/features/insights/store';
+import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
+import { getWebdavConfig, setWebdavConfig } from '@/features/settings/lib/autobackup/webdavConfig';
+import { isAutoBackupEnabled } from '@/features/settings/lib/autobackup/autoBackup';
+import { useAuthStore } from '@/shared/app/AuthStore';
+import { registerPushToken } from '@/features/settings/lib/notifications/pushTokenRegistration';
+import * as SecureStore from 'expo-secure-store';
+import { readPendingApiKey, savePendingApiKey } from '@/features/auth/lib/pendingSignIn';
+import { accountChangeAction, getCachedAthleteId } from '@/features/auth/lib/accountChange';
+import { demoEntryAction } from '@/features/auth/lib/storedActivityCount';
+import {
+  readCachedAthleteIdMirror,
+  rememberCachedAthleteId,
+} from '@/shared/storage/cachedAthleteId';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+
+jest.mock('@/shared/storage/settingsStorage', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    '@/shared/storage/settingsStorage',
+    [
+      () => jest.requireActual('@/shared/storage/settingsStorage'),
+      () => ({
+        getSetting: jest.fn(async (key: string) => mockSettings.get(key) ?? null),
+        setSetting: jest.fn(async (key: string, value: string) => {
+          mockSettings.set(key, value);
+        }),
+        removeSetting: jest.fn(async (key: string) => {
+          mockSettings.delete(key);
+        }),
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('expo-file-system/legacy', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    'expo-file-system/legacy',
+    [
+      () => jest.requireActual('expo-file-system/legacy'),
+      () => ({
+        ...jest.requireActual('expo-file-system/legacy'),
+        documentDirectory: '/mock/docs/',
+        getInfoAsync: jest.fn(async () => ({ exists: false, isDirectory: false })),
+        makeDirectoryAsync: jest.fn(async () => {}),
+        writeAsStringAsync: jest.fn(async () => {}),
+        readAsStringAsync: jest.fn(async () => {
+          throw new Error('File not found');
+        }),
+        deleteAsync: jest.fn(async () => {}),
+        readDirectoryAsync: jest.fn(async () => []),
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    '@react-native-async-storage/async-storage',
+    [
+      () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+      () => ({
+        __esModule: true,
+        default: {
+          removeItem: jest.fn(async () => {}),
+          getItem: jest.fn(async () => null),
+          setItem: jest.fn(async () => {}),
+        },
+      }),
+      () => ({
+        __esModule: true,
+        default: {
+          removeItem: jest.fn(async (key: string) => {
+            mockAsyncStorage.delete(key);
+          }),
+          getItem: jest.fn(async (key: string) => mockAsyncStorage.get(key) ?? null),
+          setItem: jest.fn(async (key: string, value: string) => {
+            mockAsyncStorage.set(key, value);
+          }),
+        },
+      }),
+      () => ({
+        __esModule: true,
+        default: { removeItem: jest.fn(async () => undefined) },
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('@/shared/native/engine', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    '@/shared/native/engine',
+    [
+      () => jest.requireActual('@/shared/native/engine'),
+      () => ({
+        getEngine: jest.fn(() => mockEngine),
+        isEngineReady: jest.fn(() => false),
+        getRouteDbPath: jest.fn(() => '/mock/docs/routes.db'),
+      }),
+      () => ({
+        getEngine: jest.fn(() => null),
+        getRouteDbPath: jest.fn(() => '/mock/docs/routes.db'),
+        isEngineReady: jest.fn(() => false),
+      }),
+      () => ({
+        isEngineReady: () => true,
+        getEngine: jest.fn(() => null),
+        getRouteDbPath: jest.fn(() => '/mock/docs/routes.db'),
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('@/features/settings/lib/notifications/pushTokenRegistration', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    '@/features/settings/lib/notifications/pushTokenRegistration',
+    [
+      () => jest.requireActual('@/features/settings/lib/notifications/pushTokenRegistration'),
+      () => ({
+        registerPushToken: jest.fn(async () => true),
+        unregisterPushToken: jest.fn(async () => true),
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('veloqrs', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    'veloqrs',
+    [
+      () => require('@/__tests__/__shared__/veloqrsStub').withOverrides(),
+      () =>
+        require('@/__tests__/__shared__/veloqrsStub').withOverrides({
+          settings: require('@/__tests__/__shared__/veloqrsStub').namespacesOver(() =>
+            require('@/shared/native/engine').getEngine()
+          ).settings,
+        }),
+    ],
+    1
+  )
+);
+
+const LOCALES_DIR = path.join(__dirname, '../../i18n/locales');
+
+const locales = fs
+  .readdirSync(LOCALES_DIR)
+  .filter((file) => file.endsWith('.json'))
+  .map((file) => file.replace(/\.json$/, ''))
+  .sort();
+
+function translator(locale: string): TFunction {
+  const bundle = resolvedLocale(locale) as unknown as Record<string, unknown>;
+  return ((key: string) => {
+    let node: unknown = bundle;
+    for (const part of key.split('.')) node = (node as Record<string, unknown> | undefined)?.[part];
+    return typeof node === 'string' ? node : key;
+  }) as unknown as TFunction;
+}
+
+function listUnder(message: string, heading: string): string[] {
+  const block = message.split('\n\n').find((part) => part.startsWith(`${heading}\n`));
+  return (block ?? '').split('\n').slice(1);
+}
+
+const SECTIONS_CHANGED_KEY = 'veloq-sections-changed-dismissed';
+
+const mockSettings = new Map<string, string>();
+
+const mockEngine = {
+  clear: jest.fn(async () => {}),
+  getSetting: jest.fn(() => null),
+  setSetting: jest.fn(),
+  deleteSetting: jest.fn(),
+};
+
+const mockAsyncStorage = new Map<string, string>();
+
+afterAll(settleVariants);
+
+describe('wipeInventory', () => {
+  beforeAll(() => {
+    useVariant('@/shared/storage/settingsStorage', 0);
+    useVariant('expo-file-system/legacy', 0);
+    useVariant('@react-native-async-storage/async-storage', 0);
+    useVariant('@/shared/native/engine', 0);
+    useVariant('@/features/settings/lib/notifications/pushTokenRegistration', 0);
+    useVariant('veloqrs', 0);
+  });
+
+  /**
+   * Scenario: the athlete reads the Sign out and delete data confirm before
+   * accepting it. The wipe deletes their local backups, the backup set-up, the
+   * names they gave sections and routes, their trims and pins and their paired
+   * sensors, none of which intervals.icu holds.
+   *
+   * Expected behaviour: the confirm says which data comes back at the next
+   * sign-in and which is deleted for good, in every locale, so consent is given
+   * on the list the wipe carries out.
+   */
+
+  /** A `t` over one locale's resolved bundle, returning the key when it holds none. */
+
+  /** The bullet lines under the heading `heading`, up to the next blank line. */
+
+  describe('the wipe inventory', () => {
+    it('deletes for good the data intervals.icu cannot give back', () => {
+      expect(wipeLines('deleted')).toEqual(
+        expect.arrayContaining(['localBackups', 'backupSetup', 'names', 'sectionEdits', 'sensors'])
+      );
+    });
+
+    it('deletes for good the strength sessions, the Garmin key and the linked browsers', () => {
+      expect(wipeLines('deleted')).toEqual(
+        expect.arrayContaining(['strengthSessions', 'garminKey', 'linkedDevices'])
+      );
+    });
+
+    it('brings back only what intervals.icu holds', () => {
+      expect(wipeLines('returns')).toEqual(['activities', 'wellness', 'detectedSections']);
+    });
+
+    it('deletes imported activities for good, since intervals.icu never received them', () => {
+      expect(wipeLines('deleted')).toContain('importedActivities');
+      expect(wipeLines('returns')).not.toContain('importedActivities');
+    });
+
+    it('gives every line exactly one fate', () => {
+      const listed = [...wipeLines('returns'), ...wipeLines('deleted'), ...wipeLines('kept')];
+      expect(listed.sort()).toEqual(Object.keys(WIPE_INVENTORY).sort());
+    });
+  });
+
+  describe('the confirm message', () => {
+    const t = translator('en-GB');
+    const message = wipeConfirmMessage(t);
+
+    it('lists local backups, the WebDAV login, names, trims, pins and sensors as deleted for good', () => {
+      const deleted = listUnder(message, t('alerts.wipeList.deleted')).join('\n');
+
+      expect(deleted).toMatch(/[Bb]ackups stored on this phone/);
+      expect(deleted).toMatch(/WebDAV login/);
+      expect(deleted).toMatch(/[Nn]ames you gave sections and routes/);
+      expect(deleted).toMatch(/trimmed/);
+      expect(deleted).toMatch(/pinned/);
+      expect(deleted).toMatch(/[Pp]aired sensors/);
+    });
+
+    it('lists strength sessions and saved workouts, the Garmin key and linked browsers as deleted for good', () => {
+      const deleted = listUnder(message, t('alerts.wipeList.deleted')).join('\n');
+
+      expect(deleted).toMatch(/[Ss]trength sessions and saved workouts/);
+      expect(deleted).toMatch(/Garmin/);
+      expect(deleted).toMatch(/[Ll]inked browsers/);
+    });
+
+    it('names imported activities under deleted for good, not under what comes back', () => {
+      const deleted = listUnder(message, t('alerts.wipeList.deleted')).join('\n');
+      const returns = listUnder(message, t('alerts.wipeList.returns')).join('\n');
+
+      expect(deleted).toMatch(/[Ii]mported from files/);
+      expect(returns).not.toMatch(/[Ii]mported/);
+    });
+
+    it('no longer says that everything is synced again', () => {
+      const returns = listUnder(message, t('alerts.wipeList.returns')).join('\n');
+
+      expect(message).not.toMatch(/re-synced/);
+      expect(returns).toMatch(/[Aa]ctivities/);
+      expect(returns).toMatch(/GPS tracks/);
+      expect(returns).toMatch(/[Ww]ellness/);
+    });
+
+    it.each(locales)('%s shows every line under its fate, each in its own words', (locale) => {
+      const tl = translator(locale);
+      const built = wipeConfirmMessage(tl);
+
+      for (const fate of ['returns', 'deleted', 'kept'] as const) {
+        const lines = wipeLines(fate).map((line) => `• ${wipeLineText(line, tl)}`);
+        expect(listUnder(built, tl(`alerts.wipeList.${fate}`))).toEqual(lines);
+      }
+      expect(built).not.toMatch(/alerts\./);
+    });
+  });
+});
+
+describe('wipeAccountData', () => {
+  beforeAll(() => {
+    useVariant('@/shared/storage/settingsStorage', 1);
+    useVariant('expo-file-system/legacy', 1);
+    useVariant('@react-native-async-storage/async-storage', 1);
+    useVariant('@/shared/native/engine', 1);
+    useVariant('@/features/settings/lib/notifications/pushTokenRegistration', 1);
+    useVariant('veloqrs', 0);
+  });
+
+  /**
+   * Scenario: the account wipe runs after a sign-out, or from a login screen
+   * whose engine is closed by design.
+   *
+   * Expected behaviour: a closed handle gets the database path so it opens the
+   * real file and wipes it, a failure is carried rather than swallowed, and the
+   * sections-changed dismissal is forgotten in the store and in storage.
+   */
+
+  beforeEach(() => {
+    mockSettings.clear();
+    jest.clearAllMocks();
+    (getEngine as jest.Mock).mockReturnValue(mockEngine);
+    useWhatsNewStore.setState({ sectionsChangedDismissed: [] });
+  });
+
+  describe('an account wipe from a screen whose engine is closed', () => {
+    it('hands the wipe the database path, so a closed handle has one to open', async () => {
+      await clearAccountData({ clear: () => {} });
+
+      expect(mockEngine.clear).toHaveBeenCalledWith('/mock/docs/routes.db');
+    });
+
+    it('carries the failure rather than reporting a wipe that did not run', async () => {
+      mockEngine.clear.mockRejectedValueOnce(new Error('database is locked'));
+
+      await expect(clearAccountData({ clear: () => {} })).rejects.toThrow('database is locked');
+    });
+
+    it('asks for the wipe with nothing to open rather than skipping it', async () => {
+      (getRouteDbPath as jest.Mock).mockReturnValueOnce(null);
+
+      await clearAccountData({ clear: () => {} });
+
+      expect(getEngine()).toBe(mockEngine);
+      expect(mockEngine.clear).toHaveBeenCalledWith(undefined);
+    });
+  });
+
+  describe('an account wipe and the sections-changed card', () => {
+    beforeEach(() => {
+      (getEngine as jest.Mock).mockReturnValue(null);
+    });
+
+    it('forgets a dismissal the previous athlete made, in the store and in storage', async () => {
+      await useWhatsNewStore.getState().dismissSectionsChanged('owed');
+      expect(useWhatsNewStore.getState().sectionsChangedDismissed).toEqual(['owed']);
+      expect(await getSetting(SECTIONS_CHANGED_KEY)).not.toBeNull();
+
+      await clearAccountData({ clear: () => {} });
+
+      expect(useWhatsNewStore.getState().sectionsChangedDismissed).toEqual([]);
+      expect(await getSetting(SECTIONS_CHANGED_KEY)).toBeNull();
+    });
+
+    it('lets the card return after the wipe for a dismissal made before it', async () => {
+      await setSetting(SECTIONS_CHANGED_KEY, JSON.stringify(['owed', 'final']));
+      await useWhatsNewStore.getState().initialise();
+      expect(useWhatsNewStore.getState().sectionsChangedDismissed).toEqual(['owed', 'final']);
+
+      await clearAccountData({ clear: () => {} });
+      await useWhatsNewStore.getState().initialise();
+
+      expect(useWhatsNewStore.getState().sectionsChangedDismissed).toEqual([]);
+    });
+  });
+});
+
+describe('wipeInsightFingerprint', () => {
+  beforeAll(() => {
+    useVariant('@/shared/storage/settingsStorage', 1);
+    useVariant('expo-file-system/legacy', 1);
+    useVariant('@react-native-async-storage/async-storage', 2);
+    useVariant('@/shared/native/engine', 2);
+    useVariant('@/features/settings/lib/notifications/pushTokenRegistration', 1);
+    useVariant('veloqrs', 1);
+  });
+
+  /**
+   * Scenario: the insight fingerprint is the set of insight ids the athlete has
+   * already been shown, and several of those ids are constants rather than being
+   * keyed to anything the athlete owns: `hrv_trend`, `period_comparison-volume`,
+   * `fitness_milestone-ftp`, `fitness_milestone-pace`,
+   * `fitness_milestone-swim-pace` and `stale_pr-group`. The account wipe clears
+   * the library, the profile and the caches and leaves the fingerprint.
+   *
+   * Expected behaviour: the wipe clears it too, so the next athlete's constant-id
+   * insights are new to them.
+   */
+
+  beforeEach(() => {
+    mockSettings.clear();
+    mockAsyncStorage.clear();
+    (getEngine as jest.Mock).mockReturnValue(null);
+    jest.mocked(isEngineReady).mockReturnValue(false);
+    jest.mocked(registerPushToken).mockClear();
+  });
+
+  describe('an account wipe and the insights the next athlete has never seen', () => {
+    it('forgets the fingerprint the previous athlete left', async () => {
+      await writeInsightFingerprint('fitness_milestone-ftp|hrv_trend|period_comparison-volume');
+      expect(await readInsightFingerprint()).not.toBe('');
+
+      await clearAccountData({ clear: () => {} });
+
+      expect(await readInsightFingerprint()).toBe('');
+    });
+
+    it('forgets the in-memory insight state on account deletion', async () => {
+      useInsightsStore.setState({
+        lastSeenFingerprint: 'hrv_trend',
+        hasNewInsights: true,
+      });
+      await clearAccountData({ clear: () => {} });
+      expect(useInsightsStore.getState().lastSeenFingerprint).toBe('');
+      expect(useInsightsStore.getState().hasNewInsights).toBe(false);
+    });
+
+    it('deletes the record archive the device backup would carry', async () => {
+      const FileSystem = jest.requireMock('expo-file-system/legacy');
+      await clearAccountData({ clear: () => {} });
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith('/mock/docs/veloq-decisions.zip', {
+        idempotent: true,
+      });
+    });
+
+    it("deletes the previous athlete's local backups", async () => {
+      const FileSystem = jest.requireMock('expo-file-system/legacy');
+      await clearAccountData({ clear: () => {} });
+      expect(FileSystem.deleteAsync).toHaveBeenCalledWith('/mock/docs/backups/', {
+        idempotent: true,
+      });
+    });
+
+    it("removes the previous athlete's WebDAV credentials", async () => {
+      await setWebdavConfig('https://example.com/dav', 'athlete-a', 'secret');
+      expect(getWebdavConfig()?.username).toBe('athlete-a');
+      await clearAccountData({ clear: () => {} });
+      expect(getWebdavConfig()).toBeNull();
+      for (const key of [
+        'veloq-webdav-url',
+        'veloq-webdav-username',
+        'veloq-webdav-password',
+        'veloq-webdav-plain-lan',
+      ]) {
+        expect(await SecureStore.getItemAsync(key)).toBeNull();
+      }
+    });
+
+    it('deletes a key queued offline, so a reconnect cannot sign its owner in', async () => {
+      const keychain = new Map<string, string>();
+      jest.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
+        keychain.set(key, value);
+      });
+      jest
+        .mocked(SecureStore.getItemAsync)
+        .mockImplementation(async (key) => keychain.get(key) ?? null);
+      jest.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key) => {
+        keychain.delete(key);
+      });
+      await savePendingApiKey('queued-key');
+      expect(await readPendingApiKey()).toBe('queued-key');
+
+      await clearAccountData({ clear: () => {} });
+
+      expect(await readPendingApiKey()).toBeNull();
+      jest.mocked(SecureStore.setItemAsync).mockResolvedValue(undefined);
+      jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);
+      jest.mocked(SecureStore.deleteItemAsync).mockResolvedValue(undefined);
+    });
+
+    it('leaves backup unconfigured after deleting the account', async () => {
+      const engineSettings = new Map([
+        ['__backup_backend', 'webdav'],
+        ['__auto_backup_enabled', '1'],
+      ]);
+      (getEngine as jest.Mock).mockReturnValue({
+        clear: jest.fn(async () => {}),
+        getSetting: (key: string) => engineSettings.get(key) ?? null,
+        setSetting: (key: string, value: string) => engineSettings.set(key, value),
+        deleteSetting: (key: string) => engineSettings.delete(key),
+      });
+      try {
+        await clearAccountData({ clear: () => {} });
+        expect(engineSettings.has('__backup_backend')).toBe(false);
+        expect(isAutoBackupEnabled()).toBe(false);
+      } finally {
+        (getEngine as jest.Mock).mockReturnValue(null);
+      }
+    });
+
+    it('resets consent while keeping an owed unregister', async () => {
+      useNotificationPreferences.setState({
+        enabled: true,
+        privacyAccepted: true,
+        pendingUnregister: true,
+        pendingUnregisterAthleteId: 'athlete-a',
+      });
+      await clearAccountData({ clear: () => {} });
+      const state = useNotificationPreferences.getState();
+      expect(state.enabled).toBe(false);
+      expect(state.privacyAccepted).toBe(false);
+      expect(state.pendingUnregister).toBe(true);
+      expect(state.pendingUnregisterAthleteId).toBe('athlete-a');
+    });
+
+    it('does not register the next athlete without their consent', async () => {
+      useNotificationPreferences.setState({ enabled: true, privacyAccepted: true });
+      await clearAccountData({ clear: () => {} });
+      await useAuthStore.getState().setOAuthCredentials('token-b', 'athlete-b');
+      expect(registerPushToken).not.toHaveBeenCalled();
+      expect(useNotificationPreferences.getState().privacyAccepted).toBe(false);
+    });
+
+    it('leaves no account change prompt after deleting an open library', async () => {
+      const engineSettings = new Map([['__athlete_id', 'athlete-a']]);
+      let count = 24;
+      const engine = {
+        clear: jest.fn(async () => {
+          engineSettings.delete('__athlete_id');
+          count = 0;
+        }),
+        getAthleteProfile: () => null,
+        getActivityCount: () => 0,
+        getStats: () => ({ activityCount: 0, libraryCount: count }),
+        getSetting: (key: string) => engineSettings.get(key) ?? null,
+        setSetting: (key: string, value: string) => engineSettings.set(key, value),
+        deleteSetting: (key: string) => engineSettings.delete(key),
+      };
+      (getEngine as jest.Mock).mockReturnValue(engine);
+      jest.mocked(isEngineReady).mockReturnValue(true);
+      await rememberCachedAthleteId('athlete-a');
+
+      await clearAccountData({ clear: () => {} });
+
+      expect(engine.clear).toHaveBeenCalled();
+      expect(await readCachedAthleteIdMirror()).toBeNull();
+      expect(await demoEntryAction()).toBe('keep');
+      expect(accountChangeAction(await getCachedAthleteId(), 'athlete-b')).toBe('keep');
+      jest.mocked(isEngineReady).mockReturnValue(false);
+      expect(await demoEntryAction()).toBe('keep');
+      expect(accountChangeAction(await getCachedAthleteId(), 'athlete-b')).toBe('keep');
+    });
+  });
+});
+
+describe('wipeLegacyStorageKey', () => {
+  beforeAll(() => {
+    useVariant('@/shared/storage/settingsStorage', 0);
+    useVariant('expo-file-system/legacy', 0);
+    useVariant('@react-native-async-storage/async-storage', 3);
+    useVariant('@/shared/native/engine', 3);
+    useVariant('@/features/settings/lib/notifications/pushTokenRegistration', 0);
+    useVariant('veloqrs', 0);
+  });
+
+  /**
+   * Scenario: sign-out and the account wipe awaited an AsyncStorage removal of a
+   * key nothing writes.
+   *
+   * Expected behaviour: neither path touches AsyncStorage.
+   */
+
+  describe('sign-out storage', () => {
+    beforeEach(() => jest.clearAllMocks());
+
+    it('clearAuthOnly removes nothing from AsyncStorage', async () => {
+      await clearAuthOnly({ clear: jest.fn() });
+      expect(AsyncStorage.removeItem).not.toHaveBeenCalled();
+    });
+
+    it('clearAccountData removes nothing from AsyncStorage', async () => {
+      await clearAccountData({ clear: jest.fn() }).catch(() => undefined);
+      expect(AsyncStorage.removeItem).not.toHaveBeenCalled();
+    });
+  });
+});

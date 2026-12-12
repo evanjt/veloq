@@ -14,7 +14,7 @@ export async function answerSheet<R>(
   value: R | null
 ): Promise<void> {
   params.request = push.mock.calls.at(-1)[0].params.request;
-  const sheet = await renderHook(() => useSheetRequest<unknown, R>());
+  const sheet = await renderHook(() => useSheetRequest() as { resolve: (value: R) => void });
   await act(() => {
     if (value !== null) sheet.result.current.resolve(value);
   });

@@ -10,17 +10,19 @@ import {
   useSectionRescan,
 } from '@/features/routes';
 import {
-  Button,
-  Card,
+  composeAccessibilityLabel,
+  NavRow,
+  Row,
   RowGroup,
   ScreenSafeAreaView,
-  ScreenScrollView,
   StatusLine,
-  NavRow,
+  Txt,
 } from '@/shared/ui';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { Spinner } from '@/shared/ui/Spinner';
+import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
+import { SettingsCard, SettingsScreen } from '@/features/settings';
 import { navigateTo } from '@/shared/app/navigation';
 import { confirmAction } from '@/shared/ui/dialog';
 
@@ -31,8 +33,9 @@ function DetectionSettingsScreenContent() {
   const routeMatchingEnabled = useRouteSettings((s) => s.settings.enabled);
   const setRouteMatchingEnabled = useRouteSettings((s) => s.setEnabled);
   const retiredCount = useRetiredSectionCount();
-  const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const danger = isDark ? darkColors.errorText : colors.errorText;
+  const palette = isDark ? darkColors : colors;
+  const textSecondary = palette.textSecondary;
+  const danger = palette.errorText;
 
   const {
     forceRescan,
@@ -59,144 +62,143 @@ function DetectionSettingsScreenContent() {
     });
   }, [t, forceRescan]);
 
+  // While a scan runs the row is its own Cancel, so there is one target for the
+  // one action and the spinner marks the work.
+  const rescanTitle = isScanning ? t('common.cancel') : t('settings.reanalyzeSections');
+  const describing = t('settings.reanalyzeDescription');
+  // A line the run produced replaces the describing line until the next action.
+  const rescanSettled =
+    rescanResult !== null || refusalKey !== null || rescanStillRunning || rescanFailed;
+
   return (
     <ScreenSafeAreaView testID="detection-settings-screen">
-      <ScreenScrollView showsVerticalScrollIndicator={false}>
-        <View style={styles.body}>
-          <View style={styles.toggleFrame}>
-            <Card variant="flat" padding="none">
-              <SwitchRow
-                icon="map-marker-path"
-                title={t('settings.routeMatching')}
-                value={routeMatchingEnabled}
-                onValueChange={setRouteMatchingEnabled}
-              />
-            </Card>
-          </View>
+      <SettingsScreen>
+        <SettingsCard>
+          <SwitchRow
+            icon="map-marker-path"
+            title={t('settings.routeMatching')}
+            value={routeMatchingEnabled}
+            onValueChange={setRouteMatchingEnabled}
+          />
+        </SettingsCard>
 
-          <View>
-            {!routeMatchingEnabled && (
-              <Text
-                testID="detection-matching-off"
-                style={[styles.matchingOff, { color: textSecondary }]}
-              >
-                {t('settings.routeMatchingOff')}
-              </Text>
-            )}
+        {!routeMatchingEnabled && (
+          <Text
+            testID="detection-matching-off"
+            style={[styles.matchingOff, { color: textSecondary }]}
+          >
+            {t('settings.routeMatchingOff')}
+          </Text>
+        )}
 
-            <View style={styles.previewFrame}>
-              <Card variant="flat" padding="none">
-                <RowGroup>
-                  <NavRow
-                    testID="detection-preview-row"
-                    icon="map-search-outline"
-                    title={t('settings.previewSections')}
-                    onPress={() => navigateTo('/detection-preview')}
-                    disabled={!routeMatchingEnabled}
-                  />
-                  <NavRow
-                    testID="route-grouping-preview-row"
-                    icon="source-branch"
-                    title={t('settings.previewRouteGrouping')}
-                    onPress={() => navigateTo('/route-grouping-preview')}
-                    disabled={!routeMatchingEnabled}
-                  />
-                  <NavRow
-                    testID="retired-sections-row"
-                    icon="history"
-                    title={t('sectionHistory.seeRetired')}
-                    subtitle={
-                      retiredCount > 0
-                        ? t('sectionHistory.retiredCount', { count: retiredCount })
-                        : t('sectionHistory.retiredEmpty')
-                    }
-                    onPress={() => navigateTo('/detection-preview?layer=retired')}
-                    disabled={retiredCount === 0}
-                  />
-                </RowGroup>
-              </Card>
-            </View>
-
-            <Button
-              variant={isScanning ? 'secondary' : 'primary'}
-              style={styles.rescanBtn}
-              onPress={isScanning ? cancelScan : handleRescan}
-              icon={isScanning ? { spinner: true } : 'refresh'}
-              label={isScanning ? t('common.cancel') : t('settings.reanalyzeSections')}
-              disabled={!routeMatchingEnabled && !isScanning}
-              testID="detection-rescan-button"
+        <SettingsCard>
+          <RowGroup>
+            <NavRow
+              testID="detection-preview-row"
+              icon="map-search-outline"
+              title={t('settings.previewSections')}
+              onPress={() => navigateTo('/detection-preview')}
+              disabled={!routeMatchingEnabled}
             />
+            <NavRow
+              testID="route-grouping-preview-row"
+              icon="source-branch"
+              title={t('settings.previewRouteGrouping')}
+              onPress={() => navigateTo('/route-grouping-preview')}
+              disabled={!routeMatchingEnabled}
+            />
+            <NavRow
+              testID="retired-sections-row"
+              icon="history"
+              title={t('sectionHistory.seeRetired')}
+              subtitle={retiredCount > 0 ? String(retiredCount) : t('sectionHistory.retiredEmpty')}
+              onPress={() => navigateTo('/detection-preview?layer=retired')}
+              disabled={retiredCount === 0}
+            />
+            <Row
+              testID="detection-rescan-button"
+              behaviour="act"
+              icon="refresh"
+              onPress={isScanning ? cancelScan : handleRescan}
+              busy={isScanning}
+              disabled={!routeMatchingEnabled && !isScanning}
+              accessibilityLabel={composeAccessibilityLabel(
+                rescanTitle,
+                rescanSettled ? undefined : describing
+              )}
+            >
+              <View style={styles.rescanText}>
+                <Txt numberOfLines={1}>{rescanTitle}</Txt>
 
-            {/* The result stays until the next rescan replaces it, never on a timer. */}
-            {rescanResult ? (
-              <StatusLine
-                testID="detection-rescan-result"
-                tone="success"
-                message={t('settings.sectionsBeforeAfter', {
-                  before: rescanResult.before,
-                  after: rescanResult.after,
-                })}
-                textStyle={[styles.rescanResult, { color: textSecondary }]}
-              />
-            ) : null}
+                {/* The result stays until the next rescan replaces it, never on a timer. */}
+                {rescanResult ? (
+                  <StatusLine
+                    testID="detection-rescan-result"
+                    tone="success"
+                    message={t('settings.sectionsBeforeAfter', {
+                      before: rescanResult.before,
+                      after: rescanResult.after,
+                    })}
+                    textStyle={[styles.status, { color: textSecondary }]}
+                  />
+                ) : null}
 
-            {refusalKey !== null && (
-              <StatusLine
-                testID="detection-rescan-refused"
-                tone="info"
-                message={t(refusalKey)}
-                textStyle={[styles.rescanResult, { color: textSecondary }]}
-              />
-            )}
-
-            {rescanStillRunning ? (
-              <StatusLine
-                testID="detection-rescan-still-running"
-                tone="pending"
-                message={t('settings.stillRunning')}
-                textStyle={[styles.rescanResult, { color: textSecondary }]}
-              />
-            ) : null}
-
-            {rescanFailed ? (
-              <StatusLine
-                tone="error"
-                message={t(
-                  'settings.rescanFailed',
-                  'The rescan could not finish. Some activity tracks could not be read.'
+                {refusalKey !== null && (
+                  <StatusLine
+                    testID="detection-rescan-refused"
+                    tone="info"
+                    message={t(refusalKey)}
+                    textStyle={[styles.status, { color: textSecondary }]}
+                  />
                 )}
-                textStyle={[styles.rescanResult, { color: danger }]}
-              />
-            ) : null}
-          </View>
-        </View>
-      </ScreenScrollView>
+
+                {rescanStillRunning ? (
+                  <StatusLine
+                    testID="detection-rescan-still-running"
+                    tone="pending"
+                    message={t('settings.stillRunning')}
+                    textStyle={[styles.status, { color: textSecondary }]}
+                  />
+                ) : null}
+
+                {rescanFailed ? (
+                  <StatusLine
+                    tone="error"
+                    message={t(
+                      'settings.rescanFailed',
+                      'The rescan could not finish. Some activity tracks could not be read.'
+                    )}
+                    textStyle={[styles.status, { color: danger }]}
+                  />
+                ) : null}
+
+                {rescanSettled ? null : (
+                  <Txt role="bodySmall" tone="secondary" numberOfLines={2}>
+                    {describing}
+                  </Txt>
+                )}
+              </View>
+              {isScanning ? <Spinner inControl color={palette.actionPrimary} /> : null}
+            </Row>
+          </RowGroup>
+        </SettingsCard>
+      </SettingsScreen>
     </ScreenSafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  toggleFrame: {
-    marginBottom: spacing.lg,
-  },
-  // The activity bar carries its own screen margin, so the padding sits on the body only.
-  body: {
-    paddingHorizontal: spacing.md,
-  },
   matchingOff: {
     ...typography.bodySmall,
     marginTop: spacing.xs,
+    paddingHorizontal: layout.screenPadding,
   },
-  rescanBtn: {
-    marginTop: spacing.lg,
+  rescanText: {
+    flex: 1,
   },
-  rescanResult: {
+  status: {
     ...typography.bodySmall,
-    textAlign: 'center',
-    marginTop: spacing.sm,
-  },
-  previewFrame: {
-    marginTop: spacing.md,
+    marginTop: spacing.xxs,
   },
 });
 

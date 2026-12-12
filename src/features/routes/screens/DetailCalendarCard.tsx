@@ -32,6 +32,7 @@ import {
 import { useSectionTimeStreamSync } from '../hooks/useSectionPerformances';
 import { attemptBasis } from '../lib/attemptBasis';
 import { scopeLabels } from '../lib/heroStats';
+import { isSectionRetired, portionActivityIds } from '../lib/sectionFacts';
 import { sportCountFor } from '../lib/sectionSport';
 import { SheetCardScroll, type CardScrollProps } from './SheetCardScroll';
 
@@ -88,7 +89,7 @@ export function CalendarBody({
   const basis = attemptBasis(sportOnShow, subject === 'route');
 
   return (
-    <Scroll scrollRef={scrollRef}>
+    <Scroll scrollRef={scrollRef} reserveClose>
       <View testID={`${subject}-calendar-card`} style={styles.body}>
         {scope.length > 0 ? (
           <Txt
@@ -152,18 +153,13 @@ export function SectionCalendarCard({
     id,
     isCustomId: section?.sectionType === 'custom',
     section,
-    isSectionDisabled: !!(section?.disabled || section?.supersededBy),
+    isSectionDisabled: isSectionRetired(section),
     onSectionRefresh: handleSectionRefresh,
     sectionRefreshKey,
     preComputedExcludedActivityIds: detail?.excludedActivityIds,
   });
   const timeRange = rangeOf(range);
-  const activityIds = useMemo(
-    () => [
-      ...new Set(detail?.section?.activityPortions.map((portion) => portion.activityId) ?? []),
-    ],
-    [detail]
-  );
+  const activityIds = useMemo(() => portionActivityIds(detail?.section), [detail]);
   const streamSync = useSectionTimeStreamSync(activityIds, detail?.missingTimeStreamIds);
   const { data: performance } = useSectionDetailPerformance(
     id,

@@ -9,7 +9,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { IOSConfig } = require('@expo/config-plugins');
+const { IOSConfig } = require('expo/config-plugins');
 const { selected } = require('./app-identity.js');
 const { writeWidgetStrings } = require('../../src/plugins/with-ios-widget.js');
 const { writePushExtensionStrings } = require('../../src/plugins/with-ios-push-extension.js');

@@ -21,5 +21,5 @@ export { spacing } from '@/theme/spacing';
 export { iconSize } from '@/theme/iconSize';
 export { layers, floatingLayers } from '@/theme/layers';
 export { zoneColour, zoneTint } from '@/theme/zoneColour';
-export { PERFORMANCE_BELOW_PLOT_HEIGHT, PERFORMANCE_PLOT_HEIGHT } from '@/theme/chartConstants';
+export { PERFORMANCE_PLOT_HEIGHT } from '@/theme/chartConstants';
 export { strokeWidths } from '@/theme/strokeWidths';

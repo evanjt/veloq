@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react';
+import { useChooserTap, useSectionChooserEmphasis } from '../lib/chooserEmphasis';
 import { View, StyleSheet, Animated } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useMapPreferences } from '@/features/settings/light';
@@ -6,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { darkColors, mapPalette, spacing } from '@/theme';
 import { getActivityCategory, sportMarkColour, type SportFamily } from '../lib/activityCategories';
-import { MapControlButton } from './MapControlButton';
+import { MAP_CONTROL_SIZE, MapControlButton } from './MapControlButton';
 import {
   TERRAIN_3D_CONFIG,
   type MapStyleChoice,
@@ -63,7 +64,7 @@ import {
   buildRegionalSources,
   REGIONAL_INTERACTIVE_LAYERS,
   selectedRouteColor,
-} from './regional/regionalMapLayerSpecs';
+} from '../lib/regionalMapLayerSpecs';
 import {
   EMPTY_FEATURE_COLLECTION,
   boundsOfLngLat,
@@ -74,8 +75,8 @@ import { mapTopControlsBottom, popupBottom, popupMaxHeight } from '../lib/filter
 import { mapTabFitInset } from '../lib/cameraPadding';
 import { useInitialRegionalCamera } from '../hooks/useInitialRegionalCamera';
 import { useStoredTrackUrl } from '../hooks/useStoredTrackUrl';
-import { useSectionChooser } from './regional/useSectionChooser';
-import { useUnderPoint } from './regional/useUnderPoint';
+import { useSectionChooser } from '../hooks/useSectionChooser';
+import { useUnderPoint } from '../hooks/useUnderPoint';
 import { navigateTo } from '@/shared/app/navigation';
 import { useSetOwnParams } from '@/shared/app/useSetOwnParams';
 
@@ -91,6 +92,8 @@ import { useSetOwnParams } from '@/shared/app/useSetOwnParams';
  *    a paint expression over the selected id, so choosing an activity does not
  *    re-upload the point set.
  */
+/** The control column's width from the map's right edge, which a fit keeps clear of. */
+const MAP_TAB_CONTROL_FOOTPRINT = spacing.md + MAP_CONTROL_SIZE;
 const NO_SECTIONS: MapSection[] = [];
 
 interface RegionalMapViewProps {
@@ -206,6 +209,7 @@ export function RegionalMapView({
             popupHeight: popup,
             insetTop: insets.top,
             insetBottom: insets.bottom,
+            coveredRight: MAP_TAB_CONTROL_FOOTPRINT,
           })
         : null,
     [mapSize, bottomClearance, insets.top, insets.bottom]
@@ -563,6 +567,7 @@ export function RegionalMapView({
   // not ask twice. The count moves the source's URL, which is what makes it.
   const heatmapGeneration = useHeatmapGeneration();
 
+  const chooserTap = useChooserTap();
   const sources = useMemo(
     () =>
       buildRegionalSources({
@@ -572,6 +577,7 @@ export function RegionalMapView({
         userLocationGeoJSON,
         routeGeoJSON,
         underPointGeoJSON: underPointUrl ?? EMPTY_FEATURE_COLLECTION,
+        chooserTap,
         spiderPointsGeoJSON,
         spiderLinesGeoJSON,
         heatmapEnabled,
@@ -585,6 +591,7 @@ export function RegionalMapView({
       userLocationGeoJSON,
       routeGeoJSON,
       underPointUrl,
+      chooserTap,
       spiderPointsGeoJSON,
       spiderLinesGeoJSON,
       heatmapEnabled,
@@ -604,6 +611,7 @@ export function RegionalMapView({
       )
     : palette.theme.textPrimary;
 
+  const emphasis = useSectionChooserEmphasis();
   const layers = useMemo(
     () =>
       buildRegionalLayers({
@@ -621,8 +629,12 @@ export function RegionalMapView({
         selectedRouteId: selectedRoute?.routeId ?? null,
         routeColor,
         terrain: show3D,
+        chooserEmphasis: emphasis,
+        chooserTap,
       }),
     [
+      emphasis,
+      chooserTap,
       palette,
       showActivities,
       showSections,

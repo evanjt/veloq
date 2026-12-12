@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { settings } from 'veloqrs';
 
 import { goBack } from '@/shared/app/navigation';
-import type { LayoutSheetInput } from '@/shared/app/layoutSheet';
+import { resetScreenLayout, saveScreenLayout } from '@/shared/app/layoutSheet';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import {
   BlockListEditor,
@@ -15,7 +14,7 @@ import {
 } from '@/shared/ui';
 import { SheetScrollView } from '@/shared/ui/SheetScrollView';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
-import { layout, spacing } from '@/theme';
+import { spacing } from '@/theme';
 
 /**
  * The editor of a screen's blocks: which show and in what order. Done stores the arrangement
@@ -24,7 +23,7 @@ import { layout, spacing } from '@/theme';
  */
 function EditLayoutSheetContent() {
   const { t } = useTranslation();
-  const { input, resolve } = useSheetRequest<LayoutSheetInput, true>();
+  const { input, resolve } = useSheetRequest<'sheets/edit-layout'>();
   const [draft, setDraft] = useState<BlockListChoice[] | null>(null);
   if (!input) return null;
 
@@ -38,11 +37,11 @@ function EditLayoutSheetContent() {
   }));
 
   const save = () => {
-    if (draft) settings.setScreenLayout(input.screen, draft);
+    if (draft) saveScreenLayout(input.screen, draft);
     resolve(true);
   };
   const reset = () => {
-    settings.resetScreenLayout(input.screen);
+    resetScreenLayout(input.screen);
     resolve(true);
   };
 
@@ -57,11 +56,7 @@ function EditLayoutSheetContent() {
   };
 
   return (
-    <SheetScrollView
-      testID="edit-layout-sheet"
-      contentContainerStyle={styles.body}
-      footer={<SheetActions {...actions} />}
-    >
+    <SheetScrollView testID="edit-layout-sheet" footer={<SheetActions {...actions} />}>
       <SheetHeader title={input.title} {...actions} />
       <BlockListEditor
         testID="edit-layout"
@@ -81,7 +76,6 @@ function EditLayoutSheetContent() {
 }
 
 const styles = StyleSheet.create({
-  body: { paddingHorizontal: layout.screenPadding },
   reset: { marginTop: spacing.md, alignSelf: 'flex-start' },
 });
 

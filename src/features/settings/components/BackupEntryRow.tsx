@@ -17,8 +17,8 @@ import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize, typography } from '@/theme';
 
 import type { BackupEntry } from '../lib/autobackup/backends';
-import { backupEntryParts } from '../lib/backupEntryLabel';
-import { isSealedBackupName } from '../lib/backupFileKind';
+import { backupEntryParts } from '../lib/backup/backupEntryLabel';
+import { isSealedBackupName } from '../lib/backup/backupFileKind';
 
 interface BackupEntryRowProps {
   entry: BackupEntry;

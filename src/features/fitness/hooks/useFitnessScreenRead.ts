@@ -23,6 +23,7 @@ import { formatLocalDate } from '@/shared/time/localDay';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import type { EftpChange } from '../lib/eftpChanges';
 import { ftpTrendView, type FtpTrendView } from '../lib/ftpTrendView';
+import { useBestEffortsVisits } from './useBestEffortsVisit';
 
 /** The parts of the fitness screen read the screen paints itself. */
 interface FitnessParts {
@@ -51,6 +52,8 @@ interface FitnessParts {
   countedImports: number;
   /** The imported rides no figures cover, zero without a read. */
   uncountedImports: number;
+  /** Whether a best effort is new since the athlete last opened the best-efforts page. */
+  hasNewBestEfforts: boolean;
 }
 
 /** What the fitness tab paints with that stays fixed while it is mounted. */
@@ -80,6 +83,7 @@ const NO_FITNESS_PARTS: FitnessParts = {
   loadDots: [],
   countedImports: 0,
   uncountedImports: 0,
+  hasNewBestEfforts: false,
 };
 
 function fitnessPartsView(read: FitnessScreenData): FitnessParts {
@@ -119,6 +123,7 @@ function fitnessPartsView(read: FitnessScreenData): FitnessParts {
     ),
     countedImports: read.countedImports,
     uncountedImports: read.uncountedImports,
+    hasNewBestEfforts: read.hasNewBestEfforts,
     loadDots: read.loadDots.map((dot) => ({
       id: dot.activityId,
       name: dot.name,
@@ -165,7 +170,12 @@ export function useFitnessScreenRead(
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   // A curve landing moves no `activities` event, yet the threshold pace is chosen
   // from the curve of its span, so the time of each fetch is a reason to read again.
-  const readActivities = useEngineRead(['activities'], [day, attempt, ...curveFetches]);
+  // A visit to the Best Efforts page clears the new-best marker the read carries.
+  const bestEffortsVisits = useBestEffortsVisits((s) => s.count);
+  const readActivities = useEngineRead(
+    ['activities'],
+    [day, attempt, bestEffortsVisits, ...curveFetches]
+  );
 
   return useMemo(() => {
     let read: FitnessScreenData | undefined;

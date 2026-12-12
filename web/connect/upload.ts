@@ -229,7 +229,7 @@ export async function sendArchive(args: SendArchive): Promise<number> {
 }
 
 /** The most digests one `import.check` takes. */
-export const CHECK_BATCH = 1000;
+const CHECK_BATCH = 1000;
 
 /**
  * The digests among `digests` the phone already holds, asked before any byte

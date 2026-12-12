@@ -1,4 +1,0 @@
-v0.3.5
-
-• Corrigidos os botões de gorjeta que não apareciam em algumas configurações
-• Melhorada a fiabilidade do carregamento de compras na aplicação

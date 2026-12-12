@@ -26,22 +26,23 @@ interface BodyFill {
 /**
  * Every shape of one diagram with the colour it is filled with, in the order
  * the drawing paints them. A trained part takes its own fill, then its own
- * colour, then the colour its intensity picks from `colors`; an untrained one,
- * or the half of a part trained only on the other side, keeps the drawing's
- * own colour.
+ * colour, then the colour its intensity picks from `colors`. An untrained part,
+ * or the half of a part trained only on the other side, takes `untrained` when
+ * one is given and else keeps the drawing's own colour.
  */
 export function bodyFills(
   muscles: readonly BodyMuscle[],
   gender: BodyGender,
   side: BodySide,
-  colors: readonly string[]
+  colors: readonly string[],
+  untrained?: string
 ): BodyFill[] {
   const trained = new Map<string, BodyMuscle>();
   for (const muscle of muscles) if (muscle.slug) trained.set(muscle.slug, muscle);
 
   const fills: BodyFill[] = [];
   for (const part of BODY_PARTS[gender][side]) {
-    const own = part.color ?? '';
+    const own = untrained ?? part.color ?? '';
     const slug = part.slug ?? '';
     const muscle = part.slug ? trained.get(part.slug) : undefined;
     const step = muscle?.intensity && muscle.intensity > 0 ? muscle.intensity : undefined;

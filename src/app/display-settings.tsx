@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
+import { ScreenSafeAreaView } from '@/shared/ui';
 import { useSportPreference, type PrimarySport } from '@/features/fitness';
 import { useLanguageStore } from '@/shared/app/LanguageStore';
 import {
@@ -8,8 +8,7 @@ import {
   type ThemePreference,
 } from '@/shared/app/ThemeProvider';
 import { useUnitPreference, type UnitPreference } from '@/shared/app/UnitPreferenceStore';
-import { spacing } from '@/theme';
-import { DisplaySettings, PurposeChooser } from '@/features/settings';
+import { DisplaySettings, PurposeChooser, SettingsScreen } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function DisplaySettingsScreenContent() {
@@ -23,9 +22,7 @@ function DisplaySettingsScreenContent() {
 
   return (
     <ScreenSafeAreaView testID="display-settings-screen">
-      <ScreenScrollView
-        contentContainerStyle={{ paddingTop: spacing.md, paddingBottom: spacing.xl }}
-      >
+      <SettingsScreen>
         <DisplaySettings
           themePreference={themePreference}
           onThemeChange={(v) => setThemePreference(v as ThemePreference)}
@@ -37,7 +34,7 @@ function DisplaySettingsScreenContent() {
           language={language ?? 'en-GB'}
         />
         <PurposeChooser />
-      </ScreenScrollView>
+      </SettingsScreen>
     </ScreenSafeAreaView>
   );
 }

@@ -18,6 +18,7 @@ import {
   opacity,
   stroke,
   sizes,
+  chartHeight,
 } from '@/theme';
 
 const COLS = 7;
@@ -47,7 +48,7 @@ const HRV_VALUES = [
   56, 51, 45, 62, 58, 52,
 ];
 const SPARKLINE_WIDTH = HEATMAP_WIDTH;
-const SPARKLINE_HEIGHT = 40;
+const SPARKLINE_HEIGHT = chartHeight.strip;
 const SPARKLINE_PADDING = spacing.xs;
 
 // RHR sparkline data (illustrative, ~30 days)

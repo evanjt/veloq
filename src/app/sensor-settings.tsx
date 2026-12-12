@@ -1,15 +1,21 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { View, StyleSheet, Platform, Linking } from 'react-native';
 import { Text } from 'react-native-paper';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 
-import { EmptyState, ScreenSafeAreaView, ScreenScrollView, signalColor } from '@/shared/ui';
+import { EmptyState, ScreenSafeAreaView, signalColor } from '@/shared/ui';
+import { SettingsScreen } from '@/features/settings';
+import { settingsStyles } from '@/features/settings/components/settingsStyles';
 import { Icon } from '@/shared/ui/Icon';
 import { Stack } from '@/shared/ui/Stack';
 import { Button, ToggleButton } from '@/shared/ui/Button';
 import { SectionTitle } from '@/shared/ui/SectionTitle';
+import { RowGroup } from '@/shared/ui/RowGroup';
+import { IconButton } from '@/shared/ui/IconButton';
+import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
+import { chromeMenuIcon } from '@/shared/ui/ChromeIcon';
 import { useAnnounceOnAppear } from '@/shared/ui/useAnnounceOnAppear';
 import { useTheme } from '@/shared/app';
 import { useForeground } from '@/shared/app/useRetryTriggers';
@@ -33,6 +39,7 @@ import {
   metricsSuppliedBy,
   distinctLabels,
   isUnnamed,
+  liveSamplesFor,
   nearestFirst,
   signalLevel,
   SensorRow,
@@ -54,8 +61,6 @@ const KIND_ICONS: Record<SensorKind, React.ComponentProps<typeof MaterialCommuni
     cadence: 'rotate-right',
     runningCadence: 'run',
   };
-
-const RECORDING_KIND = { heartRate: 'heartrate', power: 'power', cadence: 'cadence' } as const;
 
 interface Notice {
   testID: string;
@@ -203,6 +208,10 @@ function SensorSettingsScreenContent() {
     useSensorStore.getState().setPreferredSource(sensor.id, kind);
   }, []);
 
+  // One sensor's overflow menu is open at a time, and the one naming it is the sensor's id.
+  const [menuSensorId, setMenuSensorId] = useState<string | null>(null);
+  const closeMenu = useCallback(() => setMenuSensorId(null), []);
+
   const pairedIds = new Set(knownSensors.map((s) => s.id));
   const pairedMetrics = new Map(
     knownSensors.map((sensor) => [sensor.id, metricsSuppliedBy(sensor, suppliedKinds[sensor.id])])
@@ -229,12 +238,13 @@ function SensorSettingsScreenContent() {
   // The metrics a connected sensor is the recorded source of, each with the
   // value it last sent from the recording store's one live copy.
   const liveSamples = (sensor: KnownSensor) =>
-    connections[sensor.id]?.status === 'connected'
-      ? (pairedMetrics.get(sensor.id) ?? []).flatMap((kind) => {
-          const sample = latestSensor[RECORDING_KIND[kind]];
-          return activeSources[kind] === sensor.id && sample ? [{ kind, sample }] : [];
-        })
-      : [];
+    liveSamplesFor({
+      sensorId: sensor.id,
+      connected: connections[sensor.id]?.status === 'connected',
+      metrics: pairedMetrics.get(sensor.id) ?? [],
+      activeSources,
+      latestSensor,
+    });
   const showsLiveSample = knownSensors.some((s) => liveSamples(s).length > 0);
   const now = useClock(showsLiveSample);
   const bleAvailable = isBleAvailable();
@@ -292,37 +302,40 @@ function SensorSettingsScreenContent() {
 
   return (
     <ScreenSafeAreaView testID="sensor-settings-screen">
-      <ScreenScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Paired sensors */}
-        <View style={styles.section}>
-          <SectionTitle level="group" inset={false}>
-            {t('sensors.paired', 'Paired sensors')}
-          </SectionTitle>
-          {sharedMetric ? (
-            <Text style={[styles.sourceHint, { color: textSecondary }]}>
-              {t('sensors.chooseSourceHint')}
-            </Text>
-          ) : null}
-          {knownSensors.length === 0 ? (
-            <EmptyState
-              variant="inline"
-              title={t('sensors.nonePaired', 'No sensors paired yet. Scan below to add one.')}
-            />
-          ) : (
-            knownSensors.map((sensor) => {
-              const connection = connections[sensor.id];
-              const statusColor =
-                connection?.status === 'connected'
-                  ? signalColor('ok', isDark)
-                  : connection
-                    ? signalColor('warn', isDark)
-                    : textSecondary;
-              return (
-                <View key={sensor.id} style={styles.frame}>
+      <SettingsScreen>
+        {knownSensors.length > 0 ? (
+          <View testID="sensors-paired-section" style={styles.section}>
+            <SectionTitle level="group" style={settingsStyles.groupLabel} inset={false}>
+              {t('sensors.paired', 'Paired sensors')}
+            </SectionTitle>
+            {sharedMetric ? (
+              <Text style={[styles.sourceHint, { color: textSecondary }]}>
+                {t('sensors.chooseSourceHint')}
+              </Text>
+            ) : null}
+            <RowGroup inset="edge">
+              {knownSensors.map((sensor) => {
+                const connection = connections[sensor.id];
+                const name = pairedLabels.get(sensor.id) ?? sensor.name;
+                const statusColor =
+                  connection?.status === 'connected'
+                    ? signalColor('ok', isDark)
+                    : connection
+                      ? signalColor('warn', isDark)
+                      : textSecondary;
+                const forget: MenuPopupAction = {
+                  key: 'forget',
+                  label: t('sensors.forget', 'Forget'),
+                  ...chromeMenuIcon('delete'),
+                  testID: `sensor-forget-${sensor.id}`,
+                  onPress: () => handleForget(sensor),
+                  destructive: true,
+                };
+                return (
                   <SensorRow
-                    framed
+                    key={sensor.id}
                     testID={`sensor-paired-${sensor.id}`}
-                    name={pairedLabels.get(sensor.id) ?? sensor.name}
+                    name={name}
                     accessory={
                       <Stack row gap="xs">
                         {canReconnect(connection?.status) ? (
@@ -334,13 +347,20 @@ function SensorSettingsScreenContent() {
                             size="sm"
                           />
                         ) : null}
-                        <Button
-                          testID={`sensor-forget-${sensor.id}`}
-                          onPress={() => handleForget(sensor)}
-                          label={t('sensors.forget', 'Forget')}
-                          variant="destructive"
-                          size="sm"
-                        />
+                        <MenuPopup
+                          title={t('activity.moreActions')}
+                          entries={[forget]}
+                          visible={menuSensorId === sensor.id}
+                          onDismiss={closeMenu}
+                        >
+                          <IconButton
+                            testID={`sensor-more-${sensor.id}`}
+                            accessibilityLabel={`${t('activity.moreActions')}: ${name}`}
+                            onPress={() => setMenuSensorId(sensor.id)}
+                          >
+                            <Icon name="dots-vertical" size={iconSize.md} color={textSecondary} />
+                          </IconButton>
+                        </MenuPopup>
                       </Stack>
                     }
                   >
@@ -366,17 +386,27 @@ function SensorSettingsScreenContent() {
                         : ''}
                     </Text>
                   </SensorRow>
-                </View>
-              );
-            })
-          )}
-        </View>
+                );
+              })}
+            </RowGroup>
+          </View>
+        ) : null}
 
         {/* Scan */}
         <View style={styles.section}>
-          <SectionTitle level="group" inset={false}>
+          <SectionTitle level="group" style={settingsStyles.groupLabel} inset={false}>
             {t('sensors.addSensor', 'Add a sensor')}
           </SectionTitle>
+
+          {knownSensors.length === 0 ? (
+            <View testID="sensors-empty">
+              <EmptyState
+                variant="inline"
+                title={t('sensors.nonePairedTitle', 'No sensors paired')}
+                description={t('sensors.purpose')}
+              />
+            </View>
+          ) : null}
 
           {!bleAvailable ? (
             <EmptyState
@@ -413,7 +443,11 @@ function SensorSettingsScreenContent() {
                 }
                 icon="bluetooth-connect"
               />
-              <Text style={[styles.purpose, { color: textSecondary }]}>{t('sensors.purpose')}</Text>
+              {knownSensors.length > 0 ? (
+                <Text style={[styles.purpose, { color: textSecondary }]}>
+                  {t('sensors.purpose')}
+                </Text>
+              ) : null}
 
               {discoverable.map((sensor) => {
                 const label = discoveredLabels.get(sensor.id) ?? sensor.name;
@@ -457,18 +491,14 @@ function SensorSettingsScreenContent() {
             </>
           )}
         </View>
-      </ScreenScrollView>
+      </SettingsScreen>
     </ScreenSafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollContent: {
-    paddingTop: spacing.sm,
-  },
   section: {
     paddingHorizontal: spacing.md,
-    marginBottom: spacing.lg,
   },
   searchingLine: {
     ...typography.bodySmall,

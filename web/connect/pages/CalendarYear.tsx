@@ -47,7 +47,7 @@ export function CalendarYearPage({ route }: PageProps) {
   );
 }
 
-export function CalendarYearPane({
+function CalendarYearPane({
   address,
   year,
   read,

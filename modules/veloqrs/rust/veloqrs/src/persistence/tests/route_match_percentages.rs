@@ -276,7 +276,7 @@ fn test_measure_match_percentages_keeps_the_endpoint_direction_above_the_partial
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_measure_match_percentages_descends_a_tree_per_point_on_a_well_ridden_route() {
-    use crate::persistence::track_index::{distance_evaluation_bound, take_distance_evaluations};
+    use crate::sections::track_index::{distance_evaluation_bound, take_distance_evaluations};
 
     const POINTS: usize = 2_100;
     const MEMBERS: usize = 20;

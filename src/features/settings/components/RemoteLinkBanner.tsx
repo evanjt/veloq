@@ -5,7 +5,7 @@ import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
 import { getEngine } from '@/shared/native/engine';
 import { useEngineReady } from '@/shared/native/useEngineReady';
 import { NoticeBanner } from '@/shared/ui/NoticeBanner';
-import { disconnectRemoteLink } from '../lib/remoteLinkSession';
+import { disconnectRemoteLink } from '../lib/deviceLink/remoteLinkSession';
 
 /** How long the banner names a change before it returns to the count. */
 const NAMED_FOR_MS = 4_000;

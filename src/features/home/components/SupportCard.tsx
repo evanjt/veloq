@@ -99,7 +99,7 @@ function SupportCardBody({ onDismiss }: { onDismiss: () => void }) {
   if (purchaseSuccess) {
     return (
       <Animated.View {...motionPresets.card}>
-        <Card variant="raised" style={{ gap: spacing.sm }}>
+        <Card variant="flat" style={{ gap: spacing.sm }}>
           <Stack row gap="sm">
             <Icon name="heart" size={iconSize.md} color={palette.actionPrimary} />
             <Txt role="bodyBold">{t('support.thankYou')}</Txt>

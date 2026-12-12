@@ -50,7 +50,6 @@
 // `init` reads are printed under --verbose and never fail.
 
 import { join, dirname, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { treeView } from './lib/indexedSources.mjs';
 import {
@@ -59,13 +58,10 @@ import {
   isHandleCall,
   isVeloqrsEngineName,
 } from './lib/engineReach.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 // `--root` points the lint at another tree, so the rule itself can be tested.
-const rootArg = process.argv.indexOf('--root');
-const ROOT =
-  rootArg === -1
-    ? join(dirname(fileURLToPath(import.meta.url)), '..')
-    : resolve(process.argv[rootArg + 1]);
+const ROOT = guardRoot(import.meta.url);
 const SRC = join(ROOT, 'src');
 const VERBOSE = process.argv.includes('--verbose');
 const JSON_OUT = process.argv.includes('--json');

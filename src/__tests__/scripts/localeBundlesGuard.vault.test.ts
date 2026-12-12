@@ -135,6 +135,29 @@ describe('the locale bundle guard', () => {
     expect(check({ 'en-US': {} }).status).toBe(0);
   });
 
+  it('refuses a key in a translation that en-GB lacks', () => {
+    const result = check({
+      fr: { kiln: { ...FRENCH.kiln, retired: 'Ancien émail' } },
+    });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('fr: kiln.retired is not in en-GB');
+  });
+
+  it('refuses every count form of a base that en-GB lacks', () => {
+    const result = check({
+      fr: {
+        kiln: {
+          ...FRENCH.kiln,
+          cooled_one: '{{count}} pot refroidi',
+          cooled_other: '{{count}} pots refroidis',
+        },
+      },
+    });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('fr: kiln.cooled_one is not in en-GB');
+    expect(result.output).toContain('fr: kiln.cooled_other is not in en-GB');
+  });
+
   it('refuses an English count named other than count before a plural noun', () => {
     const result = check({
       'en-GB': { kiln: { ...ENGLISH.kiln, fired: '{{n}} firings' } },

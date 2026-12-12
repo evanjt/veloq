@@ -20,6 +20,7 @@
   },
   "peerDependencies": {
     "expo": "*",
+    "expo-file-system": "*",
     "react": "*",
     "react-native": "*"
   },

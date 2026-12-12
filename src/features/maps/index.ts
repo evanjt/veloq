@@ -5,41 +5,27 @@
  */
 export {
   ActivityMapView,
-  ACTIVITY_MAP_POSTER_TEST_ID,
   SectionCreationError,
   SectionCreationResult,
   type SectionOverlay,
 } from './components/ActivityMapView';
 export { resolveFocusActivityId } from './lib/linkedFocus';
 export { groupTypesByCategory } from './lib/activityCategories';
-export {
-  ATTRIBUTION_CLEARANCE,
-  AttributionOverlay,
-  type AttributionOverlayRef,
-} from './components/AttributionOverlay';
-export {
-  MAP_CONTROL_GAP,
-  MAP_CONTROL_SIZE,
-  MapControlButton,
-  type MapControlButtonProps,
-} from './components/MapControlButton';
+export { AttributionOverlay } from './components/AttributionOverlay';
+export { MAP_CONTROL_GAP, MAP_CONTROL_SIZE, MapControlButton } from './components/MapControlButton';
 export {
   MapLayersButton,
   MapLayersMenu,
   layersMenuPlacement,
   useLayersMenu,
 } from './components/MapLayersMenu';
-export { useDetailLayers } from './components/DetailMapLayers';
+export { useDetailLayers, detailMapLayerRows } from './components/DetailMapLayers';
 export { withContextLayers } from './lib/contextLayerSpecs';
 export { useContextPress } from './hooks/useContextPress';
 export { BaseMapView } from './components/BaseMapView';
-export { ACTIVITY_COUNT_GLYPH, DIRECTION_GLYPH, FIT_GLYPH, LOCATE_GLYPH } from './lib/mapGlyphs';
-export {
-  HOME_RADIUS_MAP_HEIGHT,
-  HomeRadiusMap,
-  type HomeRadiusMapProps,
-} from './components/HomeRadiusMap';
-export { MapKey, MapKeyRamp, MapKeySwatch } from './components/MapKey';
+export { DIRECTION_GLYPH, LOCATE_GLYPH } from './lib/mapGlyphs';
+export { HomeRadiusMap, type HomeRadiusMapProps } from './components/HomeRadiusMap';
+export { MapKey, MapKeySwatch } from './components/MapKey';
 export type { MapTapTarget } from './lib/mapTapTarget';
 export { DivergingKeyScale } from './components/DivergingKeyScale';
 export {
@@ -59,12 +45,7 @@ export type { MapSubjectSpecs } from './lib/mapSubjectSpecs';
 export { RegionalMapView } from './components/RegionalMapView';
 export { MapEmptyState } from './components/MapEmptyState';
 export { MapNameSearch } from './components/MapNameSearch';
-export {
-  MAP_TOOL_BAR_HEIGHT,
-  MapToolBar,
-  type MapToolBarProps,
-  type MapToolHintTone,
-} from './components/MapToolBar';
+export { MapToolBar } from './components/MapToolBar';
 export { mapToolTitle } from './lib/mapToolTitle';
 export { type CreationState } from './components/SectionCreationOverlay';
 export {
@@ -72,7 +53,6 @@ export {
   type TerrainSnapshotWebViewRef,
 } from './components/TerrainSnapshotWebView';
 export {
-  TERRAIN_3D_CONFIG,
   getStyleIcon,
   isDarkStyle,
   registerSatelliteComposites,
@@ -91,7 +71,6 @@ export {
 export { useDrawnMapStyle, useMapStyleToggle } from './hooks/useDrawnMapStyle';
 export { useSurfaceAttribution } from './hooks/useSurfaceAttribution';
 export { useMapFullscreen } from './hooks/useMapFullscreen';
-export { useLocateUser } from './hooks/useLocateUser';
 export { useTerrainFallback } from './hooks/useTerrainFallback';
 export { useSharedTerrain3D } from './hooks/useHostTerrain3D';
 export { buildSubjectTerrain } from './lib/terrainSpec';
@@ -102,7 +81,6 @@ export {
   SMART_3D_MIN_RELIEF_M,
   type TerrainCamera,
 } from './lib/cameraAngle';
-export { computeAttribution } from './lib/computeAttribution';
 export { mapDataLicenceEntries } from './lib/mapSourceCredits';
 export {
   filterSheetBodyTakesDrag,
@@ -111,12 +89,13 @@ export {
   filterSheetPadding,
   filterSheetMaxHeight,
   filterSheetStops,
+  SHEET_FOOT_PADDING_TOP,
+  SHEET_FOOT_SLOP,
+  SHEET_HANDLE_HEIGHT,
+  SHEET_HANDLE_ROW_HEIGHT,
+  SHEET_HANDLE_ROW_PADDING,
 } from './lib/filterSheet';
-export {
-  USER_LOCATION_SOURCE_ID,
-  buildUserLocationCollection,
-  buildUserLocationLayers,
-} from './lib/userLocationLayer';
+export { USER_LOCATION_SOURCE_ID, buildUserLocationLayers } from './lib/userLocationLayer';
 export { ENDPOINT_IMAGES, buildEndpointLayers } from './lib/endpointLayers';
 export {
   ENDPOINT_AND_DIRECTION_IMAGES,
@@ -135,6 +114,7 @@ export {
   lineFeature,
   type LngLat,
   type LngLatBounds,
+  lngLatFromFlat,
   lngLatFromLatLngPoint,
   lngLatFromShort,
   lngLatFromShortPoint,
@@ -148,7 +128,6 @@ export {
   type MapSourceSpec,
 } from './lib/htmlBuilders';
 export { circlePolygon } from './lib/radiusCircle';
-export { formatTrackStage } from './lib/syncProgressFormat';
 export { TRIM_UPDATE_THROTTLE_MS } from './lib/mapBudgets';
 export { registerMapSurfaceReclaimer } from './lib/mapMemoryReclaimer';
 export {
@@ -160,10 +139,11 @@ export {
 } from './lib/mapPeriod';
 export { sportChipOrder } from './lib/sportChipOrder';
 export { mapDistanceBandOf, mapDistanceOptions, mapDistanceValue } from './lib/mapDistanceBand';
-export { drawnMapStyle, type DrawnStyleState } from './lib/drawnMapStyle';
+export { mapStatusLine } from './lib/mapStatusLine';
+export { drawnMapStyle } from './lib/drawnMapStyle';
 export { recycleDrawnSurfaces } from './lib/mapSurfaceRegistry';
 export { readSnapshotQueueReport } from './lib/snapshotQueueTrace';
-export { submitSectionCreation } from './hooks/submitSectionCreation';
+export { submitSectionCreation } from './lib/submitSectionCreation';
 export { reloadMapCameraState } from './lib/storage/mapCameraState';
 export { initCameraOverrides, reloadCameraOverrides } from './lib/storage/terrainCameraOverrides';
 export {
@@ -182,7 +162,6 @@ export {
 export { initialiseTileCacheSettings, useTileCacheSettings } from './lib/storage/tileCacheSettings';
 export { subscribeSnapshot, subscribeSnapshotFailure } from './lib/terrainSnapshotEvents';
 export { TILE_CACHE_BUDGET_CHOICES_MB } from './lib/tileCacheBudget';
-export { flushBasemapSidecars } from './lib/basemapFlush';
 export {
   BYTES_PER_BUDGET_MB,
   clearUnpinnedBasemapTiles,
@@ -193,13 +172,13 @@ export {
 } from './lib/basemapCache';
 export { handOverGroundTemplates, registerTileListenerResume } from './lib/tileTransport';
 export {
-  activityMapControlCount,
   mapControlColumnLayout,
-  useMapControlColumn,
+  mapControlSet,
+  useCompassShown,
 } from './lib/mapControlColumnLayout';
 export { visibleMapInset, type MapEdgeInset } from './lib/activityCamera';
 export { paddedFit } from './lib/cameraPadding';
-export { useSettleCamera } from './lib/useSettleCamera';
+export { useSettleCamera } from './hooks/useSettleCamera';
 export {
   initialiseHeatmapPreference,
   isHeatmapEnabled,
@@ -215,3 +194,6 @@ export {
 } from './lib/deltaLineColor';
 export { MAP_3D_SCALE, SECTION_LINE_DASH } from './lib/mapLineWidths';
 export { cutLineByProgress } from './lib/lineProgressCut';
+export type { SectionChooserInput } from './lib/sectionChooserSheet';
+export type { UnderPointInput } from './lib/underPointSheet';
+export { useChooserEmphasis } from './lib/chooserEmphasis';

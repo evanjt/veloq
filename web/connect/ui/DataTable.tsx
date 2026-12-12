@@ -17,7 +17,7 @@
 // `VIRTUALISE_PAST` rows only the rows in view are mounted, by the height of a
 // rendered row.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type {
   CSSProperties,
   KeyboardEvent,
@@ -48,6 +48,7 @@ import {
   MAX_COLUMN_WIDTH,
   menuTargets,
   MIN_COLUMN_WIDTH,
+  expansionKey,
   moveActive,
   NO_SELECTION,
   readWidths,
@@ -111,6 +112,32 @@ export type Column<Row> = {
  * An action on the selected rows. It either acts (`run`, drawn as a button) or navigates
  * (`href`, drawn as a link that opens in a new tab and shows its address).
  */
+/**
+ * One group of a grouped table: a head row that opens onto the rows beneath it. A row held by two
+ * groups is listed under both, and is one row to the selection.
+ */
+export type RowGroup<Row> = {
+  key: string;
+  /** The head's spoken name. */
+  name: string;
+  /** What the head shows in the primary column. */
+  label: ReactNode;
+  /** How many rows the group holds, whether or not it is open. */
+  count: number;
+  /** What the head shows under each column keyed here. */
+  totals?: Readonly<Partial<Record<string, ReactNode>>>;
+  open: boolean;
+  /** The rows listed under the head while it is open. */
+  rows: readonly Row[];
+  /** Whether the head's own checkbox is ticked. */
+  selected: boolean;
+};
+
+/** A line of the body: a group's head, or a row, which sits in the table once per group holding it. */
+type Line<Row> =
+  | { kind: "head"; key: string; group: RowGroup<Row> }
+  | { kind: "row"; key: string; rowKey: string; row: Row };
+
 export type BulkAction<Row> = {
   key: string;
   label: string;
@@ -331,6 +358,29 @@ export function DataTable<Row>(props: {
    * in the last two.
    */
   rowAction?: RowAction;
+  /**
+   * Rows that open onto more beneath them. Right opens the active row and Left closes it; the
+   * page holds which are open and draws what they open onto.
+   */
+  expand?: {
+    isOpen: (row: Row) => boolean;
+    onToggle: (row: Row, open: boolean) => void;
+    render: (row: Row) => ReactNode;
+  };
+  /**
+   * Rows set under head rows. `rows` is then every row the selection and the bulk actions can
+   * reach, not what is drawn: the body draws each head, and under an open one its `rows`. Right
+   * opens the active head and Left closes it, Enter toggles it, and Space ticks its checkbox.
+   */
+  groups?: {
+    heads: readonly RowGroup<Row>[];
+    onToggle: (key: string, open: boolean) => void;
+    onSelect: (key: string) => void;
+    /** The checkbox of a head, named for its group. */
+    selectLabel: (name: string) => string;
+    /** The head's toggle, named for its group. */
+    toggleLabel: (name: string, open: boolean) => string;
+  };
   /** Called by Enter on the active row of a table with no `href`. */
   onOpen?: (row: Row) => void;
   /** The row's page, carried by the primary column's link. */
@@ -453,9 +503,35 @@ export function DataTable<Row>(props: {
   const [selection, setSelection] = useState<RowSelection>(NO_SELECTION);
   const [wideScope, setWideScope] = useState<string | null>(null);
   const [collecting, setCollecting] = useState(false);
+  const grouping = props.groups;
+  const keyOf = props.rowKey;
+  const lines = useMemo((): Line<Row>[] => {
+    if (grouping === undefined)
+      return rows.map((row) => {
+        const rowKey = keyOf(row);
+        return { kind: "row", key: rowKey, rowKey, row };
+      });
+    return grouping.heads.flatMap((group): Line<Row>[] => [
+      { kind: "head", key: `group:${group.key}`, group },
+      ...(group.open
+        ? group.rows.map((row): Line<Row> => {
+            const rowKey = keyOf(row);
+            return { kind: "row", key: `${group.key}\u0000${rowKey}`, rowKey, row };
+          })
+        : []),
+    ]);
+  }, [rows, grouping, keyOf]);
+  const lineRowKey = (at: number): string => {
+    const line = lines[at];
+    return line?.kind === "row" ? line.rowKey : "";
+  };
+  const lineRow = (at: number | null): Row | undefined => {
+    const line = at === null ? undefined : lines[at];
+    return line?.kind === "row" ? line.row : undefined;
+  };
   const indexOfKey = (key: string | null | undefined): number | null => {
     if (key === undefined || key === null) return null;
-    const at = rows.findIndex((row) => props.rowKey(row) === key);
+    const at = lines.findIndex((line) => line.kind === "row" && line.rowKey === key);
     return at >= 0 ? at : null;
   };
   const [active, setActive] = useState<number | null>(() =>
@@ -517,10 +593,10 @@ export function DataTable<Row>(props: {
   useEffect(() => {
     const height = scroller.current?.clientHeight;
     if (height) setViewport(height);
-  }, [rows.length]);
+  }, [lines.length]);
 
   const windowStart = visibleWindow(
-    rows.length,
+    lines.length,
     scrollTop,
     viewport,
     rowHeight,
@@ -530,7 +606,7 @@ export function DataTable<Row>(props: {
       scroller.current?.querySelector?.<HTMLElement>("tbody tr[data-row]");
     const height = first?.getBoundingClientRect().height;
     if (height && Math.abs(height - rowHeight) > 0.5) setRowHeight(height);
-  }, [rows.length, windowStart, rowHeight]);
+  }, [lines.length, windowStart, rowHeight]);
 
   // The cursor follows the page's selected row when that row changes, so the ring and
   // the selection are never on different rows.
@@ -541,12 +617,12 @@ export function DataTable<Row>(props: {
   }
 
   const { start, end } = visibleWindow(
-    rows.length,
+    lines.length,
     scrollTop,
     viewport,
     rowHeight,
   );
-  const virtual = rows.length > end - start;
+  const virtual = lines.length > end - start;
 
   // A row pointed at from outside is brought into the window; one already in it stays put.
   const [syncedLit, setSyncedLit] = useState(props.litKey);
@@ -614,7 +690,7 @@ export function DataTable<Row>(props: {
 
   const activate = (index: number) => {
     setActive(index);
-    const row = rows[index];
+    const row = lineRow(index);
     if (row !== undefined) props.onActiveChange?.(row);
     const box = scroller.current;
     if (box && virtual) {
@@ -646,13 +722,13 @@ export function DataTable<Row>(props: {
         gridRef.current?.focus();
         const moved = moveActive(
           active,
-          rows.length,
+          lines.length,
           direction === "next" ? "ArrowDown" : "ArrowUp",
         );
         if (moved !== null) activate(active === null ? 0 : moved);
       },
       open: () => {
-        const row = active === null ? undefined : rows[active];
+        const row = lineRow(active);
         if (row && (props.href || props.onOpen)) openRow(row);
       },
     };
@@ -688,7 +764,7 @@ export function DataTable<Row>(props: {
   // The menu opens through a right-click event on the row, so one path serves the pointer, the
   // overflow button and the keyboard.
   const askMenu = (at: number) => {
-    const key = keyAt(at);
+    const key = lineRowKey(at);
     const row = Array.from(
       scroller.current?.querySelectorAll("[data-row]") ?? [],
     ).find((candidate) => candidate.getAttribute("data-row") === key);
@@ -733,17 +809,43 @@ export function DataTable<Row>(props: {
       askMenu(active);
       return;
     }
-    const moved = moveActive(active, rows.length, event.key);
+    const moved = moveActive(active, lines.length, event.key);
     if (moved !== null) {
       event.preventDefault();
       activate(moved);
-      if (props.selectable && event.shiftKey) {
-        choose(selectRow(kept, order, keyAt(moved), "range"));
+      if (props.selectable && event.shiftKey && lineRowKey(moved) !== "") {
+        choose(selectRow(kept, order, lineRowKey(moved), "range"));
       }
       return;
     }
-    const row = active === null ? undefined : rows[active];
+    const line = active === null ? undefined : lines[active];
+    if (line?.kind === "head" && grouping) {
+      const toggled = expansionKey(event.key, line.group.open);
+      if (toggled !== null) {
+        event.preventDefault();
+        grouping.onToggle(line.group.key, toggled);
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        grouping.onToggle(line.group.key, !line.group.open);
+      } else if ((event.key === " " || event.key === "x") && props.selectable) {
+        event.preventDefault();
+        grouping.onSelect(line.group.key);
+      } else if (event.key === "Escape" && kept.keys.length > 0) {
+        event.preventDefault();
+        choose(NO_SELECTION);
+      }
+      return;
+    }
+    const row = lineRow(active);
     if (!row) return;
+    const toggled = props.expand
+      ? expansionKey(event.key, props.expand.isOpen(row))
+      : null;
+    if (toggled !== null) {
+      event.preventDefault();
+      props.expand?.onToggle(row, toggled);
+      return;
+    }
     const onLink = target !== null && /^(A|BUTTON)$/.test(target.tagName);
     if (event.key === "Enter" && !onLink && (props.href || props.onOpen)) {
       event.preventDefault();
@@ -753,7 +855,7 @@ export function DataTable<Row>(props: {
       props.selectable
     ) {
       event.preventDefault();
-      choose(selectRow(kept, order, keyAt(active as number), "toggle"));
+      choose(selectRow(kept, order, lineRowKey(active as number), "toggle"));
     } else if (event.key === "Escape" && kept.keys.length > 0) {
       event.preventDefault();
       choose(NO_SELECTION);
@@ -922,7 +1024,7 @@ export function DataTable<Row>(props: {
   const rowName = (row: Row, at: number): string => {
     if (props.rowName) return props.rowName(row);
     const column = shown.find((candidate) => candidate.primary) ?? shown[0];
-    return (column ? plainText(column.cell(row)) : undefined) ?? keyAt(at);
+    return (column ? plainText(column.cell(row)) : undefined) ?? lineRowKey(at);
   };
 
   const checkboxName = (row: Row, at: number): string => {
@@ -930,8 +1032,70 @@ export function DataTable<Row>(props: {
     return props.labels?.selectRow?.(name) ?? name;
   };
 
-  const renderRow = (row: Row, at: number) => {
-    const key = keyAt(at);
+  const renderHead = (group: RowGroup<Row>, at: number) => {
+    const primary = shown.find((column) => column.primary) ?? shown[0];
+    const id = `${props.tableId ?? "table"}-group-${group.key}`;
+    return (
+      <tr
+        key={`group:${group.key}`}
+        id={id}
+        aria-expanded={group.open}
+        aria-rowindex={at + 2}
+        data-group-head={group.key}
+        data-active={active === at || undefined}
+        onClick={() => setActive(at)}
+      >
+        {props.selectable ? (
+          <td data-box="">
+            <input
+              type="checkbox"
+              tabIndex={-1}
+              aria-label={grouping?.selectLabel(group.name) ?? group.name}
+              checked={group.selected}
+              onChange={() => {
+                grouping?.onSelect(group.key);
+                setActive(at);
+              }}
+            />
+          </td>
+        ) : null}
+        {props.marker ? <td /> : null}
+        {shown.map((column) => (
+          <td
+            key={column.key}
+            data-numeric={column.numeric || undefined}
+            data-pinned={column.key === pinned || undefined}
+            data-sized={sizes[column.key] !== undefined || undefined}
+          >
+            {column === primary ? (
+              <>
+                <UnstyledButton
+                  tabIndex={-1}
+                  aria-expanded={group.open}
+                  aria-label={grouping?.toggleLabel(group.name, group.open) ?? group.name}
+                  onClick={() => {
+                    setActive(at);
+                    grouping?.onToggle(group.key, !group.open);
+                  }}
+                >
+                  <span aria-hidden="true">{group.open ? "▾" : "▸"}</span> {group.label}
+                </UnstyledButton>{" "}
+                <span data-group-count="">{group.count}</span>
+              </>
+            ) : (
+              group.totals?.[column.key]
+            )}
+          </td>
+        ))}
+        {more ? <td aria-hidden="true" /> : null}
+      </tr>
+    );
+  };
+
+  const renderLine = (line: Line<Row>, at: number) =>
+    line.kind === "head" ? renderHead(line.group, at) : renderRow(line.row, at, line.key, line.rowKey);
+
+  const renderRow = (row: Row, at: number, lineKey: string, key: string) => {
     const marked =
       props.selectable || props.isSelected || props.selectedKey !== undefined
         ? Boolean(
@@ -941,10 +1105,12 @@ export function DataTable<Row>(props: {
           )
         : undefined;
     const primary = shown.find((column) => column.primary) ?? shown[0];
-    return (
+    const open = props.expand?.isOpen(row) ?? false;
+    const line = (
       <tr
-        key={key}
-        id={`${props.tableId ?? "table"}-row-${key}`}
+        key={lineKey}
+        aria-expanded={props.expand ? open : undefined}
+        id={`${props.tableId ?? "table"}-row-${lineKey}`}
         aria-selected={marked}
         aria-rowindex={at + 2}
         data-row={key}
@@ -1059,10 +1225,23 @@ export function DataTable<Row>(props: {
         ) : null}
       </tr>
     );
+    if (!open || !props.expand) return line;
+    return (
+      <Fragment key={lineKey}>
+        {line}
+        <tr>
+          <td
+            colSpan={shown.length + (props.marker ? 1 : 0) + (props.selectable ? 1 : 0) + (props.labels?.rowMore && props.rowActions ? 1 : 0)}
+          >
+            {props.expand.render(row)}
+          </td>
+        </tr>
+      </Fragment>
+    );
   };
 
   const labels = props.labels;
-  const activeRow = active === null ? undefined : rows[active];
+  const activeRow = lineRow(active);
   const more = Boolean(props.rowActions && labels?.rowMore);
   const footColumn = shown.find((column) => column.primary) ?? shown[0];
   // The whole match is saved when the table holds only some of it: every page, read as the
@@ -1177,13 +1356,13 @@ export function DataTable<Row>(props: {
     const onLink = Boolean(target?.closest?.("a[href]"));
     const key = onLink
       ? null
-      : (onRow ?? (onTable && active !== null ? keyAt(active) : null));
+      : (onRow ?? (onTable && active !== null ? lineRowKey(active) : null));
     menuTarget.current = key;
     setMenuKey(key);
     const at = indexOfKey(key);
     if (at !== null && at !== active) {
       setActive(at);
-      const row = rows[at];
+      const row = lineRow(at);
       if (row !== undefined) props.onActiveChange?.(row);
     }
   };
@@ -1377,15 +1556,17 @@ export function DataTable<Row>(props: {
           data-kit="table"
           id={props.tableId}
           aria-label={props.label}
-          aria-rowcount={rows.length + 1}
+          aria-rowcount={lines.length + 1}
           role={interactive ? "grid" : undefined}
           tabIndex={interactive ? 0 : undefined}
           aria-multiselectable={
             interactive && props.selectable ? true : undefined
           }
           aria-activedescendant={
-            interactive && activeRow !== undefined
-              ? `${props.tableId ?? "table"}-row-${keyAt(active as number)}`
+            interactive && active !== null && lines[active] !== undefined
+              ? lines[active]?.kind === "head"
+                ? `${props.tableId ?? "table"}-group-${(lines[active] as { group: RowGroup<Row> }).group.key}`
+                : `${props.tableId ?? "table"}-row-${lines[active]?.key}`
               : undefined
           }
           data-open={opens || undefined}
@@ -1488,12 +1669,12 @@ export function DataTable<Row>(props: {
             </tr>
           </thead>
           <tbody>
-            {rows.length === 0 && props.empty ? emptyRow(props.empty) : null}
+            {lines.length === 0 && props.empty ? emptyRow(props.empty) : null}
             {spacer(start * rowHeight, "start")}
-            {rows
+            {lines
               .slice(start, end)
-              .map((row, at) => renderRow(row, start + at))}
-            {spacer((rows.length - end) * rowHeight, "end")}
+              .map((line, at) => renderLine(line, start + at))}
+            {spacer((lines.length - end) * rowHeight, "end")}
           </tbody>
           {props.foot === undefined && props.totals === undefined ? null : (
             <tfoot>

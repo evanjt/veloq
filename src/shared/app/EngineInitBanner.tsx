@@ -13,7 +13,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useEngineStatus } from '@/features/routes/stores/EngineStatusStore';
+import { useEngineStatus } from '@/shared/native/engineStatus';
 import { engineInitReasonLine, engineRecoveryActions } from '@/shared/app/engineInitReason';
 import { NoticeBanner } from '@/shared/ui/NoticeBanner';
 

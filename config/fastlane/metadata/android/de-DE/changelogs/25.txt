@@ -1,4 +1,0 @@
-v0.3.6
-
-• Zuverlässigkeit von In-App-Käufen auf iOS behoben
-• Schnellere Aktivitätssynchronisierung durch Stapelverarbeitung

@@ -1,7 +1,0 @@
-Novidades na versão 0.1.0:
-
-- Aba fitness reorganizada com curvas de potência/ritmo e zonas de treino
-- Rotas e seções ordenadas por ritmo para atividades de corrida
-- Estatísticas semanais usam semanas do calendário (seg-dom) como intervals.icu
-- Comparações anuais usam anos do calendário em vez de períodos móveis
-- Melhorias de desempenho em todo o aplicativo

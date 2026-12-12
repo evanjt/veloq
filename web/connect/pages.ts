@@ -27,6 +27,7 @@ export type PageKey =
   | 'periods'
   | 'zones'
   | 'strength'
+  | 'exercises'
   | 'exercise'
   | 'workouts'
   | 'live'
@@ -52,6 +53,7 @@ export type NavKey =
   | 'periods'
   | 'zones'
   | 'strength'
+  | 'exercises'
   | 'workouts'
   | 'recordings'
   | 'library'
@@ -105,6 +107,10 @@ const CALENDAR: Crumb = {
 const STRENGTH: Crumb = {
   title: 'connectPage.strength.heading',
   href: '#/strength',
+};
+const EXERCISES: Crumb = {
+  title: 'connectPage.strength.exercises',
+  href: '#/exercises',
 };
 const WORKOUTS: Crumb = {
   title: 'connectPage.workouts.heading',
@@ -215,9 +221,11 @@ export function pageFor(route: Route): PageInfo {
       return page('periods', 'connectPage.screens.periods', 'periods');
     case 'strength':
       return page('strength', STRENGTH.title, 'strength');
+    case 'exercises':
+      return page('exercises', EXERCISES.title, 'exercises');
     case 'exercise':
-      return page('exercise', 'connectPage.strength.exercise', 'strength', {
-        parents: [STRENGTH],
+      return page('exercise', 'connectPage.strength.exercise', 'exercises', {
+        parents: [EXERCISES],
         named: true,
       });
     case 'workouts':
@@ -327,11 +335,11 @@ export const NAV: NavGroup[] = [
         chord: 't',
       },
       {
-        key: 'periods',
-        href: '#/periods',
-        title: 'connectPage.screens.periods',
-        icon: 'periods',
-        chord: 'p',
+        key: 'volume',
+        href: '#/volume',
+        title: 'connectPage.screens.volume',
+        icon: 'volume',
+        chord: 'v',
       },
       {
         key: 'curves',
@@ -341,18 +349,18 @@ export const NAV: NavGroup[] = [
         chord: 'u',
       },
       {
-        key: 'volume',
-        href: '#/volume',
-        title: 'connectPage.screens.volume',
-        icon: 'volume',
-        chord: 'v',
-      },
-      {
         key: 'zones',
         href: '#/zones',
         title: 'connectPage.screens.zones',
         icon: 'zones',
         chord: 'z',
+      },
+      {
+        key: 'periods',
+        href: '#/periods',
+        title: 'connectPage.screens.periods',
+        icon: 'periods',
+        chord: 'p',
       },
       {
         key: 'explore',
@@ -379,6 +387,13 @@ export const NAV: NavGroup[] = [
         title: STRENGTH.title,
         icon: 'strength',
         chord: 'x',
+      },
+      {
+        key: 'exercises',
+        href: EXERCISES.href,
+        title: EXERCISES.title,
+        icon: 'exercises',
+        chord: 'y',
       },
       {
         key: 'workouts',

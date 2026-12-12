@@ -1,7 +1,14 @@
 import { useCallback, useState } from 'react';
 import type { LayoutChangeEvent } from 'react-native';
 
-import { recordingColumnLayout } from '../lib/recordingColumnLayout';
+import { useTextScaleColumns } from '@/shared/ui/useLargeText';
+
+import {
+  recordingColumnLayout,
+  TILE_COLUMNS,
+  TILE_ROW_MIN,
+  tileModeOf,
+} from '../lib/recordingColumnLayout';
 
 function useMeasuredHeight(): [number | null, (event: LayoutChangeEvent) => void] {
   const [height, setHeight] = useState<number | null>(null);
@@ -12,22 +19,43 @@ function useMeasuredHeight(): [number | null, (event: LayoutChangeEvent) => void
   return [height, onLayout];
 }
 
+interface ColumnLayoutArgs {
+  /** The mode the screen is in; anything but GPS has no map. */
+  mode: string;
+  /** How many data fields the tiles show. */
+  fieldCount: number;
+  /** Whether the athlete collapsed the map in this mode. */
+  mapCollapsed: boolean;
+}
+
 /**
- * Measures the recording screen's top region and the blocks in it, and gives
- * the map its height through `recordingColumnLayout`. Until the region is
+ * Measures the recording screen's top region and its head, and lays out the
+ * map and the tile rows through `recordingColumnLayout`. The tile block's
+ * height comes from the row count and the row height, never from a measure of
+ * the tiles, so the tiles cannot feed back into the layout. Until the region is
  * measured the map height is null and the map fills what is left by flex.
  */
-export function useRecordingColumnLayout() {
+export function useRecordingColumnLayout({ mode, fieldCount, mapCollapsed }: ColumnLayoutArgs) {
   const [regionHeight, onRegionLayout] = useMeasuredHeight();
   const [headHeight, onHeadLayout] = useMeasuredHeight();
-  const [tilesHeight, onTilesLayout] = useMeasuredHeight();
+  const columns = useTextScaleColumns(TILE_COLUMNS);
 
   if (regionHeight === null) {
-    return { mapHeight: null, scrolls: false, onRegionLayout, onHeadLayout, onTilesLayout };
+    return {
+      mapHeight: null,
+      tileRowHeight: TILE_ROW_MIN,
+      scrolls: false,
+      onRegionLayout,
+      onHeadLayout,
+    };
   }
-  const { mapHeight, scrolls } = recordingColumnLayout({
+  const layout = recordingColumnLayout({
     regionHeight,
-    fixedContentHeight: (headHeight ?? 0) + (tilesHeight ?? 0),
+    headHeight: headHeight ?? 0,
+    tileRows: Math.ceil(fieldCount / columns),
+    tileRowMin: TILE_ROW_MIN,
+    mode: tileModeOf(mode),
+    mapCollapsed,
   });
-  return { mapHeight, scrolls, onRegionLayout, onHeadLayout, onTilesLayout };
+  return { ...layout, onRegionLayout, onHeadLayout };
 }

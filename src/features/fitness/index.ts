@@ -3,14 +3,12 @@ export {
   ClimbingStatusNote,
   SportToggleSelector,
   BestEffortsHeaderButton,
-  CalendarDayReadout,
 } from './components';
 
 export {
   FitnessChartCard,
   PerformanceCurveSection,
   FitnessTrendSections,
-  FitnessDefinitionsCard,
   WellnessTrendsCard,
 } from './components/sections';
 
@@ -27,6 +25,8 @@ export type { FtpSeriesPoint } from './lib/ftpTrendView';
 export {
   bestEffortCheckpointLabel,
   BEST_EFFORT_ROW_COUNT,
+  bestEffortDisplay,
+  bestEffortRows,
   formatEffortValue,
   formZoneColor,
   formZoneBandColor,
@@ -46,3 +46,7 @@ export {
   fitnessBlocksOnPage,
   hiddenFitnessBlocks,
 } from './lib/fitnessLayout';
+export type { SmoothingSheetInput } from './lib/smoothingSheet';
+export { FitnessHeaderMenu } from './components/FitnessHeaderMenu';
+export { useBestEffortsVisit } from './hooks/useBestEffortsVisit';
+export { useCalendarDayLine } from './hooks/useCalendarDayLine';

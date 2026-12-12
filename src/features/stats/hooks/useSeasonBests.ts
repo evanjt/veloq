@@ -1,5 +1,5 @@
 import type { BestEffortsSport } from './useBestEfforts';
-import { formatDurationHuman, epochDayKeyUtc } from '@/shared/format/format';
+import { formatDurationHuman, epochDayKeyUtc, formatTimeSince } from '@/shared/format/format';
 import { bestEffortCheckpointLabel, type PrimarySport } from '@/features/fitness';
 import type { BestEffortsData, BestEffort as ReadBestEffort } from 'veloqrs';
 import type { TFunction } from 'i18next';
@@ -29,6 +29,8 @@ export interface BestEffort {
   activityId: string | undefined;
   /** Empty when the device does not hold the activity, which the row shows as not cached. */
   activity: BestActivityLabel | undefined;
+  /** Whether the engine marks the best new since the athlete's last visit. */
+  isNew: boolean;
   checkpoint: number; // secs for power, meters for pace
   /** The engine's running pace text per kilometre and per mile, for running only. */
   paceMetricText: string | null;
@@ -54,30 +56,39 @@ export const BEST_EFFORTS_SPORT: Record<PrimarySport, BestEffortsSport> = {
 };
 
 /**
- * The name and day the read gives the activity holding a best. The start is the
- * wall clock stamped as UTC, so its day is read in UTC: a local reading moves a
- * late start onto the next or previous day.
+ * The name and date the read gives the activity holding a best, the date written
+ * by `dateOf` from the start in epoch seconds. The start is the wall clock stamped
+ * as UTC, so a day is read in UTC: a local reading moves a late start onto the
+ * next or previous day.
  */
-function bestActivityLabel(activity: ReadBestEffort['activity']): BestActivityLabel | undefined {
-  return activity && { name: activity.name, date: epochDayKeyUtc(activity.date) };
+function bestActivityLabel(
+  activity: ReadBestEffort['activity'],
+  dateOf: (seconds: number) => string
+): BestActivityLabel | undefined {
+  return activity && { name: activity.name, date: dateOf(activity.date) };
 }
 
 /** One sport's bests from the screen read, as the rows draw them. */
 export function bestEffortsOf(
   data: BestEffortsData | null | undefined,
   sport: PrimarySport,
-  t: TFunction
+  t: TFunction,
+  now: number
 ): BestEffort[] {
   const row = data?.sports.find((s) => s.sport === BEST_EFFORTS_SPORT[sport]);
   // Power checkpoints are durations, written in the locale's units; pace
-  // checkpoints are distances and keep the read's label.
+  // checkpoints are distances and keep the read's label. A new best's activity
+  // reads as the time since its start, so the row says how recent it is.
   return (row?.efforts ?? []).map((e) => ({
     label: bestEffortCheckpointLabel(e, t),
     value: e.value ?? null,
     time: e.time ?? null,
     wattsPerKg: e.wattsPerKg ?? null,
     activityId: e.activityId,
-    activity: bestActivityLabel(e.activity),
+    activity: bestActivityLabel(e.activity, (seconds) =>
+      e.isNew ? formatTimeSince(seconds, now) : epochDayKeyUtc(seconds)
+    ),
+    isNew: e.isNew,
     checkpoint: e.checkpoint,
     paceMetricText: e.paceMetricText ?? null,
     paceImperialText: e.paceImperialText ?? null,
@@ -96,7 +107,7 @@ export function climbBestsOf(
     vam: b.vam ?? null,
     wattsPerKg: b.wattsPerKg ?? null,
     activityId: b.activityId,
-    activity: bestActivityLabel(b.activity),
+    activity: bestActivityLabel(b.activity, epochDayKeyUtc),
   }));
 }
 

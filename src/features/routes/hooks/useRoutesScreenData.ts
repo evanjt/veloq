@@ -25,6 +25,7 @@ import { FfiGroupSort, FfiSectionSort, routes, sections } from 'veloqrs';
 import type { LatLngShort } from '@/shared/geo/distance';
 import {
   mergeHasMore,
+  pageData,
   routesPageQuery,
   type RoutesPageKind,
 } from '@/features/routes/lib/routesPageQuery';
@@ -124,30 +125,12 @@ function readFirstPage(query: {
     });
     if (!result) return { data: null, error: null };
 
-    const data = {
-      activityCount: result.activityCount,
-      groupCount: result.groupCount,
-      filteredGroupCount: result.filteredGroupCount,
-      filteredSectionCount: result.filteredSectionCount,
-      sectionCount: result.sectionCount,
-      oldestDate: result.oldestDate,
-      newestDate: result.newestDate,
-      unacceptedAutoCount: result.unacceptedAutoCount,
-      acceptedAutoCount: result.acceptedAutoCount,
-      customCount: result.customCount,
-      removedCount: result.removedCount,
-      ledgerRetiredCount: result.ledgerRetiredCount,
-      archivedRetiredCount: result.archivedRetiredCount,
-      availableSportTypes: result.availableSportTypes,
+    const data: PaginatedRoutesData = pageData(result, {
       groups: result.groups,
       sections: result.sections,
       hasMoreGroups: result.hasMoreGroups,
       hasMoreSections: result.hasMoreSections,
-      groupsDirty: result.groupsDirty ?? false,
-      groupsHold: result.groupsHold,
-      groupEmptyReason: result.groupEmptyReason,
-      sectionEmptyReason: result.sectionEmptyReason,
-    } as PaginatedRoutesData;
+    });
     return { data, error: null };
   } catch (e) {
     return { data: null, error: asError(e) };
@@ -330,30 +313,12 @@ export function useRoutesScreenData(opts?: {
       hasMoreGroupsRef.current = hasMore.hasMoreGroups;
       hasMoreSectionsRef.current = hasMore.hasMoreSections;
 
-      const data = {
-        activityCount: result.activityCount,
-        groupCount: result.groupCount,
-        filteredGroupCount: result.filteredGroupCount,
-        filteredSectionCount: result.filteredSectionCount,
-        sectionCount: result.sectionCount,
-        oldestDate: result.oldestDate,
-        newestDate: result.newestDate,
-        unacceptedAutoCount: result.unacceptedAutoCount,
-        acceptedAutoCount: result.acceptedAutoCount,
-        customCount: result.customCount,
-        removedCount: result.removedCount,
-        ledgerRetiredCount: result.ledgerRetiredCount,
-        archivedRetiredCount: result.archivedRetiredCount,
-        availableSportTypes: result.availableSportTypes,
+      const data: PaginatedRoutesData = pageData(result, {
         groups: [...groupsRef.current],
         sections: [...sectionsRef.current],
         hasMoreGroups: hasMore.hasMoreGroups,
         hasMoreSections: hasMore.hasMoreSections,
-        groupsDirty: result.groupsDirty ?? false,
-        groupsHold: result.groupsHold,
-        groupEmptyReason: result.groupEmptyReason,
-        sectionEmptyReason: result.sectionEmptyReason,
-      } as PaginatedRoutesData;
+      });
 
       lastResultRef.current = data;
       return { data, error: null };

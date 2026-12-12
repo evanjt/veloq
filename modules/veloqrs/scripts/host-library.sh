@@ -56,8 +56,15 @@ fi
 # build exports either. `rust-inputs.js` names the files rustc reads, but a
 # build script reads files its source cannot name, so the key also covers every
 # file under the Rust tree: a change anywhere in it is a miss, never a stale hit.
+# The corpus directories under tracematch are gitignored data that no build
+# reads: nothing in the workspace compiles them, and a file a source embeds
+# with include_* is named by `rust-inputs.js` wherever it sits. They are pruned
+# so a corpus change does not discard the engine.
 tree_files() {
-  find . \( -name target -o -name .git -o -name node_modules \) -prune -o -type f -print0 |
+  find . \( -name target -o -name .git -o -name node_modules \
+    -o -path ./tracematch/geolife -o -path ./tracematch/web \
+    -o -path ./tracematch/tracematch-python -o -path ./tracematch/tracematch-wasm \
+    -o -path ./tracematch/bench \) -prune -o -type f -print0 |
     node -e "
       const fs = require('fs');
       const hash = require('crypto').createHash('sha256');

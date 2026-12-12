@@ -102,7 +102,7 @@ function walk(dir, fn) {
 function main() {
   const args = process.argv.slice(2);
   const flag = args.indexOf('--baseline');
-  const baselinePath = flag === -1 ? join(here, 'ffi-baseline.json') : args[flag + 1];
+  const baselinePath = flag === -1 ? join(here, 'baselines', 'ffi-baseline.json') : args[flag + 1];
   const ringPath = args.find((a, i) => !a.startsWith('--') && (flag === -1 || i !== flag + 1));
   if (!ringPath) {
     console.error('Usage: node scripts/ffi-timing-gate.mjs <ringJsonPath> [--baseline path]');

@@ -1,18 +1,11 @@
-import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
 
 import { debug } from '@/shared/debug/debug';
 
+import { veloqBackupExclusion } from './modules';
+import { plainPath } from './plainPath';
+
 const log = debug.create('BackupExclusion');
-
-interface VeloqBackupExclusionModule {
-  excludeFromBackup(path: string): boolean;
-  excludeExistingFromBackup(path: string): boolean | null;
-}
-
-function plainPath(path: string): string {
-  return path.startsWith('file://') ? path.slice(7) : path;
-}
 
 /**
  * Keep a path out of the device backup.
@@ -30,7 +23,7 @@ function plainPath(path: string): string {
  */
 export function excludeFromBackup(path: string): boolean | null {
   if (Platform.OS !== 'ios') return null;
-  const mod = requireOptionalNativeModule<VeloqBackupExclusionModule>('VeloqBackupExclusion');
+  const mod = veloqBackupExclusion();
   if (!mod) return null;
   try {
     return mod.excludeFromBackup(plainPath(path));
@@ -53,7 +46,7 @@ export function excludeFromBackup(path: string): boolean | null {
  */
 export function excludeExistingFromBackup(path: string): boolean | null {
   if (Platform.OS !== 'ios') return null;
-  const mod = requireOptionalNativeModule<VeloqBackupExclusionModule>('VeloqBackupExclusion');
+  const mod = veloqBackupExclusion();
   if (!mod) return null;
   try {
     return mod.excludeExistingFromBackup(plainPath(path));

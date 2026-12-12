@@ -1,5 +1,5 @@
-// Enable screen freezing BEFORE any other imports
-// This prevents inactive screens from re-rendering during navigation
+// Screen freezing is enabled once this module loads, below the imports.
+// Inactive screens do not re-render during navigation while it is on.
 import { enableFreeze } from 'react-native-screens';
 
 import { LogBox, AppState, Platform, View } from 'react-native';
@@ -8,14 +8,13 @@ import { installGlobalCrashHandler, setCrashScreen } from '@/shared/debug/crashL
 import { ForcedRenderCrash } from '@/shared/debug/forcedRenderCrash';
 
 import { useEffect, useRef, useState } from 'react';
-import { Stack, useSegments, useRouter, Href } from 'expo-router';
+import { Stack, useSegments, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { PaperProvider } from 'react-native-paper';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
-// Use legacy API for SDK 54 compatibility (new API uses File/Directory classes)
-import { connectivity, isRetryableInit, launch, settings } from 'veloqrs';
+import { isRetryableInit, launch, settings } from 'veloqrs';
 
 import { pushCredentialsToEngine, useAuthStore } from '@/shared/app/AuthStore';
 import { seedDemoEngine } from '@/shared/app/seedDemoEngine';
@@ -29,13 +28,10 @@ import {
   registerMapSurfaceReclaimer,
   registerTileListenerResume,
 } from '@/features/maps';
-import {
-  useEngineStatus,
-  useRouteReoptimisation,
-  useRouteSettingsFollowsEngine,
-} from '@/features/routes';
+import { useRouteReoptimisation, useRouteSettingsFollowsEngine } from '@/features/routes';
+import { useEngineStatus } from '@/shared/native/engineStatus';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
-import { NetworkProvider } from '@/shared/app/NetworkContext';
+import { NetworkProvider, pushInteracting } from '@/shared/app/NetworkContext';
 import { useResolvedColorScheme } from '@/shared/app/ThemeProvider';
 import { NavigationThemeProvider } from '@/shared/app/NavigationThemeProvider';
 import { startMemoryPressureListener } from '@/shared/app/memoryPressure';
@@ -163,8 +159,8 @@ if (!__DEV__) {
 
 installGlobalCrashHandler();
 
-// Suppress Reanimated strict mode warnings from Victory Native charts
-// These occur because Victory uses shared values during render (known library behaviour)
+// Reanimated's strict mode warns about shared values read during render. Strict
+// mode is off, so only Reanimated errors are logged.
 configureReanimatedLogger({ level: ReanimatedLogLevel.error, strict: false });
 
 /**
@@ -521,7 +517,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       const onTabs = routeParts[0] === '(tabs)';
       const timer = setTimeout(() => {
         if (!onTabs && router.canGoBack()) router.dismissAll();
-        else router.replace('/login' as Href);
+        else router.replace('/login');
       }, 100);
       return () => clearTimeout(timer);
     } else if (isAuthenticated && inLoginScreen) {
@@ -529,10 +525,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       // The root layout seats the tab group under the login screen of a cold
       // start, so the way in returns to it rather than stacking a second one.
       const enterApp = () => {
-        router.dismissTo('/' as Href);
+        router.dismissTo('/');
         // A destination the sign-in screen asked for opens over the tabs.
         const next = takePostEntryRoute();
-        if (next) setTimeout(() => router.push(next as Href), 0);
+        if (next) setTimeout(() => router.push(next), 0);
       };
       const engine = getEngine();
       const currentAthleteId = useAuthStore.getState().athleteId;
@@ -586,8 +582,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     const overStackScreen = routeParts.length > 0 && routeParts[0] !== '(tabs)';
     void resumeHeldRecordingForAthlete(athleteId).then((route) => {
       if (!route || useAuthStore.getState().athleteId !== athleteId) return;
-      if (overStackScreen) router.replace(route as Href);
-      else router.push(route as Href);
+      if (overStackScreen) router.replace(route);
+      else router.push(route);
     });
   }, [athleteId, isAuthenticated, routeParts, router]);
 
@@ -614,10 +610,6 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       {children}
     </View>
   );
-}
-
-function pushInteracting(interacting: boolean): void {
-  connectivity.setInteracting(interacting);
 }
 
 function RootStack({ children }: { children: React.ReactNode }) {

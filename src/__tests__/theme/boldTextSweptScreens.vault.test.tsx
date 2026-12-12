@@ -1,3 +1,4 @@
+// Mock split: expo.modules.VeloqAccessibility answers boldText true before @/theme/typography loads, which reads it once
 /**
  * Scenario: the athlete turns on the system bold text setting. Every typography
  * role steps one weight heavier, but a text whose weight was written by hand
@@ -15,9 +16,6 @@ import { fireEvent, render } from '@testing-library/react-native';
 
 import { initialiseI18n } from '@/i18n';
 import type { CalendarSummary } from '@/features/routes/components/section/SectionStatsCards';
-
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
-jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
 
 // The type scale reads the setting once, when it loads, so the native module
 // answers before the theme or the card is required.

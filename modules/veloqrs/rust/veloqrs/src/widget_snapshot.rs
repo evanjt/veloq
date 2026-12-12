@@ -59,13 +59,20 @@ const IMPACT_MAX_AGE_DAYS: f64 = 2.0;
 /// What a metric prints where the athlete has no reading, so a native never draws a zero.
 const TEXT_NONE: &str = "-";
 
-const SECONDS_PER_DAY: i64 = 86_400;
-pub(crate) const KM_TO_MI: f64 = 0.621371;
+pub use crate::clock::{Clock, summary_period_bounds, week_bounds};
+pub(crate) use crate::clock::{SECONDS_PER_DAY, trailing_days_bounds, week_start_seconds};
+pub use crate::sport::reads_as_pace;
+pub(crate) use crate::units::{
+    KM_TO_MI, MAX_DURATION_SECONDS, MAX_PACE_SECONDS, YARDS_100_IN_METRES, js_round,
+    pace_unit_metres,
+};
+pub use crate::units::{
+    format_duration, format_pace_compact, format_sport_pace, format_swim_pace, pace_seconds,
+    sport_pace_parts, sport_pace_text,
+};
+
 const KG_TO_LB: f64 = 2.20462;
 const M_TO_FT: f64 = 3.28084;
-pub(crate) const YARDS_100_IN_METRES: f64 = 91.44;
-pub(crate) const MAX_PACE_SECONDS: f64 = 100.0 * 3600.0;
-const MAX_DURATION_SECONDS: f64 = 1e9;
 
 // ============================================================================
 // What the app hands over
@@ -264,25 +271,6 @@ pub struct RecordShortcut {
     /// sport chips draw. Each launcher maps the key to its own glyph, so no
     /// native holds a sport-to-category map. Empty in a row stored before it.
     pub glyph: String,
-}
-
-/// Now, twice: the true instant the snapshot is stamped with, and the same
-/// moment as the zoneless wall clock an activity's date is recorded in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Clock {
-    pub now_seconds: i64,
-    pub now_wall_seconds: i64,
-}
-
-impl Clock {
-    /// The device clock, read through the local zone.
-    pub fn now() -> Self {
-        let now = chrono::Local::now();
-        Clock {
-            now_seconds: now.timestamp(),
-            now_wall_seconds: now.naive_local().and_utc().timestamp(),
-        }
-    }
 }
 
 // ============================================================================
@@ -876,12 +864,6 @@ fn finite(v: f64) -> f64 {
     if v.is_finite() { v } else { 0.0 }
 }
 
-/// `Math.round`: halves go up, so -2.5 is -2, which is what the app printed.
-pub(crate) fn js_round(v: f64) -> f64 {
-    let floor = v.floor();
-    if v - floor >= 0.5 { floor + 1.0 } else { floor }
-}
-
 fn translate<'a>(ctx: &'a FfiWidgetContext, key: &'a str) -> &'a str {
     ctx.strings.get(key).map_or(key, String::as_str)
 }
@@ -1111,7 +1093,7 @@ pub fn summary_card(
         .supporting_metrics
         .iter()
         .filter_map(|id| summary_entry(data, ctx, id, false))
-        .take(4)
+        .take(crate::persistence::summary_card_choice::SUPPORTING_MAX)
         .collect();
     let (sparkline, hero_sparkline) = if prefs.show_sparkline {
         (
@@ -2204,122 +2186,6 @@ pub fn format_distance(meters: f64, ctx: &FfiWidgetContext) -> String {
     format!("{} mi", number_text(&fixed1(miles), ctx))
 }
 
-/// "1:01:05" from an hour, "45:30" under one.
-pub fn format_duration(seconds: f64) -> String {
-    if !seconds.is_finite() || !(0.0..=MAX_DURATION_SECONDS).contains(&seconds) {
-        return "0:00".to_string();
-    }
-    let total = js_round(seconds) as i64;
-    let (hours, minutes, secs) = (total / 3600, (total % 3600) / 60, total % 60);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{secs:02}")
-    } else {
-        format!("{minutes}:{secs:02}")
-    }
-}
-
-/// Minutes and seconds, carrying a rounded 60 into the minutes.
-fn min_sec_parts(total: f64) -> (i64, i64) {
-    let mut minutes = (total / 60.0).floor() as i64;
-    let mut seconds = js_round(total % 60.0) as i64;
-    if seconds == 60 {
-        minutes += 1;
-        seconds = 0;
-    }
-    (minutes, seconds)
-}
-
-fn min_sec(total: f64) -> String {
-    let (minutes, seconds) = min_sec_parts(total);
-    format!("{minutes}:{seconds:02}")
-}
-
-/// Seconds per kilometre, or per mile when imperial, for a speed. `None` for
-/// a speed that is not finite and positive, and for a pace past the cap.
-pub fn pace_seconds(meters_per_second: f64, is_metric: bool) -> Option<f64> {
-    if !meters_per_second.is_finite() || meters_per_second <= 0.0 {
-        return None;
-    }
-    let per_km = 1000.0 / meters_per_second;
-    let total = if is_metric { per_km } else { per_km / KM_TO_MI };
-    (total.is_finite() && total <= MAX_PACE_SECONDS).then_some(total)
-}
-
-/// Pace per kilometre or mile with no unit.
-pub fn format_pace_compact(meters_per_second: f64, is_metric: bool) -> String {
-    pace_seconds(meters_per_second, is_metric).map_or_else(|| "--:--".to_string(), min_sec)
-}
-
-/// Seconds per 100 m or 100 yd, rounded to a whole second, or None.
-fn swim_pace_total_seconds(meters_per_second: f64, is_metric: bool) -> Option<f64> {
-    if !meters_per_second.is_finite() || meters_per_second <= 0.0 {
-        return None;
-    }
-    let distance = if is_metric {
-        100.0
-    } else {
-        YARDS_100_IN_METRES
-    };
-    let total = js_round(distance / meters_per_second);
-    (total.is_finite() && total <= MAX_PACE_SECONDS).then_some(total)
-}
-
-/// Swim pace per 100 m, or per 100 yd.
-pub fn format_swim_pace(meters_per_second: f64, is_metric: bool) -> String {
-    swim_pace_total_seconds(meters_per_second, is_metric)
-        .map_or_else(|| "--:--".to_string(), min_sec)
-}
-
-/// A sport's pace without its unit: per 100 m or 100 yd for a swim, per
-/// kilometre or mile otherwise.
-pub fn format_sport_pace(meters_per_second: f64, is_swim: bool, is_metric: bool) -> String {
-    if is_swim {
-        format_swim_pace(meters_per_second, is_metric)
-    } else {
-        format_pace_compact(meters_per_second, is_metric)
-    }
-}
-
-/// Whether the sport's speed reads as a pace: foot and water sports.
-pub fn reads_as_pace(sport: &str) -> bool {
-    crate::sport::is_swimming(sport) || crate::sport::shows_pace(sport)
-}
-
-/// A speed as pace text in both unit systems, metric first, for a sport read
-/// as a pace: per kilometre or mile on foot, per 100 m or 100 yd in the water.
-/// `None` for any other sport, which reads a speed, and for a speed that has no
-/// pace.
-pub fn sport_pace_text(meters_per_second: f64, sport: &str) -> Option<(String, String)> {
-    if !reads_as_pace(sport) {
-        return None;
-    }
-    let is_swim = crate::sport::is_swimming(sport);
-    sport_pace_parts(meters_per_second, is_swim, true)?;
-    Some((
-        format_sport_pace(meters_per_second, is_swim, true),
-        format_sport_pace(meters_per_second, is_swim, false),
-    ))
-}
-
-/// The figures [`format_sport_pace`] prints, as whole minutes and seconds, and
-/// None where it prints the absent mark.
-pub fn sport_pace_parts(
-    meters_per_second: f64,
-    is_swim: bool,
-    is_metric: bool,
-) -> Option<crate::FfiPaceParts> {
-    let total = if is_swim {
-        swim_pace_total_seconds(meters_per_second, is_metric)
-    } else {
-        pace_seconds(meters_per_second, is_metric)
-    }?;
-    let (minutes, seconds) = min_sec_parts(total);
-    Some(crate::FfiPaceParts {
-        minutes: u32::try_from(minutes).ok()?,
-        seconds: u32::try_from(seconds).ok()?,
-    })
-}
-
 /// "Today", "Yesterday", a weekday within the week, then a short date, with
 /// the year once it is not this one. Calendar days on the wall clock, so a ride
 /// yesterday at 4 pm reads as yesterday at 8 am today.
@@ -2451,73 +2317,6 @@ pub fn route_outline(gps: &[GpsPoint], max_points: usize) -> Option<RouteOutline
 // ============================================================================
 // Reading and writing
 // ============================================================================
-
-/// The Monday-first week a wall-clock day falls in, numbered from the epoch. Day zero was a
-/// Thursday, so week `n` begins on day `7n - 3`, and [`week_start_seconds`] is its inverse.
-pub(crate) fn week_of_day(day: i64) -> i64 {
-    (day + 3).div_euclid(7)
-}
-
-/// The first wall-clock second of week `week`, its Monday at midnight.
-pub(crate) fn week_start_seconds(week: i64) -> i64 {
-    (week * 7 - 3) * SECONDS_PER_DAY
-}
-
-/// Monday of this week to now, and the same elapsed part of the week before, in the wall-clock
-/// seconds an activity's date is recorded in.
-pub fn week_bounds(now_wall_seconds: i64) -> (i64, i64, i64, i64) {
-    let current_start =
-        week_start_seconds(week_of_day(now_wall_seconds.div_euclid(SECONDS_PER_DAY)));
-    (
-        current_start,
-        now_wall_seconds,
-        current_start - 7 * SECONDS_PER_DAY,
-        now_wall_seconds - 7 * SECONDS_PER_DAY,
-    )
-}
-
-/// The weekly card's four periods to now, each against the period before it,
-/// as `(current_start, current_end, previous_start, previous_end)`: the week,
-/// the calendar month, and three and six calendar months. The calendar year
-/// is the season card's, which compares it on its own.
-///
-/// Every previous window ends the same elapsed span after its own start as the
-/// current one has run, to the second, as [`week_bounds`] does for the week.
-/// It never runs into the current period, so a previous month shorter than
-/// the elapsed part of this one is taken whole.
-pub fn summary_period_bounds(now_wall_seconds: i64) -> [(i64, i64, i64, i64); 4] {
-    use chrono::{Datelike, Months, NaiveDate};
-    let today = chrono::DateTime::from_timestamp(now_wall_seconds, 0)
-        .map_or(NaiveDate::default(), |now| now.date_naive());
-    let first = NaiveDate::from_ymd_opt(today.year(), today.month(), 1).unwrap_or(today);
-    let midnight = |date: NaiveDate| date.and_time(chrono::NaiveTime::MIN).and_utc().timestamp();
-    let months_back = |n: u32| midnight(first.checked_sub_months(Months::new(n)).unwrap_or(first));
-    let bounds = |current_start: i64, previous_start: i64| {
-        let previous_end =
-            (previous_start + (now_wall_seconds - current_start)).min(current_start - 1);
-        (
-            current_start,
-            now_wall_seconds,
-            previous_start,
-            previous_end,
-        )
-    };
-    [
-        week_bounds(now_wall_seconds),
-        bounds(months_back(0), months_back(1)),
-        bounds(months_back(2), months_back(5)),
-        bounds(months_back(5), months_back(11)),
-    ]
-}
-
-/// The wall-clock seconds of the `days` days ending today, from midnight on the first day to the
-/// last second of today, in the space an activity's date is recorded in.
-pub(crate) fn trailing_days_bounds(now_wall_seconds: i64, days: i64) -> (i64, i64) {
-    let today = now_wall_seconds.div_euclid(SECONDS_PER_DAY);
-    let end = (today + 1) * SECONDS_PER_DAY - 1;
-    let start = (today - (days - 1)) * SECONDS_PER_DAY;
-    (start, end)
-}
 
 /// The strength window in the wall-clock seconds an activity's date is
 /// recorded in: today and the 29 days before it, as the strength screen

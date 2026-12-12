@@ -18,16 +18,6 @@ function enginePath(uri: string): string {
 }
 
 /**
- * Start an import of the file, directory or zip at `uri`, held running out of the foreground
- * where the platform allows it. False when one cannot start now.
- */
-export function startCollectionImport(uri: string): boolean {
-  const started = sync.startImport(enginePath(uri));
-  if (started) keepImportRunning();
-  return started;
-}
-
-/**
  * Go on with an import a kill left running, from its next entry, held running out of the
  * foreground like a new one. Answers where its collection sits when a job started, else null.
  */

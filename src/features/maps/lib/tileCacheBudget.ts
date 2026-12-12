@@ -27,8 +27,6 @@ export const LEGACY_SATELLITE_CACHE = 'veloq-satellite-v1';
  */
 export const LEGACY_TERRAIN_CACHE = 'veloq-terrain-dem-v1';
 
-export type TileCacheName = (typeof TILE_CACHE_NAMES)[number];
-
 /**
  * One pool for the whole store. This is the number the athlete was always told
  * the cache defaulted to; every install in fact ran at 200 MB, four times it.

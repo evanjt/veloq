@@ -1,3 +1,4 @@
+import type { RoutePath } from '@/shared/app/navigation';
 /**
  * Canonical insight builder.
  *
@@ -21,7 +22,7 @@ interface InsightFields {
   /** The row's one sentence, required so no generator leaves its row empty. */
   line: string;
   body?: string;
-  navigationTarget?: string;
+  navigationTarget?: RoutePath;
   timestamp: number;
   /**
    * Required, and `null` is a real answer: a generator either counts the

@@ -3,9 +3,8 @@ import { View, StyleSheet } from 'react-native';
 import { useMetricSystem } from '@/shared/app';
 import { useTranslation } from 'react-i18next';
 import { CurveChart, useChartColors, type PlacedLabel } from '@/shared/charts';
-import { CurveEmptyState } from './CurveEmptyState';
-import { ChartReadout, ErrorState } from '@/shared/ui';
-import { CurveLoadingPlaceholder } from './CurveLoadingPlaceholder';
+import { CurveStates, curveStateOf } from './CurveStates';
+import { ChartReadout } from '@/shared/ui';
 import {
   CURVE_PLOT_HEIGHT,
   curvePaceText,
@@ -88,16 +87,7 @@ export function SwimPaceCurveChart({
     [t, isMetric, formatPaceAxis]
   );
 
-  const {
-    data: curve,
-    isLoading,
-    isPlaceholderData,
-    error,
-    coverage,
-    bodyStatus,
-    retryBody,
-    refetch,
-  } = usePaceCurve({ sport: 'Swim', days });
+  const { data: curve, isPlaceholderData, ...query } = usePaceCurve({ sport: 'Swim', days });
 
   // Process curve data - use distances directly from API
   const { chartData, cssPace, yDomain } = useMemo(() => {
@@ -138,9 +128,14 @@ export function SwimPaceCurveChart({
   }, [curve]);
 
   const [tooltipData, setTooltipData] = useState<ChartPoint | null>(null);
-  const handleInteractionChange = useCallback((active: boolean) => {
-    if (!active) setTooltipData(null);
-  }, []);
+  const handleInteractionChange = useCallback(
+    (active: boolean) => {
+      if (!active) {
+        setTooltipData(null);
+      }
+    },
+    [setTooltipData]
+  );
   const referenceLine = useMemo(
     () =>
       cssPace
@@ -153,40 +148,16 @@ export function SwimPaceCurveChart({
     [cssPace, curve?.criticalPace, isMetric, t]
   );
 
-  const awaitingBody = bodyStatus === 'waiting' && chartData.length === 0;
-
-  if (isLoading || awaitingBody) {
+  const curveState = curveStateOf(query, chartData.length > 0);
+  if (curveState) {
     return (
-      <View style={styles.container}>
-        <CurveLoadingPlaceholder plotHeight={plotHeight} />
-      </View>
-    );
-  }
-
-  if (error) {
-    return (
-      <View style={[styles.container, { minHeight: plotHeight }]}>
-        <ErrorState
-          variant="inline"
-          error={error}
-          onRetry={() => void refetch()}
-          testID="swim-pace-curve-failed"
-        />
-      </View>
-    );
-  }
-
-  if (chartData.length === 0) {
-    return (
-      <View style={styles.container}>
-        <CurveEmptyState
-          coverage={coverage}
-          bodyStatus={bodyStatus}
-          onRetry={retryBody}
-          testIDPrefix="swim-pace-curve"
-          emptyTitle={t('stats.noSwimPaceData')}
-        />
-      </View>
+      <CurveStates
+        state={curveState}
+        query={query}
+        plotHeight={plotHeight}
+        testIDPrefix="swim-pace-curve"
+        emptyTitle={t('stats.noSwimPaceData')}
+      />
     );
   }
 

@@ -23,6 +23,7 @@ use crate::persistence::library_export::{
 };
 use crate::persistence::originals::{keep_fuller, keep_original};
 use crate::persistence::seal::Sealing;
+use crate::persistence::sql::has_column;
 use crate::persistence::tables::{TableClass, declared_tables};
 
 const SYNCED: &str = "i-1001";
@@ -537,16 +538,6 @@ fn placeholder_row(db: &Connection, table: &str) {
     let _ = db.execute(&sql, []);
 }
 
-fn has_column(db: &Connection, table: &str, column: &str) -> bool {
-    db.query_row(
-        "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
-        params![table, column],
-        |r| r.get::<_, i64>(0),
-    )
-    .unwrap()
-        > 0
-}
-
 /// Scenario: a table is added to the schema and declared in `tables.rs`.
 /// Expected behaviour: the export carries it as a table file when it is a
 /// library-wide mirror, and names no file for any other class.
@@ -577,7 +568,9 @@ fn the_tables_written_are_the_ones_the_declaration_calls_library_wide_mirror() {
     let declared: BTreeSet<String> = declared_tables()
         .iter()
         .filter(|t| t.class == TableClass::Mirror)
-        .filter(|t| t.name != "activities" && !has_column(&engine.db, t.name, "activity_id"))
+        .filter(|t| {
+            t.name != "activities" && !has_column(&engine.db, t.name, "activity_id").unwrap()
+        })
         .map(|t| t.name.to_string())
         .collect();
     assert!(!declared.is_empty());
@@ -671,7 +664,7 @@ fn every_ride_keyed_mirror_table_is_packed_or_written() {
     let ride_keyed: BTreeSet<&str> = declared_tables()
         .iter()
         .filter(|t| t.class == TableClass::Mirror && t.name != "activities")
-        .filter(|t| has_column(&engine.db, t.name, "activity_id"))
+        .filter(|t| has_column(&engine.db, t.name, "activity_id").unwrap())
         .map(|t| t.name)
         .collect();
     let packed: BTreeSet<&str> = crate::persistence::seal::ride_bytes::PACKED_RIDE_TABLES

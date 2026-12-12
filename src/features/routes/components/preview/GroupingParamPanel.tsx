@@ -57,18 +57,18 @@ export function GroupingParamPanel({
 
   const set = (key: GroupingParamKey) => (value: number) => onChange({ ...params, [key]: value });
 
-  const open = (key: GroupingParamKey, label: string) => async () => {
+  const open = (key: GroupingParamKey, name: string) => async () => {
     if (disabled) return;
     const unit = editorUnitOf(key, isMetric);
     const initial = toEditorText(params[key], unit);
     const input: ParamEditorSheetInput = {
       kind: 'grouping',
       key,
-      label,
+      name,
       initial,
       unit,
     };
-    const result = await openSheet<ParamEditorSheetInput, number>('sheets/param-editor', input);
+    const result = await openSheet('sheets/param-editor', input);
     if (result.kind === 'selected' && result.value !== params[key]) {
       onChange({ ...params, [key]: result.value });
     }
@@ -82,7 +82,7 @@ export function GroupingParamPanel({
 
   return (
     <Card
-      variant="outline"
+      variant="tinted"
       padding="compact"
       style={{ gap: spacing.xs }}
       testID="grouping-param-panel"
@@ -93,7 +93,7 @@ export function GroupingParamPanel({
         valueText={formatPercent(params.minMatchPercentage)}
         value={params.minMatchPercentage}
         onChange={set('minMatchPercentage')}
-        onEdit={open('minMatchPercentage', matchLabel)}
+        onEdit={open('minMatchPercentage', t('settings.groupingMatchShareName'))}
         isDark={isDark}
         disabled={disabled}
       />
@@ -103,7 +103,7 @@ export function GroupingParamPanel({
         valueText={endsApart}
         value={params.endpointThreshold}
         onChange={set('endpointThreshold')}
-        onEdit={open('endpointThreshold', endsLabel)}
+        onEdit={open('endpointThreshold', t('settings.groupingEndsApartName'))}
         isDark={isDark}
         disabled={disabled}
       />

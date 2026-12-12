@@ -40,11 +40,23 @@ export interface SearchBarProps {
   onChangeText: (text: string) => void;
   placeholder: string;
   testID?: string;
+  /** Takes the keyboard on mount, for a bar opened by a tap. */
+  autoFocus?: boolean;
+  /** Called when the field loses focus. */
+  onBlur?: () => void;
   /** Outer spacing only. The bar's own look is fixed. */
   style?: StyleProp<ViewStyle>;
 }
 
-export function SearchBar({ value, onChangeText, placeholder, testID, style }: SearchBarProps) {
+export function SearchBar({
+  value,
+  onChangeText,
+  placeholder,
+  testID,
+  autoFocus,
+  onBlur,
+  style,
+}: SearchBarProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
@@ -62,7 +74,11 @@ export function SearchBar({ value, onChangeText, placeholder, testID, style }: S
         value={value}
         onChangeText={onChangeText}
         onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        autoFocus={autoFocus}
+        onBlur={() => {
+          setFocused(false);
+          onBlur?.();
+        }}
         onSubmitEditing={Keyboard.dismiss}
         returnKeyType="search"
         autoCorrect={false}

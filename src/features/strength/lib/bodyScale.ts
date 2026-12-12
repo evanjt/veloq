@@ -10,6 +10,9 @@
 export const BODY_INTRINSIC_W = 200;
 export const BODY_INTRINSIC_H = 400;
 
+/** The diagram's layout box at scale 1, as the library sizes it. */
+export const BODY_BOX = { width: BODY_INTRINSIC_W, height: BODY_INTRINSIC_H };
+
 /** The width of the body library's view box, the units a part's stroke is given in. */
 const BODY_VIEW_BOX_W = 724;
 

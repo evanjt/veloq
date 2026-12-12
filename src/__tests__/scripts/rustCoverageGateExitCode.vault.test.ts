@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const SCRIPT = join(__dirname, '../../../scripts/check-rust-coverage.mjs');
-const BASELINE = join(__dirname, '../../../scripts/rust-coverage-baseline.json');
+const BASELINE = join(__dirname, '../../../scripts/baselines/rust-coverage-baseline.json');
 const WORKFLOW = join(__dirname, '../../../.github/workflows/rust-coverage.yml');
 
 type FileSummary = { path: string; count: number; covered: number };

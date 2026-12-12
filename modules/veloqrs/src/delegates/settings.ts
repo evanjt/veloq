@@ -417,6 +417,16 @@ export function getSummaryCardChoice(host: DelegateHost): SummaryPrefs | null {
   );
 }
 
+/**
+ * How many supporting metrics the summary card draws, as the engine holds it.
+ * Null before the engine opens.
+ */
+export function getSummaryCardSupportingMax(host: DelegateHost): number | null {
+  if (!host.ready) return null;
+  const read = () => host.engine.settings().summaryCardSupportingMax();
+  return host.timed('getSummaryCardSupportingMax', read) ?? null;
+}
+
 /** Store what the summary card shows. The engine holds it to what the card can draw. */
 export function setSummaryCardChoice(host: DelegateHost, choice: SummaryPrefs): void {
   host.write('setSummaryCardChoice', () => host.engine.settings().setSummaryCardChoice(choice));

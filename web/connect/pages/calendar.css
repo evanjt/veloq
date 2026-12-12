@@ -316,6 +316,13 @@
   overflow: hidden;
 }
 
+/* The bar is a row of its own under the item's line, so the line's wrap and baseline alignment
+   do not reach it: the blocks then fill the bar's height. */
+#calendar-page .calendar-item > .step-bar {
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+
 #calendar-page .step-block {
   flex-basis: 0;
   min-width: var(--stroke-2);
@@ -513,11 +520,27 @@
 #calendar-week-days .calendar-week-day-head {
   margin: 0;
   display: flex;
-  gap: var(--web-space-xs);
   color: var(--text-muted);
   font-size: var(--web-type-caption-size);
   line-height: var(--web-type-caption-line);
   font-weight: var(--web-type-caption-strong-weight);
+}
+
+/* The head's button holds the weekday and the date, so the gap between them sits on the button
+   and the button has no frame of its own. */
+#calendar-week-days .calendar-week-day-head > [data-kit='title-button'] {
+  display: flex;
+  gap: var(--web-space-xs);
+  border: 0;
+}
+
+/* Today is a filled chip around the weekday and the date, and by `aria-current`, not by colour
+   alone. */
+#calendar-week-days .calendar-week-day[data-today] .calendar-week-day-head > [data-kit='title-button'] {
+  padding: 0 var(--web-space-xxs);
+  border-radius: var(--web-radius-full);
+  background: var(--colour-action-primary);
+  color: var(--colour-text-on-fill);
 }
 
 #calendar-week-days .calendar-item {
@@ -533,7 +556,7 @@
   font-variant-numeric: var(--web-numerals);
 }
 
-@container content (max-width: 48rem) {
+@container content (max-width: 45rem) {
   #calendar-week-days {
     grid-template-columns: minmax(0, 1fr);
   }

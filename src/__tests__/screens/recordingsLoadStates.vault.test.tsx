@@ -1,10 +1,12 @@
+// Mock split: @/shared/ui, @/shared/app and the recording library hook differ at load from the variants recordingsListRetry.test.tsx already switches between
 /**
  * Scenario: My Recordings, or one recording opened from a notification tap,
  * meets an engine whose read throws, or a recording that is not there.
  *
  * Expected behaviour: neither screen stays on its spinner. A read that throws
  * shows the failure with a Retry that reads again, a missing recording shows
- * the empty state with a way back, and every state sits under the native
+ * the empty state with no action of its own, since the native header's back
+ * control is the way out, and every state sits under the native
  * header without its own top inset, so the content does not jump when the load
  * settles.
  */
@@ -14,7 +16,6 @@ import { ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { HeaderShownContext } from 'expo-router/react-navigation';
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { router } from 'expo-router';
 
 import RecordingsLibraryScreen from '@/app/recordings/index';
 import RecordingDetailScreen from '@/app/recordings/[id]';
@@ -22,7 +23,6 @@ import { getVisibleRecording } from '@/features/recording/lib/storage/recordingL
 import { useRecordingLibrary } from '@/features/recording/hooks/useRecordingLibrary';
 import type { RecordingLibraryEntry } from '@/types';
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKey());
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -202,14 +202,13 @@ describe('one recording', () => {
     expect(mockGetVisible).toHaveBeenCalledTimes(2);
   });
 
-  it('shows the empty state with Back for a recording that is not there', async () => {
+  it('shows the not-found state with no action, under the native header that carries the way back', async () => {
     mockGetVisible.mockResolvedValue(null);
 
     renderDetail();
-    fireEvent.press(await screen.findByText('common.back'));
 
-    expect(screen.getByText('Recording not found')).toBeTruthy();
-    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Recording not found')).toBeTruthy();
+    expect(screen.queryByText('common.back')).toBeNull();
     expect(takesTopInset()).toBe(false);
   });
 

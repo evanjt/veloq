@@ -4,7 +4,7 @@
 // react-native `Modal` sheet gives each screen its own backdrop, corner and
 // dismissal, so this guard refuses a `<Modal` in any file it does not list.
 //
-// `scripts/modal-sheet-baseline.json` maps each file that renders `<Modal` to
+// `scripts/baselines/modal-sheet-baseline.json` maps each file that renders `<Modal` to
 // the reason it does. The full-screen takeovers (the landscape chart, the
 // full-screen maps, the QR camera), the menu and the developer panel stay a
 // `Modal` because a formSheet cannot hold a landscape lock or a full-screen
@@ -27,6 +27,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const flagValue = (name, fallback) => {
@@ -34,8 +35,8 @@ const flagValue = (name, fallback) => {
   return i === -1 ? fallback : resolve(process.argv[i + 1]);
 };
 
-const ROOT = flagValue('--root', join(HERE, '..'));
-const BASELINE_FILE = flagValue('--baseline', join(HERE, 'modal-sheet-baseline.json'));
+const ROOT = guardRoot(import.meta.url);
+const BASELINE_FILE = flagValue('--baseline', join(HERE, 'baselines', 'modal-sheet-baseline.json'));
 const SRC = join(ROOT, 'src');
 
 const EXEMPT = ['src/__tests__/', 'src/shared/ui/FullWindowModal.tsx'];
@@ -85,7 +86,9 @@ if (unlisted.length > 0) {
 }
 if (stale.length > 0) {
   console.error('\nA baseline entry that is stale: its file no longer renders a Modal. Delete the');
-  console.error('line from scripts/modal-sheet-baseline.json so the list only shrinks:\n');
+  console.error(
+    'line from scripts/baselines/modal-sheet-baseline.json so the list only shrinks:\n'
+  );
   for (const file of stale) console.error(`  ${file}`);
 }
 if (reasonless.length > 0) {

@@ -92,7 +92,7 @@ const PADDING = 4;
  * line and its ends are the colours the detail map draws for that theme. The
  * line is the one subject colour, never the sport's.
  */
-export function trackPreviewPalette(isDark: boolean): VectorMapPalette {
+function trackPreviewPalette(isDark: boolean): VectorMapPalette {
   return mapPalette(isDark ? 'dark' : 'light');
 }
 

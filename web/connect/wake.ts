@@ -25,13 +25,13 @@ export function wakesOnItsOwn(reason: Farewell | undefined): boolean {
 /** How long the page is alone in its relay room before it asks the phone to wake. */
 export const WAKE_AFTER_MS = 2_000;
 /** The least time between two quiet wakes, which is what a phone is promised background pushes at. */
-export const QUIET_EVERY_MS = 20 * 60_000;
+const QUIET_EVERY_MS = 20 * 60_000;
 /** How long a quiet wake may go unanswered before the page says the phone did not answer. */
 export const QUIET_UNANSWERED_MS = 30_000;
 /** A copy older than this earns a visible wake when the quiet one went unanswered. */
-export const COPY_STALE_MS = 24 * 60 * 60_000;
+const COPY_STALE_MS = 24 * 60 * 60_000;
 /** The least time between two visible wakes the page asks for on its own. */
-export const VISIBLE_EVERY_MS = 24 * 60 * 60_000;
+const VISIBLE_EVERY_MS = 24 * 60 * 60_000;
 
 const encoder = new TextEncoder();
 
@@ -124,7 +124,7 @@ export async function wakeProof(
  * Ask the helper server to wake the phone. The request carries no credential and no cookie, and
  * holds `at`, `kind` and the proof only: never the wake key or the room.
  */
-export async function sendWake(
+async function sendWake(
   fetcher: typeof fetch,
   secret: Uint8Array<ArrayBuffer>,
   browser: string,
@@ -151,7 +151,7 @@ export async function sendWake(
 }
 
 /** Whether a quiet wake is due: none was sent in the last twenty minutes. */
-export function quietDue(lastQuietAt: number | undefined, now: number): boolean {
+function quietDue(lastQuietAt: number | undefined, now: number): boolean {
   return lastQuietAt === undefined || now - lastQuietAt >= QUIET_EVERY_MS;
 }
 
@@ -159,7 +159,7 @@ export function quietDue(lastQuietAt: number | undefined, now: number): boolean 
  * Whether the page asks for a visible wake on its own: the copy is more than a day old, a quiet
  * wake has gone unanswered, and none was asked for in the last day.
  */
-export function visibleDue(facts: {
+function visibleDue(facts: {
   asOf: number | null;
   quietUnanswered: boolean;
   lastVisibleAt: number | undefined;

@@ -1,4 +1,0 @@
-v0.3.5
-
-• Fooiknoppen worden nu in alle configuraties weergegeven
-• Verbeterde betrouwbaarheid van het laden van in-app aankopen

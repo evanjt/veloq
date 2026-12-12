@@ -1,3 +1,4 @@
+// Mock split: the router and theme differ at load from the variants _layout.test.tsx already switches between
 /**
  * Scenario: the root stack paints every pushed card and sheet container with
  * the navigation theme's background, and the library's default is light grey.
@@ -89,7 +90,7 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
   onAppForeground: jest.fn(),
   initWebdavConfig: jest.fn(async () => undefined),
 }));
-jest.mock('@/features/settings/lib/reconcilePushRegistration', () => ({
+jest.mock('@/features/settings/lib/notifications/reconcilePushRegistration', () => ({
   reconcilePushRegistrationOnLaunch: jest.fn(),
 }));
 jest.mock('@/shared/ui/ShaderWarmup', () => ({ ShaderWarmup: () => null }));

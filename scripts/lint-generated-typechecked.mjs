@@ -4,11 +4,10 @@
 // caller's types passes `tsc`. The generator emits it unless `strictTypeChecking` is on in
 // `modules/veloqrs/rust/veloqrs/uniffi.toml`.
 
-import { resolve } from 'node:path';
 import { treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const rootFlag = process.argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(process.argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 const dir = 'modules/veloqrs/src/generated';
 
 const offenders = [...treeSources(root, [dir])]

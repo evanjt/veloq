@@ -20,10 +20,10 @@ import Constants from 'expo-constants';
 import * as ExpoLinking from 'expo-linking';
 import { Linking, Platform } from 'react-native';
 
-import { openableSystemPath } from '@/features/insights';
 import { armSystemRecordingPath } from '@/features/recording';
 import { applyOpenedFile, receiveOpenedFile, useDebugStore } from '@/features/settings';
 import { ensureCredentialsHydrated, getStoredCredentials } from '@/shared/app/AuthStore';
+import { openableSystemPath } from '@/shared/app/entryRoutes';
 import { i18n } from '@/i18n';
 
 /** The application id of the development build, which the test flows drive. */

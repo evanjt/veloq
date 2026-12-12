@@ -8,7 +8,7 @@ import * as haptics from '@/shared/ui/haptics';
 
 import { useTheme } from '@/shared/app';
 import { iconSize, layout, spacing, recording, themePalette, typography } from '@/theme';
-import type { RecordingStatus, RecordingMode } from '@/types';
+import type { RecordingStatus, RecordingMode } from '../types';
 import { mainButtonRole, type MainButtonRole } from '../lib/mainButtonRole';
 import { IconButton } from '@/shared/ui/IconButton';
 import { Stack } from '@/shared/ui/Stack';

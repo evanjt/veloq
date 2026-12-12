@@ -26,12 +26,8 @@ export class ReadError extends Error {
 }
 
 /** Whether the phone refused an ask because the device holds no right to it. */
-export function isNotPermitted(error: unknown): boolean {
+function isNotPermitted(error: unknown): boolean {
   return error instanceof Error && error.message.startsWith('not permitted');
-}
-
-export function isReadError(error: unknown): error is ReadError {
-  return error instanceof ReadError;
 }
 
 /** What the query layer needs of the link client. */
@@ -89,15 +85,15 @@ export type Optimistic = {
   update: (held: never, params: never) => unknown;
 };
 
+/** One write that puts back part of what an answered write changed. */
+export type Inverse = { method: string; params: object; invalidates?: Matcher };
+
 export type WriteOptions = {
   /** The reads to ask again once the phone answers the write. */
   invalidates?: Matcher;
   optimistic?: readonly Optimistic[];
   /** The write that puts things back, from the write's parameters and its result. */
-  undo?: (
-    params: never,
-    result: never
-  ) => { method: string; params: object; invalidates?: Matcher };
+  undo?: (params: never, result: never) => Inverse | readonly Inverse[] | null;
   /** What the page says once the phone answers, with the undo when the write offers one. */
   notice?: ParseKeys;
 };
@@ -514,7 +510,8 @@ export class QueryClient {
     try {
       const result = await this.send(method, params);
       const inverse = options.undo?.(params as never, result as never) ?? null;
-      const undo = inverse ? this.reverse(inverse, options.invalidates) : null;
+      const inverses = inverse === null ? [] : 'method' in inverse ? [inverse] : inverse;
+      const undo = inverses.length > 0 ? this.reverse(inverses, options.invalidates) : null;
       this.emit({ method, notice: options.notice, error: null, undo });
       if (options.invalidates) this.invalidate(options.invalidates);
       return { result, undo };
@@ -532,21 +529,23 @@ export class QueryClient {
     }
   }
 
-  /** The undo of an answered write: sends its inverse, then asks what it names again. */
+  /** The undo of an answered write: sends its inverses in turn, then asks what each names again. */
   private reverse(
-    inverse: { method: string; params: object; invalidates?: Matcher },
+    inverses: readonly Inverse[],
     invalidates: Matcher | undefined
   ): () => Promise<void> {
     return async () => {
-      try {
-        await this.send(inverse.method, inverse.params);
-      } catch (error) {
-        this.emit({ method: inverse.method, notice: undefined, error, undo: null });
-        throw classify(inverse.method, error);
+      for (const inverse of inverses) {
+        try {
+          await this.send(inverse.method, inverse.params);
+        } catch (error) {
+          this.emit({ method: inverse.method, notice: undefined, error, undo: null });
+          throw classify(inverse.method, error);
+        }
+        this.emit({ method: inverse.method, notice: undefined, error: null, undo: null });
+        const matcher = inverse.invalidates ?? invalidates;
+        if (matcher) this.invalidate(matcher);
       }
-      this.emit({ method: inverse.method, notice: undefined, error: null, undo: null });
-      const matcher = inverse.invalidates ?? invalidates;
-      if (matcher) this.invalidate(matcher);
     };
   }
 

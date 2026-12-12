@@ -10,7 +10,12 @@ import { confirmAction } from '@/shared/ui/dialog';
 export function useAskGarminSwap(swap: () => void) {
   const { t } = useTranslation();
   const writeAccessMissing = useWriteAccessMissing();
-  const { upgradePermissions, isUpgrading, error: upgradeError } = usePermissionUpgrade();
+  const {
+    upgradePermissions,
+    isUpgrading,
+    error: upgradeError,
+    offersApiKey,
+  } = usePermissionUpgrade();
 
   const askToSwap = async () => {
     if (writeAccessMissing) {
@@ -26,5 +31,5 @@ export function useAskGarminSwap(swap: () => void) {
     });
   };
 
-  return { askToSwap, isUpgrading, upgradePermissions, upgradeError };
+  return { askToSwap, isUpgrading, upgradePermissions, upgradeError, offersApiKey };
 }

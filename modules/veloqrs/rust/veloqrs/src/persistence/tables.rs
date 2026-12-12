@@ -538,6 +538,11 @@ static TABLES: &[Table] = &[
         "what the last ride pack run sealed for each month, the digest of its bytes and the rides it listed; a month with no row is sealed again",
     ).feeds_none(),
     t(
+        "pack_carried",
+        Derived,
+        "each backup destination's record of the month packs it took, the key and target it took them under and the rides each holds",
+    ).feeds_none(),
+    t(
         "import_runs",
         Identity,
         "each import of files this library ran, where it came from, how far it walked and what \
@@ -584,6 +589,12 @@ static TABLES: &[Table] = &[
         "the name, sport, description and effort the athlete set on an activity, laid over \
          every body a sync stores for it; what the source last said rides along so a cleared \
          field reads the source's again",
+    ).feeds(&[item(Activities, "activity_id")]),
+    t(
+        "activity_labels",
+        Record,
+        "the labels the athlete put on an activity, each with its folded key, kept past the \
+         activity's removal so a sync that stores it again finds them",
     ).feeds(&[item(Activities, "activity_id")]),
     t(
         "library_sources",
@@ -736,16 +747,6 @@ static TABLES: &[Table] = &[
 /// Every declaration, in schema order.
 pub fn declared_tables() -> &'static [Table] {
     TABLES
-}
-
-/// What a write to a table marks in the change feed. A table with no
-/// declaration, or one that has not said, marks nothing.
-pub fn feeds_of(name: &str) -> &'static [Feed] {
-    TABLES
-        .iter()
-        .find(|t| t.name == name)
-        .and_then(|t| t.feeds)
-        .unwrap_or(&[])
 }
 
 /// What a table holds, or `None` for a name the declaration does not carry.

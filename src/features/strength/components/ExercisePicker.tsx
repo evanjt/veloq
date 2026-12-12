@@ -18,6 +18,7 @@ import { useExercisePicker, type JustDone } from '../hooks/useExercisePicker';
 import {
   EMPTY_PICKER_FILTER,
   clearBody,
+  holdBody,
   tapBody,
   toggleEquipment,
   type PickerFilterState,
@@ -43,8 +44,8 @@ interface ExercisePickerProps {
 
 /**
  * Chooses an exercise: equipment chips, the body pair (a first tap selects a region, a
- * second tap in it a muscle), a search field and the engine's list, the athlete's exercises
- * first with how long ago each was done.
+ * second tap in it a muscle, a hold picks a muscle directly), a search field and the engine's
+ * list, the athlete's exercises first with how long ago each was done.
  */
 export function ExercisePicker({ gender, after = null, onPick }: ExercisePickerProps) {
   const { t } = useTranslation();
@@ -68,6 +69,10 @@ export function ExercisePicker({ gender, after = null, onPick }: ExercisePickerP
 
   const onMuscleTap = useCallback(
     (slug: string) => setFilter((state) => tapBody(state, slug, data.muscles)),
+    [data.muscles]
+  );
+  const onMuscleHold = useCallback(
+    (slug: string) => setFilter((state) => holdBody(state, slug, data.muscles)),
     [data.muscles]
   );
   const regionName = filter.region
@@ -101,6 +106,7 @@ export function ExercisePicker({ gender, after = null, onPick }: ExercisePickerP
           maxScale={BODY_MAX_SCALE}
           colors={roles.steps}
           onMuscleTap={onMuscleTap}
+          onMuscleScrub={onMuscleHold}
           tappableSlugs={tappable}
           accessibilityLabel={t('strength.picker.bodyHint')}
         />

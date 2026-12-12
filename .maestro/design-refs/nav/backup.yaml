@@ -48,13 +48,6 @@ appId: ${APP_ID}
 - runFlow:
     file: shot.yaml
     env: { NAME: "backup-export", ID: "backup-export-screen" }
-- tapOn: { id: "backup-info-export", optional: true }
-- runFlow:
-    file: shot.yaml
-    env: { NAME: "sheets-explainer", ID: "explainer-sheet" }
-- runFlow:
-    file: close.yaml
-    env: { ID: "explainer-sheet" }
 
 - runFlow:
     file: go.yaml

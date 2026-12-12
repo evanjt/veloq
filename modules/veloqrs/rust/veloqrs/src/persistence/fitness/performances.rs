@@ -1612,6 +1612,19 @@ pub(crate) fn is_comparable_attempt(
         && !attempt.outside_distance_band
 }
 
+/// How far the current activity sits behind the best comparable attempt in its
+/// own direction, in seconds. None when it is not itself a comparable attempt
+/// (untimed, partial, or outside the distance band) or no best exists. The one
+/// reading of the gap that follows from the rank and the best this result holds.
+pub(crate) fn current_gap_seconds(result: &RoutePerformanceResult) -> Option<i32> {
+    let current = result.performances.iter().find(|p| p.is_current)?;
+    if !is_comparable_attempt(current, Some(current.direction.as_str())) {
+        return None;
+    }
+    let best = result.current_direction_best.as_ref()?;
+    Some(current.moving_time as i32 - best.moving_time as i32)
+}
+
 /// The route performance result, from a group's membership and its members'
 /// metrics, whichever side loaded them.
 ///
@@ -1893,6 +1906,55 @@ mod route_insights;
 #[cfg(test)]
 mod tests {
     use rusqlite::params;
+
+    fn ride(id: &str, day: i64, distance: f64, moving_time: u32) -> crate::ActivityMetrics {
+        crate::ActivityMetrics {
+            activity_id: id.into(),
+            name: id.into(),
+            date: 1_700_000_000 + day * 86_400,
+            distance,
+            moving_time,
+            elapsed_time: moving_time,
+            elevation_gain: 0.0,
+            avg_hr: None,
+            avg_power: None,
+            sport_type: "Ride".into(),
+            training_load: None,
+            ftp: None,
+            power_zone_times: None,
+            hr_zone_times: None,
+        }
+    }
+
+    fn gap_for(current: &str, rides: &[crate::ActivityMetrics]) -> Option<i32> {
+        let ids: Vec<String> = rides.iter().map(|m| m.activity_id.clone()).collect();
+        let result = super::route_performances(
+            &ids,
+            None,
+            &[],
+            |id| rides.iter().find(|m| m.activity_id == id).cloned(),
+            Some(current),
+            None,
+        );
+        super::current_gap_seconds(&result)
+    }
+
+    /// Scenario: a route read states a gap to the best beside a rank.
+    /// Expected behaviour: the gap is to the best comparable attempt in the
+    /// same read, and an attempt outside the distance band has none.
+    #[test]
+    fn the_current_gap_is_to_the_best_attempt_the_rank_is_read_from() {
+        let rides = [
+            ride("a", 0, 40_000.0, 3_200),
+            ride("b", 1, 40_000.0, 3_000),
+            ride("c", 2, 40_000.0, 3_100),
+            ride("short", 3, 10_000.0, 900),
+        ];
+        assert_eq!(gap_for("c", &rides), Some(100));
+        assert_eq!(gap_for("b", &rides), Some(0));
+        assert_eq!(gap_for("short", &rides), None, "outside the band");
+        assert_eq!(gap_for("missing", &rides), None, "not on the route");
+    }
 
     /// Scenario: the section detail screen's performance read is behind the
     /// engine write lock, and the pooled reader has to answer it from SQLite
@@ -2545,7 +2607,7 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn test_attempt_standing_current_without_a_standing_carries_no_percentile() {
         // (label, attempts, current attempt, expected standing)
-        let cases: Vec<(&str, Vec<_>, &str, (u32, Option<f64>))> = vec![
+        let cases = vec![
             (
                 "test_attempt_standing_current_without_moving_time",
                 vec![perf("a", 300), perf("b", 0)],

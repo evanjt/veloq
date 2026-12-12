@@ -18,13 +18,15 @@ import { formatElevation } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format';
 import { HomeRadiusMap, type LngLat } from '@/features/maps';
 import { engineErrorTag } from '@/shared/native/engineError';
+import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { useEngineReady } from '@/shared/native/useEngineReady';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import type { ExportPrivacyPreview } from 'veloqrs';
 import { spacing } from '@/theme';
 import { Button, ToggleButtonRow } from '@/shared/ui/Button';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
-import { InfoButton } from './InfoButton';
+import { InfoButton } from '@/shared/ui/InfoButton';
+import { NavRow } from '@/shared/ui/NavRow';
 import { Stack } from '@/shared/ui/Stack';
 import { Txt } from '@/shared/ui/Txt';
 
@@ -61,6 +63,47 @@ export function endpointSharePercent(share: number): number {
   return Math.min(100, Math.max(1, Math.round(share * 100)));
 }
 
+/**
+ * The one row the backup screen shows for the export home: its value is the
+ * state, the radius or Not set. It opens the map, suggestion and controls in a
+ * sheet, and reads the state again when the sheet closes.
+ */
+export function HomePrivacyRow() {
+  const { t } = useTranslation();
+  const isMetric = useMetricSystem();
+  const openSheet = useSheetOpener();
+  const readScreen = useEngineRead(['cutoverSettled']);
+  const [generation, setGeneration] = useState(0);
+  const radius = useMemo(() => {
+    const data = readScreen(() => settings.getBackupScreenData());
+    const homeSet = Boolean(data?.homeLat && data?.homeLng);
+    const metres = Number(data?.radiusM ?? '0');
+    return homeSet && metres > 0 ? metres : 0;
+    // `generation` re-reads after the sheet closes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `generation` is read by no line of the body, it only forces the re-read
+  }, [readScreen, generation]);
+
+  const open = useCallback(async () => {
+    await openSheet('sheets/home-privacy', null);
+    setGeneration((g) => g + 1);
+  }, [openSheet]);
+
+  return (
+    <NavRow
+      testID="export-privacy-nav"
+      icon="home-map-marker"
+      title={t('settings.exportPrivacyRowTitle', 'Leave home out')}
+      subtitle={
+        radius > 0
+          ? formatElevation(radius, isMetric)
+          : t('settings.exportPrivacyNotSet', 'Not set')
+      }
+      onPress={() => void open()}
+    />
+  );
+}
+
+/** The map, suggestion and controls for the export home, the body of the home privacy sheet. */
 export function ExportPrivacyRow() {
   const isMetric = useMetricSystem();
   const { t } = useTranslation();

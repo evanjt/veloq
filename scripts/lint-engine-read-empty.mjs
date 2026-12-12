@@ -31,13 +31,10 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { ENGINE_EXPORTS } from './lib/engineReach.mjs';
 import { treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 // `--root` points the guard at another tree, so the rule itself can be tested.
-const rootFlag = process.argv.indexOf('--root');
-const ROOT =
-  rootFlag === -1
-    ? resolve(dirname(fileURLToPath(import.meta.url)), '..')
-    : resolve(process.argv[rootFlag + 1]);
+const ROOT = guardRoot(import.meta.url);
 
 const CLIENT = 'modules/veloqrs/src/EngineClient.ts';
 const DELEGATES = 'modules/veloqrs/src/delegates';
@@ -49,7 +46,7 @@ const HOOKS = 'src';
 const baselineFlag = process.argv.indexOf('--baseline');
 const BASELINE_FILE =
   baselineFlag === -1
-    ? join(dirname(fileURLToPath(import.meta.url)), 'engine-read-empty-baseline.json')
+    ? join(dirname(fileURLToPath(import.meta.url)), 'baselines', 'engine-read-empty-baseline.json')
     : resolve(process.argv[baselineFlag + 1]);
 const HOOK_FILE = /^src\/(?:.*\/)?hooks\/[^/]+\.tsx?$/;
 // A lib file is held to the rule when it reaches the engine itself, through
@@ -304,7 +301,7 @@ for (let i = offenders.length - 1; i >= 0; i--) {
 }
 if (stale.length > 0) {
   console.error('The tree has beaten the empty-on-error baseline. Lower it in');
-  console.error('scripts/engine-read-empty-baseline.json:');
+  console.error('scripts/baselines/engine-read-empty-baseline.json:');
   for (const line of stale) console.error(`  ${line}`);
 }
 

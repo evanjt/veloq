@@ -20,6 +20,7 @@ All dependencies used in Veloq are compatible with commercial distribution. The 
 | Zlib | Permissive | Yes | Minimal |
 | CDLA-Permissive-2.0 | Permissive Data | Yes | Yes |
 | Unlicense | Public Domain | Yes | No |
+| CC0-1.0 | Public Domain | Yes | No |
 | OFL-1.1 | Font licence | Yes | Yes (licence ships with the font) |
 | BSL-1.0 (Boost) | Permissive | Yes | No |
 
@@ -323,7 +324,7 @@ OpenStreetMap attribution shown on every map surface.
 
 The app draws in Manrope, embedded at build from `assets/fonts/`, with the
 font's licence text beside the files in `assets/fonts/Manrope-OFL.txt`. The
-store screenshot compositor (`scripts/store-templates.ts`) renders from the
+store screenshot compositor (`scripts/store/store-templates.ts`) renders from the
 same files.
 
 | Asset | Source | License |
@@ -445,3 +446,43 @@ This register lists every direct app and engine dependency. The in-app Third-par
 | android_logger | MIT OR Apache-2.0 | https://github.com/rust-mobile/android_logger-rs |
 | jni | MIT OR Apache-2.0 | https://github.com/jni-rs/jni-rs |
 | oslog | MIT | https://github.com/steven-joruk/oslog |
+| geo | MIT OR Apache-2.0 | https://github.com/georust/geo |
+| web-time | MIT OR Apache-2.0 | https://github.com/daxpedda/web-time |
+
+### Released binary direct dependencies
+
+The released binaries (`veloq-cli`, `veloq-unseal`, the `veloq-python` wheel) and the link library and client they are built on ship these crates. The in-app licences screen does not carry them.
+
+| Package | Licence | Repository |
+|---------|---------|------------|
+| aes-gcm | Apache-2.0 OR MIT | https://github.com/RustCrypto/AEADs |
+| argon2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/password-hashes |
+| base64 | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
+| chrono | MIT OR Apache-2.0 | https://github.com/chronotope/chrono |
+| clap | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
+| fitparser | MIT | https://github.com/stadelmanma/fitparse-rs |
+| flate2 | MIT OR Apache-2.0 | https://github.com/rust-lang/flate2-rs |
+| geo | MIT OR Apache-2.0 | https://github.com/georust/geo |
+| getrandom | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
+| hmac | MIT OR Apache-2.0 | https://github.com/RustCrypto/MACs |
+| log | MIT OR Apache-2.0 | https://github.com/rust-lang/log |
+| mdns-sd | Apache-2.0 OR MIT | https://github.com/keepsimple1/mdns-sd |
+| notify | CC0-1.0 | https://github.com/notify-rs/notify |
+| pyo3 | MIT OR Apache-2.0 | https://github.com/pyo3/pyo3 |
+| qrcode | MIT OR Apache-2.0 | https://github.com/kennytm/qrcode-rust |
+| quick-xml | MIT | https://github.com/tafia/quick-xml |
+| rayon | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
+| rstar | MIT OR Apache-2.0 | https://github.com/georust/rstar |
+| rustls | Apache-2.0 OR ISC OR MIT | https://github.com/rustls/rustls |
+| serde | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| serde_json | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
+| sha2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
+| str0m | MIT OR Apache-2.0 | https://github.com/algesten/str0m |
+| subtle | BSD-3-Clause | https://github.com/dalek-cryptography/subtle |
+| tempfile | MIT OR Apache-2.0 | https://github.com/Stebalien/tempfile |
+| thiserror | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror |
+| tungstenite | MIT OR Apache-2.0 | https://github.com/snapview/tungstenite-rs |
+| unicode-normalization | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/unicode-rs/unicode-normalization |
+| web-time | MIT OR Apache-2.0 | https://github.com/daxpedda/web-time |
+| zeroize | Apache-2.0 OR MIT | https://github.com/RustCrypto/utils |
+| zip | MIT | https://github.com/zip-rs/zip2 |

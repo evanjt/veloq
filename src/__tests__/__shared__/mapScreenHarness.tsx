@@ -246,6 +246,9 @@ function maps(): Module {
     resolveFocusActivityId: jest.requireActual('@/features/maps/lib/linkedFocus')
       .resolveFocusActivityId,
     ...jest.requireActual('@/features/maps/lib/mapDistanceBand'),
+    ...jest.requireActual('@/features/maps/lib/mapStatusLine'),
+    mapDataLicenceEntries: jest.requireActual('@/features/maps/lib/mapSourceCredits')
+      .mapDataLicenceEntries,
   });
   const period = () => ({
     DEFAULT_MAP_PERIOD: 'all',
@@ -311,6 +314,7 @@ function maps(): Module {
       ...jest.requireActual('@/features/maps/lib/mapPeriod'),
       ...jest.requireActual('@/features/maps/lib/sportChipOrder'),
       ...jest.requireActual('@/features/maps/lib/mapDistanceBand'),
+      ...jest.requireActual('@/features/maps/lib/mapStatusLine'),
       ATTRIBUTION_CLEARANCE: 26,
       AttributionOverlay: () => null,
       getPeriodStart: (chosen: 'all') =>

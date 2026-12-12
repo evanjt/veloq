@@ -8,16 +8,10 @@
 // A bound that really is wall-clock time (an animation grace, a retry not-before) says so with
 // `// wall-clock: <reason>` on the same line, and the reason cannot be blank.
 
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const flag = (name) => {
-  const i = process.argv.indexOf(name);
-  return i === -1 ? undefined : process.argv[i + 1];
-};
-const ROOT = resolve(flag('--root') ?? join(HERE, '..'));
+const ROOT = guardRoot(import.meta.url);
 
 const DEADLINE_READ = /\b\w*(?:deadline|until|expires?)\w*\s*(?:=|:)\s*Date\.now\(\)\s*\+/i;
 const MARKER = /\/\/\s*wall-clock:\s*(\S.*)?$/;

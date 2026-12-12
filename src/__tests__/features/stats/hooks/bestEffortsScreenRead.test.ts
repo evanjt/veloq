@@ -1,0 +1,264 @@
+/**
+ * Scenario: Best Efforts draws the bests for a period, and used to read a power or pace curve per sport and pick the
+ * checkpoints out of it in TypeScript.
+ *
+ * Expected behaviour: it reads the one engine screen read for the period,
+ * reads no curve export, and only a curve the read reports as never
+ * fetched, for a sport the caller shows, is asked for.
+ */
+
+import { renderHook, waitFor } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import React from 'react';
+
+import { useBestEfforts } from '@/features/stats/hooks/useBestEfforts';
+import { bestEffortsOf } from '@/features/stats/hooks/useSeasonBests';
+import { t } from 'i18next';
+import { getEngine } from '@/shared/native/engine';
+import { FfiBestEffortKind, type BestEffortsData } from 'veloqrs';
+import { initialiseI18n } from '@/i18n';
+
+jest.mock('veloqrs', () =>
+  require('@/__tests__/__shared__/veloqrsStub').withOverrides(
+    require('@/__tests__/__shared__/veloqrsStub').namespacesOver(() =>
+      require('@/shared/native/engine').getEngine()
+    )
+  )
+);
+jest.mock('@/shared/native/engine', () => ({
+  isEngineReady: () => true,
+  getEngine: jest.fn(),
+}));
+
+const engine = {
+  getBestEffortsData: jest.fn(),
+  getPowerCurve: jest.fn(),
+  getPaceCurve: jest.fn(),
+  syncPowerCurve: jest.fn(),
+  syncPaceCurve: jest.fn(),
+  subscribe: jest.fn(() => () => {}),
+  getBodiesStored: jest.fn(() => 0),
+};
+
+const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
+
+let client: QueryClient;
+
+function wrapper({ children }: { children: React.ReactNode }) {
+  return React.createElement(QueryClientProvider, { client }, children);
+}
+
+/** Running fetched with a 5K best, cycling and swimming never fetched. */
+function screen(): BestEffortsData {
+  return {
+    sports: [
+      {
+        sport: 'Ride',
+        fetched: false,
+        efforts: [{ kind: FfiBestEffortKind.Duration, checkpoint: 300, isNew: false }],
+      },
+      {
+        sport: 'Run',
+        fetched: true,
+        efforts: [
+          { kind: FfiBestEffortKind.Distance, checkpoint: 1000, isNew: false },
+          {
+            kind: FfiBestEffortKind.Distance,
+            checkpoint: 5000,
+            value: 4,
+            time: 1250,
+            activityId: 'tempo',
+            paceMetricText: '4:10',
+            paceImperialText: '6:43',
+            isNew: false,
+          },
+        ],
+      },
+      {
+        sport: 'Swim',
+        fetched: false,
+        efforts: [{ kind: FfiBestEffortKind.Distance, checkpoint: 400, isNew: false }],
+      },
+    ],
+    climbing: [],
+    newPeriods: [],
+  };
+}
+
+beforeAll(async () => {
+  await initialiseI18n('en-GB');
+});
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  mockGetEngine.mockReturnValue(engine as unknown as ReturnType<typeof getEngine>);
+  engine.getBestEffortsData.mockReturnValue(screen());
+});
+
+afterEach(() => {
+  client.clear();
+});
+
+/** The clock the rows are read against, so a time since the start is fixed. */
+const NOW_MS = Date.UTC(2026, 8, 20, 12);
+
+describe('the rows read from the screen read', () => {
+  it('reads the running bests from the screen read and no curve', async () => {
+    const { result } = await renderHook(() => useBestEfforts(42, ['Run']), { wrapper });
+
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    expect(bestEffortsOf(result.current.data, 'Running', t, NOW_MS)).toEqual([
+      {
+        label: '1K',
+        checkpoint: 1000,
+        value: null,
+        time: null,
+        wattsPerKg: null,
+        activityId: undefined,
+        activity: undefined,
+        isNew: false,
+        paceMetricText: null,
+        paceImperialText: null,
+      },
+      {
+        label: '5K',
+        checkpoint: 5000,
+        value: 4,
+        time: 1250,
+        wattsPerKg: null,
+        activityId: 'tempo',
+        activity: undefined,
+        isNew: false,
+        paceMetricText: '4:10',
+        paceImperialText: '6:43',
+      },
+    ]);
+    expect(engine.getBestEffortsData).toHaveBeenCalledWith(42);
+    expect(engine.getPaceCurve).not.toHaveBeenCalled();
+    expect(engine.getPowerCurve).not.toHaveBeenCalled();
+  });
+
+  vaultIt(
+    'asks for the cycling curve only when cycling is shown and it was never fetched',
+    async () => {
+      await renderHook(() => useBestEfforts(42, ['Ride']), { wrapper });
+
+      await waitFor(() => expect(engine.syncPowerCurve).toHaveBeenCalledWith('Ride', 42));
+      expect(engine.syncPaceCurve).not.toHaveBeenCalled();
+    }
+  );
+
+  vaultIt('asks for nothing when the shown curve is already stored', async () => {
+    const { result } = await renderHook(() => useBestEfforts(42, ['Run']), { wrapper });
+
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    expect(engine.syncPaceCurve).not.toHaveBeenCalled();
+    expect(engine.syncPowerCurve).not.toHaveBeenCalled();
+  });
+
+  it('carries watts per kilogram beside the watts', async () => {
+    engine.getBestEffortsData.mockReturnValue({
+      sports: [
+        {
+          sport: 'Ride',
+          fetched: true,
+          efforts: [
+            { kind: FfiBestEffortKind.Duration, checkpoint: 300, value: 300, wattsPerKg: 4.2 },
+          ],
+        },
+      ],
+      climbing: [],
+    });
+    const { result } = await renderHook(() => useBestEfforts(42, ['Ride']), { wrapper });
+
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    expect(bestEffortsOf(result.current.data, 'Cycling', t, NOW_MS)[0]).toMatchObject({
+      value: 300,
+      wattsPerKg: 4.2,
+    });
+  });
+
+  it("words a new best's date as time since its start, an old one by its day", async () => {
+    const fiveHoursBefore = NOW_MS / 1000 - 5 * 3600;
+    engine.getBestEffortsData.mockReturnValue({
+      sports: [
+        {
+          sport: 'Run',
+          fetched: true,
+          efforts: [
+            {
+              kind: FfiBestEffortKind.Distance,
+              checkpoint: 5000,
+              value: 4,
+              time: 1250,
+              activityId: 'tempo',
+              paceMetricText: '4:10',
+              paceImperialText: '6:43',
+              isNew: true,
+              activity: { activityId: 'tempo', name: 'Tempo', date: fiveHoursBefore },
+            },
+            {
+              kind: FfiBestEffortKind.Distance,
+              checkpoint: 1000,
+              value: 2.5,
+              time: 240,
+              activityId: 'steady',
+              paceMetricText: '4:00',
+              paceImperialText: '6:26',
+              isNew: false,
+              activity: { activityId: 'steady', name: 'Steady', date: fiveHoursBefore },
+            },
+          ],
+        },
+      ],
+      climbing: [],
+      newPeriods: [],
+    });
+    const { result } = await renderHook(() => useBestEfforts(42, ['Run']), { wrapper });
+
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    const [fresh, old] = bestEffortsOf(result.current.data, 'Running', t, NOW_MS);
+    expect(fresh).toMatchObject({ isNew: true, activity: { name: 'Tempo', date: '5 hours ago' } });
+    expect(old).toMatchObject({ isNew: false, activity: { name: 'Steady', date: '2026-09-20' } });
+  });
+});
+
+describe('the Best Efforts screen read', () => {
+  vaultIt('reads every sport in one call and asks only for the curves never fetched', async () => {
+    const { result } = await renderHook(() => useBestEfforts(0, ['Ride', 'Run', 'Swim']), {
+      wrapper,
+    });
+
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    await waitFor(() => expect(engine.syncPowerCurve).toHaveBeenCalledWith('Ride', 0));
+    expect(engine.syncPaceCurve).toHaveBeenCalledWith('Swim', 0, false);
+    expect(engine.syncPaceCurve).not.toHaveBeenCalledWith('Run', 0, false);
+    expect(engine.getBestEffortsData).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands back each curve wait, so the screen can tell never fetched from no efforts', async () => {
+    const { result } = await renderHook(() => useBestEfforts(0, ['Ride', 'Run', 'Swim']), {
+      wrapper,
+    });
+
+    await waitFor(() => expect(result.current.curves.Ride.status).toBe('waiting'));
+    expect(result.current.curves.Ride.fetched).toBe(false);
+    expect(result.current.curves.Run).toMatchObject({ fetched: true, status: 'idle' });
+
+    engine.syncPowerCurve.mockClear();
+    result.current.curves.Ride.retry();
+    await waitFor(() => expect(engine.syncPowerCurve).toHaveBeenCalledWith('Ride', 0));
+  });
+
+  it('carries a failed read as an error rather than as empty bests', async () => {
+    engine.getBestEffortsData.mockImplementation(() => {
+      throw new Error('database is locked');
+    });
+
+    const { result } = await renderHook(() => useBestEfforts(90, ['Run']), { wrapper });
+
+    await waitFor(() => expect(result.current.error).toBeTruthy());
+    expect(engine.syncPaceCurve).not.toHaveBeenCalled();
+  });
+});

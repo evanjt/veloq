@@ -7,10 +7,10 @@
 //
 // The rule is that a suite naming a path under scripts/, config/, .husky/,
 // .github/ or .maestro/ in its code belongs here, and
-// src/__tests__/scripts/jestProjects.test.ts refuses one left in `app`. The
-// three at the end name no such path and guard the test tree instead. A file
-// listed here that no longer exists fails the same suite, so a rename cannot
-// quietly move a guard back into `app`.
+// src/__tests__/scripts/jestProjects.vault.test.ts refuses one left in `app`.
+// A suite that names none of those paths is listed by its repository path too.
+// A file listed here that no longer exists fails the same suite, so a rename
+// cannot quietly move a guard back into `app`.
 
 /** Every suite under these directories is tooling. */
 const toolingDirectories = ['src/__tests__/scripts/'];
@@ -19,10 +19,7 @@ const toolingDirectories = ['src/__tests__/scripts/'];
 const toolingSuites = [
   'src/__tests__/androidHealthConnectDeclaration.test.ts',
   'src/__tests__/bindings/ffiBindingValidation.test.ts',
-  'src/__tests__/lib/connectScreenshotsLint.test.ts',
-  'src/__tests__/lib/headlessLaunchers.test.ts',
-  'src/__tests__/lib/storeMetadataChangelog.test.ts',
-  'src/__tests__/lib/storePrivacyDeclarations.test.ts',
+  'src/__tests__/web/connectScreenshotsLint.test.ts',
   'src/__tests__/plugins/withIosPushExtension.test.ts',
   'src/__tests__/plugins/withStoreKitConfiguration.test.ts',
 ];

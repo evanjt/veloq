@@ -62,11 +62,13 @@ export interface IconButtonProps {
   round?: number;
   /** The fill of a round button, under a white glyph; without it the variant's ground applies. */
   ground?: string;
+  /** The glyph ink on `ground`, where white would not read: a chip of the theme's raised surface. */
+  ink?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string | undefined;
 }
 
-export interface IconButtonSkin {
+interface IconButtonSkin {
   backgroundColor: string;
   borderColor: string;
   borderWidth: number;
@@ -145,6 +147,7 @@ export function IconButton({
   compact = false,
   round,
   ground,
+  ink,
   style,
   testID,
 }: IconButtonProps) {
@@ -157,7 +160,7 @@ export function IconButton({
           backgroundColor: ground,
           borderColor: ground,
           borderWidth: 0,
-          glyph: colors.textOnFill,
+          glyph: ink ?? colors.textOnFill,
         };
 
   return (

@@ -6,7 +6,6 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import {
-  Card,
   EmptyState,
   ErrorState,
   PressTarget,
@@ -21,7 +20,7 @@ import { chromeMenuIcon } from '@/shared/ui/ChromeIcon';
 import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { Shimmer, SkeletonGroup } from '@/shared/ui/Shimmer';
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, iconSize, layout, spacing, stroke, typography } from '@/theme';
+import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { formatDateTime } from '@/shared/format/format';
 import {
   ActivityStatsCard,
@@ -41,8 +40,8 @@ import { informShareFailed } from '@/shared/ui/shareFailure';
 import { FullWindowModal } from '@/shared/ui/FullWindowModal';
 import { MapControlButton } from '@/features/maps';
 
-/** The stats card's usual rows: moving time, distance, climb, and the averages when recorded. */
-const PLACEHOLDER_STAT_ROWS = 5;
+/** The stats card's usual tiles: moving time, distance, climb, and the averages when recorded. */
+const PLACEHOLDER_STAT_TILES = 5;
 
 /** The recording's own actions, in the header's overflow menu: Share FIT file, then Delete. */
 function RecordingOverflowMenu({
@@ -122,7 +121,6 @@ function RecordingDetailScreenContent() {
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const errorText = isDark ? darkColors.errorText : colors.errorText;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const border = isDark ? darkColors.border : colors.border;
 
   const handleUpload = useCallback(async () => {
     if (!entry) return;
@@ -171,24 +169,22 @@ function RecordingDetailScreenContent() {
     return (
       <ScreenSafeAreaView>
         <SkeletonGroup testID="recording-detail-skeleton" style={styles.statsFrame}>
-          <Card variant="flat" padding="none">
-            <View style={styles.statsBody}>
-              {Array.from({ length: PLACEHOLDER_STAT_ROWS }, (_, row) => (
-                <View key={row} style={styles.statRow}>
-                  <Shimmer
-                    width="35%"
-                    height={typography.bodySmall.lineHeight}
-                    borderRadius={layout.borderRadiusXs}
-                  />
-                  <Shimmer
-                    width="30%"
-                    height={typography.bodyBold.lineHeight}
-                    borderRadius={layout.borderRadiusXs}
-                  />
-                </View>
-              ))}
-            </View>
-          </Card>
+          <View style={styles.tileGrid}>
+            {Array.from({ length: PLACEHOLDER_STAT_TILES }, (_, tile) => (
+              <View key={tile} style={styles.tileCell}>
+                <Shimmer
+                  width="60%"
+                  height={typography.statsValue.lineHeight}
+                  borderRadius={layout.borderRadiusXs}
+                />
+                <Shimmer
+                  width="80%"
+                  height={typography.bodySmall.lineHeight}
+                  borderRadius={layout.borderRadiusXs}
+                />
+              </View>
+            ))}
+          </View>
         </SkeletonGroup>
       </ScreenSafeAreaView>
     );
@@ -212,10 +208,9 @@ function RecordingDetailScreenContent() {
       <ScreenSafeAreaView style={styles.center}>
         <EmptyState
           testID="recording-detail-not-found"
+          variant="compact"
           icon="record-circle-outline"
           title={t('recording.library.notFound', 'Recording not found')}
-          actionLabel={t('common.back')}
-          onAction={goBack}
         />
       </ScreenSafeAreaView>
     );
@@ -241,6 +236,11 @@ function RecordingDetailScreenContent() {
     hasGps: coordinates.length >= 2,
   };
 
+  // One caption under the header: the start time, then the upload status while it is not uploaded.
+  const statusText =
+    entry.uploadStatus !== 'uploaded' ? t(`recording.library.status.${entry.uploadStatus}`) : null;
+  const caption = [formatDateTime(entry.startTime), statusText].filter(Boolean).join(' · ');
+
   return (
     <ScreenSafeAreaView>
       <Stack.Screen
@@ -256,8 +256,11 @@ function RecordingDetailScreenContent() {
         }}
       />
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl + scrollEndInset }}>
+        <Text testID="recording-detail-date" style={[styles.caption, { color: textSecondary }]}>
+          {caption}
+        </Text>
         {coordinates.length >= 2 && (
-          <View style={[styles.mapContainer, { height: mapHeight, borderColor: border }]}>
+          <View style={[styles.mapContainer, { height: mapHeight }]}>
             {/* press-area: a map preview that opens fullscreen */}
             <PressTarget
               testID="recording-map-preview"
@@ -300,19 +303,6 @@ function RecordingDetailScreenContent() {
 
         <View style={styles.statsFrame}>
           <ActivityStatsCard summary={summary} activityType={entry.activityType} />
-          <Text testID="recording-detail-date" style={[styles.dateLine, { color: textSecondary }]}>
-            {formatDateTime(entry.startTime)}
-          </Text>
-          {entry.uploadStatus !== 'uploaded' ? (
-            <View style={styles.statRow}>
-              <Text style={[styles.statLabel, { color: textSecondary }]}>
-                {t('recording.library.statusLabel', 'Status')}
-              </Text>
-              <Text style={[styles.statValue, { color: textPrimary }]}>
-                {t(`recording.library.status.${entry.uploadStatus}`)}
-              </Text>
-            </View>
-          ) : null}
           {entry.lastError ? (
             <Text style={[styles.errorText, { color: errorText }]} numberOfLines={3}>
               {entry.lastError}
@@ -352,33 +342,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   mapContainer: {
-    marginHorizontal: spacing.md,
-    marginBottom: spacing.md,
-    borderRadius: layout.borderRadius,
-    borderWidth: stroke.hairline,
     overflow: 'hidden',
   },
   statsFrame: {
     marginHorizontal: spacing.md,
   },
-  statsBody: {
-    paddingHorizontal: spacing.md,
+  tileGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-around',
+    rowGap: spacing.sm,
     paddingVertical: spacing.sm,
   },
-  statRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.xsPlus,
+  tileCell: {
+    alignItems: 'center',
+    gap: spacing.xs,
+    minWidth: '33%',
   },
-  statLabel: {
+  caption: {
     ...typography.bodySmall,
-  },
-  statValue: {
-    ...typography.bodyBold,
-  },
-  dateLine: {
-    ...typography.bodySmall,
-    textAlign: 'center',
+    marginHorizontal: spacing.md,
     paddingVertical: spacing.xsPlus,
   },
   errorText: {

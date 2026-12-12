@@ -33,7 +33,7 @@ export function periodChanges(period: Period, fallback: Period): Record<string, 
 }
 
 /** Presets only some pages offer. */
-export const EXTRA_PRESETS = ['last42Days'] as const;
+const EXTRA_PRESETS = ['last42Days'] as const;
 
 export type PresetId = (typeof PRESETS)[number] | (typeof EXTRA_PRESETS)[number];
 
@@ -217,7 +217,7 @@ export function trailingDays(period: Period | null, today: Date): number {
 }
 
 /** The days an engine read takes to cover all time, which is longer than any library. */
-export const ALL_TIME_DAYS = 36_500;
+const ALL_TIME_DAYS = 36_500;
 
 /** The days back from today an engine read takes to cover a period; all time is a library's worth. */
 export const rangeDays = (period: Period | null, today: Date): number =>

@@ -18,17 +18,16 @@ Requires Java 17+ (Maestro 2.x dependency).
 
 ## Tier System
 
-Flows are organized into tiers via tags. CI runs different tiers based on the event type.
+Flows carry tags in their header. CI selects them by tag. Most flows carry one tier tag and any number of pack tags.
 
-| Tier | Tag | When | Purpose |
-|------|-----|------|---------|
-| **core** | `core` | Every push to main | The gate: 15 flows, one per screen kind the app has |
-| **tier0** | `tier0` | On request | Smoke test, app launches |
-| **tier1** | `tier1` | On request | Critical path, auth, navigation |
-| **tier2** | `tier2` | PRs to main | Feature coverage, all screens |
-| **tier3** | `tier3` | On request | Stress tests, rapid interactions |
-| **tier4** | `tier4` | Manual only | Tag sweep for screenshot flows that need no input |
-| **tier5** | `tier5` | Run by path | Flows that need inputs or device setup, run through their own script |
+| Tag | Run by | Purpose |
+|-----|--------|---------|
+| `core` | `e2e-gate.yml`, after every push to main, Android | The gate set, excluding `flaky` |
+| `flaky` | `e2e-gate.yml`, as a separate non-blocking check | Quarantined flows, excluded from the gate |
+| `tier0` to `tier3` | `e2e.yml`, on dispatch, through its `tier` input | Smoke, critical path, feature coverage, stress |
+| `tier4` | no workflow | Tag that `scripts/check-maestro-flows.mjs` models as a sweep: a flow it selects may read only `APP_ID`. No flow carries it today |
+| `tier5` | by path, through the flow's own script | Flows that need inputs or device setup |
+| `pack-*` | `e2e.yml` shards, and `npm run maestro:pack:*` | Feature groups, listed under Flows |
 
 ## Running Tests
 
@@ -46,11 +45,10 @@ Flows are organized into tiers via tags. CI runs different tiers based on the ev
 |---------|-------|-------------|
 | `npm run maestro:smoke` | tier0 | Basic app launch + demo mode |
 | `npm run maestro:gate` | core, excluding `flaky` | The gate set |
-| `npm run maestro:core` | core, excluding `flaky` | The gate set, by its tag |
 | `npm run maestro:test` | tier0+tier1+tier2 | Full regression suite |
 | `npm run maestro:stress` | tier3 | Stress tests only |
-| `npm run maestro:screenshots` | tier4 | Screenshot sweep (no flow is tier4 today) |
-| `npm run maestro:full` | tier0-tier3 | Everything except screenshots |
+| `npm run maestro:full` | tier0-tier3 | Everything the suite runs by tag |
+| `npm run maestro:pack:<name>` | one pack tag | One feature pack, for example `maestro:pack:map` |
 
 ### Run Individual Flows
 
@@ -59,7 +57,7 @@ With both handsets attached, export `ANDROID_SERIAL` first. Maestro takes no loc
 ```bash
 export ANDROID_SERIAL=<serial>
 scripts/with-maestro.sh test .maestro/smoke.yaml
-scripts/with-maestro.sh test .maestro/navigation-main-tabs.yaml
+scripts/with-maestro.sh test .maestro/settings-cache.yaml
 ```
 
 ### Run by Tag
@@ -77,7 +75,6 @@ Every flow names its app as `appId: ${APP_ID}`. `scripts/with-maestro.sh` and `.
 | Helper | Purpose |
 |--------|---------|
 | `helpers/setup-demo-mode.yaml` | clearState, dismiss dialogs, enter demo mode, wait for home |
-| `helpers/setup-demo-mode-warm.yaml` | Same but without clearState (for warm restarts) |
 | `helpers/navigate-to-fitness.yaml` | Deep link to fitness screen |
 | `helpers/navigate-to-map.yaml` | Deep link to map screen |
 | `helpers/navigate-to-routes.yaml` | Deep link to routes screen |
@@ -96,75 +93,21 @@ Usage in a flow:
     file: helpers/navigate-to-fitness.yaml
 ```
 
-## Test Flows (41 total)
+`ls .maestro/helpers` lists every helper, including those the table above does not name.
 
-### Smoke & Auth (tier0, tier1)
+## Flows
 
-| Flow | Tier | Purpose |
-|------|------|---------|
-| `smoke.yaml` | tier0 | Basic app launch, demo mode entry |
-| `auth-demo-mode.yaml` | tier1 | Demo mode authentication flow |
+The flow list is the tree: `ls .maestro/*.yaml` lists the top-level flows, and
+`ls .maestro/helpers` the sub-flows. Each flow's tags are the block before the
+first `---` in its header, and `node .maestro/shard-flows.mjs --tags .maestro`
+prints the tags of every flow.
 
-### Navigation (tier2)
-
-| Flow | Tier | Purpose |
-|------|------|---------|
-| `navigation-main-tabs.yaml` | tier2 | Bottom tab bar navigation |
-| `navigation-secondary.yaml` | tier2 | Settings, About screens |
-| `navigation-activity-detail.yaml` | tier2 | Activity detail screen flows |
-
-### Feature Tests (tier2)
-
-| Flow | Tier | Purpose |
-|------|------|---------|
-| `home-weekly-summary.yaml` | tier2 | Home screen weekly stats |
-| `fitness-metrics.yaml` | tier2 | Fitness/form tracking |
-| `fitness-collapsible-sections.yaml` | tier2 | Expand/collapse fitness sections |
-| `fitness-time-range.yaml` | tier2 | Switch fitness time ranges |
-| `wellness-dashboard.yaml` | tier2 | Wellness data display |
-| `training-wellness-dashboard.yaml` | tier2 | Wellness indicators on the fitness tab |
-| `routes-list.yaml` | tier2 | Routes listing |
-| `sections-list.yaml` | tier2 | Sections listing |
-| `route-detail.yaml` | tier2 | Route detail navigation |
-| `section-detail.yaml` | tier2 | Section detail navigation |
-| `section-rename.yaml` | tier2 | Section rename flow |
-| `activity-chart-types.yaml` | core, tier2, pack-activity | Every chart type, invalid-value checks and ten rounds of rapid toggling on one activity |
-| `activity-detail-overview.yaml` | tier2, pack-activity | Scroll, map, chart scrub, zones row, interval table and the section encounter cards of one activity |
-| `activity-sections-tab.yaml` | tier2, pack-activity | The sections tab: long-press highlight and scrub, clipped card Hide, swipe-to-hide and the `?tab=` links |
-| `activity-card-stats.yaml` | tier2 | Activity card statistics |
-| `activity-gpx-export-validation.yaml` | tier3, pack-activity | GPX export, alone because it leaves the app for the share sheet |
-| `activity-section-matches.yaml` | tier2 | Section matches on activity |
-| `stats-power-curve.yaml` | tier2 | Power curve display |
-| `data-verification.yaml` | tier2, pack-data | Invalid-value checks across home, fitness, routes and one activity; it spans screens, so it joins no activity group |
-
-### Settings (tier2)
-
-| Flow | Tier | Purpose |
-|------|------|---------|
-| `settings-logout.yaml` | tier2 | Logout returns to login |
-| `settings-cache.yaml` | tier2 | Cache clear button |
-| `settings-language.yaml` | tier2 | Language options |
-
-### Map Tests (tier2)
-
-| Flow | Tier | Purpose |
-|------|------|---------|
-| `regional-map-toggles.yaml` | core, tier2 | Layer toggles and repeated toggling |
-| `map-style-switching.yaml` | tier2 | Map styles, heatmap trace colour, route and section lines, world zoom, compass |
-| `map-timeline.yaml` | tier2 | Map timeline scrubbing |
-
-### Stress Tests (tier3)
-
-| Flow | Tier | Purpose |
-|------|------|---------|
-| `stress-timeline-scrub.yaml` | tier3 | Timeline scrubbing performance |
-
-### Screenshots (tier4)
-
-| Flow | Tier | Purpose |
-|------|------|---------|
-| `screenshots-light.yaml` | tier4 | Marketing screenshots (light) |
-| `screenshots-dark.yaml` | tier4 | Marketing screenshots (dark) |
+Packs group flows by feature area and are what the `e2e.yml` shards select on.
+The pack tags the flows carry are `pack-activity`, `pack-auth`, `pack-data`,
+`pack-fitness`, `pack-home`, `pack-map`, `pack-nav`, `pack-recording`,
+`pack-recording-long`, `pack-routes`, `pack-routes-long`, `pack-settings` and
+`pack-training`. A flow with a real library is tagged `real-account` and no suite
+picks it up, as `first-sync-section-growth.yaml` explains in its header.
 
 ## Writing New Flows
 
@@ -202,7 +145,7 @@ tags:
 ### Conventions
 
 1. **Always use a helper** for setup and navigation
-2. **Always add a tier tag**, no untagged flows
+2. **Always add a tier tag**, unless the flow needs a real library: then it carries `real-account` and no suite selects it
 3. **Use testID** over text matching when possible
 4. **Set generous timeouts** for React Native boot (30s) and data loading (15s)
 5. **Handle system dialogs** with conditional flows in the setup helper
@@ -214,12 +157,7 @@ tags:
 `takeScreenshot` resolves its path against the working directory, so every
 capture names `screenshots/<name>` and lands in `veloq/screenshots/`, which
 `.gitignore` already ignores. A bare name drops the PNG beside `package.json`,
-and `maestroFlowTags.vault.test.ts` fails the flow that writes one.
-
-To capture for App Store:
-```bash
-npm run maestro:screenshots
-```
+and `demoMaestroFlowTags.vault.test.ts` fails the flow that writes one.
 
 ## Debugging
 
@@ -239,7 +177,7 @@ scripts/with-maestro.sh test .maestro/smoke.yaml --debug-output ./debug
 
 ## Recording Flows
 
-The nine `recording-*.yaml` flows exercise the record screen end to end. The
+The `recording-*.yaml` flows exercise the record screen end to end. The
 recording screen auto-locks the moment recording starts, so every flow that
 needs the control bar has to unlock first:
 
@@ -259,9 +197,9 @@ called by `build.yml` on the production apps that push built, with
 `APP_ID=com.veloq.app`) and `.github/workflows/e2e.yml` (by dispatch only, on the
 development build):
 
-- **Every push to main**: the 15 `core` flows on Android, excluding `flaky`, each
-  failed flow retried once. The quarantined `flaky` flows run in the same job
-  as a non-blocking check.
+- **Every push to main**: the `core` flows on Android, in three shards that each
+  take a share of them, excluding `flaky`, each failed flow retried once. The
+  quarantined `flaky` flows run in the same job as a non-blocking check.
 - **Pushes touching a map surface**: the `pack-map` flows run on Android in an
   extra job, gated on the `maps` path filter in `e2e-gate.yml`: the map
   screens, the engine's tile store and the Android tile interceptor. They are
@@ -270,10 +208,13 @@ development build):
   `pack-map` flows run on an iOS simulator too, from the production simulator app
   the push's iOS build makes. A dependency bump that breaks the iOS map changes
   nothing else.
-- **Dispatched, with a tier list**: tier0 to tier3 on both platforms.
-  Android runs as one job. iOS runs as shards by pack, narrowed by tier where
-  one pack is too slow, each inside an hour. The shard list sits in the
-  `e2e-ios` matrix in `e2e.yml`.
+- **Dispatched, by tier**: `e2e.yml` takes a `tier` list, defaulting to tier0
+  through tier3, and runs it on both platforms. Each platform runs a matrix of
+  shards, `e2e-android` on Ubuntu and `e2e-ios` on macOS, and each shard names the
+  packs and tiers it runs. `fail-fast` is off, so one failed shard does not cancel
+  the others, and each shard has a 60-minute timeout.
+  `src/__tests__/scripts/e2eWorkflow.vault.test.ts` refuses a shard that outgrows
+  its timeout or a flow no shard runs. The matrix in `e2e.yml` is the list.
 
 Every suite goes through `.maestro/run-suite.sh`, which retries only the failed
 flows and restarts a dead device first. The Android jobs run on hosted Ubuntu

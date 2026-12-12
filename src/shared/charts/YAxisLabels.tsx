@@ -1,76 +1,63 @@
 import React, { useCallback, useState } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 
-import { spacing, typography } from '@/theme';
+import { chartLabelHalo, spacing, typography } from '@/theme';
 import { ChartLabel } from './ChartLabel';
-import { axisLabelTops, type AxisTick } from './axisLabels';
+import { yAxisLayout, yLabelBoxHeight, type AxisTick } from './axisLabels';
 import type { Domain } from './cartesian';
+import { useChartColors } from './useChartColors';
 
-/** The height of one tick label's box, which its centre is placed from. */
+/** The height of one tick label's box. */
 export const Y_LABEL_BOX = typography.caption.lineHeight;
 
-export interface YAxisLabelsProps {
+interface YAxisLabelsProps {
   ticks: readonly AxisTick[];
   /** The plot's y domain, the same one its canvas draws with. */
   domain: Domain;
-  /** The plot's top and bottom padding inside the box this gutter shares a row with. */
+  /** The plot's top and bottom padding inside the box this overlay covers. */
   padding: { top?: number; bottom?: number };
   testID?: string;
-  /** A width the gutter holds at least, so plots stacked on one date axis share a left edge. */
-  minWidth?: number | undefined;
-  /** The gutter's width after each layout, for the stacked plots to agree on. */
-  onWidth?: ((width: number) => void) | undefined;
 }
 
 /**
- * The value axis in a gutter left of the plot. Each label is centred on its
- * value's pixel, and the gutter is as wide as its widest label.
+ * The value axis, drawn over the plot's left edge. Each label sits just above
+ * its gridline on a surface-coloured halo, so the plot spans the box's whole
+ * width and plots stacked on one date axis share a left edge. Place it as a
+ * sibling of the plot, inside the box the plot fills.
  */
-export function YAxisLabels({
-  ticks,
-  domain,
-  padding,
-  testID,
-  minWidth,
-  onWidth,
-}: YAxisLabelsProps) {
-  const [height, setHeight] = useState(0);
-  const onLayout = useCallback(
-    (e: LayoutChangeEvent) => {
-      const { height: next, width } = e.nativeEvent.layout;
-      setHeight((prev) => (prev === next ? prev : next));
-      onWidth?.(width);
-    },
-    [onWidth]
-  );
+export function YAxisLabels({ ticks, domain, padding, testID }: YAxisLabelsProps) {
+  const { surface } = useChartColors();
+  const { fontScale } = useWindowDimensions();
+  const labelBox = yLabelBoxHeight(Y_LABEL_BOX, fontScale);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const onLayout = useCallback((e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    setSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+  }, []);
   const tops =
-    height > 0
-      ? axisLabelTops(
-          ticks.map((tick) => tick.value),
+    size.height > 0
+      ? yAxisLayout({
+          width: size.width,
+          height: size.height,
+          padding,
+          values: ticks.map((tick) => tick.value),
           domain,
-          { top: padding.top ?? 0, bottom: height - (padding.bottom ?? 0) },
-          Y_LABEL_BOX
-        )
+          labelHeight: labelBox,
+        }).labelTops
       : null;
 
   return (
-    <View
-      style={[styles.gutter, minWidth ? { minWidth } : null]}
-      onLayout={onLayout}
-      pointerEvents="none"
-      testID={testID}
-    >
-      {/* Sizes the gutter to the widest label without taking any height. */}
-      <View style={styles.sizer} importantForAccessibility="no-hide-descendants">
-        {ticks.map((tick, i) => (
-          <ChartLabel key={i}>{tick.label}</ChartLabel>
-        ))}
-      </View>
+    <View style={styles.overlay} onLayout={onLayout} pointerEvents="none" testID={testID}>
       {tops
         ? ticks.map((tick, i) => (
             <ChartLabel
               key={i}
-              style={[styles.label, { top: tops[i] ?? 0 }]}
+              style={[
+                chartLabelHalo,
+                { textShadowColor: surface },
+                styles.label,
+                { top: tops[i] ?? 0, height: labelBox },
+              ]}
               testID={tick.testID ?? (testID ? `${testID}-${i}` : undefined)}
             >
               {tick.label}
@@ -82,18 +69,11 @@ export function YAxisLabels({
 }
 
 const styles = StyleSheet.create({
-  gutter: {
-    alignSelf: 'stretch',
-    paddingRight: spacing.xs,
-  },
-  sizer: {
-    height: 0,
-    overflow: 'hidden',
+  overlay: {
+    ...StyleSheet.absoluteFill,
   },
   label: {
     position: 'absolute',
-    right: spacing.xs,
-    height: Y_LABEL_BOX,
-    textAlign: 'right',
+    left: spacing.xxs,
   },
 });

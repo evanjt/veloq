@@ -9,8 +9,7 @@ import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { FfiCorrelation_Tags } from 'veloqrs';
 import type { FfiSectionCorrelation } from 'veloqrs';
-import { Badge, ChartCard, Stack, Switch, Txt } from '@/shared/ui';
-import { InfoButton } from '@/features/settings';
+import { Badge, ChartCard, InfoButton, Stack, Switch, Txt } from '@/shared/ui';
 import {
   hrvLabel,
   showsSelfReport,

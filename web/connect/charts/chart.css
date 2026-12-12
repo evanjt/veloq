@@ -16,16 +16,6 @@ figure.chart svg {
   user-select: none;
 }
 
-figure.calendar svg {
-  max-width: none;
-  touch-action: auto;
-}
-
-figure.calendar {
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-
 figure.chart .brush {
   fill: var(--primary);
   fill-opacity: 0.15;
@@ -55,36 +45,6 @@ figure.chart .curve-line {
 
 figure.chart .mark-bar {
   shape-rendering: crispEdges;
-}
-
-figure.calendar .day {
-  fill: var(--border);
-  rx: 2;
-  cursor: pointer;
-}
-
-figure.calendar .day.level-1 {
-  fill: var(--colour-chart-series);
-  fill-opacity: 0.45;
-}
-
-figure.calendar .day.level-2 {
-  fill: var(--colour-chart-series);
-  fill-opacity: 0.65;
-}
-
-figure.calendar .day.level-3 {
-  fill: var(--colour-chart-series);
-  fill-opacity: 0.85;
-}
-
-figure.calendar .day.level-4 {
-  fill: var(--colour-chart-series);
-}
-
-figure.calendar .day.active {
-  stroke: var(--text);
-  stroke-width: 1.5;
 }
 
 figure.chart svg:focus-visible {
@@ -155,6 +115,11 @@ figure.chart .legend {
   margin: var(--web-space-xs) 0 0;
   padding: 0;
   color: var(--text-muted);
+}
+
+/* The legend chips sit above the drawing, whose y title is the first thing in it. */
+figure.chart > [data-kit='chips'] {
+  margin-bottom: var(--web-space-sm);
 }
 
 figure.chart .swatch {

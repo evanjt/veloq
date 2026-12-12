@@ -10,9 +10,9 @@
 // Usage: node scripts/lint-widget-image-labels.mjs [--root DIR]
 
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const rootIndex = process.argv.indexOf('--root');
-const root = rootIndex === -1 ? process.cwd() : process.argv[rootIndex + 1];
+const root = guardRoot(import.meta.url);
 
 const LAYOUTS = /^widget\/android\/res\/layout\/[^/]+\.xml$/;
 const CODE = /^widget\/android\/java\/.+\.kt$/;

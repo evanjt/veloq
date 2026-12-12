@@ -26,6 +26,7 @@ import {
 import { Icon } from './Icon';
 import { ToggleButton } from './Button';
 import { PressTarget } from './PressTarget';
+import { RowGroup } from './RowGroup';
 import { Txt } from './Txt';
 
 interface LanguageListProps {
@@ -55,92 +56,91 @@ export function LanguageList({ language, onSelect }: LanguageListProps) {
 
   return (
     <View>
-      <View style={[styles.languageRow, isDark && styles.languageRowDark]}>
-        <PressTarget
-          testID="language-system"
-          onPress={() => onSelect(SYSTEM_LANGUAGE)}
-          style={styles.languageLabelContainer}
-          hitSlop={slopToMinTapTarget(LANGUAGE_LABEL_HEIGHT)}
-          accessibilityRole="button"
-          accessibilityLabel={`${t('settings.system')}, ${phoneLanguage}`}
-          accessibilityState={{ selected: followsSystem }}
-        >
-          <Txt>{t('settings.system')}</Txt>
-          <Txt role="caption" tone="secondary">
-            {phoneLanguage}
-          </Txt>
-        </PressTarget>
-        {Platform.OS === 'ios' && (
+      <RowGroup inset="edge">
+        <View style={styles.languageRow}>
           <PressTarget
-            testID="language-open-settings"
-            onPress={openAppSettings}
-            style={styles.settingsLink}
+            testID="language-system"
+            onPress={() => onSelect(SYSTEM_LANGUAGE)}
+            style={styles.languageLabelContainer}
             hitSlop={slopToMinTapTarget(LANGUAGE_LABEL_HEIGHT)}
-            accessibilityRole="link"
-            accessibilityLabel={t('common.openSettings')}
+            accessibilityRole="button"
+            accessibilityLabel={`${t('settings.system')}, ${phoneLanguage}`}
+            accessibilityState={{ selected: followsSystem }}
           >
-            <Txt role="bodyCompact" tone="accent">
-              {t('common.openSettings')}
+            <Txt>{t('settings.system')}</Txt>
+            <Txt role="caption" tone="secondary">
+              {phoneLanguage}
             </Txt>
           </PressTarget>
-        )}
-        {followsSystem ? <Icon name="check" size={iconSize.md} color={checkInk} /> : null}
-      </View>
-      {languages.map((lang) => {
-        const isSelected = language === lang.value;
-        const isVariantOfThisLanguage = isLanguageVariant(language, lang.value);
-        const showCheck = isSelected || isVariantOfThisLanguage;
-
-        return (
-          <View
-            key={lang.value}
-            style={[styles.languageRow, styles.languageRowBorder, isDark && styles.languageRowDark]}
-          >
+          {Platform.OS === 'ios' && (
             <PressTarget
-              testID={lang.variants ? undefined : `language-${lang.value}`}
-              onPress={() =>
-                onSelect(lang.defaultVariant ?? lang.variants?.[0]?.value ?? lang.value)
-              }
-              style={styles.languageLabelContainer}
+              testID="language-open-settings"
+              onPress={openAppSettings}
+              style={styles.settingsLink}
               hitSlop={slopToMinTapTarget(LANGUAGE_LABEL_HEIGHT)}
-              accessibilityRole="button"
-              accessibilityLabel={lang.label}
-              accessibilityState={{ selected: showCheck }}
+              accessibilityRole="link"
+              accessibilityLabel={t('common.openSettings')}
             >
-              <Txt>{lang.label}</Txt>
+              <Txt role="bodyCompact" tone="accent">
+                {t('common.openSettings')}
+              </Txt>
             </PressTarget>
-            {lang.variants ? (
-              <View style={styles.variantChips}>
-                {lang.variants.map((variant) => {
-                  const isVariantSelected =
-                    language === variant.value ||
-                    (lang.value === 'en' &&
-                      isEnglishVariant(language) &&
-                      getEnglishVariantValue(language) === variant.value);
-                  return (
-                    <ToggleButton
-                      key={variant.value}
-                      testID={`language-${variant.value}`}
-                      label={variant.label}
-                      selected={isVariantSelected}
-                      outlined={variant.isDialect === true}
-                      onPress={() => onSelect(variant.value)}
-                      accessibilityLabel={
-                        variant.isDialect
-                          ? `${variant.label}, ${t('settings.dialect')}`
-                          : variant.label
-                      }
-                    />
-                  );
-                })}
-              </View>
-            ) : null}
-            {showCheck && !lang.variants ? (
-              <Icon name="check" size={iconSize.md} color={checkInk} />
-            ) : null}
-          </View>
-        );
-      })}
+          )}
+          {followsSystem ? <Icon name="check" size={iconSize.md} color={checkInk} /> : null}
+        </View>
+        {languages.map((lang) => {
+          const isSelected = language === lang.value;
+          const isVariantOfThisLanguage = isLanguageVariant(language, lang.value);
+          const showCheck = isSelected || isVariantOfThisLanguage;
+
+          return (
+            <View key={lang.value} style={styles.languageRow}>
+              <PressTarget
+                testID={lang.variants ? undefined : `language-${lang.value}`}
+                onPress={() =>
+                  onSelect(lang.defaultVariant ?? lang.variants?.[0]?.value ?? lang.value)
+                }
+                style={styles.languageLabelContainer}
+                hitSlop={slopToMinTapTarget(LANGUAGE_LABEL_HEIGHT)}
+                accessibilityRole="button"
+                accessibilityLabel={lang.label}
+                accessibilityState={{ selected: showCheck }}
+              >
+                <Txt>{lang.label}</Txt>
+              </PressTarget>
+              {lang.variants ? (
+                <View style={styles.variantChips}>
+                  {lang.variants.map((variant) => {
+                    const isVariantSelected =
+                      language === variant.value ||
+                      (lang.value === 'en' &&
+                        isEnglishVariant(language) &&
+                        getEnglishVariantValue(language) === variant.value);
+                    return (
+                      <ToggleButton
+                        key={variant.value}
+                        testID={`language-${variant.value}`}
+                        label={variant.label}
+                        selected={isVariantSelected}
+                        outlined={variant.isDialect === true}
+                        onPress={() => onSelect(variant.value)}
+                        accessibilityLabel={
+                          variant.isDialect
+                            ? `${variant.label}, ${t('settings.dialect')}`
+                            : variant.label
+                        }
+                      />
+                    );
+                  })}
+                </View>
+              ) : null}
+              {showCheck && !lang.variants ? (
+                <Icon name="check" size={iconSize.md} color={checkInk} />
+              ) : null}
+            </View>
+          );
+        })}
+      </RowGroup>
       {hasDialect ? (
         <View
           style={[styles.dialectKey, isDark && styles.languageRowDark]}
@@ -169,17 +169,18 @@ export function LanguageList({ language, onSelect }: LanguageListProps) {
 // that lifts it to the tap target, so neighbouring rows are not reached.
 const LANGUAGE_LABEL_HEIGHT = typography.body.lineHeight + 2 * spacing.xs;
 
+// The least height of a language row: 56 dp on Android and 44 pt on iOS. A row whose
+// text runs to a second line grows past it.
+const LANGUAGE_ROW_MIN_HEIGHT = Platform.OS === 'android' ? 56 : 44;
+
 const styles = StyleSheet.create({
   languageRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: spacing.md,
+    minHeight: LANGUAGE_ROW_MIN_HEIGHT,
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-  },
-  languageRowBorder: {
-    borderTopWidth: stroke.one,
-    borderTopColor: colors.border,
   },
   languageRowDark: {
     borderTopColor: darkColors.border,

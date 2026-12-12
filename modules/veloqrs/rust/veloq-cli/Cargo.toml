@@ -1,9 +1,9 @@
 [package]
 name = "veloq-cli"
-version = "0.5.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 authors = ["Evan Thomas <evan@evanjt.com>"]
-license = "Apache-2.0"
+license.workspace = true
 publish = false
 description = "The veloq command: pair a computer with the phone, find phones, import ride files with a local scan, export the library, ask any read and run a relay"
 
@@ -16,12 +16,12 @@ veloq-link = { path = "../veloq-link", features = ["client", "relay", "discover"
 veloq-import = { path = "../veloq-import" }
 # The pairing flow, the kept pairing, the relay client and the terminal QR the
 # example tools already own, so the command repeats none of them.
-veloq-link-example = { path = "../veloqrs/examples/link/rust", features = ["relay"] }
+veloq-link-example = { path = "../veloq-link-client", features = ["relay"] }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 clap = { version = "4.6", features = ["derive", "env"] }
-serde_json = "1.0"
-tempfile = "3.27"
-zip = { version = "9", default-features = false, features = ["deflate"] }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+zip = { workspace = true }
 notify = "8"
 
 [features]

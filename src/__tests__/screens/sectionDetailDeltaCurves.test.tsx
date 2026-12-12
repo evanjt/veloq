@@ -33,7 +33,6 @@ jest.mock('veloqrs', () =>
     },
   })
 );
-jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -64,7 +63,6 @@ jest.mock('@/shared/ui/withScreenBoundary', () => ({
 jest.mock('@/features/settings', () => ({
   useDebugStore: (select: (state: { enabled: boolean }) => unknown) => select({ enabled: false }),
   useGpxExport: () => ({ exportGpx: jest.fn(), exporting: false }),
-  InfoButton: () => null,
 }));
 
 const SECTION_ID = 'sec-quarry';
@@ -125,11 +123,11 @@ function performanceRead(
     ],
     performances: { records: [], bestForwardIsPr: false, bestReverseIsPr: false },
     chartData: {
-      points: [point('k1', 3, 240, true), point('k2', 2, 242, false)],
+      points: [point('k1', 3, 240, true), point('k2', 2, 242, false), point('k3', 1, 244, false)],
       minSpeed: 4.9,
       maxSpeed: 5,
       hasReverseRuns: false,
-      totalActivities: 2,
+      totalActivities: 3,
     },
     excludedPoints: [],
     lapRecords: [],

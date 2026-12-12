@@ -1,10 +1,8 @@
 /**
- * Subscribe to an engine change channel and refetch a query group when it fires.
- *
- * `useEngineSubscription` in `features/routes` does the same job, but it is
- * reached through a module chain that imports the native binding statically.
- * Shared hooks pull that chain into every consumer, so this one goes through
- * the lazy `getEngine` loader instead.
+ * Subscribe to one engine change channel and invalidate a query key when it
+ * fires. `useEngineSubscription` takes a list of channels and returns a counter
+ * that re-renders its caller instead. This hook reads the engine through
+ * `getEngine`, the lazy loader in `./engine`.
  */
 import { useEffect } from 'react';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';

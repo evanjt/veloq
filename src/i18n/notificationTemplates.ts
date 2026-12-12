@@ -26,10 +26,12 @@ const log = debug.create('NotificationTemplates');
  * session's clause lists.
  *
  * Named here rather than derived from the bundle, so a key that loses its
- * reader still fails `unusedKeys.test.ts` and a renamed one fails the parity
- * test beside it. They interpolate `{{name}}`, `{{delta}}`, `{{count}}`,
- * `{{current}}`, `{{change}}`, `{{value}}` and `{{muscles}}` and nothing else, and no locale carries a
- * plural variant of any of them.
+ * reader still fails the `unused-i18n-keys` source rule
+ * (`scripts/lib/sourceRules/unused-i18n-keys.mjs`, run by the
+ * `lint:source-rules` guard) and a renamed one fails the parity test beside it.
+ * They interpolate `{{name}}`, `{{delta}}`, `{{count}}`, `{{current}}`,
+ * `{{change}}`, `{{value}}` and `{{muscles}}` and nothing else, and no locale
+ * carries a plural variant of any of them.
  */
 export const NOTIFICATION_TEMPLATE_KEYS = [
   'notifications.activityBody.aSection',

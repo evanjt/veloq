@@ -10,10 +10,13 @@ import { MapPane, type MapHandle } from './MapPane';
 import type { BoundsEditor } from './SectionMap';
 import { boundsOf, type LngLat } from './activityLayers';
 import {
+  boundsOfFootprint,
   boundsOfStretch,
+  footprintLine,
   lineOfGeoText,
   overlayDots,
   stretchOf,
+  withFootprint,
   withOverlayDots,
   type MapOverlay,
 } from './overlayLayers';
@@ -123,6 +126,8 @@ export function RoutesMap(props: {
   terrain?: boolean;
   /** On a route, the effort overlay's dots at the chart's cursor and the stretch its brush covers. */
   overlay?: MapOverlay | null;
+  /** On the sections page, a name's own footprint: drawn above the lines, the camera framing it. */
+  footprint?: string | null;
 }) {
   const { t } = useTranslation();
   const { queries, target } = props;
@@ -181,12 +186,15 @@ export function RoutesMap(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [positions, rangeKey]
   );
+  const footprint = props.footprint ?? null;
+  const footprintBounds = useMemo(() => boundsOfFootprint(footprint), [footprint]);
   const spec = useMemo(
     () => {
       const drawn = drawnSpec(base, target, { ...props, hoveredRow: lit });
       const edited =
         editorView && target.kind === 'section' ? boundsEditorSpec(drawn, editorView, base) : drawn;
-      return dots.features.length > 0 ? withOverlayDots(edited, base, dots) : edited;
+      const dotted = dots.features.length > 0 ? withOverlayDots(edited, base, dots) : edited;
+      return withFootprint(dotted, base, footprintLine(footprint));
     },
     // `target`, `selected` and `picked` are rebuilt each render; their keys say what they hold.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -201,6 +209,7 @@ export function RoutesMap(props: {
       brushedKey,
       editorView,
       dots,
+      footprint,
     ]
   );
   const editor = target.kind === 'section' ? (props.editor ?? null) : null;
@@ -232,6 +241,8 @@ export function RoutesMap(props: {
           ? { bounds: framed }
           : brushedBounds
             ? { bounds: brushedBounds }
+            : footprintBounds
+              ? { bounds: footprintBounds }
             : fit?.key === key
               ? { bounds: fit.bounds }
               : {}

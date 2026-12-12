@@ -6,7 +6,8 @@ import type { ParseKeys } from 'i18next';
 
 import { writeNotice } from './link';
 import { type Matcher, type Optimistic, type WriteOptions } from './query';
-import type { Methods } from './schema';
+import type { ActivityEditFields } from './activityEdit';
+import type { FfiLabelChange, Methods } from './schema';
 
 export type Edit =
   | { kind: 'renameSection'; id: string; name: string; was: string }
@@ -30,7 +31,12 @@ export type Edit =
       category: number;
       name: number | null;
     }
-  | { kind: 'revertSets'; activityId: string; setOrders: number[] };
+  | { kind: 'revertSets'; activityId: string; setOrders: number[] }
+  | { kind: 'labels'; activityIds: string[]; add: string[]; remove: string[] }
+  /** `merges` is whether `to` is a label the library already holds, which the rename folds into. */
+  | { kind: 'renameLabel'; from: string; to: string; merges: boolean }
+  | { kind: 'removeLabel'; label: string }
+  | { kind: 'activityEdit'; activityId: string; edit: ActivityEditFields; was: ActivityEditFields };
 
 export type Call = { method: keyof Methods; params: object };
 
@@ -96,6 +102,20 @@ export function callOf(edit: Edit): Call {
         method: 'strength.revertSets',
         params: { activityId: edit.activityId, setOrders: edit.setOrders },
       };
+    case 'labels':
+      return {
+        method: 'activity.setLabels',
+        params: { activityIds: edit.activityIds, add: edit.add, remove: edit.remove },
+      };
+    case 'renameLabel':
+      return { method: 'labels.rename', params: { from: edit.from, to: edit.to } };
+    case 'removeLabel':
+      return { method: 'labels.remove', params: { label: edit.label } };
+    case 'activityEdit':
+      return {
+        method: 'activity.setEdit',
+        params: { activityId: edit.activityId, edit: edit.edit },
+      };
     case 'heatmap':
     default:
       return {
@@ -104,6 +124,15 @@ export function callOf(edit: Edit): Call {
       };
   }
 }
+
+/** The reads that carry an activity's name, sport, description and effort. */
+const ACTIVITY_EDIT_READS = [
+  'activity.detail',
+  'activity.record',
+  'activity.summary',
+  'activity.preview',
+  'feed.page',
+] as const;
 
 /** The reads that carry a route: its list row, detail, attempts, lines, and the activities and insights that name it. */
 const ROUTE_READS = [
@@ -132,7 +161,7 @@ const STRENGTH_READS = [
 ] as const;
 
 /** The reads that carry a section: its list row, detail, history, lines, and the activities and insights that name it. */
-export const SECTION_READS = [
+const SECTION_READS = [
   'routes.screen',
   'section.detail',
   'section.performance',
@@ -151,6 +180,16 @@ export const SECTION_READS = [
   'insights.workoutSections',
 ] as const;
 
+/** The reads that carry an activity's labels: the library's list and totals, the feed and the activity. */
+const LABEL_READS = [
+  'labels.list',
+  'feed.labelTotals',
+  'feed.page',
+  'feed.totals',
+  'activity.detail',
+  'activity.preview',
+] as const;
+
 /**
  * The reads an edit changes. The heatmap switch changes the detail of each
  * activity it names;
@@ -159,12 +198,18 @@ export const SECTION_READS = [
  */
 export function invalidatesOf(edit: Edit): Matcher {
   switch (edit.kind) {
+    case 'labels':
+    case 'renameLabel':
+    case 'removeLabel':
+      return LABEL_READS;
     case 'heatmap':
     case 'heatmapMany':
       return ['activity.detail'];
     case 'correctSets':
     case 'revertSets':
       return STRENGTH_READS;
+    case 'activityEdit':
+      return ACTIVITY_EDIT_READS;
     case 'renameRoute':
     case 'routePass':
     case 'setReference':
@@ -210,7 +255,7 @@ function passesWith(listed: readonly string[], activityId: string, excluded: boo
  * list, an included one leaves the excluded list. The rows an included pass
  * would return are not held, so they show once the detail is read again.
  */
-export function optimisticOf(edit: Edit): Optimistic[] {
+function optimisticOf(edit: Edit): Optimistic[] {
   switch (edit.kind) {
     case 'renameSection':
       return [
@@ -331,12 +376,34 @@ export function undoOf(edit: Edit): { notice: ParseKeys; reverse: Edit } | null 
         notice: edit.hidden ? 'connectPage.undo.hidden' : 'connectPage.undo.shown',
         reverse: { ...edit, hidden: !edit.hidden },
       };
+    case 'activityEdit':
+      return {
+        notice: 'connectPage.undo.activityEdited',
+        reverse: { ...edit, edit: edit.was, was: edit.edit },
+      };
     case 'acceptMany':
       return { notice: 'connectPage.undo.accepted', reverse: edit };
     case 'setEnabledMany':
       return {
         notice: edit.enabled ? 'connectPage.undo.sectionsShown' : 'connectPage.undo.sectionsHidden',
         reverse: { ...edit, enabled: !edit.enabled },
+      };
+    case 'labels':
+      return {
+        notice: 'connectPage.undo.labelled',
+        reverse: { ...edit, add: edit.remove, remove: edit.add },
+      };
+    case 'renameLabel':
+      return edit.merges
+        ? null
+        : {
+            notice: 'connectPage.undo.labelRenamed',
+            reverse: { ...edit, from: edit.to, to: edit.from },
+          };
+    case 'removeLabel':
+      return {
+        notice: 'connectPage.undo.labelRemoved',
+        reverse: { kind: 'labels', activityIds: [], add: [edit.label], remove: [] },
       };
     case 'correctSets':
       return {
@@ -395,6 +462,7 @@ export const WRITE_POLICY: Record<string, WritePolicy> = {
   'route.resetReference': { safe: 'undo', reason: 'set back to the previous reference' },
   'heatmap.setHidden': { safe: 'undo', reason: 'the opposite switch is sent' },
   'heatmap.setHiddenMany': { safe: 'undo', reason: 'the opposite switch is sent' },
+  'activity.setEdit': { safe: 'undo', reason: 'the edit the activity held before is sent again' },
   'activity.readyMany': {
     safe: 'undo',
     reason: 'activity.stopReadyMany ends it, and it only reads from the source',
@@ -459,6 +527,18 @@ export const WRITE_POLICY: Record<string, WritePolicy> = {
     safe: 'confirm',
     reason: 'the exercise chosen for the sets is dropped and the watch exercise returns',
   },
+  'activity.setLabels': {
+    safe: 'undo',
+    reason: 'the same write sends each label back on the activities the answer says it changed',
+  },
+  'labels.rename': {
+    safe: 'undo',
+    reason: 'renamed back when nothing was merged; a merge asks first, naming the label it joins',
+  },
+  'labels.remove': {
+    safe: 'undo',
+    reason: 'activity.setLabels puts the label back on the activities the answer names',
+  },
   'views.save': {
     safe: 'undo',
     reason: 'views.remove takes the view out, and a replaced address is saved again',
@@ -495,12 +575,46 @@ export const WRITE_POLICY: Record<string, WritePolicy> = {
 };
 
 /**
+ * The writes that put a label change back: one per distinct set of activities, since a write
+ * adds and removes the same labels on all of its activities. Each label returns to exactly the
+ * activities the answer says it changed, under the spelling the library holds for it.
+ */
+function labelsUndo(result: unknown): Call | Call[] | null {
+  const changes = (result as { changes?: FfiLabelChange[] } | null)?.changes ?? [];
+  const groups = new Map<string, { ids: string[]; add: string[]; remove: string[] }>();
+  for (const change of changes) {
+    if (change.activityIds.length === 0) continue;
+    const ids = [...change.activityIds].sort();
+    const key = ids.join('\u0000');
+    const group = groups.get(key) ?? { ids: change.activityIds, add: [], remove: [] };
+    (change.added ? group.remove : group.add).push(change.label);
+    groups.set(key, group);
+  }
+  if (groups.size === 0) return null;
+  const calls = [...groups.values()].map((group) => ({
+    method: 'activity.setLabels' as const,
+    params: { activityIds: group.ids, add: group.add, remove: group.remove },
+  }));
+  return calls.length === 1 ? (calls[0] as Call) : calls;
+}
+
+/**
  * The write that puts an edit back, from the edit and what the phone answered. Accepting several
  * sections is taken back for the sections the phone accepted, which can be fewer than were asked.
  */
-export function undoCallOf(edit: Edit, result: unknown): Call | null {
+function undoCallOf(edit: Edit, result: unknown): Call | Call[] | null {
   const undo = undoOf(edit);
   if (!undo) return null;
+  if (edit.kind === 'labels') return labelsUndo(result);
+  if (edit.kind === 'removeLabel') {
+    const ids = (result as { activityIds?: string[] } | null)?.activityIds ?? [];
+    return ids.length === 0
+      ? null
+      : {
+          method: 'activity.setLabels',
+          params: { activityIds: ids, add: [edit.label], remove: [] },
+        };
+  }
   if (edit.kind === 'acceptMany') {
     const ids = (result as { ids?: string[] } | null)?.ids ?? edit.ids;
     return { method: 'section.unaccept', params: { ids } };
@@ -529,11 +643,12 @@ export async function applyEdit(write: Write, edit: Edit): Promise<Outcome> {
       ...(undo
         ? {
             notice: undo.notice,
-            undo: (_params: never, result: never) => undoCallOf(edit, result) as Call,
+            undo: (_params: never, result: never) => undoCallOf(edit, result),
           }
         : {}),
     });
-    if (!done.ok) return { ok: false, refusal: '' };
+    // A write that answers a value, as the activity edit does, has no `ok`; only a false one fails.
+    if (done.ok === false) return { ok: false, refusal: '' };
   } catch (error) {
     return {
       ok: false,

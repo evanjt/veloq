@@ -1,3 +1,5 @@
+import type { GroupWithPolyline, RoutesScreenData, SectionWithPolyline } from 'veloqrs';
+
 /**
  * Which list a routes screen read pages. The first page, and a load-more of
  * each list before either lands, read both; a single load-more reads the next
@@ -57,5 +59,30 @@ export function mergeHasMore(
   return {
     hasMoreGroups: kind === 'sections' ? previous.hasMoreGroups : read.hasMoreGroups,
     hasMoreSections: kind === 'groups' ? previous.hasMoreSections : read.hasMoreSections,
+  };
+}
+
+/** The lists a page accumulated to, and whether each has more after it. */
+interface RoutesPageLists {
+  groups: GroupWithPolyline[];
+  sections: SectionWithPolyline[];
+  hasMoreGroups: boolean;
+  hasMoreSections: boolean;
+}
+
+/**
+ * The screen's data for one read. Every field of the engine result carries
+ * through, so a field added to the result reaches the screen without a second
+ * list to keep in step. The accumulated lists and their paging replace the
+ * read's own.
+ */
+export function pageData(result: RoutesScreenData, lists: RoutesPageLists): RoutesScreenData {
+  return {
+    ...result,
+    groups: lists.groups,
+    sections: lists.sections,
+    hasMoreGroups: lists.hasMoreGroups,
+    hasMoreSections: lists.hasMoreSections,
+    groupsDirty: result.groupsDirty ?? false,
   };
 }

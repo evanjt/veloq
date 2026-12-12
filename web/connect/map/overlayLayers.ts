@@ -5,6 +5,7 @@
 
 import type { MapSurfaceSpec } from '@/features/maps/lib/htmlBuilders/mapSurface';
 
+import { pointsOf } from '../preview';
 import { compareColoursOn, type LngLat } from './activityLayers';
 import { pagePalette, type PageBase } from './style';
 
@@ -140,6 +141,54 @@ export function withOverlayDots(
           'circle-stroke-color': pagePalette(base).casing,
           'circle-stroke-width': 2,
         },
+      },
+    ],
+  };
+}
+
+/** A name's footprint as a GeoJSON line, longitude first; empty for none or under two positions. */
+export function footprintLine(footprint: string | null): GeoJSON.FeatureCollection {
+  const positions = footprint ? pointsOf(footprint).map(([lat, lng]): LngLat => [lng, lat]) : [];
+  if (positions.length < 2) return { type: 'FeatureCollection', features: [] };
+  return {
+    type: 'FeatureCollection',
+    features: [
+      { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: positions } },
+    ],
+  };
+}
+
+/** The `[west, south, east, north]` box of a name's footprint, or null for none. */
+export function boundsOfFootprint(footprint: string | null): maplibregl.Bounds | null {
+  const line = footprintLine(footprint).features[0]?.geometry as GeoJSON.LineString | undefined;
+  return line ? boundsOfStretch(line.coordinates as LngLat[]) : null;
+}
+
+/** The spec with a name's footprint drawn above the lines; the spec itself while there is none. */
+export function withFootprint(
+  spec: MapSurfaceSpec,
+  base: PageBase,
+  footprint: GeoJSON.FeatureCollection
+): MapSurfaceSpec {
+  if (footprint.features.length === 0) return spec;
+  return {
+    ...spec,
+    sources: { ...spec.sources, 'name-footprint': { kind: 'geojson', data: footprint } },
+    layers: [
+      ...spec.layers,
+      {
+        id: 'name-footprint',
+        type: 'line',
+        source: 'name-footprint',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': pagePalette(base).casing, 'line-width': 7 },
+      },
+      {
+        id: 'name-footprint-core',
+        type: 'line',
+        source: 'name-footprint',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': pagePalette(base).route, 'line-width': 4 },
       },
     ],
   };

@@ -1,22 +1,21 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
+import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
+import { useTheme } from '@/shared/app';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
-import { SheetHeader, ToggleButton } from '@/shared/ui';
-import { formatFileSize } from '@/shared/format/format';
-import { BYTES_PER_BUDGET_MB, TILE_CACHE_BUDGET_CHOICES_MB } from '@/features/maps';
-import { spacing } from '@/theme';
+import { Row, SheetHeader } from '@/shared/ui';
+import { TILE_CACHE_BUDGET_CHOICES_MB } from '@/features/maps';
+import { colors, darkColors, spacing, typography } from '@/theme';
 import { goBack } from '@/shared/app/navigation';
-
-export interface TileCacheBudgetSheetInput {
-  budgetMb: number;
-}
 
 function TileCacheBudgetSheetContent() {
   const { t } = useTranslation();
-  const { input, resolve } = useSheetRequest<TileCacheBudgetSheetInput, number>();
+  const { isDark } = useTheme();
+  const { input, resolve } = useSheetRequest<'sheets/tile-cache-budget'>();
+  const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
 
   return (
     <View testID="settings-tile-cache-picker" style={styles.sheet}>
@@ -27,15 +26,18 @@ function TileCacheBudgetSheetContent() {
       />
       {TILE_CACHE_BUDGET_CHOICES_MB.map((mb) => {
         const selected = mb === input?.budgetMb;
+        const label = `${mb} MB`;
         return (
-          <ToggleButton
+          <Row
             key={mb}
             testID={`settings-tile-cache-choice-${mb}`}
-            label={formatFileSize(mb * BYTES_PER_BUDGET_MB)}
+            behaviour="select"
             selected={selected}
-            style={styles.option}
+            accessibilityLabel={label}
             onPress={() => resolve(mb)}
-          />
+          >
+            <Text style={[styles.label, { color: textPrimary }]}>{label}</Text>
+          </Row>
         );
       })}
     </View>
@@ -49,8 +51,8 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingBottom: spacing.xl,
   },
-  option: {
-    marginHorizontal: spacing.md,
-    marginBottom: spacing.sm,
+  label: {
+    ...typography.body,
+    flex: 1,
   },
 });

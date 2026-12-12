@@ -415,3 +415,141 @@ fn test_exercise_index_carries_the_last_eight_one_rep_estimates_oldest_first() {
         (2..10).map(|i| 10_000.0 + f64::from(i)).collect::<Vec<_>>()
     );
 }
+
+/// One dated session of category 25 per entry, each holding a single set of `weight` and `reps`.
+fn one_rep_max_engine(sessions: &[(&str, i64, f64, u16)]) -> crate::persistence::PersistentEngine {
+    let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+    for (id, date, weight, reps) in sessions {
+        engine.db.execute(
+            "INSERT INTO activity_metrics
+             (activity_id, name, date, distance, moving_time, elapsed_time, elevation_gain, sport_type)
+             VALUES (?1, 'Weights', ?2, 0, 0, 0, 0, 'WeightTraining')",
+            rusqlite::params![id, date],
+        ).unwrap();
+        engine
+            .store_exercise_sets(
+                id,
+                &[fit::FitExerciseSet {
+                    set_order: 0,
+                    exercise_category: 25,
+                    exercise_name: Some(1),
+                    set_type: 0,
+                    repetitions: Some(*reps),
+                    weight_kg: Some(*weight),
+                    duration_secs: Some(30.0),
+                    start_time: None,
+                    corrected_from: None,
+                }],
+            )
+            .unwrap();
+    }
+    engine
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn test_exercise_detail_one_rep_max_change_runs_from_first_estimate_to_last() {
+    let engine = one_rep_max_engine(&[
+        ("session-a", 1000, 70.0, 8),
+        ("session-b", 2000, 80.0, 5),
+        ("session-c", 3000, 85.0, 4),
+    ]);
+
+    let detail = crate::persistence::screens::exercise_detail_data(&engine.db, 25).unwrap();
+
+    let change = detail
+        .one_rep_max_change
+        .expect("two estimates give a change");
+    assert_eq!(change.since_date, 1000.0);
+    assert_eq!(
+        change.change_kg,
+        85.0 * (1.0 + 4.0 / 30.0) - 70.0 * (1.0 + 8.0 / 30.0)
+    );
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn test_exercise_detail_one_rep_max_change_skips_a_session_without_an_estimate() {
+    let engine = one_rep_max_engine(&[
+        ("session-a", 1000, 70.0, 8),
+        ("session-b", 2000, 85.0, 12),
+        ("session-c", 3000, 80.0, 5),
+    ]);
+
+    let detail = crate::persistence::screens::exercise_detail_data(&engine.db, 25).unwrap();
+
+    let change = detail
+        .one_rep_max_change
+        .expect("two estimates give a change");
+    assert_eq!(change.since_date, 1000.0);
+    assert_eq!(
+        change.change_kg,
+        80.0 * (1.0 + 5.0 / 30.0) - 70.0 * (1.0 + 8.0 / 30.0)
+    );
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn test_exercise_detail_one_rep_max_change_is_absent_with_one_estimate() {
+    let engine = one_rep_max_engine(&[("session-a", 1000, 70.0, 8), ("session-b", 2000, 85.0, 12)]);
+
+    let detail = crate::persistence::screens::exercise_detail_data(&engine.db, 25).unwrap();
+
+    assert!(detail.one_rep_max_change.is_none());
+}
+
+fn timed_set(order: u32, name: &str, secs: f64) -> FfiExerciseSet {
+    FfiExerciseSet {
+        repetitions: None,
+        weight_kg: None,
+        duration_secs: Some(secs),
+        display_name: name.into(),
+        ..set(order, 0.0, 0, None)
+    }
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn test_group_reports_which_columns_any_set_fills() {
+    let session = summarise_session(vec![
+        timed_set(0, "Plank", 45.0),
+        timed_set(1, "Plank", 45.0),
+        timed_set(2, "Plank", 45.0),
+    ]);
+    let group = &session.groups[0];
+    assert!(!group.has_reps);
+    assert!(!group.has_weight);
+    assert!(group.has_time);
+
+    let mixed = summarise_session(vec![timed_set(0, "Squat", 30.0), set(1, 60.0, 5, None)]);
+    let group = &mixed.groups[0];
+    assert!(group.has_reps && group.has_weight && group.has_time);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn test_best_set_stands_out_only_when_another_set_differs() {
+    let same = summarise_session(vec![
+        set(0, 60.0, 5, None),
+        set(1, 60.0, 5, None),
+        set(2, 60.0, 5, None),
+    ]);
+    assert!(!same.groups[0].best_set_stands_out);
+
+    let heavier = summarise_session(vec![
+        set(0, 60.0, 5, None),
+        set(1, 60.0, 5, None),
+        set(2, 60.0, 5, None),
+        set(3, 62.5, 5, None),
+    ]);
+    assert!(heavier.groups[0].best_set_stands_out);
+
+    let single = summarise_session(vec![set(0, 60.0, 5, None)]);
+    assert!(!single.groups[0].best_set_stands_out);
+
+    let none = summarise_session(vec![
+        timed_set(0, "Plank", 45.0),
+        timed_set(1, "Plank", 50.0),
+    ]);
+    assert!(!none.groups[0].best_set_stands_out);
+}

@@ -21,7 +21,7 @@ import {
   type DroppedEntry,
 } from '../../../web/connect/importFiles';
 import { EMPTY_QUEUE, importQueue, setImportQueue } from '../../../web/connect/importQueue';
-import { carriesFiles, takePageDrop } from '../../../web/connect/shell/PageDrop';
+import { carriesFiles, dragCounts, takePageDrop } from '../../../web/connect/shell/PageDrop';
 import { createWithKit as create } from '../__shared__/connectKit';
 
 beforeEach(() => setImportQueue(EMPTY_QUEUE));
@@ -123,6 +123,17 @@ describe('a drop anywhere on the page', () => {
     await takePageDrop(dropOf([fileEntry('a.fit')]), jest.fn());
     await takePageDrop(dropOf([fileEntry('a.fit'), fileEntry('b.fit')]), jest.fn());
     expect(importQueue().entries.map((entry) => entry.path)).toEqual(['a.fit', 'b.fit']);
+  });
+
+  it('counts the files and folders a drag carries', () => {
+    const items = [
+      { kind: 'file', webkitGetAsEntry: () => ({ isDirectory: false }) },
+      { kind: 'file', webkitGetAsEntry: () => ({ isDirectory: false }) },
+      { kind: 'file', webkitGetAsEntry: () => ({ isDirectory: true }) },
+      { kind: 'string' },
+    ];
+    expect(dragCounts({ items })).toEqual({ files: 2, folders: 1 });
+    expect(dragCounts(null)).toEqual({ files: 0, folders: 0 });
   });
 
   it('is shown only for a drag that carries files', () => {

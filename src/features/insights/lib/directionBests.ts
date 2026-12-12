@@ -21,7 +21,7 @@ export const NO_BESTS: DirectionBests = {
 };
 
 /** The record the engine judges a PR, the most recently set when both directions hold one. */
-export function prRecordOf(bests: DirectionBests): SectionPerformanceRecord | null {
+function prRecordOf(bests: DirectionBests): SectionPerformanceRecord | null {
   const prs = [
     bests.forwardIsPr ? bests.forward : null,
     bests.reverseIsPr ? bests.reverse : null,

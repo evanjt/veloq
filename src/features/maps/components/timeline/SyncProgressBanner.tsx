@@ -17,7 +17,7 @@ import Animated, {
 import { useTheme } from '@/shared/app';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { isExtendedFetchRunning } from '@/shared/app/extendedFetch';
-import { formatTrackStage } from '../../lib/syncProgressFormat';
+import { formatTrackStage } from '@/shared/format/syncProgress';
 import { formatLibraryCoverage } from '@/shared/format/libraryCoverage';
 import { useLibraryCoverage } from '@/shared/native/useLibraryCoverage';
 import { useTrackStage } from '@/shared/native/useSyncStatus';

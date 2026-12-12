@@ -12,7 +12,7 @@ import { spacing } from '@/theme';
 import { chartStroke } from './chartMarks';
 import { useChartColors } from './useChartColors';
 
-export interface ChartCrosshairProps {
+interface ChartCrosshairProps {
   /** Animated style from useChartGestures */
   style: AnimatedStyle<ViewStyle>;
   /** Top offset from chart container */

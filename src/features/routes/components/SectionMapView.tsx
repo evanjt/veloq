@@ -57,11 +57,12 @@ import {
   useSurfaceAttribution,
   useTerrainFallback,
   EMPTY_FEATURE_COLLECTION,
-  buildUserLocationCollection,
-  useLocateUser,
   MapLayersMenu,
   layersMenuPlacement,
   useDetailLayers,
+  detailMapLayerRows,
+  getStyleIcon,
+  useCompassShown,
   useLayersMenu,
   withContextLayers,
   visibleMapInset,
@@ -264,7 +265,8 @@ export const SectionMapView = memo(function SectionMapView({
     sectionId: section.id,
     terrain: is3DMode,
   });
-  const layersMenu = useLayersMenu(detailLayers.rows.length > 0);
+  const [compassShown, reportCamera] = useCompassShown();
+  const layersMenu = useLayersMenu(true);
   const { attributionRef, initialAttribution, trackAttribution } = useSurfaceAttribution(
     drawnMapStyle,
     { is3D: is3DMode }
@@ -272,10 +274,10 @@ export const SectionMapView = memo(function SectionMapView({
   const handleRegionDidChange = useCallback(
     (state: MapCameraState) => {
       trackAttribution(state);
+      reportCamera(state);
     },
-    [trackAttribution]
+    [trackAttribution, reportCamera]
   );
-  const { userLocation, locationLoading, locate } = useLocateUser();
   // A screen covered by another keeps its WebViews but releases their maps,
   // which hold the GL context and every tile texture in it. A map in a host
   // stays held under its own sheet.
@@ -324,11 +326,27 @@ export const SectionMapView = memo(function SectionMapView({
   const hasRoute = sectionCoords.length > 0;
   // Style, compass and location always show; 3D needs a line, full screen is off while trimming.
   const isTrimming = !!trimRange;
-  const controlFlags = {
-    layers: detailLayers.rows.length > 0,
-    threeD: hasRoute,
-    fullscreen: enableFullscreen && !isTrimming,
-  };
+  const controlFlags = { fullscreen: enableFullscreen && !isTrimming, compassShown };
+  const menuRows = detailMapLayerRows({
+    testIDPrefix: 'section-map',
+    styleIcon: getStyleIcon(nextMapStyle),
+    styleLabel: t('maps.toggleStyle'),
+    onToggleStyle: () => {
+      layersMenu.close();
+      toggleMapStyle();
+    },
+    threeD: hasRoute
+      ? {
+          label: t(is3DMode ? 'maps.disable3D' : 'maps.enable3D'),
+          active: is3DMode,
+          onToggle: () => {
+            layersMenu.close();
+            toggle3D();
+          },
+        }
+      : undefined,
+    context: detailLayers.rows,
+  });
   const {
     maxHeight: controlsMaxHeight,
     width: controlsWidth,
@@ -376,7 +394,13 @@ export const SectionMapView = memo(function SectionMapView({
   // further inside expand mode is the athlete moving the handle rather than a
   // mode change, so it leaves the viewport alone too.
   const { markMoved, markFramed } = useSettleCamera(fitPadding, surfaceRef, mapReady);
-  const handleRegionChanging = useCallback(() => markMoved(), [markMoved]);
+  const handleRegionChanging = useCallback(
+    (state: MapCameraState) => {
+      markMoved();
+      reportCamera(state);
+    },
+    [markMoved, reportCamera]
+  );
   const isExpanding = extensionCoords.length > 0;
   const frameKey = `${section.id}|${isExpanding}`;
   // A slot moves its shared camera to each subject it takes, or back to where one was left, so
@@ -466,8 +490,6 @@ export const SectionMapView = memo(function SectionMapView({
   const resetOrientation = useCallback(() => {
     surfaceRef.current?.resetOrientation();
   }, []);
-
-  const handleGetLocation = useCallback(() => locate(surfaceRef.current), [locate]);
 
   const sectionLayerData = useSectionMapLayers({
     section,
@@ -577,19 +599,12 @@ export const SectionMapView = memo(function SectionMapView({
     ]
   );
 
-  const userLocationGeoJSON = useMemo(
-    () => buildUserLocationCollection(userLocation),
-    [userLocation]
-  );
-
   const specs = useMemo(
     () =>
       withContextLayers(
         sectionMapSpecs({
           ...specInput,
           palette,
-          userLocationGeoJSON,
-          hasUserLocation: userLocation !== null,
           showExtensionAndSection: true,
           trimCasingWidth: 5,
           trimLineWidth: 4,
@@ -600,16 +615,7 @@ export const SectionMapView = memo(function SectionMapView({
         }),
         detailLayers.context
       ),
-    [
-      detailLayers.context,
-      specInput,
-      palette,
-      userLocationGeoJSON,
-      userLocation,
-      extensionCoords,
-      sectionCoords,
-      is3DMode,
-    ]
+    [detailLayers.context, specInput, palette, extensionCoords, sectionCoords, is3DMode]
   );
   // 3D is this map tilted over the elevation model: the same sources, layers
   // and taps, with pitch and rotate gestures while it is on.
@@ -732,29 +738,22 @@ export const SectionMapView = memo(function SectionMapView({
               top={overlayTop}
               maxHeight={controlsMaxHeight}
               width={controlsWidth}
-              nextStyle={nextMapStyle}
-              onToggleStyle={toggleMapStyle}
               layersOpen={layersMenu.open}
               onToggleLayers={layersMenu.toggle}
-              is3D={is3DMode}
-              onToggle3D={toggle3D}
               bearing={bearingAnim}
               onResetOrientation={resetOrientation}
-              locationLoading={locationLoading}
-              locationActive={userLocation !== null}
-              onGetLocation={handleGetLocation}
               onOpenFullscreen={openFullscreen}
             />
           ) : null}
 
-          {layersMenu.open && detailLayers.rows.length > 0 ? (
+          {layersMenu.open ? (
             <MapLayersMenu
               testID="section-map-layers-menu"
               backdropTestID="section-map-layers-backdrop"
-              rows={detailLayers.rows}
+              rows={menuRows}
               isDark={isDark}
               onClose={layersMenu.close}
-              {...layersMenuPlacement(overlayTop, 1, layout.cardMargin)}
+              {...layersMenuPlacement(overlayTop, 0, layout.cardMargin)}
             />
           ) : null}
 

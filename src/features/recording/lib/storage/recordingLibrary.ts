@@ -16,12 +16,12 @@ import {
   storedRecordingName,
 } from './recordingFiles';
 import type {
-  ActivityType,
   ManualActivityData,
   RecordingKind,
   RecordingLibraryEntry,
   RecordingUploadStatus,
-} from '@/types';
+} from '../../types';
+import type { ActivityType } from '@/types';
 import { toActivityType } from '@/types';
 import { activities, recordings } from 'veloqrs';
 

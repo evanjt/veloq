@@ -5,7 +5,7 @@
 import type { Write } from './useBatch';
 
 /** A merge takes exactly two sections: the one kept and the one that leaves. */
-export const MERGE_COUNT = 2;
+const MERGE_COUNT = 2;
 
 export type MergeAvailability =
   { enabled: true; reason: null } | { enabled: false; reason: 'needTwo' | 'tooMany' };

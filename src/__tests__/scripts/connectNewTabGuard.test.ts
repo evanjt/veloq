@@ -13,7 +13,7 @@ import { join } from 'node:path';
 
 import { gitFreeEnv } from '../__shared__/gitFixture';
 
-const SCRIPT = join(__dirname, '../../../scripts/lint-connect-new-tab.mjs');
+const SCRIPT = join(__dirname, '../../../scripts/lint-source-rules.mjs');
 const roots: string[] = [];
 
 function run(files: Record<string, string>): { status: number; output: string } {
@@ -26,7 +26,7 @@ function run(files: Record<string, string>): { status: number; output: string } 
   }
   execFileSync('git', ['add', '-A'], { cwd: root, env: gitFreeEnv() });
   try {
-    const output = execFileSync('node', [SCRIPT, '--root', root], {
+    const output = execFileSync('node', [SCRIPT, '--rule', 'connect-new-tab', '--root', root], {
       encoding: 'utf8',
       env: gitFreeEnv(),
       stdio: ['ignore', 'pipe', 'pipe'],

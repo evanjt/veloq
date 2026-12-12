@@ -102,7 +102,7 @@ export const TEXT_SIZE_KEY = 'veloq-connect-text-size';
 
 export type TextSizeChoice = 'smaller' | 'default' | 'larger';
 
-export function isTextSizeChoice(value: unknown): value is TextSizeChoice {
+function isTextSizeChoice(value: unknown): value is TextSizeChoice {
   return value === 'smaller' || value === 'default' || value === 'larger';
 }
 

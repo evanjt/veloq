@@ -86,7 +86,7 @@ export function RetiredPairCard({
 
   return (
     <Card
-      variant="raised"
+      variant="flat"
       testID="retired-pair-card"
       title={selection.name ?? unnamed}
       titleAccessory={

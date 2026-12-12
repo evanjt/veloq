@@ -44,7 +44,7 @@ import {
   demoTrendEnds,
   demoTrendR,
   type StretchKind,
-} from '../../lib/tourSectionDemo';
+} from '../../lib/tour/tourSectionDemo';
 import { formatDecimal } from '@/shared/format';
 
 const PANEL_HEIGHT = 64;

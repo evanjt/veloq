@@ -7,17 +7,19 @@
  * reaching the renderer produces an empty or broken layer with no error.
  */
 
-import type { LatLng, LatLngShort } from '@/shared/geo/polyline';
+import {
+  extentOf,
+  mapLibreBoundsOf,
+  type LatLng,
+  type LatLngShort,
+  type MapLibreBounds,
+} from '@/shared/geo/polyline';
 
 /** GeoJSON order: longitude first. The single internal convention. */
 export type LngLat = [number, number];
 
-/** Shape used by the activity detail screen and expo-location. */
-
-export interface LngLatBounds {
-  sw: LngLat;
-  ne: LngLat;
-}
+/** The map's bounds type, the one `shared/geo` owns: `sw` and `ne` as `[lng, lat]`. */
+export type LngLatBounds = MapLibreBounds;
 
 function isFinitePair(lng: number, lat: number): boolean {
   return Number.isFinite(lng) && Number.isFinite(lat);
@@ -91,8 +93,9 @@ export function growLngLat(
   }
   const end = Math.min(length, source.length);
   for (let i = growth.seen; i < end; i++) {
-    const lat = source[i][0];
-    const lng = source[i][1];
+    const pair = source[i];
+    if (pair === undefined) continue;
+    const [lat, lng] = pair;
     if (isFinitePair(lng, lat) && !isUnpositioned(lng, lat)) {
       growth.points.push([lng, lat]);
       growth.indices.push(i);
@@ -130,28 +133,29 @@ export function lngLatFromLatLngPoint(point: LatLng | null | undefined): LngLat 
  * padding. Points that are not finite are skipped; returns null when none remain.
  */
 export function boundsOfLngLat(points: readonly LngLat[], padding = 0): LngLatBounds | null {
-  let minLng = Infinity;
-  let maxLng = -Infinity;
-  let minLat = Infinity;
-  let maxLat = -Infinity;
+  const extent = extentOf(
+    points,
+    (point) => point[0],
+    (point) => point[1]
+  );
+  return extent ? mapLibreBoundsOf(extent, padding) : null;
+}
 
-  for (const [lng, lat] of points) {
-    if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
-    if (lng < minLng) minLng = lng;
-    if (lng > maxLng) maxLng = lng;
-    if (lat < minLat) minLat = lat;
-    if (lat > maxLat) maxLat = lat;
+/**
+ * The `[lng, lat]` points of a decoded flat buffer read as `[lat, lng]` pairs,
+ * with a pair holding a non-finite value dropped: a NaN or an Infinity in a
+ * LineString crashes the iOS renderer. A trailing value with no partner is
+ * ignored.
+ */
+export function lngLatFromFlat(flat: ArrayLike<number>): LngLat[] {
+  const out: LngLat[] = [];
+  for (let at = 0; at + 1 < flat.length; at += 2) {
+    const lat = flat[at];
+    const lng = flat[at + 1];
+    if (lat === undefined || lng === undefined) continue;
+    if (isFinitePair(lng, lat)) out.push([lng, lat]);
   }
-
-  if (!Number.isFinite(minLng)) return null;
-
-  const lngPad = (maxLng - minLng) * padding;
-  const latPad = (maxLat - minLat) * padding;
-
-  return {
-    sw: [minLng - lngPad, minLat - latPad],
-    ne: [maxLng + lngPad, maxLat + latPad],
-  };
+  return out;
 }
 
 /** GeoJSON LineString feature, or null when there are fewer than two points. */

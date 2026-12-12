@@ -9,8 +9,10 @@ import {
   Input,
   DEFAULT_THEME,
   defaultCssVariablesResolver,
+  defaultVariantColorsResolver,
   mergeMantineTheme,
   type CSSVariablesResolver,
+  type VariantColorsResolver,
   type MantineColorsTuple,
   type MantineTheme,
 } from '@mantine/core';
@@ -155,8 +157,30 @@ export const veloqCssVariables: CSSVariablesResolver = (theme) => {
   return { ...base, light: { ...base.light, ...roles }, dark: { ...base.dark, ...roles } };
 };
 
+// The role pair a light control in each family colour draws: its background role under its text
+// role. Mantine's own light variant reads the colour ramp's first shade as the text, which is the
+// background role in dark and not a readable text there.
+const FAMILY_PAIRS: Record<string, readonly [string, string]> = {
+  danger: ['error-bg', 'error-text'],
+  pink: ['error-bg', 'error-text'],
+  red: ['error-bg', 'error-text'],
+  success: ['success-bg', 'success-text'],
+  lime: ['success-bg', 'success-text'],
+  green: ['success-bg', 'success-text'],
+  warning: ['warning-bg', 'warning-text'],
+  orange: ['warning-bg', 'warning-text'],
+};
+
+const veloqVariantColors: VariantColorsResolver = (input) => {
+  const base = defaultVariantColorsResolver(input);
+  const pair = input.variant === 'light' && input.color ? FAMILY_PAIRS[input.color] : undefined;
+  if (!pair) return base;
+  return { ...base, background: read(pair[0]), hover: read(pair[0]), color: read(pair[1]) };
+};
+
 export const veloqTheme = createTheme({
   colors,
+  variantColorResolver: veloqVariantColors,
   primaryColor: 'brand',
   primaryShade: { light: 6, dark: 6 },
   // Mantine reads white and black as the fixed lightest and darkest of every scheme, under the

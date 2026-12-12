@@ -1,3 +1,4 @@
+// Mock split: @/shared/native/engine and the router differ at load from the variants _layout.test.tsx already switches between
 /**
  * Scenario: an athlete enters the files source from the sign-in screen, with no
  * account and no credential, to fill the library from activity files.
@@ -14,7 +15,7 @@ import { act, render, waitFor } from '@testing-library/react-native';
 
 import { AuthGate } from '@/app/_layout';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { useEngineStatus } from '@/features/routes/stores/EngineStatusStore';
+import { useEngineStatus } from '@/shared/native/engineStatus';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { readLibraryIdMirror, rememberStoredActivityCount } from '@/shared/storage';
 import { launchIdentityAction } from '@/features/auth/lib/launchIdentity';

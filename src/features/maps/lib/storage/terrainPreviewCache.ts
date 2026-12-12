@@ -59,6 +59,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { excludeFromBackup } from '@/shared/native/backupExclusion';
 import { TERRAIN_PREVIEW_DIR } from '@/shared/storage/terrainPreviewRoot';
+import { plainPath } from '@/shared/native/plainPath';
 
 const TERRAIN_DIR = TERRAIN_PREVIEW_DIR;
 
@@ -79,7 +80,7 @@ const MAX_CACHED_PREVIEWS = 150;
  * (style, hillshade, tile loading, camera, pixel ratio).
  * On mismatch, all cached snapshots are cleared so users get fresh renders.
  */
-export const TERRAIN_CACHE_VERSION = 13;
+export const TERRAIN_CACHE_VERSION = 14;
 /** The rendering version the cached previews on this device were drawn at. */
 export const TERRAIN_PREVIEW_VERSION_KEY = 'terrain-preview-cache-version';
 const VERSION_KEY = TERRAIN_PREVIEW_VERSION_KEY;
@@ -312,7 +313,7 @@ async function ensureDir(): Promise<void> {
  */
 async function makeDir(): Promise<void> {
   await FileSystem.makeDirectoryAsync(TERRAIN_DIR, { intermediates: true });
-  const plain = TERRAIN_DIR.startsWith('file://') ? TERRAIN_DIR.slice(7) : TERRAIN_DIR;
+  const plain = plainPath(TERRAIN_DIR);
   if (excludeFromBackup(plain) === false) {
     console.warn('[terrainPreviewCache] previews are not excluded from the device backup');
   }

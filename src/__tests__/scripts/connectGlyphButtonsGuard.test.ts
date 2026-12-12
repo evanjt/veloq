@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { initFixtureRepo, gitFreeEnv } from '../__shared__/gitFixture';
 
-const SCRIPT = join(__dirname, '../../../scripts/lint-connect-icon-buttons.mjs');
+const SCRIPT = join(__dirname, '../../../scripts/lint-source-rules.mjs');
 const roots: string[] = [];
 
 function run(files: Record<string, string>): { status: number; output: string } {
@@ -24,11 +24,15 @@ function run(files: Record<string, string>): { status: number; output: string } 
   }
   initFixtureRepo(root);
   try {
-    const output = execFileSync('node', [SCRIPT, '--root', root], {
-      env: gitFreeEnv(),
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const output = execFileSync(
+      'node',
+      [SCRIPT, '--rule', 'connect-icon-buttons', '--root', root],
+      {
+        env: gitFreeEnv(),
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }
+    );
     return { status: 0, output };
   } catch (error) {
     const e = error as { status: number; stdout?: string; stderr?: string };

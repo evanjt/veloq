@@ -13,7 +13,6 @@ import {
   TextSeparator,
   PressTarget,
 } from '@/shared/ui';
-import type { MetricId } from '@/features/settings';
 import { colors, darkColors, layers, layout, spacing, typography } from '@/theme';
 import {
   FITNESS_SPARKLINE_HEIGHT,
@@ -23,12 +22,13 @@ import {
 } from './SummaryCardSparkline';
 import { drawsRhr, hrvSparklineHeight, SummaryCardHRVSparkline } from './SummaryCardHRVSparkline';
 import { Card } from '@/shared/ui/Card';
-import { StatTile } from '@/shared/ui/StatTile';
+import { StatTile, statValueRole } from '@/shared/ui/StatTile';
 import { useMeasuredWidth } from '@/shared/charts';
 import { useTranslation } from 'react-i18next';
 import type { FormZone } from '@/features/fitness';
 import { summaryFormZoneColor, summarySeriesColor } from '@/features/home/lib/summaryMetricColour';
 import type { TrendGlyph } from '@/shared/format/trend';
+import type { SupportingMetric as HookSupportingMetric } from '@/features/home/hooks/useSummaryCardData';
 import { formatSignedChange } from '../lib/fitnessChange';
 import { ABSENT, absentLabel } from '@/shared/format/absent';
 
@@ -38,23 +38,12 @@ const SKELETON_SUBLINE_WIDTH = 120;
 const SKELETON_METRIC_WIDTH = 64;
 
 /**
- * Supporting metric displayed in the bottom row of SummaryCard
+ * Supporting metric displayed in the bottom row of SummaryCard. The card takes the hook's
+ * declaration with its name and accessibility label optional: the skeleton, the settings
+ * preview and the tests pass partial data.
  */
-interface SupportingMetric {
-  /** The metric's identity, which keys its tile; a translated label can repeat. */
-  id: MetricId;
-  label: string;
-  /** The metric's name for a screen reader, the only thing it hears while values load. */
-  name?: string | undefined;
-  value: string | number;
-  /** The unit the value is read in, drawn after it. */
-  unit?: string | undefined;
-  trend?: TrendGlyph | undefined;
-  /** What a screen reader hears: the value, and what its arrow was judged against. */
-  accessibilityLabel?: string | undefined;
-  /** The route and chart a tap opens. */
-  navigationTarget: string;
-}
+type SupportingMetric = Omit<HookSupportingMetric, 'name' | 'accessibilityLabel'> &
+  Partial<Pick<HookSupportingMetric, 'name' | 'accessibilityLabel'>>;
 
 /**
  * The last day of a series, as the absent mark when that day carries an earlier day's value
@@ -103,8 +92,8 @@ export interface SummaryCardProps {
   hrvRead?: boolean[] | undefined;
   rhrRead?: boolean[] | undefined;
   showSparkline: boolean;
-  /** Show inline labels on sparkline (settings preview) */
-  showSparklineLabels?: boolean | undefined;
+  /** The settings preview: the sparklines take no scrub or tap. */
+  settingsPreview?: boolean | undefined;
 
   // Supporting metrics (max 4)
   supportingMetrics: SupportingMetric[];
@@ -144,7 +133,7 @@ export const SummaryCard = React.memo(function SummaryCard({
   hrvRead,
   rhrRead,
   showSparkline,
-  showSparklineLabels = false,
+  settingsPreview = false,
   supportingMetrics,
 }: SummaryCardProps) {
   const { t } = useTranslation();
@@ -392,9 +381,8 @@ export const SummaryCard = React.memo(function SummaryCard({
                   formZoneData={fitnessSparkline.zones}
                   formTextData={fitnessSparkline.texts}
                   width={sparklineWidth}
-                  showLabels={showSparklineLabels}
-                  onScrub={showSparklineLabels ? undefined : handleScrub}
-                  onTap={showSparklineLabels ? undefined : onHeroPress}
+                  onScrub={settingsPreview ? undefined : handleScrub}
+                  onTap={settingsPreview ? undefined : onHeroPress}
                 />
               ) : (
                 <View style={{ height: FITNESS_SPARKLINE_HEIGHT }} />
@@ -414,8 +402,8 @@ export const SummaryCard = React.memo(function SummaryCard({
                   hrvRead={hrvRead}
                   rhrRead={rhrRead}
                   width={sparklineWidth}
-                  onScrub={showSparklineLabels ? undefined : handleScrub}
-                  onTap={showSparklineLabels ? undefined : onHeroPress}
+                  onScrub={settingsPreview ? undefined : handleScrub}
+                  onTap={settingsPreview ? undefined : onHeroPress}
                 />
               ) : (
                 <View style={{ height: hrvSparklineHeight(drawsRhr(hrvSparkline, rhrData)) }} />
@@ -625,7 +613,7 @@ const styles = StyleSheet.create({
     minHeight: layout.minTapTarget,
   },
   metricLine: {
-    ...typography.pillValue,
+    ...typography[statValueRole('sm')],
   },
   metricDivider: {
     ...typography.caption,

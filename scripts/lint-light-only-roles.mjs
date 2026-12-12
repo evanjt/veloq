@@ -5,7 +5,7 @@
 // `brand.<step>` read is the same hazard by a second route: a ramp step is one
 // value in both themes, so it answers to no theme at all.
 //
-// The `dark-counterpart` rule in `lint-source-rules.mjs` sees only a style
+// The `dark-counterpart` rule in `lib/sourceRules/dark-counterpart.mjs` sees only a style
 // property in a file that reads `isDark`, so an icon's `color` prop, an SVG
 // stroke or a file with no `isDark` passes it. This counts every read.
 //
@@ -14,7 +14,7 @@
 // which is the owner; and tests.
 //
 // Demanding zero would fail every commit, so this is a ratchet, the shape
-// `lint-hand-rolled-buttons.mjs` uses. `scripts/light-only-role-baseline.json`
+// `lint-hand-rolled-buttons.mjs` uses. `scripts/baselines/light-only-role-baseline.json`
 // holds the count each file still carries, per kind. A file above its baseline
 // fails, a file the baseline never listed fails, and a file the tree has
 // already beaten fails with the number to paste back.
@@ -29,6 +29,7 @@ import ts from 'typescript';
 
 import { treeView } from './lib/indexedSources.mjs';
 import { settleRatchet } from './lib/baselineRatchet.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const flagValue = (name, fallback) => {
@@ -36,8 +37,11 @@ const flagValue = (name, fallback) => {
   return i === -1 ? fallback : resolve(process.argv[i + 1]);
 };
 
-const ROOT = flagValue('--root', join(HERE, '..'));
-const BASELINE_FILE = flagValue('--baseline', join(HERE, 'light-only-role-baseline.json'));
+const ROOT = guardRoot(import.meta.url);
+const BASELINE_FILE = flagValue(
+  '--baseline',
+  join(HERE, 'baselines', 'light-only-role-baseline.json')
+);
 const SRC = join(ROOT, 'src');
 const WRITE = process.argv.includes('--write');
 
@@ -175,6 +179,6 @@ process.exit(
     over,
     under,
     line: ([kind, file, n, allowed]) => `  ${file}  ${n}, baseline ${allowed}  (${KINDS[kind]})`,
-    writeCommand: 'npm run lint:light-only-roles -- --write',
+    writeCommand: 'npm run guard -- lint:light-only-roles --write',
   })
 );

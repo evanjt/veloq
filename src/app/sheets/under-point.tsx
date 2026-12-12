@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { goBack, navigateTo } from '@/shared/app/navigation';
@@ -26,29 +27,17 @@ import { formatDistance, formatDuration, formatEpochDayUtc } from '@/shared/form
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import { toActivityType } from '@/types';
 import { FfiUnderPointKind } from 'veloqrs';
-import type { FfiActivitiesUnderPoint, FfiUnderPointGroup } from 'veloqrs';
+import type { FfiUnderPointGroup } from 'veloqrs';
 
 /**
  * The list a tap on the heatmap opens, a sheet route opened with `openSheet` and
- * answered with the id of the activity chosen. Choosing a group does not answer
- * it: the group is handed to `onGroup` so the map draws its traces behind the
- * sheet, and `null` asks for none.
+ * answered with the id of the activity chosen (see UnderPointInput).
  *
  * A segment row above the list narrows it to the routes, the sections or the
  * activities alone. It names the kinds only: the total is the title's, and
  * each group row carries its own count. The narrowing is the sheet's own
  * choice and is not kept past it.
  */
-
-export interface UnderPointInput {
-  total: FfiActivitiesUnderPoint['total'];
-  /** The most traces the map draws for one group. */
-  traceCap: FfiActivitiesUnderPoint['traceCap'];
-  groups: FfiUnderPointGroup[];
-  /** Every listed activity once, newest first, as the engine orders them. */
-  activities: FfiActivitiesUnderPoint['activities'];
-  onGroup: (group: FfiUnderPointGroup | null) => void;
-}
 
 /** The rows the list shows: every group, only the routes, only the sections, or the activities alone. */
 type KindFilter = 'all' | 'routes' | 'sections' | 'activities';
@@ -59,11 +48,41 @@ function groupKey(group: FfiUnderPointGroup): string {
   return `${group.kind === FfiUnderPointKind.Section ? 'section' : 'route'}-${group.id}`;
 }
 
+/**
+ * A group's caption: its length, passes, best time and last date, the parts it has,
+ * then how many activities lie under the tap. The passes already state the count when
+ * they are drawn and equal it, so the under-the-tap part is left out then. A group in
+ * no route draws no passes, so its count is always there.
+ */
+export function underPointGroupCaption(
+  candidate: FfiUnderPointGroup,
+  t: TFunction,
+  isMetric: boolean
+): string[] {
+  const hasPasses = candidate.id !== undefined;
+  const parts: (string | null)[] = [];
+  if (hasPasses) {
+    parts.push(
+      candidate.distanceM > 0 ? formatDistance(candidate.distanceM, isMetric) : null,
+      candidate.kind === FfiUnderPointKind.Section
+        ? t('sections.traversalsCount', { count: candidate.passes })
+        : t('routes.activitiesCount', { count: candidate.passes }),
+      candidate.kind === FfiUnderPointKind.Route && candidate.bestTime !== undefined
+        ? t('routes.prTime', { time: formatDuration(candidate.bestTime) })
+        : null,
+      candidate.lastDate !== undefined ? formatEpochDayUtc(candidate.lastDate) : null
+    );
+  }
+  const repeatsPasses = hasPasses && candidate.count === candidate.passes;
+  parts.push(repeatsPasses ? null : t('maps.underPointCount', { count: candidate.count }));
+  return parts.filter((part): part is string => part !== null);
+}
+
 function UnderPointSheetContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const isMetric = useMetricSystem();
-  const { input, resolve } = useSheetRequest<UnderPointInput, string>();
+  const { input, resolve } = useSheetRequest<'sheets/under-point'>();
 
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
@@ -129,52 +148,41 @@ function UnderPointSheetContent() {
     navigateTo(detailHref({ kind, id: candidate.id }));
   };
 
-  /** A group's length, passes, best time and last date, the parts it has. */
-  const groupDetails = (candidate: FfiUnderPointGroup): string[] => {
-    if (candidate.id === undefined) return [];
-    const passes =
-      candidate.kind === FfiUnderPointKind.Section
-        ? t('sections.traversalsCount', { count: candidate.passes })
-        : t('routes.activitiesCount', { count: candidate.passes });
-    return [
-      candidate.distanceM > 0 ? formatDistance(candidate.distanceM, isMetric) : null,
-      passes,
-      candidate.kind === FfiUnderPointKind.Route && candidate.bestTime !== undefined
-        ? t('routes.prTime', { time: formatDuration(candidate.bestTime) })
-        : null,
-      candidate.lastDate !== undefined ? formatEpochDayUtc(candidate.lastDate) : null,
-    ].filter((part): part is string => part !== null);
-  };
-
   const overCap = chosenShown && input !== undefined && group.count > input.traceCap;
 
-  /** One activity: a tap resolves the sheet with its id. */
-  const activityRow = (activity: FfiUnderPointGroup['activities'][number]) => {
+  /**
+   * One activity: a tap resolves the sheet with its id. A child of the chosen group
+   * passes the group's text keyline as `keyline`, so it sits under the group's name
+   * with a smaller glyph; a top-level activity passes nothing.
+   */
+  const activityRow = (activity: FfiUnderPointGroup['activities'][number], keyline?: number) => {
     const details = [
       formatEpochDayUtc(activity.date),
       formatDuration(activity.duration),
       activity.distance > 0 ? formatDistance(activity.distance, isMetric) : null,
     ].filter((part): part is string => part !== null);
+    const sport = toActivityType(activity.sportType);
     return (
-      <Row
-        key={activity.id}
-        testID={`under-point-activity-${activity.id}`}
-        behaviour="navigate"
-        accessibilityLabel={composeAccessibilityLabel(activity.name, ...details)}
-        onPress={() => resolve(activity.id)}
-      >
-        <SportIcon
-          type={toActivityType(activity.sportType)}
-          size={iconSize.lg}
-          color={sportMarkColour(toActivityType(activity.sportType), isDark)}
-        />
-        <View style={styles.details}>
-          <NameText style={[styles.name, { color: textPrimary }]}>{activity.name}</NameText>
-          <FitText style={[styles.caption, { color: textSecondary }]}>
-            {details.join(' · ')}
-          </FitText>
-        </View>
-      </Row>
+      <View key={activity.id} style={{ paddingLeft: keyline ?? 0 }}>
+        <Row
+          testID={`under-point-activity-${activity.id}`}
+          behaviour="navigate"
+          accessibilityLabel={composeAccessibilityLabel(activity.name, ...details)}
+          onPress={() => resolve(activity.id)}
+        >
+          <SportIcon
+            type={sport}
+            size={keyline === undefined ? iconSize.lg : iconSize.md}
+            color={sportMarkColour(sport, isDark)}
+          />
+          <View style={styles.details}>
+            <NameText style={[styles.name, { color: textPrimary }]}>{activity.name}</NameText>
+            <FitText style={[styles.caption, { color: textSecondary }]}>
+              {details.join(' · ')}
+            </FitText>
+          </View>
+        </Row>
+      </View>
     );
   };
 
@@ -195,10 +203,11 @@ function UnderPointSheetContent() {
         />
       ) : null}
       <ScrollView {...sheetScrollProps}>
-        {filter === 'activities' ? (input?.activities ?? []).map(activityRow) : null}
+        {filter === 'activities'
+          ? (input?.activities ?? []).map((activity) => activityRow(activity))
+          : null}
         {shownGroups.map((candidate) => {
-          const count = t('maps.underPointCount', { count: candidate.count });
-          const details = [...groupDetails(candidate), count];
+          const details = underPointGroupCaption(candidate, t, isMetric);
           const selected = groupKey(candidate) === chosen;
           const page =
             candidate.id === undefined
@@ -212,6 +221,8 @@ function UnderPointSheetContent() {
           const sport = candidate.sportTypes[0]
             ? toActivityType(candidate.sportTypes[0])
             : undefined;
+          // The group's name starts after its glyph and the gap beside it.
+          const keyline = sport ? iconSize.lg + spacing.sm : 0;
           return (
             <React.Fragment key={groupKey(candidate)}>
               <Row
@@ -224,7 +235,6 @@ function UnderPointSheetContent() {
                   page ? (
                     <IconButton
                       compact
-                      variant="secondary"
                       accessibilityLabel={page}
                       onPress={() => openPage(candidate)}
                       testID={`under-point-open-${groupKey(candidate)}`}
@@ -259,7 +269,9 @@ function UnderPointSheetContent() {
                   })}
                 </Text>
               ) : null}
-              {selected ? candidate.activities.map(activityRow) : null}
+              {selected
+                ? candidate.activities.map((activity) => activityRow(activity, keyline))
+                : null}
             </React.Fragment>
           );
         })}

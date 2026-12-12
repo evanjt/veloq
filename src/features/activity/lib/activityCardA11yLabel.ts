@@ -25,10 +25,18 @@ import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import type { FeedCard } from '@/types';
 import { CARD_STATS, cardPrimaryStats, type CardStat } from './cardPrimaryStats';
 
+/** The standings the engine counts over an activity's sections, one per card. */
+export interface SectionStandingCounts {
+  sections: number;
+  prs: number;
+  faster: number;
+  slower: number;
+}
+
 export interface ActivityCardSpeech {
   activity: FeedCard;
   isMetric: boolean;
-  sectionHighlights?: { isPr: boolean; trend: number }[] | undefined;
+  sectionCounts?: SectionStandingCounts | undefined;
   routeHighlight?:
     | {
         isPr: boolean;
@@ -81,7 +89,7 @@ export function activityEnergyAndWeatherLabels(
 }
 
 export function activityCardA11yLabel(speech: ActivityCardSpeech, t: TFunction): string {
-  const { activity, isMetric, sectionHighlights, routeHighlight } = speech;
+  const { activity, isMetric, sectionCounts, routeHighlight } = speech;
   // A slot the card leaves out is not spoken either, and the rest are spoken
   // in the order they are drawn.
   const drawn = cardPrimaryStats(activity, isMetric);
@@ -92,10 +100,9 @@ export function activityCardA11yLabel(speech: ActivityCardSpeech, t: TFunction):
   };
   const stats = (speech.statOrder ?? CARD_STATS).map((name) => spoken[name]);
 
-  const highlights = sectionHighlights ?? [];
-  const prCount = highlights.filter((h) => h.isPr).length;
-  const faster = highlights.filter((h) => h.trend === 1 && !h.isPr).length;
-  const slower = highlights.filter((h) => h.trend === -1 && !h.isPr).length;
+  const prCount = sectionCounts?.prs ?? 0;
+  const faster = sectionCounts?.faster ?? 0;
+  const slower = sectionCounts?.slower ?? 0;
 
   return composeAccessibilityLabel(
     activity.name,

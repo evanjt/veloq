@@ -8,7 +8,7 @@
  */
 import { decodeCoordsFlat } from 'veloqrs/src/coords';
 import { sectionPaletteIndex } from '@/theme';
-import { EMPTY_FEATURE_COLLECTION } from './coordinates';
+import { EMPTY_FEATURE_COLLECTION, lngLatFromFlat } from './coordinates';
 import { createLayerHold } from './mapLayerHold';
 
 /** A section as the overlay lists it. The line is drawn from the collection. */
@@ -51,16 +51,7 @@ function buildOverlay(input: MapSectionInput[]): MapSectionOverlay {
       distanceMeters: section.distanceMeters,
     };
     sections.push(listed);
-    const flat = decodeCoordsFlat(section.encodedPolyline);
-    const coordinates: number[][] = [];
-    for (let at = 0; at + 1 < flat.length; at += 2) {
-      const lat = flat[at];
-      const lng = flat[at + 1];
-      // A non-finite pair in a LineString crashes the iOS renderer.
-      if (lat === undefined || lng === undefined) continue;
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-      coordinates.push([lng, lat]);
-    }
+    const coordinates = lngLatFromFlat(decodeCoordsFlat(section.encodedPolyline));
     // One point is not a line, and the renderer crashes on it.
     if (coordinates.length < 2) continue;
     features.push({

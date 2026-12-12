@@ -43,37 +43,11 @@ export function seriesRange(data: ChartData, key: string): Range | null {
 }
 
 /** Where sample `index` sits on the axis, in pixels from the plot's left edge. */
-export function xOf(data: ChartData, axis: Axis, index: number, width: number): number {
+function xOf(data: ChartData, axis: Axis, index: number, width: number): number {
   const range = axisRange(data, axis);
   const span = range ? range.high - range.low : 0;
   if (!range || span <= 0) return 0;
   return (((data[axis][index] ?? range.low) - range.low) / span) * width;
-}
-
-/**
- * The sample nearest a pointer `x` pixels from the plot's left edge, clamped to
- * the ride. Null when the ride has no samples. The axis value under the pointer
- * is found first, so the same pointer names a different sample on the distance
- * axis than on the time axis, and each sample's own position names it back.
- */
-export function indexAtX(data: ChartData, axis: Axis, x: number, width: number): number | null {
-  const values = data[axis];
-  const range = axisRange(data, axis);
-  if (!range) return null;
-  const span = range.high - range.low;
-  const fraction = width > 0 ? Math.min(1, Math.max(0, x / width)) : 0;
-  const target = range.low + fraction * span;
-  let low = 0;
-  let high = values.length - 1;
-  while (low < high) {
-    const mid = (low + high) >> 1;
-    if ((values[mid] ?? Infinity) < target) low = mid + 1;
-    else high = mid;
-  }
-  const before = low - 1;
-  const near = values[low] ?? target;
-  if (before >= 0 && target - (values[before] ?? target) < near - target) return before;
-  return low;
 }
 
 const point = (x: number, y: number) => `${x.toFixed(1)} ${y.toFixed(1)}`;

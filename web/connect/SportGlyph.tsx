@@ -36,7 +36,7 @@ const FAMILY_KEY: Record<SportMark['family'], FamilyKey> = {
   other: 'other',
 };
 
-export function glyphFamilyKey(family: SportMark['family']): FamilyKey {
+function glyphFamilyKey(family: SportMark['family']): FamilyKey {
   return FAMILY_KEY[family];
 }
 

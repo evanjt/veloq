@@ -22,6 +22,9 @@ real-corpus = ["counters"]
 # Times every engine lock take per caller and prints the table to the log.
 # Measurement only, never on by default.
 lock-trace = []
+# The measurement examples: they print timings or sizes and assert nothing. Cargo
+# skips a target whose features are off, so `cargo test` links none of them.
+measure = []
 # Runs the vault tests: edge cases and checks kept for a release run, ignored
 # otherwise so they cost every change nothing.
 vault = []
@@ -46,13 +49,15 @@ veloq-link = { path = "../veloq-link" }
 # digest, which a computer runs too and which open no database.
 veloq-import = { path = "../veloq-import" }
 
-# FFI bindings
-uniffi = { version = "0.31", features = ["cli"] }
+# FFI bindings. The bindings are generated outside this crate by
+# uniffi-bindgen-react-native. The default features would still lock uniffi_bindgen
+# and its basic-toml, which the audit flags, so they are off.
+uniffi = { version = "0.31", default-features = false }
 
 # Persistence
 rusqlite = { version = "0.41", features = ["bundled", "backup"] }
 rusqlite_migration = "2.6"
-tempfile = "3.27"
+tempfile = { workspace = true }
 rmp-serde = "1.1"
 flate2 = "1"
 postcard = { version = "1", default-features = false, features = ["alloc"] }
@@ -71,28 +76,27 @@ tokio-util = { version = "0.7", features = ["io"] }
 # constant time on every target.
 subtle = "2.6"
 futures = "0.3"
-base64 = "0.23"
+base64 = { workspace = true }
 
 # Error handling
-thiserror = "2"
+thiserror = { workspace = true }
 
 # FIT file parsing
 fitparser = "0.12"
 
 # Common
 log = "0.4"
-serde = { version = "1.0", features = ["derive", "rc"] }
+serde = { workspace = true, features = ["rc"] }
 # `raw_value` keeps each field of a bulk answer as the text the server sent,
 # so a body split out of it is the body the single endpoint answers.
-serde_json = { version = "1.0", features = ["raw_value"] }
+serde_json = { workspace = true, features = ["raw_value"] }
 chrono = "0.4"
 lru = "0.19"
 rayon = "1.10"
 png = "0.18"
 crc32fast = "1.5"
 rstar = "0.12"
-zip = { version = "9", default-features = false, features = ["deflate"] }
-quick-xml = "0.42"
+zip = { workspace = true }
 
 # The sealed backup container, `persistence::seal`, is the only user of these
 # four: Argon2id derives the key that wraps the data key, `getrandom` draws the
@@ -100,12 +104,12 @@ quick-xml = "0.42"
 # `unicode-normalization` puts a typed secret in NFC. Its
 # AES-256-GCM comes from the operating system on Apple targets, and from
 # `aes-gcm` in the non-Apple table below.
-argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
-getrandom = "0.4"
-zeroize = "1.9"
+argon2 = { workspace = true }
+getrandom = { workspace = true }
+zeroize = { workspace = true }
 # NFC for a typed backup secret, so the same text derives the same key whichever
 # form the keyboard produced.
-unicode-normalization = { version = "0.1", default-features = false }
+unicode-normalization = { workspace = true }
 
 # The remote link's DTLS ciphers and the pairing's SHA-256 and HMAC: Apple targets
 # take them from the operating system (CryptoKit and the Security framework for the
@@ -114,11 +118,11 @@ unicode-normalization = { version = "0.1", default-features = false }
 # an Apple target, so `cargo test` on a Mac exercises the Apple providers and Linux
 # CI the Rust ones.
 [target.'cfg(target_vendor = "apple")'.dependencies]
-str0m = { version = "0.25", default-features = false, features = ["apple-crypto"] }
+str0m = { workspace = true, features = ["apple-crypto"] }
 
 [target.'cfg(not(target_vendor = "apple"))'.dependencies]
-str0m = { version = "0.25", default-features = false, features = ["rust-crypto"] }
-aes-gcm = { version = "0.11", features = ["zeroize"] }
+str0m = { workspace = true, features = ["rust-crypto"] }
+aes-gcm = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -130,9 +134,6 @@ jni = "0.21"
 [target.'cfg(target_os = "ios")'.dependencies]
 oslog = "0.2"
 
-[build-dependencies]
-uniffi = { version = "0.31", features = ["build"] }
-
 [dev-dependencies]
 # The per-thread decode count, which the import tests read to show a held file
 # is skipped without being read.
@@ -142,7 +143,11 @@ veloq-import = { path = "../veloq-import", features = ["decode-count"] }
 # which is how a loop proves it reads a blob once rather than once per row.
 rusqlite = { version = "0.41", features = ["hooks", "trace"] }
 env_logger = "0.11"
-criterion = { version = "0.5", features = ["html_reports"] }
+# The benches read text reports only. Criterion's default features add plotters and rayon,
+# which no bench uses, so they are left off.
+criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+# The XML the library export test reads back. The shipped reader is veloq-import's.
+quick-xml = "0.42"
 sha2 = "0.11"
 # Decodes heatmap tiles back to RGBA to check what they draw.
 image = { version = "0.25", default-features = false, features = ["png"] }
@@ -154,11 +159,11 @@ http = "1"
 bytes = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "test-util"] }
 # The Rust example client of the link, run against the phone's side in process.
-veloq-link-example = { path = "examples/link/rust", features = ["relay"] }
+veloq-link-example = { path = "../veloq-link-client", features = ["relay"] }
 veloq-link = { path = "../veloq-link", features = ["relay"] }
 # The veloq command, its import and export run against the phone's side in process.
 veloq-cli = { path = "../veloq-cli" }
-tungstenite = "0.30"
+tungstenite = { workspace = true }
 # Edits a named msgpack blob without its Rust type, to write one in an older shape.
 rmpv = "1"
 
@@ -447,10 +452,6 @@ required-features = ["synthetic"]
 name = "track_store_drain_cost"
 required-features = ["synthetic"]
 
-[[bin]]
-name = "uniffi-bindgen"
-path = "uniffi-bindgen.rs"
-
 # Diagnostics over a private .veloqdb export. The report itself asserts nothing
 # and CI has no database to point it at; `test = true` runs the unit test that
 # requires VELOQ_DB to be set explicitly.
@@ -476,13 +477,37 @@ path = "examples/released_library.rs"
 name = "sealed_release_fixture"
 path = "examples/sealed_release_fixture.rs"
 
+# Measurement examples, gated on `measure` so that `cargo test` and `nextest run`
+# build none of them. Run one with `cargo run --features measure --example <name>`.
+[[example]]
+name = "cold_detect_timing"
+path = "examples/cold_detect_timing.rs"
+required-features = ["measure"]
+
+[[example]]
+name = "collection_read_cost"
+path = "examples/collection_read_cost.rs"
+required-features = ["measure"]
+
+[[example]]
+name = "link_copy_cost"
+path = "examples/link_copy_cost.rs"
+required-features = ["measure"]
+
+[[example]]
+name = "long_section_cost"
+path = "examples/long_section_cost.rs"
+required-features = ["measure"]
+
 [[example]]
 name = "stream_store_cost"
 path = "examples/stream_store_cost.rs"
+required-features = ["measure"]
 
 [[example]]
 name = "grouping_preview_cost"
 path = "examples/grouping_preview_cost.rs"
+required-features = ["measure"]
 
 [[example]]
 name = "upgrade_elevation_replay"
@@ -493,11 +518,12 @@ path = "examples/upgrade_elevation_replay.rs"
 [[example]]
 name = "heatmap_tree_size"
 path = "examples/heatmap_tree_size.rs"
+required-features = ["measure"]
 
 [[example]]
 name = "heatmap_pass_phases"
 path = "examples/heatmap_pass_phases.rs"
-required-features = ["synthetic"]
+required-features = ["synthetic", "measure"]
 
 [[example]]
 name = "heatmap_tile_on_request"

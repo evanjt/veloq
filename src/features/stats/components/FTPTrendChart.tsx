@@ -9,7 +9,7 @@ import { RangeCoverage } from 'veloqrs';
 
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { useTranslation } from 'react-i18next';
-import { typography, spacing, chartStyles, themedStyles, type Palette } from '@/theme';
+import { chartHeight, typography, spacing, chartStyles, themedStyles, type Palette } from '@/theme';
 import { formatMonth, formatPower, formatShortDate } from '@/shared/format/format';
 import { spokenVerdict } from '@/shared/format/spoken';
 import { glyphMove, verdictRung, type TrendGlyph } from '@/shared/format/trend';
@@ -26,6 +26,7 @@ import {
   seriesTable,
   useChartColors,
   useChartGestures,
+  withPeriod,
   yForValue,
   YAxisLabels,
   type SummarySeries,
@@ -78,7 +79,7 @@ export function FTPTrendChart({
   change: ftpChange = 0,
   glyph = '→',
   lookbackDays,
-  height = 180,
+  height = chartHeight.detail,
   coverage,
 }: FTPTrendChartProps) {
   const { t } = useTranslation();
@@ -141,9 +142,12 @@ export function FTPTrendChart({
     };
     return {
       summary: seriesSummary(series, t),
-      table: seriesTable(series.name, t('charts.column.date'), [series]),
+      table: withPeriod(
+        seriesTable(series.name, t('charts.column.date'), [series]),
+        lookbackDays ? t('stats.fromDaysAgo', { count: lookbackDays }) : undefined
+      ),
     };
-  }, [chartData, t]);
+  }, [chartData, lookbackDays, t]);
 
   const describePoint = useCallback(
     (d: FtpPoint) => `${formatShortDate(d.date)}, ${formatPower(d.y)}`,

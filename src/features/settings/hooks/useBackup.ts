@@ -12,16 +12,19 @@ import {
   type DatabaseRestoreResult,
   type ExportForm,
   type RecordExportOutcome,
-} from '@/features/settings/lib/backup';
+} from '@/features/settings/lib/backup/backup';
 import type { UnreadableOriginal } from '@/features/settings/lib/unreadableOriginals';
-import { importBackupFile } from '@/features/settings/lib/importBackupFile';
-import { RESTORE_REFUSAL_KEYS, restoreRefusal } from '@/features/settings/lib/restoreRefusal';
-import type { ShareAnchor } from '@/features/settings/lib/shareFile';
+import { importBackupFile } from '@/features/settings/lib/backup/importBackupFile';
+import {
+  RESTORE_REFUSAL_KEYS,
+  restoreRefusal,
+} from '@/features/settings/lib/backup/restoreRefusal';
+import type { ShareAnchor } from '@/shared/native/shareFile';
 import { isPickerCopy } from '@/shared/storage/cacheFiles';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { inform } from '@/shared/ui/dialog';
-import { RecoveryKeyNotSavedError } from '@/features/settings/lib/backupSeal';
-import { openRecoverySetupStep } from '@/features/settings/lib/recoverySetup';
+import { RecoveryKeyNotSavedError } from '@/features/settings/lib/backup/backupSeal';
+import { openRecoverySetupStep } from '@/features/settings/lib/backup/recoverySetup';
 
 /** `anchor` is the control the export starts from, which the share sheet points at on iPad. */
 export function useExportRecordBackup(anchor?: ShareAnchor) {

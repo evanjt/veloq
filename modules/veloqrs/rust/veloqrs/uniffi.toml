@@ -1,7 +1,6 @@
 # Generator settings for the TypeScript bindings.
 #
-# `ubrn.config.yaml` describes where the generated files go; this describes what
-# they contain, and uniffi reads it per crate.
+# This describes what the generated files contain, and uniffi reads it per crate.
 [bindings.typescript]
 # Omits the generated files' blanket `@ts-nocheck`, so `tsconfig.generated.json`
 # typechecks them with the app. That project turns off

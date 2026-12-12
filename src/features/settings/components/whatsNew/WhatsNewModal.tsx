@@ -33,12 +33,12 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { useCutoverSummary, useGroupSummaries, useSectionSummaries } from '@/features/routes';
 import { cutoverHasChangesToShow } from '@/features/settings/lib/cutoverShowMe';
-import { setUpInSettings } from '@/features/settings/lib/tourSetUp';
+import { setUpInSettings } from '@/features/settings/lib/tour/tourSetUp';
 import {
   resolveShowMeRoute,
   SHOW_ME_MIN_VISITS,
   type TourLibrary,
-} from '@/features/settings/lib/tourShowMe';
+} from '@/features/settings/lib/tour/tourShowMe';
 import { useActivityCount } from '@/shared/native/useActivityCount';
 import {
   TOUR_CARD_HEIGHT_RATIO,
@@ -46,8 +46,8 @@ import {
   tourCardWidth,
   tourFooterLayout,
   tourSlideAreaHeight,
-} from '../../lib/tourSlideFit';
-import { tourResumeMotion } from '../../lib/tourResume';
+} from '../../lib/tour/tourSlideFit';
+import { tourResumeMotion } from '../../lib/tour/tourResume';
 import {
   getAllSlides,
   getSlidesSince,
@@ -278,10 +278,9 @@ export function WhatsNewModal() {
 
   const slideTabs = useMemo<SwipeableTab[]>(
     () =>
-      slides.map((slide, index) => ({
+      slides.map((_slide, index) => ({
         key: String(index),
         label: '',
-        icon: slide.icon as SwipeableTab['icon'],
       })),
     [slides]
   );

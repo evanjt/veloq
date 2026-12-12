@@ -143,23 +143,27 @@ tags:
 
 - takeScreenshot: "screenshots/validation-activity-map-2d"
 
-# --- Style toggle (proves map controls rendered) ---
+# --- Style toggle, a row of the layers menu (proves map controls rendered) ---
 - extendedWaitUntil:
     visible:
-      id: "activity-map-style-toggle"
+      id: "activity-map-layers"
     timeout: 5000
     optional: true
 
 - runFlow:
     when:
       visible:
-        id: "activity-map-style-toggle"
+        id: "activity-map-layers"
     commands:
+      - tapOn:
+          id: "activity-map-layers"
       - tapOn:
           id: "activity-map-style-toggle"
       - waitForAnimationToEnd:
           timeout: 2000
       - takeScreenshot: "screenshots/validation-activity-map-style-switched"
+      - tapOn:
+          id: "activity-map-layers"
       - tapOn:
           id: "activity-map-style-toggle"
 
@@ -185,8 +189,10 @@ tags:
 - runFlow:
     when:
       visible:
-        id: "activity-map-3d-toggle"
+        id: "activity-map-layers"
     commands:
+      - tapOn:
+          id: "activity-map-layers"
       - tapOn:
           id: "activity-map-3d-toggle"
       - extendedWaitUntil:
@@ -195,6 +201,8 @@ tags:
           timeout: 15000
       - takeScreenshot: "screenshots/validation-activity-map-3d"
       # Toggle back to 2D
+      - tapOn:
+          id: "activity-map-layers"
       - tapOn:
           id: "activity-map-3d-toggle"
       - waitForAnimationToEnd:

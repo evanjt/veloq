@@ -1,6 +1,6 @@
 use super::*;
 use crate::governor::{Governor, NoopPolicy};
-use crate::http::{
+use crate::net::tracks::queue::{
     DownloadPriority, enqueue_download, leave_download_queue, should_yield_to_interactive,
 };
 use crate::persistence::with_persistent_engine;

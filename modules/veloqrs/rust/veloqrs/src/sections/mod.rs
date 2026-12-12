@@ -5,6 +5,8 @@
 //! detection, identity, editing and history.
 //! Sections are stored in a single table with a `section_type` discriminator (auto vs custom).
 
+pub(crate) mod track_index;
+
 use serde::{Deserialize, Serialize};
 use tracematch::GpsPoint;
 

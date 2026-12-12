@@ -78,8 +78,11 @@
   padding-inline: var(--web-space-sm);
 }
 
-/* The list is the first pane of the split, not a panel floating over the map. */
+/* The list is the first pane of the split, not a panel floating over the map. It is drawn on the
+   raised surface, which dark shares with the input surface, so a chip, field or segmented track
+   in it takes the neutral fill as it does on a card. */
 #map-list {
+  --colour-surface-input: var(--colour-fill-neutral);
   --ui-segment-padding: var(--web-space-xs);
   position: static;
   width: auto;
@@ -151,14 +154,17 @@
 }
 
 #map-layers {
-  top: var(--map-inset);
   right: var(--map-inset);
+  /* Sits on the control cluster's right edge, one row above it and the credit; the open body
+     grows upward from the button. */
+  bottom: calc(var(--map-credit-bottom, var(--map-inset)) + var(--map-button) + 2.75rem);
+  flex-direction: column-reverse;
   gap: var(--web-space-xs);
   align-items: stretch;
   width: max-content;
   max-width: calc(100% - 2 * var(--map-inset));
   max-height: calc(
-    100% - var(--map-inset) - var(--map-credit-bottom, var(--map-inset)) - var(--map-button) - 4rem
+    100% - var(--map-inset) - var(--map-credit-bottom, var(--map-inset)) - var(--map-button) - 2.75rem - var(--map-inset)
   );
   overflow-y: auto;
 }

@@ -1,10 +1,10 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { spacing } from '@/theme';
+import { chartHeight, spacing } from '@/theme';
 import { ZoneHistogram, type ZoneBand } from '@/shared/charts';
 import { ComponentErrorBoundary, ChartCard } from '@/shared/ui';
 import { Txt } from '@/shared/ui/Txt';
-import { formatDurationHuman } from '@/shared/format/format';
+import { formatDuration, formatDurationHuman } from '@/shared/format/format';
 
 /** One zone as the engine resolved it, in the unit the card's formatter prints. */
 interface ZoneTimeBand {
@@ -23,9 +23,13 @@ interface ZoneTimeCardProps {
   title: string;
   /** The reference the bands are drawn against, already formatted with its unit */
   headerLabel?: string | undefined;
+  /** The seconds the engine totals across the bands; the time part of the subtitle is left out at zero */
+  zoneSeconds?: number | undefined;
+  /** Keep the end of the header clear of a map sheet's close control, for the card's first chart */
+  leadsCard?: boolean | undefined;
   /** Lines under the header that qualify the reference, such as an assumed default */
   notes?: readonly string[] | undefined;
-  /** The totals line's label for the time spent in the zones */
+  /** The subtitle's label for the time spent in the zones */
   zoneTotalLabel: (duration: string) => string;
   bands: readonly ZoneTimeBand[];
   /** The range a zone covers with its unit once, the upper edge null for an open top zone */
@@ -38,6 +42,8 @@ export function ZoneTimeCard({
   blockId,
   title,
   headerLabel,
+  zoneSeconds = 0,
+  leadsCard = false,
   notes,
   zoneTotalLabel,
   bands,
@@ -46,31 +52,32 @@ export function ZoneTimeCard({
 }: ZoneTimeCardProps) {
   if (bands.length === 0) return null;
 
-  const zoneTotal = bands.reduce((total, band) => total + band.seconds, 0);
+  const subtitle = [
+    zoneSeconds > 0 ? zoneTotalLabel(formatDurationHuman(zoneSeconds)) : null,
+    headerLabel,
+  ]
+    .filter((part): part is string => part != null && part !== '')
+    .join(' · ');
   const histogram: ZoneBand[] = bands.map((band) => ({
     key: `Z${band.zone}`,
     label: `Z${band.zone}`,
     zone: band.zone,
     seconds: band.seconds,
     share: band.share,
-    primary: formatDurationHuman(band.seconds),
+    primary: formatDuration(band.seconds),
+    full: formatDurationHuman(band.seconds),
     secondary: formatRange(band.min, band.max ?? null),
   }));
 
   return (
-    <ComponentErrorBoundary part="chart" height={200} debugName={chartName}>
+    <ComponentErrorBoundary part="chart" height={chartHeight.detail} debugName={chartName}>
       <View style={styles.container}>
         <ChartCard
           blockId={blockId}
           embedded
           title={title}
-          accessory={
-            headerLabel != null ? (
-              <Txt role="caption" tone="secondary">
-                {headerLabel}
-              </Txt>
-            ) : null
-          }
+          subtitle={subtitle === '' ? undefined : subtitle}
+          leadsSheet={leadsCard}
         >
           {notes != null && notes.length > 0 && (
             <View style={styles.notes}>
@@ -81,11 +88,6 @@ export function ZoneTimeCard({
               ))}
             </View>
           )}
-          <View style={styles.totalsRow}>
-            <Txt role="caption" tone="secondary">
-              {zoneTotalLabel(formatDurationHuman(zoneTotal))}
-            </Txt>
-          </View>
           <ZoneHistogram title={title} bands={histogram} />
         </ChartCard>
       </View>
@@ -98,13 +100,6 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   notes: {
-    marginBottom: spacing.sm,
-  },
-  totalsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: spacing.xs,
     marginBottom: spacing.sm,
   },
 });

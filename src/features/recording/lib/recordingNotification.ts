@@ -11,7 +11,7 @@
  * same way. Everything here no-ops without the module, which is every platform
  * but Android.
  */
-import { requireOptionalNativeModule } from 'expo-modules-core';
+import { requireOptionalNativeModule } from 'expo';
 
 import { i18n } from '@/i18n';
 import { colors, recording } from '@/theme';

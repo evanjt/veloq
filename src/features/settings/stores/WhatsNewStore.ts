@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { getSetting, removeSetting, setSetting } from '@/shared/storage';
 import { formatLocalDate } from '@/shared/time/localDay';
 import type { LaunchAsk, LaunchModal } from '../lib/launchSurfaces';
-import type { FoundBackup } from '../lib/restorePrompt';
+import type { FoundBackup } from '../lib/backup/restorePrompt';
 import {
   afterLeftoverAnswered,
   afterOfferDeclined,
@@ -14,7 +14,7 @@ import {
   type SetupAnswer,
   type SetupSlide,
   type TourOfferRecord,
-} from '../lib/tourOffer';
+} from '../lib/tour/tourOffer';
 import { countUseDay, persistUsage, readUsage, sameUsage, type Usage } from '../lib/usageDays';
 
 const WHATS_NEW_KEY = 'veloq-whats-new-seen';

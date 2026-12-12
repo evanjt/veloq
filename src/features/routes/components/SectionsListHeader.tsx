@@ -4,9 +4,11 @@ import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Button, InlineNotice, Txt, type SelectOption } from '@/shared/ui';
+import { Button, IconButton, InlineNotice, Txt, type SelectOption } from '@/shared/ui';
+import { Icon } from '@/shared/ui/Icon';
+import { MenuPopup } from '@/shared/ui/ContextMenu';
 import type { NoticeTone } from '@/shared/ui/noticePalette';
-import { spacing } from '@/theme';
+import { iconSize, spacing } from '@/theme';
 import { isElevationHold, type DetectionHold } from '@/features/routes/hooks/useDetectionHold';
 import {
   changedFromDefault,
@@ -15,7 +17,11 @@ import {
 } from '@/features/routes/lib/routesScreenQuery';
 import type { ElevationBackfillState } from '@/features/routes/hooks/useElevationBackfill';
 import type { CUTOVER_FAILURE_KEYS } from '@/features/routes/lib/cutoverPhaseKeys';
-import { CatalogueListHeader } from './CatalogueListHeader';
+import {
+  CatalogueListHeader,
+  type CatalogueWorkNotice,
+  type SyncedSpan,
+} from './CatalogueListHeader';
 import { SectionsListFiltersBar } from './SectionsListFiltersBar';
 
 type CutoverFailure = (typeof CUTOVER_FAILURE_KEYS)[keyof typeof CUTOVER_FAILURE_KEYS];
@@ -151,6 +157,9 @@ interface SectionsListHeaderProps {
   removedCount: number;
   hiddenFilters: SectionHideFlags;
   onFilterPress: (filterType: keyof SectionHideFlags) => void;
+  span?: SyncedSpan | null | undefined;
+  workNotice?: CatalogueWorkNotice | null | undefined;
+  scrolled?: boolean;
 }
 
 export function SectionsListHeader({
@@ -173,9 +182,13 @@ export function SectionsListHeader({
   removedCount,
   hiddenFilters,
   onFilterPress,
+  span,
+  workNotice,
+  scrolled = false,
 }: SectionsListHeaderProps) {
   const { t } = useTranslation();
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [overflowOpen, setOverflowOpen] = useState(false);
 
   const lines = sectionStatusLines(t, { detectionHold, cutoverFailure, elevationBackfill });
   const offersFilters =
@@ -188,12 +201,16 @@ export function SectionsListHeader({
       searchQuery={searchQuery}
       onSearchChange={onSearchChange}
       searchPlaceholder={t('routes.searchSections')}
+      searchLabel={t('routes.searchSectionsLabel')}
       countLabel={listCountLabel(
         t,
         SECTION_COUNT_KEYS,
         shownSectionCount ?? displaySectionCount,
         displaySectionCount
       )}
+      span={span}
+      workNotice={workNotice}
+      scrolled={scrolled}
       sportOptions={sportOptions}
       sportType={sportType}
       onSportChange={onSportChange}
@@ -216,19 +233,34 @@ export function SectionsListHeader({
               onPress={() => setFiltersOpen((open) => !open)}
             />
           ) : null}
-          {unacceptedAutoCount > 0 ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onPress={onAcceptAll}
-              icon="pin-outline"
-              label={t('sections.acceptAllSections')}
-            />
-          ) : null}
           {acceptAllResult !== null ? (
             <Txt role="caption" tone="secondary">
               {t('sections.acceptedCount', { count: acceptAllResult })}
             </Txt>
+          ) : null}
+          {unacceptedAutoCount > 0 ? (
+            <MenuPopup
+              title={t('activity.moreActions')}
+              entries={[
+                {
+                  key: 'accept-all',
+                  label: t('sections.acceptAllSections'),
+                  onPress: onAcceptAll,
+                },
+              ]}
+              visible={overflowOpen}
+              onDismiss={() => setOverflowOpen(false)}
+              closeOnSelect
+            >
+              <IconButton
+                testID="sections-overflow"
+                accessibilityLabel={t('activity.moreActions')}
+                variant="ghost"
+                onPress={() => setOverflowOpen(true)}
+              >
+                <Icon name="dots-vertical" size={iconSize.md} />
+              </IconButton>
+            </MenuPopup>
           ) : null}
         </>
       }

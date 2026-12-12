@@ -22,7 +22,11 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
-  useTranslation: () => ({ t: (key: string) => key }),
+  // Values are appended to the key, so a string that carries the value shows it.
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, unknown>) =>
+      [key, ...Object.values(values ?? {}).map(String)].join(' '),
+  }),
 }));
 jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false }),
@@ -189,6 +193,14 @@ describe('a value the sheet refuses', () => {
   it('carries the unit in the field name a screen reader reads', async () => {
     await openPanel('param');
     expect(screen.getByTestId('param-editor-input').props.accessibilityLabel).toContain('km');
+  });
+
+  it('shows the value once, in its field', async () => {
+    await openPanel('param', 'proximityThreshold');
+    const input = screen.getByTestId('param-editor-input');
+    const inText = screen.queryAllByText(/200/, { includeHiddenElements: true }).length;
+    const inField = String(input.props.value).includes('200') ? 1 : 0;
+    expect(inText + inField).toBe(1);
   });
 });
 

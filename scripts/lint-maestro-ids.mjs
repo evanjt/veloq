@@ -15,7 +15,7 @@
 // own choosing. An id resolves if it equals a literal `testID` or matches a
 // pattern.
 //
-// What cannot be read stays in `scripts/maestro-id-baseline.json`, the ratchet
+// What cannot be read stays in `scripts/baselines/maestro-id-baseline.json`, the ratchet
 // shape `lint-rgba-literals.mjs` and `lint-feature-imports.mjs` use: an
 // unresolved id the baseline never listed fails, and an id the tree has already
 // beaten fails with the line to delete, so ground a sweep takes is not given
@@ -32,14 +32,15 @@ import { fileURLToPath } from 'node:url';
 import { loadAll } from 'js-yaml';
 
 import { treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const flagValue = (name, fallback) => {
   const i = process.argv.indexOf(name);
   return i === -1 ? fallback : resolve(process.argv[i + 1]);
 };
-const ROOT = flagValue('--root', resolve(HERE, '..'));
-const BASELINE_FILE = flagValue('--baseline', join(HERE, 'maestro-id-baseline.json'));
+const ROOT = guardRoot(import.meta.url);
+const BASELINE_FILE = flagValue('--baseline', join(HERE, 'baselines', 'maestro-id-baseline.json'));
 const SRC = join(ROOT, 'src');
 const FLOWS = join(ROOT, '.maestro');
 
@@ -54,6 +55,17 @@ export function collectTestIds(files) {
   const literals = new Set();
   const patterns = [];
   const unreadable = [];
+  // A prefix an object sets for a consumer: `editable={{ testIDPrefix: 'section' }}`.
+  const prefixes = new Set();
+  // A template a consumer builds from such a prefix, `${testIDPrefix}-3d-toggle`.
+  const prefixed = [];
+
+  const readTemplate = (template, file) => {
+    const pattern = templateToPattern(template);
+    if (pattern) patterns.push({ pattern, source: template, file });
+    else if (PREFIXED_TEMPLATE.test(template)) prefixed.push({ template, file });
+    else unreadable.push({ source: template, file });
+  };
 
   for (const file of files) {
     const source = tree.text(file);
@@ -66,6 +78,10 @@ export function collectTestIds(files) {
     for (const m of source.matchAll(/\b\w*[Tt]estIDPrefix="([^"]+)"/g)) {
       const escaped = m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       patterns.push({ pattern: new RegExp(`^${escaped}[^\\s]+$`), source: m[1], file });
+    }
+
+    for (const m of source.matchAll(/\b\w*[Tt]estIDPrefix:\s*(?:'([^']+)'|"([^"]+)")/g)) {
+      prefixes.add(m[1] ?? m[2]);
     }
 
     // `TextField` takes its error line and reveal control from the id it is
@@ -90,11 +106,7 @@ export function collectTestIds(files) {
 
     // A templated `testID: \`row-${option.id}\`` in an options object, which a
     // row component hands to each control it draws.
-    for (const m of source.matchAll(/\b\w*[Tt]estID:\s*`([^`]+)`/g)) {
-      const pattern = templateToPattern(m[1]);
-      if (pattern) patterns.push({ pattern, source: m[1], file });
-      else unreadable.push({ source: m[1], file });
-    }
+    for (const m of source.matchAll(/\b\w*[Tt]estID:\s*`([^`]+)`/g)) readTemplate(m[1], file);
 
     // `testID={...}` holds an expression, not just a literal: a ternary picking
     // between two ids, a concatenation, a template. Take every string it
@@ -102,16 +114,32 @@ export function collectTestIds(files) {
     // expression can produce is one of them.
     for (const expression of bracedTestIdProps(source)) {
       for (const m of expression.matchAll(/'([^']+)'|"([^"]+)"/g)) literals.add(m[1] ?? m[2]);
-      for (const m of expression.matchAll(/`([^`]+)`/g)) {
-        const pattern = templateToPattern(m[1]);
-        if (pattern) patterns.push({ pattern, source: m[1], file });
-        else unreadable.push({ source: m[1], file });
+      for (const m of expression.matchAll(/`([^`]+)`/g)) readTemplate(m[1], file);
+    }
+  }
+
+  // Each prefix the tree sets is applied to every such template, so
+  // `${testIDPrefix}-3d-toggle` under the prefix `activity-map` resolves
+  // `activity-map-3d-toggle`. The suffix is the one a consumer appends: the
+  // prefix alone resolves nothing, and a near miss of the suffix is refused.
+  for (const prefix of prefixes) {
+    for (const { template, file } of prefixed) {
+      const expanded = template.replace(PREFIXED_TEMPLATE, (_, suffix) => prefix + suffix);
+      if (!expanded.includes('${')) {
+        literals.add(expanded);
+        continue;
       }
+      const pattern = templateToPattern(expanded);
+      if (pattern) patterns.push({ pattern, source: expanded, file });
+      else unreadable.push({ source: expanded, file });
     }
   }
 
   return { literals, patterns, unreadable };
 }
+
+/** A template that opens with a `testIDPrefix` interpolation and a `-` suffix. */
+const PREFIXED_TEMPLATE = /^\$\{(?:[\w.]+\.)?\w*[Tt]estIDPrefix\}(-.*)$/;
 
 /** Every `…testID={…}` expression in a file, brace-balanced. */
 export function bracedTestIdProps(source) {

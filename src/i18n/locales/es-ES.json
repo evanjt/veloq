@@ -45,11 +45,11 @@
   },
   "engine": {
     "initReason": {
-      "wipeFailed": "No se han podido borrar de este dispositivo las actividades del atleta anterior, así que se siguen mostrando. Inténtalo de nuevo.",
       "busy": "Otra cosa estaba usando la base de datos. Vuelve a intentarlo en un momento.",
       "forwardSchema": "Estos datos se guardaron con una versión más nueva de Veloq. Actualiza la aplicación para abrirlos.",
       "storageUnavailable": "No se ha podido escribir la base de datos. Libera espacio e inténtalo de nuevo.",
       "storageShortfall": "Actualizar tu biblioteca necesita {{needed}} libres en este dispositivo. Libera espacio e inténtalo de nuevo.",
+      "wipeFailed": "No se han podido borrar de este dispositivo las actividades del atleta anterior, así que se siguen mostrando. Inténtalo de nuevo.",
       "failed": "No se ha podido abrir tu biblioteca de actividades por un motivo que la aplicación no sabe nombrar. Sigue en tu dispositivo, intacta.",
       "versionMismatch": "No se han podido abrir estos datos. Siguen en tu dispositivo: pide ayuda en el foro desde Ajustes."
     },
@@ -191,49 +191,13 @@
       "boundsDiscardTitle": "¿Descartar los nuevos extremos?",
       "boundsLaps_one": "Vueltas medidas de nuevo al guardar: {{count}}.",
       "boundsLaps_many": "Vueltas medidas de nuevo al guardar: {{count}}.",
-      "boundsLaps_other": "Vueltas medidas de nuevo al guardar: {{count}}.",
-      "names": "Nombres",
-      "noNames": "Ningún tramo tiene nombre todavía",
-      "nameGiven": "Dado",
-      "nameShowing": "Tramo ahora",
-      "nameDormant": "Ningún tramo cubre esta zona",
-      "footprint": "Huella",
-      "removeName": "Quitar",
-      "removeNameTitle": "¿Quitar este nombre?",
-      "removeNameBody": "«{{name}}» vuelve al nombre generado del tramo, y un nombre quitado no vuelve.",
-      "nameRemoved": "Quitado {{name}}"
+      "boundsLaps_other": "Vueltas medidas de nuevo al guardar: {{count}}."
     },
     "insights": {
       "category": {
         "fitness_milestone": "Forma física",
         "hrv_trend": "Variabilidad de la frecuencia cardíaca"
       }
-    },
-    "panels": {
-      "years": "Años",
-      "year": "Año",
-      "passes": "Pasadas",
-      "activities": "Actividades",
-      "bestTime": "Mejor",
-      "record": "Récord",
-      "splits": "Parciales por 100 m",
-      "splitRange": "Parcial",
-      "median": "Mediana",
-      "spread": "Rango intercuartílico",
-      "movesWith": "Qué se mueve con el tiempo",
-      "variable": "Variable",
-      "correlation": "Correlación",
-      "pairs": "Pares",
-      "efficiency": "Tendencia de eficiencia",
-      "improving": "Mejorando",
-      "flat": "Estable",
-      "worsening": "Empeorando",
-      "hrChange": "Cambio de frecuencia cardíaca",
-      "efforts": "Esfuerzos",
-      "experimental": "Experimental",
-      "heartRate": "Frecuencia cardíaca",
-      "power": "Potencia",
-      "climb": "Desnivel"
     }
   }
 }

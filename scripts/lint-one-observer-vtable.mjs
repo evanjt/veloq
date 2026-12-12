@@ -21,16 +21,10 @@
 // tens of thousands of lines that nobody reads, and the point is to fail that
 // diff rather than the device.
 
-import { join, dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const flagValue = (name, fallback) => {
-  const i = process.argv.indexOf(name);
-  return i === -1 ? fallback : resolve(process.argv[i + 1]);
-};
-const ROOT = flagValue('--root', join(HERE, '..'));
+const ROOT = guardRoot(import.meta.url);
 
 // The symbol, and the call shape a binding wraps it in.
 const SYMBOL = 'init_callback_vtable_engineobserver';

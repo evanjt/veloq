@@ -53,5 +53,5 @@
 
 .periods-tick {
   fill: var(--colour-text-secondary);
-  font-size: 12px;
+  font-size: var(--web-type-caption-size);
 }

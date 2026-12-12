@@ -1,9 +1,9 @@
-import type { FfiActivityEdit, FfiActivityEdits } from 'veloqrs';
+import { activities, type FfiActivityEdit, type FfiActivityEdits } from 'veloqrs';
 
 import { openSheet } from '@/shared/app/sheetRequest';
 
 /** What the edit sheet's fields hold: each the athlete's value, else the source's. */
-export interface ActivityEditForm {
+interface ActivityEditForm {
   name: string;
   sport: string | undefined;
   description: string;
@@ -35,6 +35,11 @@ export function activityEditOf(form: ActivityEditForm, source: FfiActivityEdit):
   return edit;
 }
 
+/** Stores an edit through the engine, which keeps it over every later sync. False when the engine refuses it. */
+export function saveActivityEdit(activityId: string, edit: FfiActivityEdit): boolean {
+  return activities.setActivityEdit(activityId, edit);
+}
+
 /** Whether the athlete set any field over the source's. */
 export function isActivityEdited(edits: FfiActivityEdits): boolean {
   const { name, sport, description, rpe } = edits.edited;
@@ -50,5 +55,5 @@ export interface ActivityEditSheetInput {
 
 /** Opens the edit sheet. It answers true once an edit is stored. */
 export function openActivityEditSheet(input: ActivityEditSheetInput) {
-  return openSheet<ActivityEditSheetInput, true>('sheets/activity-edit', input);
+  return openSheet('sheets/activity-edit', input);
 }

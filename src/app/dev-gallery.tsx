@@ -23,9 +23,7 @@ function GalleryIndex() {
               key={variant.name}
               behaviour="navigate"
               accessibilityLabel={`${entry.title} ${variant.name}`}
-              onPress={() =>
-                navigateTo(`/dev-gallery?entry=${entry.id}&variant=${variant.name}` as never)
-              }
+              onPress={() => navigateTo(`/dev-gallery?entry=${entry.id}&variant=${variant.name}`)}
             >
               <Txt>{variant.name}</Txt>
             </Row>

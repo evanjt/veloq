@@ -155,7 +155,8 @@ describe('banner-live-region', () => {
     'src/app/detection-settings.tsx',
     'src/app/recording/review.tsx',
     'src/features/auth/components/SessionExpiredNotice.tsx',
-    'src/features/settings/components/BackupSection.tsx',
+    'src/features/settings/components/backup/BackupSummary.tsx',
+    'src/features/settings/components/backup/BackupExport.tsx',
     'src/features/settings/components/WebdavConfigForm.tsx',
     'src/features/recording/components/UploadPermissionNotice.tsx',
     'src/shared/ui/EmptyState.tsx',
@@ -456,6 +457,34 @@ describe('unused-i18n-keys', () => {
     });
 
     expect(runRule('unused-i18n-keys', root).status).toBe(0);
+  });
+
+  it('counts a library status key that the status set in libraryStatus.ts names', () => {
+    const root = fixture({
+      'src/i18n/locales/en-GB.json': locale({
+        connectPage: { libraryStatus: { step: { athlete: 'Athlete' } } },
+      }),
+      'web/connect/libraryStatus.ts': "const STEPS = new Set(['athlete']);\n",
+      'src/app/a.tsx': 'export {};\n',
+    });
+
+    expect(runRule('unused-i18n-keys', root).status).toBe(0);
+  });
+
+  it('fails a library status key that its status set does not name', () => {
+    const root = fixture({
+      'src/i18n/locales/en-GB.json': locale({
+        connectPage: { libraryStatus: { step: { athlete: 'Athlete', retired: 'Retired' } } },
+      }),
+      'web/connect/libraryStatus.ts': "const STEPS = new Set(['athlete']);\n",
+      'src/app/a.tsx': 'export {};\n',
+    });
+
+    const { status, output } = runRule('unused-i18n-keys', root);
+
+    expect(status).toBe(1);
+    expect(output).toContain('connectPage.libraryStatus.step.retired');
+    expect(output).not.toContain('connectPage.libraryStatus.step.athlete');
   });
 
   it('does not count a mention in a JavaScript file outside the plugins', () => {

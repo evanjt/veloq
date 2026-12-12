@@ -1,50 +1,47 @@
 import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { openExternal } from '@/shared/app/openExternal';
 import { Text } from 'react-native-paper';
-import { Trans, useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { formatDuration } from '@/shared/format/format';
 import {
-  bodyDiagram,
   colors,
   darkColors,
   iconSize,
   layout,
+  MIN_TAP_TARGET,
   spacing,
+  slopToMinTapTarget,
   stroke,
   themePalette,
   typography,
 } from '@/theme';
 
 import { useExerciseSets } from '../hooks/useExerciseSets';
-import { formatBestSet, formatReps } from '../lib/formatting';
-import { formatWeight, formatWeightRounded } from '@/shared/format/weight';
+import { formatBestSet, formatReps, strengthSessionLine } from '../lib/formatting';
+import { formatWeight } from '@/shared/format/weight';
 import { ABSENT, absentLabel } from '@/shared/format/absent';
 import { denseExtent } from '@/shared/ui/DenseText';
 import { RowDivider } from '@/shared/ui/RowGroup';
-import type { FfiExerciseGroup, FfiExercisePickerRow } from 'veloqrs';
+import type { FfiExerciseGroup } from 'veloqrs';
 import {
   Button,
   Card,
-  CardHeader,
-  Divider,
   ErrorState,
-  InlineLink,
+  IconButton,
   PressTarget,
   Shimmer,
   SkeletonGroup,
-  Stack,
   Txt,
 } from '@/shared/ui';
+import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { Icon } from '@/shared/ui/Icon';
 import { navigateTo } from '@/shared/app/navigation';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 
 import { useCorrectExercise } from '../hooks/useCorrectExercise';
 import type { JustDone } from '../hooks/useExercisePicker';
-import type { ExercisePickerSheetInput } from './ExercisePicker';
 
 /** Set rows the placeholder draws, about one exercise's worth. */
 const PLACEHOLDER_SET_ROWS = 3;
@@ -100,7 +97,7 @@ export function ExerciseTable({
   if (isLoading) {
     return (
       <View style={styles.frame}>
-        <Card variant="raised">
+        <Card variant="flat">
           <SkeletonGroup testID="exercise-table-skeleton">
             <View style={styles.header}>
               <Shimmer
@@ -149,7 +146,7 @@ export function ExerciseTable({
   if (groups.length === 0 && outcome === 'pending') {
     return (
       <View style={styles.frame}>
-        <Card variant="raised" padding="none">
+        <Card variant="flat" padding="none">
           <View style={styles.loadingContainer}>
             <Txt role="caption" tone="secondary">
               {t('strength.setsNotDownloaded')}
@@ -161,9 +158,6 @@ export function ExerciseTable({
   }
 
   if (groups.length === 0) return null;
-
-  const hasSex = athleteSex === 'M' || athleteSex === 'F';
-  const bodyType = t(athleteSex === 'F' ? 'strength.female' : 'strength.male');
 
   // A session recorded on the phone is edited through its own session, and the engine refuses a
   // correction there, so the actions are drawn for watch sessions only.
@@ -177,28 +171,28 @@ export function ExerciseTable({
       : { category: last.exerciseCategory, name: last.exerciseName };
   };
 
-  const openPicker = async (groupIdx: number) => {
+  const openPicker = (groupIdx: number) => {
     const group = groups[groupIdx];
-    if (!group) return;
-    if (selecting) {
-      const first = groups.findIndex((g) => g.sets.some((s) => selected.has(s.setOrder)));
-      await pickFor(
-        [...selected].sort((a, b) => a - b),
-        exerciseBefore(first)
-      );
-    } else {
-      await pickFor(
-        group.sets.map((s) => s.setOrder),
-        exerciseBefore(groupIdx)
-      );
-    }
+    if (!group) return Promise.resolve();
+    return pickFor(
+      group.sets.map((set) => set.setOrder),
+      exerciseBefore(groupIdx)
+    );
+  };
+
+  const openSelectionPicker = () => {
+    const first = groups.findIndex((g) => g.sets.some((set) => selected.has(set.setOrder)));
+    return pickFor(
+      [...selected].sort((x, y) => x - y),
+      exerciseBefore(first)
+    );
   };
 
   const pickFor = async (orders: number[], after: JustDone | null) => {
-    const result = await openSheet<ExercisePickerSheetInput, FfiExercisePickerRow>(
-      'sheets/exercise-picker',
-      { gender: athleteSex === 'F' ? 'female' : 'male', after }
-    );
+    const result = await openSheet('sheets/exercise-picker', {
+      gender: athleteSex === 'F' ? 'female' : 'male',
+      after,
+    });
     if (result.kind !== 'selected') return;
     correct.mutate({ setOrders: orders, category: result.value.category, name: result.value.name });
     setSelected(new Set());
@@ -212,127 +206,120 @@ export function ExerciseTable({
     });
 
   return (
-    <>
-      {/* Exercise card */}
-      <View style={styles.frame}>
-        <Card variant="raised">
-          <CardHeader
-            testID="exercise-table-header"
-            title={t('activityDetail.exercises')}
-            subtitle={t('activityDetail.exercisesSummary', {
-              exercises: groups.length,
-              sets: session.activeSetCount,
-            })}
+    <View style={styles.frame}>
+      <Txt role="bodyBold" testID="exercise-session-line">
+        {strengthSessionLine(groups.length, session, isMetric, t)}
+      </Txt>
+
+      {selecting ? (
+        <View style={styles.selectionBar} testID="exercise-selection-bar">
+          <Button
+            testID="exercise-selection-change"
+            label={t('strength.changeSets', { count: selected.size })}
+            size="sm"
+            onPress={() => void openSelectionPicker()}
           />
+          <Button
+            testID="exercise-selection-cancel"
+            label={t('strength.cancelSelection')}
+            variant="ghost"
+            size="sm"
+            onPress={() => setSelected(new Set())}
+          />
+        </View>
+      ) : null}
 
-          {correct.isError || revert.isError ? (
-            <ErrorState
-              variant="inline"
-              testID="exercise-correction-error"
-              error={correct.error ?? revert.error}
-              fallbackKey="engine.failure.database"
-              onRetry={() => {
-                correct.reset();
-                revert.reset();
-              }}
+      {correct.isError || revert.isError ? (
+        <ErrorState
+          variant="inline"
+          testID="exercise-correction-error"
+          error={correct.error ?? revert.error}
+          fallbackKey="engine.failure.database"
+          onRetry={() => {
+            correct.reset();
+            revert.reset();
+          }}
+        />
+      ) : null}
+
+      {groups.map((group, groupIdx) => {
+        const revertable = group.sets.filter((s) => s.recordedDisplayName != null);
+        return (
+          <View key={`${group.name}-${groupIdx}`}>
+            {groupIdx > 0 && <RowDivider inset="none" space="sm" />}
+            <ExerciseHeading
+              groupIdx={groupIdx}
+              name={group.name}
+              isDark={isDark}
+              onOpenHistory={() => navigateTo(`/exercise/${group.exerciseCategory}`)}
+              onChange={editable ? () => void openPicker(groupIdx) : undefined}
+              onRevert={
+                editable && revertable.length > 0
+                  ? () => revert.mutate({ setOrders: revertable.map((s) => s.setOrder) })
+                  : undefined
+              }
             />
-          ) : null}
+            {group.bestSet && group.bestSetStandsOut ? (
+              <Txt role="caption" tone="secondary">
+                {t('strength.bestSet')}: {formatBestSet(group.bestSet, isMetric, t)}
+              </Txt>
+            ) : null}
+            {group.restSeconds.length > 0 && (
+              <Txt role="caption" tone="secondary">
+                {t('strength.restBetweenSets')}: {group.restSeconds.map(formatDuration).join(' · ')}
+              </Txt>
+            )}
 
-          {groups.map((group, groupIdx) => (
-            <View key={`${group.name}-${groupIdx}`}>
-              {groupIdx > 0 && <RowDivider inset="none" space="sm" />}
-              <Stack row justify="between">
-                <Text style={[styles.exerciseName, isDark && styles.textDark]}>{group.name}</Text>
-                <View style={styles.headingActions}>
-                  {editable ? (
-                    <Button
-                      testID={`exercise-change-${groupIdx}`}
-                      label={
-                        selecting
-                          ? t('strength.changeExerciseCount', { count: selected.size })
-                          : t('strength.changeExercise')
-                      }
-                      variant="ghost"
-                      size="sm"
-                      onPress={() => void openPicker(groupIdx)}
-                    />
-                  ) : null}
-                  {editable && group.sets.some((s) => s.recordedDisplayName != null) ? (
-                    <Button
-                      testID={`exercise-revert-${groupIdx}`}
-                      label={t('strength.revertCorrection')}
-                      variant="ghost"
-                      size="sm"
-                      onPress={() =>
-                        revert.mutate({
-                          setOrders: group.sets
-                            .filter((s) => s.recordedDisplayName != null)
-                            .map((s) => s.setOrder),
-                        })
-                      }
-                    />
-                  ) : null}
-                  <Button
-                    label={t('strength.history')}
-                    variant="ghost"
-                    size="sm"
-                    onPress={() => navigateTo(`/exercise/${group.exerciseCategory}`)}
-                  />
-                </View>
-              </Stack>
-              {group.bestSet ? (
-                <Txt role="caption" tone="secondary">
-                  {t('strength.bestSet')}: {formatBestSet(group.bestSet, isMetric, t)}
-                </Txt>
-              ) : null}
-              {group.restSeconds.length > 0 && (
-                <Txt role="caption" tone="secondary">
-                  {t('strength.restBetweenSets')}:{' '}
-                  {group.restSeconds.map(formatDuration).join(' · ')}
-                </Txt>
-              )}
-
-              <View style={styles.headerRow}>
-                <Txt role="label" tone="secondary" dense style={styles.colSet}>
-                  {t('strength.setColumn')}
-                </Txt>
+            <View style={styles.headerRow}>
+              <Txt role="label" tone="secondary" dense style={styles.colSet}>
+                {t('strength.setColumn')}
+              </Txt>
+              {group.hasReps ? (
                 <Txt role="label" tone="secondary" dense style={styles.colReps}>
                   {t('strength.repsColumn')}
                 </Txt>
+              ) : null}
+              {group.hasWeight ? (
                 <Txt role="label" tone="secondary" dense style={styles.colWeight}>
                   {t('strength.weightColumn')}
                 </Txt>
+              ) : null}
+              {group.hasWeight ? null : <View style={styles.colFill} />}
+              {group.hasTime ? (
                 <Txt role="label" tone="secondary" dense style={styles.colTime}>
                   {t('strength.timeColumn')}
                 </Txt>
-              </View>
+              ) : null}
+            </View>
 
-              {group.sets.map((set, setIdx) => {
-                const reps = formatReps(set.repetitions);
-                const weight = set.weightKg != null ? formatWeight(set.weightKg, isMetric) : ABSENT;
-                const time = set.durationSecs != null ? formatDuration(set.durationSecs) : ABSENT;
-                const isSelected = selected.has(set.setOrder);
-                return (
-                  <View key={set.setOrder}>
-                    {/* press-area: a table row that selects sets on a long press */}
-                    <PressTarget
-                      testID={`exercise-set-${set.setOrder}`}
-                      disabled={!editable}
-                      accessibilityRole={editable ? 'button' : undefined}
-                      onLongPress={editable ? () => toggle(set.setOrder) : undefined}
-                      onPress={editable && selecting ? () => toggle(set.setOrder) : undefined}
-                      accessibilityLabel={editable ? t('strength.selectSets') : undefined}
-                      accessibilityState={editable ? { selected: isSelected } : undefined}
-                      style={[
-                        styles.setRow,
-                        setIdx > 0 && styles.setRowBorder,
-                        setIdx > 0 && isDark && styles.setRowBorderDark,
-                      ]}
-                    >
-                      {isSelected ? <Icon name="check" size={iconSize.sm} color={primary} /> : null}
-                      <Txt role="tableValue" dense style={styles.colSet}>
-                        {setIdx + 1}
-                      </Txt>
+            {group.sets.map((set, setIdx) => {
+              const reps = formatReps(set.repetitions);
+              const weight = set.weightKg != null ? formatWeight(set.weightKg, isMetric) : ABSENT;
+              const time = set.durationSecs != null ? formatDuration(set.durationSecs) : ABSENT;
+              const isSelected = selected.has(set.setOrder);
+              return (
+                <View key={set.setOrder}>
+                  {/* press-area: a table row that selects sets on a long press */}
+                  <PressTarget
+                    testID={`exercise-set-${set.setOrder}`}
+                    disabled={!editable}
+                    accessibilityRole={editable ? 'button' : undefined}
+                    onLongPress={editable ? () => toggle(set.setOrder) : undefined}
+                    onPress={editable && selecting ? () => toggle(set.setOrder) : undefined}
+                    accessibilityLabel={editable ? t('strength.selectSets') : undefined}
+                    accessibilityState={editable ? { selected: isSelected } : undefined}
+                    hitSlop={editable ? SET_ROW_SLOP : undefined}
+                    style={[
+                      styles.setRow,
+                      setIdx > 0 && styles.setRowBorder,
+                      setIdx > 0 && isDark && styles.setRowBorderDark,
+                    ]}
+                  >
+                    {isSelected ? <Icon name="check" size={iconSize.sm} color={primary} /> : null}
+                    <Txt role="tableValue" dense style={styles.colSet}>
+                      {setIdx + 1}
+                    </Txt>
+                    {group.hasReps ? (
                       <Txt
                         role="tableValue"
                         dense
@@ -341,6 +328,8 @@ export function ExerciseTable({
                       >
                         {reps}
                       </Txt>
+                    ) : null}
+                    {group.hasWeight ? (
                       <Txt
                         role="tableValue"
                         dense
@@ -349,6 +338,9 @@ export function ExerciseTable({
                       >
                         {weight}
                       </Txt>
+                    ) : null}
+                    {group.hasWeight ? null : <View style={styles.colFill} />}
+                    {group.hasTime ? (
                       <Txt
                         role="tableValue"
                         tone="secondary"
@@ -358,108 +350,124 @@ export function ExerciseTable({
                       >
                         {time}
                       </Txt>
-                    </PressTarget>
-                    {set.recordedDisplayName != null ? (
-                      <Txt role="caption" tone="secondary">
-                        {t('strength.recordedAs', { name: set.recordedDisplayName })}
-                      </Txt>
                     ) : null}
-                  </View>
-                );
-              })}
-            </View>
-          ))}
-
-          {selecting ? (
-            <Button
-              testID="exercise-selection-cancel"
-              label={t('strength.cancelSelection')}
-              variant="ghost"
-              size="sm"
-              onPress={() => setSelected(new Set())}
-            />
-          ) : null}
-
-          {/* Totals row */}
-          <Divider space="sm" />
-          <Stack row justify="between" align="center">
-            <Txt role="sectionHeader" tone="secondary">
-              {t('strength.totalLabel')}
-            </Txt>
-            <View style={styles.totalsValues}>
-              {session.totalVolumeKg > 0 && (
-                <Txt role="bodyBold">{formatWeightRounded(session.totalVolumeKg, isMetric)}</Txt>
-              )}
-              {session.totalDurationSecs > 0 && (
-                <Txt role="bodyBold" tone="secondary">
-                  {formatDuration(session.totalDurationSecs)}
-                </Txt>
-              )}
-            </View>
-          </Stack>
-        </Card>
-      </View>
-
-      {/* Info card below (like "Understanding the metrics" on Fitness tab) */}
-      <View style={styles.infoFrame}>
-        <Card variant="flat">
-          <View style={styles.infoRow}>
-            <View style={[styles.infoDot, { backgroundColor: primary }]} />
-            <Text style={[styles.infoText, isDark && styles.infoTextDark]}>
-              <Trans
-                i18nKey="strength.muscleSource"
-                components={{
-                  source: (
-                    <InlineLink
-                      accessibilityLabel={EXERCISE_DATASET.name}
-                      onPress={() => {
-                        void openExternal(EXERCISE_DATASET.url);
-                      }}
-                    >
-                      {''}
-                    </InlineLink>
-                  ),
-                }}
-              />
-            </Text>
+                  </PressTarget>
+                  {set.recordedDisplayName != null ? (
+                    <Txt role="caption" tone="secondary">
+                      {t('strength.recordedAs', { name: set.recordedDisplayName })}
+                    </Txt>
+                  ) : null}
+                </View>
+              );
+            })}
           </View>
-          <View style={styles.infoRow}>
-            <View
-              style={[
-                styles.infoDot,
-                { backgroundColor: bodyDiagram[isDark ? 'dark' : 'light'].secondary },
-              ]}
-            />
-            <Text style={[styles.infoText, isDark && styles.infoTextDark]}>
-              <Trans
-                i18nKey={hasSex ? 'strength.bodyTypeFromProfile' : 'strength.bodyTypeDefault'}
-                values={{ bodyType }}
-                components={{
-                  type: <Txt role="captionBold">{''}</Txt>,
-                }}
-              />
-            </Text>
-          </View>
-        </Card>
-      </View>
-    </>
+        );
+      })}
+    </View>
   );
 }
 
-// The dataset the muscle groups come from. Its name is the project's own and
-// reads the same in every language.
-const EXERCISE_DATASET = {
-  name: 'free-exercise-db',
-  url: 'https://github.com/yuhonas/free-exercise-db',
-} as const;
+interface ExerciseHeadingProps {
+  groupIdx: number;
+  name: string;
+  isDark: boolean;
+  onOpenHistory: () => void;
+  /** Absent on a session recorded on the phone, which is edited through its own session. */
+  onChange?: (() => void) | undefined;
+  /** Absent when no set of the group carries a correction. */
+  onRevert?: (() => void) | undefined;
+}
+
+/** One exercise's heading: the whole row opens its history, a trailing overflow holds the edits. */
+function ExerciseHeading({
+  groupIdx,
+  name,
+  isDark,
+  onOpenHistory,
+  onChange,
+  onRevert,
+}: ExerciseHeadingProps) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const ink = isDark ? darkColors.textSecondary : colors.textSecondary;
+
+  const entries: MenuPopupAction[] = [];
+  if (onChange) {
+    entries.push({
+      key: 'change',
+      testID: `exercise-change-${groupIdx}`,
+      label: t('strength.changeExercise'),
+      icon: 'swap-horizontal',
+      onPress: onChange,
+    });
+  }
+  if (onRevert) {
+    entries.push({
+      key: 'revert',
+      testID: `exercise-revert-${groupIdx}`,
+      label: t('strength.revertCorrection'),
+      icon: 'undo',
+      onPress: onRevert,
+    });
+  }
+
+  return (
+    <View style={styles.heading}>
+      {/* press-area: the heading row opens the exercise's history */}
+      <PressTarget
+        testID={`exercise-history-${groupIdx}`}
+        accessibilityRole="button"
+        accessibilityLabel={t('strength.openExerciseHistory', { exercise: name })}
+        onPress={onOpenHistory}
+        style={styles.headingRow}
+      >
+        <Text style={[styles.exerciseName, isDark && styles.textDark]}>{name}</Text>
+        <Icon name="chevron-right" size={iconSize.md} color={ink} />
+      </PressTarget>
+      {entries.length > 0 ? (
+        <MenuPopup
+          title={name}
+          entries={entries}
+          visible={open}
+          closeOnSelect
+          onDismiss={() => setOpen(false)}
+        >
+          <IconButton
+            testID={`exercise-overflow-${groupIdx}`}
+            accessibilityLabel={t('strength.exerciseActions')}
+            onPress={() => setOpen(true)}
+          >
+            <Icon name="dots-vertical" size={iconSize.md} color={ink} />
+          </IconButton>
+        </MenuPopup>
+      ) : null}
+    </View>
+  );
+}
 
 /** Column widths in ems of a set row's figures: a set number, a rep count, a time such as "1:30". */
+// The least height a set row is drawn at; an editable row reaches the tap minimum through slop.
+const SET_ROW_MIN_HEIGHT = 40;
+const SET_ROW_SLOP = slopToMinTapTarget(SET_ROW_MIN_HEIGHT);
 const SET_COLUMN_EMS = 2;
 const REPS_COLUMN_EMS = 2.75;
 const TIME_COLUMN_EMS = 3.3;
 
 const styles = StyleSheet.create({
-  headingActions: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, flexWrap: 'wrap' },
+  heading: { flexDirection: 'row', alignItems: 'center' },
+  headingRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: MIN_TAP_TARGET.android,
+  },
+  selectionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.xs,
+  },
   frame: {
     marginBottom: spacing.sm,
   },
@@ -489,7 +497,8 @@ const styles = StyleSheet.create({
   },
   setRow: {
     flexDirection: 'row',
-    paddingVertical: spacing.xsPlus,
+    alignItems: 'center',
+    minHeight: SET_ROW_MIN_HEIGHT,
   },
   setRowBorder: {
     borderTopWidth: stroke.hairline,
@@ -506,6 +515,9 @@ const styles = StyleSheet.create({
     width: denseExtent(typography.tableValue.fontSize, REPS_COLUMN_EMS),
     textAlign: 'center',
   },
+  colFill: {
+    flex: 1,
+  },
   colWeight: {
     flex: 1,
     textAlign: 'right',
@@ -517,32 +529,5 @@ const styles = StyleSheet.create({
   },
   textDark: {
     color: darkColors.textPrimary,
-  },
-  totalsValues: {
-    flexDirection: 'row',
-    gap: spacing.md,
-  },
-  // Info card (matches fitness tab "Understanding the metrics" pattern)
-  infoFrame: {
-    marginBottom: spacing.md,
-  },
-  infoRow: {
-    flexDirection: 'row',
-    marginBottom: spacing.sm,
-  },
-  infoDot: {
-    width: spacing.sm,
-    height: spacing.sm,
-    borderRadius: layout.borderRadiusXs,
-    marginTop: spacing.xs,
-    marginRight: spacing.xs,
-  },
-  infoText: {
-    flex: 1,
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  infoTextDark: {
-    color: darkColors.textSecondary,
   },
 });

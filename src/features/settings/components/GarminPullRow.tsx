@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { formatPullMonth } from '@/shared/net/garminPullKey';
 
-import { garminPullLine, offersPullNow, offersRetryGivenUp } from '../lib/garminPullLine';
+import { garminPullLine, offersPullNow, offersRetryGivenUp } from '../lib/garmin/garminPullLine';
 import { useGarminPull } from '../hooks/useGarminPull';
 import { Button, Row, Txt } from '@/shared/ui';
 import { ExperimentalOnly } from './ExperimentalOnly';

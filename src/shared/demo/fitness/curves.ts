@@ -1,16 +1,16 @@
-import { addLocalDays } from '@/shared/time/localDay';
+import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
 import type { PowerCurve, PaceCurve } from '@/types';
-import { DEMO_REFERENCE_DATE, getDemoReferenceDate, formatDateId } from '@/data/demo/random';
+import { DEMO_REFERENCE_DATE, getDemoReferenceDate } from '@/shared/demo/random';
 
 // Calculate deterministic date range (42 days before reference date)
 const referenceDate = getDemoReferenceDate();
 const startDate = addLocalDays(referenceDate, -42);
-const paceCurveStartDate = formatDateId(startDate);
+const paceCurveStartDate = formatLocalDate(startDate);
 
 // Generate demo activity IDs for curve best efforts
 function demoDateOffset(daysBack: number): string {
   const d = addLocalDays(referenceDate, -daysBack);
-  return formatDateId(d);
+  return formatLocalDate(d);
 }
 
 // Realistic power curve for a ~250W FTP rider

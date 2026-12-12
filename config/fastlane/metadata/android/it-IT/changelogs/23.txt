@@ -1,7 +1,0 @@
-v0.3.4
-
-• I PR dei percorsi confrontano solo tentativi nella stessa direzione
-• I PR delle sezioni usano il ritmo più veloce anziché il tempo più breve
-• L'asse Y del grafico percorso mostra il tempo (più breve = più alto)
-• Il badge PR sulle schede attività mostra il formato delta PR+Xs
-• PR coerente su badge, grafici e viste di dettaglio

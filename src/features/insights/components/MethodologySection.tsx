@@ -1,10 +1,9 @@
+import type { RoutePath } from '@/shared/app/navigation';
 import React, { useCallback, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import { navigateTo } from '@/shared/app/navigation';
-import { fromInsightsPath } from '@/shared/app/sectionOrigin';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import type { DataPoint, Insight } from '@/types';
 import { Card, Row, Txt } from '@/shared/ui';
@@ -12,6 +11,7 @@ import { CollapsibleSection } from '@/shared/ui/CollapsibleSection';
 import { DataPointRow } from './DataPointRow';
 import { RankingFactorsGroup } from './RankingFactorsGroup';
 import { dataLinkLabel, insightDataTarget } from '../lib/dataLink';
+import { followInsightLink } from '../lib/followLink';
 import { timeMethodKey } from '../lib/timeMethod';
 import type { TFunc } from '../types';
 
@@ -108,6 +108,7 @@ export const MethodologySection = React.memo(function MethodologySection({
           {dataTarget ? (
             <DataLink
               target={dataTarget}
+              insightId={insight.id}
               onLeave={onLeave}
               label={dataLinkLabel(insight, dataTarget, t as unknown as TFunc)}
               isDark={isDark}
@@ -131,19 +132,21 @@ const FormulaBlock = React.memo(function FormulaBlock({ formula }: { formula: st
 /** The row that opens the screen the card's numbers were taken from. */
 const DataLink = React.memo(function DataLink({
   target,
+  insightId,
   onLeave,
   label,
   isDark,
 }: {
-  target: string;
+  target: RoutePath;
+  insightId: string;
   onLeave: (() => void) | undefined;
   label: string;
   isDark: boolean;
 }) {
-  const handlePress = useCallback(() => {
-    onLeave?.();
-    navigateTo(fromInsightsPath(target));
-  }, [onLeave, target]);
+  const handlePress = useCallback(
+    () => followInsightLink(target, onLeave, insightId),
+    [insightId, onLeave, target]
+  );
 
   return (
     <Row

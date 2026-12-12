@@ -1,0 +1,257 @@
+use super::*;
+
+/// The lowest zoom a missing tile is drawn at when the map asks for it: the
+/// first zoom the pass leaves undrawn.
+///
+/// Deep tiles are most of the tree and each holds only the tracks that pass
+/// through it, so one is drawn in the time the map waits for it. A shallower
+/// tile holds more of the library the higher it goes, so a miss there stays a
+/// hole the pass fills.
+pub const ON_REQUEST_MIN_ZOOM: u8 = ON_REQUEST_ZOOMS.0;
+
+/// The zooms drawn on request, read off the one heatmap configuration.
+pub(super) const ON_REQUEST_ZOOMS: (u8, u8) = {
+    let config = tiles::HeatmapConfig::DEFAULT;
+    (config.pass_max_zoom + 1, config.max_zoom)
+};
+
+/// One heatmap tile's PNG bytes, or `None` when the athlete has the heatmap
+/// off, the tile holds no heat, or it is shallower than
+/// [`ON_REQUEST_MIN_ZOOM`] and the pass has not drawn it yet.
+///
+/// A deep tile no pass has drawn is drawn here, from the stored tracks whose
+/// bounds reach it, and written for the next read. A miss is not a failure:
+/// heatmap tiles are generated from local GPS rather than fetched, so "not
+/// drawn yet" is the ordinary answer and the caller turns it into a 404.
+pub fn heatmap_tile_bytes(z: u8, x: u32, y: u32) -> Option<Vec<u8>> {
+    let wipes = TILE_WIPES.load(Ordering::Acquire);
+    let source = heatmap_source()?;
+    let base = Path::new(&source.dir);
+    let deep = on_request_zooms().contains(&z);
+    if let Some(drawn) = read_drawn_tile(base, z, x, y) {
+        if deep {
+            crate::persistence::deep_tiles::tile_read(base, on_request_zooms(), (z, x, y));
+        }
+        return drawn;
+    }
+    if !deep {
+        return None;
+    }
+    count_on_request(|c| c.misses += 1);
+    // A second ask for a tile being drawn waits for that draw and reads what
+    // it wrote, rather than drawing the same tile again beside it.
+    let _flight = TileDraw::claim((z, x, y));
+    if let Some(drawn) = read_drawn_tile(base, z, x, y) {
+        crate::persistence::deep_tiles::tile_read(base, on_request_zooms(), (z, x, y));
+        return drawn;
+    }
+    let png = draw_tile_on_request(&source, z, x, y)?;
+    match keep_tile_drawn_on_request(&source, wipes, (z, x, y), png.as_deref()) {
+        Kept::Written | Kept::NotWritten => png,
+        Kept::Withdrawn => None,
+    }
+}
+
+pub(super) fn on_request_zooms() -> std::ops::RangeInclusive<u8> {
+    ON_REQUEST_ZOOMS.0..=ON_REQUEST_ZOOMS.1
+}
+
+/// What the set holds for a tile: `Some(Some(bytes))` drawn with heat,
+/// `Some(None)` drawn and empty, `None` never drawn.
+pub(super) fn read_drawn_tile(base: &Path, z: u8, x: u32, y: u32) -> Option<Option<Vec<u8>>> {
+    let path = base
+        .join(z.to_string())
+        .join(x.to_string())
+        .join(format!("{}.png", y));
+    if let Ok(bytes) = std::fs::read(path) {
+        return Some((!bytes.is_empty()).then_some(bytes));
+    }
+    tiles::tile_exists(base, z, x, y).then_some(None)
+}
+
+/// Draw one tile from the tracks that reach it, as the pass draws it.
+/// `Some(None)` when no heat falls in it, `None` when the tracks could not be
+/// read.
+pub(super) fn draw_tile_on_request(
+    source: &HeatmapSource,
+    z: u8,
+    x: u32,
+    y: u32,
+) -> Option<Option<Vec<u8>>> {
+    let reaching = activities_reaching_tile(&source.bounds, &source.hidden, z, x, y);
+    count_on_request(|c| c.tracks_loaded += reaching.len());
+    let tracks = if reaching.is_empty() {
+        LoadedTracksById::new()
+    } else {
+        with_track_reader(&source.db_path, |conn| {
+            bulk_load_tracks(conn, &reaching).map(|loaded| loaded.tracks)
+        })??
+    };
+    // The pass gives a tile the tracks whose walk at its zoom holds it, and
+    // the same set here keeps the two draws of one tile the same picture.
+    let drawn: Vec<&tiles::ProjectedTrack> = tracks
+        .values()
+        .filter(|track| !track.is_empty() && track.tiles_along(z).contains(&(x, y)))
+        .map(|track| track.as_ref())
+        .collect();
+    #[cfg(any(test, feature = "synthetic"))]
+    {
+        let held = TILE_DRAW_HOLD.lock_recover().take();
+        if let Some((reached, release)) = held {
+            let _ = reached.send(());
+            let _ = release.recv();
+        }
+    }
+    count_on_request(|c| c.draws += 1);
+    Some(tiles::draw_heatmap_tile(z, x, y, &drawn))
+}
+
+/// The activities whose bounds can put ink in a tile: the tile is inside the
+/// box's tile range with the one-tile halo a point's stroke can bleed into.
+pub(super) fn activities_reaching_tile(
+    index: &rstar::RTree<crate::persistence::ActivityBoundsEntry>,
+    hidden: &HashSet<String>,
+    z: u8,
+    x: u32,
+    y: u32,
+) -> Vec<(String, Bounds)> {
+    // The tile and every neighbour, which is the widest a reach can be, read
+    // off the index; the exact reach is tested on what that returns.
+    let west = tiles::tile_x_to_lon(f64::from(x.saturating_sub(1)), z);
+    let east = tiles::tile_x_to_lon(f64::from(x) + 2.0, z);
+    let north = tiles::tile_y_to_lat(f64::from(y.saturating_sub(1)), z);
+    let south = tiles::tile_y_to_lat(f64::from(y) + 2.0, z);
+    let around = rstar::AABB::from_corners([west, south], [east, north]);
+    index
+        .locate_in_envelope_intersecting(&around)
+        .filter(|entry| !hidden.contains(&entry.activity_id))
+        .filter(|entry| {
+            let b = &entry.bounds;
+            let reach =
+                tiles::reach_range_for_bounds(b.min_lat, b.max_lat, b.min_lng, b.max_lng, z);
+            x >= reach.x0 && x <= reach.x1 && y >= reach.y0 && y <= reach.y1
+        })
+        .map(|entry| (entry.activity_id.clone(), entry.bounds))
+        .collect()
+}
+
+/// A read-only connection to `db_path`: the pool's when it is bound to that
+/// database, else one of the draw's own.
+pub(in crate::persistence) fn with_track_reader<R>(
+    db_path: &str,
+    f: impl FnOnce(&Connection) -> R,
+) -> Option<R> {
+    if crate::persistence::read_pool::binding().is_some_and(|(_, bound)| bound == db_path) {
+        return crate::persistence::read_pool::with_read_conn(f);
+    }
+    match crate::persistence::read_pool::open_reader(db_path) {
+        Ok(conn) => Some(f(&conn)),
+        Err(e) => {
+            log::warn!("[heatmap] Could not open the tracks to draw a tile: {e}");
+            None
+        }
+    }
+}
+
+/// What became of a tile drawn on request.
+pub(super) enum Kept {
+    Written,
+    /// The catalogue moved while it was drawn, so it may be short a track or
+    /// hold a removed one. It is shown, and drawn again on the next ask.
+    NotWritten,
+    /// The heatmap was turned off, moved or wiped while it was drawn.
+    Withdrawn,
+}
+
+/// Write a tile drawn on request, unless what it was drawn from is gone.
+///
+/// Under the wipe gate, so a wipe cannot start between the check and the
+/// write, and against the wipe count, so one that ran during the draw is seen
+/// though it has ended. A sweep runs after the catalogue it changes is
+/// published, so a write made before that publish is swept with the rest.
+pub(super) fn keep_tile_drawn_on_request(
+    drawn_from: &Arc<HeatmapSource>,
+    wipes: u64,
+    (z, x, y): TileKey,
+    png: Option<&[u8]>,
+) -> Kept {
+    let _gate = match TILE_WIPE_GATE.try_read() {
+        Ok(gate) => gate,
+        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+        Err(TryLockError::WouldBlock) => return Kept::Withdrawn,
+    };
+    if TILE_WIPES.load(Ordering::Acquire) != wipes {
+        return Kept::Withdrawn;
+    }
+    let Some(now) = heatmap_source() else {
+        return Kept::Withdrawn;
+    };
+    if now.dir != drawn_from.dir {
+        return Kept::Withdrawn;
+    }
+    if !Arc::ptr_eq(&now, drawn_from) {
+        return Kept::NotWritten;
+    }
+    let base = Path::new(&drawn_from.dir);
+    let written = match png {
+        Some(png) => tiles::save_tile(base, z, x, y, png),
+        None => tiles::mark_tile_empty(base, z, x, y),
+    };
+    match written {
+        Ok(()) => {
+            // Under the wipe gate, so an eviction never runs beside a clear.
+            crate::persistence::deep_tiles::tile_drawn(
+                base,
+                on_request_zooms(),
+                (z, x, y),
+                deep_tile_budget(),
+            );
+            Kept::Written
+        }
+        Err(e) => {
+            log::warn!("[heatmap] Could not keep the tile drawn on request: {e}");
+            Kept::NotWritten
+        }
+    }
+}
+
+/// The deep tiles being drawn on request, one draw each.
+pub(super) static TILE_DRAWS: Mutex<BTreeSet<TileKey>> = Mutex::new(BTreeSet::new());
+
+/// Signalled when a draw in [`TILE_DRAWS`] ends.
+pub(super) static TILE_DRAW_ENDED: Condvar = Condvar::new();
+
+/// The one draw of a tile under way, held until it is written or given up.
+pub(super) struct TileDraw(TileKey);
+
+impl TileDraw {
+    /// Wait out a draw of `key` already under way, then take it.
+    fn claim(key: TileKey) -> Self {
+        let held = TILE_DRAWS.lock_recover();
+        let mut held = TILE_DRAW_ENDED
+            .wait_while(held, |drawing| drawing.contains(&key))
+            .unwrap_or_else(|e| e.into_inner());
+        held.insert(key);
+        TileDraw(key)
+    }
+}
+
+impl Drop for TileDraw {
+    fn drop(&mut self) {
+        TILE_DRAWS.lock_recover().remove(&self.0);
+        TILE_DRAW_ENDED.notify_all();
+    }
+}
+
+/// What the on-request draw did, so a test can count it rather than time it.
+/// Counted only in the test lanes.
+#[doc(hidden)]
+#[derive(Debug, Default, Clone, Copy)]
+pub struct OnRequestCounts {
+    /// Asks for a deep tile the set did not hold.
+    pub misses: usize,
+    /// Tiles drawn.
+    pub draws: usize,
+    /// Tracks read from the database to draw them.
+    pub tracks_loaded: usize,
+}

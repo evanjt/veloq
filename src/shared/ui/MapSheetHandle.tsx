@@ -16,10 +16,13 @@ import { colors, darkColors, layout, slopToMinTapTarget, spacing } from '@/theme
 
 import { PressTarget } from './PressTarget';
 
+/** The width of the grabber bar the sheet draws or the platform draws in its place. */
+export const HANDLE_BAR_WIDTH = spacing.xl;
+
 const STOP_ACTIONS = [{ name: 'increment' }, { name: 'decrement' }];
 
 /** The handle area's drawn height: the padding above and below the bar, and the bar. */
-const HANDLE_AREA_HEIGHT = spacing.md + spacing.xs + spacing.sm;
+export const HANDLE_AREA_HEIGHT = spacing.md + spacing.xs + spacing.sm;
 
 export function MapSheetHandle({ sheetKey, drawn }: { sheetKey: string; drawn: boolean }) {
   const { t } = useTranslation();
@@ -139,7 +142,7 @@ const styles = StyleSheet.create({
     paddingBottom: 0,
   },
   handle: {
-    width: spacing.xl,
+    width: HANDLE_BAR_WIDTH,
     height: spacing.xs,
     borderRadius: layout.borderRadiusFull,
   },

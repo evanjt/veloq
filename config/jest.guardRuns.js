@@ -53,6 +53,7 @@ function runnerGuards() {
 /**
  * Whether a guard reads its root from its working directory, `--root` or a
  * positional path. A shell guard reads the working directory through git.
+ * `guardRoot` reads `--root` and otherwise the repository the guard sits in.
  */
 function takesFixtureRoot(script) {
   const held = state();
@@ -62,10 +63,25 @@ function takesFixtureRoot(script) {
     held.rooted.set(
       script,
       script.endsWith('.sh') ||
-        /'--root'|process\.cwd\(|process\.argv(\[2\]|\.slice\(2\))/.test(source)
+        /'--root'|guardRoot\(|process\.cwd\(|process\.argv(\[2\]|\.slice\(2\))/.test(source)
     );
   }
   return held.rooted.get(script);
+}
+
+/**
+ * Whether a guard takes its root from `--root` alone. Its working directory
+ * does not choose the repository it judges, so only a fixture root given with
+ * `--root` makes a run of it a fixture run.
+ */
+function rootFromFlagOnly(script) {
+  const held = state();
+  held.flagOnly ??= new Map();
+  if (!held.flagOnly.has(script)) {
+    const source = readFileSync(join(REPO, script), 'utf8');
+    held.flagOnly.set(script, /\bguardRoot\(/.test(source));
+  }
+  return held.flagOnly.get(script);
 }
 
 /** The runner lists guards without running them under these flags. */
@@ -121,8 +137,9 @@ function wholeRepoGuardRun(tokens, cwd) {
   if (at === -1) return null;
   // A guard that roots itself reads this repository from anywhere.
   if (!takesFixtureRoot(relative(REPO, resolve(dir, strings[at])))) return strings[at];
-  if (!inside(REPO, dir)) return null;
   const fixture = strings.slice(at + 1).some((token) => isAbsolute(token) && !inside(REPO, token));
+  if (!rootFromFlagOnly(relative(REPO, resolve(dir, strings[at]))) && !inside(REPO, dir))
+    return null;
   return fixture ? null : strings[at];
 }
 

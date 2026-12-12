@@ -1,3 +1,4 @@
+// Mock split: expo-router is the real router here and a recorded one in navigation.vault.test.ts
 /**
  * Scenario: a flow pushes several screens (an entry screen, a live screen, a review) and then
  * ends. Replacing only the top screen leaves the rest beneath the destination, so back from the
@@ -15,6 +16,7 @@ import { renderRouter } from 'expo-router/testing-library';
 import { router, Stack } from 'expo-router';
 
 import { replaceTo, returnTo } from '@/shared/app/navigation';
+import { testRoute } from '../__shared__/testRoute';
 
 jest.unmock('expo-router');
 
@@ -40,9 +42,9 @@ async function renderFlow(initialUrl = '/') {
 
 it('starts the live screen in place of the entry screen', async () => {
   await renderFlow();
-  await act(() => router.push('/launch'));
+  await act(() => router.push(testRoute('/launch')));
 
-  await act(() => replaceTo('/launch/kite'));
+  await act(() => replaceTo(testRoute('/launch/kite')));
 
   expect(app.getPathname()).toBe('/launch/kite');
   expect(stackNames()).toEqual(['index', 'launch/[kind]']);
@@ -50,9 +52,9 @@ it('starts the live screen in place of the entry screen', async () => {
 
 it('returns to the root with nothing the flow pushed left beneath it', async () => {
   await renderFlow();
-  await act(() => router.push('/launch'));
-  await act(() => router.push('/launch/kite'));
-  await act(() => router.push('/launch/summary'));
+  await act(() => router.push(testRoute('/launch')));
+  await act(() => router.push(testRoute('/launch/kite')));
+  await act(() => router.push(testRoute('/launch/summary')));
 
   await act(() => returnTo('/'));
 

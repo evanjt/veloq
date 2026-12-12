@@ -898,7 +898,7 @@ mod tests {
     fn a_date_between_or_before_figures_answers_the_file_it_falls_under() {
         // (label, files recorded in order as (days back, FTP, HR),
         //  reads as (days back, expected FTP))
-        let cases: Vec<(&str, Vec<(i64, f64, f64)>, Vec<(i64, f64)>)> = vec![
+        let cases = vec![
             (
                 "a_date_between_two_files_answers_the_earlier_file",
                 vec![(10, 240.0, 170.0), (20, 251.0, 177.0)],
@@ -1292,6 +1292,38 @@ mod tests {
         assert_eq!(
             figure(&screen, "Ride", Field::Ftp),
             (Some(240.0), Some(Source::File))
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_thresholds_screen_lists_a_runs_pace_before_its_power_and_heart_rates() {
+        use crate::FfiThresholdField as Field;
+        let conn = settings_db();
+        let screen = crate::persistence::screens::thresholds_screen_at(&conn, 20 * DAY);
+        let order = |sport: &str| -> Vec<Field> {
+            screen
+                .sports
+                .iter()
+                .find(|s| s.sport == sport)
+                .unwrap()
+                .figures
+                .iter()
+                .map(|f| f.field)
+                .collect()
+        };
+        assert_eq!(
+            order("Run"),
+            vec![
+                Field::ThresholdPace,
+                Field::Ftp,
+                Field::ThresholdHr,
+                Field::MaxHr
+            ]
+        );
+        assert_eq!(
+            order("Ride"),
+            vec![Field::Ftp, Field::ThresholdHr, Field::MaxHr]
         );
     }
 

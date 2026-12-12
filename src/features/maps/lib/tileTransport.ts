@@ -11,6 +11,7 @@
  */
 import { AppState, Platform } from 'react-native';
 
+import { basemapStore } from '@/shared/native/basemapStore';
 import { LIBERTY_SOURCES } from '@/features/maps/styles/liberty/sources';
 import { TERRAIN_UPSTREAM_TEMPLATE } from './terrainTemplate';
 import type { MapBase } from '@/theme';
@@ -72,8 +73,6 @@ export function tileExtension(template: string): string {
  * tiles over them by `(x + y) % n`.
  */
 function tilePrefixes(): string[] | null {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { basemapStore } = require('veloqrs') as typeof import('veloqrs');
   if (Platform.OS !== 'android') return [`${nativeTilePrefix()}/`];
   const listener = basemapStore().tileListener();
   if (!listener || listener.ports.length === 0) return null;
@@ -97,11 +96,8 @@ export function nativeTileUrls(
 ): string[] | null {
   let prefixes: string[] | null;
   try {
-    // Required lazily, not imported: `veloqrs` reaches the Turbo Module at
-    // import time, and a style is built in tests and on web where that module
-    // does not exist. Answering null there leaves the style on its handler.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { basemapStore } = require('veloqrs') as typeof import('veloqrs');
+    // A style is built in tests and on web, where the store does not exist.
+    // Answering null there leaves the style on its handler.
     prefixes = tilePrefixes();
     if (!prefixes) return null;
     basemapStore().setSourceTemplate(source, template);
@@ -144,8 +140,6 @@ export interface CompositeProvider {
  */
 export function registerCompositeSource(source: string, providers: CompositeProvider[]): boolean {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { basemapStore } = require('veloqrs') as typeof import('veloqrs');
     const store = basemapStore();
     for (const provider of providers) store.setSourceTemplate(provider.source, provider.template);
     store.setCompositeSource(
@@ -199,8 +193,6 @@ export function registerTileListenerResume(): () => void {
   const foreground = AppState.addEventListener('change', (state) => {
     if (state !== 'active') return;
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { basemapStore } = require('veloqrs') as typeof import('veloqrs');
       basemapStore().tileListener();
     } catch {
       // No module here, which is the test bench. Nothing to bind.
@@ -258,8 +250,6 @@ export function handOverGroundTemplates(): void {
   const vector: keyof typeof LIBERTY_SOURCES = 'openmaptiles';
   const ground: keyof typeof LIBERTY_SOURCES = 'ne2_shaded';
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { basemapStore } = require('veloqrs') as typeof import('veloqrs');
     const store = basemapStore();
     store.setSourceTemplate(vector, LIBERTY_SOURCES[vector].url);
     store.setSourceTemplate(ground, LIBERTY_SOURCES[ground].tiles[0]);

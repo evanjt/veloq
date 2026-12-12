@@ -5,7 +5,8 @@ use super::{
     ActivitySportMapping, start_fetch_and_store_with_fetcher, take_fetch_and_store_result,
 };
 use crate::governor::{AuthMethod, Governor, NoopPolicy};
-use crate::http::{ActivityFetcher, DownloadPriority};
+use crate::net::tracks::fetcher::ActivityFetcher;
+use crate::net::tracks::queue::DownloadPriority;
 use crate::net::transport::Transport;
 use crate::test_globals::read_while_writer_holds;
 

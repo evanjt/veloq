@@ -31,7 +31,7 @@ const MEASURED = [
  * field gains a unit by declaring one in the engine, and this figure drops with it; a new
  * numeric field without a unit fails until it declares one.
  */
-const UNITLESS_FIGURE = 48;
+const UNITLESS_FIGURE = 47;
 
 type Property = {
   type?: string;

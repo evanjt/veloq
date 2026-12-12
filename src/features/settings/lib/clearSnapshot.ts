@@ -15,8 +15,8 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { withAwakeDeadline } from '@/shared/async/awakeDeadline';
 import { openLibrary } from '@/shared/storage/routeDbLocation';
 
-import { inBackupSlot } from './backupSlot';
-import { clearDatabaseSidecars } from './databaseSidecars';
+import { inBackupSlot } from './backup/backupSlot';
+import { clearDatabaseSidecars } from './backup/databaseSidecars';
 
 /** The rollback copy's suffix, written beside the database it guards. */
 const SNAPSHOT_SUFFIX = '.clear-bak';
@@ -40,7 +40,7 @@ export async function deleteClearSnapshot(dbPath: string): Promise<void> {
  * The ceiling runs on the awake clock: a suspension stops the waiting and not
  * the copy.
  */
-export const CLEAR_SNAPSHOT_TIMEOUT_MS = 5 * 60 * 1000;
+const CLEAR_SNAPSHOT_TIMEOUT_MS = 5 * 60 * 1000;
 
 interface SnapshotEngine {
   writeClearSnapshot(destPath: string): Promise<void>;

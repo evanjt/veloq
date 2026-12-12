@@ -1,0 +1,82 @@
+name: Maestro report
+description: Upload a Maestro run's report, publish its junit results as a check, fail on a crash of the app and summarise a failed run
+
+# The Android gate and map shards, the Android sweep and the iOS map gate finish
+# the same way. The report goes up under the artifact name the caller gives, the
+# junit results reach the run as a check, the app is checked for a crash (the
+# captured logcat on an emulator, the DiagnosticReports on a simulator), and a
+# failed run is summarised on the run page. A caller runs this with if: always(),
+# and the steps here carry their own always(), since a composite's steps otherwise
+# stop at the first earlier failure. The ANR check stays in the caller's workflow
+# file, where scripts/lint-workflows.mjs reads it.
+
+inputs:
+  artifact:
+    description: "Name the report uploads under, in full"
+    required: true
+  paths:
+    description: "Report files and directories to upload, one per line"
+    required: true
+  junit:
+    description: "The junit report the check is published from and the failure summary reads"
+    required: true
+  check-name:
+    description: "Name of the check the junit results are published under"
+    required: true
+  debug-dir:
+    description: "The Maestro debug output directory the failure summary reads"
+    required: true
+  platform:
+    description: "android checks the captured logcat for a crash of the app, ios checks the simulator's DiagnosticReports for a crash of the production app"
+    required: false
+    default: "android"
+  retention-days:
+    description: "Days the report is kept"
+    required: false
+    # Ninety days, the most GitHub allows, because these few kilobytes are the
+    # flake evidence: promotion out of the flaky lane needs twenty runs and the
+    # gate runs about daily. The debug bundle keeps its week.
+    default: "90"
+  failed:
+    description: "The MAESTRO_FAILED value a Maestro step leaves, 'true' when a flow failed"
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Upload test report
+      if: always()
+      uses: actions/upload-artifact@v6
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ inputs.paths }}
+        retention-days: ${{ inputs.retention-days }}
+
+    - name: Publish test results
+      if: always()
+      uses: mikepenz/action-junit-report@6ef3fdcfcd5f0b5d14df3e659ef19b8c6820f93d # v6
+      with:
+        report_paths: ${{ inputs.junit }}
+        check_name: ${{ inputs.check-name }}
+        fail_on_failure: false
+
+    - name: Fail on a crash of our own app
+      if: always() && inputs.platform == 'android'
+      shell: bash
+      run: node scripts/check-app-crashes.mjs --logcat /tmp/logcat.txt --package com.veloq.app
+
+    - name: Fail on a crash of the production app
+      if: always() && inputs.platform == 'ios'
+      shell: bash
+      run: node scripts/check-app-crashes.mjs --ios-reports "$HOME/Library/Logs/DiagnosticReports" --process Veloq
+
+    # The failed flows, the last screenshot and the app's crash lines, on the
+    # run page rather than in the artifact.
+    - name: Summarise the failure
+      if: always() && inputs.failed == 'true'
+      shell: bash
+      env:
+        JUNIT: ${{ inputs.junit }}
+        DEBUG_DIR: ${{ inputs.debug-dir }}
+      run: node scripts/maestro-failure-summary.mjs --report "$JUNIT" --debug "$DEBUG_DIR" --logcat /tmp/logcat.txt

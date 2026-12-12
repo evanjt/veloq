@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { ExtendedBodyPart } from 'react-native-body-highlighter';
+import type { ParseKeys, TFunction } from 'i18next';
 import {
   strength,
   type StrengthStart as StrengthStartKind,
@@ -11,28 +12,18 @@ import {
 
 import { useAthlete, useTheme } from '@/shared/app';
 import { StrengthCardBodies } from '@/features/strength';
+import { BODY_BOX } from '@/features/strength/light';
 import { Button } from '@/shared/ui/Button';
-import { Icon, type IconName } from '@/shared/ui/Icon';
 import { Card } from '@/shared/ui/Card';
+import { Row } from '@/shared/ui/Row';
+import { RowGroup } from '@/shared/ui/RowGroup';
 import { SectionTitle } from '@/shared/ui/SectionTitle';
-import { stackStyle } from '@/shared/ui/Stack';
 import { useBottomClearance } from '@/shared/ui/tabBarClearance';
-import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
+import { colors, darkColors, sizes, spacing, typography } from '@/theme';
 
-const BODY_SCALE = 0.2;
-
-const CARD_ROW = stackStyle({ row: true, gap: 'sm' });
-
-const EQUIPMENT_ICON: Record<string, IconName> = {
-  barbell: 'weight-lifter',
-  dumbbell: 'dumbbell',
-  kettlebell: 'kettlebell',
-  cable: 'cable-data',
-  machine: 'cog',
-  band: 'lasso',
-  bodyweight: 'human-handsup',
-  other: 'dots-horizontal',
-};
+/** The front and back figures share one square thumbnail, so a row is 72 dp with its padding. */
+const THUMBNAIL = sizes.iconTileLg;
+const BODY_SCALE = THUMBNAIL / BODY_BOX.height;
 
 interface StrengthStartProps {
   start: (from: StrengthStartKind) => unknown;
@@ -41,6 +32,38 @@ interface StrengthStartProps {
   onLogPast?: () => void;
   /** Today's planned workout for this recording, when it has lines to start from. */
   plan?: { name: string; lines: string[]; start: (lines: string[]) => unknown } | null;
+}
+
+/** The equipment slugs the engine sends. Any other slug is named as `other`. */
+const EQUIPMENT_SLUGS = new Set([
+  'barbell',
+  'dumbbell',
+  'kettlebell',
+  'cable',
+  'machine',
+  'band',
+  'bodyweight',
+  'other',
+]);
+
+/**
+ * A group's equipment named in words, in the engine's order: the first name as the locale writes
+ * it, the rest lower-cased, except in German where nouns keep their capital.
+ */
+function equipmentNames(equipment: readonly string[], t: TFunction, language: string): string {
+  const lowerCase = !language.startsWith('de');
+  return equipment
+    .map((slug) => (EQUIPMENT_SLUGS.has(slug) ? slug : 'other'))
+    .map((slug, index) => {
+      const name = t(`strength.picker.equipment.${slug}` as ParseKeys);
+      return index === 0 || !lowerCase ? name : name.toLocaleLowerCase(language);
+    })
+    .join(', ');
+}
+
+/** The equipment names lead the caption, before the days and the count, when there are any. */
+function groupCaption(names: string, rest: string): string {
+  return names ? `${names} · ${rest}` : rest;
 }
 
 function GroupCard({
@@ -54,7 +77,7 @@ function GroupCard({
   gender: 'male' | 'female';
   onPress: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
   const names = group.exerciseNames.join(', ');
@@ -66,37 +89,30 @@ function GroupCard({
       })),
     [group.muscles]
   );
+  const caption = groupCaption(
+    equipmentNames(group.equipment, t, i18n.language),
+    t('strength.recorder.groupCaption', {
+      when: t('strength.recorder.groupAgo', { count: group.lastDoneDays }),
+      done: t('strength.recorder.groupDone', { count: group.times }),
+    })
+  );
   return (
-    <Card
-      variant="flat"
-      padding="sm"
+    <Row
       testID={`strength-start-group-${index}`}
-      accessibilityRole="button"
+      behaviour="act"
       accessibilityLabel={t('strength.recorder.startFrom', { name: names })}
       onPress={onPress}
-      style={CARD_ROW}
     >
       <StrengthCardBodies muscles={muscles} gender={gender} scale={BODY_SCALE} />
       <View style={styles.cardText}>
-        <Text style={[styles.names, { color: palette.textPrimary }]}>{names}</Text>
-        <View style={styles.meta}>
-          {group.equipment.map((kind) => (
-            <Icon
-              key={kind}
-              name={EQUIPMENT_ICON[kind] ?? 'dots-horizontal'}
-              size={iconSize.sm}
-              color={palette.textSecondary}
-            />
-          ))}
-          <Text style={[styles.caption, { color: palette.textSecondary }]}>
-            {t('strength.picker.daysAgo', { count: group.lastDoneDays })}
-          </Text>
-          <Text style={[styles.caption, { color: palette.textSecondary }]}>
-            {t('strength.recorder.groupTimes', { count: group.times })}
-          </Text>
-        </View>
+        <Text numberOfLines={2} style={[styles.names, { color: palette.textPrimary }]}>
+          {names}
+        </Text>
+        <Text numberOfLines={1} style={[styles.caption, { color: palette.textSecondary }]}>
+          {caption}
+        </Text>
       </View>
-    </Card>
+    </Row>
   );
 }
 
@@ -141,37 +157,44 @@ export function StrengthStart({ start, refused, plan, onLogPast }: StrengthStart
         label={t('strength.recorder.startEmpty')}
         onPress={() => start({ kind: 'Blank' })}
       />
-      {onLogPast ? (
-        <Button
-          testID="strength-start-log-past"
-          variant="secondary"
-          label={t('strength.recorder.logPast')}
-          onPress={onLogPast}
-        />
-      ) : null}
       {refused ? (
         <Text style={[styles.caption, { color: palette.textSecondary }]}>
           {t('strength.recorder.refused')}
         </Text>
       ) : null}
 
-      <SectionTitle level="group" inset={false} style={styles.heading}>
-        {t('strength.recorder.previousSessions')}
-      </SectionTitle>
+      <View style={styles.previousHeader}>
+        <SectionTitle level="group" inset={false} style={styles.previousTitle}>
+          {t('strength.recorder.previousSessions')}
+        </SectionTitle>
+        {onLogPast ? (
+          <Button
+            testID="strength-start-log-past"
+            variant="ghost"
+            size="sm"
+            label={t('strength.recorder.logPast')}
+            onPress={onLogPast}
+          />
+        ) : null}
+      </View>
       {data.groups.length === 0 ? (
         <Text style={[styles.caption, { color: palette.textSecondary }]}>
           {t('strength.recorder.noHistory')}
         </Text>
       ) : (
-        data.groups.map((group, index) => (
-          <GroupCard
-            key={group.signature}
-            group={group}
-            index={index}
-            gender={gender}
-            onPress={() => start({ kind: 'Activity', id: group.latestActivityId })}
-          />
-        ))
+        <Card variant="flat" padding="none">
+          <RowGroup>
+            {data.groups.map((group, index) => (
+              <GroupCard
+                key={group.signature}
+                group={group}
+                index={index}
+                gender={gender}
+                onPress={() => start({ kind: 'Activity', id: group.latestActivityId })}
+              />
+            ))}
+          </RowGroup>
+        </Card>
       )}
 
       {data.workouts.length > 0 ? (
@@ -179,28 +202,31 @@ export function StrengthStart({ start, refused, plan, onLogPast }: StrengthStart
           <SectionTitle level="group" inset={false} style={styles.heading}>
             {t('strength.recorder.savedWorkouts')}
           </SectionTitle>
-          {data.workouts.map((workout, index) => (
-            <Card
-              key={workout.id}
-              variant="flat"
-              padding="sm"
-              testID={`strength-start-workout-${index}`}
-              accessibilityRole="button"
-              accessibilityLabel={t('strength.recorder.startFrom', { name: workout.name })}
-              onPress={() => start({ kind: 'Workout', id: workout.id })}
-              style={CARD_ROW}
-            >
-              <View style={styles.cardText}>
-                <Text style={[styles.names, { color: palette.textPrimary }]}>{workout.name}</Text>
-                <Text style={[styles.caption, { color: palette.textSecondary }]}>
-                  {t('strength.recorder.workoutSummary', {
-                    exercises: workout.exerciseCount,
-                    sets: workout.setCount,
-                  })}
-                </Text>
-              </View>
-            </Card>
-          ))}
+          <Card variant="flat" padding="none">
+            <RowGroup>
+              {data.workouts.map((workout, index) => (
+                <Row
+                  key={workout.id}
+                  testID={`strength-start-workout-${index}`}
+                  behaviour="act"
+                  accessibilityLabel={t('strength.recorder.startFrom', { name: workout.name })}
+                  onPress={() => start({ kind: 'Workout', id: workout.id })}
+                >
+                  <View style={styles.cardText}>
+                    <Text style={[styles.names, { color: palette.textPrimary }]}>
+                      {workout.name}
+                    </Text>
+                    <Text style={[styles.caption, { color: palette.textSecondary }]}>
+                      {t('strength.recorder.workoutSummary', {
+                        exercises: workout.exerciseCount,
+                        sets: workout.setCount,
+                      })}
+                    </Text>
+                  </View>
+                </Row>
+              ))}
+            </RowGroup>
+          </Card>
         </>
       ) : null}
 
@@ -209,26 +235,36 @@ export function StrengthStart({ start, refused, plan, onLogPast }: StrengthStart
           <SectionTitle level="group" inset={false} style={styles.heading}>
             {t('strength.recorder.removedWorkouts')}
           </SectionTitle>
-          {data.removed.map((workout, index) => (
-            <Card key={workout.id} variant="flat" padding="sm" style={CARD_ROW}>
-              <View style={styles.cardText}>
-                <Text style={[styles.names, { color: palette.textPrimary }]}>{workout.name}</Text>
-                <Text style={[styles.caption, { color: palette.textSecondary }]}>
-                  {t('strength.recorder.workoutSummary', {
-                    exercises: workout.exerciseCount,
-                    sets: workout.setCount,
-                  })}
-                </Text>
-              </View>
-              <Button
-                testID={`strength-start-removed-restore-${index}`}
-                size="sm"
-                variant="secondary"
-                label={t('strength.recorder.restoreWorkout')}
-                onPress={() => restore(workout.id)}
-              />
-            </Card>
-          ))}
+          <Card variant="flat" padding="none">
+            <RowGroup>
+              {data.removed.map((workout, index) => (
+                <Row
+                  key={workout.id}
+                  accessory={
+                    <Button
+                      testID={`strength-start-removed-restore-${index}`}
+                      size="sm"
+                      variant="secondary"
+                      label={t('strength.recorder.restoreWorkout')}
+                      onPress={() => restore(workout.id)}
+                    />
+                  }
+                >
+                  <View style={styles.cardText}>
+                    <Text style={[styles.names, { color: palette.textPrimary }]}>
+                      {workout.name}
+                    </Text>
+                    <Text style={[styles.caption, { color: palette.textSecondary }]}>
+                      {t('strength.recorder.workoutSummary', {
+                        exercises: workout.exerciseCount,
+                        sets: workout.setCount,
+                      })}
+                    </Text>
+                  </View>
+                </Row>
+              ))}
+            </RowGroup>
+          </Card>
         </>
       ) : null}
     </ScrollView>
@@ -238,8 +274,15 @@ export function StrengthStart({ start, refused, plan, onLogPast }: StrengthStart
 const styles = StyleSheet.create({
   content: { padding: spacing.md, gap: spacing.sm },
   heading: { marginTop: spacing.sm },
+  previousHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  previousTitle: { flex: 1, marginTop: 0, marginBottom: 0 },
   cardText: { flex: 1, gap: spacing.xs },
   names: { ...typography.bodyCompactBold },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },
   caption: { ...typography.caption },
 });

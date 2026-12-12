@@ -12,20 +12,7 @@ tags:
   - pack-recording-long
 onFlowComplete:
   - runFlow:
-      when:
-        visible:
-          id: "demo-mode-banner"
-      commands:
-        - runFlow:
-            file: helpers/open-link.yaml
-            env:
-              LINK: "veloq://"
-              TARGET: "home-screen"
-        - runFlow:
-            when:
-              visible: "(?i)discard"
-            commands:
-              - tapOn: "(?i)discard"
+      file: helpers/recording-teardown.yaml
 ---
 - runFlow:
     file: helpers/setup-demo-mode.yaml

@@ -1,11 +1,38 @@
 [workspace]
-members = ["tracematch", "veloqrs", "veloq-unseal", "veloq-link", "veloq-import", "veloq-cli", "veloq-python", "veloqrs/examples/link/rust"]
+members = ["tracematch", "veloqrs", "veloq-unseal", "veloq-link", "veloq-import", "veloq-cli", "veloq-python", "veloq-link-client"]
 resolver = "2"
 
+# The version, edition and licence the first-party client crates inherit. The
+# release check reads `version` here and refuses a client whose resolved version
+# differs from the app's, so a release bump moves this line with the app's.
+[workspace.package]
+version = "0.5.0"
+edition = "2024"
+license = "Apache-2.0"
+
+# Versions that more than one member declares, held once so a bump moves them
+# together. Members inherit with the inline form `name = { workspace = true }`,
+# which the licence coverage check reads; it does not read the dotted form.
+# Features that differ by member, or by target, stay on the member's own line.
+[workspace.dependencies]
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+getrandom = "0.4"
+zeroize = "1.9"
+unicode-normalization = { version = "0.1", default-features = false }
+aes-gcm = { version = "0.11", features = ["zeroize"] }
+base64 = "0.23"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2"
+str0m = { version = "0.25", default-features = false }
+tungstenite = "0.30"
+tempfile = "3.27"
+
 # Cargo only honours a profile declared at the workspace root. These lived in
-# veloqrs/Cargo.toml until B154, where cargo discarded them with `profiles for
-# the non root package will be ignored` and every release build, CI and shipped
-# alike, quietly took the defaults.
+# veloqrs/Cargo.toml, where cargo discarded them with `profiles for the non
+# root package will be ignored` and every release build, CI and shipped alike,
+# quietly took the defaults.
 #
 # codegen-units is the one that bites. At the default 16, whether rstar's
 # generic AABB distance methods inline into the section fold's nearest-neighbour
@@ -33,8 +60,8 @@ inherits = "release"
 lto = false
 codegen-units = 16
 
-# Full DWARF put target/debug at 188 GB. Each of the 144 integration tests links
-# the crate statically and carries its own copy of every symbol name in the dep
+# Full DWARF put target/debug at 188 GB. Each integration test links the crate
+# statically and carries its own copy of every symbol name in the dep
 # graph: 393 MB a binary, of which 163 MB is .debug_str and only 30 MB is .text.
 # Line tables keep the file and line in a test panic, which is all the backtrace
 # is read for, and unpacked debuginfo leaves the rest in the object files
@@ -44,7 +71,7 @@ debug = "line-tables-only"
 split-debuginfo = "unpacked"
 
 # The synthetic tests are detector compute, and at opt-level 0 that compute is
-# the whole CI job: 79 binaries took 33 minutes on a four-core runner and the
+# the whole CI job: the suite took 33 minutes on a four-core runner and the
 # recut test in `named_corridors` was still running 18 minutes later, so the
 # suite never finished inside its cap. Measured on 32 threads, the four slowest
 # binaries fall from 364 s to 55 s and 63 CPU-minutes to 7.6 when the

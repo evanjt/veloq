@@ -174,7 +174,7 @@ pub(crate) fn listed_from(garmin_id: i64, record: &ActivityRecord) -> ListedActi
 /// that puts it in a route, as the push does for a track it fetched itself.
 /// Best effort: the sentence is built from whatever has landed.
 pub(crate) fn ready_stored_ride(install: u64, key: &str) {
-    match crate::ffi::index_stored_track(install, key) {
+    match crate::net::tracks::run::index_stored_track(install, key) {
         Ok(_) => {
             if !crate::persistence::regroup::settle_regroup(install, super::PUSH_REGROUP_LIMIT) {
                 log::warn!("[push] {key} is announced before its route settled");

@@ -52,7 +52,8 @@ function settle(container: HTMLElement, remembered: { current: HTMLElement | nul
 export function useRoving(ref: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const container = ref.current;
-    if (!container) return undefined;
+    // A renderer without a document hands back a stand-in node with no controls to move among.
+    if (!container || typeof container.querySelectorAll !== 'function') return undefined;
     const remembered: { current: HTMLElement | null } = { current: null };
     const apply = () => settle(container, remembered);
     apply();

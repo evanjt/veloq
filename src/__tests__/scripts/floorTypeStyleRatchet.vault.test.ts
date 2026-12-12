@@ -1,6 +1,6 @@
 /**
- * Scenario: the two floor styles, `pillLabel` at 9px and `micro` at 10px, are
- * for one or two words, and a sentence set at either is the line a reader
+ * Scenario: the floor style, `micro` at 10px, is
+ * for one or two words, and a sentence set at it is the line a reader
  * cannot read at the largest text size.
  *
  * Expected behaviour: a ratchet holds each file to the floor-style reads it
@@ -43,7 +43,7 @@ function runGuard(root: string, baseline: Record<string, number>) {
 const FLOOR = `
 const styles = StyleSheet.create({
   tick: { ...typography.micro, color: colors.textSecondary },
-  badge: { fontSize: typography.pillLabel.fontSize - 1 },
+  badge: { fontSize: typography.micro.fontSize - 1 },
 });
 `;
 

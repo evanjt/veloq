@@ -13,8 +13,8 @@
 //   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH (the .p8 file)
 //   ASC_APP_ID, the app's numeric id, for `upload`
 //
-// Assets live under config/fastlane/store-assets/<folder>/{header,search}.{png,mp4}.
-// Stills are tracked. Videos are built by a command and ignored by git.
+// Assets live under artifacts/store/listing/<folder>/{header,search}.{png,mp4}.
+// artifacts/ is ignored by git, so the assets are built output and none is tracked.
 
 import { createHash, createPrivateKey, sign } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -29,7 +29,7 @@ const { planAssets } = require('../lib/app-store-asset-plan.js');
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(here, '../..');
-const ASSETS = join(ROOT, 'config/fastlane/store-assets');
+const ASSETS = join(ROOT, 'artifacts/store/listing');
 const LOCALES = join(ROOT, 'config/fastlane/metadata/ios');
 const SPECS = join(here, 'app-store-asset-specs.json');
 const API = 'https://api.appstoreconnect.apple.com';

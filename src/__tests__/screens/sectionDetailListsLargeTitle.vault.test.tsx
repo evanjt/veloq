@@ -13,7 +13,6 @@ import { render } from '@testing-library/react-native';
 
 import { headerLargeTitle } from '@/shared/app/screenHeaders';
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKey());
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-router', () => ({

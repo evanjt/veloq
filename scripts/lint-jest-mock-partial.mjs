@@ -12,14 +12,11 @@
 // both sides of those.
 
 import { join, dirname, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { trackedText, treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-
-const rootFlag = process.argv.indexOf('--root');
-const ROOT = rootFlag === -1 ? join(HERE, '..') : resolve(process.argv[rootFlag + 1]);
+const ROOT = guardRoot(import.meta.url);
 
 // Each of these throws on `jest.requireActual`, so there is nothing to spread.
 const ALLOWLIST = {
@@ -225,9 +222,32 @@ function sharedDelegation(call) {
   return null;
 }
 
+// `require('<shared>/moduleVariants').variants(key, [factory, ...])`: the factories, or null.
+function variantFactories(factory) {
+  if (!ts.isFunctionLike(factory)) return null;
+  const exprs = returned(factory);
+  if (exprs.length !== 1) return null;
+  const call = unwrap(exprs[0]);
+  if (!ts.isCallExpression(call)) return null;
+  const delegation = sharedDelegation(call);
+  if (!delegation || delegation.name !== 'variants' || !/moduleVariants$/.test(delegation.shared)) {
+    return null;
+  }
+  const list = call.arguments[1] && unwrap(call.arguments[1]);
+  return list && ts.isArrayLiteralExpression(list) ? list.elements.map(unwrap) : null;
+}
+
+// A factory that hands back `jest.requireActual('<specifier>')` itself.
+function returnsWhole(fn, specifier) {
+  if (!ts.isFunctionLike(fn)) return false;
+  const exprs = returned(fn);
+  return exprs.length > 0 && exprs.every((expr) => isRequireActualOf(unwrap(expr), specifier));
+}
+
 // config/jest.setup.js mocks these two for every suite, so a suite that mocks one the same way
 // restates the default and loads a factory for nothing. A mock that differs, by an override or
-// another shape, is a suite's own and is not counted.
+// another shape, is a suite's own and is not counted. Only a hoisted `jest.mock` is counted: a
+// `jest.doMock` that hands the default back mid-suite, after an override, is a reset.
 const COMPACT = (text) => text.replace(/\s+/g, '').replace(/,(?=[)}\]])/g, '');
 const GLOBAL_DEFAULTS = {
   veloqrs: (factory) =>
@@ -275,6 +295,7 @@ for (const file of sourceFiles()) {
       const factory = unwrap(node.arguments[1]);
       if (
         specifier in GLOBAL_DEFAULTS &&
+        node.expression.name.text === 'mock' &&
         relative(ROOT, file).startsWith('src/') &&
         GLOBAL_DEFAULTS[specifier](factory)
       ) {
@@ -290,14 +311,21 @@ for (const file of sourceFiles()) {
           return delegated;
         };
         // A name bound inside the factory shadows one bound elsewhere in the file.
-        const own = bindings(factory);
-        const local = {
-          initialisers: new Map([...scope.initialisers, ...own.initialisers]),
-          functions: new Map([...scope.functions, ...own.functions]),
+        const judge = (fn) => {
+          const own = bindings(fn);
+          const local = {
+            initialisers: new Map([...scope.initialisers, ...own.initialisers]),
+            functions: new Map([...scope.functions, ...own.functions]),
+          };
+          return ts.isFunctionLike(fn) && returnsActual(fn, specifier, local, delegate);
         };
-        const passes =
-          ts.isFunctionLike(factory) && returnsActual(factory, specifier, local, delegate);
-        if (!passes && !delegated) failures.push(`${where}  ${specifier}`);
+        // A merged suite mocks the module once with one factory per describe; each is judged as
+        // the factory it was, and one that hands back the actual module whole leaves out nothing.
+        const listed = variantFactories(factory);
+        const passes = listed
+          ? listed.every((fn) => returnsWhole(fn, specifier) || judge(fn))
+          : judge(factory);
+        if (!passes && (listed || !delegated)) failures.push(`${where}  ${specifier}`);
       }
     }
     ts.forEachChild(node, visit);

@@ -185,6 +185,19 @@ impl NetError {
     pub fn is_refusal(&self) -> bool {
         matches!(self, NetError::Deferred { .. } | NetError::RateLimited)
     }
+
+    /// The connection is gone or the server failed, so the next request will
+    /// fare no better: the request never reached the server or timed out, or
+    /// the server answered 5xx. A 404, a rate limit, a rejected credential or
+    /// a body that will not parse is upstream answering about one request,
+    /// and is not this.
+    pub fn is_connectivity(&self) -> bool {
+        match self {
+            NetError::Transport(_) => true,
+            NetError::Http { status, .. } => *status >= 500,
+            _ => false,
+        }
+    }
 }
 
 /// Pooled HTTP transport bound to one base URL and one credential.
@@ -928,6 +941,23 @@ mod tests {
         // isolated from the shared 8 req/s process governor.
         let gov = Arc::new(Governor::new(1000, Box::new(NoopPolicy)));
         Transport::with_governor(base, auth, gov).unwrap()
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn connectivity_is_a_transport_failure_or_a_server_error_and_nothing_else() {
+        let status = |status: u16| NetError::Http {
+            status,
+            body: String::new(),
+        };
+        assert!(NetError::Transport("timed out".into()).is_connectivity());
+        assert!(status(500).is_connectivity());
+        assert!(status(503).is_connectivity());
+        assert!(!status(499).is_connectivity());
+        assert!(!status(404).is_connectivity());
+        assert!(!NetError::Unauthorized.is_connectivity());
+        assert!(!NetError::RateLimited.is_connectivity());
+        assert!(!NetError::Decode("bad shape".into()).is_connectivity());
     }
 
     #[test]

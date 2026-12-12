@@ -1,4 +1,0 @@
-v0.3.6
-
-• Naprawiono niezawodność zakupów w aplikacji na iOS
-• Szybsza synchronizacja aktywności dzięki przetwarzaniu wsadowemu

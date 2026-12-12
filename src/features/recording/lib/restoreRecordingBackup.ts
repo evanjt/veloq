@@ -1,3 +1,4 @@
+import type { RoutePath } from '@/shared/app/navigation';
 import { recordingOwnerId } from '@/shared/app/recordingOwner';
 import { useRecordingStore, streamTotals } from '../stores/RecordingStore';
 import { useRecordingLiveStore } from '../stores/RecordingLiveStore';
@@ -5,7 +6,7 @@ import { clearRecordingBackup, loadRecordingBackup } from './storage/recordingBa
 import { holdsRecordingStartingIn } from './storage/recordingLibrary';
 import { sessionReturnRoute } from './sessionReturnRoute';
 import { readWorkoutFollow } from './planFollow';
-import type { RecordingBackup } from '@/types';
+import type { RecordingBackup } from '../types';
 
 /**
  * Restore the whole ride in one `setState`, so the session listener's first
@@ -20,7 +21,7 @@ import type { RecordingBackup } from '@/types';
 export function restoreRecordingBackup(
   backup: RecordingBackup,
   { headless = false }: { headless?: boolean } = {}
-): string | null {
+): RoutePath | null {
   const now = Date.now();
   const stopped = backup.status === 'stopped';
   const live = headless && !stopped;
@@ -112,7 +113,7 @@ export async function settleSavedBackup(backup: RecordingBackup): Promise<boolea
  * owns the store and the backup file, and restoring over it would replace
  * that ride. Null when there is nothing to resume.
  */
-export async function resumeRecordingBackup(): Promise<string | null> {
+export async function resumeRecordingBackup(): Promise<RoutePath | null> {
   const backup = await loadRecordingBackup();
   if (!backup) return null;
   if (backup.athleteId !== (recordingOwnerId() ?? undefined)) return null;

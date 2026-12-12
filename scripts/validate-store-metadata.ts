@@ -11,7 +11,8 @@
  * 6. Field lengths sit inside each store's published limits
  * 7. Apple keyword rules: no repeats of name, subtitle or category words
  * 8. Global deliver files (copyright, categories, review notes, URLs)
- * 9. Screenshot trees hold the exact store resolutions, no stray alpha
+ * 9. Screenshot trees hold the exact store resolutions, no stray alpha, and
+ *    counts that match the shot list (a warning)
  * 10. Each listing states the OS floor the build ships with
  *
  * Usage:
@@ -29,8 +30,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { FEATURE_CARDS, listingSections } from './site-copy';
-import { LOCALE_MAPPINGS, uniqueStoreLocales } from './store-locales';
-import { PLAY_CHANGELOG_MAX_CHARS, changelogCharCount } from './store-release';
+import { LOCALE_MAPPINGS, uniqueStoreLocales } from './store/store-locales';
+import { PLAY_CHANGELOG_MAX_CHARS, changelogCharCount } from './store/store-release';
+import { shotsFor } from './store/store-shots';
 
 export { PLAY_CHANGELOG_MAX_CHARS, changelogCharCount };
 
@@ -106,9 +108,16 @@ const CATEGORY_WORDS: Record<string, string[]> = {
 const APPSTORE_PHONE = { width: 1320, height: 2868 };
 const APPSTORE_IPAD = { width: 2064, height: 2752 };
 
-/** How many phone screenshots each store takes in a locale. */
-export const PLAY_PHONE_SHOTS = { min: 2, max: 8 };
-export const APPSTORE_PHONE_SHOTS = { min: 1, max: 10 };
+/**
+ * How many phone screenshots each store takes in a locale, from the shot list.
+ * The App Store takes the captured shots in every locale and the composed ones
+ * only where a locale carries their text.
+ */
+export const PLAY_PHONE_SHOTS = { min: 2, max: shotsFor('play').length };
+export const APPSTORE_PHONE_SHOTS = {
+  min: shotsFor('appstore').filter((s) => s.source === 'captured').length,
+  max: shotsFor('appstore').length,
+};
 const PLAY_PHONE = { width: 1080, height: 1920 };
 const PLAY_FEATURE = { width: 1024, height: 500 };
 
@@ -789,6 +798,49 @@ export function screenshotErrors(
   return errors;
 }
 
+/** The numbers `01..count`, each with the prefix a set carries. */
+function expectedNumbers(count: number, prefix = ''): string[] {
+  return Array.from({ length: count }, (_, i) => `${prefix}${String(i + 1).padStart(2, '0')}`);
+}
+
+/**
+ * A locale's Play phone set and iPad set, compared with the shot list: the
+ * count and the `01..N` numbering. A set absent from its tree is left to
+ * screenshotErrors. A mismatch is a warning, because the sets in the tree
+ * predate the list and do not yet match it.
+ */
+export function shotListWarnings(platform: Platform, locale: string, dirs: StoreDirs): string[] {
+  const compare = (where: string, names: string[], expected: string[]): string[] => {
+    const missing = expected.filter((n) => !names.includes(n));
+    const unexpected = names.filter((n) => !expected.includes(n));
+    if (missing.length === 0 && unexpected.length === 0) return [];
+    const detail = [
+      missing.length > 0 ? `missing ${missing.join(', ')}` : '',
+      unexpected.length > 0 ? `unexpected ${unexpected.join(', ')}` : '',
+    ]
+      .filter(Boolean)
+      .join('; ');
+    return [
+      `${where} holds ${names.length} shots, the shot list has ${expected.length} (${detail})`,
+    ];
+  };
+  const stems = (dir: string) => imageFiles(dir).map((f) => path.parse(f).name);
+
+  if (platform === 'ios') {
+    const ipad = stems(path.join(dirs.screenshotsDir, locale)).filter((n) => n.startsWith('ipad-'));
+    if (ipad.length === 0) return [];
+    return compare(
+      `screenshots/${locale} iPad set`,
+      ipad,
+      expectedNumbers(shotsFor('ipad').length, 'ipad-')
+    );
+  }
+
+  const phone = stems(path.join(dirs.metadataDir, 'android', locale, 'images', 'phoneScreenshots'));
+  if (phone.length === 0) return [];
+  return compare(`android/${locale} phone set`, phone, expectedNumbers(shotsFor('play').length));
+}
+
 function getAppLocales(): string[] {
   const files = fs.readdirSync(APP_LOCALES_DIR);
   return files.filter((f) => f.endsWith('.json')).map((f) => f.replace('.json', ''));
@@ -854,6 +906,12 @@ export function metadataWarnings(): string[] {
           ...textFieldWarnings(platform, locale, file, readIfExists(path.join(localeDir, file)))
         );
       }
+      warnings.push(
+        ...shotListWarnings(platform, locale, {
+          metadataDir: METADATA_DIR,
+          screenshotsDir: SCREENSHOTS_DIR,
+        })
+      );
       if (platform !== 'ios') continue;
       const keywords = readIfExists(path.join(localeDir, 'keywords.txt'))?.trim();
       if (!keywords) continue;

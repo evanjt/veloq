@@ -9,24 +9,25 @@
 import { listCountLabel, ROUTE_COUNT_KEYS } from '@/features/routes/lib/listCountLabel';
 import React, { memo, useMemo, useRef } from 'react';
 import { View, StyleSheet, FlatList } from 'react-native';
-import { useTheme } from '@/shared/app';
-import { useCacheDays } from '@/shared/app/useCacheDays';
 import type { FfiCatalogueEmptyReason, GroupWithPolyline } from 'veloqrs';
 import { useTranslation } from 'react-i18next';
 import { spacing } from '@/theme';
 import { filterSummary } from '@/shared/format/filterSummary';
-import { EmptyState, ErrorState, ExplanationCard } from '@/shared/ui';
+import { Divider, EmptyState, ErrorState } from '@/shared/ui';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import { useScrollToTopOnReselect } from '@/shared/ui/tabReselect';
 import { ListSkeleton, RowSkeleton } from '@/features/routes/components/RowSkeleton';
 import { RouteRow } from './RouteRow';
 import { CatalogueEmptyState } from './CatalogueEmptyState';
-import { DataRangeFooter } from './DataRangeFooter';
-import { routesExplanation } from '@/features/routes/lib/explanationCopy';
-import { CatalogueListHeader } from './CatalogueListHeader';
+import {
+  CatalogueListHeader,
+  useListScrolled,
+  type CatalogueWorkNotice,
+  type SyncedSpan,
+} from './CatalogueListHeader';
 import type { RouteGroup } from '@/types';
 import { batchGroupToRouteGroup } from '@/features/routes/lib/batchGroupToRouteGroup';
-import type { RoutesSortOption } from '@/features/routes/lib/routesScreenQuery';
+import { rowProximity, type RoutesSortOption } from '@/features/routes/lib/routesScreenQuery';
 
 export type { RoutesSortOption };
 
@@ -70,6 +71,10 @@ interface RoutesListProps {
   onRetry?: (() => void) | undefined;
   /** Why the engine holds no route at all, or null while it holds one */
   emptyReason?: FfiCatalogueEmptyReason | null | undefined;
+  /** The span of activities synced, shown under the count */
+  span?: SyncedSpan | null | undefined;
+  /** The sync or held line, while it holds */
+  workNotice?: CatalogueWorkNotice | null | undefined;
 }
 
 export const RoutesList = memo(function RoutesList({
@@ -86,6 +91,8 @@ export const RoutesList = memo(function RoutesList({
   loadError,
   onRetry,
   emptyReason = null,
+  span,
+  workNotice,
   searchQuery,
   onSearchChange,
   sportOptions = [],
@@ -94,7 +101,7 @@ export const RoutesList = memo(function RoutesList({
   onClearFilters,
 }: RoutesListProps) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
+  const { scrolled, onScroll } = useListScrolled();
   const listRef = useRef<FlatList<RouteGroup>>(null);
   useScrollToTopOnReselect('/insights', listRef);
 
@@ -105,9 +112,6 @@ export const RoutesList = memo(function RoutesList({
     return batchGroups.map(batchGroupToRouteGroup);
   }, [batchGroups]);
   const groups = allGroups;
-
-  // Get cached date range from sync store (consolidated calculation)
-  const cacheDays = useCacheDays();
 
   // Note: useFocusEffect refresh removed - useGroupSummaries subscribes to engine events
   // and automatically refreshes when data changes (e.g., after renaming on detail page)
@@ -177,15 +181,7 @@ export const RoutesList = memo(function RoutesList({
 
   const renderFooter = () => {
     if (groups.length === 0) return null;
-    return (
-      <View>
-        {hasMore ? <RowSkeleton /> : null}
-        <DataRangeFooter days={cacheDays} isDark={isDark} />
-        <View style={styles.explanation}>
-          <ExplanationCard {...routesExplanation(t)} testID="routes-explanation" />
-        </View>
-      </View>
-    );
+    return <View>{hasMore ? <RowSkeleton /> : null}</View>;
   };
 
   return (
@@ -198,7 +194,11 @@ export const RoutesList = memo(function RoutesList({
             searchQuery={searchQuery}
             onSearchChange={onSearchChange}
             searchPlaceholder={t('routes.searchRoutes' as never) as string}
+            searchLabel={t('routes.searchRoutesLabel' as never) as string}
             countLabel={routeCountLabel}
+            span={span}
+            workNotice={workNotice}
+            scrolled={scrolled}
             sportOptions={sportOptions}
             sportType={sportType}
             onSportChange={onSportChange}
@@ -218,16 +218,19 @@ export const RoutesList = memo(function RoutesList({
         renderItem={({ item, index }) => (
           <View testID={`route-row-${index}`}>
             <RouteRow
-              route={item as unknown as RouteGroup}
+              route={item}
               navigable
-              distanceFromUser={item.nearbyDistance}
+              distanceFromUser={rowProximity(sortOption, item.nearbyDistance)}
             />
           </View>
         )}
+        ItemSeparatorComponent={RowSeparator}
         ListEmptyComponent={renderEmpty}
         ListFooterComponent={renderFooter}
         contentContainerStyle={groups.length === 0 ? styles.emptyList : styles.list}
         showsVerticalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         onEndReached={hasMore ? onLoadMore : undefined}
         onEndReachedThreshold={0.5}
         // Performance optimisations
@@ -245,16 +248,17 @@ export const RoutesList = memo(function RoutesList({
   );
 });
 
+/** The hairline between two rows, starting where their words do. */
+function RowSeparator() {
+  return <Divider inset="thumbnail" />;
+}
+
 const styles = StyleSheet.create({
   outerContainer: {
     flex: 1,
   },
   filterHeader: {
     marginBottom: 0,
-  },
-  explanation: {
-    paddingTop: spacing.md,
-    paddingHorizontal: spacing.md,
   },
   list: {
     paddingTop: spacing.md,

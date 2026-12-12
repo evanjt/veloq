@@ -12,17 +12,15 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { join, sep } from 'node:path';
+import { guardRoot } from './lib/guardArgs.mjs';
+import { gitFreeEnv } from './lib/indexedSources.mjs';
 
-const GIT_ENV = Object.fromEntries(
-  Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
-);
+const GIT_ENV = gitFreeEnv();
 
 const SUB = 'modules/veloqrs/rust/tracematch';
 
-const argv = process.argv.slice(2);
-const at = argv.indexOf('--root');
-const root = resolve(at === -1 ? process.cwd() : argv[at + 1]);
+const root = guardRoot(import.meta.url);
 const path = join(root, SUB);
 
 const gitDir = git(root, ['rev-parse', '--path-format=absolute', '--git-dir']);

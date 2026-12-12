@@ -1,5 +1,4 @@
 import React from 'react';
-import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { themePalette } from '@/theme';
@@ -7,6 +6,7 @@ import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { formatClimbValue } from '../lib/bestEfforts';
 import type { ClimbBest } from '@/features/stats';
 import { ValueRow } from '@/shared/ui/ValueRow';
+import { ValueRowGroup } from '@/shared/ui/ValueRowGroup';
 
 interface ClimbingBestRowsProps {
   bests: ClimbBest[];
@@ -25,7 +25,7 @@ export function ClimbingBestRows({ bests }: ClimbingBestRowsProps) {
   };
 
   return (
-    <View>
+    <ValueRowGroup>
       {bests.map((best, index) => {
         return (
           <ValueRow
@@ -43,6 +43,6 @@ export function ClimbingBestRows({ bests }: ClimbingBestRowsProps) {
           />
         );
       })}
-    </View>
+    </ValueRowGroup>
   );
 }

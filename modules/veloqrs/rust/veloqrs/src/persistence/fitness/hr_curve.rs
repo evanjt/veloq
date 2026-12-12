@@ -210,6 +210,7 @@ pub(crate) fn heart_rate_bests(
                 activity: None,
                 pace_metric_text: None,
                 pace_imperial_text: None,
+                is_new: false,
             }
         })
         .collect()

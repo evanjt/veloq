@@ -17,13 +17,12 @@
 // Read off the disk on purpose: both files sit inside the tracematch submodule,
 // whose files the superproject's index does not hold.
 import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const SUB = 'modules/veloqrs/rust/tracematch';
 
-const argv = process.argv.slice(2);
-const rootFlag = argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 
 const dir = join(root, SUB);
 const manifestPath = join(dir, 'Cargo.toml');

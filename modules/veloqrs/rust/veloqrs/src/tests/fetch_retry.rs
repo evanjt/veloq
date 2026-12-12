@@ -13,7 +13,8 @@ use super::{
 };
 use crate::ffi::FetchAndStoreResult;
 use crate::governor::{Allowance, AuthMethod, Budget, Governor, NoopPolicy, SYNC_ALLOWANCE};
-use crate::http::{ActivityFetcher, DownloadPriority};
+use crate::net::tracks::fetcher::ActivityFetcher;
+use crate::net::tracks::queue::DownloadPriority;
 use crate::net::transport::Transport;
 use crate::persistence::attempts::JobKey;
 

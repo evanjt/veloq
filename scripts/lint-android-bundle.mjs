@@ -16,6 +16,7 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const BUNDLE = 'android/app/src/main/assets/index.android.bundle';
 const APK_ENTRY = 'assets/index.android.bundle';
@@ -32,8 +33,7 @@ const PROBE_MIN = 24;
 const SKIP = new Set(['__tests__', '__mocks__', '__snapshots__']);
 
 const argv = process.argv.slice(2);
-const rootFlag = argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 
 const apkFlag = argv.indexOf('--apk');
 const apk = apkFlag === -1 ? null : resolve(argv[apkFlag + 1]);

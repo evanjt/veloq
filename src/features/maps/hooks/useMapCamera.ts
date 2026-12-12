@@ -12,17 +12,12 @@
 
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { Animated } from 'react-native';
-import { type LatLng, getMapLibreBounds } from '@/shared/geo/polyline';
+import { type LatLng, type MapLibreBounds, getMapLibreBounds } from '@/shared/geo/polyline';
 import type { MapCameraState, MapSurfaceRef } from '@/features/maps/components/MapSurface';
 import type { LngLatBounds } from '@/features/maps/lib/coordinates';
 import type { MapCameraSpec } from '@/features/maps/lib/htmlBuilders/mapSurface';
+import { useCompassShown } from '@/features/maps/lib/mapControlColumnLayout';
 import { useLocateUser } from './useLocateUser';
-
-/** Bounds returned by getMapLibreBounds */
-interface MapBounds {
-  ne: [number, number];
-  sw: [number, number];
-}
 
 interface UseMapCameraParams {
   validCoordinates: LatLng[];
@@ -36,7 +31,7 @@ interface UseMapCameraResult {
   /** Whether the surface reported it cannot draw a basemap at all */
   mapFailed: boolean;
   /** Computed bounds for the activity track */
-  bounds: MapBounds | null;
+  bounds: MapLibreBounds | null;
   /** Center of computed bounds ([lng, lat]) */
   boundsCenter: [number, number] | null;
   /** Current viewport center ref (updated on region change, no re-renders) */
@@ -53,6 +48,8 @@ interface UseMapCameraResult {
   settledCameraRef: React.MutableRefObject<MapCameraSpec | null>;
   /** Animated bearing value for compass arrow (degrees, negated) */
   bearingAnim: Animated.Value;
+  /** Whether the camera is off north-up flat, so the compass is drawn */
+  compassShown: boolean;
   /** Whether GPS location is currently loading */
   locationLoading: boolean;
   /** The last fix the locate button found, [lng, lat], for the dot */
@@ -79,6 +76,7 @@ export function useMapCamera({ validCoordinates }: UseMapCameraParams): UseMapCa
   const [mapFailed, setMapFailed] = useState(false);
   const { userLocation, locationLoading, locate } = useLocateUser();
   const bearingAnim = useRef(new Animated.Value(0)).current;
+  const [compassShown, reportCamera] = useCompassShown();
 
   const bounds = useMemo(() => getMapLibreBounds(validCoordinates), [validCoordinates]);
 
@@ -126,16 +124,21 @@ export function useMapCamera({ validCoordinates }: UseMapCameraParams): UseMapCa
   const handleRegionIsChanging = useCallback(
     (state: MapCameraState) => {
       bearingAnim.setValue(-state.bearing);
+      reportCamera(state);
     },
-    [bearingAnim]
+    [bearingAnim, reportCamera]
   );
 
-  const handleRegionDidChange = useCallback((state: MapCameraState) => {
-    currentCenterRef.current = state.center;
-    currentZoomRef.current = state.zoom;
-    currentBoundsRef.current = state.bounds;
-    settledCameraRef.current = { center: state.center, zoom: state.zoom };
-  }, []);
+  const handleRegionDidChange = useCallback(
+    (state: MapCameraState) => {
+      reportCamera(state);
+      currentCenterRef.current = state.center;
+      currentZoomRef.current = state.zoom;
+      currentBoundsRef.current = state.bounds;
+      settledCameraRef.current = { center: state.center, zoom: state.zoom };
+    },
+    [reportCamera]
+  );
 
   const resetOrientation = useCallback(() => {
     surfaceRef.current?.resetOrientation();
@@ -154,6 +157,7 @@ export function useMapCamera({ validCoordinates }: UseMapCameraParams): UseMapCa
     currentZoomRef,
     settledCameraRef,
     bearingAnim,
+    compassShown,
     locationLoading,
     userLocation,
     handleMapReady,

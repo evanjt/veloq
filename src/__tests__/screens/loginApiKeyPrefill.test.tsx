@@ -1,3 +1,4 @@
+// Mock split: state the login screen keeps from the cases of login.test.tsx hides the API key field here
 /**
  * Scenario: a confirmed 401 signs an API-key athlete out. The login form has
  * one field, the key itself, and the athlete is standing there with a device
@@ -22,8 +23,6 @@ import { clearAccountData } from '@/shared/storage';
 import { demoEntryAction } from '@/features/auth/lib/storedActivityCount';
 import { confirmAccountChange } from '@/features/auth/lib/accountChange';
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
-
 jest.mock('react-i18next', () => {
   const en = jest.requireActual('@/i18n/locales/en-GB.json');
   const lookup = (key: string): unknown =>
@@ -47,7 +46,6 @@ jest.mock('react-i18next', () => {
   };
 });
 
-jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
 jest.mock('@/shared/app/NetworkContext', () => ({
   useNetwork: () => ({ isOnline: true }),
   useIsOnline: () => true,

@@ -69,7 +69,7 @@ The invitation asks `read` only. A computer cannot ask to delete.
 
 ## The Rust examples
 
-They are the package `veloq-link-example` in `rust/`, on the `veloq-link` crate
+They are the package `veloq-link-example` in `veloq-link-client/`, beside the engine crates, on the `veloq-link` crate
 that the engine itself uses for the proof, the room, the reply frames and STUN.
 
     cargo run -p veloq-link-example --bin veloq-link-read

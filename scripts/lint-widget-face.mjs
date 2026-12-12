@@ -7,29 +7,28 @@
 // the bold file. The configure screens are held to it too, since they are the widget's own
 // screens.
 //
-// The layouts are read from the disk on purpose: a layout is a resource file the build reads as it
-// stands, and the test points `--root` at fixture trees that are not repositories.
+// The layouts are read from the tree the commit records: the index inside a checkout, and the disk
+// for a fixture root that is not a repository. A layout directory that moved or was renamed leaves
+// nothing to check, which is refused rather than passed.
+//
+// Usage: node scripts/lint-widget-face.mjs [--root DIR]
 
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const FAMILY = '@font/widget_manrope';
+const LAYOUT = /^widget\/android\/res\/layout\/([^/]+\.xml)$/;
 
-const argv = process.argv.slice(2);
-const rootFlag = argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(argv[rootFlag + 1]);
-const dir = join(root, 'widget/android/res/layout');
+const root = guardRoot(import.meta.url);
 
-let files = [];
-try {
-  files = readdirSync(dir).filter((f) => f.endsWith('.xml'));
-} catch {
-  process.exit(0);
-}
+const layouts = [...treeSources(root, ['widget/android/res'])]
+  .map(([path, bytes]) => [LAYOUT.exec(path)?.[1], bytes])
+  .filter(([file]) => file !== undefined);
+refuseEmptyListing(new Map(layouts), 'lint-widget-face: widget layouts');
 
 const found = [];
-for (const file of files) {
-  const xml = readFileSync(join(dir, file), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+for (const [file, bytes] of layouts) {
+  const xml = bytes.toString('utf8').replace(/<!--[\s\S]*?-->/g, '');
   for (const [, rest] of xml.matchAll(/<TextView\b([^>]*?)\/?>/g)) {
     const family = rest.match(/android:fontFamily="([^"]*)"/)?.[1];
     if (family === FAMILY) continue;

@@ -3,16 +3,16 @@ import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
-import { iconSize, insightToneColor, spacing } from '@/theme';
+import { iconSize, insightToneColor, spacing, chartHeight } from '@/theme';
 import { Card, ComponentErrorBoundary, Stack, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
-import { InsightSeriesChart } from '../InsightSeriesChart';
+import { InsightSeriesChart } from '@/shared/charts';
 import { markedSpan } from '../InsightHistoryChart';
 import { insightGraphicColour } from '../../lib/insightCategory';
 import type { Insight } from '@/types';
 import { formatHrv } from '@/shared/format/format';
 
-const CHART_HEIGHT = 180;
+const CHART_HEIGHT = chartHeight.trend;
 
 interface HrvTrendContentProps {
   insight: Insight;
@@ -55,15 +55,13 @@ export const HrvTrendContent = React.memo(function HrvTrendContent({
 
       {series && series.points.length >= 2 ? (
         <ComponentErrorBoundary part="chart" height={CHART_HEIGHT}>
-          <Card variant="tinted" padding="sm">
-            <InsightSeriesChart
-              samples={series.points}
-              title={series.label}
-              color={insightGraphicColour(insight.category, isDark)}
-              formatValue={formatHrv}
-              band={band}
-            />
-          </Card>
+          <InsightSeriesChart
+            samples={series.points}
+            title={series.label}
+            color={insightGraphicColour(insight.category, isDark)}
+            formatValue={formatHrv}
+            band={band}
+          />
         </ComponentErrorBoundary>
       ) : null}
     </View>

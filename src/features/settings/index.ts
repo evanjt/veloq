@@ -1,30 +1,16 @@
-export {
-  MapPreferencesProvider,
-  useMapPreferences,
-  useMapPreferenceActions,
-  forgetActivityMapOverrides,
-} from './stores/MapPreferencesContext';
+export { MapPreferencesProvider, useMapPreferences } from './stores/MapPreferencesContext';
 export type { ActivityCameraState } from './stores/MapPreferencesContext';
 export {
   useDashboardPreferences,
   initialiseDashboardPreferences,
-  getMetricDefinition,
-  AVAILABLE_METRICS,
-  HERO_METRICS,
-  isHeroMetricId,
   shownSupportingMetrics,
-  type HeroMetricId,
   type MetricId,
-  type MetricDefinition,
-  type SummaryCardPreferences,
 } from './stores/summaryCardPreferences';
-export { useBackgroundJobs } from './hooks/useBackgroundJobs';
-export type { BackgroundJob, BackgroundJobId, BackgroundJobState } from './hooks/useBackgroundJobs';
+export { setBackfillCapLifted } from './lib/backfillCap';
 export { useNotificationPreferences } from './stores/NotificationPreferencesStore';
-export type { NotificationPreferences } from './stores/NotificationPreferencesStore';
 export { LibraryRebuiltNotice } from './components/LibraryRebuiltNotice';
 export { RestoreOfferCard } from './components/RestoreOfferCard';
-export type { RecoveryKeySheetInput } from './lib/recoveryKeySheet';
+export type { RecoveryKeySheetInput } from './lib/backup/recoveryKeySheet';
 export { RecoveryKeyScreen } from './components/RecoveryKeyScreen';
 export { WhatsNewCard } from './components/WhatsNewCard';
 export { OFFER_PREVIEWS, OfferPreview, type PreviewableOffer } from './components/OfferPreview';
@@ -33,66 +19,71 @@ export { GarminOfferCard } from './components/GarminOfferCard';
 export { NotificationsCard } from './components/NotificationsCard';
 export { BackupMovedCard } from './components/BackupMovedCard';
 export { SectionsChangedCard } from './components/SectionsChangedCard';
-export { useDaysOfUse, useLaunchSurfaces } from './hooks/useLaunchSurfaces';
+export { useDaysOfUse } from './hooks/useLaunchSurfaces';
 export { useFeedAsk, useSupportEligible } from './hooks/useFeedAsk';
 export { useGarminOffer } from './hooks/useGarminOffer';
 export { RestoreChooser } from './components/RestoreChooser';
-export { captureQuarantineReport } from './lib/quarantineReport';
+export { captureQuarantineReport } from './lib/backup/quarantineReport';
 export { cleanUpRetiredBackupSettings } from './lib/autobackup/autoBackup';
 export {
   excludeLocalBackupsFromDeviceBackup,
   moveOlderBackupsToSharedFolder,
 } from './lib/autobackup/backends/localBackend';
-export { applyOpenedFile, receiveOpenedFile } from './lib/openedBackup';
-export { runLaunchRestores } from './lib/launchRestore';
+export { applyOpenedFile, receiveOpenedFile } from './lib/backup/openedBackup';
+export { runLaunchRestores } from './lib/backup/launchRestore';
 export { resumeImportAtLaunch } from './lib/importResume';
 export {
   useLastBackupTimestamp,
   useAutoBackupEnabled,
   useBackupPausedForKey,
 } from './hooks/useLastBackupTimestamp';
-export { resumeRecordImport, type ExportForm } from './lib/backup';
+export { resumeRecordImport, type ExportForm } from './lib/backup/backup';
 export { ExportFormSheet } from './components/ExportFormSheet';
+export { WebdavSheet } from './components/WebdavSheet';
+export { ExportPrivacyRow } from './components/ExportPrivacyRow';
 export { PairingAskSheet, type PairingAnswer, type PairingAsk } from './components/PairingAskSheet';
-export { sweepIdleBackupFiles } from './lib/backupCache';
+export { sweepIdleBackupFiles } from './lib/backup/backupCache';
 export { settingsStyles } from './components/settingsStyles';
 export { SettingsCard } from './components/SettingsCard';
-export { TERRAIN_LABELS, mapsHubSubtitle } from './lib/mapOverrides';
+export { SettingsScreen } from './components/SettingsScreen';
+export { mapsHubSubtitle } from './lib/mapOverrides';
+export { accountSubtitle } from './lib/accountSubtitle';
 export { ExperimentalFeatures } from './components/ExperimentalFeatures';
 export { ExperimentalOnly } from './components/ExperimentalOnly';
 export { StreamConsentCard } from './components/StreamConsentCard';
 export { useDebugStore, initialiseDebugStore } from './stores/DebugStore';
-export { useExperimental, experimentalOn } from './lib/experimental';
+export { useExperimental } from './lib/experimental';
 export {
   getNotificationPreferences,
   initialiseNotificationPreferences,
-  isPrivacyNoticeOwed,
 } from './stores/NotificationPreferencesStore';
-export {
-  useNotificationPrompt,
-  initialiseNotificationPrompt,
-} from './stores/NotificationPromptStore';
+export { initialiseNotificationPrompt } from './stores/NotificationPromptStore';
 export {
   initialiseWhatsNewStore,
   overrideDaysOfUse,
   overrideSessionAsk,
 } from './stores/WhatsNewStore';
 export { onAppForeground, initWebdavConfig } from './lib/autobackup';
-export { refreshPushTokenRegistration, registerPushToken } from './lib/pushTokenRegistration';
+export {
+  refreshPushTokenRegistration,
+  registerPushToken,
+} from './lib/notifications/pushTokenRegistration';
 export {
   reconcilePushRegistrationOnLaunch,
   reconcilePushRegistrationOnForeground,
-} from './lib/reconcilePushRegistration';
+} from './lib/notifications/reconcilePushRegistration';
 export { withDatabaseSnapshot } from './lib/clearSnapshot';
 export { useGpxExport, useImportDatabaseBackup } from './hooks/exportIndex';
 export { WhatsNewModal, TourReturnPill } from './components/whatsNew';
 export {
-  ActivitySyncRow,
   ActivityHistoryRow,
   BackgroundJobsActivityBar,
   BackgroundJobsHeaderItem,
   BackupHistoryScreen,
-  BackupSection,
+  BackupDestinations,
+  BackupExport,
+  BackupRestore,
+  BackupSummary,
   CutoverStatus,
   DataAttribution,
   DataCacheSection,
@@ -105,12 +96,14 @@ export {
   StreamBackfillRow,
   StreamHistoryRow,
   EditScreensRow,
+  DebugScreen,
   DeveloperRows,
   FooterSection,
   MapsSection,
   MapOverridesSection,
+  MapOverrideChoices,
+  ExploreMapStyleChoices,
   NotificationSection,
-  WatchLinkRow,
   ProfileAccountSection,
   OfflineRow,
   RecordingPermissionSection,
@@ -123,23 +116,25 @@ export {
   setupNotificationReceivedHandler,
   setupNotificationResponseHandler,
   handleInitialNotificationResponse,
-  requestNotificationPermission,
   presentActivityNotification,
   dismissLinkWakeNotifications,
-} from './lib/notificationService';
+} from './lib/notifications/notificationService';
 export { GarminConnector } from './components/GarminConnector';
-export { InfoButton } from './components/InfoButton';
 export {
   GARMIN_KEY_PAGE,
   restoreGarminKey,
   type GarminConnectorState,
-} from './lib/garminConnector';
+} from './lib/garmin/garminConnector';
 export { useGarminConnectorState } from './hooks/useGarminConnectorState';
 export { LinkedDevices } from './components/LinkedDevices';
 export { LinkedDeviceScreen } from './components/LinkedDeviceScreen';
 export { RemoteLinkBanner } from './components/RemoteLinkBanner';
 export { RemoteLinkHeaderItem } from './components/RemoteLinkHeaderItem';
 export { RemoteLinkSheet } from './components/RemoteLinkSheet';
-export { remoteLink } from './lib/remoteLinkSession';
+export { remoteLink } from './lib/deviceLink/remoteLinkSession';
 export { AthleteThresholds } from './components/AthleteThresholds';
 export { ImportCollection } from './components/ImportCollection';
+export type { TileCacheBudgetSheetInput } from './lib/tileCacheBudgetSheet';
+export { PURPOSES, writePurpose } from './lib/purposes';
+export type { ThresholdEditorInput } from './lib/thresholdEditor';
+export { LicensesScreen } from './components/LicensesScreen';

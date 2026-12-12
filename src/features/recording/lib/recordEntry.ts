@@ -6,6 +6,7 @@
  * recent sports as chips and the full list behind More, so the choice never
  * owns the screen.
  */
+import type { RoutePath } from '@/shared/app/navigation';
 import type { ActivityType } from '@/types';
 import type { LocationPrecision } from '@/shared/app/permissions/locationGrant';
 
@@ -41,7 +42,7 @@ export function entrySportChips(
 }
 
 /** The route a Start takes: the recording screen, which begins on arrival. */
-export function recordingEntryHref(type: ActivityType, pairedEventId?: number): string {
+export function recordingEntryHref(type: ActivityType, pairedEventId?: number): RoutePath {
   const paired = pairedEventId != null ? `&pairedEventId=${pairedEventId}` : '';
   return `/recording/${type}?from=${ENTRY_SCREEN_ENTRY}${paired}`;
 }

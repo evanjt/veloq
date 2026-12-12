@@ -7,7 +7,7 @@
  * and on web, where there is nothing to cancel.
  */
 
-import { requireOptionalNativeModule } from 'expo-modules-core';
+import { requireOptionalNativeModule } from 'expo';
 
 interface VeloqPushModule {
   cancelQueuedActivityPushes(): Promise<void>;

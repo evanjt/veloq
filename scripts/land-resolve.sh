@@ -82,15 +82,20 @@ settle_pin() {
   fi
 }
 
+# The regenerated files, one per line, shared with the landing and the merge driver attributes.
+generated_list=$(cat "$(dirname "$0")/lib/generated-files.txt")
+is_generated() {
+  printf '%s\n' "$generated_list" | grep -qxF -- "$1"
+}
+
 for file in $(git diff --name-only --diff-filter=U); do
+  if is_generated "$file"; then
+    git checkout --ours -- "$file"
+    generated_files="$generated_files $file"
+    settled_any=yes
+    continue
+  fi
   case $file in
-    web/connect/methods.json | python/veloq-link/src/veloq_link/methods.json | \
-      modules/veloqrs/rust/veloqrs/examples/link/vectors.json | web/connect/schema.d.ts | \
-      web/connect/schema.json | docs/api/index.html | modules/veloqrs/src/generated/*)
-      git checkout --ours -- "$file"
-      generated_files="$generated_files $file"
-      settled_any=yes
-      ;;
     "$GOLDEN")
       git checkout --ours -- "$file"
       checksum_files="$checksum_files $file"

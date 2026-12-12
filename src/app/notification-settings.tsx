@@ -1,18 +1,14 @@
 import React from 'react';
-import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
-import { spacing } from '@/theme';
-import { NotificationSection, WatchLinkRow } from '@/features/settings';
+import { ScreenSafeAreaView } from '@/shared/ui';
+import { NotificationSection, SettingsScreen } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function NotificationSettingsScreenContent() {
   return (
     <ScreenSafeAreaView testID="notification-settings-screen">
-      <ScreenScrollView
-        contentContainerStyle={{ paddingTop: spacing.md, paddingBottom: spacing.xl }}
-      >
+      <SettingsScreen>
         <NotificationSection />
-        <WatchLinkRow />
-      </ScreenScrollView>
+      </SettingsScreen>
     </ScreenSafeAreaView>
   );
 }

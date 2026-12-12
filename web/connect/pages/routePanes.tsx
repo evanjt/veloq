@@ -1,15 +1,13 @@
 // What the routes and sections panes share: one read of the query layer as a pane holds it, the
-// text a failed read shows in place, the name in place and the facts list.
+// text a failed read shows in place and the facts list.
 
-import { Fragment, useState } from 'react';
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { ReadError } from '../query';
-import type { Edit } from '../routesEdits';
 import type { Methods } from '../schema';
 import { ReadNotice } from '../shell/StatePanes';
-import { Alert, Button, ErrorState, TextField } from '../ui';
-import type { Editor } from '../useEdit';
+import { ErrorState } from '../ui';
 import { useRead as useQueryRead } from '../useRead';
 
 /** One read of the query layer, as the panes hold it: the value, or why there is none. */
@@ -46,37 +44,6 @@ export function Refused({
       retryLabel={t('connectPage.read.retry')}
       onRetry={onRetry}
     />
-  );
-}
-
-/** The name in place: a field and a save, with the engine's refusal under it. */
-export function RenameField({
-  value,
-  label,
-  editor,
-  edit,
-}: {
-  value: string;
-  label: string;
-  editor: Editor;
-  edit: (name: string) => Edit;
-}) {
-  const { t } = useTranslation();
-  const [text, setText] = useState(value);
-  return (
-    <form
-      className="rename"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void editor.run(edit(text.trim()));
-      }}
-    >
-      <TextField label={label} value={text} onChange={setText} />
-      <Button type="submit" disabled={text.trim() === value}>
-        {t('connectPage.routes.actionRename')}
-      </Button>
-      {editor.refusal ? <Alert tone="error">{editor.refusal}</Alert> : null}
-    </form>
   );
 }
 

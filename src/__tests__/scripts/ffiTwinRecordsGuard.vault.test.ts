@@ -34,8 +34,11 @@ function runGuard(
     writeFileSync(path, text);
   }
   if (baseline) {
-    mkdirSync(join(root, 'scripts'), { recursive: true });
-    writeFileSync(join(root, 'scripts/ffi-twin-records-baseline.json'), JSON.stringify(baseline));
+    mkdirSync(join(root, 'scripts/baselines'), { recursive: true });
+    writeFileSync(
+      join(root, 'scripts/baselines/ffi-twin-records-baseline.json'),
+      JSON.stringify(baseline)
+    );
   }
   try {
     const output = execFileSync('node', [SCRIPT, '--root', root], {

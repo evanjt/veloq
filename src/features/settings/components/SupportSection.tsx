@@ -7,16 +7,45 @@ import { useTranslation } from 'react-i18next';
 import { openExternal } from '@/shared/app/openExternal';
 import { useDonation } from '@/shared/app/useDonation';
 import { TipButtons } from '@/shared/ui/TipButtons';
-import { RowDivider } from '@/shared/ui/RowGroup';
+import { RowGroup } from '@/shared/ui/RowGroup';
 import {
   GITHUB_ISSUES_URL,
   openForum,
   openStorePage,
   outsideTipUrl,
 } from '@/shared/app/supportLinks';
-import { colors, darkColors, iconSize, layout, spacing, typography, themePalette } from '@/theme';
-import { Button, Card, ExternalLinkRow, Row, SectionTitle } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
+import { colors, darkColors, iconSize, spacing, typography, themePalette } from '@/theme';
+import { ExternalLinkRow, Row, SectionTitle } from '@/shared/ui';
+import { Icon, type IconName } from '@/shared/ui/Icon';
+import { SettingsCard } from './SettingsCard';
+import { settingsStyles } from './settingsStyles';
+
+interface ActionLinkRowProps {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  testID?: string;
+}
+
+/** A row that leaves the app for a page the app opens itself, rather than through a URL. */
+function ActionLinkRow({ icon, label, onPress, testID }: ActionLinkRowProps) {
+  const { isDark } = useTheme();
+  return (
+    <Row
+      testID={testID}
+      behaviour="external"
+      accessibilityLabel={label}
+      icon={icon}
+      onPress={onPress}
+    >
+      <Text
+        style={[styles.rowText, { color: isDark ? darkColors.textPrimary : colors.textPrimary }]}
+      >
+        {label}
+      </Text>
+    </Row>
+  );
+}
 
 export function SupportSection() {
   const { isDark } = useTheme();
@@ -34,51 +63,41 @@ export function SupportSection() {
 
   return (
     <>
-      <SectionTitle level="group">{t('settings.support')}</SectionTitle>
+      <SectionTitle level="group" style={settingsStyles.groupLabel}>
+        {t('settings.support')}
+      </SectionTitle>
 
-      <View testID="support-section" style={styles.frame}>
-        <Card variant="raised">
-          {/* Action buttons */}
-          <View style={styles.actionRow}>
-            <Button
-              label={t('support.review')}
-              onPress={() => {
-                void openStorePage({ review: true });
-              }}
-              variant="secondary"
-              size="sm"
-              style={styles.actionButton}
-              icon="star"
-            />
-            <Button
-              label={t('support.idea')}
-              onPress={() => {
-                void openExternal(`${GITHUB_ISSUES_URL}?labels=enhancement`);
-              }}
-              variant="secondary"
-              size="sm"
-              style={styles.actionButton}
-              icon="lightbulb-outline"
-            />
-            <Button
-              label={t('support.forum')}
-              onPress={() => {
-                void openForum();
-              }}
-              variant="secondary"
-              size="sm"
-              style={styles.actionButton}
-              icon="forum-outline"
-            />
-          </View>
-
-          {/* A divider only ever separates two rows, never trails the card. */}
-          {offersTip || links ? <RowDivider inset="none" space="sm" /> : null}
+      <SettingsCard testID="support-section">
+        <RowGroup>
+          <ActionLinkRow
+            testID="support-review"
+            icon="star"
+            label={t('support.review')}
+            onPress={() => {
+              void openStorePage({ review: true });
+            }}
+          />
+          <ActionLinkRow
+            testID="support-idea"
+            icon="lightbulb-outline"
+            label={t('support.idea')}
+            onPress={() => {
+              void openExternal(`${GITHUB_ISSUES_URL}?labels=enhancement`);
+            }}
+          />
+          <ActionLinkRow
+            testID="support-forum"
+            icon="forum-outline"
+            label={t('support.forum')}
+            onPress={() => {
+              void openForum();
+            }}
+          />
 
           {offersTip ? (
-            <>
-              {/* Tips */}
-              <Row inset="none">
+            // The tip title and its choices are one block, so the divider falls between blocks.
+            <View style={styles.tipBlock}>
+              <Row>
                 <Icon name="wrench-outline" size={iconSize.md} color={palette.actionPrimary} />
                 <Text style={[styles.rowText, { color: textColor }]}>
                   {purchaseSuccess ? t('support.thankYou') : t('support.tipTitle')}
@@ -94,69 +113,51 @@ export function SupportSection() {
                     />
                   </View>
                 ) : (
-                  <Button
+                  <ActionLinkRow
                     testID="support-sponsor-button"
+                    icon="github"
                     label={t('support.sponsorGitHub')}
                     onPress={() => {
                       if (sponsorUrl) void openExternal(sponsorUrl);
                     }}
-                    variant="secondary"
-                    size="sm"
-                    icon="github"
                   />
                 ))}
-
-              {links ? <RowDivider inset="none" space="sm" /> : null}
-            </>
-          ) : null}
-
-          {/* intervals.icu row */}
-          {/* The card's own padding is the row's inset, so the row runs to its edges. */}
-          {links ? (
-            <View style={styles.bleed}>
-              <ExternalLinkRow url={links.subscription} label={t('settings.subscribe')}>
-                <Icon name="heart" size={iconSize.md} color={colors.chartPink} />
-                <View style={styles.rowTextGroup}>
-                  <Text style={[styles.rowText, { color: textColor }]}>intervals.icu</Text>
-                  <Text style={[styles.rowSubtext, { color: mutedColor }]}>
-                    {t('settings.subscribe')}
-                  </Text>
-                </View>
-              </ExternalLinkRow>
             </View>
           ) : null}
-        </Card>
-      </View>
+
+          {links ? (
+            <ExternalLinkRow url={links.subscription} label={t('settings.subscribe')}>
+              <Icon name="heart" size={iconSize.md} color={colors.chartPink} />
+              <View style={styles.rowTextGroup}>
+                <Text style={[styles.rowText, { color: textColor }]}>intervals.icu</Text>
+                <Text style={[styles.rowSubtext, { color: mutedColor }]}>
+                  {t('settings.subscribe')}
+                </Text>
+              </View>
+            </ExternalLinkRow>
+          ) : null}
+        </RowGroup>
+      </SettingsCard>
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  frame: {
-    marginHorizontal: layout.screenPadding,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  actionButton: {
-    flexGrow: 1,
-  },
   rowText: {
-    ...typography.bodySmallBold,
+    ...typography.body,
     flex: 1,
   },
   rowTextGroup: {
     flex: 1,
   },
-  bleed: {
-    marginHorizontal: -spacing.md,
-  },
   rowSubtext: {
     ...typography.caption,
   },
+  tipBlock: {
+    gap: spacing.xs,
+  },
   tipContent: {
+    paddingHorizontal: spacing.md,
     paddingBottom: spacing.xs,
   },
 });

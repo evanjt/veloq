@@ -3,7 +3,7 @@
     "sites": 1,
     "reason": "the fitness chart's placeholder, as tall as the chart it stands in for"
   },
-  "src/app/debug.tsx": {
+  "src/features/settings/components/DebugScreen.tsx": {
     "sites": 1,
     "reason": "a developer screen's number column"
   },
@@ -18,10 +18,6 @@
   "src/features/activity/components/HRZonesChart.tsx": {
     "sites": 1,
     "reason": "the zone chart's placeholder height"
-  },
-  "src/features/activity/components/IntervalsTable.tsx": {
-    "sites": 2,
-    "reason": "the interval table's index and type column widths"
   },
   "src/features/fitness/components/sections/FitnessTrendSections.tsx": {
     "sites": 1,
@@ -88,12 +84,8 @@
     "reason": "the comparison's summary least height, so the chart holds still as it changes, and the tooltip's month column"
   },
   "src/features/strength/components/MuscleGroupView.tsx": {
-    "sites": 2,
-    "reason": "the muscle detail's exercise list height and the fade over its foot"
-  },
-  "src/features/strength/components/StrengthActivityCard.tsx": {
     "sites": 1,
-    "reason": "the body figure's height on the card"
+    "reason": "the muscle detail's exercise list height"
   },
   "src/features/strength/components/StrengthBalanceScale.tsx": {
     "sites": 2,

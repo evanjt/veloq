@@ -1,15 +1,14 @@
 appId: ${APP_ID}
-name: Store capture
 tags:
   - tier5
 # Raw captures for the store screenshot compositor. Run by path via
-# scripts/store-capture.sh, never by tag from CI cron. Output lands in
+# scripts/store/store-capture.sh, never by tag from CI cron. Output lands in
 # screenshots/store-capture/ (the script creates it and moves files into
 # artifacts/store/raw/<platform>/<locale>/). Status bar cleanup happens outside
 # Maestro, in the wrapper script. Each capture is followed by a check for a
 # dev build's warning toast, so a shot carrying one fails the run before the
 # wrapper moves it. The wrapper runs the flow once per store language, passing
-# the app's code for it as STORE_LANGUAGE (scripts/store-locales.ts), which
+# the app's code for it as STORE_LANGUAGE (scripts/store/store-locales.ts), which
 # every run has to pass.
 # The theme is STORE_THEME, light or dark, which every run passes too: the
 # store sets are light, and the website locale is captured again in dark.
@@ -89,7 +88,7 @@ tags:
     direction: DOWN
 - scroll
 - runFlow:
-    file: helpers/unlock-debug.yaml
+    file: helpers/unlock-debug-retry.yaml
     env:
       STORE_SHOT_PORT: ${STORE_SHOT_PORT}
 - scrollUntilVisible:
@@ -156,7 +155,7 @@ tags:
     direction: DOWN
 - scroll
 - runFlow:
-    file: helpers/unlock-debug.yaml
+    file: helpers/unlock-debug-retry.yaml
     env:
       STORE_SHOT_PORT: ${STORE_SHOT_PORT}
 # The switch sits below the fold once revealed, and a run that died after turning
@@ -262,11 +261,24 @@ tags:
 - assertNotVisible: "Open debugger to view warnings"
 - runFlow:
     file: helpers/go-back.yaml
+# A link to a page does nothing while the activity's map sheet is up, so the
+# feed is opened first, which closes the sheet.
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://"
+      TARGET: "home-screen"
 - runFlow:
     file: helpers/open-link.yaml
     env:
       LINK: "veloq://about"
       TARGET: "about-screen"
+# The link is followed while the section sheets are still closing, and the
+# repeat above gives up silently, so the page is waited for here.
+- extendedWaitUntil:
+    visible:
+      id: "about-screen"
+    timeout: 20000
 - scrollUntilVisible:
     element:
       id: "settings-debug-switch"
@@ -513,6 +525,25 @@ tags:
       TARGET: "home-screen"
 - tapOn:
     id: "record-fab"
+# The entry opens a few seconds after the tap on iOS, with the map still drawing,
+# and a tap that lands while the feed is still animating can be lost.
+- extendedWaitUntil:
+    visible:
+      id: "record-start"
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        id: "record-start"
+    commands:
+      - tapOn:
+          id: "record-fab"
+          optional: true
+      - extendedWaitUntil:
+          visible:
+            id: "record-start"
+          timeout: 30000
 - runFlow:
     when:
       visible: "(?i)discard"

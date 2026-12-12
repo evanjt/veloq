@@ -1,0 +1,622 @@
+import React from 'react';
+import { Platform, StyleSheet } from 'react-native';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react-native';
+import {
+  MAP_SHEET_HALF_STOP,
+  MAP_SHEET_PEEK_STOP,
+  MAP_SHEET_FULL_STOP,
+  mapSheetCoveredCorner,
+  mapSheetCoveredHeight,
+  mapSheetCoveredSides,
+  mapSheetStopReducer,
+  nextStop,
+  useMapSheetStop,
+  useMapSheetStopActions,
+  useMapSheetStops,
+  useMapSheetToolActive,
+} from '@/shared/app/mapSheetStop';
+import { mapSheetScreenOptions, sheetStops } from '@/shared/app/screenHeaders';
+import { MapSheetHandle } from '@/shared/ui/MapSheetHandle';
+import { AttributionOverlay } from '@/features/maps/components/AttributionOverlay';
+import { MapSheetHostContext, MapSheetHostSheet } from '@/shared/app/MapSheetHost';
+import { mapSheetCreditPlacement, useMapSheetCreditStore } from '@/shared/app/mapSheetCredit';
+import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+
+jest.mock('@/shared/app/useTheme', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('@/shared/app/useTheme', [
+    () => ({ useTheme: () => ({ isDark: false }) }),
+    () => jest.requireActual('@/shared/app/useTheme'),
+  ])
+);
+
+jest.mock('react-i18next', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('react-i18next', [
+    () => {
+      const { resolvedLocale } = jest.requireActual(
+        '@/__tests__/i18n/resolvedLocale'
+      ) as typeof import('@/__tests__/i18n/resolvedLocale');
+      const bundle = resolvedLocale('en-GB');
+      return {
+        ...jest.requireActual('react-i18next'),
+        useTranslation: () => ({
+          i18n: { language: 'en-GB' },
+          t: (key: string) => {
+            const text = key
+              .split('.')
+              .reduce<unknown>(
+                (acc, part) =>
+                  acc && typeof acc === 'object'
+                    ? (acc as Record<string, unknown>)[part]
+                    : undefined,
+                bundle
+              );
+            return typeof text === 'string' ? text : key;
+          },
+        }),
+      };
+    },
+    () => jest.requireActual('react-i18next'),
+  ])
+);
+
+jest.mock('expo-router', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    'expo-router',
+    [
+      () => jest.requireActual('expo-router'),
+      () => ({
+        ...jest.requireActual('expo-router'),
+        useNavigation: () => ({ getParent: () => undefined }),
+      }),
+    ],
+    1
+  )
+);
+
+const KEY = 'orchard:pear';
+
+const host = {
+  kind: 'route' as const,
+  id: 'r1',
+  key: 'route:r1',
+  focused: true,
+  setHeaderOptions: () => undefined,
+};
+
+afterAll(settleVariants);
+
+describe('mapSheetStop', () => {
+  beforeAll(() => {
+    useVariant('@/shared/app/useTheme', 0);
+    useVariant('react-i18next', 0);
+    useVariant('expo-router', 0);
+  });
+
+  /**
+   * Scenario: the native map sheet takes its stop only when it opens, so a tap on Android's handle,
+   * a screen reader's adjust gesture and a tool's return each need one place
+   * that knows the stop the sheet rests at and asks for another.
+   *
+   * Expected behaviour: the stop is the last settled detent, a request for a different stop goes
+   * to the screen's presenter once, the handle steps up and wraps Full to Peek, the adjustable
+   * element reads the stop and clamps at either end, and a tool returns the sheet to the stop it
+   * found. The map is fitted around what the settled stop covers, and holds the Half fit above it.
+   * At tablet width the sheet covers no height and the side panel covers the leading edge.
+   */
+
+  afterEach(() => {
+    act(() => useMapSheetStops.setState({ sheets: {}, presenters: {} }));
+  });
+
+  describe('nextStop', () => {
+    it('steps the handle up through Peek, Half and Full and wraps Full to Peek', () => {
+      expect(nextStop(MAP_SHEET_PEEK_STOP, 'next')).toBe(MAP_SHEET_HALF_STOP);
+      expect(nextStop(MAP_SHEET_HALF_STOP, 'next')).toBe(MAP_SHEET_FULL_STOP);
+      expect(nextStop(MAP_SHEET_FULL_STOP, 'next')).toBe(MAP_SHEET_PEEK_STOP);
+    });
+
+    vaultIt('clamps an increment at Full and a decrement at Peek', () => {
+      expect(nextStop(MAP_SHEET_HALF_STOP, 'up')).toBe(MAP_SHEET_FULL_STOP);
+      expect(nextStop(MAP_SHEET_FULL_STOP, 'up')).toBe(MAP_SHEET_FULL_STOP);
+      expect(nextStop(MAP_SHEET_HALF_STOP, 'down')).toBe(MAP_SHEET_PEEK_STOP);
+      expect(nextStop(MAP_SHEET_PEEK_STOP, 'down')).toBe(MAP_SHEET_PEEK_STOP);
+    });
+  });
+
+  describe('mapSheetStopReducer', () => {
+    const opened = { stop: MAP_SHEET_HALF_STOP, toolReturn: null };
+
+    it('takes a settled detent as the stop and ignores one still moving', () => {
+      const moving = mapSheetStopReducer(opened, { type: 'detent', index: 2, isStable: false });
+      expect(moving.stop).toBe(MAP_SHEET_HALF_STOP);
+      const settled = mapSheetStopReducer(moving, { type: 'detent', index: 2, isStable: true });
+      expect(settled.stop).toBe(MAP_SHEET_FULL_STOP);
+    });
+
+    vaultIt('ignores a detent index outside the three stops', () => {
+      expect(mapSheetStopReducer(opened, { type: 'detent', index: 3, isStable: true })).toBe(
+        opened
+      );
+      expect(mapSheetStopReducer(opened, { type: 'detent', index: -1, isStable: true })).toBe(
+        opened
+      );
+    });
+
+    it('returns a tool to the stop it recorded on entry, after the sheet moved meanwhile', () => {
+      const entered = mapSheetStopReducer(
+        { stop: MAP_SHEET_FULL_STOP, toolReturn: null },
+        { type: 'toolEntered' }
+      );
+      const moved = mapSheetStopReducer(entered, { type: 'detent', index: 0, isStable: true });
+      const left = mapSheetStopReducer(moved, { type: 'toolLeft' });
+      expect(left).toEqual({ stop: MAP_SHEET_FULL_STOP, toolReturn: null });
+    });
+
+    vaultIt('keeps the first recorded stop when a tool is entered twice', () => {
+      const entered = mapSheetStopReducer(
+        { stop: MAP_SHEET_PEEK_STOP, toolReturn: null },
+        { type: 'toolEntered' }
+      );
+      const moved = mapSheetStopReducer(entered, { type: 'detent', index: 2, isStable: true });
+      const again = mapSheetStopReducer(moved, { type: 'toolEntered' });
+      expect(mapSheetStopReducer(again, { type: 'toolLeft' }).stop).toBe(MAP_SHEET_PEEK_STOP);
+    });
+
+    vaultIt('leaves the stop alone when a tool is left without having been entered', () => {
+      expect(mapSheetStopReducer(opened, { type: 'toolLeft' })).toBe(opened);
+    });
+  });
+
+  describe.each([
+    ['android', 35, { width: 390, height: 844, topInset: 24, bottomInset: 48 }],
+    ['ios', '26.2', { width: 390, height: 844, topInset: 47, bottomInset: 34 }],
+  ] as const)('mapSheetCoveredHeight on %s', (os, version, window) => {
+    const covered = (stop: number) => mapSheetCoveredHeight(os, version, window, stop);
+
+    vaultIt('covers what the sheet takes at Peek and at Half', () => {
+      const { visibleMap } = sheetStops(os, version, window);
+      expect(covered(MAP_SHEET_PEEK_STOP)).toBeCloseTo(window.height - visibleMap[0]!);
+      expect(covered(MAP_SHEET_HALF_STOP)).toBeCloseTo(window.height - visibleMap[1]!);
+      expect(covered(MAP_SHEET_PEEK_STOP)).toBeLessThan(covered(MAP_SHEET_HALF_STOP));
+    });
+
+    vaultIt('holds the Half fit at Full', () => {
+      expect(covered(MAP_SHEET_FULL_STOP)).toBe(covered(MAP_SHEET_HALF_STOP));
+    });
+
+    vaultIt('covers nothing before the window has a height', () => {
+      expect(
+        mapSheetCoveredHeight(os, version, { ...window, height: 0 }, MAP_SHEET_HALF_STOP)
+      ).toBe(0);
+    });
+  });
+
+  describe('mapSheetCoveredCorner', () => {
+    const phone = { width: 390, height: 844, topInset: 24, bottomInset: 48 };
+
+    vaultIt("is the sheet's own corner radius wherever the sheet covers the map's foot", () => {
+      const covered = mapSheetCoveredHeight('android', 35, phone, MAP_SHEET_HALF_STOP);
+      expect(covered).toBeGreaterThan(0);
+      expect(mapSheetCoveredCorner(covered)).toBe(
+        mapSheetScreenOptions('android', 35, phone).sheetCornerRadius
+      );
+      expect(mapSheetCoveredCorner(covered)).toBeGreaterThan(0);
+    });
+
+    vaultIt('is none where nothing covers the foot', () => {
+      expect(mapSheetCoveredCorner(0)).toBe(0);
+    });
+  });
+
+  describe('useMapSheetStop', () => {
+    it('opens at Half and follows the settled detent', () => {
+      const { result } = renderHook(() => useMapSheetStop(KEY));
+      expect(result.current.stop).toBe(MAP_SHEET_HALF_STOP);
+      act(() => result.current.onDetentChanged({ index: 0, isStable: false }));
+      expect(result.current.stop).toBe(MAP_SHEET_HALF_STOP);
+      act(() => result.current.onDetentChanged({ index: 0, isStable: true }));
+      expect(result.current.stop).toBe(MAP_SHEET_PEEK_STOP);
+    });
+
+    it("sends a request for another stop through the screen's presenter, once", () => {
+      const present = jest.fn();
+      const { result } = renderHook(() => useMapSheetStop(KEY, present));
+      act(() => result.current.request(MAP_SHEET_PEEK_STOP));
+      expect(present).toHaveBeenCalledTimes(1);
+      expect(present).toHaveBeenCalledWith(MAP_SHEET_PEEK_STOP);
+      expect(result.current.stop).toBe(MAP_SHEET_PEEK_STOP);
+    });
+
+    vaultIt('asks for nothing when the sheet already rests at the stop requested', () => {
+      const present = jest.fn();
+      const { result } = renderHook(() => useMapSheetStop(KEY, present));
+      act(() => result.current.request(MAP_SHEET_HALF_STOP));
+      expect(present).not.toHaveBeenCalled();
+    });
+
+    it("reaches the screen's presenter from the sheet, which registers none", () => {
+      const present = jest.fn();
+      renderHook(() => useMapSheetStop(KEY, present));
+      const sheet = renderHook(() => useMapSheetStop(KEY));
+      act(() => sheet.result.current.tapHandle());
+      expect(present).toHaveBeenCalledWith(MAP_SHEET_FULL_STOP);
+    });
+
+    it('drops the presenter and the stop when the screen goes', () => {
+      const present = jest.fn();
+      const screenHook = renderHook(() => useMapSheetStop(KEY, present));
+      act(() => screenHook.result.current.onDetentChanged({ index: 2, isStable: true }));
+      screenHook.unmount();
+      const { result } = renderHook(() => useMapSheetStop(KEY));
+      expect(result.current.stop).toBe(MAP_SHEET_HALF_STOP);
+      act(() => result.current.request(MAP_SHEET_PEEK_STOP));
+      expect(present).not.toHaveBeenCalled();
+    });
+
+    it('restores the stop a tool found on Cancel', () => {
+      const present = jest.fn();
+      const { result } = renderHook(() => useMapSheetStop(KEY, present));
+      act(() => result.current.onDetentChanged({ index: 2, isStable: true }));
+      act(() => result.current.enterTool());
+      act(() => result.current.onDetentChanged({ index: 0, isStable: true }));
+      act(() => result.current.leaveTool());
+      expect(present.mock.calls).toEqual([[null], [MAP_SHEET_FULL_STOP]]);
+      expect(result.current.stop).toBe(MAP_SHEET_FULL_STOP);
+    });
+
+    vaultIt(
+      'puts the sheet away for a tool at Half and presents it at Half when the tool ends',
+      () => {
+        const present = jest.fn();
+        const { result } = renderHook(() => useMapSheetStop(KEY, present));
+        act(() => result.current.enterTool());
+        expect(present.mock.calls).toEqual([[null]]);
+        expect(result.current.toolActive).toBe(true);
+        act(() => result.current.leaveTool());
+        expect(present.mock.calls).toEqual([[null], [MAP_SHEET_HALF_STOP]]);
+        expect(result.current.toolActive).toBe(false);
+      }
+    );
+
+    vaultIt('returns a tool to Peek after the athlete dragged the sheet there', () => {
+      const present = jest.fn();
+      const { result } = renderHook(() => useMapSheetStop(KEY, present));
+      act(() => result.current.onDetentChanged({ index: 0, isStable: true }));
+      act(() => result.current.enterTool());
+      act(() => result.current.leaveTool());
+      expect(present).toHaveBeenLastCalledWith(MAP_SHEET_PEEK_STOP);
+      expect(result.current.stop).toBe(MAP_SHEET_PEEK_STOP);
+    });
+
+    vaultIt('puts the sheet away once when a tool is entered twice', () => {
+      const present = jest.fn();
+      const { result } = renderHook(() => useMapSheetStop(KEY, present));
+      act(() => result.current.enterTool());
+      act(() => result.current.enterTool());
+      expect(present).toHaveBeenCalledTimes(1);
+    });
+
+    vaultIt('leaves the sheet where it is when a tool that never started is left', () => {
+      const present = jest.fn();
+      const { result } = renderHook(() => useMapSheetStop(KEY, present));
+      act(() => result.current.leaveTool());
+      expect(present).not.toHaveBeenCalled();
+    });
+
+    it('keeps the screen beneath answering after a second screen of the same subject goes', () => {
+      const below = jest.fn();
+      const above = jest.fn();
+      renderHook(() => useMapSheetStop(KEY, below));
+      const second = renderHook(() => useMapSheetStop(KEY, above));
+      const sheet = renderHook(() => useMapSheetStop(KEY));
+      act(() => sheet.result.current.enterTool());
+      expect(above).toHaveBeenCalledWith(null);
+      expect(below).not.toHaveBeenCalled();
+      act(() => sheet.result.current.leaveTool());
+      second.unmount();
+      act(() => sheet.result.current.enterTool());
+      expect(below).toHaveBeenCalledWith(null);
+    });
+
+    vaultIt('keeps one sheet’s stop apart from another’s', () => {
+      const pear = renderHook(() => useMapSheetStop(KEY));
+      const plum = renderHook(() => useMapSheetStop('orchard:plum'));
+      act(() => pear.result.current.onDetentChanged({ index: 2, isStable: true }));
+      expect(plum.result.current.stop).toBe(MAP_SHEET_HALF_STOP);
+    });
+  });
+
+  describe('useMapSheetStopActions', () => {
+    it('does not render again when the sheet settles at another stop', () => {
+      const renders = jest.fn();
+      renderHook(() => {
+        renders();
+        return useMapSheetStopActions(KEY);
+      });
+      const sheet = renderHook(() => useMapSheetStop(KEY));
+      act(() =>
+        sheet.result.current.onDetentChanged({ index: MAP_SHEET_FULL_STOP, isStable: true })
+      );
+      expect(sheet.result.current.stop).toBe(MAP_SHEET_FULL_STOP);
+      expect(renders).toHaveBeenCalledTimes(1);
+    });
+
+    it('renders again on the same settled detent when it reads the stop', () => {
+      const renders = jest.fn();
+      const reader = renderHook(() => {
+        renders();
+        return useMapSheetStop(KEY);
+      });
+      const actions = renderHook(() => useMapSheetStopActions(KEY));
+      act(() =>
+        actions.result.current.onDetentChanged({ index: MAP_SHEET_FULL_STOP, isStable: true })
+      );
+      expect(reader.result.current.stop).toBe(MAP_SHEET_FULL_STOP);
+      expect(renders).toHaveBeenCalledTimes(2);
+    });
+
+    it('acts on the sheet the stop reader reads', () => {
+      const actions = renderHook(() => useMapSheetStopActions(KEY));
+      const sheet = renderHook(() => useMapSheetStop(KEY));
+      act(() => actions.result.current.request(MAP_SHEET_FULL_STOP));
+      expect(sheet.result.current.stop).toBe(MAP_SHEET_FULL_STOP);
+      act(() => actions.result.current.enterTool());
+      expect(sheet.result.current.toolActive).toBe(true);
+      act(() => actions.result.current.leaveTool());
+      expect(sheet.result.current.toolActive).toBe(false);
+    });
+
+    it('renders the tool reader once for a tool and not for a settled detent', () => {
+      const renders = jest.fn();
+      renderHook(() => {
+        renders();
+        return useMapSheetToolActive(KEY);
+      });
+      const actions = renderHook(() => useMapSheetStopActions(KEY));
+      act(() =>
+        actions.result.current.onDetentChanged({ index: MAP_SHEET_FULL_STOP, isStable: true })
+      );
+      expect(renders).toHaveBeenCalledTimes(1);
+      act(() => actions.result.current.enterTool());
+      expect(renders).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('MapSheetHandle', () => {
+    function element() {
+      return screen.getByTestId('map-sheet-handle');
+    }
+
+    vaultIt('reads the stop as an adjustable value named for what it sizes', async () => {
+      await render(<MapSheetHandle sheetKey={KEY} drawn />);
+      expect(element().props.accessibilityRole).toBe('adjustable');
+      expect(element().props.accessibilityLabel).toBe('Map and details size');
+      expect(element().props.accessibilityValue).toEqual({ text: 'Half' });
+    });
+
+    it('moves the sheet once per increment and once per decrement', async () => {
+      const present = jest.fn();
+      renderHook(() => useMapSheetStop(KEY, present));
+      await render(<MapSheetHandle sheetKey={KEY} drawn />);
+      fireEvent(element(), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+      expect(present).toHaveBeenCalledTimes(1);
+      expect(present).toHaveBeenLastCalledWith(MAP_SHEET_FULL_STOP);
+      expect(element().props.accessibilityValue).toEqual({ text: 'Full' });
+      fireEvent(element(), 'accessibilityAction', { nativeEvent: { actionName: 'decrement' } });
+      expect(present).toHaveBeenCalledTimes(2);
+      expect(present).toHaveBeenLastCalledWith(MAP_SHEET_HALF_STOP);
+    });
+
+    vaultIt('asks for nothing on an increment at Full', async () => {
+      const present = jest.fn();
+      const screenHook = renderHook(() => useMapSheetStop(KEY, present));
+      act(() => screenHook.result.current.onDetentChanged({ index: 2, isStable: true }));
+      await render(<MapSheetHandle sheetKey={KEY} drawn />);
+      fireEvent(element(), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+      expect(present).not.toHaveBeenCalled();
+    });
+
+    vaultIt('steps up on a tap and wraps Full to Peek', async () => {
+      const present = jest.fn();
+      const screenHook = renderHook(() => useMapSheetStop(KEY, present));
+      act(() => screenHook.result.current.onDetentChanged({ index: 2, isStable: true }));
+      await render(<MapSheetHandle sheetKey={KEY} drawn />);
+      fireEvent.press(element());
+      expect(present).toHaveBeenCalledWith(MAP_SHEET_PEEK_STOP);
+    });
+
+    it('steps nothing when the sheet reports it is moving between the touch landing and lifting', async () => {
+      const present = jest.fn();
+      const screenHook = renderHook(() => useMapSheetStop(KEY, present));
+      await render(<MapSheetHandle sheetKey={KEY} drawn />);
+      fireEvent(element(), 'pressIn');
+      act(() => screenHook.result.current.onDetentChanged({ index: 1, isStable: false }));
+      fireEvent.press(element());
+      expect(present).not.toHaveBeenCalled();
+    });
+
+    it('steps up on a plain tap, and again on the next tap after a drag', async () => {
+      const present = jest.fn();
+      const screenHook = renderHook(() => useMapSheetStop(KEY, present));
+      await render(<MapSheetHandle sheetKey={KEY} drawn />);
+      fireEvent(element(), 'pressIn');
+      act(() => screenHook.result.current.onDetentChanged({ index: 1, isStable: false }));
+      fireEvent.press(element());
+      fireEvent(element(), 'pressIn');
+      fireEvent.press(element());
+      expect(present).toHaveBeenCalledTimes(1);
+      expect(present).toHaveBeenCalledWith(MAP_SHEET_FULL_STOP);
+    });
+
+    it('ignores a moving detent that arrives with no press in progress', async () => {
+      const present = jest.fn();
+      const screenHook = renderHook(() => useMapSheetStop(KEY, present));
+      await render(<MapSheetHandle sheetKey={KEY} drawn />);
+      act(() => screenHook.result.current.onDetentChanged({ index: 1, isStable: false }));
+      fireEvent(element(), 'pressIn');
+      fireEvent.press(element());
+      expect(present).toHaveBeenCalledWith(MAP_SHEET_FULL_STOP);
+    });
+
+    vaultIt('draws the bar only where the platform draws no grabber of its own', async () => {
+      await render(<MapSheetHandle sheetKey={KEY} drawn={false} />);
+      expect(screen.queryByTestId('map-sheet-handle-bar')).toBeNull();
+      expect(element().props.accessibilityRole).toBe('adjustable');
+    });
+  });
+
+  describe('the map covered at tablet width', () => {
+    const tablet = { width: 1024, height: 1366, topInset: 24, bottomInset: 20 };
+
+    vaultIt('covers no height, since the data is a side panel and not a sheet', () => {
+      for (const [os, version] of [
+        ['ios', '26.2'],
+        ['android', 35],
+      ] as const) {
+        expect(mapSheetCoveredHeight(os, version, tablet, MAP_SHEET_HALF_STOP)).toBe(0);
+      }
+    });
+
+    vaultIt(
+      'covers the panel at the leading edge, the left or the right by layout direction',
+      () => {
+        expect(mapSheetCoveredSides(tablet, false)).toEqual({ left: 400, right: 0 });
+        expect(mapSheetCoveredSides(tablet, true)).toEqual({ left: 0, right: 400 });
+      }
+    );
+
+    vaultIt('covers neither side on a phone, upright or on its side', () => {
+      expect(mapSheetCoveredSides({ width: 430, height: 932 }, false)).toEqual({
+        left: 0,
+        right: 0,
+      });
+      expect(mapSheetCoveredSides({ width: 956, height: 440 }, false)).toEqual({
+        left: 0,
+        right: 0,
+      });
+    });
+  });
+});
+
+describe('the credit beside the handle', () => {
+  const originalOs = Platform.OS;
+  beforeAll(() => {
+    useVariant('@/shared/app/useTheme', 1);
+    useVariant('react-i18next', 1);
+    useVariant('expo-router', 1);
+  });
+  beforeEach(() => {
+    Platform.OS = 'android';
+    useMapSheetCreditStore.setState({ credits: { 'route:r1': '© Test Source' } });
+  });
+  afterEach(() => {
+    Platform.OS = originalOs;
+    useMapSheetCreditStore.setState({ credits: {} });
+  });
+
+  function layoutCredit(height: number) {
+    fireEvent(screen.getByTestId('map-attribution-text'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 156, height } },
+    });
+  }
+
+  async function renderSheet() {
+    await render(
+      <MapSheetHostContext.Provider value={host}>
+        <MapSheetHostSheet>{null}</MapSheetHostSheet>
+      </MapSheetHostContext.Provider>
+    );
+  }
+
+  function cardsPadding() {
+    return StyleSheet.flatten(screen.getByTestId('map-sheet-cards').props.style).paddingTop;
+  }
+
+  it('draws a credit that fits the handle row inside it and pads the cards by nothing', async () => {
+    await renderSheet();
+    layoutCredit(14);
+    const row = screen.getByTestId('map-sheet-handle-row');
+    expect(row.findByProps({ testID: 'map-attribution-text' })).toBeTruthy();
+    expect(row.findByProps({ testID: 'map-sheet-handle' })).toBeTruthy();
+    expect(cardsPadding()).toBe(0);
+  });
+
+  vaultIt(
+    'puts a credit taller than the handle row under it and pads the cards by its height',
+    async () => {
+      await renderSheet();
+      layoutCredit(42);
+      layoutCredit(42);
+      const row = screen.getByTestId('map-sheet-handle-row');
+      expect(row.findAllByProps({ testID: 'map-attribution-text' })).toHaveLength(0);
+      expect(screen.getByTestId('map-attribution-text').props.numberOfLines).toBeUndefined();
+      expect(cardsPadding()).toBe(42);
+    }
+  );
+
+  vaultIt('places the credit by its height beside the grabber against the row', () => {
+    expect(mapSheetCreditPlacement({ textHeightBeside: 12, rowHeight: 28 })).toBe('beside');
+    expect(mapSheetCreditPlacement({ textHeightBeside: 28, rowHeight: 28 })).toBe('beside');
+    expect(mapSheetCreditPlacement({ textHeightBeside: 42, rowHeight: 28 })).toBe('under');
+  });
+});
+
+vaultDescribe('mapSheetCreditLine', () => {
+  beforeAll(() => {
+    useVariant('@/shared/app/useTheme', 1);
+    useVariant('react-i18next', 1);
+    useVariant('expo-router', 1);
+  });
+
+  /**
+   * Scenario: a detail map inside a sheet host publishes its credit while a sheet covers its foot.
+   * Expected behaviour: the credit is a line inside the sheet, below the handle, and the map draws
+   * no bar over its own foot; with no sheet covering the map the bar is still drawn.
+   */
+
+  describe('the credit inside a map sheet', () => {
+    beforeEach(() => useMapSheetCreditStore.setState({ credits: {} }));
+
+    it('is drawn by the sheet under its handle once the map publishes it', async () => {
+      const tree = await render(
+        <MapSheetHostContext.Provider value={host}>
+          <AttributionOverlay
+            initialAttribution="© Test Source"
+            sheetKey="route:r1"
+            bottomInset={300}
+          />
+          <MapSheetHostSheet>{null}</MapSheetHostSheet>
+        </MapSheetHostContext.Provider>
+      );
+      expect(tree.queryByTestId('map-attribution')).toBeNull();
+      const credit = tree.getByTestId('map-attribution-text');
+      expect(credit.props.children).toBe('© Test Source');
+      const sheet = tree.getByTestId('map-sheet');
+      expect(sheet.findByProps({ testID: 'map-attribution-text' })).toBeTruthy();
+    });
+
+    it('keeps the bar over the map when no sheet covers it', async () => {
+      const tree = await render(
+        <AttributionOverlay
+          initialAttribution="© Test Source"
+          sheetKey="route:r1"
+          bottomInset={0}
+        />
+      );
+      expect(tree.getByTestId('map-attribution-text')).toBeTruthy();
+      expect(useMapSheetCreditStore.getState().credits['route:r1']).toBeUndefined();
+    });
+
+    it('clears the published credit when the map unmounts', async () => {
+      const tree = await render(
+        <AttributionOverlay
+          initialAttribution="© Test Source"
+          sheetKey="route:r1"
+          bottomInset={300}
+        />
+      );
+      await act(async () => tree.unmount());
+      expect(useMapSheetCreditStore.getState().credits['route:r1']).toBeUndefined();
+    });
+  });
+});

@@ -3,11 +3,10 @@
 // through `unknown` on that handle or on the generated namespace swaps in a hand-written
 // shape, so a renamed export or field passes the typecheck and fails on the device.
 
-import { resolve } from 'node:path';
 import { treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const rootFlag = process.argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(process.argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 const file = 'modules/veloqrs/src/EngineClient.ts';
 
 const source = treeSources(root, [file]).get(file)?.toString('utf8') ?? '';

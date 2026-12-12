@@ -71,6 +71,9 @@ const DEFAULT_SUMMARY_CARD: SummaryCardPreferences = {
   supportingMetrics: ['ftp', 'weekHours', 'weight'],
 };
 
+// Shown until the engine answers with its own cap.
+const DEFAULT_SUPPORTING_MAX = 4;
+
 // The hero's figure is the headline, and a second read of it can differ by a day.
 export function shownSupportingMetrics(
   card: Pick<SummaryCardPreferences, 'heroMetric' | 'supportingMetrics'>
@@ -78,8 +81,34 @@ export function shownSupportingMetrics(
   return card.supportingMetrics.filter((id) => id !== card.heroMetric);
 }
 
+/** One supporting-metric chip: a metric the card can draw beside its hero. */
+export interface SupportingMetricChoice {
+  id: MetricId;
+  selected: boolean;
+  /** An unselected chip while `max` are chosen, since the engine keeps no more. */
+  disabled: boolean;
+}
+
+/**
+ * The chips of the supporting-metric picker: every metric but the hero, in the
+ * metric list's order so a toggle never moves a chip. `max` is the engine's cap.
+ */
+export function supportingMetricChoices(
+  card: Pick<SummaryCardPreferences, 'heroMetric' | 'supportingMetrics'>,
+  max: number
+): SupportingMetricChoice[] {
+  const chosen = shownSupportingMetrics(card);
+  const full = chosen.length >= max;
+  return AVAILABLE_METRICS.filter((m) => m.id !== card.heroMetric).map(({ id }) => {
+    const selected = chosen.includes(id);
+    return { id, selected, disabled: full && !selected };
+  });
+}
+
 interface DashboardPreferencesState {
   summaryCard: SummaryCardPreferences;
+  /** How many supporting metrics the engine keeps, read once the engine opens. */
+  supportingMax: number;
   isInitialised: boolean;
 
   // Actions
@@ -88,6 +117,7 @@ interface DashboardPreferencesState {
 
 export const useDashboardPreferences = create<DashboardPreferencesState>((set) => ({
   summaryCard: DEFAULT_SUMMARY_CARD,
+  supportingMax: DEFAULT_SUPPORTING_MAX,
   isInitialised: false,
 
   setSummaryCardPreferences: (prefs) => {
@@ -140,7 +170,15 @@ export async function initialiseDashboardPreferences(): Promise<void> {
       console.warn('[DashboardPreferences] Failed to initialise:', error);
     }
   }
-  useDashboardPreferences.setState({ summaryCard, isInitialised: true });
+  let supportingMax = DEFAULT_SUPPORTING_MAX;
+  try {
+    supportingMax = settings.getSummaryCardSupportingMax() ?? DEFAULT_SUPPORTING_MAX;
+  } catch (error) {
+    if (__DEV__) {
+      console.warn('[DashboardPreferences] Failed to read the supporting cap:', error);
+    }
+  }
+  useDashboardPreferences.setState({ summaryCard, supportingMax, isInitialised: true });
 }
 
 // Helper to get metric definition by ID

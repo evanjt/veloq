@@ -9,12 +9,12 @@ import {
   HERO_METRICS,
   isHeroMetricId,
   shownSupportingMetrics,
+  supportingMetricChoices,
   type HeroMetricId,
-  type MetricId,
 } from '../stores/summaryCardPreferences';
 import { useSummaryCardData, SummaryCard } from '@/features/home';
-import { colors, layout, type Palette, spacing, themedStyles, typography } from '@/theme';
-import { Divider, SwitchRow, ToggleButtonRow } from '@/shared/ui';
+import { colors, spacing, themedStyles, typography } from '@/theme';
+import { SwitchRow, ToggleButton, ToggleButtonRow } from '@/shared/ui';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { SubsectionHeader } from './SubsectionHeader';
 import { settingsStyles } from './settingsStyles';
@@ -30,7 +30,7 @@ export function SummaryCardSection() {
   const { isDark } = useTheme();
   const styles = themedStyles(makeStyles, isDark);
   const { t } = useTranslation();
-  const { summaryCard, setSummaryCardPreferences } = useDashboardPreferences();
+  const { summaryCard, supportingMax, setSummaryCardPreferences } = useDashboardPreferences();
   const summaryCardData = useSummaryCardData();
   const supporting = shownSupportingMetrics(summaryCard);
 
@@ -66,11 +66,40 @@ export function SummaryCardSection() {
             hrvRead={summaryCardData.hrvRead}
             rhrRead={summaryCardData.rhrRead}
             showSparkline={summaryCardData.showSparkline}
-            showSparklineLabels
+            settingsPreview
             supportingMetrics={summaryCardData.supportingMetrics}
           />
         </View>
 
+        {/* Supporting Metrics */}
+        <SubsectionHeader
+          icon="tune-variant"
+          label={t('settings.supportingMetricsCount', {
+            chosen: supporting.length,
+            max: supportingMax,
+          })}
+        />
+
+        <View style={[styles.summaryCardContainer, styles.chipSet]}>
+          {supportingMetricChoices(summaryCard, supportingMax).map(({ id, selected, disabled }) => (
+            <ToggleButton
+              key={id}
+              label={t(getMetricDefinition(id)?.labelKey as never)}
+              selected={selected}
+              disabled={disabled}
+              onPress={() =>
+                setSummaryCardPreferences({
+                  supportingMetrics: selected
+                    ? supporting.filter((metric) => metric !== id)
+                    : [...supporting, id],
+                })
+              }
+              testID={`settings-summary-card-metric-${id}`}
+            />
+          ))}
+        </View>
+
+        <RowDivider />
         {/* Hero Metric Picker - always visible */}
         <View style={styles.summaryCardContainer}>
           <SwitchRow
@@ -91,68 +120,23 @@ export function SummaryCardSection() {
             options={HERO_METRICS.map((hero) => ({ value: hero, label: t(HERO_LABEL_KEYS[hero]) }))}
           />
         </View>
-
-        {/* Supporting Metrics */}
-        <RowDivider />
-        <SubsectionHeader icon="tune-variant" label={t('settings.supportingMetrics')} />
-
-        <View style={styles.summaryCardContainer}>
-          <Text style={styles.summaryCardHint}>{t('settings.maxMetricsHint')}</Text>
-
-          {(
-            [
-              'fitness',
-              'ftp',
-              'weekHours',
-              'weekCount',
-              'form',
-              'hrv',
-              'rhr',
-              'weight',
-              'thresholdPace',
-              'css',
-            ] as MetricId[]
-          ).map((metricId) => {
-            const isHero = metricId === summaryCard.heroMetric;
-            const isEnabled = supporting.includes(metricId);
-            const maxReached = supporting.length >= 4;
-            const def = getMetricDefinition(metricId);
-            if (!def) return null;
-
-            return (
-              <View key={metricId}>
-                <SwitchRow
-                  inset="none"
-                  title={t(def.labelKey as never)}
-                  value={isEnabled}
-                  disabled={isHero || (!isEnabled && maxReached)}
-                  onValueChange={(enabled) => {
-                    const current = supporting;
-                    if (enabled && current.length < 4) {
-                      setSummaryCardPreferences({
-                        supportingMetrics: [...current, metricId],
-                      });
-                    } else if (!enabled) {
-                      setSummaryCardPreferences({
-                        supportingMetrics: current.filter((id) => id !== metricId),
-                      });
-                    }
-                  }}
-                />
-                <Divider />
-              </View>
-            );
-          })}
-        </View>
       </SettingsCard>
     </>
   );
 }
 
-const makeStyles = (palette: Palette) =>
+const makeStyles = () =>
   StyleSheet.create({
+    // No horizontal inset: the card's own padding is the only space between the settings card's
+    // edge and the plot, so the plot takes the settings card's width less that padding.
     summaryCardPreview: {
-      marginHorizontal: -layout.screenPadding,
+      paddingTop: spacing.sm,
+    },
+    chipSet: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      columnGap: spacing.sm,
+      rowGap: spacing.md,
       paddingTop: spacing.sm,
     },
     summaryCardContainer: {
@@ -164,10 +148,5 @@ const makeStyles = (palette: Palette) =>
       marginTop: spacing.sm,
       marginBottom: spacing.sm,
       color: colors.textPrimary,
-    },
-    summaryCardHint: {
-      ...typography.caption,
-      color: palette.textSecondary,
-      marginBottom: spacing.sm,
     },
   });

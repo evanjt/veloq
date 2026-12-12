@@ -1,6 +1,0 @@
-What's new in 0.0.3:
-
-- Faster Android builds with optimized architecture support
-- Improved build stability and reliability
-- Fixed native module loading issues
-- Bug fixes and performance improvements

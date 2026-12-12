@@ -18,7 +18,8 @@ import {
   formatElevation,
 } from '@/shared/format/format';
 import { colors, darkColors, spacing, stroke, typography, zoneColour, zoneTint } from '@/theme';
-import type { ActivityType, DataFieldType } from '@/types';
+import type { DataFieldType } from '../types';
+import type { ActivityType } from '@/types';
 import { countsCadenceInSteps } from '@/shared/activity/activityUtils';
 import { accessibleActions, Dot, PressTarget } from '@/shared/ui';
 import { FitText } from '@/shared/ui/FitText';
@@ -27,6 +28,8 @@ import type { SensorKind } from '@/features/sensors';
 import { DELIBERATE_HOLD_MS } from '@/shared/ui/holdDurations';
 import { ABSENT, absentLabel } from '@/shared/format/absent';
 import { formatRecordingPace } from '../lib/formatRecordingSpeed';
+import { TILE_COLUMNS } from '../lib/recordingColumnLayout';
+import type { TileMode } from '../lib/recordingColumnLayout';
 
 export interface HrZoneInfo {
   zone: number;
@@ -60,6 +63,10 @@ interface DataFieldGridProps {
   onLongPressField?: ((index: number, field: DataFieldType) => void) | undefined;
   /** Tap on a heart rate, power or cadence tile that has no value: pair that kind of sensor. */
   onEmptySensorTap?: ((kind: SensorKind) => void) | undefined;
+  /** The height of each tile; unset, a tile takes its content's height. */
+  rowHeight?: number | undefined;
+  /** The layout the screen is in, GPS or indoor. Unset, indoor. */
+  mode?: TileMode | undefined;
   style?: ViewStyle;
 }
 
@@ -70,7 +77,35 @@ interface DataFieldGridProps {
 const VALUE_MIN_FONT_SCALE = 0.5;
 
 /** Tiles to a row at the default text size; past the dense cap each takes the full width. */
-const GRID_COLUMNS = 2;
+const GRID_COLUMNS = TILE_COLUMNS;
+
+/** The type a tile's value is set in. The first row leads the tile block. */
+export type TileValueRole = 'headlineNumber' | 'statsHero' | 'statsValueLarge';
+
+/**
+ * The dividers a tile draws. Adjacent tiles share an edge, so a tile draws its
+ * right divider only where a tile sits to its right, and its bottom divider only
+ * where a row sits below it. The outer edges draw nothing.
+ */
+export function tileBorders(
+  index: number,
+  count: number,
+  columns: number
+): { right: boolean; bottom: boolean } {
+  return {
+    right: index % columns < columns - 1 && index + 1 < count,
+    bottom: index + columns < count,
+  };
+}
+
+/**
+ * The first row's values lead: the headline size on GPS, the hero size indoors.
+ * Later rows keep the shared size.
+ */
+export function tileValueRole(index: number, columns: number, mode: TileMode): TileValueRole {
+  if (index >= columns) return 'statsValueLarge';
+  return mode === 'gps' ? 'headlineNumber' : 'statsHero';
+}
 
 const SENSOR_FIELD_KIND: Partial<Record<DataFieldType, SensorKind>> = {
   heartrate: 'heartRate',
@@ -143,6 +178,10 @@ interface DataFieldTileProps {
   mutedColor: string;
   /** The tile's share of the row: half, or all of it at large text. */
   width: `${number}%`;
+  height: number | undefined;
+  rightDivider: boolean;
+  bottomDivider: boolean;
+  valueRole: TileValueRole;
   onLongPressField?: ((index: number, field: DataFieldType) => void) | undefined;
   onEmptySensorTap?: ((kind: SensorKind) => void) | undefined;
 }
@@ -159,6 +198,10 @@ const DataFieldTile = React.memo(function DataFieldTile({
   textColor,
   mutedColor,
   width,
+  height,
+  rightDivider,
+  bottomDivider,
+  valueRole,
   onLongPressField,
   onEmptySensorTap,
 }: DataFieldTileProps) {
@@ -196,6 +239,9 @@ const DataFieldTile = React.memo(function DataFieldTile({
         styles.cell,
         {
           width,
+          ...(height === undefined ? null : { height }),
+          borderRightWidth: rightDivider ? stroke.hairline : 0,
+          borderBottomWidth: bottomDivider ? stroke.hairline : 0,
           backgroundColor: zoned
             ? zoneTint(zone, isDark)
             : isDark
@@ -207,7 +253,7 @@ const DataFieldTile = React.memo(function DataFieldTile({
     >
       <FitText
         maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-        style={[styles.value, { color: textColor }]}
+        style={[typography[valueRole], { color: textColor }]}
         minimumFontScale={VALUE_MIN_FONT_SCALE}
         accessibilityLabel={absentLabel(value, t)}
       >
@@ -244,11 +290,15 @@ function DataFieldGridInner({
   hrZone,
   onLongPressField,
   onEmptySensorTap,
+  rowHeight,
+  mode,
   style,
 }: DataFieldGridProps) {
   const { t } = useTranslation();
   const { isDark, colors: themeColors } = useTheme();
-  const width = useTextScaleColumns(GRID_COLUMNS) === 1 ? '100%' : '50%';
+  const columns = useTextScaleColumns(GRID_COLUMNS);
+  const width = columns === 1 ? '100%' : '50%';
+  const tileMode = mode ?? 'indoor';
 
   return (
     <View style={[styles.grid, style]}>
@@ -263,6 +313,7 @@ function DataFieldGridInner({
         const emptyKind =
           onEmptySensorTap && sensorKind && !(Math.round(metricValue) > 0) ? sensorKind : undefined;
         const zone = field === 'heartrate' ? hrZone?.zone : undefined;
+        const borders = tileBorders(index, fields.length, columns);
         return (
           <DataFieldTile
             key={field}
@@ -277,6 +328,10 @@ function DataFieldGridInner({
             textColor={themeColors.text}
             mutedColor={themeColors.textSecondary}
             width={width}
+            height={rowHeight}
+            rightDivider={borders.right}
+            bottomDivider={borders.bottom}
+            valueRole={tileValueRole(index, columns, tileMode)}
             onLongPressField={onLongPressField}
             onEmptySensorTap={onEmptySensorTap}
           />
@@ -298,10 +353,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: stroke.hairline,
-  },
-  value: {
-    ...typography.statsValueLarge,
   },
   labelRow: {
     flexDirection: 'row',

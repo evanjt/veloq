@@ -1,5 +1,0 @@
-v0.3.1
-
-• Steun het project met fooien vanaf het startscherm of instellingen
-• Native engine bijgewerkt (UniFFI 0.31)
-• Afhankelijkheidsupdates voor stabiliteit en prestaties

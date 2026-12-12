@@ -26,7 +26,7 @@ import ts from 'typescript';
  *   or null when the owner alone holds it
  * @property {string} instead what the guard tells an author to write instead
  * @property {string} [baseline] the ratchet file the class's counts are held in, under
- *   `scripts/`, when it is not the shared `style-literal-baseline.json`
+ *   `scripts/baselines/`, when it is not the shared `style-literal-baseline.json`
  */
 
 /**
@@ -322,6 +322,7 @@ export const STRUCTURAL_KEYS = [
   'alignSelf',
   'aspectRatio',
   'backfaceVisibility',
+  'borderStyle',
   'direction',
   'display',
   'flex',

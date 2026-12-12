@@ -20,7 +20,6 @@ import { useSectionActions } from '@/features/routes/hooks/useSectionActions';
 import { SectionRenameError } from '@/features/routes/lib/sectionRenameFailure';
 import type { FrequentSection } from '@/types';
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),

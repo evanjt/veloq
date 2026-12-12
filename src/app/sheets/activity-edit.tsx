@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { activities } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
@@ -11,15 +10,14 @@ import { Button, Row, SheetActions, SheetHeader, TextField } from '@/shared/ui';
 import { SheetScrollView } from '@/shared/ui/SheetScrollView';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
-import { toActivityType, type ActivityType } from '@/types';
+import { toActivityType } from '@/types';
 import {
   activityEditForm,
   activityEditOf,
   isActivityEdited,
-  type ActivityEditSheetInput,
+  saveActivityEdit,
 } from '@/features/activity';
 import { RpeSlider } from '@/features/recording';
-import type { ActivityTypeSheetInput } from './activity-type';
 
 /** The middle of the effort scale, where a first rating starts. */
 const FIRST_EFFORT = 5;
@@ -32,15 +30,15 @@ const FIRST_EFFORT = 5;
 function ActivityEditSheetContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const { input, resolve } = useSheetRequest<ActivityEditSheetInput, true>();
+  const { input, resolve } = useSheetRequest<'sheets/activity-edit'>();
   const openSheet = useSheetOpener();
   const [form, setForm] = useState(() => (input ? activityEditForm(input.edits) : null));
   const [error, setError] = useState<string | null>(null);
   if (!input || !form) return null;
 
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const store = (edit: Parameters<typeof activities.setActivityEdit>[1]) => {
-    if (activities.setActivityEdit(input.activityId, edit)) {
+  const store = (edit: Parameters<typeof saveActivityEdit>[1]) => {
+    if (saveActivityEdit(input.activityId, edit)) {
       resolve(true);
       return;
     }
@@ -48,7 +46,7 @@ function ActivityEditSheetContent() {
   };
 
   const chooseSport = async () => {
-    const result = await openSheet<ActivityTypeSheetInput, ActivityType>('sheets/activity-type', {
+    const result = await openSheet('sheets/activity-type', {
       selectedType: toActivityType(form.sport ?? ''),
     });
     if (result.kind === 'selected') setForm({ ...form, sport: result.value });

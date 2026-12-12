@@ -5,7 +5,7 @@ import { Canvas } from '@/shared/ui/SkiaCanvas';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import { chartStyles, darkColors, colors, typography, spacing } from '@/theme';
+import { chartStyles, darkColors, colors, spacing } from '@/theme';
 import { formZoneColor, type FormZone } from '@/features/fitness';
 import { formBarLayout } from '../lib/formBar';
 import { riseDayPoints } from '../lib/fitnessChange';
@@ -22,7 +22,6 @@ import {
   useChartGestures,
 } from '@/shared/charts';
 import { ChartLabel } from '@/shared/charts/ChartLabel';
-import { denseExtent } from '@/shared/ui/DenseText';
 
 const PLOT_TOP = 2;
 const PLOT_BOTTOM = 2;
@@ -32,9 +31,6 @@ const PLOT_BOTTOM = 2;
  * through it, and a full-width bar that scrubs to one value.
  */
 export const SPARKLINE_MIN_DAYS = 2;
-
-/** The inline label column holds one short word, "Fitness" or "Form", at the cap. */
-const INLINE_LABEL_WIDTH = denseExtent(typography.caption.fontSize, 3.6);
 
 const CHART_HEIGHT = 44;
 const FORM_BAR_HEIGHT = 4;
@@ -65,8 +61,6 @@ interface SummaryCardSparklineProps {
   /** Indices into `fitnessData` of the days fitness rose, marked with a dot. */
   riseDays?: number[] | undefined;
   width: number;
-  /** Show inline labels ("Fitness", "Form") - used in settings preview */
-  showLabels?: boolean | undefined;
   /** Called during scrub with selected index values, or null on release */
   onScrub?: ((values: ScrubValues | null) => void) | undefined;
   /** Called for a single quick tap (no scrub) */
@@ -89,7 +83,6 @@ export const SummaryCardSparkline = memo(function SummaryCardSparkline({
   formTextData,
   riseDays,
   width,
-  showLabels = false,
   onScrub,
   onTap,
 }: SummaryCardSparklineProps) {
@@ -130,8 +123,6 @@ export const SummaryCardSparkline = memo(function SummaryCardSparkline({
     return { y: [min - range * 0.06, max + range * 0.04] as [number, number] };
   }, [fitnessData, fatigueSeries]);
 
-  const labelWidth = showLabels ? INLINE_LABEL_WIDTH : 0;
-  const chartWidth = width - labelWidth;
   const totalHeight = FITNESS_SPARKLINE_HEIGHT;
 
   // Index maps over the full chart width so the crosshair lines up with the
@@ -173,14 +164,14 @@ export const SummaryCardSparkline = memo(function SummaryCardSparkline({
   });
 
   useEffect(() => {
-    syncBounds({ left: 0, right: chartWidth, top: 0, bottom: totalHeight });
-  }, [syncBounds, chartWidth, totalHeight]);
+    syncBounds({ left: 0, right: width, top: 0, bottom: totalHeight });
+  }, [syncBounds, width, totalHeight]);
 
   // Zoned like the hero above it, by the engine: each day's form against that
   // day's fitness, under the athlete's form-as-percent setting.
   const { rects: formBarRects, transitions } = useMemo(
-    () => formBarLayout(formZoneData, chartWidth),
-    [formZoneData, chartWidth]
+    () => formBarLayout(formZoneData, width),
+    [formZoneData, width]
   );
 
   // Direct-Skia line paths (replaces Victory CartesianChart). monotoneX + the same
@@ -188,25 +179,25 @@ export const SummaryCardSparkline = memo(function SummaryCardSparkline({
   const linePaths = useMemo(() => {
     const [min, max] = domain.y;
     const plotHeight = CHART_HEIGHT - PLOT_TOP - PLOT_BOTTOM;
-    const fitnessSvg = buildMonotoneSvg(fitnessData, min, max, chartWidth, PLOT_TOP, plotHeight);
+    const fitnessSvg = buildMonotoneSvg(fitnessData, min, max, width, PLOT_TOP, plotHeight);
     const fatigueSvg = fatigueSeries
-      ? buildMonotoneSvg(fatigueSeries, min, max, chartWidth, PLOT_TOP, plotHeight)
+      ? buildMonotoneSvg(fatigueSeries, min, max, width, PLOT_TOP, plotHeight)
       : null;
     return {
       fitness: fitnessSvg ? Skia.Path.MakeFromSVGString(fitnessSvg) : null,
       fatigue: fatigueSvg ? Skia.Path.MakeFromSVGString(fatigueSvg) : null,
     };
-  }, [fitnessData, fatigueSeries, domain, chartWidth]);
+  }, [fitnessData, fatigueSeries, domain, width]);
 
   const plot = useMemo(
     () => ({
-      width: chartWidth,
+      width,
       top: PLOT_TOP,
       height: CHART_HEIGHT - PLOT_TOP - PLOT_BOTTOM,
       min: domain.y[0],
       max: domain.y[1],
     }),
-    [chartWidth, domain]
+    [width, domain]
   );
 
   const risePoints = useMemo(() => {
@@ -241,18 +232,9 @@ export const SummaryCardSparkline = memo(function SummaryCardSparkline({
     <GestureDetector gesture={gesture}>
       <View style={[styles.container, chartStyles.plotDirection, { width, height: totalHeight }]}>
         <View style={styles.chartRow}>
-          {/* Optional inline labels (settings preview only) */}
-          {showLabels ? (
-            <View style={[styles.labelColumn, { width: labelWidth }]}>
-              <ChartLabel strong>{t('metrics.fitness')}</ChartLabel>
-              <View style={{ flex: 1 }} />
-              <ChartLabel strong>{t('metrics.form')}</ChartLabel>
-            </View>
-          ) : null}
-
           {/* Chart area - single Skia canvas: sparklines (top) + form zone bar (bottom) */}
-          <View style={{ width: chartWidth, height: totalHeight }}>
-            <Canvas style={{ width: chartWidth, height: totalHeight }}>
+          <View style={{ width, height: totalHeight }}>
+            <Canvas style={{ width, height: totalHeight }}>
               {/* Fatigue (ATL) - drawn first so fitness renders on top */}
               {linePaths.fatigue ? (
                 <Path
@@ -333,10 +315,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'stretch',
     flex: 1,
-  },
-  labelColumn: {
-    justifyContent: 'space-between',
-    paddingVertical: spacing.xxs,
   },
   rangeLabel: {
     position: 'absolute',

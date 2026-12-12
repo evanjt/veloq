@@ -376,7 +376,7 @@ ${themed(roles)}
 `;
 }
 
-/** `modules/veloqrs/rust/veloqrs/src/heatmap_ramp.rs`. */
+/** `modules/veloqrs/rust/veloqrs/src/heatmap/ramp.rs`. */
 export function renderRustHeatPalettes(
   resolved: ResolvedTokens,
   palettes: readonly HeatPalette[]

@@ -1,5 +1,18 @@
+import type { RoutePath } from '@/shared/app/navigation';
 import { useMemo, useCallback, useState } from 'react';
 import { summaryCardFtp } from '@/features/home/lib/summaryCardFtp';
+import {
+  dayReading,
+  latestPaceSpoken,
+  measuredSpeed,
+  onDay,
+  paceOnDay,
+  paceText,
+  previousPaceBaseline,
+  type Baselines,
+  type PaceSpoken,
+  type PaceText,
+} from '@/features/home/lib/summaryCardBaselines';
 import { useTranslation } from 'react-i18next';
 import { useStableBy } from '@/shared/app/useStableBy';
 import {
@@ -18,17 +31,12 @@ import {
 } from '@/features/settings';
 import { summaryCardTarget } from '@/features/home/lib/summaryCardTargets';
 import { paceUnitLabel, swimPaceUnitLabel, formatDurationHuman } from '@/shared/format/format';
-import { spokenDuration, spokenPace, spokenSwimPace, type PaceParts } from '@/shared/format/spoken';
+import { spokenDuration, spokenPace, spokenSwimPace } from '@/shared/format/spoken';
 import { formatWeightCompact } from '@/shared/format/weight';
 import { localizeFormText } from '@/shared/format/number';
 import { ABSENT } from '@/shared/format/absent';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
-import {
-  fitness,
-  type FfiPaceTrend,
-  type FfiSummaryCardData,
-  type WellnessSparklines,
-} from 'veloqrs';
+import { fitness, type FfiSummaryCardData, type WellnessSparklines } from 'veloqrs';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { useResolvedColorScheme } from '@/shared/app/ThemeProvider';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
@@ -41,7 +49,7 @@ import {
 /**
  * Supporting metric for SummaryCard display
  */
-interface SupportingMetric {
+export interface SupportingMetric {
   /** The metric's identity, which keys its tile; a translated label can repeat. */
   id: MetricId;
   label: string;
@@ -50,18 +58,17 @@ interface SupportingMetric {
   value: string | number;
   /** The unit the value is read in, drawn after it; a placeholder has none. */
   unit?: string | undefined;
-  color?: string | undefined;
   trend?: TrendGlyph | undefined;
   /** What a screen reader hears: the value, and what its arrow was judged against. */
   accessibilityLabel: string;
   /** The route and chart a tap opens, from the one table the hero reads too. */
-  navigationTarget: string;
+  navigationTarget: RoutePath;
 }
 
 /**
  * Return type for useSummaryCardData hook
  */
-export interface SummaryCardData {
+interface SummaryCardData {
   // Hero metric
   heroMetric: string;
   heroValue: number | string;
@@ -115,98 +122,6 @@ function useStableArray<T extends number | boolean>(arr: T[] | undefined): T[] |
  * fallback read so a caller without a bundle asks for the same month.
  */
 const FEED_SPARKLINE_DAYS = 30;
-
-/** A critical speed the card can print, or null for none. */
-function measuredSpeed(speed: number | null | undefined): number | null {
-  return speed != null && speed > 0 ? speed : null;
-}
-
-/** The engine's text and spoken parts for a critical speed in each unit system. */
-interface PaceText {
-  metric?: string | undefined;
-  imperial?: string | undefined;
-}
-
-function paceText(trend: FfiPaceTrend | undefined): PaceText {
-  return { metric: trend?.latestPaceMetricText, imperial: trend?.latestPaceImperialText };
-}
-
-/** A pace in each unit system as the engine split it for a sentence. */
-interface PaceSpoken {
-  metric?: PaceParts | undefined;
-  imperial?: PaceParts | undefined;
-}
-
-function latestPaceSpoken(trend: FfiPaceTrend | undefined): PaceSpoken {
-  return { metric: trend?.latestPaceMetricParts, imperial: trend?.latestPaceImperialParts };
-}
-
-/** What a pace baseline was read as and the day it was read, with its parts per unit system. */
-interface PaceBaseline {
-  parts: PaceSpoken;
-  date: number;
-}
-
-function previousPaceBaseline(trend: FfiPaceTrend | undefined): PaceBaseline | undefined {
-  if (!trend || measuredSpeed(trend.previousPace) === null || trend.previousDate == null) {
-    return undefined;
-  }
-  return {
-    parts: { metric: trend.previousPaceMetricParts, imperial: trend.previousPaceImperialParts },
-    date: Number(trend.previousDate),
-  };
-}
-
-/** A pace baseline in the form the label names it, spoken in the athlete's units. */
-function paceOnDay(
-  baseline: PaceBaseline | undefined,
-  speak: (parts: PaceParts | undefined) => string,
-  isMetric: boolean
-): SummaryTrendBaseline | undefined {
-  if (!baseline) return undefined;
-  const parts = isMetric ? baseline.parts.metric : baseline.parts.imperial;
-  return { kind: 'day', previous: speak(parts), date: baseline.date };
-}
-
-/** An earlier reading and the day it was read, as the engine dated it. */
-interface DayReading {
-  value: number;
-  date: number;
-}
-
-/** The reading an arrow was judged against, or none when the engine found none. */
-function dayReading(
-  value: number | null | undefined,
-  date: number | bigint | null | undefined
-): DayReading | undefined {
-  return value == null || date == null ? undefined : { value, date: Number(date) };
-}
-
-/** What each of the card's arrows was judged against, before formatting. */
-interface Baselines {
-  fitness?: DayReading | undefined;
-  form?: DayReading | undefined;
-  /** The earlier form as the engine prints it, against the fitness of its own day. */
-  formText?: string | undefined;
-  hrv?: DayReading | undefined;
-  rhr?: DayReading | undefined;
-  weight?: DayReading | undefined;
-  ftp?: DayReading | undefined;
-  thresholdPace?: PaceBaseline | undefined;
-  css?: PaceBaseline | undefined;
-  weekHours?: number | undefined;
-  weekCount?: number | undefined;
-}
-
-/** A dated baseline in the form the label names it, formatted as the value is. */
-function onDay(
-  reading: DayReading | undefined,
-  format: (value: number) => string | number | null = (value) => value
-): SummaryTrendBaseline | undefined {
-  if (!reading) return undefined;
-  const previous = format(reading.value);
-  return previous == null ? undefined : { kind: 'day', previous, date: reading.date };
-}
 
 /** What a metric with no reading behind it draws, everywhere on the card. */
 const PLACEHOLDER = ABSENT;

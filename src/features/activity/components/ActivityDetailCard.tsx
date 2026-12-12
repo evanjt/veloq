@@ -1,13 +1,13 @@
 /**
  * An activity's card: in its map sheet the name, the date line and the distance, moving time and
- * climbing at Peek, then the tab strip and its pages. The description opens the charts page, so
- * it scrolls with the charts. The map the sheet sits over draws the track, and reads what the card
- * shares (the tab on show, the chart's scrub point, the section a row highlights) from the host's
- * entry.
+ * climbing at Peek, then the tab strip and its pages. The description closes the charts page, below
+ * the chart, so it scrolls with the charts. The map the sheet sits over draws the track, and reads
+ * what the card shares (the tab on show, the chart's scrub point, the section a row highlights)
+ * from the host's entry.
  *
  * An activity with no track has no map to sit over, so the same card is drawn as a plain screen
  * instead (`variant="screen"`): the strength diagrams or the summary strip under the header, then
- * the tabs, with the description at the top of the charts page.
+ * the tabs, with the description below the chart on the charts page.
  *
  * The strip stays above the pages at every stop and only a page scrolls, so a drag on a page
  * scrolls it and the sheet takes the drag once the page is at its top edge.
@@ -28,8 +28,11 @@ import {
   SwipeableTabs,
   type SwipeableTab,
 } from '@/shared/ui';
-import { PageScrollView } from '@/shared/ui/PageScrollView';
 import { sheetScrollProps } from '@/shared/ui/SheetScrollView';
+import { HeroScrollContext } from '@/shared/ui/heroScroll';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import { strengthHeroLayout, STRENGTH_HERO_SCALE } from '@/features/strength/light';
+import { useHeroHeaderBottom } from '@/shared/ui/useHeroHeaderBottom';
 import { LARGE_TEXT_PINNED_FRACTION, useLargeText } from '@/shared/ui/useLargeText';
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { useAthlete } from '@/shared/app/useAthlete';
@@ -37,7 +40,7 @@ import { useCacheDays } from '@/shared/app/useCacheDays';
 import { useMapSheetCardAddress, useMapSheetHostHeader } from '@/shared/app/MapSheetHost';
 import { useMapSheetStop } from '@/shared/app/mapSheetStop';
 import { openExportSheet } from '@/shared/app/exportSheet';
-import { noHeroHeaderOptions, overMapHeaderOptions } from '@/shared/app/screenHeaders';
+import { heroChrome, noHeroHeaderOptions, overMapHeaderOptions } from '@/shared/app/screenHeaders';
 import { waitEnded } from '@/shared/native/engineBodies';
 import { toActivityType } from '@/types';
 import {
@@ -48,7 +51,7 @@ import {
 } from '@/features/routes';
 import { useWellnessForDate } from '@/features/wellness';
 import { useDebugStore } from '@/features/settings';
-import { ExerciseTable, MuscleGroupView, useExerciseSets } from '@/features/strength';
+import { MuscleGroupView, useExerciseSets } from '@/features/strength';
 import { colors, darkColors, spacing, stroke } from '@/theme';
 import {
   useActivity,
@@ -62,7 +65,6 @@ import { useOpenOnIntervals } from '../hooks/useOpenOnIntervals';
 import { ActivitySyncFailureNotice } from './ActivitySyncFailure';
 import { ActivityLostPartsNotice } from './ActivityLostParts';
 import { ActivityHeldBackNotice } from './ActivityHeldBack';
-import { groupSectionEncounters } from '../lib/groupSectionEncounters';
 import { activityHeroStats } from '../lib/activityHeroStats';
 import {
   activityCardWriter,
@@ -73,7 +75,10 @@ import {
   type ActivityTab,
 } from '../lib/activityCardState';
 import { activityExportAvailability } from '../lib/activityExportAvailability';
+import type { SectionsSummaryCounts } from '../lib/sectionsSummaryParts';
 import { openActivityEditSheet } from '../lib/activityEdit';
+import { openActivityLabelsSheet } from '../lib/activityLabels';
+import { ActivityLabelRow } from './ActivityLabelRow';
 import { ActivityChartsSection } from './ActivityChartsSection';
 import { ActivityOverflowMenu } from './ActivityOverflowMenu';
 import { ActivityDetailReadFailed } from './ActivityDetailReadFailed';
@@ -81,9 +86,11 @@ import { ActivityRoutesSection } from './ActivityRoutesSection';
 import { ActivitySectionsSection } from './ActivitySectionsSection';
 import { ActivityPeek } from './ActivityPeek';
 import { ActivitySummaryStrip } from './ActivitySummaryStrip';
-import { PoolLengthsTable, showsPoolLengthsTab } from './PoolLengthsTable';
+import { showsPoolLengthsTab } from './PoolLengthsTable';
+import { ActivityExercisesPage, ActivityLengthsPage } from './ActivityDetailTabPages';
 
 /** Stable empty list so the custom-sections hook keeps skipping its own read. */
+const NO_LABELS: readonly string[] = [];
 const NO_CUSTOM_SECTIONS: NativeSection[] = [];
 const NO_ROUTE_GROUPS: NativeRouteGroup[] = [];
 
@@ -110,6 +117,24 @@ export function ActivityDetailCard({
   const debugEnabled = useDebugStore((s) => s.enabled);
   const largeText = useLargeText();
   const { height: windowHeight } = useWindowDimensions();
+  const heroHeaderBottom = useHeroHeaderBottom();
+  // The page on show writes its scroll offset here and the strength hero collapses with it.
+  const heroScroll = useSharedValue(0);
+  const heroLayout = strengthHeroLayout({
+    windowHeight,
+    headerBottom: heroHeaderBottom,
+    scale: STRENGTH_HERO_SCALE,
+  });
+  const writeHeroScroll = useCallback(
+    (offset: number) => {
+      heroScroll.set(offset);
+    },
+    [heroScroll]
+  );
+  const heroCollapseStyle = useAnimatedStyle(() => {
+    const progress = Math.min(1, Math.max(0, heroScroll.value / heroLayout.collapseRange));
+    return { height: heroLayout.restHeight * (1 - progress), overflow: 'hidden' };
+  });
   const inSheet = variant === 'sheet';
   const { hostKey, index: cardIndex } = useMapSheetCardAddress('activity', id);
   const card = useMemo(() => activityCardWriter(hostKey, cardIndex), [hostKey, cardIndex]);
@@ -214,30 +239,38 @@ export function ActivityDetailCard({
   // The engine returns encounters ordered by where each starts along this
   // activity's track, so the numbered rows follow it from start to finish.
   const encounters = useMemo(() => detail?.encounters ?? [], [detail]);
-  // The Sections tab counts cards, and a section crossed both ways is one card.
-  const sectionCardCount = useMemo(() => groupSectionEncounters(encounters), [encounters]).length;
+  // The engine counts the Sections tab's cards: a section crossed both ways is one.
+  const sectionCardCount = detail?.sectionCardCount ?? 0;
+  // The summary line's total is the tab's own card count, so it agrees with the rows and the badge.
+  // The standings come from the same detail read's section counts, the feed chip's source.
+  const sectionSummaryCounts = useMemo<SectionsSummaryCounts | null>(() => {
+    if (!detail) return null;
+    const standing = detail.highlights.sectionCounts.find((c) => c.activityId === id);
+    return {
+      total: sectionCardCount,
+      prs: standing?.prs ?? 0,
+      faster: standing?.faster ?? 0,
+      slower: standing?.slower ?? 0,
+    };
+  }, [detail, id, sectionCardCount]);
 
   const tabs = useMemo<SwipeableTab[]>(() => {
-    const allTabs: SwipeableTab[] = [
-      { key: 'charts', label: t('activityDetail.tabs.charts'), icon: 'chart-line' },
-    ];
+    const allTabs: SwipeableTab[] = [{ key: 'charts', label: t('activityDetail.tabs.charts') }];
     if (isStrength) {
       allTabs.push({
         key: 'exercises',
         label: t('activityDetail.tabs.exercises'),
-        icon: 'dumbbell',
       });
     }
     if (hasLengths) {
-      allTabs.push({ key: 'lengths', label: t('activityDetail.tabs.lengths'), icon: 'swim' });
+      allTabs.push({ key: 'lengths', label: t('activityDetail.tabs.lengths') });
     }
     if (hasGpsData && isRouteMatchingOn) {
       allTabs.push(
-        { key: 'routes', label: t('activityDetail.tabs.route'), icon: 'map-marker-path' },
+        { key: 'routes', label: t('activityDetail.tabs.route') },
         {
           key: 'sections',
           label: t('activityDetail.tabs.sections'),
-          icon: 'road-variant',
           count: sectionCardCount,
         }
       );
@@ -245,8 +278,9 @@ export function ActivityDetailCard({
     return allTabs;
   }, [t, isStrength, hasLengths, hasGpsData, isRouteMatchingOn, sectionCardCount]);
 
-  // The description opens the charts page, where a long one scrolls with the charts. The node is
-  // memoised because the charts section is, and a new node each render would redraw it.
+  // The description sits below the chart on the charts page, where a long one scrolls with the
+  // charts. The node is memoised because the charts section is, and a new node each render would
+  // redraw it.
   const description = activity?.description;
   const descriptionBlock = useMemo(
     () =>
@@ -303,6 +337,21 @@ export function ActivityDetailCard({
     [id, edits, refreshDetail, refetch]
   );
 
+  const labels = detail?.labels;
+  const handleLabels = useMemo(
+    () =>
+      labels
+        ? () => {
+            // A drag away still leaves each stored add or remove, so the reads refresh on any answer.
+            void openActivityLabelsSheet({ activityId: id, labels }).then(() => {
+              refreshDetail();
+              refetch();
+            });
+          }
+        : undefined,
+    [id, labels, refreshDetail, refetch]
+  );
+
   const hasTrack = detail?.hasGpsTrack ?? coordinates.length > 0;
   const hasSamples = detail?.hasSamples ?? (streams?.time?.length ?? 0) > 0;
   const exportAvailability = activityExportAvailability({ hasTrack, hasSamples });
@@ -324,16 +373,19 @@ export function ActivityDetailCard({
   // the opaque header over the strength diagrams, or the opaque one. Either way the navigation
   // item carries the name once it is known, for screen readers and for the next screen's back.
   const overDiagrams = !error && !!activity && isStrength && !hasGpsData;
-  // While the section tool runs the header names it, as the tool's bar does.
+  // While the section tool runs the header names it, as the tool's bar does. An activity the
+  // library does not hold has no name, so once its load has ended the header names the screen.
   const headerTitle = sectionCreationMode
     ? t('maps.newSection')
     : !error
-      ? activity?.name
+      ? (activity?.name ??
+        (isLoading || streamsLoading ? undefined : t('layout.screenTitle.activity')))
       : undefined;
   const headerOptions = useMemo(() => {
+    const ground = overDiagrams && !inSheet && !isLoading && !streamsLoading ? 'diagrams' : 'map';
     const options =
       inSheet || overDiagrams || isLoading || streamsLoading
-        ? overMapHeaderOptions({ title: headerTitle, isDark })
+        ? overMapHeaderOptions({ title: headerTitle, isDark, ground })
         : noHeroHeaderOptions({ title: headerTitle, isDark, os: Platform.OS });
     // While the section tool runs its own bar is the one way out, so the menu is not drawn.
     if (sectionCreationMode || isLoading || streamsLoading || !activityKnown) {
@@ -348,10 +400,12 @@ export function ActivityDetailCard({
           heatmapHidden={heatmapHidden}
           onExport={handleExport}
           onEdit={handleEdit}
+          onLabels={handleLabels}
           onCreateSection={enterTool}
           onToggleHeatmapHidden={handleToggleHeatmapHidden}
           onOpenOnIntervals={openOnIntervals}
           tint={options.headerTintColor}
+          chip={heroChrome({ ground, scrolledPastHero: false, isDark }).controlGround}
         />
       ),
     };
@@ -369,6 +423,7 @@ export function ActivityDetailCard({
     heatmapHidden,
     handleExport,
     handleEdit,
+    handleLabels,
     enterTool,
     handleToggleHeatmapHidden,
     openOnIntervals,
@@ -397,7 +452,8 @@ export function ActivityDetailCard({
     const timedOut = waitEnded(bodyStatus);
     const refusedWithFix = bodyStatus === 'offline' || bodyStatus === 'notConfigured';
     return (
-      <View testID="activity-detail-screen" style={[styles.fill, styles.centred, ground]}>
+      <View testID="activity-detail-screen" style={[styles.fill, styles.notFoundColumn, ground]}>
+        <View style={styles.notFoundLead} />
         {timedOut ? (
           <ErrorState
             error={undefined}
@@ -419,6 +475,7 @@ export function ActivityDetailCard({
             <Text style={secondaryText}>{t('activitySummary.downloading')}</Text>
           </View>
         )}
+        <View style={styles.notFoundTrail} />
       </View>
     );
   }
@@ -469,6 +526,7 @@ export function ActivityDetailCard({
       {!inSheet && !isStrength && (
         <ActivitySummaryStrip activity={activity} isMetric={isMetric} isDark={isDark} />
       )}
+      <ActivityLabelRow labels={labels ?? NO_LABELS} />
       {detailReadFailed ? (
         <ActivityDetailReadFailed
           variant="inline"
@@ -499,136 +557,135 @@ export function ActivityDetailCard({
   );
 
   return (
-    <View testID="activity-detail-screen" style={[styles.fill, ground]}>
-      {largeText ? null : strengthHero}
+    <HeroScrollContext.Provider value={strengthHero && !largeText ? writeHeroScroll : null}>
+      <View testID="activity-detail-screen" style={[styles.fill, ground]}>
+        {largeText || !strengthHero ? null : (
+          <Animated.View testID="strength-hero-collapse" style={heroCollapseStyle}>
+            <View style={styles.heroAnchor}>{strengthHero}</View>
+          </Animated.View>
+        )}
 
-      {/* Past the dense cap the text above the tabs grows past the window, so it scrolls in a
+        {/* Past the dense cap the text above the tabs grows past the window, so it scrolls in a
           bounded block and the tabs keep a region. */}
-      {largeText ? (
-        <ScrollView
-          testID="activity-detail-pinned-scroll"
-          style={[styles.pinnedScroll, { maxHeight: windowHeight * LARGE_TEXT_PINNED_FRACTION }]}
-          {...sheetScrollProps}
-        >
-          {strengthHero}
-          {pinnedText}
-        </ScrollView>
-      ) : (
-        pinnedText
-      )}
-
-      <SwipeableTabs
-        tabs={tabs}
-        activeTab={activeTab}
-        onTabChange={(key) => setChosenTab(key as ActivityTab)}
-        isDark={isDark}
-        lazy
-      >
-        <ActivityChartsSection
-          activity={activity}
-          activityId={id}
-          streams={streams}
-          streamsDownloaded={streamsDownloaded}
-          streamsStatus={streamsStatus}
-          onRetryStreams={retryStreams}
-          intervalsData={intervalsData}
-          intervalsOutcome={intervalsOutcome}
-          intervalsStatus={intervalsStatus}
-          onRetryIntervals={retryIntervals}
-          activityWellness={activityWellness}
-          isDark={isDark}
-          isMetric={isMetric}
-          debugEnabled={debugEnabled}
-          chartInteracting={chartInteracting}
-          engineSectionCount={engineSectionCount}
-          customSectionCount={customMatchedSections.length}
-          maxHR={detail?.maxHR}
-          maxHrSource={detail?.maxHrSource}
-          fitnessImpact={detail?.fitnessImpact}
-          summary={detail?.summary}
-          newGround={newGround}
-          hrZones={detail?.hrZones}
-          powerZones={detail?.powerZones}
-          provenance={detail?.provenance}
-          heldBack={detail?.heldBack}
-          blocks={detail?.blocks}
-          onLayoutChanged={refreshDetail}
-          transitionSettled={transitionSettled}
-          onPointSelect={handlePointSelect}
-          onInteractionChange={setChartInteracting}
-          leading={descriptionBlock}
-        />
-
-        {isStrength ? (
-          <PageScrollView
-            style={styles.exercisesTab}
-            contentContainerStyle={styles.exercisesTabContent}
+        {largeText ? (
+          <ScrollView
+            testID="activity-detail-pinned-scroll"
+            style={[styles.pinnedScroll, { maxHeight: windowHeight * LARGE_TEXT_PINNED_FRACTION }]}
+            {...sheetScrollProps}
           >
-            <ExerciseTable
+            {strengthHero}
+            {pinnedText}
+          </ScrollView>
+        ) : (
+          pinnedText
+        )}
+
+        <SwipeableTabs
+          tabs={tabs}
+          activeTab={activeTab}
+          onTabChange={(key) => setChosenTab(key as ActivityTab)}
+          isDark={isDark}
+          lazy
+        >
+          <ActivityChartsSection
+            activity={activity}
+            activityId={id}
+            streams={streams}
+            streamsDownloaded={streamsDownloaded}
+            streamsStatus={streamsStatus}
+            onRetryStreams={retryStreams}
+            intervalsData={intervalsData}
+            intervalsOutcome={intervalsOutcome}
+            intervalsStatus={intervalsStatus}
+            onRetryIntervals={retryIntervals}
+            activityWellness={activityWellness}
+            isDark={isDark}
+            isMetric={isMetric}
+            debugEnabled={debugEnabled}
+            chartInteracting={chartInteracting}
+            engineSectionCount={engineSectionCount}
+            customSectionCount={customMatchedSections.length}
+            maxHR={detail?.maxHR}
+            maxHrSource={detail?.maxHrSource}
+            fitnessImpact={detail?.fitnessImpact}
+            summary={detail?.summary}
+            newGround={newGround}
+            hrZones={detail?.hrZones}
+            powerZones={detail?.powerZones}
+            provenance={detail?.provenance}
+            heldBack={detail?.heldBack}
+            blocks={detail?.blocks}
+            onLayoutChanged={refreshDetail}
+            transitionSettled={transitionSettled}
+            onPointSelect={handlePointSelect}
+            onInteractionChange={setChartInteracting}
+            trailing={descriptionBlock}
+          />
+
+          {isStrength ? (
+            <ActivityExercisesPage
               activityId={id}
               activityType={activityType}
               isDark={isDark}
               athleteSex={athlete?.sex}
               exerciseGroups={detail?.exerciseGroups}
             />
-          </PageScrollView>
-        ) : null}
+          ) : null}
 
-        {hasLengths && poolSwim ? (
-          <PageScrollView
-            style={styles.exercisesTab}
-            contentContainerStyle={styles.exercisesTabContent}
-          >
-            <PoolLengthsTable poolSwim={poolSwim} />
-          </PageScrollView>
-        ) : null}
+          {hasLengths && poolSwim ? <ActivityLengthsPage poolSwim={poolSwim} /> : null}
 
-        {/* The tabs take their pages by position, so the Routes and Sections pages each need one. */}
-        {hasGpsData && detailReadFailed ? (
-          <ActivityDetailReadFailed variant="line" error={detailError} onRetry={refreshDetail} />
-        ) : null}
-        {hasGpsData && detailReadFailed ? (
-          <ActivityDetailReadFailed variant="line" error={detailError} onRetry={refreshDetail} />
-        ) : null}
-        {hasGpsData && !detailReadFailed ? (
-          <ActivityRoutesSection
-            activityId={activity.id}
-            activityType={activityType}
-            hasMatchedRoute={!!matchedRoute}
-            routeImprovementSeconds={
-              routeHighlight?.isPr ? (routeHighlight.prImprovementSeconds ?? null) : null
-            }
-            routeGapSeconds={routeHighlight?.timeDeltaSeconds ?? null}
-            cacheDays={cacheDays}
-            isDark={isDark}
-            routeGroups={detail?.routeGroups ?? NO_ROUTE_GROUPS}
-          />
-        ) : null}
+          {/* The tabs take their pages by position, so the Routes and Sections pages each need one. */}
+          {hasGpsData && detailReadFailed ? (
+            <ActivityDetailReadFailed variant="line" error={detailError} onRetry={refreshDetail} />
+          ) : null}
+          {hasGpsData && detailReadFailed ? (
+            <ActivityDetailReadFailed variant="line" error={detailError} onRetry={refreshDetail} />
+          ) : null}
+          {hasGpsData && !detailReadFailed ? (
+            <ActivityRoutesSection
+              activityId={activity.id}
+              activityType={activityType}
+              hasMatchedRoute={!!matchedRoute}
+              routeImprovementSeconds={
+                routeHighlight?.isPr ? (routeHighlight.prImprovementSeconds ?? null) : null
+              }
+              routeGapSeconds={routeHighlight?.timeDeltaSeconds ?? null}
+              cacheDays={cacheDays}
+              isDark={isDark}
+              routeGroups={detail?.routeGroups ?? NO_ROUTE_GROUPS}
+            />
+          ) : null}
 
-        {hasGpsData && !detailReadFailed ? (
-          <ActivitySectionsSection
-            activityId={id}
-            sportType={activityType}
-            encounters={encounters}
-            ledgerChanges={detail?.ledgerChanges}
-            isDark={isDark}
-            isMetric={isMetric}
-            cacheDays={cacheDays}
-            highlightedSectionId={highlightedSectionId}
-            onHighlightedSectionIdChange={setHighlightedSectionId}
-            removeSection={removeSection}
-            focusSectionId={focusSectionId}
-            onFocusHandled={handleSectionFocusHandled}
-          />
-        ) : null}
-      </SwipeableTabs>
-    </View>
+          {hasGpsData && !detailReadFailed ? (
+            <ActivitySectionsSection
+              activityId={id}
+              sportType={activityType}
+              encounters={encounters}
+              summaryCounts={sectionSummaryCounts}
+              ledgerChanges={detail?.ledgerChanges}
+              isDark={isDark}
+              isMetric={isMetric}
+              cacheDays={cacheDays}
+              highlightedSectionId={highlightedSectionId}
+              onHighlightedSectionIdChange={setHighlightedSectionId}
+              removeSection={removeSection}
+              focusSectionId={focusSectionId}
+              onFocusHandled={handleSectionFocusHandled}
+            />
+          ) : null}
+        </SwipeableTabs>
+      </View>
+    </HeroScrollContext.Provider>
   );
 }
 
-const BOTTOM_BAR_HEIGHT = 80;
-
 const styles = StyleSheet.create({
+  heroAnchor: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
   fill: {
     flex: 1,
   },
@@ -646,13 +703,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
   },
-  exercisesTab: {
-    flex: 1,
-    paddingHorizontal: spacing.md,
+  // The not-found block starts a third of the way down: a third of the space above it, twice
+  // that below.
+  notFoundColumn: {
+    alignItems: 'center',
   },
-  exercisesTabContent: {
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.xl + BOTTOM_BAR_HEIGHT,
+  notFoundLead: {
+    flex: 1,
+  },
+  notFoundTrail: {
+    flex: 2,
   },
   pinnedScroll: {
     flexGrow: 0,

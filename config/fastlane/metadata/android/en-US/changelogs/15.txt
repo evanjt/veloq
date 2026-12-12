@@ -1,7 +1,0 @@
-• Activity cards: +/− change indicators, auto-minimize cards without maps
-• Fitness chart: CTL/ATL with form as horizontal line and zone markers
-• Activity feed: unnested filters, collapsible search bar, longer sparklines
-• Maps: contrasting trace border, map expands into card
-• Charts: time/distance x-axis toggle, average value on line
-• Power zones and intervals table in activity detail
-• Season bests alongside personal records

@@ -9,7 +9,7 @@ import {
   buildSectionFitFile,
   buildSectionGpxFile,
 } from '@/shared/native/gpxFile';
-import { shareFile, shareFileBytes, type ShareAnchor } from '@/features/settings/lib/shareFile';
+import { shareFile, shareFileBytes, type ShareAnchor } from '@/shared/native/shareFile';
 import { inform } from '@/shared/ui/dialog';
 
 /** An activity shared by id: the engine reads its track and names it. */

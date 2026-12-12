@@ -1,0 +1,11 @@
+# The review screen after a short GPS ride: the map hero and trim on the first page, the form
+# below it on the second. The ride is discarded after.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: record-ride.yaml
+- runFlow:
+    file: shot.yaml
+    env: { NAME: "recording-review", ID: "review-trim", PAGES: "2" }
+- runFlow:
+    file: end-ride.yaml

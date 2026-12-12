@@ -16,17 +16,14 @@ set -e
 staged_tree=$(./scripts/check-staged-tree.sh record)
 
 # A conflicted merge is concluded by `git commit`, and git runs this hook for
-# it, not `pre-merge-commit`, so without this a resolved conflict landed with
-# no merged-tree lint count and none of the suites the merge touched. After
-# lint-staged, so the battery sees the tree being committed. Its
-# `check-merge-lint.sh` counts the merged tree, so the working-tree count below
-# is dropped for this commit: that count is the one that failed merges on
-# another session's unsaved warning.
-lint_gate="./scripts/check-staged-lint.sh"
+# it, not `pre-merge-commit`, so a resolved conflict would land with no landing
+# check. The merge is judged by the landing battery and the staged-tree verify,
+# and nothing else: the commit battery below judges a commit, not a merge.
 if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
   ./scripts/check-retired-history.sh HEAD MERGE_HEAD
   ./scripts/merge-gates.sh
-  lint_gate="echo counted on the merged tree by merge-gates.sh"
+  ./scripts/check-staged-tree.sh verify $staged_tree
+  exit 0
 fi
 
 # Nothing below this line is git's business, and everything below it may shell
@@ -37,8 +34,8 @@ fi
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
 unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_CEILING_DIRECTORIES GIT_CONFIG
 
-# The gates are independent and the wait is paid once, so they run together
-# and every one of them is reported. The runner records each gate's exit code
+# The gate list is in scripts/commit-gates.sh. The gates are independent and the
+# wait is paid once, so they run together and every one of them is reported. The runner records each gate's exit code
 # whatever the gate does: gates started from here inherit this file's `set -e`,
 # and a failing gate that dies on its failing command records nothing, which
 # leaves the hook reading none but zeros.
@@ -70,24 +67,17 @@ unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_CEILING_DIRECTORIES GIT_CO
 # four finished inside it.
 #
 # The guards are scoped by kind. A commit runs the correctness set, the guards
-# whose violation is a broken build, a wrong number or a crash, and the style
-# and worktree sets run at the merge and in CI. All of them run in one process
-# at once (scripts/run-guards.mjs): 3.7 s for the lot, where one `npm run` each,
-# one after another, took 22 s.
+# whose violation is a broken build, a wrong number or a crash. The style and
+# worktree sets run in scripts/daily-main.sh on main and in CI. All of them run
+# in one process at once (scripts/run-guards.mjs): 3.7 s for the lot, where one
+# `npm run` each, one after another, took 22 s.
 #
-# Neither scoped gate is the only copy. The full suite runs in CI on every pull request, a
-# merge runs the suites it touched through check-merge-tests.sh, and the same
-# staged-path format check is what the merge hook uses. What is lost is a test
+# Neither scoped gate is the only copy. The full suite runs in CI on every pull request, and the
+# format check runs over the whole tree in scripts/daily-main.sh and in CI. What is lost is a test
 # that breaks for a reason `--onlyChanged` cannot trace through the import
 # graph, and that is CI's to catch.
 gates_rc=0
-./scripts/run-gates.sh \
-  "audit:./scripts/check-merge-format.sh && node scripts/run-guards.mjs --set commit" \
-  "tsc:npx tsc --noEmit" \
-  "lint:$lint_gate" \
-  "test:npm run test:changed" \
-  "rustfmt:npm run lint:rust-fmt" \
-  "rusttests:npm run lint:rust-tests" || gates_rc=$?
+./scripts/commit-gates.sh --staged || gates_rc=$?
 
 ./scripts/check-staged-tree.sh verify $staged_tree
 

@@ -96,7 +96,7 @@ export function swapChoices(choices: PeriodsChoices, today: Date): PeriodsChoice
 }
 
 /** The window a span takes: whole days stamped as UTC, both ends inclusive. */
-export const boundsOfSpan = (span: Span): { startTs: number; endTs: number } => ({
+const boundsOfSpan = (span: Span): { startTs: number; endTs: number } => ({
   startTs: at(span.from) / 1000,
   endTs: at(span.to) / 1000 + 86_399,
 });

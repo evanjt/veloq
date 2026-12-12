@@ -2,8 +2,6 @@ import React, { useCallback, useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { navigateTo } from '@/shared/app/navigation';
-import { fromInsightsPath } from '@/shared/app/sectionOrigin';
 import { useTheme } from '@/shared/app';
 import {
   colors,
@@ -21,9 +19,12 @@ import { InsightDetailContent } from './content/InsightDetailContent';
 import { MethodologySection } from './MethodologySection';
 import { InsightSheetContext } from './InsightSheetContext';
 import { viewInDetailTarget } from '../lib/dataLink';
+import { followInsightLink } from '../lib/followLink';
 import type { Insight } from '@/types';
 import { Row, SheetHeader, SheetScrollView, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
+import { TrackPreview, normaliseTrackPoints } from '@/shared/ui/TrackPreview';
+import { ROW_PREVIEW_HEIGHT, ROW_PREVIEW_WIDTH } from '@/shared/ui/trackRowLayout';
 
 interface InsightDetailSheetProps {
   insight: Insight;
@@ -39,11 +40,8 @@ export const InsightDetailSheet = React.memo(function InsightDetailSheet({
 
   const detailTarget = viewInDetailTarget(insight);
   const handleNavigate = useCallback(() => {
-    if (detailTarget) {
-      onClose();
-      navigateTo(fromInsightsPath(detailTarget));
-    }
-  }, [detailTarget, onClose]);
+    if (detailTarget) followInsightLink(detailTarget, onClose, insight.id);
+  }, [detailTarget, onClose, insight.id]);
 
   const toneColor = insightToneColor(insight.iconTone, isDark);
   const sheet = useMemo(() => ({ insight, onLeave: onClose }), [insight, onClose]);
@@ -56,6 +54,20 @@ export const InsightDetailSheet = React.memo(function InsightDetailSheet({
     insight.category === 'route' ||
     insight.category === 'stale_pr';
   const hasNavTarget = detailTarget != null && !contentHandlesNav;
+
+  // A section's line, drawn at a track row's size beside the title: the record's
+  // own section, or the section that changed. Fewer than two usable points leave
+  // the tone icon in its place.
+  const sectionThumbnail = useMemo(() => {
+    const history = insight.supportingData?.history;
+    const points =
+      insight.category === 'section_pr'
+        ? insight.supportingData?.sections?.[0]?.previewPoints
+        : insight.category === 'section_changed' && history?.kind === 'line'
+          ? history.points
+          : undefined;
+    return normaliseTrackPoints(points ?? []);
+  }, [insight]);
 
   return (
     <SheetScrollView
@@ -72,14 +84,24 @@ export const InsightDetailSheet = React.memo(function InsightDetailSheet({
         onClose={onClose}
         titleTestID="insight-detail-title"
         leading={
-          <View
-            style={[
-              styles.iconCircle,
-              { backgroundColor: colorWithOpacity(toneColor, opacity.tint2) },
-            ]}
-          >
-            <Icon name={insight.icon as never} size={iconSize.sm} color={toneColor} />
-          </View>
+          sectionThumbnail.length >= 2 ? (
+            <TrackPreview
+              testID="insight-header-thumbnail"
+              points={sectionThumbnail}
+              isDark={isDark}
+              width={ROW_PREVIEW_WIDTH}
+              height={ROW_PREVIEW_HEIGHT}
+            />
+          ) : (
+            <View
+              style={[
+                styles.iconCircle,
+                { backgroundColor: colorWithOpacity(toneColor, opacity.tint2) },
+              ]}
+            >
+              <Icon name={insight.icon as never} size={iconSize.sm} color={toneColor} />
+            </View>
+          )
         }
       />
 

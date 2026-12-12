@@ -1,0 +1,115 @@
+/**
+ * The attempts of a history too short to plot: the engine's comparison for
+ * this activity as one line, then each counted attempt as a row of its date,
+ * its figure and its standing against the record, newest first. A row opens
+ * its activity.
+ */
+
+import { useMetricSystem } from '@/shared/app';
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+
+import { useOpenDetail } from '@/shared/app/MapSheetCards';
+import { formatShortDateWithYear } from '@/shared/format/format';
+import { formatAttemptHeadline, type AttemptBasis } from '@/features/routes/lib/attemptBasis';
+import { scatterStanding, scatterStandingText } from '@/features/routes/lib/scatterMarks';
+import type { ScatterChartPoint } from '@/features/routes/lib/scatterData';
+import { spacing } from '@/theme';
+import { PressTarget, Txt } from '@/shared/ui';
+import type { ActivityType } from '@/types';
+import type { FfiRecordStep } from 'veloqrs';
+
+interface PerformanceAttemptRowsProps {
+  /** The counted attempts of the direction on show. */
+  attempts: readonly ScatterChartPoint[];
+  activityType: ActivityType;
+  basis: AttemptBasis;
+  thisActivityId: string | undefined;
+  progression: readonly FfiRecordStep[];
+  recordsSettled: boolean;
+}
+
+export function PerformanceAttemptRows({
+  attempts,
+  activityType,
+  basis,
+  thisActivityId,
+  progression,
+  recordsSettled,
+}: PerformanceAttemptRowsProps) {
+  const { t } = useTranslation();
+  const isMetric = useMetricSystem();
+  const openDetail = useOpenDetail();
+  const axis = basis === 'time' ? 'time' : 'speed';
+  const standingOf = (point: ScatterChartPoint) =>
+    recordsSettled
+      ? scatterStandingText(
+          scatterStanding(point, progression, axis),
+          axis,
+          activityType,
+          isMetric,
+          t
+        )
+      : null;
+  const own = attempts.find((point) => point.activityId === thisActivityId);
+  const comparison = own ? standingOf(own) : null;
+  const newestFirst = [...attempts].sort((a, b) => b.date.getTime() - a.date.getTime());
+
+  return (
+    <View testID="performance-attempt-rows">
+      {comparison ? (
+        <Txt role="bodyBold" testID="performance-comparison" style={styles.comparison}>
+          {comparison}
+        </Txt>
+      ) : null}
+      {newestFirst.map((point) => {
+        const figure = formatAttemptHeadline(
+          basis,
+          point.sectionTime,
+          point.speed,
+          isMetric,
+          point.speedPace
+        );
+        const standing = standingOf(point);
+        return (
+          <PressTarget
+            key={point.id}
+            testID={`performance-attempt-row-${point.activityId}`}
+            accessibilityRole="button"
+            accessibilityLabel={`${t('sections.attemptOpen')}, ${point.activityName ?? ''}`}
+            style={styles.row}
+            onPress={() => openDetail({ kind: 'activity', id: point.activityId })}
+          >
+            <Txt style={styles.date}>{formatShortDateWithYear(point.date)}</Txt>
+            <Txt role="bodyBold">{figure}</Txt>
+            {standing ? (
+              <Txt role="caption" tone="secondary" style={styles.standing}>
+                {standing}
+              </Txt>
+            ) : null}
+          </PressTarget>
+        );
+      })}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  comparison: {
+    marginBottom: spacing.sm,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  date: {
+    flex: 1,
+  },
+  standing: {
+    flex: 1,
+    textAlign: 'right',
+  },
+});

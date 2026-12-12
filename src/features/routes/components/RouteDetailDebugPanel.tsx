@@ -1,8 +1,10 @@
 import type { RouteGroup as EngineRouteGroup } from 'veloqrs';
 
 import { formatDistance, formatDuration } from '@/shared/format/format';
-import { DebugInfoPanel } from './DebugInfoPanel';
-import { DebugWarningBanner } from './DebugWarningBanner';
+import { DebugInfoPanel } from '@/shared/ui/debug/DebugInfoPanel';
+import { DebugWarningBanner } from '@/shared/ui/debug/DebugWarningBanner';
+import { ffiTimingWarnings, summariseFfiTimings } from '@/shared/debug/ffiTimings';
+import type { FfiTimingWarning } from '@/shared/debug/ffiTimings';
 import type { RouteHeadline } from '../lib/routeHeadline';
 import { ABSENT } from '@/shared/format/absent';
 
@@ -29,19 +31,8 @@ export function RouteDetailDebugPanel({
   isDark,
   isMetric,
 }: RouteDetailDebugPanelProps) {
-  const ffiEntries = pageMetrics.reduce<
-    Record<string, { calls: number; totalMs: number; maxMs: number }>
-  >((acc, m) => {
-    if (!acc[m.name]) acc[m.name] = { calls: 0, totalMs: 0, maxMs: 0 };
-    acc[m.name].calls++;
-    acc[m.name].totalMs += m.durationMs;
-    acc[m.name].maxMs = Math.max(acc[m.name].maxMs, m.durationMs);
-    return acc;
-  }, {});
-  const warnings: {
-    level: 'warn' | 'error';
-    message: string;
-  }[] = [];
+  const ffiEntries = summariseFfiTimings(pageMetrics);
+  const warnings: FfiTimingWarning[] = [];
   const actCount = engineGroup.activityIds.length;
   if (actCount > 500)
     warnings.push({
@@ -53,13 +44,7 @@ export function RouteDetailDebugPanel({
       level: 'warn',
       message: `${actCount} activities (>100)`,
     });
-  for (const [name, m] of Object.entries(ffiEntries)) {
-    if (m.maxMs > 200)
-      warnings.push({
-        level: 'error',
-        message: `${name}: ${m.maxMs.toFixed(0)}ms (max)`,
-      });
-  }
+  warnings.push(...ffiTimingWarnings(ffiEntries));
   return (
     <>
       {warnings.length > 0 && <DebugWarningBanner warnings={warnings} />}
@@ -82,7 +67,7 @@ export function RouteDetailDebugPanel({
             label: 'Best Time',
             value: bestTime != null ? formatDuration(bestTime) : ABSENT,
           },
-          ...Object.entries(ffiEntries).map(([name, m]) => ({
+          ...[...ffiEntries].map(([name, m]) => ({
             label: name,
             value: `${m.calls}x ${m.totalMs.toFixed(0)}ms`,
           })),

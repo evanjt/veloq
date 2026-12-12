@@ -12,7 +12,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { iconSize } from '@/theme';
+import { iconSize, spacing } from '@/theme';
 import { IconButton } from './IconButton';
 import { RowDivider } from './RowGroup';
 import { Stack } from './Stack';
@@ -75,7 +75,7 @@ export function BlockListEditor({
       {items.map((item, index) => (
         <React.Fragment key={item.id}>
           {index > 0 ? <RowDivider inset="edge" /> : null}
-          <Stack row gap="xs">
+          <Stack row gap="xs" style={reorder ? styles.reorderRow : undefined}>
             <View style={styles.toggle}>
               <SwitchRow
                 testID={`${testID}-${item.id}`}
@@ -121,4 +121,6 @@ export function BlockListEditor({
 
 const styles = StyleSheet.create({
   toggle: { flex: 1 },
+  // The move buttons end the row, so the row carries the keyline its switch row does not.
+  reorderRow: { paddingRight: spacing.md },
 });

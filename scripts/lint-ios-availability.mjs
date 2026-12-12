@@ -7,9 +7,8 @@
 // a path no device takes. Checks above the target stay: they gate features by
 // OS, which is what an availability check is for.
 
-import { resolve } from 'node:path';
-
 import { indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const SWIFT_ROOTS = [/^widget\//, /^push\//, /^modules\/[^/]+\/ios\//];
 // `#available(...)` in code and `@available(...)` on a declaration. The args
@@ -17,9 +16,7 @@ const SWIFT_ROOTS = [/^widget\//, /^push\//, /^modules\/[^/]+\/ios\//];
 const CHECK = /[#@]available\(([^)]*)\)/g;
 const IOS = /\biOS\b\s*(?:,\s*introduced:\s*|\s+)(\d+(?:\.\d+)?)/;
 
-const argv = process.argv.slice(2);
-const rootFlag = argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 
 // 16.4 is 1604, as check-ios-project.mjs counts it.
 function version(value) {

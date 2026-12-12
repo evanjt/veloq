@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react-native';
 import LoginScreen from '@/app/login';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { initialiseI18n, i18n } from '@/i18n';
@@ -12,58 +12,225 @@ import {
   getWebdavConfig,
 } from '@/features/settings/lib/autobackup/webdavConfig';
 import { ScreenScrollView } from '@/shared/ui/ScreenScrollView';
+import AccountScreen from '@/app/account';
+import { useAuthStore } from '@/shared/app/AuthStore';
+import { takePostEntryRoute } from '@/shared/app/postEntryRoute';
+import { clearAccountData } from '@/shared/storage';
+import { navigateTo } from '@/shared/app/navigation';
+import { rememberCachedAthleteId, forgetCachedAthleteId } from '@/shared/storage/cachedAthleteId';
+import { settleVariants, useVariant } from '../__shared__/moduleVariants';
+import { ProfileAccountSection } from '@/features/settings/components/ProfileAccountSection';
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
-jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
 jest.mock('@/shared/app/NetworkContext', () => ({
   useNetwork: () => ({ isOnline: true }),
   useIsOnline: () => true,
 }));
+
 jest.mock('@/shared/app/TopSafeAreaContext', () => ({
   ...jest.requireActual('@/shared/app/TopSafeAreaContext'),
   useTopSafeArea: () => ({ hasTopBanner: false, topInset: 0, screenEdges: [] }),
   useScreenSafeAreaEdges: () => [],
 }));
-jest.mock('@tanstack/react-query', () => ({
-  ...jest.requireActual('@tanstack/react-query'),
-  useQueryClient: () => ({ clear: jest.fn() }),
-}));
-jest.mock('@/features/auth/hooks/useApiKeyLogin', () => ({
-  useApiKeyLogin: () => ({ handleApiKeyLogin: jest.fn(), isApiKeyLoading: false }),
-}));
-// The engine is closed on the login screen, so no record can be placed yet.
-jest.mock('@/shared/native/engine', () => ({
-  getEngine: () => null,
-  isEngineReady: () => false,
-  getNativeModule: () => null,
-}));
-jest.mock('@/features/settings/components/NextcloudQrScanner', () => ({
-  NextcloudQrScanner: () => null,
-}));
-jest.mock('@/shared/storage/cacheFiles', () => ({
-  ...jest.requireActual('@/shared/storage/cacheFiles'),
-  restoreCopyUri: async (name: string) => `file:///cache/restores/${name}`,
-}));
-jest.mock('expo-file-system/legacy', () => ({
-  ...jest.requireActual('expo-file-system/legacy'),
-  documentDirectory: 'file:///docs/',
-  // The server's archive, as its first base64 characters: a zip's PK header.
-  downloadAsync: jest.fn(async (_url: string, dest: string) => {
-    mockFiles.set(dest, 'UEsDBBQAAAAIAA');
-    return { status: 200 };
-  }),
-  readAsStringAsync: jest.fn(async (uri: string) => mockFiles.get(uri) ?? ''),
-  copyAsync: jest.fn(async ({ from, to }: { from: string; to: string }) => {
-    mockFiles.set(to, mockFiles.get(from) ?? '');
-  }),
-  moveAsync: jest.fn(async ({ from, to }: { from: string; to: string }) => {
-    mockFiles.set(to, mockFiles.get(from) ?? '');
-    mockFiles.delete(from);
-  }),
-  deleteAsync: jest.fn(async (uri: string) => {
-    mockFiles.delete(uri);
-  }),
-}));
+
+jest.mock('@tanstack/react-query', () =>
+  require('../__shared__/moduleVariants').variants('@tanstack/react-query', [
+    () => ({
+      ...jest.requireActual('@tanstack/react-query'),
+      useQueryClient: () => ({ clear: jest.fn() }),
+    }),
+    () => ({
+      ...jest.requireActual('@tanstack/react-query'),
+      useQueryClient: () => ({ cancelQueries: jest.fn(async () => {}), clear: jest.fn() }),
+    }),
+  ])
+);
+
+jest.mock('@/features/auth/hooks/useApiKeyLogin', () =>
+  require('../__shared__/moduleVariants').variants('@/features/auth/hooks/useApiKeyLogin', [
+    () => ({
+      useApiKeyLogin: () => ({ handleApiKeyLogin: jest.fn(), isApiKeyLoading: false }),
+    }),
+    () => jest.requireActual('@/features/auth/hooks/useApiKeyLogin'),
+    () => ({
+      useApiKeyLogin: ({ setError }: { setError: (message: string | null) => void }) => {
+        reportApiKeyError = setError;
+        return { handleApiKeyLogin: jest.fn(), isApiKeyLoading: false };
+      },
+    }),
+  ])
+);
+
+jest.mock('@/shared/native/engine', () =>
+  require('../__shared__/moduleVariants').variants('@/shared/native/engine', [
+    () => ({
+      getEngine: () => null,
+      isEngineReady: () => false,
+      getNativeModule: () => null,
+    }),
+    () => ({
+      getEngine: () => null,
+      isEngineReady: () => false,
+    }),
+  ])
+);
+
+jest.mock('@/features/settings/components/NextcloudQrScanner', () =>
+  require('../__shared__/moduleVariants').variants(
+    '@/features/settings/components/NextcloudQrScanner',
+    [
+      () => ({
+        NextcloudQrScanner: () => null,
+      }),
+      () => jest.requireActual('@/features/settings/components/NextcloudQrScanner'),
+    ]
+  )
+);
+
+jest.mock('@/shared/storage/cacheFiles', () =>
+  require('../__shared__/moduleVariants').variants('@/shared/storage/cacheFiles', [
+    () => ({
+      ...jest.requireActual('@/shared/storage/cacheFiles'),
+      restoreCopyUri: async (name: string) => `file:///cache/restores/${name}`,
+    }),
+    () => jest.requireActual('@/shared/storage/cacheFiles'),
+  ])
+);
+
+jest.mock('expo-file-system/legacy', () =>
+  require('../__shared__/moduleVariants').variants('expo-file-system/legacy', [
+    () => ({
+      ...jest.requireActual('expo-file-system/legacy'),
+      documentDirectory: 'file:///docs/',
+      // The server's archive, as its first base64 characters: a zip's PK header.
+      downloadAsync: jest.fn(async (_url: string, dest: string) => {
+        mockFiles.set(dest, 'UEsDBBQAAAAIAA');
+        return { status: 200 };
+      }),
+      readAsStringAsync: jest.fn(async (uri: string) => mockFiles.get(uri) ?? ''),
+      copyAsync: jest.fn(async ({ from, to }: { from: string; to: string }) => {
+        mockFiles.set(to, mockFiles.get(from) ?? '');
+      }),
+      moveAsync: jest.fn(async ({ from, to }: { from: string; to: string }) => {
+        mockFiles.set(to, mockFiles.get(from) ?? '');
+        mockFiles.delete(from);
+      }),
+      deleteAsync: jest.fn(async (uri: string) => {
+        mockFiles.delete(uri);
+      }),
+    }),
+    () => jest.requireActual('expo-file-system/legacy'),
+  ])
+);
+
+jest.mock('react-i18next', () =>
+  require('../__shared__/moduleVariants').variants(
+    'react-i18next',
+    [
+      () => jest.requireActual('react-i18next'),
+      () => require('../__shared__/i18nMock').fallbackOrKey(),
+      () => {
+        const en = jest.requireActual('@/i18n/locales/en-GB.json');
+        const lookup = (key: string): unknown =>
+          key
+            .split('.')
+            .reduce<unknown>((o, k) => (o == null ? o : (o as Record<string, unknown>)[k]), en);
+        return {
+          ...jest.requireActual('react-i18next'),
+          useTranslation: () => ({
+            t: (key: string, opts?: string | Record<string, unknown>) => {
+              const raw = lookup(key);
+              const options = typeof opts === 'object' && opts !== null ? opts : {};
+              const fallback = typeof opts === 'string' ? opts : (options.defaultValue as string);
+              let out = typeof raw === 'string' ? raw : (fallback ?? key);
+              for (const [name, value] of Object.entries(options)) {
+                out = out.replace(`{{${name}}}`, String(value));
+              }
+              return out;
+            },
+          }),
+        };
+      },
+    ],
+    1
+  )
+);
+
+jest.mock('@/features/auth/hooks/useOAuthLogin', () =>
+  require('../__shared__/moduleVariants').variants(
+    '@/features/auth/hooks/useOAuthLogin',
+    [
+      () => jest.requireActual('@/features/auth/hooks/useOAuthLogin'),
+      () => ({
+        useOAuthLogin: () => ({ handleOAuthLogin: mockHandleOAuthLogin, isLoading: false }),
+      }),
+      () => ({
+        useOAuthLogin: ({ setError }: { setError: (message: string | null) => void }) => {
+          reportCardError = setError;
+          return { handleOAuthLogin: jest.fn(), isLoading: false };
+        },
+      }),
+      () => ({
+        useOAuthLogin: ({ setError }: { setError: (message: string | null) => void }) => {
+          reportLoginError = setError;
+          return { handleOAuthLogin: jest.fn(), isLoading: false };
+        },
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('@/shared/app/navigation', () =>
+  require('../__shared__/moduleVariants').variants(
+    '@/shared/app/navigation',
+    [
+      () => jest.requireActual('@/shared/app/navigation'),
+      () => ({
+        ...jest.requireActual('@/shared/app/navigation'),
+        navigateTo: jest.fn(),
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('@/shared/storage', () =>
+  require('../__shared__/moduleVariants').variants(
+    '@/shared/storage',
+    [
+      () => jest.requireActual('@/shared/storage'),
+      () => ({
+        ...jest.requireActual('@/shared/storage'),
+        clearAccountData: jest.fn(),
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('@/features/settings/hooks/exportIndex', () =>
+  require('../__shared__/moduleVariants').variants(
+    '@/features/settings/hooks/exportIndex',
+    [
+      () => jest.requireActual('@/features/settings/hooks/exportIndex'),
+      () => ({
+        useImportDatabaseBackup: () => ({ importDatabaseBackup: jest.fn(), importing: false }),
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('@/shared/app/useAthlete', () =>
+  require('../__shared__/moduleVariants').variants(
+    '@/shared/app/useAthlete',
+    [
+      () => jest.requireActual('@/shared/app/useAthlete'),
+      () => ({ useAthlete: () => ({ data: null }) }),
+    ],
+    1
+  )
+);
 
 type Slop = { top?: number; bottom?: number; left?: number; right?: number } | undefined;
 
@@ -95,7 +262,6 @@ function response(status: number, body = ''): Response {
   } as unknown as Response;
 }
 
-/** A WebDAV server holding one backup and its metadata sidecar. */
 function stubServer() {
   const listing =
     '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">' +
@@ -131,346 +297,929 @@ async function openChooser() {
   });
 }
 
-/**
- * Scenario: an athlete signed out on the login screen, before or after turning the Garmin
- * experimental switch on.
- *
- * Expected behaviour: with the switch off the screen names no Garmin and mounts no Garmin form;
- * with it on, the Garmin-only form is there.
- */
-describe('loginGarminExperimental', () => {
-  beforeAll(async () => {
-    await initialiseI18n('en-GB');
+const mockHandleOAuthLogin = jest.fn(async () => undefined);
+
+let reportApiKeyError: ((message: string | null) => void) | null = null;
+
+let reportCardError: ((message: string | null) => void) | null = null;
+
+const scrollTo = jest.fn();
+
+let reportLoginError: ((message: string | null) => void) | null = null;
+
+const ATHLETE = 'i123456';
+
+async function settle() {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
+async function showExpiry() {
+  useAuthStore.setState({ sessionExpired: 'signed_out' });
+  await render(<LoginScreen />);
+  await settle();
+  expect(screen.getByTestId('login-session-notice')).toBeTruthy();
+}
+
+afterAll(settleVariants);
+
+describe('login', () => {
+  beforeAll(() => {
+    useVariant('@tanstack/react-query', 0);
+    useVariant('@/features/auth/hooks/useApiKeyLogin', 0);
+    useVariant('@/shared/native/engine', 0);
+    useVariant('@/features/settings/components/NextcloudQrScanner', 0);
+    useVariant('@/shared/storage/cacheFiles', 0);
+    useVariant('expo-file-system/legacy', 0);
+    useVariant('react-i18next', 1);
+    useVariant('@/features/auth/hooks/useOAuthLogin', 1);
+    useVariant('@/shared/app/navigation', 1);
+    useVariant('@/shared/storage', 1);
+    useVariant('@/features/settings/hooks/exportIndex', 1);
+    useVariant('@/shared/app/useAthlete', 1);
   });
 
-  describe('the Garmin-only sign-in', () => {
-    it('is absent while the Garmin switch is off', async () => {
-      useDebugStore.setState({ experimentalFeatures: {} });
-      await render(<LoginScreen />);
-      expect(screen.queryByTestId('login-garmin-section')).toBeNull();
-      expect(screen.queryByText(/garmin/i)).toBeNull();
+  afterAll(() => {
+    jest.restoreAllMocks();
+  });
+
+  describe('login', () => {
+    beforeAll(() => {
+      useVariant('@tanstack/react-query', 0);
+      useVariant('@/features/auth/hooks/useApiKeyLogin', 0);
+      useVariant('@/shared/native/engine', 0);
+      useVariant('@/features/settings/components/NextcloudQrScanner', 0);
+      useVariant('@/shared/storage/cacheFiles', 0);
+      useVariant('expo-file-system/legacy', 0);
+      useVariant('react-i18next', 0);
+      useVariant('@/features/auth/hooks/useOAuthLogin', 0);
+      useVariant('@/shared/app/navigation', 0);
+      useVariant('@/shared/storage', 0);
+      useVariant('@/features/settings/hooks/exportIndex', 0);
+      useVariant('@/shared/app/useAthlete', 0);
     });
 
-    it('is present while the Garmin switch is on', async () => {
-      await act(async () => {
-        useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
-      });
-      await render(<LoginScreen />);
-      await act(async () => {
-        fireEvent.press(screen.getByTestId('login-other-ways-button'));
-      });
-      expect(screen.getByTestId('login-garmin-section')).toBeTruthy();
-    });
-  });
-});
+    // The engine is closed on the login screen, so no record can be placed yet.
 
-/**
- * Scenario: the login screen's standalone links, drawn at caption and small
- * body size beside a separator or above a field.
- *
- * Expected behaviour: each link's drawn height plus its hit slop reaches
- * `layout.minTapTarget`.
- */
-vaultDescribe('loginLinkTargets', () => {
-  beforeAll(async () => {
-    await initialiseI18n('en-GB');
-  });
+    /** A WebDAV server holding one backup and its metadata sidecar. */
 
-  vaultDescribe('the login screen links', () => {
-    it('holds each standalone link to the tap-target floor', () => {
-      render(<LoginScreen />);
+    /**
+     * Scenario: an athlete signed out on the login screen, before or after turning the Garmin
+     * experimental switch on.
+     *
+     * Expected behaviour: with the switch off the screen names no Garmin and mounts no Garmin form;
+     * with it on, the Garmin-only form is there.
+     */
 
-      for (const label of [
-        i18n.t('about.veloqPrivacy'),
-        i18n.t('login.privacyPolicy'),
-        i18n.t('login.termsOfService'),
-      ]) {
-        expect(reach(screen.getByLabelText(label)).height).toBeGreaterThanOrEqual(
-          layout.minTapTarget
-        );
-      }
-    });
-
-    it('keeps the intervals.icu group whole, so its links wrap only as a unit', () => {
-      render(<LoginScreen />);
-
-      expect(screen.getByTestId('login-intervals-links')).toHaveStyle({ flexWrap: 'nowrap' });
-    });
-  });
-});
-
-/**
- * Scenario: a signed-out athlete opens the sign-in screen for the first time.
- *
- * Expected behaviour: OAuth, Start without an account and Try demo are the sign-in buttons on
- * first paint. Restore, the API key and Garmin sit behind one row and mount only once it is pressed.
- */
-vaultDescribe('loginOtherWays', () => {
-  beforeAll(async () => {
-    await initialiseI18n('en-GB');
-  });
-
-  beforeEach(() => {
-    useDebugStore.setState({ experimentalFeatures: {} });
-  });
-
-  vaultDescribe('the sign-in screen', () => {
-    it('shows OAuth, the files start and demo on first paint, with the other ways behind one row', async () => {
-      render(<LoginScreen />);
-
-      expect(screen.getByTestId('login-oauth-button')).toBeTruthy();
-      expect(screen.getByTestId('login-start-without-account-button')).toBeTruthy();
-      expect(screen.getByTestId('login-demo-button')).toBeTruthy();
-      expect(screen.getByTestId('login-other-ways-button')).toBeTruthy();
-      expect(screen.queryByTestId('login-restore-button')).toBeNull();
-      expect(screen.queryByTestId('login-apikey-section')).toBeNull();
-      expect(screen.queryByTestId('login-apikey-input')).toBeNull();
-    });
-
-    it('mounts the other ways once the row is pressed', async () => {
-      render(<LoginScreen />);
-
-      await act(async () => {
-        fireEvent.press(screen.getByTestId('login-other-ways-button'));
+    describe('loginGarminExperimental', () => {
+      beforeAll(async () => {
+        await initialiseI18n('en-GB');
       });
 
-      expect(screen.getByTestId('login-restore-button')).toBeTruthy();
-      expect(screen.getByTestId('login-apikey-input')).toBeTruthy();
-    });
-  });
-});
-
-/**
- * Scenario: on a new phone, signed out on the login screen, an athlete taps
- * Restore from Backup. Their backups are on a WebDAV server, and the phone's
- * own backup is the platform's to bring back.
- *
- * Expected behaviour: the screen offers a file and a WebDAV server, with the
- * server's form inline since a fresh install holds no credentials. Listing the
- * server shows its backups, and choosing one holds it until the sign-in, with
- * nothing sent to the closed engine. Neither platform names the phone's own
- * backup: Android's carries nothing of the app, and on iPhone the cloud backup
- * named is iCloud Drive.
- */
-describe('loginRestoreChooser', () => {
-  beforeAll(async () => {
-    await initialiseI18n('en-GB');
-  });
-
-  beforeEach(async () => {
-    jest.clearAllMocks();
-    jest.spyOn(Notice, 'showNotice');
-    mockFiles.clear();
-    await clearWebdavConfig();
-  });
-
-  describe('restore from backup on the login screen', () => {
-    vaultIt('offers a file and a WebDAV server', async () => {
-      await openChooser();
-
-      expect(screen.getByTestId('restore-chooser-file')).toBeTruthy();
-      expect(screen.getByTestId('restore-chooser-webdav')).toBeTruthy();
-    });
-
-    vaultIt('names no device backup on Android, where the app carries nothing in it', async () => {
-      const os = Platform.OS;
-      Platform.OS = 'android';
-      try {
-        await openChooser();
-
-        expect(screen.queryByTestId('restore-chooser-device-backup')).toBeNull();
-        expect(screen.getByTestId('restore-chooser-file')).toBeTruthy();
-      } finally {
-        Platform.OS = os;
-      }
-    });
-
-    vaultIt(
-      'keeps the API key form and the inline WebDAV form on the scroll view that clears the keyboard',
-      async () => {
-        await openChooser();
-        await act(async () => {
-          await fireEvent.press(screen.getByTestId('restore-chooser-webdav'));
+      describe('the Garmin-only sign-in', () => {
+        it('is absent while the Garmin switch is off', async () => {
+          useDebugStore.setState({ experimentalFeatures: {} });
+          await render(<LoginScreen />);
+          expect(screen.queryByTestId('login-garmin-section')).toBeNull();
+          expect(screen.queryByText(/garmin/i)).toBeNull();
         });
-        const scroll = within(screen.UNSAFE_getByType(ScreenScrollView));
 
-        expect(scroll.getByTestId('login-apikey-section')).toBeTruthy();
-        expect(scroll.getByLabelText(i18n.t('backup.password'))).toBeTruthy();
-        expect(screen.UNSAFE_getAllByType(ScrollView)[0]?.props.keyboardShouldPersistTaps).toBe(
-          'handled'
+        it('is present while the Garmin switch is on', async () => {
+          await act(async () => {
+            useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
+          });
+          await render(<LoginScreen />);
+          await act(async () => {
+            fireEvent.press(screen.getByTestId('login-other-ways-button'));
+          });
+          expect(screen.getByTestId('login-garmin-section')).toBeTruthy();
+        });
+      });
+    });
+
+    /**
+     * Scenario: the login screen's standalone links, drawn at caption and small
+     * body size beside a separator or above a field.
+     *
+     * Expected behaviour: each link's drawn height plus its hit slop reaches
+     * `layout.minTapTarget`.
+     */
+
+    vaultDescribe('loginLinkTargets', () => {
+      beforeAll(async () => {
+        await initialiseI18n('en-GB');
+      });
+
+      vaultDescribe('the login screen links', () => {
+        it('holds each standalone link to the tap-target floor', () => {
+          render(<LoginScreen />);
+
+          for (const label of [
+            i18n.t('about.veloqPrivacy'),
+            i18n.t('login.privacyPolicy'),
+            i18n.t('login.termsOfService'),
+          ]) {
+            expect(reach(screen.getByLabelText(label)).height).toBeGreaterThanOrEqual(
+              layout.minTapTarget
+            );
+          }
+        });
+
+        it('keeps the intervals.icu group whole, so its links wrap only as a unit', () => {
+          render(<LoginScreen />);
+
+          expect(screen.getByTestId('login-intervals-links')).toHaveStyle({ flexWrap: 'nowrap' });
+        });
+      });
+    });
+
+    /**
+     * Scenario: a signed-out athlete opens the sign-in screen for the first time.
+     *
+     * Expected behaviour: OAuth, Start without an account and Try demo are the sign-in buttons on
+     * first paint. Restore, the API key and Garmin sit behind one row and mount only once it is pressed.
+     */
+
+    vaultDescribe('loginOtherWays', () => {
+      beforeAll(async () => {
+        await initialiseI18n('en-GB');
+      });
+
+      beforeEach(() => {
+        useDebugStore.setState({ experimentalFeatures: {} });
+      });
+
+      vaultDescribe('the sign-in screen', () => {
+        it('shows OAuth, the files start and demo on first paint, with the other ways behind one row', async () => {
+          render(<LoginScreen />);
+
+          expect(screen.getByTestId('login-oauth-button')).toBeTruthy();
+          expect(screen.getByTestId('login-start-without-account-button')).toBeTruthy();
+          expect(screen.getByTestId('login-demo-button')).toBeTruthy();
+          expect(screen.getByTestId('login-other-ways-button')).toBeTruthy();
+          expect(screen.queryByTestId('login-restore-button')).toBeNull();
+          expect(screen.queryByTestId('login-apikey-section')).toBeNull();
+          expect(screen.queryByTestId('login-apikey-input')).toBeNull();
+        });
+
+        it('mounts the other ways once the row is pressed', async () => {
+          render(<LoginScreen />);
+
+          await act(async () => {
+            fireEvent.press(screen.getByTestId('login-other-ways-button'));
+          });
+
+          expect(screen.getByTestId('login-restore-button')).toBeTruthy();
+          expect(screen.getByTestId('login-apikey-input')).toBeTruthy();
+        });
+      });
+    });
+
+    /**
+     * Scenario: on a new phone, signed out on the login screen, an athlete taps
+     * Restore from Backup. Their backups are on a WebDAV server, and the phone's
+     * own backup is the platform's to bring back.
+     *
+     * Expected behaviour: the screen offers a file and a WebDAV server, with the
+     * server's form inline since a fresh install holds no credentials. Listing the
+     * server shows its backups, and choosing one holds it until the sign-in, with
+     * nothing sent to the closed engine. Neither platform names the phone's own
+     * backup: Android's carries nothing of the app, and on iPhone the cloud backup
+     * named is iCloud Drive.
+     */
+
+    describe('loginRestoreChooser', () => {
+      afterAll(() => {
+        jest.restoreAllMocks();
+      });
+
+      beforeAll(async () => {
+        await initialiseI18n('en-GB');
+      });
+
+      beforeEach(async () => {
+        jest.clearAllMocks();
+        jest.spyOn(Notice, 'showNotice');
+        mockFiles.clear();
+        await clearWebdavConfig();
+      });
+
+      describe('restore from backup on the login screen', () => {
+        vaultIt('offers a file and a WebDAV server', async () => {
+          await openChooser();
+
+          expect(screen.getByTestId('restore-chooser-file')).toBeTruthy();
+          expect(screen.getByTestId('restore-chooser-webdav')).toBeTruthy();
+        });
+
+        vaultIt(
+          'names no device backup on Android, where the app carries nothing in it',
+          async () => {
+            const os = Platform.OS;
+            Platform.OS = 'android';
+            try {
+              await openChooser();
+
+              expect(screen.queryByTestId('restore-chooser-device-backup')).toBeNull();
+              expect(screen.getByTestId('restore-chooser-file')).toBeTruthy();
+            } finally {
+              Platform.OS = os;
+            }
+          }
         );
+
+        vaultIt(
+          'keeps the API key form and the inline WebDAV form on the scroll view that clears the keyboard',
+          async () => {
+            await openChooser();
+            await act(async () => {
+              await fireEvent.press(screen.getByTestId('restore-chooser-webdav'));
+            });
+            const scroll = within(screen.UNSAFE_getByType(ScreenScrollView));
+
+            expect(scroll.getByTestId('login-apikey-section')).toBeTruthy();
+            expect(scroll.getByLabelText(i18n.t('backup.password'))).toBeTruthy();
+            expect(screen.UNSAFE_getAllByType(ScrollView)[0]?.props.keyboardShouldPersistTaps).toBe(
+              'handled'
+            );
+          }
+        );
+
+        it("lists a WebDAV server's backups from the inline form and holds the chosen one for sign-in", async () => {
+          const fetchMock = stubServer();
+          const alert = jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
+          await openChooser();
+
+          await act(async () => {
+            await fireEvent.press(screen.getByTestId('restore-chooser-webdav'));
+          });
+          await fireEvent.changeText(screen.getByLabelText(i18n.t('backup.serverUrl')), SERVER);
+          await fireEvent.changeText(screen.getByLabelText(i18n.t('backup.username')), 'rider');
+          const password = screen.getByLabelText(i18n.t('backup.password'));
+          await fireEvent.changeText(password, 'app-password');
+          await act(async () => {
+            await fireEvent(password, 'blur');
+          });
+
+          await act(async () => {
+            await fireEvent.press(screen.getByTestId('restore-chooser-list'));
+          });
+          expect(fetchMock).toHaveBeenCalledWith(
+            `${SERVER}Veloq`,
+            expect.objectContaining({ method: 'PROPFIND' })
+          );
+          const entry = screen.getByTestId(`restore-chooser-entry-${BACKUP_ID}`);
+
+          await act(async () => {
+            void fireEvent.press(entry);
+          });
+          await act(async () => {
+            const confirm = alert.mock.calls
+              .at(-1)?.[2]
+              ?.find((button) => button.text === i18n.t('backup.replaceSettings'));
+            confirm?.onPress?.();
+          });
+
+          expect(FileSystem.downloadAsync).toHaveBeenCalledWith(
+            `${SERVER}Veloq/${BACKUP_ID}`,
+            expect.any(String),
+            expect.anything()
+          );
+          expect(mockFiles.get('file:///docs/veloq-held-import.zip')).toBe('UEsDBBQAAAAIAA');
+          expect(Notice.showNotice).toHaveBeenCalledWith(
+            expect.objectContaining({ message: i18n.t('backup.heldUntilSignIn') })
+          );
+          expect(alert).not.toHaveBeenCalledWith(
+            i18n.t('backup.notRestoredTitle'),
+            expect.anything(),
+            undefined,
+            expect.anything()
+          );
+        });
+      });
+
+      describe('restoring from a WebDAV server typed in without leaving the last field', () => {
+        async function typeServer(fields: { url?: string; user?: string; password?: string }) {
+          await act(async () => {
+            await fireEvent.press(screen.getByTestId('restore-chooser-webdav'));
+          });
+          if (fields.url !== undefined)
+            await fireEvent.changeText(
+              screen.getByLabelText(i18n.t('backup.serverUrl')),
+              fields.url
+            );
+          if (fields.user !== undefined)
+            await fireEvent.changeText(
+              screen.getByLabelText(i18n.t('backup.username')),
+              fields.user
+            );
+          if (fields.password !== undefined)
+            await fireEvent.changeText(
+              screen.getByLabelText(i18n.t('backup.password')),
+              fields.password
+            );
+        }
+
+        async function pressList() {
+          await act(async () => {
+            await fireEvent.press(screen.getByTestId('restore-chooser-list'));
+          });
+        }
+
+        it('stores what the form shows and lists the server, on the first press and the second', async () => {
+          const fetchMock = stubServer();
+          const alert = jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
+          await openChooser();
+          await typeServer({ url: SERVER, user: 'rider', password: 'app-password' });
+
+          await pressList();
+
+          expect(getWebdavConfig()).toEqual({
+            url: SERVER,
+            username: 'rider',
+            password: 'app-password',
+          });
+          expect(fetchMock).toHaveBeenCalledWith(
+            `${SERVER}Veloq`,
+            expect.objectContaining({ method: 'PROPFIND' })
+          );
+          expect(screen.getByTestId(`restore-chooser-entry-${BACKUP_ID}`)).toBeTruthy();
+          expect(alert).not.toHaveBeenCalled();
+
+          await pressList();
+
+          const listings = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PROPFIND');
+          expect(listings).toHaveLength(2);
+          expect(screen.getByTestId(`restore-chooser-entry-${BACKUP_ID}`)).toBeTruthy();
+          expect(alert).not.toHaveBeenCalled();
+        });
+
+        vaultIt(
+          'names the missing field rather than calling the destination unavailable',
+          async () => {
+            const fetchMock = stubServer();
+            const alert = jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
+            await openChooser();
+            await typeServer({ url: SERVER, user: 'rider' });
+
+            await pressList();
+
+            const missing = i18n.t('backup.fillField', { field: i18n.t('backup.password') });
+            expect(missing).not.toBe('backup.fillField');
+            expect(alert).toHaveBeenCalledWith(
+              i18n.t('backup.notListedTitle'),
+              missing,
+              undefined,
+              expect.anything()
+            );
+            expect(alert).not.toHaveBeenCalledWith(
+              expect.anything(),
+              i18n.t('backup.destinationUnavailable'),
+              undefined,
+              expect.anything()
+            );
+            expect(getWebdavConfig()).toBeNull();
+            expect(fetchMock).not.toHaveBeenCalled();
+          }
+        );
+
+        vaultIt('asks for every field when none is filled in', async () => {
+          stubServer();
+          const alert = jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
+          await openChooser();
+          await typeServer({});
+
+          await pressList();
+
+          expect(alert).toHaveBeenCalledWith(
+            i18n.t('backup.notListedTitle'),
+            i18n.t('backup.fillAllFields'),
+            undefined,
+            expect.anything()
+          );
+        });
+
+        it('refuses an address that is neither http nor https', async () => {
+          const fetchMock = stubServer();
+          const alert = jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
+          await openChooser();
+          await typeServer({ url: 'ftp://cloud.example.com/dav/', user: 'rider', password: 'pw' });
+
+          await pressList();
+
+          expect(alert).toHaveBeenCalledWith(
+            i18n.t('backup.notListedTitle'),
+            i18n.t('backup.webdavSchemeRequired'),
+            undefined,
+            expect.anything()
+          );
+          expect(getWebdavConfig()).toBeNull();
+          expect(fetchMock).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('the login screen', () => {
+        vaultIt('opens on its title as a heading', async () => {
+          await render(<LoginScreen />);
+
+          expect(screen.getByRole('header', { name: i18n.t('login.title') })).toBeTruthy();
+        });
+      });
+    });
+  });
+
+  describe('filesSourceScreens', () => {
+    beforeAll(() => {
+      useVariant('@tanstack/react-query', 1);
+      useVariant('@/features/auth/hooks/useApiKeyLogin', 1);
+      useVariant('@/shared/native/engine', 1);
+      useVariant('@/features/settings/components/NextcloudQrScanner', 1);
+      useVariant('@/shared/storage/cacheFiles', 1);
+      useVariant('expo-file-system/legacy', 1);
+      useVariant('react-i18next', 1);
+      useVariant('@/features/auth/hooks/useOAuthLogin', 1);
+      useVariant('@/shared/app/navigation', 1);
+      useVariant('@/shared/storage', 1);
+      useVariant('@/features/settings/hooks/exportIndex', 1);
+      useVariant('@/shared/app/useAthlete', 1);
+    });
+
+    /**
+     * Scenario: an athlete with no account opens the app. The sign-in screen offers
+     * to fill the library from files or to link a browser, and Settings > Account
+     * offers the ways to add an account later.
+     *
+     * Expected behaviour: each sign-in entry starts the files source and names the
+     * screen to open over the tabs, a files library signs out to the sign-in screen
+     * with its library kept beside Delete all data, and the connect rows leave the
+     * files source for the sign-in screen.
+     */
+
+    beforeEach(() => {
+      takePostEntryRoute();
+      useDebugStore.setState({ experimentalFeatures: {} });
+      useAuthStore.setState({
+        isLoading: false,
+        isAuthenticated: false,
+        isDemoMode: false,
+        authMethod: null,
+        athleteId: null,
+      });
+    });
+
+    describe('the sign-in screen', () => {
+      it('starts the files source from first paint, without opening the other ways', async () => {
+        await render(<LoginScreen />);
+
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('login-start-without-account-button'));
+        });
+
+        expect(useAuthStore.getState()).toMatchObject({
+          isAuthenticated: true,
+          authMethod: 'files',
+          athleteId: null,
+        });
+        expect(takePostEntryRoute()).toBe('/import-collection');
+      });
+
+      it('offers the linked browser only while its switch is on, and asks for its screen', async () => {
+        const off = await render(<LoginScreen />);
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('login-other-ways-button'));
+        });
+        expect(off.queryByTestId('login-link-browser-button')).toBeNull();
+        off.unmount();
+
+        useDebugStore.setState({ experimentalFeatures: { remoteLink: true } });
+        await render(<LoginScreen />);
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('login-other-ways-button'));
+        });
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('login-link-browser-button'));
+        });
+
+        expect(useAuthStore.getState().authMethod).toBe('files');
+        expect(takePostEntryRoute()).toBe('/linked-devices');
+      });
+    });
+
+    describe('Settings > Account in a files library', () => {
+      afterAll(() => {
+        jest.restoreAllMocks();
+      });
+
+      beforeEach(() => {
+        useAuthStore.getState().enterFilesMode();
+      });
+
+      it('offers a sign-out that keeps the library beside Delete all data', async () => {
+        await render(<AccountScreen />);
+
+        expect(screen.getByTestId('settings-logout-button')).toBeTruthy();
+        expect(screen.getByTestId('settings-logout-clear-button')).toBeTruthy();
+        expect(screen.getByText('settings.deleteAllData')).toBeTruthy();
+      });
+
+      it('signs out to the sign-in screen without the wipe, and the library stays on the phone', async () => {
+        const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+        try {
+          await render(<AccountScreen />);
+
+          fireEvent.press(screen.getByTestId('settings-logout-button'));
+          const buttons = alert.mock.calls[0][2];
+          await act(async () => {
+            buttons?.find((b) => b.style === 'destructive')?.onPress?.();
+          });
+
+          await waitFor(() =>
+            expect(useAuthStore.getState()).toMatchObject({
+              isAuthenticated: false,
+              authMethod: null,
+            })
+          );
+          expect(clearAccountData).not.toHaveBeenCalled();
+        } finally {
+          alert.mockRestore();
+        }
+      });
+
+      it('starts the intervals.icu sign-in from the row and stays in the files library until it resolves', async () => {
+        await render(<AccountScreen />);
+
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('settings-connect-intervals'));
+        });
+
+        expect(mockHandleOAuthLogin).toHaveBeenCalledTimes(1);
+        expect(useAuthStore.getState()).toMatchObject({
+          isAuthenticated: true,
+          authMethod: 'files',
+        });
+      });
+
+      it('opens the sources screen from its row, so a library with no account can add a device source', async () => {
+        await render(<AccountScreen />);
+
+        fireEvent.press(screen.getByTestId('settings-nav-sources'));
+
+        expect(navigateTo).toHaveBeenCalledWith('/sources');
+      });
+
+      it('opens the sign-in screen on the Garmin key field from Connect Garmin', async () => {
+        useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
+        const account = await render(<AccountScreen />);
+
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('settings-connect-garmin'));
+        });
+        account.unmount();
+        expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: false, authMethod: null });
+
+        await render(<LoginScreen />);
+        expect(screen.getByTestId('login-garmin-input')).toBeTruthy();
+      });
+
+      it('opens the Garmin section collapsed when the sign-in screen is reached any other way', async () => {
+        useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
+        await render(<LoginScreen />);
+
+        expect(screen.queryByTestId('login-garmin-input')).toBeNull();
+      });
+
+      it('offers Connect Garmin only while Garmin is switched on', async () => {
+        const off = await render(<AccountScreen />);
+        expect(off.queryByTestId('settings-connect-garmin')).toBeNull();
+        off.unmount();
+
+        useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
+        await render(<AccountScreen />);
+        expect(screen.getByTestId('settings-connect-garmin')).toBeTruthy();
+      });
+
+      it('keeps every other account its plain sign-out', async () => {
+        useAuthStore.setState({ authMethod: 'apiKey', isAuthenticated: true, athleteId: 'i1' });
+        await render(<AccountScreen />);
+
+        expect(screen.getByTestId('settings-logout-button')).toBeTruthy();
+        expect(screen.queryByTestId('settings-connect-intervals')).toBeNull();
+      });
+    });
+  });
+
+  describe('loginErrorInView', () => {
+    beforeAll(() => {
+      useVariant('@tanstack/react-query', 0);
+      useVariant('@/features/auth/hooks/useApiKeyLogin', 2);
+      useVariant('@/shared/native/engine', 1);
+      useVariant('@/features/settings/components/NextcloudQrScanner', 1);
+      useVariant('@/shared/storage/cacheFiles', 1);
+      useVariant('expo-file-system/legacy', 1);
+      useVariant('react-i18next', 2);
+      useVariant('@/features/auth/hooks/useOAuthLogin', 2);
+      useVariant('@/shared/app/navigation', 0);
+      useVariant('@/shared/storage', 0);
+      useVariant('@/features/settings/hooks/exportIndex', 1);
+      useVariant('@/shared/app/useAthlete', 0);
+    });
+
+    /**
+     * Scenario: the athlete opens the other ways to sign in, taps connect with an API key and the
+     * server refuses the key. A failed OAuth or demo start is a card-level error.
+     *
+     * Expected behaviour: an API key refusal sits beside its own field, where the athlete is
+     * looking, and the card does not scroll. A card-level error sits at the top of the card, so
+     * the screen scrolls back to it. An error above the fold is an error nobody sees.
+     */
+
+    // The engine is closed at the login screen on a cold start, so identity comes
+    // from the AsyncStorage mirror. That is the shape SB10 left behind.
+
+    beforeEach(() => {
+      scrollTo.mockClear();
+      jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(scrollTo);
+    });
+
+    describe('a card-level login error', () => {
+      it('scrolls the screen back to the top so the error is in view', async () => {
+        await render(<LoginScreen />);
+
+        await act(() => reportCardError?.('Sign in failed. Please try again.'));
+
+        expect(screen.getByTestId('login-error-text')).toBeTruthy();
+        expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: true });
+      });
+
+      it('does not scroll when there is no error', async () => {
+        await render(<LoginScreen />);
+
+        await act(() => reportCardError?.('Sign in failed. Please try again.'));
+        scrollTo.mockClear();
+        await act(() => reportCardError?.(null));
+
+        expect(scrollTo).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('an API key refusal', () => {
+      it('shows beside the API key field and leaves the card top alone', async () => {
+        await render(<LoginScreen />);
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('login-other-ways-button'));
+        });
+
+        await act(() => reportApiKeyError?.('Invalid API key'));
+
+        expect(screen.getByTestId('login-apikey-error')).toBeTruthy();
+        expect(screen.queryByTestId('login-error-text')).toBeNull();
+        expect(scrollTo).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('loginSessionExpiryNotice', () => {
+    beforeAll(() => {
+      useVariant('@tanstack/react-query', 0);
+      useVariant('@/features/auth/hooks/useApiKeyLogin', 0);
+      useVariant('@/shared/native/engine', 1);
+      useVariant('@/features/settings/components/NextcloudQrScanner', 1);
+      useVariant('@/shared/storage/cacheFiles', 1);
+      useVariant('expo-file-system/legacy', 1);
+      useVariant('react-i18next', 2);
+      useVariant('@/features/auth/hooks/useOAuthLogin', 3);
+      useVariant('@/shared/app/navigation', 0);
+      useVariant('@/shared/storage', 0);
+      useVariant('@/features/settings/hooks/exportIndex', 1);
+      useVariant('@/shared/app/useAthlete', 0);
+    });
+
+    /**
+     * Scenario: an OAuth token expires or is revoked, so the athlete is dropped
+     * back to the login screen with a full database still on the device.
+     *
+     * Expected behaviour: the expiry is not dressed as a login failure. It gets
+     * its own notice, that notice says the activities, sections and settings are
+     * still here, and it names the athlete a sign-in will restore. A genuine
+     * login failure keeps the red error slot to itself.
+     */
+
+    // The binding registers a TurboModule at import time. A hook on this screen's
+    // import path compares against one of its generated enums, so the stub is the
+    // module here.
+
+    // The engine is closed at the login screen on a cold start, so identity comes
+    // from the AsyncStorage mirror. That is the shape SB10 left behind.
+
+    beforeEach(async () => {
+      reportLoginError = null;
+      useAuthStore.setState({ sessionExpired: null });
+      await forgetCachedAthleteId();
+    });
+
+    /**
+     * The screen reads the cached athlete id before it can name anyone, so the
+     * notice arrives on the microtask that read resolves on. Flushing it is
+     * deterministic; polling for it with `waitFor` made the assertion a race
+     * against however busy the machine was.
+     */
+
+    describe('a signed-out session', () => {
+      it('does not use the login failure slot', async () => {
+        await rememberCachedAthleteId(ATHLETE);
+        await showExpiry();
+
+        expect(screen.queryByTestId('login-error-text')).toBeNull();
+      });
+
+      vaultIt('says the library is still on the device', async () => {
+        await rememberCachedAthleteId(ATHLETE);
+        await showExpiry();
+
+        expect(
+          screen.getByText('Your activities, sections and settings are still on this device.')
+        ).toBeTruthy();
+      });
+
+      vaultIt('names the athlete a sign-in restores', async () => {
+        await rememberCachedAthleteId(ATHLETE);
+        await showExpiry();
+
+        expect(screen.getByText(`Sign in again as ${ATHLETE} to get them back.`)).toBeTruthy();
+      });
+
+      vaultIt('still reassures when the mirror holds no athlete', async () => {
+        await showExpiry();
+
+        expect(
+          screen.getByText('Your activities, sections and settings are still on this device.')
+        ).toBeTruthy();
+        expect(screen.getByText('Sign in again to get them back.')).toBeTruthy();
+        expect(screen.queryByText(/as i/)).toBeNull();
+      });
+
+      /// A 401 is all the app has. It cannot tell an expiry from another device
+      /// taking the credential, so it claims neither.
+      vaultIt('claims neither an expiry nor a revocation the server never signalled', async () => {
+        await rememberCachedAthleteId(ATHLETE);
+        await showExpiry();
+
+        expect(screen.getByText('You have been signed out.')).toBeTruthy();
+        expect(screen.queryByText(/expired/i)).toBeNull();
+        expect(screen.queryByText(/revoked/i)).toBeNull();
+      });
+
+      it('clears the flag so a later visit to the screen is clean', async () => {
+        await rememberCachedAthleteId(ATHLETE);
+        await showExpiry();
+
+        expect(useAuthStore.getState().sessionExpired).toBeNull();
+
+        await screen.unmount();
+        await render(<LoginScreen />);
+        await settle();
+        expect(screen.queryByTestId('login-session-notice')).toBeNull();
+      });
+    });
+
+    describe('a rejected API key', () => {
+      async function showKeyRejected() {
+        useAuthStore.setState({ sessionExpired: 'key_rejected' });
+        await render(<LoginScreen />);
+        await settle();
+        expect(screen.getByTestId('login-session-notice')).toBeTruthy();
       }
-    );
 
-    it("lists a WebDAV server's backups from the inline form and holds the chosen one for sign-in", async () => {
-      const fetchMock = stubServer();
-      const alert = jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
-      await openChooser();
+      vaultIt('says the key was rejected rather than talking about a token', async () => {
+        await rememberCachedAthleteId(ATHLETE);
+        await showKeyRejected();
 
-      await act(async () => {
-        await fireEvent.press(screen.getByTestId('restore-chooser-webdav'));
-      });
-      await fireEvent.changeText(screen.getByLabelText(i18n.t('backup.serverUrl')), SERVER);
-      await fireEvent.changeText(screen.getByLabelText(i18n.t('backup.username')), 'rider');
-      const password = screen.getByLabelText(i18n.t('backup.password'));
-      await fireEvent.changeText(password, 'app-password');
-      await act(async () => {
-        await fireEvent(password, 'blur');
+        expect(screen.getByText('Your API key was rejected.')).toBeTruthy();
+        expect(screen.queryByText('You have been signed out.')).toBeNull();
       });
 
-      await act(async () => {
-        await fireEvent.press(screen.getByTestId('restore-chooser-list'));
-      });
-      expect(fetchMock).toHaveBeenCalledWith(
-        `${SERVER}Veloq`,
-        expect.objectContaining({ method: 'PROPFIND' })
-      );
-      const entry = screen.getByTestId(`restore-chooser-entry-${BACKUP_ID}`);
+      vaultIt('keeps the reassurance the signed-out notice gives', async () => {
+        await rememberCachedAthleteId(ATHLETE);
+        await showKeyRejected();
 
-      await act(async () => {
-        void fireEvent.press(entry);
+        expect(
+          screen.getByText('Your activities, sections and settings are still on this device.')
+        ).toBeTruthy();
+        expect(screen.getByText(`Sign in again as ${ATHLETE} to get them back.`)).toBeTruthy();
       });
-      await act(async () => {
-        const confirm = alert.mock.calls
-          .at(-1)?.[2]
-          ?.find((button) => button.text === i18n.t('backup.replaceSettings'));
-        confirm?.onPress?.();
-      });
-
-      expect(FileSystem.downloadAsync).toHaveBeenCalledWith(
-        `${SERVER}Veloq/${BACKUP_ID}`,
-        expect.any(String),
-        expect.anything()
-      );
-      expect(mockFiles.get('file:///docs/veloq-held-import.zip')).toBe('UEsDBBQAAAAIAA');
-      expect(Notice.showNotice).toHaveBeenCalledWith(
-        expect.objectContaining({ message: i18n.t('backup.heldUntilSignIn') })
-      );
-      expect(alert).not.toHaveBeenCalledWith(
-        i18n.t('backup.notRestoredTitle'),
-        expect.anything(),
-        undefined,
-        expect.anything()
-      );
     });
-  });
 
-  describe('restoring from a WebDAV server typed in without leaving the last field', () => {
-    async function typeServer(fields: { url?: string; user?: string; password?: string }) {
-      await act(async () => {
-        await fireEvent.press(screen.getByTestId('restore-chooser-webdav'));
-      });
-      if (fields.url !== undefined)
-        await fireEvent.changeText(screen.getByLabelText(i18n.t('backup.serverUrl')), fields.url);
-      if (fields.user !== undefined)
-        await fireEvent.changeText(screen.getByLabelText(i18n.t('backup.username')), fields.user);
-      if (fields.password !== undefined)
-        await fireEvent.changeText(
-          screen.getByLabelText(i18n.t('backup.password')),
-          fields.password
+    describe('a login failure', () => {
+      it('keeps the red error slot to itself', async () => {
+        await rememberCachedAthleteId(ATHLETE);
+        await render(<LoginScreen />);
+
+        await act(() => reportLoginError?.('Sign in failed. Please try again.'));
+
+        expect(screen.getByTestId('login-error-text')).toHaveTextContent(
+          'Sign in failed. Please try again.'
         );
-    }
-
-    async function pressList() {
-      await act(async () => {
-        await fireEvent.press(screen.getByTestId('restore-chooser-list'));
+        expect(screen.queryByTestId('login-session-notice')).toBeNull();
       });
-    }
 
-    it('stores what the form shows and lists the server, on the first press and the second', async () => {
-      const fetchMock = stubServer();
-      const alert = jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
-      await openChooser();
-      await typeServer({ url: SERVER, user: 'rider', password: 'app-password' });
+      it('takes the slot back from a notice that came first', async () => {
+        await rememberCachedAthleteId(ATHLETE);
+        await showExpiry();
 
-      await pressList();
+        await act(() => reportLoginError?.('Sign in failed. Please try again.'));
 
-      expect(getWebdavConfig()).toEqual({
-        url: SERVER,
-        username: 'rider',
-        password: 'app-password',
+        expect(screen.queryByTestId('login-session-notice')).toBeNull();
+        expect(screen.getByTestId('login-error-text')).toHaveTextContent(
+          'Sign in failed. Please try again.'
+        );
       });
-      expect(fetchMock).toHaveBeenCalledWith(
-        `${SERVER}Veloq`,
-        expect.objectContaining({ method: 'PROPFIND' })
-      );
-      expect(screen.getByTestId(`restore-chooser-entry-${BACKUP_ID}`)).toBeTruthy();
-      expect(alert).not.toHaveBeenCalled();
 
-      await pressList();
+      it('does not survive an expiry that arrives after it', async () => {
+        await rememberCachedAthleteId(ATHLETE);
+        await render(<LoginScreen />);
+        await act(() => reportLoginError?.('Sign in failed. Please try again.'));
 
-      const listings = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PROPFIND');
-      expect(listings).toHaveLength(2);
-      expect(screen.getByTestId(`restore-chooser-entry-${BACKUP_ID}`)).toBeTruthy();
-      expect(alert).not.toHaveBeenCalled();
-    });
+        await act(() => useAuthStore.setState({ sessionExpired: 'signed_out' }));
+        await settle();
 
-    vaultIt('names the missing field rather than calling the destination unavailable', async () => {
-      const fetchMock = stubServer();
-      const alert = jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
-      await openChooser();
-      await typeServer({ url: SERVER, user: 'rider' });
-
-      await pressList();
-
-      const missing = i18n.t('backup.fillField', { field: i18n.t('backup.password') });
-      expect(missing).not.toBe('backup.fillField');
-      expect(alert).toHaveBeenCalledWith(
-        i18n.t('backup.notListedTitle'),
-        missing,
-        undefined,
-        expect.anything()
-      );
-      expect(alert).not.toHaveBeenCalledWith(
-        expect.anything(),
-        i18n.t('backup.destinationUnavailable'),
-        undefined,
-        expect.anything()
-      );
-      expect(getWebdavConfig()).toBeNull();
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    vaultIt('asks for every field when none is filled in', async () => {
-      stubServer();
-      const alert = jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
-      await openChooser();
-      await typeServer({});
-
-      await pressList();
-
-      expect(alert).toHaveBeenCalledWith(
-        i18n.t('backup.notListedTitle'),
-        i18n.t('backup.fillAllFields'),
-        undefined,
-        expect.anything()
-      );
-    });
-
-    it('refuses an address that is neither http nor https', async () => {
-      const fetchMock = stubServer();
-      const alert = jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
-      await openChooser();
-      await typeServer({ url: 'ftp://cloud.example.com/dav/', user: 'rider', password: 'pw' });
-
-      await pressList();
-
-      expect(alert).toHaveBeenCalledWith(
-        i18n.t('backup.notListedTitle'),
-        i18n.t('backup.webdavSchemeRequired'),
-        undefined,
-        expect.anything()
-      );
-      expect(getWebdavConfig()).toBeNull();
-      expect(fetchMock).not.toHaveBeenCalled();
+        expect(screen.getByTestId('login-session-notice')).toBeTruthy();
+        expect(screen.queryByTestId('login-error-text')).toBeNull();
+      });
     });
   });
+});
 
-  describe('the login screen', () => {
-    vaultIt('opens on its title as a heading', async () => {
-      await render(<LoginScreen />);
+vaultDescribe('loginDemoLeaveCopy', () => {
+  beforeAll(() => {
+    useVariant('@tanstack/react-query', 1);
+    useVariant('@/features/auth/hooks/useApiKeyLogin', 1);
+    useVariant('@/shared/native/engine', 1);
+    useVariant('@/features/settings/components/NextcloudQrScanner', 1);
+    useVariant('@/shared/storage/cacheFiles', 1);
+    useVariant('expo-file-system/legacy', 1);
+    useVariant('react-i18next', 0);
+    useVariant('@/features/auth/hooks/useOAuthLogin', 0);
+    useVariant('@/shared/app/navigation', 0);
+    useVariant('@/shared/storage', 0);
+    useVariant('@/features/settings/hooks/exportIndex', 1);
+    useVariant('@/shared/app/useAthlete', 0);
+  });
 
-      expect(screen.getByRole('header', { name: i18n.t('login.title') })).toBeTruthy();
+  afterAll(() => {
+    jest.restoreAllMocks();
+  });
+
+  /**
+   * Scenario: an athlete tries the demo. The demo keeps nothing and ends when
+   * the app closes, and it holds no API credentials.
+   *
+   * Expected behaviour: the login screen says so beneath Try Demo before it
+   * starts, and in demo the sign-out row reads "Leave demo" with a confirm that
+   * names no credentials. A real account keeps the Sign out row and its copy.
+   */
+
+  beforeAll(async () => {
+    await initialiseI18n('en-GB');
+  });
+
+  it('says beneath Try Demo that the demo keeps nothing and ends when the app closes', async () => {
+    await render(<LoginScreen />);
+    expect(
+      screen.getByText('Sample rides. Nothing is kept, and the demo ends when the app closes.')
+    ).toBeTruthy();
+  });
+
+  describe('the sign-out row', () => {
+    let alert: jest.SpyInstance;
+    beforeEach(() => {
+      alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    });
+    afterEach(() => alert.mockRestore());
+
+    it('reads Leave demo in demo, and its confirm names no credentials', async () => {
+      useAuthStore.setState({ authMethod: 'demo', clearCredentials: jest.fn(async () => {}) });
+      await render(<ProfileAccountSection />);
+      const row = screen.getByTestId('settings-logout-button');
+      expect(screen.getByText('Leave demo')).toBeTruthy();
+      expect(screen.queryByText(i18n.t('settings.signOut'))).toBeNull();
+
+      await fireEvent.press(row);
+      const [title, message, buttons] = alert.mock.calls[0];
+      expect(`${title} ${message}`).not.toMatch(/credential|API/i);
+      expect(message).toBe(i18n.t('alerts.leaveDemoMessage'));
+      expect(title).toBe('Leave demo?');
+      expect(buttons?.find((b: { style?: string }) => b.style === 'destructive')?.text).toBe(
+        'Leave'
+      );
+    });
+
+    it('keeps Sign out and its copy for a real account', async () => {
+      useAuthStore.setState({ authMethod: 'oauth', clearCredentials: jest.fn(async () => {}) });
+      await render(<ProfileAccountSection />);
+      expect(screen.getByText(i18n.t('settings.signOut'))).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('settings-logout-button'));
+      expect(alert.mock.calls[0][1]).toBe(i18n.t('alerts.signOutMessage'));
     });
   });
 });

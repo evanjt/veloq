@@ -1,3 +1,4 @@
+import type { RoutePath } from '@/shared/app/navigation';
 import { DEFAULT_PERIOD, periodOptions, periodRangeDays, SPAN_PERIODS } from '@/shared/app/period';
 import type { Period } from '@/shared/app/period';
 
@@ -13,7 +14,7 @@ export function bestEffortsDays(period: Period): number {
 }
 
 /** The link to Best Efforts that opens it on a period, so a drill-down keeps its window. */
-export function bestEffortsHref(period: Period): string {
+export function bestEffortsHref(period: Period): RoutePath {
   return `/best-efforts?period=${period}`;
 }
 

@@ -8,8 +8,8 @@
 # it. That failure names the locale files and nothing about the collision, so
 # it reads as a broken locale tree rather than as two builds.
 #
-# The lock is the build's own and is deliberately NOT the one `CLAUDE.md` tells
-# an agent to wrap a build in by hand. Taking that same lock again from inside
+# The lock is the build's own, and it is deliberately not one an agent wraps a
+# build in by hand. Taking that same lock again from inside
 # a build already wrapped in it deadlocks: the locks are per open file
 # description, so the child blocks on the parent and the parent waits on the
 # child. With a lock of its own, a hand-wrapped build takes both in a fixed
@@ -116,10 +116,21 @@ export VELOQ_ANDROID_BUILD_LOCK_HELD=1
 status=0
 "$@" 9>&- || status=$?
 
-# A daemon that outlives its build keeps gigabytes resident on the host. Stop
-# the one this tree's wrapper started; the build has finished, so nothing waits
-# on it.
-if [ -x ./android/gradlew ]; then
+# A daemon that outlives its build keeps gigabytes resident on the host, but
+# `gradlew --stop` ends every daemon of this user, not only the one this run
+# started. With another build holding a slot, the stop would end that build's
+# daemon mid-compile, so it runs only when no other slot is held. A build that
+# was left holding the last daemon stops it when it ends.
+others_idle=1
+m=0
+while [ "$m" -lt "$cap" ]; do
+  if [ "$m" -ne "$n" ] && ! flock -n "$(slot_file "$m")" true 2>/dev/null; then
+    others_idle=
+    break
+  fi
+  m=$((m + 1))
+done
+if [ -n "$others_idle" ] && [ -x ./android/gradlew ]; then
   (cd android && ./gradlew --stop >/dev/null 2>&1) || true
 fi
 exit "$status"

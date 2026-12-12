@@ -57,16 +57,3 @@ export function directionLineWords(parts: DirectionLineParts): string {
     ...(parts.avg ? [parts.avg] : []),
   ].join(LINE_SEPARATOR);
 }
-
-/**
- * One direction's words under a card's stats: its best, its record when the best is not it, then
- * its average, each in the basis the chart plots. An average not read is left off.
- */
-export function directionLineText(
-  line: FfiDirectionLine,
-  basis: AttemptBasis,
-  isMetric: boolean,
-  t: TFunction
-): string {
-  return directionLineWords(directionLineParts(line, basis, isMetric, t));
-}

@@ -226,6 +226,7 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         encounters => |v: &FfiActivityDetailData| v.encounters.len(),
         memberships => |v: &FfiActivityDetailData| v.memberships.len(),
         highlights,
+        section_card_count,
         section_traces => |v: &FfiActivityDetailData| v.section_traces.len(),
         pr_section_ids => |v: &FfiActivityDetailData| v.pr_section_ids.len(),
         preview => |v: &FfiActivityDetailData| v.preview.records.len(),
@@ -234,6 +235,8 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         summary,
         hr_zones => |v: &FfiActivityDetailData| v.hr_zones.len(),
         power_zones => |v: &FfiActivityDetailData| v.power_zones.len(),
+        hr_zone_seconds,
+        power_zone_seconds,
         ledger_changes => |v: &FfiActivityDetailData| v.ledger_changes.len(),
         intervals_id,
         pool_swim,
@@ -245,6 +248,7 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         provenance,
         heatmap_hidden,
         edits,
+        labels => |v: &FfiActivityDetailData| v.labels.len(),
         imagery_sharp,
     )
 }
@@ -371,6 +375,7 @@ fn startup(v: FfiStartupData) -> Lowered {
 
 fn fitness(v: FfiFitnessScreenData) -> Lowered {
     lower!(FfiFitnessScreenData, v;
+        has_new_best_efforts,
         blocks => |v: &FfiFitnessScreenData| v.blocks.len(),
         ftp_trend,
         ftp_trend_coverage,
@@ -400,6 +405,7 @@ fn best_efforts(v: FfiBestEffortsData) -> Lowered {
     lower!(FfiBestEffortsData, v;
         sports => |v: &FfiBestEffortsData| v.sports.len(),
         climbing => |v: &FfiBestEffortsData| v.climbing.len(),
+        new_periods => |v: &FfiBestEffortsData| v.new_periods.len(),
     )
 }
 

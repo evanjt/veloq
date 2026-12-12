@@ -38,11 +38,13 @@ interface MapTabFitInput {
   popupHeight: number;
   insetTop: number;
   insetBottom: number;
+  /** The width the control column covers at the map's right edge, 0 when none is drawn. */
+  coveredRight?: number;
 }
 
 /**
  * The padding a fit of the map tab takes. The bottom edge clears the popup, which stands on the
- * sheet's floor, and the top clears the map's top controls. A fit that would leave less than a
+ * sheet's floor, and the top clears the map's top controls and the right edge clears their column. A fit that would leave less than a
  * third of the map visible shrinks both sides of the covered axis, as `visibleMapInset` does.
  */
 export function mapTabFitInset({
@@ -52,12 +54,14 @@ export function mapTabFitInset({
   popupHeight,
   insetTop,
   insetBottom,
+  coveredRight = 0,
 }: MapTabFitInput): MapEdgeInset {
   return visibleMapInset({
     width,
     height,
     coveredTop: mapTopControlsBottom(insetTop),
     coveredBottom: popupBottom(sheetHeight, insetBottom) + popupHeight,
+    coveredRight,
   });
 }
 

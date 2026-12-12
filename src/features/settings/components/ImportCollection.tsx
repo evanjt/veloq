@@ -69,6 +69,9 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
     pickFiles,
     pickArchive,
     pickFolder,
+    keptFolder,
+    keptFolderGone,
+    importAgain,
     showClass,
     morePreview,
     confirm,
@@ -155,7 +158,20 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
           disabled={busy}
           variant="secondary"
         />
+        {keptFolder ? (
+          <Button
+            testID="import-collection-again"
+            label={t('importCollection.importAgain', { name: keptFolder.name })}
+            onPress={importAgain}
+            disabled={busy}
+          />
+        ) : null}
       </View>
+      {keptFolder && keptFolderGone ? (
+        <Text testID="import-collection-folder-gone" style={[styles.line, secondary]}>
+          {t('importCollection.folderGone', { name: keptFolder.name })}
+        </Text>
+      ) : null}
       {lowSpace ? (
         <Text testID="import-collection-low-space" style={[styles.line, secondary]}>
           {t('importCollection.lowSpace')}

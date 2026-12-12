@@ -14,19 +14,6 @@ import { pagePalette, toneOf, type PageBase } from './style';
 /** How long a pointer rests on an attempt before its full track is asked for. */
 export const HOVER_TRACK_MS = 300;
 
-/** Whether a pointer that arrived at `since` has rested long enough at `now`. */
-export const hoverTrackDue = (since: number, now: number) => now - since >= HOVER_TRACK_MS;
-
-/**
- * The colour of a selected pass, by its place in the selection: the table's
- * swatch and the line share it, and a re-sort of the table does not move it.
- * Null for a pass that is not selected, and for any pass below two selected.
- */
-export function passColour(id: string, selected: readonly string[], base: PageBase): string | null {
-  const entry = compareSet(selected).find((candidate) => candidate.id === id);
-  return entry ? (compareColoursOn(base)[entry.colour] ?? null) : null;
-}
-
 /** The row a line on the map means: a pass by its activity id, a list line by its own id. */
 export function rowOfFeature(feature: PickedFeature | null): string | null {
   if (!feature) return null;
@@ -128,7 +115,7 @@ export function listSpec(
 export type PickedAttempt = { id: string; side: Side };
 
 /** The line colour of a picked attempt: cool when ahead of the reference, warm when behind. */
-export function sideColour(side: Side, base: PageBase): string {
+function sideColour(side: Side, base: PageBase): string {
   const ramp = divergingRamp[toneOf(base)];
   return side === 'ahead' ? ramp.cool[1] : side === 'behind' ? ramp.warm[1] : ramp.mid;
 }
@@ -140,7 +127,7 @@ export function sideColour(side: Side, base: PageBase): string {
  * ones or one a brush on the chart covers. The picked one takes its side's colour.
  */
 /** Pixels between two chosen passes drawn side by side. */
-export const PASS_GAP_PX = 3;
+const PASS_GAP_PX = 3;
 
 /**
  * How far the `at`-th of `count` chosen passes is drawn beside the line, so passes of one stretch

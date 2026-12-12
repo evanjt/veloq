@@ -10,13 +10,13 @@
 
 import React from 'react';
 import { Platform, View, type ViewProps } from 'react-native';
-import { requireNativeViewManager } from 'expo-modules-core';
+import { requireNativeView } from 'expo';
 
 let nativeView: React.ComponentType<ViewProps> | undefined;
 
 export function KeyboardFocusBlock(props: ViewProps) {
   if (Platform.OS !== 'android') return <View {...props} />;
-  nativeView ??= requireNativeViewManager<ViewProps>('VeloqFocus');
+  nativeView ??= requireNativeView<ViewProps>('VeloqFocus');
   const NativeKeyboardFocusBlock = nativeView;
   return <NativeKeyboardFocusBlock {...props} />;
 }

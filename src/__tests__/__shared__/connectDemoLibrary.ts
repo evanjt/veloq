@@ -5,18 +5,22 @@
  */
 
 import methods from '../../../web/connect/methods.json';
+import { doublesOf } from '../../../web/connect/activity';
 import {
+  ACTIVITIES,
   baseResults,
   card,
   heatTilePng,
   isoLocal,
   newestFirst,
   previewOf,
+  streams,
   WELLNESS,
   type DemoActivity,
   type DemoResults,
 } from './connectDemoBase';
 import { keyedResults, moreResults } from './connectDemoMore';
+import type { CompareHeld } from './connectPhoneShim';
 import type { Script } from './headlessConnectPage';
 
 export {
@@ -83,6 +87,7 @@ export function demoScript(
       },
       routes: results['routes.screen'] as unknown as Record<string, unknown>,
       picker: results['strength.picker'] as unknown as Record<string, unknown>,
+      compare: compareHeld(),
       days: {
         'fitness.wellness': {
           field: 'days',
@@ -131,3 +136,27 @@ export const COMPARED_RIDES: string[] = newestFirst
   .filter((a) => a.sport.type === 'Ride')
   .slice(0, 3)
   .map((a) => a.id);
+
+/** The comparison names of the streams a ride holds, by the name its stream answer gives them. */
+const COMPARE_STREAMS: Record<string, string> = {
+  velocity: 'velocitySmooth',
+  heartrate: 'heartrate',
+  watts: 'watts',
+  cadence: 'cadence',
+  altitude: 'altitude',
+};
+
+/** What each activity holds for a comparison: its extent on both axes and the streams it has. */
+function compareHeld(): Record<string, CompareHeld> {
+  return Object.fromEntries(
+    ACTIVITIES.map((a) => {
+      const held = streams(a) as unknown as Record<string, string>;
+      const lines: Record<string, number[]> = {};
+      for (const [name, field] of Object.entries(COMPARE_STREAMS)) {
+        const text = held[field];
+        if (text) lines[name] = doublesOf(text);
+      }
+      return [a.id, { distance: a.distance, seconds: a.seconds, lines }];
+    })
+  );
+}

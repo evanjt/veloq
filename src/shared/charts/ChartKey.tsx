@@ -18,7 +18,7 @@ import { ChartMarkKey, TriangleKey, type ChartMarkKeyKind } from './ChartMarks';
  * The mark an entry keys its name to. A colour is unset while it is still to
  * be read, as a dot's is.
  */
-export type ChartKeyMark =
+type ChartKeyMark =
   /** A filled dot in the series colour. */
   | { kind: 'dot'; color: string | undefined }
   /** A short line bar in the series colour. */

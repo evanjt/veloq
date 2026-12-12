@@ -109,6 +109,9 @@ function Sections({ view }: { view: SectionsView }) {
   const retired = useRead('sections.retired', mode === 'retired' ? ({} as never) : null);
   const names = useRead('sections.names', mode === 'names' ? ({} as never) : null);
   const [hovered, setHovered] = useState<string | null>(null);
+  // The name whose footprint the map draws: the hovered row's, else the clicked row's.
+  const [hoveredName, setHoveredName] = useState<string | null>(null);
+  const [pickedName, setPickedName] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const style = useMapStyle();
   const [withRoutes, setWithRoutes] = useState(false);
@@ -226,8 +229,14 @@ function Sections({ view }: { view: SectionsView }) {
             {(data) => (
               <NamesTable
                 rows={namesRows(data, named.data ?? null)}
-                onHover={setHovered}
-                onOpen={(id) => change({ selected: id })}
+                onHover={(row) => {
+                  setHovered(row?.section?.id ?? null);
+                  setHoveredName(row?.footprint ?? null);
+                }}
+                onOpen={(row) => {
+                  setPickedName(row.footprint);
+                  if (row.section) change({ selected: row.section.id });
+                }}
                 phone={phone}
               />
             )}
@@ -271,6 +280,7 @@ function Sections({ view }: { view: SectionsView }) {
         withOther={withRoutes}
         onOpenOther={(id) => go({ screen: 'routes', id: null, query: [['selected', id]] })}
         onPickPass={() => undefined}
+        footprint={mode === 'names' ? (hoveredName ?? pickedName) : null}
       />
       <MapLayersPanel
         base={style.base}
@@ -821,8 +831,8 @@ function NamesTable({
   phone,
 }: {
   rows: NameRow[];
-  onHover: (id: string | null) => void;
-  onOpen: (id: string) => void;
+  onHover: (row: NameRow | null) => void;
+  onOpen: (row: NameRow) => void;
   phone: QueryClient;
 }) {
   const { t } = useTranslation();
@@ -894,10 +904,8 @@ function NamesTable({
         columns={columns}
         rows={rows}
         rowKey={(row) => row.id}
-        onRowHover={(row) => onHover(row?.section?.id ?? null)}
-        onRowClick={(row) => {
-          if (row.section) onOpen(row.section.id);
-        }}
+        onRowHover={onHover}
+        onRowClick={onOpen}
       />
       <ConfirmDialog
         open={asking !== null}

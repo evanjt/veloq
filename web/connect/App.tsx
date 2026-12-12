@@ -32,8 +32,10 @@ import { KEPT_LABELS, unitSystem } from './settings';
 import { useSettingsReads } from './settingsReads';
 import { useLiveNow } from './useLiveSession';
 import { PhoneInFront } from './useRead';
+import { SavedViewsPalette } from './ViewsControl';
 import { openTray } from './trayOpen';
 import { PAIRING, isLinking, pairView } from './connection';
+import { LabelDialogHost } from './LabelDialog';
 import { LinkPane } from './LinkPane';
 import { exportLibraryAction, openAddress, settingRowActions } from './paletteActions';
 import { CHORD_WINDOW_MS, chordStep, digitTarget, isPaletteKey, pageHref } from './palette';
@@ -410,6 +412,8 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
             </PhoneInFront.Provider>
           </div>
         ) : null}
+        {connected ? <SavedViewsPalette /> : null}
+        {connected ? <LabelDialogHost /> : null}
         {connected && keysOpen ? (
           <Suspense fallback={null}>
             <KeysPane singleKeys={singleKeys} open onClose={() => setKeysOpen(false)} />

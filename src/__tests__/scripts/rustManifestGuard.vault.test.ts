@@ -158,6 +158,69 @@ describe('feature gates', () => {
   });
 });
 
+describe('area binary siblings', () => {
+  const AREA = 'sibling_area';
+  const AREA_MAIN = `${CRATE}/tests/${AREA}/main.rs`;
+
+  it.each([
+    ['crate-level gate', GATED_CRATE_LEVEL],
+    ['item-level gate on a test', GATED_ITEM],
+  ])(
+    'fails a sibling carrying a %s when the area stanza lacks required-features',
+    (_label, source) => {
+      const root = fixture({
+        [`${CRATE}/Cargo.toml`]: withStanza(AREA, `tests/${AREA}/main.rs`),
+        [AREA_MAIN]: 'mod sibling;\n',
+        [`${CRATE}/tests/${AREA}/sibling.rs`]: source,
+      });
+      const { status, output } = runGuard(root);
+      expect(status).toBe(1);
+      expect(output).toContain(`tests/${AREA}/sibling.rs`);
+    }
+  );
+
+  it('passes a gated sibling when the area stanza requires the feature', () => {
+    const root = fixture({
+      [`${CRATE}/Cargo.toml`]: withStanza(
+        AREA,
+        `tests/${AREA}/main.rs`,
+        'required-features = ["synthetic"]\n'
+      ),
+      [AREA_MAIN]: 'mod sibling;\n',
+      [`${CRATE}/tests/${AREA}/sibling.rs`]: GATED_CRATE_LEVEL,
+    });
+    expect(runGuard(root).status).toBe(0);
+  });
+
+  it('fails a gated sibling of a sibling, following pathless mod declarations', () => {
+    const root = fixture({
+      [`${CRATE}/Cargo.toml`]: withStanza(AREA, `tests/${AREA}/main.rs`),
+      [AREA_MAIN]: 'mod outer;\n',
+      [`${CRATE}/tests/${AREA}/outer.rs`]: 'mod inner;\n',
+      [`${CRATE}/tests/${AREA}/outer/inner.rs`]: GATED_CRATE_LEVEL,
+    });
+    const { status, output } = runGuard(root);
+    expect(status).toBe(1);
+    expect(output).toContain(`tests/${AREA}/outer/inner.rs`);
+  });
+
+  it('skips a mod declaration that names its file with #[path]', () => {
+    const root = fixture({
+      [`${CRATE}/Cargo.toml`]: withStanza(AREA, `tests/${AREA}/main.rs`),
+      [AREA_MAIN]: '#[path = "other.rs"]\nmod sibling;\n',
+      [`${CRATE}/tests/${AREA}/sibling.rs`]: GATED_CRATE_LEVEL,
+    });
+    expect(runGuard(root).status).toBe(0);
+  });
+
+  it('does not check a folder that has no main.rs, such as a support module', () => {
+    const root = fixture({
+      [`${CRATE}/tests/support_only/mod.rs`]: GATED_CRATE_LEVEL,
+    });
+    expect(runGuard(root).status).toBe(0);
+  });
+});
+
 describe('test targets', () => {
   it('fails when autotests is not false', () => {
     const root = fixture({

@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { Button, DEFAULT_THEME } from '@mantine/core';
+import { Badge, Button, DEFAULT_THEME } from '@mantine/core';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -86,10 +86,11 @@ const injected = () => {
 
 const sheet = rules(`${tokensCss}\n${kitCss}\n${injected()}`);
 
-/** The custom properties a rendered button sets inline, as a map from name to value. */
+/** The custom properties a rendered button or badge sets inline, as a map from name to value. */
 function inlineVars(element: ReactElement): Map<string, string> {
   const markup = renderToStaticMarkup(<ConnectProvider>{element}</ConnectProvider>);
-  const style = /<button[^>]*style="([^"]*)"/.exec(markup)?.[1] ?? '';
+  const style =
+    /<(?:button|div)[^>]*style="([^"]*--(?:button|badge)-[^"]*)"/.exec(markup)?.[1] ?? '';
   return new Map([...style.matchAll(/(--[\w-]+):([^;]+)/g)].map((m) => [m[1], m[2].trim()]));
 }
 
@@ -127,6 +128,22 @@ describe('the colour roles of the kit', () => {
       expect(contrast(label, surface)).toBeGreaterThanOrEqual(4.5);
     }
   );
+
+  it.each<[string, Scheme]>(
+    ['warning', 'success', 'danger', 'orange', 'lime', 'green', 'pink', 'red'].flatMap((color) => [
+      [color, 'light'] as [string, Scheme],
+      [color, 'dark'] as [string, Scheme],
+    ])
+  )('keeps a light %s badge label legible on its background in %s', (color, scheme) => {
+    const vars = inlineVars(
+      <Badge variant="light" color={color}>
+        Experimental
+      </Badge>
+    );
+    const label = literal(sheet, scheme, vars.get('--badge-color'));
+    const background = literal(sheet, scheme, vars.get('--badge-bg'));
+    expect(contrast(label, background)).toBeGreaterThanOrEqual(4.5);
+  });
 
   it.each<Scheme>(['light', 'dark'])(
     'draws a filled button label in white on the brand blue in %s',

@@ -10,9 +10,9 @@
 import { execFileSync } from 'node:child_process';
 
 import { gitFreeEnv, indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const rootFlag = process.argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : process.argv[rootFlag + 1];
+const root = guardRoot(import.meta.url);
 
 const config = indexedSources(root, ['tsconfig.json']);
 refuseEmptyListing(config, 'tsconfig paths guard');

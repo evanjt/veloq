@@ -17,6 +17,7 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 const mockRequestAccess = jest.fn(async () => true);
+const mockOffered = { value: false };
 jest.mock('@/features/health/lib/healthConnectRead', () => ({
   requestHealthConnectAccess: () => mockRequestAccess(),
 }));
@@ -51,6 +52,7 @@ const removeSource = jest.fn(async (kind: string) => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockAppleOffered.value = true;
   library = [
     entry(FfiSourceKind.Intervals, FfiSourceScheme.ApiKey, {
       accountRef: 'i4242',
@@ -143,8 +145,30 @@ describe('connecting Health Connect', () => {
     Object.defineProperty(Platform, 'OS', { configurable: true, get: () => os });
   }
 
+  it('is not offered on iOS', () => {
+    onPlatform('ios');
+    mockOffered.value = true;
+    render(<SourcesList />);
+    expect(screen.queryByTestId('source-add-healthConnect')).toBeNull();
+  });
+
+  it('is not offered on Android while the build does not offer it', () => {
+    onPlatform('android');
+    mockOffered.value = false;
+    render(<SourcesList />);
+    expect(screen.queryByTestId('source-add-healthConnect')).toBeNull();
+  });
+
+  it('is offered on Android once the build offers it', () => {
+    onPlatform('android');
+    mockOffered.value = true;
+    render(<SourcesList />);
+    expect(screen.getByTestId('source-add-healthConnect')).toBeTruthy();
+  });
+
   it('adds the source only once the permissions are granted', async () => {
     onPlatform('android');
+    mockOffered.value = true;
     mockRequestAccess.mockResolvedValueOnce(true);
     render(<SourcesList />);
 
@@ -158,6 +182,7 @@ describe('connecting Health Connect', () => {
 
   it('adds nothing when the permissions are refused', async () => {
     onPlatform('android');
+    mockOffered.value = true;
     mockRequestAccess.mockResolvedValueOnce(false);
     render(<SourcesList />);
 
@@ -167,19 +192,20 @@ describe('connecting Health Connect', () => {
 
     expect(settings.addLibrarySource).not.toHaveBeenCalled();
   });
-
-  it('is not offered on iOS', () => {
-    onPlatform('ios');
-    render(<SourcesList />);
-    expect(screen.queryByTestId('source-add-healthConnect')).toBeNull();
-  });
 });
 
 const mockConnect = jest.fn(async () => true);
 const mockEnableWellness = jest.fn(async () => true);
 const mockDisableWellness = jest.fn(async () => undefined);
 const mockWellnessOn = jest.fn(async () => false);
+const mockAppleOffered = { value: true };
 jest.mock('@/features/health', () => ({
+  get HEALTH_CONNECT_AVAILABLE() {
+    return mockOffered.value;
+  },
+  get APPLE_HEALTH_AVAILABLE() {
+    return mockAppleOffered.value;
+  },
   pullHealthConnect: jest.fn(),
   requestHealthConnectAccess: () => mockRequestAccess(),
   enableAppleWellness: () => mockEnableWellness(),
@@ -224,6 +250,22 @@ describe('connecting Apple Health', () => {
     onPlatform('android');
     render(<SourcesList />);
     expect(screen.queryByTestId('source-add-appleHealth')).toBeNull();
+  });
+
+  it('is not offered on iOS while the build holds Apple Health back', () => {
+    onPlatform('ios');
+    mockAppleOffered.value = false;
+    render(<SourcesList />);
+    expect(screen.queryByTestId('source-add-appleHealth')).toBeNull();
+  });
+
+  it('shows no wellness switch for a connected source while the build holds it back', () => {
+    onPlatform('ios');
+    mockAppleOffered.value = false;
+    library = [...library, entry(FfiSourceKind.AppleHealth, undefined)];
+    render(<SourcesList />);
+    expect(screen.getByTestId('source-row-appleHealth')).toBeTruthy();
+    expect(screen.queryByTestId('source-wellness-appleHealth')).toBeNull();
   });
 
   it('turns wellness on, then off, from the connected source', async () => {

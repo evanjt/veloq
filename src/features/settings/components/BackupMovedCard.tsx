@@ -14,7 +14,7 @@ import { navigateTo } from '@/shared/app/navigation';
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 
 import { answerBackupMovedNotice, getBackupFolderName, getWebdavConfig } from '../lib/autobackup';
-import { carrierName } from '../lib/restorePoints';
+import { carrierName } from '../lib/backup/restorePoints';
 import { useBackupMovedEligible } from '../hooks/useFeedAsk';
 
 export function BackupMovedCard() {

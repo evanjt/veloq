@@ -4,7 +4,8 @@
  *
  * - The label is always on screen and is also the field's accessible name, so
  *   a filled field still says what it holds. A placeholder is an example, never
- *   the label.
+ *   the label. The one exception is `hideLabel`, for a field whose sheet title
+ *   already names it: the label is then only the accessible name.
  * - A unit sits beside the value and is part of the name.
  * - An error replaces the supporting text under the field, and is spoken: a
  *   polite live region on Android, an announcement on iOS.
@@ -74,6 +75,11 @@ type PassThrough = Pick<
 export interface TextFieldProps extends PassThrough {
   /** What the field holds. Shown at all times and used as its accessible name. */
   label: string;
+  /**
+   * Leaves the label off the screen and keeps it as the accessible name, for a
+   * field whose sheet title already names what it holds.
+   */
+  hideLabel?: boolean;
   value: string;
   onChangeText: (text: string) => void;
   /**
@@ -118,6 +124,7 @@ export function TextField({
   value,
   onChangeText,
   required = false,
+  hideLabel = false,
   unit,
   hint,
   error,
@@ -221,7 +228,7 @@ export function TextField({
           {...inputProps}
           ref={setInput}
           mode="outlined"
-          label={shownLabel}
+          {...(hideLabel ? {} : { label: shownLabel })}
           error={!!error}
           outlineColor={palette.controlBoundary}
           activeOutlineColor={palette.focusRing}
@@ -258,13 +265,15 @@ export function TextField({
   return (
     <View style={style}>
       {/* The field carries the label as its name, so the visible one is not a second stop. */}
-      <Text
-        style={[styles.label, { color: palette.textSecondary }]}
-        accessibilityElementsHidden
-        importantForAccessibility="no"
-      >
-        {shownLabel}
-      </Text>
+      {hideLabel ? null : (
+        <Text
+          style={[styles.label, { color: palette.textSecondary }]}
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+        >
+          {shownLabel}
+        </Text>
+      )}
       <View
         style={[
           styles.box,

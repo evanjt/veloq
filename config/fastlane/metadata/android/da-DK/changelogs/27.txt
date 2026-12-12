@@ -1,1 +1,0 @@
-Rettet FTP-visning til at bruge aktuelle sportindstillinger. Korrekt sæsonsammenlignings-rækkefølge (forrige til venstre, nuværende til højre). Svømmepace vises som min/100m. Nyt sektions-trimmerværktøj med præcisionsslider, trin-knapper og haptisk feedback. Kortet udvider sig under redigering. Rettet duplikerede klynge-tal og forbedret kortstabilitet.

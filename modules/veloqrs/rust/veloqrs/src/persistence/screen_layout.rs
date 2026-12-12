@@ -93,7 +93,6 @@ const SECTION_BLOCKS: &[BlockSpec] = &[
 const FITNESS_BLOCKS: &[BlockSpec] = &[
     anchor("chart"),
     block("wellness"),
-    block("definitions"),
     block("week"),
     block("calendar"),
     block("season"),
@@ -593,7 +592,6 @@ mod tests {
             [
                 "chart",
                 "wellness",
-                "definitions",
                 "week",
                 "calendar",
                 "season",
@@ -617,9 +615,32 @@ mod tests {
         let at = |id: &str| layout.iter().position(|b| b.id == id).unwrap();
         assert!(at("trends") < at("chart") && at("chart") < at("season"));
         assert!(!ids(&layout).contains(&"nope"));
-        assert_eq!(layout.len(), 8);
+        assert_eq!(layout.len(), 7);
         assert!(layout.iter().find(|b| b.id == "chart").unwrap().shown);
         assert!(!layout.iter().find(|b| b.id == "season").unwrap().shown);
+    }
+
+    #[test]
+    fn a_stored_fitness_layout_naming_a_removed_block_reads_back_without_it() {
+        let stored = r#"[{"id":"chart","shown":true},{"id":"wellness","shown":true},{"id":"definitions","shown":true},{"id":"week","shown":true},{"id":"season","shown":false},{"id":"trends","shown":true}]"#;
+
+        let layout = resolve(Screen::Fitness, Some(stored));
+
+        assert_eq!(layout.len(), 7);
+        assert!(!ids(&layout).contains(&"definitions"));
+        let at = |id: &str| layout.iter().position(|b| b.id == id).unwrap();
+        assert!(at("chart") < at("wellness") && at("wellness") < at("week"));
+        assert!(!layout.iter().find(|b| b.id == "season").unwrap().shown);
+        assert!(layout.iter().find(|b| b.id == "trends").unwrap().shown);
+
+        let again = encode(
+            Screen::Fitness,
+            &layout
+                .iter()
+                .map(|b| choice(&b.id, b.shown))
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(resolve(Screen::Fitness, Some(&again)), layout);
     }
 
     #[test]

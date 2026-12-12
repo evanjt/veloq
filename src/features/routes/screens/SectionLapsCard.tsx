@@ -3,10 +3,10 @@ import { StyleSheet, type ScrollViewInstance, type ViewInstance } from 'react-na
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import { ErrorState } from '@/shared/ui';
+import { ErrorState, Txt } from '@/shared/ui';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { DetailFallback } from '../components';
-import { SectionLapList, SectionStreamsNotice } from '../components/section';
+import { isLapped, SectionLapList, SectionStreamsNotice } from '../components/section';
 import { RANGE_DAYS, type SectionTimeRange } from '../constants';
 import { useSectionDetailData, useSectionDetailPerformance } from '../hooks/useSectionDetailData';
 import { useSectionLaps } from '../hooks/useSectionLaps';
@@ -15,11 +15,12 @@ import {
   useSectionTimeStreamSync,
   withoutRecordMarks,
 } from '../hooks/useSectionPerformances';
+import { portionActivityIds } from '../lib/sectionFacts';
 import { scopeLabels } from '../lib/heroStats';
 import { type CardPlacement } from './cardPlacement';
 import { SheetCardScroll } from './SheetCardScroll';
 
-export interface SectionLapsCardProps {
+interface SectionLapsCardProps {
   /** The section's id. */
   id: string;
   /** The range the section's card was on, a key of `RANGE_DAYS`, every lap when absent. */
@@ -65,12 +66,7 @@ export function SectionLapsCard({
   const { data: detail, status } = useSectionDetailData(id, refreshKey);
   const timeRange: SectionTimeRange =
     range && range in RANGE_DAYS ? (range as SectionTimeRange) : 'all';
-  const activityIds = useMemo(
-    () => [
-      ...new Set(detail?.section?.activityPortions.map((portion) => portion.activityId) ?? []),
-    ],
-    [detail]
-  );
+  const activityIds = useMemo(() => portionActivityIds(detail?.section), [detail]);
   const {
     ready,
     error: streamsError,
@@ -180,6 +176,11 @@ export function SectionLapsCard({
         onExcludeLap={excludeLap}
         onIncludeLap={includeLap}
       />
+      {ready && performance != null && !records.some(isLapped) ? (
+        <Txt role="bodySmall" tone="secondary" testID="section-laps-empty">
+          {t('sections.lapsEmpty')}
+        </Txt>
+      ) : null}
     </>
   );
 
@@ -187,7 +188,9 @@ export function SectionLapsCard({
   return placement === 'screen' ? (
     body
   ) : (
-    <SheetCardScroll scrollRef={scrollRef}>{body}</SheetCardScroll>
+    <SheetCardScroll scrollRef={scrollRef} reserveClose>
+      {body}
+    </SheetCardScroll>
   );
 }
 

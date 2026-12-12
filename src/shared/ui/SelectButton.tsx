@@ -32,6 +32,11 @@ export interface SelectButtonProps<T extends string> {
   /** The current choice, or null when it is none of the options. */
   value: T | null;
   options: readonly SelectOption<T>[];
+  /**
+   * `compact` draws at the selector chip's height, for a select in a row of
+   * chips, so the row keeps one control height. A select alone uses `sm`.
+   */
+  size?: 'sm' | 'compact';
   /** Called once with a choice that differs from `value`. */
   onChange: (value: T) => void;
   /** Names the choice, read before the value and as the list's title. */
@@ -54,6 +59,7 @@ export function SelectButton<T extends string>({
   onChange,
   accessibilityLabel,
   unmatchedLabel = '',
+  size = 'sm',
   disabled = false,
   style,
   testID,
@@ -82,7 +88,7 @@ export function SelectButton<T extends string>({
     >
       <Button
         variant="secondary"
-        size="sm"
+        size={size}
         opensMenu
         expanded={open}
         label={label}

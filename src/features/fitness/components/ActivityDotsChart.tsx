@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useCallback, useState } from 'react';
+import React, { useMemo, useCallback, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTheme } from '@/shared/app';
 import { Text } from 'react-native-paper';
@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Group } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
 import { GestureDetector } from 'react-native-gesture-handler';
-import { SharedValue, useSharedValue } from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 import {
   ChartBar,
   ChartCrosshair,
@@ -15,9 +15,10 @@ import {
   daysTable,
   stripSummary,
   useChartGestures,
+  withPeriod,
   type SummaryDay,
 } from '@/shared/charts';
-import { colors, darkColors, spacing, controlHeight, iconSize, typography } from '@/theme';
+import { chartHeight, colors, darkColors, spacing, iconSize, typography } from '@/theme';
 import { sortByDateId } from '@/shared/activity/activityUtils';
 import { sportFamilyIcon, sportFamilyLabel } from '@/shared/activity/sportCategories';
 import type { DayLoad } from 'veloqrs';
@@ -26,9 +27,10 @@ import { stripMarks, stripKey, markFills, portionGap, noLoadMarkColour } from '.
 import { dayLoadReadout } from '../lib/dayLoadReadout';
 import { groupColor } from '../lib/dayPillTone';
 import { formatShortDate } from '@/shared/format/format';
-import { Button, Icon } from '@/shared/ui';
+import { Icon, TextLink } from '@/shared/ui';
 
 import { useOpenDayActivities, type DayActivity } from '@/features/activity/light';
+import { useLinkedDateSelection } from '../hooks/useLinkedDateSelection';
 
 interface ActivityDotsChartProps {
   /** Wellness data for date alignment */
@@ -38,12 +40,12 @@ interface ActivityDotsChartProps {
   /** Recorded activity load per local day, from the engine. */
   dailyLoads?: DayLoad[];
   height?: number;
-  /** The width of the value-axis gutter the plots above and below it carry, which this strip leaves blank. */
-  gutterWidth?: number;
   selectedDate?: string | null;
   sharedSelectedIdx?: SharedValue<number>;
   onDateSelect?: (date: string | null) => void;
   onInteractionChange?: (isInteracting: boolean) => void;
+  /** The period the plot covers, named in the Show data sheet above the table. */
+  periodLabel?: string | undefined;
 }
 
 interface DotData {
@@ -56,25 +58,17 @@ export const ActivityDotsChart = React.memo(function ActivityDotsChart({
   data,
   activities = [],
   dailyLoads,
-  height = 40,
-  gutterWidth = 0,
+  height = chartHeight.strip,
   selectedDate,
   sharedSelectedIdx,
   onDateSelect,
   onInteractionChange,
+  periodLabel,
 }: ActivityDotsChartProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const [chartWidth, setChartWidth] = useState(0);
   const openDay = useOpenDayActivities();
-  const onDateSelectRef = useRef(onDateSelect);
-  const onInteractionChangeRef = useRef(onInteractionChange);
-  onDateSelectRef.current = onDateSelect;
-  onInteractionChangeRef.current = onInteractionChange;
-
-  const selectedDataRef = useRef<DotData | null>(null);
-  const externalSelectedIdx = useSharedValue(-1);
-
   // Build a map of activities by date
   const activitiesByDate = useMemo(() => {
     const map = new Map<string, DayActivity[]>();
@@ -109,17 +103,13 @@ export const ActivityDotsChart = React.memo(function ActivityDotsChart({
     });
   }, [data, activitiesByDate]);
 
-  const handleSelect = useCallback((point: DotData) => {
-    selectedDataRef.current = point;
-    onDateSelectRef.current?.(point.date);
-  }, []);
-
-  const handleInteractionChange = useCallback((active: boolean) => {
-    onInteractionChangeRef.current?.(active);
-    if (active) return;
-    selectedDataRef.current = null;
-    onDateSelectRef.current?.(null);
-  }, []);
+  const { externalSelectedIdx, handleSelect, handleInteractionChange } =
+    useLinkedDateSelection<DotData>({
+      data: dotData,
+      selectedDate,
+      onDateSelect,
+      onInteractionChange,
+    });
 
   // What a screen reader hears and the Show data sheet lists: the days marked, and what fell on each.
   const reading = useMemo<ChartReadingSource>(() => {
@@ -133,11 +123,14 @@ export const ActivityDotsChart = React.memo(function ActivityDotsChart({
       }));
       return {
         summary: stripSummary(title, days, t),
-        table: daysTable(title, [t('charts.column.date'), t('charts.column.activities')], days),
+        table: withPeriod(
+          daysTable(title, [t('charts.column.date'), t('charts.column.activities')], days),
+          periodLabel
+        ),
       };
     };
     return { hasRows: dotData.some((day) => day.activities.length > 0), read: build };
-  }, [dotData, t]);
+  }, [dotData, periodLabel, t]);
 
   const loadByDate = useMemo(
     () => new Map((dailyLoads ?? []).map((d) => [d.date, d])),
@@ -177,7 +170,7 @@ export const ActivityDotsChart = React.memo(function ActivityDotsChart({
     [dotData, chartWidth, openDay]
   );
 
-  const { gesture, isActive, crosshairStyle, syncBounds, syncXCoords, accessibilityProps } =
+  const { gesture, crosshairStyle, syncBounds, syncXCoords, accessibilityProps } =
     useChartGestures<DotData>({
       data: dotData,
       accessibilityLabel: t('fitness.daysTrained'),
@@ -190,15 +183,6 @@ export const ActivityDotsChart = React.memo(function ActivityDotsChart({
       onTap: handleTap,
     });
 
-  // Sync with external selectedDate
-  React.useEffect(() => {
-    if (selectedDate && dotData.length > 0 && !isActive) {
-      externalSelectedIdx.value = dotData.findIndex((d) => d.date === selectedDate);
-    } else if (!selectedDate && !isActive) {
-      externalSelectedIdx.value = -1;
-    }
-  }, [selectedDate, dotData, isActive, externalSelectedIdx]);
-
   // Letting go of a scrub clears the shared selection, so the chip keeps the last day the
   // scrub pinned while it has activities, and a tap can still open them. A rest day lets go.
   const [heldDate, setHeldDate] = useState<string | null>(null);
@@ -208,7 +192,7 @@ export const ActivityDotsChart = React.memo(function ActivityDotsChart({
     setHeldDate(day && day.activities.length > 0 ? selectedDate : null);
   }, [selectedDate, dotData]);
 
-  // One mark per active date, constant height, split equally by sport.
+  // One mark per active date, constant height, one equal portion per activity.
   const marks = useMemo(() => stripMarks(dotData, chartWidth), [dotData, chartWidth]);
 
   // Days sit on an even split of the width, so the crosshair can land on one
@@ -244,24 +228,29 @@ export const ActivityDotsChart = React.memo(function ActivityDotsChart({
       : pinned && shownActivities.length === 1 && onlyActivity
         ? onlyActivity.name
         : t('fitness.activitiesCount', { count: shownActivities.length });
-  // A day with activities opens them from a button; the range total and a rest day only read.
+  // A day with activities opens them from a text link; the range total and a rest day only read.
   const openable = pinned && pinned.activities.length > 0 ? pinned : undefined;
 
   return (
     <View style={styles.container}>
       <View testID="fitness-strip-chip-row" style={styles.chipRow}>
         {openable ? (
-          <Button
+          <TextLink
             testID="fitness-strip-chip"
-            variant="secondary"
-            size="sm"
+            size="caption"
             label={chipText}
+            truncate
             onPress={async () => {
               if (await openDay(openable.activities)) setHeldDate(null);
             }}
           />
         ) : (
-          <Text testID="fitness-strip-chip" style={[styles.chipText, { color: mutedTextColor }]}>
+          <Text
+            testID="fitness-strip-chip"
+            numberOfLines={1}
+            ellipsizeMode="tail"
+            style={[styles.chipText, { color: mutedTextColor }]}
+          >
             {chipText}
           </Text>
         )}
@@ -287,7 +276,6 @@ export const ActivityDotsChart = React.memo(function ActivityDotsChart({
       </View>
       <ChartSurface reading={reading} testID="activity-dots-plot" showDataButton={false}>
         <View style={styles.plotRow}>
-          <View testID="activity-dots-gutter" style={{ width: gutterWidth }} />
           <GestureDetector gesture={gesture}>
             <View
               style={[styles.chartWrapper, { height }]}
@@ -343,16 +331,15 @@ const styles = StyleSheet.create({
   container: {},
   chipRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    // The chip is a button on a day with activities and plain text otherwise; one height keeps the plots below still while scrubbing.
-    minHeight: controlHeight.buttonSm,
+    // The chip is a link on a day with activities and plain text otherwise, both one caption line, so the plots below stay still while scrubbing.
+    minHeight: typography.caption.lineHeight,
     columnGap: spacing.sm,
-    rowGap: spacing.xs,
-    marginBottom: spacing.xs,
   },
   chipText: {
-    ...typography.captionBold,
+    ...typography.caption,
+    flexShrink: 1,
+    minWidth: 0,
   },
   plotRow: {
     flexDirection: 'row',

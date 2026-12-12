@@ -1,10 +1,9 @@
 import React from 'react';
-import { StyleSheet, Text, View, type ViewInstance } from 'react-native';
+import { Platform, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
 import { useTheme } from '@/shared/app';
 import {
   colors,
-  colorWithOpacity,
   darkColors,
   iconSize,
   layout,
@@ -63,8 +62,10 @@ interface RowBaseProps {
  * the disclosure chevron; `external` leaves the app for a web page, is announced
  * as a link and draws the open-in-new glyph; `act` runs something where the row
  * stands and draws none, so a destructive row is marked by its colour and words
- * alone; `select` chooses the row among its siblings, is announced as a radio, draws
- * the radio at its leading edge and a check at the trailing edge while `selected`.
+ * alone; `select` chooses the row among its siblings and is announced as a radio.
+ * While `selected` it draws one marker, in each platform's own idiom for a single
+ * choice: a radio at the leading edge on Android, a check at the trailing edge
+ * elsewhere. Its row takes no tint, so the marker is the only cue.
  */
 export type RowBehaviour = 'navigate' | 'external' | 'act' | 'select';
 
@@ -117,6 +118,7 @@ export function Row({
   const glyphColour = palette.textSecondary;
   const accent = palette.actionPrimary;
   const chosen = behaviour === 'select' && selected === true;
+  const radioAtLeadingEdge = Platform.OS === 'android';
   const leadingInk =
     iconTone === 'warning'
       ? palette.warningText
@@ -173,11 +175,10 @@ export function Row({
         inset === 'none' && styles.flush,
         dense && styles.dense,
         accessory != null && styles.besideAccessory,
-        chosen && { backgroundColor: colorWithOpacity(accent, opacity.tint1) },
         disabled && styles.disabled,
       ]}
     >
-      {behaviour === 'select' ? (
+      {behaviour === 'select' && radioAtLeadingEdge ? (
         <View
           testID="row-radio"
           style={[styles.ring, { borderColor: chosen ? accent : palette.textSecondary }]}
@@ -193,7 +194,7 @@ export function Row({
       {behaviour === 'navigate' ? (
         <Icon testID="row-chevron" name="chevron-right" size={glyphSize} color={glyphColour} />
       ) : behaviour === 'select' ? (
-        selected ? (
+        selected && !radioAtLeadingEdge ? (
           <Icon
             testID="row-selected"
             name="check"
@@ -260,6 +261,7 @@ const styles = StyleSheet.create({
   },
   value: {
     ...typography.bodySmallBold,
+    fontVariant: ['tabular-nums' as const],
     marginLeft: 'auto',
     flexShrink: 1,
     textAlign: 'right',

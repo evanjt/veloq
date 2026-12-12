@@ -220,22 +220,22 @@ const ownerBans = [
     ),
   },
   {
-    owners: ['src/features/settings/lib/shareFile.ts'],
+    owners: ['src/shared/native/shareFile.ts'],
     syntax: [
       ...packageBan(
         'expo-sharing',
-        'Share through src/features/settings/lib/shareFile.ts, which owns the save target, the file name and the iPad anchor.'
+        'Share through src/shared/native/shareFile.ts, which owns the save target, the file name and the iPad anchor.'
       ).syntax,
       {
         selector:
           'CallExpression:matches([callee.object.name="Share"], [callee.object.property.name="Share"])[callee.property.name="share"]',
         message:
-          'Share through src/features/settings/lib/shareFile.ts, which owns the save target, the file name and the iPad anchor.',
+          'Share through src/shared/native/shareFile.ts, which owns the save target, the file name and the iPad anchor.',
       },
     ],
     paths: packageBan(
       'expo-sharing',
-      'Share through src/features/settings/lib/shareFile.ts, which owns the save target, the file name and the iPad anchor.'
+      'Share through src/shared/native/shareFile.ts, which owns the save target, the file name and the iPad anchor.'
     ).paths,
   },
   {
@@ -296,7 +296,27 @@ const veloqrsPath = {
   group: ['**/modules/veloqrs/src/**'],
   message: "Import from 'veloqrs', not a relative path into its source.",
 };
-const importRule = (except) => ['error', { paths: ownerPaths(except), patterns: [veloqrsPath] }];
+const expoModulesCorePath = {
+  name: 'expo-modules-core',
+  message:
+    "Import the native-module helpers from 'expo', which declares them: requireOptionalNativeModule, and requireNativeView for requireNativeViewManager.",
+};
+// A sheet's input type belongs to the feature that opens it or to src/shared/app. The route
+// under src/app depends on the feature, so the feature never reaches back into it.
+const sheetRoutePath = {
+  group: ['@/app/**'],
+  message:
+    "Import the sheet's input type from the feature that opens it, or from src/shared/app, not from its route under src/app.",
+};
+// Every no-restricted-imports block takes its options from here, because flat config does not
+// merge the options of one block into another.
+const importRule = (except) => [
+  'error',
+  {
+    paths: [...ownerPaths(except), expoModulesCorePath],
+    patterns: [veloqrsPath, sheetRoutePath],
+  },
+];
 // The Jest worker reads its time zone once, when it starts, so an assignment inside a suite
 // changes neither Date nor Intl and the test passes on a UTC runner whatever the code does.
 const timezoneMessage =
@@ -332,8 +352,6 @@ const paletteFiles = [
   'src/features/maps/lib/gradientLineColor.ts',
   // Demo curves are seeded source data.
   'src/shared/demo/fitness/**',
-  // Default heart-rate zones await the C108 token decision.
-  'src/features/fitness/stores/HRZonesStore.ts',
 ];
 const notTestFiles = [
   'src/__tests__/**',
@@ -378,7 +396,6 @@ module.exports = [
       // Agent worktrees are whole checkouts of this repo living inside it.
       // Linting them reports another branch's problems as this one's.
       '.claude/**',
-      'src/features/maps/components/styles/liberty/**',
     ],
   },
   ...expo,
@@ -555,16 +572,18 @@ module.exports = [
     // storage into every bundle that touches it.
     files: [
       'src/shared/native/engine.ts',
-      'src/shared/storage/gpsStorage.ts',
+      'src/shared/native/shareFile.ts',
+      'src/shared/storage/librarySize.ts',
+      'src/shared/storage/libraryWipe.ts',
       'src/shared/ui/GlobalErrorBoundary.tsx',
-      'src/app/debug.tsx',
+      'src/features/settings/components/DebugScreen.tsx',
       'src/features/insights/lib/activityHighlight.ts',
       'src/features/routes/stores/RouteSettingsStore.ts',
       'src/features/sensors/lib/sensorManager.ts',
-      'src/features/settings/components/DetectionIllustration.tsx',
       'src/features/settings/lib/autobackup/backends/icloudBackend.ts',
-      'src/features/settings/lib/shareFile.ts',
       'src/features/settings/stores/DebugStore.ts',
+      'src/features/health/lib/healthConnectRead.ts',
+      'src/features/settings/lib/forgetLocalState.ts',
     ],
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
@@ -592,7 +611,7 @@ module.exports = [
       'src/shared/app/seedDemoEngine.ts',
       'src/features/activity/lib/engineStreams.ts',
       'src/features/settings/stores/MapPreferencesContext.tsx',
-      'src/features/routes/hooks/useGpsDataFetcher.ts',
+      'src/features/routes/lib/gpsFetch.ts',
     ],
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
@@ -609,7 +628,7 @@ module.exports = [
     // IS the render, so moving the clock read out of render is the same as
     // deleting the instrument.
     files: [
-      'src/app/(tabs)/(feed)/index.tsx',
+      'src/features/home/components/FeedScreen.tsx',
       'src/features/routes/hooks/useSectionChartDataEnriched.ts',
     ],
     rules: { 'react-hooks/purity': 'off' },
@@ -631,7 +650,7 @@ module.exports = [
     files: [
       'src/features/recording/hooks/useTimer.ts',
       'src/features/recording/hooks/useActivitySummary.ts',
-      'src/features/maps/components/regional/useMapGeoJSON.ts',
+      'src/features/maps/hooks/useMapGeoJSON.ts',
     ],
     rules: { 'react-hooks/purity': 'off' },
   },
@@ -650,7 +669,6 @@ module.exports = [
       'src/features/settings/components/whatsNew/WhatsNewModal.tsx',
       'src/shared/charts/useChartGestures.ts',
       'src/shared/charts/useScrubPan.ts',
-      'src/shared/ui/AnimatedPressable.tsx',
       'src/shared/ui/CollapsibleSection.tsx',
       'src/shared/ui/SwipeableTabs.tsx',
     ],
@@ -663,7 +681,7 @@ module.exports = [
     // written outside render is what a ref is for. The rule sees the handler as
     // a function that may mutate a variable after render and cannot tell that
     // the variable is a ref.
-    files: ['src/features/maps/components/regional/useMapHandlers.ts'],
+    files: ['src/features/maps/hooks/useMapHandlers.ts'],
     rules: { 'react-hooks/immutability': 'off' },
   },
   {
@@ -735,7 +753,6 @@ module.exports = [
       'src/app/\\(tabs\\)/insights/index.tsx',
       'src/app/\\(tabs\\)/map.tsx',
       'src/app/\\(tabs\\)/settings/index.tsx',
-      'src/app/activity/\\[id\\].tsx',
       'src/features/routes/screens/RouteDetailCard.tsx',
       'src/features/routes/screens/SectionDetailCard.tsx',
       'src/shared/ui/BottomTabBar.tsx',
@@ -772,8 +789,8 @@ module.exports = [
     files: [
       'src/features/fitness/components/FormZoneChart.tsx',
       'src/features/home/hooks/useStartupData.ts',
-      'src/features/maps/components/regional/useMapHandlers.ts',
-      'src/features/maps/components/regional/useRegionalMapCamera.ts',
+      'src/features/maps/hooks/useMapHandlers.ts',
+      'src/features/maps/hooks/useRegionalMapCamera.ts',
       'src/features/maps/hooks/useSectionAutoToggle.ts',
       'src/features/routes/hooks/useElevationBackfill.ts',
       'src/features/stats/components/SeasonComparison.tsx',
@@ -829,5 +846,71 @@ module.exports = [
     // `__DEV__` itself.
     files: ['modules/veloqrs/src/EngineClient.ts'],
     rules: { 'no-console': 'off' },
+  },
+  {
+    // An import must name a package the package.json declares. The build, test
+    // and config-plugin code runs on the machine that builds the app and never
+    // ships in the bundle, so its packages are devDependencies there. A peer
+    // dependency is the host's to provide, so a local module may import one.
+    files: ['**/*.{js,jsx,ts,tsx,mjs,cjs}'],
+    rules: {
+      'import/no-extraneous-dependencies': [
+        'error',
+        {
+          devDependencies: [
+            '*.config.js',
+            'scripts/**',
+            'measure/**',
+            'config/**',
+            'src/plugins/**',
+            'web/**',
+            '**/*.test.{js,jsx,ts,tsx}',
+            '**/__tests__/**',
+            '**/__mocks__/**',
+          ],
+          peerDependencies: true,
+        },
+      ],
+    },
+  },
+  {
+    // expo-modules-core is imported by its own name until those imports move to
+    // `expo`, which re-exports the same helpers. Delete this block with that move.
+    files: [
+      'src/__tests__/app/screenHeaders.vault.test.tsx',
+      'src/__tests__/shared/debug/forcedRenderCrash.test.tsx',
+      'src/__tests__/shared/ui/switchRow.test.tsx',
+      'src/__tests__/native/replaceFile.test.ts',
+      'src/__tests__/native/watchLink.test.ts',
+      'src/__tests__/theme/typography.test.tsx',
+      'src/__tests__/features/recording/lib/headlessNotificationActions.test.ts',
+      'src/__tests__/features/settings/lib/importResume.test.ts',
+      'src/features/health/lib/appleHealthNative.ts',
+      'src/features/health/lib/appleHealthWellnessNative.ts',
+      'src/features/home/lib/widgetBridge.ts',
+      'src/features/insights/lib/activityPushJobs.ts',
+      'src/features/recording/lib/liveActivity/bridge.ts',
+      'src/features/recording/lib/recordingNotification.ts',
+      'src/shared/app/appLocale.ts',
+      'src/shared/app/memoryPressure.ts',
+      'src/shared/debug/forcedRenderCrash.tsx',
+      'src/shared/native/appGroup.ts',
+      'src/shared/native/appStorageStats.ts',
+      'src/shared/native/backupExclusion.ts',
+      'src/shared/native/backupFolder.ts',
+      'src/shared/native/googleDrive.ts',
+      'src/shared/native/imageDiskCache.ts',
+      'src/shared/native/importService.ts',
+      'src/shared/native/passwordManager.ts',
+      'src/shared/native/platformKey.ts',
+      'src/shared/native/replaceFile.ts',
+      'src/shared/native/serviceAnnouncer.ts',
+      'src/shared/native/watchLink.ts',
+      'src/shared/ui/buttonShapes.ts',
+      'src/shared/ui/KeyboardFocusBlock.tsx',
+      'src/shared/ui/ReadAfterHeader.tsx',
+      'src/theme/typography.ts',
+    ],
+    rules: { 'import/no-extraneous-dependencies': 'off' },
   },
 ];

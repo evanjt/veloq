@@ -45,7 +45,7 @@ const styles = StyleSheet.create({
   scale: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 10,
+    height: 8,
     borderRadius: layout.borderRadiusFull,
     overflow: 'hidden',
     backgroundColor: opacity.overlay.light,

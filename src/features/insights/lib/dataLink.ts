@@ -1,7 +1,8 @@
+import type { RoutePath } from '@/shared/app/navigation';
 import type { Insight, TFunc } from '../types';
 
 /** The screen a history was read from, unless it pictures the sheet's own rows. */
-function historyTarget(insight: Insight): string | undefined {
+function historyTarget(insight: Insight): RoutePath | undefined {
   const history = insight.supportingData?.history;
   return history && history.kind !== 'changes' ? history.target : undefined;
 }
@@ -15,7 +16,7 @@ function historyTarget(insight: Insight): string | undefined {
  * highlighted, a fitness card the window it compared. A summary across
  * sections pictures its rows, so it opens the top-ranked one.
  */
-export function insightDataTarget(insight: Insight): string | null {
+export function insightDataTarget(insight: Insight): RoutePath | null {
   const pictured = historyTarget(insight) ?? insight.supportingData?.dataTarget;
   if (pictured) return pictured;
   if (insight.navigationTarget) return insight.navigationTarget;
@@ -34,11 +35,22 @@ function screenOf(target: string): string {
  * the data link already opens. A sheet offers one control per destination, and
  * the data link, which can carry the effort to highlight, is that control.
  */
-export function viewInDetailTarget(insight: Insight): string | null {
+export function viewInDetailTarget(insight: Insight): RoutePath | null {
   const target = insight.navigationTarget;
   if (!target) return null;
   const data = insightDataTarget(insight);
   return data != null && screenOf(data) === screenOf(target) ? null : target;
+}
+
+/** The tabs' own screens, by their first path segment; the feed is the empty segment. */
+const TAB_SEGMENTS: ReadonlySet<string> = new Set(['', 'fitness', 'insights', 'map', 'settings']);
+
+/**
+ * Whether a path opens one of the tabs rather than a stack screen over them. A tab's screen is
+ * not pushed over an open sheet: back from it does not return to the sheet.
+ */
+export function opensTab(path: string): boolean {
+  return TAB_SEGMENTS.has(screenOf(path).split('/')[1] ?? '');
 }
 
 /** Where a link to an insight's data goes, named from the route it opens. */

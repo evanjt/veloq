@@ -56,6 +56,38 @@ func withBookmarkedFolder<T>(_ bookmark: Data, _ body: (URL) throws -> T) throws
   return (try body(folder), refreshed)
 }
 
+/// Resolve a bookmark and open its folder for the rest of the process, which is as long as the
+/// picker's own grant lasts. Returns the folder and, when the system reports the bookmark stale, a
+/// fresh one to keep in its place.
+func holdBookmarkedFolder(_ bookmark: Data) throws -> (URL, Data?) {
+  var stale = false
+  let folder: URL
+  do {
+    folder = try URL(
+      resolvingBookmarkData: bookmark, options: [], relativeTo: nil,
+      bookmarkDataIsStale: &stale)
+  } catch {
+    throw FolderUnavailable(detail: error.localizedDescription)
+  }
+  let accessed = folder.startAccessingSecurityScopedResource()
+  var isDirectory: ObjCBool = false
+  guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory),
+    isDirectory.boolValue
+  else {
+    if accessed { folder.stopAccessingSecurityScopedResource() }
+    throw FolderUnavailable(detail: "the folder no longer exists")
+  }
+  guard accessed || FileManager.default.isReadableFile(atPath: folder.path) else {
+    throw FolderUnavailable(detail: "the folder's access grant could not be taken")
+  }
+  let refreshed =
+    stale
+    ? try? folder.bookmarkData(
+      options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
+    : nil
+  return (folder, refreshed)
+}
+
 /// Run `body` under a file coordinator, which a folder in a cloud drive needs
 /// so the provider sees a whole file rather than one being written.
 private func coordinated(_ url: URL, writing: Bool, _ body: (URL) throws -> Void) throws {

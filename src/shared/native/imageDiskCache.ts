@@ -1,15 +1,8 @@
-import { requireOptionalNativeModule } from 'expo-modules-core';
-
 import { debug } from '@/shared/debug/debug';
 
+import { veloqImageCache } from './modules';
+
 const log = debug.create('ImageDiskCache');
-
-interface ImageDiskCacheModule {
-  clearImageDiskCache?(): void;
-}
-
-/** Android's lives on the memory module, iOS's on the backup exclusion module. */
-const MODULES = ['VeloqMemory', 'VeloqBackupExclusion'];
 
 /**
  * Empty the image loader's disk cache: Fresco's on Android, the shared URL cache
@@ -18,11 +11,9 @@ const MODULES = ['VeloqMemory', 'VeloqBackupExclusion'];
  * so the rest of the wipe goes on.
  */
 export function clearImageDiskCache(): void {
-  for (const name of MODULES) {
-    try {
-      requireOptionalNativeModule<ImageDiskCacheModule>(name)?.clearImageDiskCache?.();
-    } catch (e) {
-      log.warn(`${name} could not clear the image disk cache:`, e);
-    }
+  try {
+    veloqImageCache()?.clearImageDiskCache();
+  } catch (e) {
+    log.warn('could not clear the image disk cache:', e);
   }
 }

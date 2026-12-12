@@ -13,7 +13,7 @@ import { chartStyles, typography } from '@/theme';
 import { ChartSurface } from './ChartSurface';
 import { ChartDot, ReticleMark, ScrubDot } from './ChartMarks';
 import { LINE_CAP, LINE_JOIN, SPARKLINE_RETICLE, chartStroke, dotDisks } from './chartMarks';
-import { seriesSummary, seriesTable, type SummarySeries } from './chartSummary';
+import { seriesSummary, seriesTable, withPeriod, type SummarySeries } from './chartSummary';
 import { sparklinePlacement, sparklineSvg } from './sparklinePlacement';
 import { useChartColors } from './useChartColors';
 
@@ -28,7 +28,7 @@ export interface SparklinePoint {
   date?: number;
 }
 
-export interface SparklineProps {
+interface SparklineProps {
   /** The quantity drawn, which the summary and the table name. */
   name: string;
   unit?: string | undefined;
@@ -51,6 +51,8 @@ export interface SparklineProps {
   summary?: string | undefined;
   /** The x column of the Show data table. */
   xHeader?: string | undefined;
+  /** The range the plot covers, named in the Show data sheet above the table. */
+  period?: string | undefined;
   /** False where the sparkline sits inside a pressable row; see `ChartSurface`. */
   showDataButton?: boolean | undefined;
   testID?: string | undefined;
@@ -79,6 +81,7 @@ export const Sparkline = React.memo(function Sparkline({
   invert = false,
   summary,
   xHeader,
+  period,
   showDataButton = false,
   testID,
 }: SparklineProps) {
@@ -112,9 +115,9 @@ export const Sparkline = React.memo(function Sparkline({
     };
     return {
       summary: summary ?? seriesSummary(series, t),
-      table: seriesTable(name, xHeader ?? t('charts.column.date'), [series]),
+      table: withPeriod(seriesTable(name, xHeader ?? t('charts.column.date'), [series]), period),
     };
-  }, [name, unit, points, format, summary, xHeader, t]);
+  }, [name, unit, points, format, summary, xHeader, period, t]);
 
   const last = placement.points[placement.points.length - 1];
   const mark = highlighted ? placement.points[highlightIndex] : undefined;

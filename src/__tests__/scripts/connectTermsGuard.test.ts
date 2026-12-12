@@ -11,7 +11,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const SCRIPT = join(__dirname, '../../../scripts/lint-connect-terms.mjs');
+import { gitFreeEnv, initFixtureRepo } from '../__shared__/gitFixture';
+
+const SCRIPT = join(__dirname, '../../../scripts/lint-source-rules.mjs');
 const roots: string[] = [];
 
 function run(connectPage: object): { status: number; output: string } {
@@ -19,9 +21,11 @@ function run(connectPage: object): { status: number; output: string } {
   roots.push(root);
   mkdirSync(join(root, 'src/i18n/locales'), { recursive: true });
   writeFileSync(join(root, 'src/i18n/locales/en-GB.json'), JSON.stringify({ connectPage }));
+  initFixtureRepo(root);
   try {
-    const output = execFileSync('node', [SCRIPT, '--root', root], {
+    const output = execFileSync('node', [SCRIPT, '--rule', 'connect-terms', '--root', root], {
       encoding: 'utf8',
+      env: gitFreeEnv(),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     return { status: 0, output };

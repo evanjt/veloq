@@ -15,9 +15,11 @@ type Fixture = {
   declared: Record<string, string>;
   locked: Record<string, string>;
   excluded?: string[];
+  // Patch module file name to the VERSION it exports, written beside the guard.
+  patches?: Record<string, string>;
 };
 
-function runGuard({ bundled, declared, locked, excluded }: Fixture) {
+function runGuard({ bundled, declared, locked, excluded, patches }: Fixture) {
   const root = mkdtempSync(join(tmpdir(), 'check-expo-sdk-'));
   try {
     mkdirSync(join(root, 'scripts/lib'), { recursive: true });
@@ -27,6 +29,13 @@ function runGuard({ bundled, declared, locked, excluded }: Fixture) {
       join(SCRIPTS, 'lib/indexedSources.mjs'),
       join(root, 'scripts/lib/indexedSources.mjs')
     );
+    mkdirSync(join(root, 'scripts/patches'), { recursive: true });
+    for (const [file, version] of Object.entries(patches ?? {})) {
+      writeFileSync(
+        join(root, 'scripts/patches', file),
+        `module.exports = { VERSION: '${version}' };\n`
+      );
+    }
     writeFileSync(
       join(root, 'node_modules/expo/bundledNativeModules.json'),
       JSON.stringify(bundled)
@@ -350,6 +359,68 @@ describe('Expo SDK dependency guard', () => {
         bundled: { 'react-native-worklets': '0.14.0' },
         declared: { 'react-native-worklets': '0.14.0' },
         locked: { 'react-native-worklets': '0.14.0' },
+      }).status
+    ).toBe(0);
+  });
+
+  it('holds a patched screens package to the exact version its patch requires', () => {
+    const patches = { 'screens-sheet-width.js': '4.30.1' };
+    const bundled = { 'react-native-screens': '~4.30.0' };
+    const range = runGuard({
+      bundled,
+      patches,
+      declared: { 'react-native-screens': '~4.30.1' },
+      locked: { 'react-native-screens': '4.30.1' },
+    });
+    expect(range.status).toBe(1);
+    expect(range.output).toContain('react-native-screens');
+    expect(range.output).toContain('4.30.1');
+
+    const exact = {
+      bundled,
+      patches,
+      declared: { 'react-native-screens': '4.30.1' },
+      locked: { 'react-native-screens': '4.30.1' },
+    };
+    expect(runGuard(exact).status).toBe(0);
+    expect(runGuard({ ...exact, declared: { 'react-native-screens': '^4.30.1' } }).status).toBe(1);
+    expect(
+      runGuard({
+        ...exact,
+        declared: { 'react-native-screens': '4.30.2' },
+        locked: { 'react-native-screens': '4.30.2' },
+      }).status
+    ).toBe(1);
+    expect(runGuard({ ...exact, locked: { 'react-native-screens': '4.30.2' } }).status).toBe(1);
+  });
+
+  it('holds a patched nitro package outside the SDK bundle to its patch version', () => {
+    const patches = { 'nitro-jsi-install.js': '0.35.6' };
+    const range = runGuard({
+      bundled: {},
+      patches,
+      declared: { 'react-native-nitro-modules': '^0.35.6' },
+      locked: { 'react-native-nitro-modules': '0.35.6' },
+    });
+    expect(range.status).toBe(1);
+    expect(range.output).toContain('react-native-nitro-modules');
+
+    expect(
+      runGuard({
+        bundled: {},
+        patches,
+        declared: { 'react-native-nitro-modules': '0.35.6' },
+        locked: { 'react-native-nitro-modules': '0.35.6' },
+      }).status
+    ).toBe(0);
+  });
+
+  it('lets a range stand once no patch in scripts/ pins the package', () => {
+    expect(
+      runGuard({
+        bundled: { 'react-native-screens': '~4.30.0' },
+        declared: { 'react-native-screens': '~4.30.1' },
+        locked: { 'react-native-screens': '4.30.1' },
       }).status
     ).toBe(0);
   });

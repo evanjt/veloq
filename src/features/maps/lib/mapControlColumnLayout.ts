@@ -1,36 +1,74 @@
+import { useCallback, useState } from 'react';
+
 import { useHeroHeaderBottom } from '@/shared/ui';
 import { layout } from '@/theme';
+import { isNorthUpFlat } from './northUpFlat';
 import { MAP_CONTROL_GAP, MAP_CONTROL_SIZE } from '../components/MapControlButton';
+
+/** A button a map's control column can draw. */
+type MapControlName = 'layers' | 'fullscreen' | 'locate' | 'compass';
+
+/** The kind of map a column sits on. */
+type MapControlKind = 'activity' | 'detail' | 'explore';
+
+interface MapControlState {
+  /** Camera bearing and pitch in degrees: the compass shows only while the camera is off north-up flat. */
+  bearing?: number;
+  pitch?: number;
+  /** The compass decision already made from the camera, which wins over bearing and pitch. */
+  compassShown?: boolean;
+  /** Whether the layers button is drawn. Defaults to true: style and 3D are rows of its menu. */
+  layers?: boolean;
+  /** Whether the full-screen button is drawn. */
+  fullscreen?: boolean;
+}
+
+/**
+ * The buttons a map's control column draws, top to bottom. Detail maps (activity, route, section)
+ * draw layers and full screen. The Map tab draws locate and layers. The compass comes last and
+ * only while the camera is rotated or tilted, so its arrival never moves another button.
+ */
+export function mapControlSet(kind: MapControlKind, state: MapControlState): MapControlName[] {
+  const { bearing = 0, pitch = 0, compassShown, layers = true, fullscreen = false } = state;
+  const set: MapControlName[] = [];
+  if (kind === 'explore') set.push('locate');
+  if (layers) set.push('layers');
+  if (kind !== 'explore' && fullscreen) set.push('fullscreen');
+  if (compassShown ?? !isNorthUpFlat(bearing, pitch)) set.push('compass');
+  return set;
+}
+
+/** Whether the compass is drawn, from the camera the map reports. Updates state only when it flips. */
+export function useCompassShown(): [boolean, (camera: { bearing: number; pitch: number }) => void] {
+  const [shown, setShown] = useState(false);
+  const report = useCallback(
+    (camera: { bearing: number; pitch: number }) =>
+      setShown(!isNorthUpFlat(camera.bearing, camera.pitch)),
+    []
+  );
+  return [shown, report];
+}
 
 interface ActivityMapControlFlags {
   /** Whether the column is drawn at all. */
   shown: boolean;
-  /** Whether the gradient toggle is drawn. */
-  hasGradientData: boolean;
-  /** Whether the layers menu holds the heatmap row, which draws the layers button without a gradient. */
-  hasContextRows?: boolean;
-  /** Whether the 3D toggle is drawn. */
-  hasRoute: boolean;
   /** Whether the fullscreen button is drawn. */
   enableFullscreen: boolean;
+  /** Whether the camera is off north-up flat, so the compass is drawn. */
+  compassShown?: boolean;
 }
 
 /**
- * Buttons the activity map's control column draws: style, compass and location always, then one
- * for each optional button whose flag is set. The column and the hero text beside it both size
- * from this, so the reserve is never wider than the buttons.
+ * Buttons the activity map's control column draws. The column and the hero text beside it both
+ * size from this, so the reserve is never wider than the buttons.
  */
 export function activityMapControlCount({
   shown,
-  hasGradientData,
-  hasContextRows = false,
-  hasRoute,
   enableFullscreen,
+  compassShown = false,
 }: ActivityMapControlFlags): number {
   if (!shown) return 0;
-  return (
-    3 + Number(hasGradientData || hasContextRows) + Number(hasRoute) + Number(enableFullscreen)
-  );
+  return mapControlSet('activity', { compassShown, fullscreen: enableFullscreen }).length;
 }
 
 interface MapControlColumnLayout {

@@ -1,8 +1,0 @@
-Novidades na versão 0.0.7:
-
-- Corrigidas várias falhas no iOS (botão de localização, gráficos em tela cheia, criação de trechos)
-- Adicionado botão para mostrar/ocultar atividades na vista de mapa regional
-- Novas opções de mapa aéreo/satélite
-- Criação de trechos personalizados com legenda do mapa
-- Melhorada a estabilidade ao alternar estados do mapa
-- Requisitos de pontos GPS reduzidos para criação de trechos

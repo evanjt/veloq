@@ -28,3 +28,11 @@ export function keysWithValues() {
 export function fallbackOrKey() {
   return withT((key, fallback) => (typeof fallback === 'string' ? fallback : key));
 }
+
+/**
+ * `t` answers the key alone, except for the keys given, which answer what their function
+ * returns for the interpolation values. For a suite that asserts on one string's value.
+ */
+export function keysExcept(answers: Record<string, (values: Values) => string>) {
+  return withT((key, values) => (answers[key] ? answers[key](values as Values) : key));
+}

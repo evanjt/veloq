@@ -2,10 +2,9 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 
 import { useTheme } from '@/shared/app';
-import type { ExplainerInput } from '@/shared/app/explainer';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
-import { SheetHeader } from '@/shared/ui';
+import { ExplanationBody, SheetHeader, SheetScrollView } from '@/shared/ui';
 import { Txt } from '@/shared/ui/Txt';
 import { goBack } from '@/shared/app/navigation';
 import { layout, spacing, themedStyles } from '@/theme';
@@ -15,24 +14,28 @@ import { layout, spacing, themedStyles } from '@/theme';
 function ExplainerSheetContent() {
   const { isDark } = useTheme();
   const styles = themedStyles(makeStyles, isDark);
-  const { input } = useSheetRequest<ExplainerInput, never>();
+  const { input } = useSheetRequest<'sheets/explainer'>();
   if (!input) return null;
 
-  const paragraphs = input.body.split(/\n\s*\n/).filter((paragraph) => paragraph.trim() !== '');
+  const paragraphs = (input.body ?? '')
+    .split(/\n\s*\n/)
+    .filter((paragraph) => paragraph.trim() !== '');
 
   return (
-    <View testID="explainer-sheet" style={styles.sheet}>
+    <SheetScrollView testID="explainer-sheet" contentContainerStyle={styles.sheet}>
       <SheetHeader
         title={input.title}
         onClose={() => goBack()}
         closeTestID="explainer-sheet-close"
       />
       <View style={styles.body}>
-        {paragraphs.map((paragraph, i) => (
-          <Txt key={i}>{paragraph.trim()}</Txt>
-        ))}
+        {input.explanation ? (
+          <ExplanationBody explanation={input.explanation} />
+        ) : (
+          paragraphs.map((paragraph, i) => <Txt key={i}>{paragraph.trim()}</Txt>)
+        )}
       </View>
-    </View>
+    </SheetScrollView>
   );
 }
 

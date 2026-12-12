@@ -53,6 +53,12 @@ function installDocument() {
     const win = global.window as Record<string, unknown> | undefined;
     if (win && typeof win[name] !== 'function') win[name] = global[name];
   }
+  if (typeof global.MutationObserver !== 'function') {
+    global.MutationObserver = class {
+      observe() {}
+      disconnect() {}
+    };
+  }
   if (typeof global.document !== 'object') global.document = {};
   const doc = global.document as Record<string, unknown>;
   if (typeof doc.addEventListener !== 'function') {
@@ -60,6 +66,16 @@ function installDocument() {
     doc.removeEventListener = () => {};
   }
 }
+
+/**
+ * The node a test renderer hands a ref: a roving group reads its controls and listens on it, so
+ * it needs the few element methods the group calls, and finds no controls.
+ */
+export const inertNode = () => ({
+  querySelectorAll: () => [],
+  addEventListener: () => {},
+  removeEventListener: () => {},
+});
 
 /** A page or control inside the kit's provider. */
 export function withKit(node: ReactElement): ReactElement {

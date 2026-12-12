@@ -17,8 +17,26 @@ appId: ${APP_ID}
     commands:
       - waitForAnimationToEnd:
           timeout: 3000
-      - tapOn:
-          id: "map-sheet-handle"
+      # Android draws the handle and a tap on it raises the sheet a stop. iOS
+      # presents the sheet natively with its own grabber, which carries no id,
+      # so the sheet is dragged up by its peek card.
+      - runFlow:
+          when:
+            visible:
+              id: "map-sheet-handle"
+          commands:
+            - tapOn:
+                id: "map-sheet-handle"
+      - runFlow:
+          when:
+            notVisible:
+              id: "map-sheet-handle"
+          commands:
+            - swipe:
+                from:
+                  id: "activity-card-peek"
+                direction: UP
+                duration: 400
       - extendedWaitUntil:
           visible:
             id: "section-inline-plot-${ROW}"

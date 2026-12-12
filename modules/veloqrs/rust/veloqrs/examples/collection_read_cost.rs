@@ -8,7 +8,7 @@
 //! tracks moved onto new ground, so they form routes and sections of their
 //! own; that is the shape of a larger library, not a real one.
 //!
-//!     cargo run --release -p veloqrs --example collection_read_cost -- --n 2000
+//!     cargo run --release -p veloqrs --features measure --example collection_read_cost -- --n 2000
 //!
 //! Prints a table, asserts nothing.
 

@@ -9,14 +9,14 @@ import { IconButton } from '@/shared/ui';
 import { colors, darkColors, iconSize, layout, spacing } from '@/theme';
 import { useExperimental } from '../lib/experimental';
 
-export type RemoteLinkHeaderState = 'connected' | 'waiting' | 'unreachable';
+type RemoteLinkHeaderState = 'connected' | 'waiting' | 'unreachable';
 
 /**
  * The state the Settings dot shows, or none while the remote link is switched
  * off or no browser is linked. A connected browser wins; otherwise the phone
  * is either waiting in an open room or cannot be reached on the relay.
  */
-export function remoteLinkHeaderState(
+function remoteLinkHeaderState(
   status: { connected: number; linked: number; rooms: number },
   switchedOn: boolean
 ): RemoteLinkHeaderState | null {
@@ -59,7 +59,7 @@ export function RemoteLinkHeaderItem() {
     <IconButton
       testID="remote-link-header-item"
       accessibilityLabel={t(LABEL_KEYS[state])}
-      onPress={() => void openSheet<Record<string, never>, never>('sheets/remote-link', {})}
+      onPress={() => void openSheet('sheets/remote-link', {})}
     >
       <View style={styles.glyph}>
         <IconButton.Glyph name="laptop" size={iconSize.md} />

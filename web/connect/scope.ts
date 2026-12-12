@@ -9,7 +9,7 @@ import type { Route } from './router';
 import { queryValue } from './router';
 
 /** The screens that read the scope, in the sidebar's order. */
-export const ANALYSIS_SCREENS = ['fitness', 'insights', 'zones'] as const;
+const ANALYSIS_SCREENS = ['fitness', 'insights', 'zones'] as const;
 
 /** The sports the scope names; the first is the default and stays out of the address. */
 export const SCOPE_SPORTS = ['Ride', 'Run', 'Swim'] as const;

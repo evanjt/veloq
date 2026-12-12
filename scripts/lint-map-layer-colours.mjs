@@ -7,9 +7,9 @@
 // colour rather than hold one.
 
 import { indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const rootFlag = process.argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : process.argv[rootFlag + 1];
+const root = guardRoot(import.meta.url);
 
 const BUILDER_DIRS = /^src\/features\/(maps|routes|recording)\//;
 const BUILDER_NAME = /(LayerSpecs|Layers|Layer|Paint)\.ts$/;

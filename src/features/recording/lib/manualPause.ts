@@ -5,7 +5,7 @@ import { createAutoPauseDetector, type AutoPauseConfig, type AutoPauseDetector }
 import {
   DEFAULT_AUTO_PAUSE_KMH,
   autoPauseCategory,
-} from '@/shared/recording/sportCategoryDetector';
+} from '@/features/recording/lib/sportCategoryDetector';
 
 /**
  * The session's auto-pause detector, held here rather than in the session so

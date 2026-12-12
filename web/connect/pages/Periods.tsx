@@ -31,7 +31,7 @@ import {
 import { go } from '../router';
 import type { Methods } from '../schema';
 import { ReadNotice, Reading } from '../shell/StatePanes';
-import { registerShortcut, useSingleKeyShortcuts } from '../shortcuts';
+import { registerShortcuts, useSingleKeyShortcuts } from '../shortcuts';
 import { Button, Dialog, EmptyState, Menu, PageHeader, Skeleton } from '../ui';
 import { DateRangePicker, type DayRange } from '../ui/DateRangePicker';
 import { PeriodPicker } from '../ui/PeriodPicker';
@@ -87,24 +87,34 @@ export function PeriodsPage({ route }: PageProps) {
     const swapped = swapChoices(choices, now);
     if (swapped) choose(swapped);
   };
+  // The menu of whichever picker is open: one at a time, so a second key closes the first.
+  const [menu, setMenu] = useState<Picker | null>(null);
   const [singleKeys] = useSingleKeyShortcuts();
   useEffect(() => {
     if (!singleKeys) return undefined;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'x' || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.defaultPrevented || isTyping(event.target)) return;
-      event.preventDefault();
-      swap();
+      if (event.key === 'x') {
+        event.preventDefault();
+        swap();
+      } else if (event.key === 'a') {
+        event.preventDefault();
+        setMenu('a');
+      } else if (event.key === 'b' && spans.a) {
+        event.preventDefault();
+        setMenu('b');
+      }
     };
     document.addEventListener('keydown', onKey);
-    const off = registerShortcut({
-      keys: ['x'],
-      label: 'connectPage.periods.swapKey',
-      group: 'page',
-    });
+    const offKeys = registerShortcuts([
+      { keys: ['x'], label: 'connectPage.periods.swapKey', group: 'page' },
+      { keys: ['a'], label: 'connectPage.periods.openAKey', group: 'page' },
+      { keys: ['b'], label: 'connectPage.periods.openBKey', group: 'page' },
+    ]);
     return () => {
       document.removeEventListener('keydown', onKey);
-      off();
+      offKeys();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [singleKeys, key, now]);
@@ -112,7 +122,14 @@ export function PeriodsPage({ route }: PageProps) {
   const read = useRead('fitness.periods', ask);
   return (
     <div id="periods" className="periods">
-      <Header choices={choices} spans={spans} choose={choose} swap={swap} />
+      <Header
+        choices={choices}
+        spans={spans}
+        choose={choose}
+        swap={swap}
+        menu={menu}
+        setMenu={setMenu}
+      />
       {ask === null ? (
         <EmptyState title={t('connectPage.periods.noSecond')} />
       ) : (
@@ -127,11 +144,16 @@ export function PeriodsPage({ route }: PageProps) {
   );
 }
 
+/** Which picker's menu the page has open. */
+type Picker = 'a' | 'b';
+
 function Header(props: {
   choices: PeriodsChoices;
   spans: { a: Span | null; b: Span | null };
   choose: (next: PeriodsChoices) => void;
   swap: () => void;
+  menu: Picker | null;
+  setMenu: (menu: Picker | null) => void;
 }) {
   const { t } = useTranslation();
   const { choices, spans } = props;
@@ -141,7 +163,12 @@ function Header(props: {
         <>
           <div data-range="a">
             <span>{t('connectPage.periods.a')}</span>
-            <PeriodPicker value={choices.a} onChange={(a) => props.choose({ ...choices, a })} />
+            <PeriodPicker
+              value={choices.a}
+              onChange={(a) => props.choose({ ...choices, a })}
+              open={props.menu === 'a'}
+              onOpenChange={(open) => props.setMenu(open ? 'a' : null)}
+            />
           </div>
           <Button
             variant="secondary"
@@ -159,6 +186,8 @@ function Header(props: {
               span={spans.b}
               disabled={!spans.a}
               onChange={(b) => props.choose({ ...choices, b })}
+              open={props.menu === 'b'}
+              onOpenChange={(open) => props.setMenu(open ? 'b' : null)}
             />
           </div>
         </>
@@ -172,6 +201,8 @@ function SecondPicker(props: {
   span: Span | null;
   disabled: boolean;
   onChange: (value: Second) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [choosing, setChoosing] = useState(false);
@@ -219,6 +250,8 @@ function SecondPicker(props: {
           },
         ]}
         {...(props.disabled ? { disabled: true } : {})}
+        open={props.open}
+        onOpenChange={props.onOpenChange}
       />
       <Dialog
         open={choosing}
@@ -283,7 +316,7 @@ function Summary({ answer }: { answer: Answer }) {
                 <th scope="row">{t(METRIC_LABEL[row.id])}</th>
                 <td>{figureText(row.id, row.a)}</td>
                 <td>{figureText(row.id, row.b)}</td>
-                <td data-mark={row.mark ? row.mark.glyph : undefined}>
+                <td>
                   {row.mark
                     ? `${row.mark.glyph}${row.mark.percent === null ? '' : ` ${Math.round(row.mark.percent)}%`}`
                     : ''}

@@ -13,15 +13,12 @@
 // because then the notifications fall back to the launcher artwork.
 
 import { inflateSync } from 'node:zlib';
-import { dirname, join, posix, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { posix } from 'node:path';
 
 import { trackedText, treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-
-const rootFlag = process.argv.indexOf('--root');
-const ROOT = rootFlag === -1 ? join(HERE, '..') : resolve(process.argv[rootFlag + 1]);
+const ROOT = guardRoot(import.meta.url);
 
 const PLUGIN = 'expo-notifications';
 const MIN_TRANSPARENT = 0.5;

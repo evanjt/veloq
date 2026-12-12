@@ -1,5 +1,0 @@
-v0.3.1
-
-• Wesprzyj projekt napiwkami z ekranu głównego lub ustawień
-• Zaktualizowano natywny silnik (UniFFI 0.31)
-• Aktualizacje zależności dla stabilności i wydajności

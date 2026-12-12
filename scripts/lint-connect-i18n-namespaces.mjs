@@ -19,13 +19,12 @@ import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 
 import { refuseEmptyListing, treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const nodeRequire = createRequire(import.meta.url);
 const ts = nodeRequire('typescript');
 
-const args = process.argv.slice(2);
-const rootAt = args.indexOf('--root');
-const root = rootAt === -1 ? process.cwd() : args[rootAt + 1];
+const root = guardRoot(import.meta.url);
 
 const SOURCE = 'web/connect';
 const NAMESPACES = 'web/connect/namespaces.json';

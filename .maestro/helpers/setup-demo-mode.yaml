@@ -64,34 +64,11 @@ appId: ${APP_ID}
     timeout: 15000
     optional: true
 
-# Dismiss any system alerts (e.g. "Not Now" for notifications)
+# Dismiss system alerts, the Activity Notifications sheet, WhatsNewModal and the
+# in-app tour. The notification prompt stays up: this flow is run both with the
+# prompt granted and by a caller that answers it itself.
 - runFlow:
-    when:
-      visible: "Not Now"
-    commands:
-      - tapOn: "Not Now"
-
-# Dismiss Activity Notifications dialog if present
-- runFlow:
-    when:
-      visible: "Done"
-    commands:
-      - tapOn: "Done"
-
-# Dismiss WhatsNewModal if present (auto-triggers on new app version)
-- runFlow:
-    when:
-      visible: "Skip"
-    commands:
-      - tapOn: "Skip"
-
-# Dismiss the in-app tour overlay ("Back to Tour / Close X") that can appear
-# after clearing app state on v0.3.0+.
-- runFlow:
-    when:
-      visible: "Close"
-    commands:
-      - tapOn: "Close"
+    file: dismiss-first-run-dialogs.yaml
 
 # A stopped ride that was never saved or discarded reopens on the review screen
 # at every launch, so a flow that died there would hold every later flow off
@@ -145,25 +122,7 @@ appId: ${APP_ID}
           timeout: 15000
           optional: true
       - runFlow:
-          when:
-            visible: "Not Now"
-          commands:
-            - tapOn: "Not Now"
-      - runFlow:
-          when:
-            visible: "Done"
-          commands:
-            - tapOn: "Done"
-      - runFlow:
-          when:
-            visible: "Skip"
-          commands:
-            - tapOn: "Skip"
-      - runFlow:
-          when:
-            visible: "Close"
-          commands:
-            - tapOn: "Close"
+          file: dismiss-first-run-dialogs.yaml
       - runFlow:
           when:
             visible:

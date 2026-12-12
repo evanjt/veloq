@@ -7,7 +7,7 @@ export { SectionContentArea } from './SectionContentArea';
 export { SectionDebugPanel } from './SectionDebugPanel';
 export { styles as sectionDetailStyles } from './SectionDetail.styles';
 export { SectionHistoryPanel } from './SectionHistoryPanel';
-export { SectionLapList } from './SectionLapList';
+export { SectionLapList, isLapped } from './SectionLapList';
 export { SectionStreamsNotice } from './SectionStreamsNotice';
 export { DetailCardLinks } from './DetailCardLinks';
 export { SectionStatsCards } from './SectionStatsCards';

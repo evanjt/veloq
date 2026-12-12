@@ -23,7 +23,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { useTheme } from '@/shared/app';
+import { useTheme } from '@/shared/app/useTheme';
 
 import { focusRing, pressable, pressRipple, pressRippleOver } from './pressFeedback';
 

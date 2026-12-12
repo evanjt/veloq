@@ -19,8 +19,6 @@ import {
   ROW_PREVIEW_HEIGHT,
   ROW_PREVIEW_WIDTH,
   useMergeSections,
-  type MergeConfirmSheetInput,
-  type MergeConfirmSheetResult,
   type MergeSectionInfo,
 } from '@/features/routes';
 import { goBack } from '@/shared/app/navigation';
@@ -82,7 +80,7 @@ function MergeConfirmSheetContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const isMetric = useMetricSystem();
-  const { input, resolve } = useSheetRequest<MergeConfirmSheetInput, MergeConfirmSheetResult>();
+  const { input, resolve } = useSheetRequest<'sheets/merge-confirm'>();
   const { previewDropped } = useMergeSections();
   const [chosenCandidateId, setChosenCandidateId] = useState<string | undefined>(undefined);
   const [keepsPrimaryChoice, setKeepsPrimaryChoice] = useState<boolean | undefined>(undefined);

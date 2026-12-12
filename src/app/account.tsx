@@ -1,7 +1,7 @@
 import React from 'react';
 import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
+import { settingsStyles } from '@/features/settings/components/settingsStyles';
 import { useAthlete } from '@/shared/app/useAthlete';
-import { spacing } from '@/theme';
 import { AccountConnectionsSection, ProfileAccountSection } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
@@ -11,7 +11,7 @@ function AccountScreenContent() {
 
   return (
     <ScreenSafeAreaView testID="account-screen">
-      <ScreenScrollView contentContainerStyle={{ paddingBottom: spacing.xl }}>
+      <ScreenScrollView contentContainerStyle={settingsStyles.scrollContent}>
         <ProfileAccountSection athlete={athlete} />
         <AccountConnectionsSection />
       </ScreenScrollView>

@@ -16,9 +16,9 @@ import {
   type FfiImportScan,
 } from 'veloqrs';
 
-import { importPickedArchive } from '@/features/settings/lib/backup';
-import { deleteOpenedPreview } from '@/features/settings/lib/openedBackup';
-import { describeBackupFailure } from '@/features/settings/lib/backupFailure';
+import { importPickedArchive } from '@/features/settings/lib/backup/backup';
+import { deleteOpenedPreview } from '@/features/settings/lib/backup/openedBackup';
+import { describeBackupFailure } from '@/features/settings/lib/backup/backupFailure';
 import {
   cancelCollectionImport,
   confirmCollectionImport,
@@ -30,6 +30,15 @@ import {
   scanCollectionImport,
 } from '@/shared/native/collectionImport';
 import { keepImportRunning } from '@/shared/native/importService';
+import { isFolderUnavailableError, openBookmarkedFolder } from '@/shared/native/backupFolder';
+import {
+  folderDisplayName,
+  forgetImportFolder,
+  keepImportFolder,
+  keptImportFolder,
+  refreshKeptReference,
+  type KeptImportFolder,
+} from '@/shared/native/importFolder';
 import { pickDirectory } from '@/shared/native/pickDirectory';
 import { IMPORT_STAGING_DIR, isPickerCopy } from '@/shared/storage/cacheFiles';
 
@@ -220,18 +229,63 @@ function readableTreeFiles(dir: Directory, prefix = ''): FolderFile[] {
   return found;
 }
 
+/** A walk of a folder's tree, with the folder it walks as the athlete will see and keep it. */
+interface FolderWalk {
+  walk: () => Promise<FolderFile[]>;
+  uri: string;
+  name: string;
+}
+
 /**
- * Open the folder picker. Answers the walk that finds the files the engine reads under the folder
- * chosen, or null when the pick is dismissed. The walk is kept apart so a slow one runs while the
- * screen shows it scanning.
+ * Open the folder picker, at `initialUri` when the athlete is sent back to a folder that has gone.
+ * Answers the walk that finds the files the engine reads under the folder chosen, or null when the
+ * pick is dismissed. The walk is kept apart so a slow one runs while the screen shows it scanning.
  */
-async function pickFolderWalk(): Promise<(() => Promise<FolderFile[]>) | null> {
+async function pickFolderWalk(initialUri?: string): Promise<FolderWalk | null> {
   if (Platform.OS === 'ios') {
-    const picked = await pickDirectory();
-    return picked ? async () => readableTreeFiles(picked) : null;
+    const picked = await pickDirectory(initialUri);
+    return picked
+      ? { walk: async () => readableTreeFiles(picked), uri: picked.uri, name: picked.name }
+      : null;
   }
-  const granted = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
-  return granted.granted ? () => readableFiles(granted.directoryUri) : null;
+  const granted =
+    await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync(initialUri);
+  return granted.granted
+    ? {
+        walk: () => readableFiles(granted.directoryUri),
+        uri: granted.directoryUri,
+        name: folderDisplayName(granted.directoryUri),
+      }
+    : null;
+}
+
+/**
+ * The walk of the kept folder without the picker, or null when the folder is gone: the drive is
+ * unplugged, the grant revoked or the bookmark no longer resolves.
+ */
+async function keptFolderWalk(kept: KeptImportFolder): Promise<FolderWalk | null> {
+  if (Platform.OS === 'ios') {
+    try {
+      const opened = openBookmarkedFolder(kept.reference);
+      if (opened.bookmark) refreshKeptReference(opened.bookmark);
+      const dir = new Directory(opened.uri);
+      return { walk: async () => readableTreeFiles(dir), uri: kept.uri, name: kept.name };
+    } catch (error) {
+      // empty-on-error: null is "the folder is gone", which the caller answers by asking for a pick.
+      if (isFolderUnavailableError(error)) return null;
+      throw error;
+    }
+  }
+  try {
+    const info = await FileSystem.getInfoAsync(kept.reference);
+    if (!info.exists) return null;
+    // A revoked grant lists nothing and throws.
+    await FileSystem.StorageAccessFramework.readDirectoryAsync(kept.reference);
+  } catch {
+    // empty-on-error: a revoked or missing grant is "the folder is gone", which the caller answers by asking for a pick.
+    return null;
+  }
+  return { walk: () => readableFiles(kept.reference), uri: kept.uri, name: kept.name };
 }
 
 /**
@@ -262,6 +316,10 @@ export function useImportCollection(openedRunId?: number) {
   const [history, setHistory] = useState<FfiImportHistoryRun[]>(() =>
     readImportHistory(HISTORY_RUNS)
   );
+  const [keptFolder, setKeptFolder] = useState<KeptImportFolder | null>(() => keptImportFolder());
+  const [keptFolderGone, setKeptFolderGone] = useState(false);
+  // The folder the running import reads, kept once the import has seen a file.
+  const folderInUse = useRef<{ uri: string; name: string } | null>(null);
   const copies = useRef<string[]>([]);
   const openedRun = useRef<number | undefined>(openedRunId);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -288,6 +346,16 @@ export function useImportCollection(openedRunId?: number) {
     const next = readImportProgress();
     setProgress(next);
     if (isSettled(next)) {
+      const used = folderInUse.current;
+      folderInUse.current = null;
+      if (used && next.seen > 0) {
+        try {
+          keepImportFolder(used.uri, used.name);
+          setKeptFolder(keptImportFolder());
+        } catch {
+          // A folder that cannot be kept is picked again next time.
+        }
+      }
       stopFollowing();
       setRunning(false);
       void deleteCopies();
@@ -456,6 +524,7 @@ export function useImportCollection(openedRunId?: number) {
   }, [follow, preview, refreshHistory]);
 
   const dismiss = useCallback(async () => {
+    folderInUse.current = null;
     if (preview) dropCollectionScan(preview.runId);
     setPreview(undefined);
     refreshHistory();
@@ -517,26 +586,61 @@ export function useImportCollection(openedRunId?: number) {
     [pick]
   );
 
-  const pickFolder = useCallback(async () => {
-    if (busy) return;
-    const walk = await pickFolderWalk();
-    if (!walk) return;
-    setScanning(true);
-    try {
-      const files = await walk();
-      if (!files.length) return;
-      if (!(await hasSpaceFor(files.reduce((sum, f) => sum + f.size, 0)))) {
-        reset([]);
-        setLowSpace(true);
-        return;
+  const scanFolder = useCallback(
+    async (found: FolderWalk) => {
+      setScanning(true);
+      try {
+        const files = await found.walk();
+        if (!files.length) return;
+        if (!(await hasSpaceFor(files.reduce((sum, f) => sum + f.size, 0)))) {
+          reset([]);
+          setLowSpace(true);
+          return;
+        }
+        const dir = await stage(files);
+        reset([dir]);
+        folderInUse.current = { uri: found.uri, name: found.name };
+        await scanPick(dir, FfiImportOrigin.Folder, false);
+      } finally {
+        setScanning(false);
       }
-      const dir = await stage(files);
-      reset([dir]);
-      await scanPick(dir, FfiImportOrigin.Folder, false);
-    } finally {
-      setScanning(false);
+    },
+    [reset, scanPick]
+  );
+
+  const pickFolder = useCallback(
+    async (initialUri?: string) => {
+      if (busy) return;
+      const found = await pickFolderWalk(initialUri);
+      if (found) await scanFolder(found);
+    },
+    [busy, scanFolder]
+  );
+
+  /** Rescan the kept folder; the picker opens at it only when it is gone. */
+  const importAgain = useCallback(async () => {
+    if (busy) return;
+    const kept = keptImportFolder();
+    if (!kept) {
+      await pickFolder();
+      return;
     }
-  }, [busy, reset, scanPick]);
+    const found = await keptFolderWalk(kept);
+    if (!found) {
+      setKeptFolderGone(true);
+      await pickFolder(kept.uri);
+      return;
+    }
+    setKeptFolderGone(false);
+    await scanFolder(found);
+  }, [busy, pickFolder, scanFolder]);
+
+  /** Forget the kept folder. */
+  const forgetFolder = useCallback(() => {
+    forgetImportFolder();
+    setKeptFolder(null);
+    setKeptFolderGone(false);
+  }, []);
 
   const cancel = useCallback(() => {
     cancelCollectionImport();
@@ -554,7 +658,11 @@ export function useImportCollection(openedRunId?: number) {
     history,
     pickFiles,
     pickArchive,
-    pickFolder,
+    pickFolder: () => pickFolder(),
+    keptFolder,
+    keptFolderGone,
+    importAgain,
+    forgetFolder,
     showClass,
     morePreview,
     confirm,

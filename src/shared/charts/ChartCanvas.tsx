@@ -39,7 +39,7 @@ export interface ChartFrame<K extends string> {
   yFor: (value: number) => number;
 }
 
-export interface ChartCanvasProps<T, K extends string> {
+interface ChartCanvasProps<T, K extends string> {
   data: readonly T[];
   x: (datum: T) => number;
   /** One accessor per drawn series, keyed by the name the body reads back. */
@@ -52,6 +52,8 @@ export interface ChartCanvasProps<T, K extends string> {
   grid?: number;
   /** Horizontal rules at these y values, the ticks an axis labels, in place of `grid`. */
   gridValues?: readonly number[] | undefined;
+  /** Draws the gridlines as hairlines instead of dots. */
+  solidGrid?: boolean | undefined;
   gridColor?: string;
   /** The solid axis under the plot. On by default; off where the chart draws its own. */
   baseline?: boolean;
@@ -75,6 +77,7 @@ export function ChartCanvas<T, K extends string>({
   padding,
   grid = 0,
   gridValues,
+  solidGrid,
   gridColor,
   baseline = true,
   style,
@@ -128,7 +131,7 @@ export function ChartCanvas<T, K extends string>({
                 color={gridColor ?? chartColors.grid}
                 strokeWidth={chartStroke.grid}
               >
-                <DashPathEffect intervals={GRID_DASH} />
+                {solidGrid ? null : <DashPathEffect intervals={GRID_DASH} />}
               </SkiaLine>
             ))}
           {baseline ? (

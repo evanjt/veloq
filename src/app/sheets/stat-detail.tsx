@@ -1,6 +1,6 @@
 import React from 'react';
 
-import { StatDetailSheet, type StatDetail } from '@/features/activity';
+import { StatDetailSheet } from '@/features/activity';
 import { useTheme } from '@/shared/app';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
@@ -10,7 +10,7 @@ import { goBack } from '@/shared/app/navigation';
 
 function StatDetailSheetContent() {
   const { isDark } = useTheme();
-  const { input } = useSheetRequest<StatDetail, never>();
+  const { input } = useSheetRequest<'sheets/stat-detail'>();
   if (!input) return null;
 
   return <StatDetailSheet stat={input} isDark={isDark} onClose={() => goBack()} />;

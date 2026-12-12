@@ -57,7 +57,6 @@ jest.mock('veloqrs', () =>
     decodeCoords: () => [],
   })
 );
-jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
 
 jest.mock('@/shared/native/engine', () => ({
   getEngine: jest.fn(),
@@ -129,10 +128,12 @@ jest.mock('@/features/home/components/SupportCard', () => ({ SupportCard: () => 
 jest.mock('@/features/home', () => ({
   ...jest.requireActual('@/features/settings/stores/summaryCardPreferences'),
   feedEmptyState: jest.requireActual('@/features/home/lib/feedEmptyState').feedEmptyState,
+  FeedScreen: jest.requireActual('@/features/home/components/FeedScreen').FeedScreen,
   FeedEmptyLibrary: jest.requireActual('@/features/home/components/FeedEmptyLibrary')
     .FeedEmptyLibrary,
   summaryCardTarget: jest.requireActual('@/features/home/lib/summaryCardTargets').summaryCardTarget,
   summaryCardPhase: jest.requireActual('@/features/home/lib/summaryCardPhase').summaryCardPhase,
+  useFeedRefresh: jest.requireActual('@/features/home/hooks/useFeedRefresh').useFeedRefresh,
   useSummaryCardData: () => ({ showSparkline: false, refetch: mockSummaryRefetch }),
   useStartupData: () => ({ data: mockStartupData, refresh: mockRefreshStartupData }),
   SummaryCard: () => null,

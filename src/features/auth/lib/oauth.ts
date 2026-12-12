@@ -4,6 +4,7 @@ import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
 import { OAUTH } from '@/features/auth/constants';
+import { toHex } from '@/shared/format/hex';
 import { NET_DEADLINE_MS, fetchWithDeadline, isFetchTimeout } from '@/shared/net/fetchWithDeadline';
 
 /**
@@ -168,8 +169,7 @@ function generateVerifier(): string {
 }
 
 function randomHex(byteCount: number): string {
-  const array = Crypto.getRandomBytes(byteCount);
-  return Array.from(array, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return toHex(Crypto.getRandomBytes(byteCount));
 }
 
 /** Base64url of the SHA-256 of the verifier: RFC 7636's `S256` challenge method. */

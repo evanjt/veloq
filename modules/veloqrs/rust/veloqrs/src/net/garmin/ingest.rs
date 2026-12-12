@@ -243,14 +243,14 @@ pub fn prepare_activity(
     let mut streams = Vec::new();
     let mut clock = Vec::new();
     if raw.iter().any(|s| s.kind == "latlng") {
-        let result = crate::http::track_from_streams(&key, raw.clone(), true);
-        match crate::ffi::usable_track(&result) {
+        let result = crate::net::tracks::fetcher::track_from_streams(&key, raw.clone(), true);
+        match crate::net::tracks::run::usable_track(&result) {
             Ok(points) => {
                 coords = points;
                 streams = result.streams;
                 clock = result.times;
             }
-            Err(refusal) if crate::ffi::counts_as_failure(&refusal) => {
+            Err(refusal) if crate::net::tracks::run::counts_as_failure(&refusal) => {
                 return Err(IngestError::Storage(format!(
                     "the original's streams did not decode: {refusal:?}"
                 )));

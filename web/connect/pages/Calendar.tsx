@@ -103,7 +103,7 @@ function startDay(month: Month, screen: CalendarScreen | undefined, selected: Se
   return inMonth ? today : firstOfMonth(month);
 }
 
-export function CalendarPane({
+function CalendarPane({
   address,
   month,
   read,

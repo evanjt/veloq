@@ -9,6 +9,8 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 
+const yaml = require('js-yaml') as { load: (source: string) => unknown };
+
 const SCRIPT = resolve(__dirname, '../../../scripts/check-xcode-version.mjs');
 const WORKFLOW = resolve(__dirname, '../../../.github/workflows/build-ios.yml');
 
@@ -43,19 +45,32 @@ describe('check-xcode-version', () => {
 });
 
 describe('build-ios.yml Xcode pin', () => {
-  const text = readFileSync(WORKFLOW, 'utf8');
+  interface Step {
+    name?: string;
+    uses?: string;
+    run?: string;
+    with?: Record<string, string>;
+  }
+  const isSelect = (step: Step) => step.uses?.startsWith('maxim-lobanov/setup-xcode') ?? false;
+  const workflow = yaml.load(readFileSync(WORKFLOW, 'utf8')) as {
+    jobs: Record<string, { env?: Record<string, unknown>; steps: Step[] }>;
+  };
+  const jobs = Object.values(workflow.jobs).filter((job) => job.steps.some(isSelect));
 
   it('sets the version once and selects it from that setting', () => {
-    expect(text).toMatch(/^\s+XCODE_VERSION: '\d+\.\d+'$/m);
-    expect(text).toMatch(/xcode-version: \$\{\{ env\.XCODE_VERSION \}\}/);
-    expect(text).not.toMatch(/xcode-version: '/);
+    expect(jobs.length).toBeGreaterThan(0);
+    for (const job of jobs) {
+      expect(String(job.env?.XCODE_VERSION)).toMatch(/^\d+\.\d+$/);
+      for (const step of job.steps.filter(isSelect)) {
+        expect(step.with?.['xcode-version']).toBe('${{ env.XCODE_VERSION }}');
+      }
+    }
   });
 
   it('checks the selected version straight after selecting it', () => {
-    const select = text.indexOf('- name: Setup Xcode');
-    const verify = text.indexOf('check-xcode-version.mjs "$XCODE_VERSION"');
-    expect(select).toBeGreaterThan(-1);
-    expect(verify).toBeGreaterThan(select);
-    expect(verify - select).toBeLessThan(900);
+    for (const job of jobs) {
+      const select = job.steps.findIndex(isSelect);
+      expect(job.steps[select + 1]?.run).toContain('check-xcode-version.mjs "$XCODE_VERSION"');
+    }
   });
 });

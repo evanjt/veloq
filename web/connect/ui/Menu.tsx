@@ -60,8 +60,18 @@ export function Menu(props: {
   size?: ButtonSize;
   /** The button shows it is working. */
   busy?: boolean;
+  /** Opens or closes the menu from outside. When set, the owner holds the state. */
+  open?: boolean;
+  /** Called with each change the menu makes to its open state. */
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const controlled = props.open !== undefined;
+  const open = props.open ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    if (!controlled) setOwnOpen(next);
+    props.onOpenChange?.(next);
+  };
   return (
     <KitMenu opened={open} onChange={setOpen} position="bottom-start" returnFocus>
       <KitMenu.Target>

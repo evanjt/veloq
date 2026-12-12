@@ -22,6 +22,7 @@ import {
   exportNameOf,
   standaloneCallsIn,
   typeBindings,
+  assignedBindings,
 } from '../../../scripts/lib/ffiUsage';
 import { ffiManifest } from '../../../scripts/lib/ffiExports';
 
@@ -519,6 +520,27 @@ describe('ffi usage report', () => {
         expect(resolveCall(call('previewObj', 'centres'), keys, local)).toEqual([
           'SectionPreview.centres',
         ]);
+      });
+
+      it('follows a local bound to an accessor call, and the calls made on it', () => {
+        // The basemap store is held as `const store = basemapStoreOrNull()` and
+        // its methods are called on `store`, so the local has to take the
+        // accessor's object or those calls are placed nowhere.
+        const accessor =
+          'export function basemapStore(): BasemapManagerLike | null { return null; }';
+        const source = 'const store = basemapStore();\nawait store.setBudget(1);';
+        const declared = typeBindings(accessor);
+        expect(declared.basemapStore).toBe('BasemapManager');
+        const local = { ...declared, ...assignedBindings(source, declared) };
+        expect(local.store).toBe('BasemapManager');
+        expect(resolveCall(call('store', 'setBudget'), keys, local)).toEqual([
+          'BasemapManager.setBudget',
+        ]);
+      });
+
+      it('binds nothing to a local whose call the accessors do not declare', () => {
+        const source = 'const store = makeThing();\nstore.setBudget(1);';
+        expect(assignedBindings(source, { basemapStore: 'BasemapManager' })).toEqual({});
       });
 
       it('reads a constructor, which UniFFI names `new` and the bindings spell `new Thing()`', () => {

@@ -9,13 +9,10 @@
 // `use ... as` gave it in the same file. Each test is judged on its own body:
 // a lock taken by the test beside it does not cover it.
 
-import { join, dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const rootFlag = process.argv.indexOf('--root');
-const ROOT = rootFlag === -1 ? join(HERE, '..') : resolve(process.argv[rootFlag + 1]);
+const ROOT = guardRoot(import.meta.url);
 const SRC = 'modules/veloqrs/rust/veloqrs/src';
 
 // Blank string literals and comments, keeping offsets, so prose that names the

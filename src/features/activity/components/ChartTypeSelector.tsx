@@ -1,20 +1,26 @@
-import React, { useCallback, useState } from 'react';
-import { I18nManager, ScrollView, View, StyleSheet, type LayoutChangeEvent } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  I18nManager,
+  ScrollView,
+  View,
+  StyleSheet,
+  type LayoutChangeEvent,
+  type ViewStyle,
+} from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Txt } from '@/shared/ui/Txt';
 import { useTheme } from '@/shared/app';
-import { chipFrame, selectedChipPaint, PressTarget, usePagerScrollerGesture } from '@/shared/ui';
+import { PressTarget, usePagerScrollerGesture } from '@/shared/ui';
 import { stackStyle } from '@/shared/ui/Stack';
-import { Icon } from '@/shared/ui/Icon';
 import { useTranslation } from 'react-i18next';
 import {
   chartStreamColour,
   colors,
   colorWithOpacity,
   darkColors,
-  iconSize,
   layout,
+  opacity,
   slopToMinTapTarget,
   spacing,
   stroke,
@@ -33,6 +39,8 @@ interface ChartTypeSelectorProps {
   ground?: string | undefined;
   /** Centre the chips while they fit, as the full screen view lays them out. */
   centred?: boolean | undefined;
+  /** The widest drawn chip, zero until measured, so a row can size itself beside the strip. */
+  onChipWidth?: ((width: number) => void) | undefined;
 }
 
 /**
@@ -48,6 +56,7 @@ export function ChartTypeSelector({
   onToggle,
   ground,
   centred = false,
+  onChipWidth,
 }: ChartTypeSelectorProps) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
@@ -66,6 +75,20 @@ export function ChartTypeSelector({
   const onContentSizeChange = useCallback((width: number) => setContentWidth(width), []);
   const overflows = viewportWidth > 0 && contentWidth > viewportWidth;
 
+  const [chipWidths, setChipWidths] = useState<Record<string, number>>({});
+  const onChipLayout = useCallback(
+    (id: string, width: number) =>
+      setChipWidths((widths) => (widths[id] === width ? widths : { ...widths, [id]: width })),
+    []
+  );
+  const widestChip = available.reduce(
+    (widest, config) => Math.max(widest, chipWidths[config.id] ?? 0),
+    0
+  );
+  useEffect(() => {
+    onChipWidth?.(widestChip);
+  }, [widestChip, onChipWidth]);
+
   if (available.length === 0) {
     return null;
   }
@@ -83,12 +106,14 @@ export function ChartTypeSelector({
         >
           {available.map((config) => {
             const isSelected = selected.includes(config.id);
-            // Selected, the chip is the app's selected chip, whose ink clears 4.5:1
-            // on its fill where a stream hue under any one ink does not. Unselected,
-            // it is the neutral control ground under the primary text. Chart text
-            // never sits on a stream colour: the line key says which stream it is.
-            const frame = chipFrame(isSelected, isDark, palette.fillNeutral);
-            const textColor = isSelected ? selectedChipPaint(isDark).ink : palette.textPrimary;
+            // The label is always the primary text colour, and a selected chip's wash is
+            // the tint step of its own stream colour, so the label stays on a ground it
+            // clears. Unselected, the chip is the neutral control ground with no edge.
+            const frame = streamChipFrame(
+              chartStreamColour(config.stream, isDark),
+              isSelected,
+              palette.fillNeutral
+            );
             const label = chartTypeLabel(config, t);
 
             return (
@@ -102,6 +127,7 @@ export function ChartTypeSelector({
                 style={[styles.chip, frame]}
                 hitSlop={CHIP_SLOP}
                 onPress={() => onToggle(config.id)}
+                onLayout={(event) => onChipLayout(config.id, event.nativeEvent.layout.width)}
               >
                 <View
                   testID={`chart-type-${config.id}-key`}
@@ -110,8 +136,7 @@ export function ChartTypeSelector({
                     { backgroundColor: chartStreamColour(config.stream, isDark) },
                   ]}
                 />
-                <Icon name={config.icon} size={iconSize.xs} color={textColor} />
-                <Txt role="badge" dense style={{ color: textColor }}>
+                <Txt role="badge" dense style={{ color: palette.textPrimary }}>
                   {label}
                 </Txt>
               </PressTarget>
@@ -131,6 +156,20 @@ export function ChartTypeSelector({
       ) : null}
     </View>
   );
+}
+
+/**
+ * A chip's frame. Selected, it is washed with its stream's colour at the tint
+ * step and outlined in that colour. Unselected, it is the idle fill with no
+ * edge. The edge keeps its width in both states, so choosing a chip does not
+ * move its row.
+ */
+function streamChipFrame(hue: string, selected: boolean, idleFill: string): ViewStyle {
+  return {
+    backgroundColor: selected ? colorWithOpacity(hue, opacity.tint2) : idleFill,
+    borderColor: selected ? hue : 'transparent',
+    borderWidth: stroke.one,
+  };
 }
 
 // The chips sit on one line, so each is drawn at its content's height and

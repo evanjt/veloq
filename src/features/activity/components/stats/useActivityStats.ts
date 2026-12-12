@@ -25,6 +25,7 @@ import { formZoneLabel } from '@/features/fitness';
 import { METRIC_PRESENTATION } from '@/shared/format/metricPresentation';
 import { figuresWorkedOutHere } from './figureOrigin';
 import { cadenceUnitLabel } from '@/features/activity/lib/cadenceUnit';
+import { loadStatGroups } from '@/features/activity/lib/loadStatDetails';
 import { toActivityType, type WellnessData } from '@/types';
 import {
   FfiMaxHrSource,
@@ -36,9 +37,9 @@ import {
 } from 'veloqrs';
 import type { StatDetail } from './types';
 import type { ActivityNewGround } from '../../hooks/useActivitySectionHighlights';
-import { FEELS_LIKE_THRESHOLD } from '@/constants';
+import { FEELS_LIKE_THRESHOLD } from '../../lib/weather';
 import { useSource } from '@/shared/app/source/useSource';
-import { formatDecimal, formatPercent, formatSigned } from '@/shared/format';
+import { formatDecimal, formatPercent } from '@/shared/format';
 
 // Explanation keys for each metric - educational, not interpretive
 const METRIC_EXPLANATION_KEYS: Record<string, string> = {
@@ -117,41 +118,6 @@ export function useActivityStats({
     const loadServed = !held && activity.trainingLoad != null && activity.trainingLoad > 0;
     const needsIntervals = t('activity.stats.needsIntervals');
 
-    // One Load tile reads every fitness figure once: the day's own values, then
-    // what this activity added, each figure in a row of its own kind.
-    const loadFigures: ({ label: string; value: string } | null)[] = [
-      wellness?.fitnessText != null
-        ? { label: t('activity.stats.fitnessThatDay'), value: wellness.fitnessText }
-        : null,
-      wellness?.fatigueText != null
-        ? { label: t('activity.stats.fatigueThatDay'), value: wellness.fatigueText }
-        : null,
-      wellness?.ctl != null && wellness?.atl != null
-        ? { label: t('activity.stats.formTSB'), value: wellness.tsbText ?? '' }
-        : null,
-      wellness?.ctl != null && wellness?.atl != null && wellness.formText
-        ? {
-            label: t('activity.stats.yourForm'),
-            value: wellness.formZone
-              ? `${wellness.formText}, ${formZoneLabel(wellness.formZone)}`
-              : wellness.formText,
-          }
-        : null,
-      fitnessImpact
-        ? {
-            label: t('activity.stats.fitnessImpact'),
-            value: `${formatSigned(fitnessImpact.fitness, 1)} CTL, ${formatSigned(fitnessImpact.fatigue, 1)} ATL, ${formatSigned(fitnessImpact.form, 1)} TSB`,
-          }
-        : null,
-    ];
-
-    const wellnessFigures: ({ label: string; value: string } | null)[] = [
-      wellness?.hrv ? { label: t('metrics.hrv'), value: formatHrv(wellness.hrv) } : null,
-      wellness?.sleepScore
-        ? { label: t('activity.stats.sleepScore'), value: `${Math.round(wellness.sleepScore)}` }
-        : null,
-    ];
-
     // Training Load with context. A held ride has no load to show, so it draws no
     // tile; the notice on the ride says it is not shared.
     if (loadServed) {
@@ -162,6 +128,7 @@ export function useActivityStats({
 
       result.push({
         title: t('metrics.trainingLoad'),
+        kind: 'load',
         value: formatLoad(load),
         icon: METRIC_PRESENTATION.load.icon,
         context:
@@ -170,30 +137,16 @@ export function useActivityStats({
             : t('activity.stats.intensityContext', { percent: formatPercent(intensity, 0) }),
         explanation: t(METRIC_EXPLANATION_KEYS['Training Load'] as never),
         provenance: workedOutHere ? t('activity.provenance.veloqNumbers') : undefined,
-        details: [
-          intensity == null
-            ? null
-            : {
-                label: t('activity.stats.intensityFactor'),
-                value: formatPercent(Math.round(intensity)),
-              },
-          activity.trimp
-            ? {
-                label: t('activity.stats.trimp'),
-                value: `${Math.round(activity.trimp)}`,
-              }
-            : null,
-          activity.strainScore
-            ? {
-                label: t('activity.stats.strain'),
-                value: `${Math.round(activity.strainScore)}`,
-              }
-            : fromGarmin
-              ? { label: t('activity.stats.strain'), value: needsIntervals }
-              : null,
-          ...loadFigures,
-          ...wellnessFigures,
-        ].filter(Boolean) as { label: string; value: string }[],
+        groups: loadStatGroups(
+          {
+            wellness,
+            fitnessImpact,
+            trimp: activity.trimp,
+            strainScore: activity.strainScore,
+            fromGarmin,
+          },
+          t
+        ),
       });
     }
 
@@ -204,14 +157,12 @@ export function useActivityStats({
       const formZone = wellness?.formZone;
       result.push({
         title: t('metrics.trainingLoad'),
+        kind: 'load',
         value: hasForm ? (wellness?.formText ?? '') : '',
         icon: METRIC_PRESENTATION.load.icon,
         context: formZone ? formZoneLabel(formZone) : undefined,
         explanation: t(METRIC_EXPLANATION_KEYS['Your Form'] as never),
-        details: [...loadFigures, ...wellnessFigures].filter(Boolean) as {
-          label: string;
-          value: string;
-        }[],
+        groups: loadStatGroups({ wellness, fitnessImpact }, t),
       });
     }
 
@@ -220,6 +171,7 @@ export function useActivityStats({
     if (newGround) {
       result.push({
         title: t('activity.stats.newGround'),
+        kind: 'newGround',
         // Floored, so a ride one tile short of entirely new does not read 100%.
         value: formatPercent(Math.floor(newGround.fraction * 100)),
         icon: 'compass-outline',
@@ -254,6 +206,7 @@ export function useActivityStats({
           : formatted(maxSpeed, summary?.maxPaceMetricText, summary?.maxPaceImperialText);
       result.push({
         title: metric === 'Speed' ? t('activity.stats.speed') : t('activity.stats.pace'),
+        kind: 'speed',
         value: average,
         icon: 'speedometer',
         stream: metric === 'Speed' ? 'speed' : 'pace',
@@ -289,6 +242,7 @@ export function useActivityStats({
 
       result.push({
         title: t('activity.heartRate'),
+        kind: 'heartrate',
         value: `${Math.round(avgHRValue)}`,
         unit: t('units.bpm'),
         icon: METRIC_PRESENTATION.heartRate.icon,
@@ -354,6 +308,7 @@ export function useActivityStats({
         cadenceUnitLabel(summary.cadenceUnit) === 'rpm' ? t('units.rpm') : t('units.spm');
       result.push({
         title: t('activity.stats.cadence'),
+        kind: 'cadence',
         value: `${Math.round(cadence)}`,
         unit: cadenceUnit,
         icon: 'rotate-3d',
@@ -375,6 +330,7 @@ export function useActivityStats({
           : undefined;
       result.push({
         title: t('activity.stats.energy'),
+        kind: 'energy',
         value: `${Math.round(activity.calories)}`,
         unit: t('units.kcal'),
         icon: METRIC_PRESENTATION.energy.icon,
@@ -431,6 +387,7 @@ export function useActivityStats({
 
       result.push({
         title: t('activity.stats.conditions'),
+        kind: 'conditions',
         value: formatTemperature(temp, isMetric),
         icon: activity.hasWeather ? 'weather-partly-cloudy' : 'thermometer',
         context: contextStr,
@@ -462,6 +419,7 @@ export function useActivityStats({
     if (fromGarmin && temp == null && !activity.hasWeather) {
       result.push({
         title: t('activity.stats.conditions'),
+        kind: 'conditions',
         value: needsIntervals,
         icon: 'weather-partly-cloudy',
         explanation: t(METRIC_EXPLANATION_KEYS['Conditions'] as never),
@@ -476,6 +434,7 @@ export function useActivityStats({
       const decoupling = activity.decoupling;
       result.push({
         title: t('activity.power'),
+        kind: 'power',
         value: `${Math.round(avgPower)}`,
         unit: t('units.watts'),
         icon: METRIC_PRESENTATION.power.icon,

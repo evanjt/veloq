@@ -2,9 +2,9 @@ import type { ComponentProps } from 'react';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { colors, darkColors } from '@/theme';
-import type { RecordingUploadStatus } from '@/types';
+import type { RecordingUploadStatus } from '../types';
 
-export interface UploadStatusTone {
+interface UploadStatusTone {
   icon: ComponentProps<typeof MaterialCommunityIcons>['name'];
   color: string;
 }

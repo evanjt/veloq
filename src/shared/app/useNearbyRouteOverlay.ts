@@ -5,7 +5,7 @@ import {
   useRecordingLiveStore,
   useRecordingStore,
   type NearbyRouteView,
-} from '@/features/recording';
+} from '@/features/recording/light';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import type { ActivityType } from '@/types';
 import { shortCoordsFromNative } from '@/shared/ffi/shortPoints';

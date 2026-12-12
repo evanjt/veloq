@@ -105,6 +105,14 @@ export type DemoActivity = {
   route: number | null;
 };
 
+/** The labels the demo library gives an activity: some carry one, some two, most none. */
+export function labelsOf(a: DemoActivity): string[] {
+  const n = [...a.id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 5;
+  if (n === 0) return ['Commute'];
+  if (n === 1) return ['Gravel', 'Commute'];
+  return [];
+}
+
 /** Closed loops near home, each a different size, that the library repeats. */
 function loop(index: number, points: number): [number, number][] {
   const radius = 0.012 + index * 0.009;
@@ -351,6 +359,7 @@ export function card(a: DemoActivity): Result<'feed.page'>['cards'][number] {
     syncFailure: null,
     stub: 'notStub',
     heatmapHidden: false,
+    labels: labelsOf(a),
     imagerySharp: null,
     averageSpeed: null,
     maxSpeed: null,
@@ -876,6 +885,7 @@ function fitnessScreen(): Result<'fitness.screen'> {
     currentStats: stats(from, to),
   });
   return {
+    hasNewBestEfforts: false,
     blocks: [],
     ftpTrend: {
       ...SUMMARY.ftpTrend,
@@ -934,6 +944,7 @@ function fitnessScreen(): Result<'fitness.screen'> {
         date: day.date,
         intensity: Math.min(4, Math.ceil(day.load / 40)),
         maxDuration: Math.max(0, ...inside.map((a) => a.seconds)),
+        totalDuration: inside.reduce((sum, a) => sum + a.seconds, 0),
         activityCount: inside.length,
       };
     }),
@@ -1185,6 +1196,7 @@ function insights(): Result<'insights.data'> {
     ftpTrend: SUMMARY.ftpTrend,
     runPaceTrend: emptyPace(),
     swimPaceTrend: emptyPace(),
+    recentPrCounts: [{ sportType: 'Ride', count: 1 }],
     recentPrs: [
       {
         sectionId: 'section-0',

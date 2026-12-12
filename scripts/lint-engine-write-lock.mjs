@@ -6,7 +6,7 @@
 // sweep spread over many sessions needs the ground it takes to stay taken.
 //
 // So this is a ratchet, the shape `lint-rgba-literals.mjs` uses.
-// `scripts/engine-write-lock-baseline.json` holds the write-lock takes each
+// `scripts/baselines/engine-write-lock-baseline.json` holds the write-lock takes each
 // file still carries. A file above its baseline fails, a file the baseline
 // never listed fails, and a file the tree has already beaten fails with the
 // number to paste back.
@@ -16,12 +16,12 @@
 // commit rather than a screen read quietly rejoining the queue behind the
 // writer.
 
-import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { treeSources } from './lib/indexedSources.mjs';
 import { withoutTestItems } from './lib/rustTestItems.mjs';
-import { settleRatchet } from './lib/baselineRatchet.mjs';
+import { fileCountRatchet } from './lib/baselineRatchet.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const flagValue = (name, fallback) => {
@@ -29,8 +29,11 @@ const flagValue = (name, fallback) => {
   return i === -1 ? fallback : resolve(process.argv[i + 1]);
 };
 
-const ROOT = flagValue('--root', join(HERE, '..'));
-const BASELINE_FILE = flagValue('--baseline', join(HERE, 'engine-write-lock-baseline.json'));
+const ROOT = guardRoot(import.meta.url);
+const BASELINE_FILE = flagValue(
+  '--baseline',
+  join(HERE, 'baselines', 'engine-write-lock-baseline.json')
+);
 const SRC = join(ROOT, 'modules/veloqrs/rust/veloqrs/src');
 const WRITE = process.argv.includes('--write');
 
@@ -60,45 +63,17 @@ for (const [rel, bytes] of treeSources(ROOT, [relative(ROOT, SRC)])) {
   if (hits > 0) counts[rel] = hits;
 }
 
-const total = () => Object.values(counts).reduce((a, b) => a + b, 0);
-
-if (WRITE) {
-  writeFileSync(BASELINE_FILE, JSON.stringify(counts, null, 2) + '\n');
-  console.log(
-    `Engine write-lock baseline written: ${total()} takes across ${Object.keys(counts).length} files`
-  );
-  process.exit(0);
-}
-
-const baseline = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
-const over = [];
-const under = [];
-for (const [file, n] of Object.entries(counts)) {
-  const allowed = baseline[file] ?? 0;
-  if (n > allowed) over.push([file, n, allowed]);
-  else if (n < allowed) under.push([file, n, allowed]);
-}
-for (const file of Object.keys(baseline)) {
-  if (!(file in counts)) under.push([file, 0, baseline[file]]);
-}
-
-if (over.length === 0 && under.length === 0) {
-  console.log(`Engine write-lock guard: ${total()} takes, all at baseline.`);
-  process.exit(0);
-}
-
-if (over.length > 0) {
-  console.error('More engine write-lock takes than the baseline allows. A screen read that');
-  console.error('only needs SQLite belongs on with_reader, off the lock.\n');
-  for (const [file, n, allowed] of over) {
-    console.error(`  ${file}  ${n}, baseline ${allowed}`);
-  }
-}
 process.exit(
-  settleRatchet({
-    over,
-    under,
-    line: ([file, n, allowed]) => `  ${file}  ${n}, baseline ${allowed}`,
-    writeCommand: 'npm run lint:engine-write-lock -- --write',
+  fileCountRatchet({
+    counts,
+    baselineFile: BASELINE_FILE,
+    label: 'Engine write-lock guard',
+    header: [
+      'More engine write-lock takes than the baseline allows. A screen read that',
+      'only needs SQLite belongs on with_reader, off the lock.',
+      '',
+    ],
+    writeCommand: 'npm run guard -- lint:engine-write-lock --write',
+    write: WRITE,
   })
 );

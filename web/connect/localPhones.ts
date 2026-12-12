@@ -3,7 +3,7 @@
 // such path, so it does not ask: a request there would log a 404 on every visit. A phone listed is
 // a candidate address only: the pairing code and the pinned fingerprint still decide trust.
 
-export const LOCAL_PHONES_PATH = '/local/phones';
+const LOCAL_PHONES_PATH = '/local/phones';
 
 const COMMAND_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
 

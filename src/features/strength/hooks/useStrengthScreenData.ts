@@ -20,7 +20,7 @@ import { trailingWeekRanges } from '@/shared/time/trailingWeeks';
 import { strengthTabState, type StrengthTabState } from '../lib/strengthTabState';
 import { normaliseStrengthProgression, normaliseStrengthSummary } from '../lib/analysis';
 import { demoStrengthActivityIds } from '../lib/demoStrength';
-import { requestFitFile } from './useExerciseSets';
+import { requestFitFile } from '@/shared/native/requestFitFile';
 import type { StrengthPeriod, StrengthScreenData } from '../types';
 
 /**

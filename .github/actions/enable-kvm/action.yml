@@ -1,0 +1,16 @@
+name: Enable KVM
+description: Open /dev/kvm to every user, so the Android emulator a later step starts can hardware-accelerate
+
+# Run after actions/checkout and before the emulator step. The udev rule gives
+# /dev/kvm the kvm group and mode 0666, and the trigger applies it to the device
+# that already exists.
+
+runs:
+  using: composite
+  steps:
+    - name: Enable KVM
+      shell: bash
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm

@@ -1,8 +1,11 @@
 import { settings } from 'veloqrs';
-import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
 
 import { debug } from '@/shared/debug/debug';
+
+import { veloqBackupFolder, veloqSaveDocument, veloqSharedDocuments } from './modules';
+import type { BookmarkedResult } from './modules';
+import { plainPath } from './plainPath';
 
 const log = debug.create('BackupFolder');
 
@@ -28,51 +31,27 @@ export const SHARED_BACKUP_FOLDER = 'Documents/Veloq';
 /** The code the native side throws when a bookmark no longer resolves to a folder it can open. */
 const FOLDER_UNAVAILABLE_CODE = 'ERR_FOLDER_UNAVAILABLE';
 
-/** A call made through the bookmark, and the bookmark to keep when it was refreshed. */
-interface BookmarkedResult {
-  bookmark?: string | null;
-}
-
-interface VeloqBackupFolderModule {
-  bookmarkFolder(uri: string): string;
-  writeToBookmarkedFolder(
-    bookmark: string,
-    from: string,
-    name: string,
-    replace: boolean
-  ): Promise<BookmarkedResult>;
-  listBookmarkedFolder(
-    bookmark: string
-  ): Promise<BookmarkedResult & { files: { name: string; size: number }[] }>;
-  readFromBookmarkedFolder(bookmark: string, name: string, to: string): Promise<BookmarkedResult>;
-  deleteFromBookmarkedFolder(bookmark: string, name: string): Promise<BookmarkedResult>;
-  releaseFolderGrant(uri: string): void;
-  sharedDocumentsSupported?(): boolean;
-  writeSharedDocument(
-    from: string,
-    name: string,
-    mimeType: string,
-    replace: boolean
-  ): Promise<string>;
-  listSharedDocuments(): Promise<{ name: string; size: number }[]>;
-  deleteSharedDocument(name: string): Promise<void>;
-  readSharedDocument(name: string, to: string): Promise<void>;
-  saveDocument(
-    from: string,
-    name: string,
-    mimeType: string,
-    initialTree: string | null
-  ): Promise<boolean>;
-}
-
-function nativeModule(): VeloqBackupFolderModule {
-  const mod = requireOptionalNativeModule<VeloqBackupFolderModule>('VeloqBackupExclusion');
-  if (!mod) throw new Error('The backup folder module is not in this build');
+function inBuild<T>(mod: T | null, what: string): T {
+  if (!mod) throw new Error(`The ${what} module is not in this build`);
   return mod;
 }
 
-function plainPath(path: string): string {
-  return path.startsWith('file://') ? path.slice(7) : path;
+const folderModule = () => inBuild(veloqBackupFolder(), 'backup folder');
+const sharedDocumentsModule = () => inBuild(veloqSharedDocuments(), 'shared documents');
+const saveDocumentModule = () => inBuild(veloqSaveDocument(), 'save document');
+
+/** A bookmark of the iOS folder at `uri`, made while the picker's grant on it is held. */
+export function bookmarkFolderUri(uri: string): string {
+  return folderModule().bookmarkFolder(uri);
+}
+
+/**
+ * Open an iOS folder from its bookmark for the rest of the process. Answers the folder's URL and
+ * the bookmark to keep when the system refreshed it; throws the error `isFolderUnavailableError`
+ * reads when the folder is gone.
+ */
+export function openBookmarkedFolder(bookmark: string): { uri: string; bookmark?: string | null } {
+  return folderModule().openBookmarkedFolder(bookmark);
 }
 
 /** Whether the native side refused because the folder is gone or out of reach. */
@@ -95,11 +74,7 @@ export function canWriteSharedFolder(): boolean {
   if (Platform.OS !== 'android') return false;
   if (settings.getSetting(SETTING_FOLDER_OFF) === '1') return false;
   try {
-    return (
-      requireOptionalNativeModule<VeloqBackupFolderModule>(
-        'VeloqBackupExclusion'
-      )?.sharedDocumentsSupported?.() === true
-    );
+    return veloqSharedDocuments()?.sharedDocumentsSupported() === true;
   } catch {
     return false;
   }
@@ -131,7 +106,7 @@ export function heldBackupFolderName(): string | null {
  * folder held before gives back its Android grant.
  */
 export function holdBackupFolder(uri: string, name: string): void {
-  const reference = Platform.OS === 'ios' ? nativeModule().bookmarkFolder(uri) : uri;
+  const reference = Platform.OS === 'ios' ? folderModule().bookmarkFolder(uri) : uri;
   const previous = heldBackupFolder();
   settings.setSetting(SETTING_FOLDER, reference);
   settings.setSetting(SETTING_FOLDER_NAME, name);
@@ -173,7 +148,12 @@ export async function writeToSharedFolder(
   mimeType: string,
   replace = false
 ): Promise<string> {
-  return await nativeModule().writeSharedDocument(plainPath(from), name, mimeType, replace);
+  return await sharedDocumentsModule().writeSharedDocument(
+    plainPath(from),
+    name,
+    mimeType,
+    replace
+  );
 }
 
 /**
@@ -182,17 +162,17 @@ export async function writeToSharedFolder(
  * reinstall the earlier zips are there but not listed.
  */
 export async function listSharedFolder(): Promise<{ name: string; size: number }[]> {
-  return await nativeModule().listSharedDocuments();
+  return await sharedDocumentsModule().listSharedDocuments();
 }
 
 /** Copy the file `name` out of the shared `Documents/Veloq` to `to`. */
 export async function readFromSharedFolder(name: string, to: string): Promise<void> {
-  await nativeModule().readSharedDocument(name, plainPath(to));
+  await sharedDocumentsModule().readSharedDocument(name, plainPath(to));
 }
 
 /** Delete the file `name` this install wrote to the shared `Documents/Veloq`. */
 export async function deleteFromSharedFolder(name: string): Promise<void> {
-  await nativeModule().deleteSharedDocument(name);
+  await sharedDocumentsModule().deleteSharedDocument(name);
 }
 
 /**
@@ -223,14 +203,14 @@ export async function writeToBookmarkedFolder(
 ): Promise<void> {
   await throughBookmark(
     async (bookmark) =>
-      await nativeModule().writeToBookmarkedFolder(bookmark, plainPath(from), name, replace)
+      await folderModule().writeToBookmarkedFolder(bookmark, plainPath(from), name, replace)
   );
 }
 
 /** The held iOS folder's regular files, by name and size. */
 export async function listBookmarkedFolder(): Promise<{ name: string; size: number }[]> {
   const result = await throughBookmark(
-    async (bookmark) => await nativeModule().listBookmarkedFolder(bookmark)
+    async (bookmark) => await folderModule().listBookmarkedFolder(bookmark)
   );
   return result.files;
 }
@@ -238,14 +218,14 @@ export async function listBookmarkedFolder(): Promise<{ name: string; size: numb
 /** Copy the file `name` out of the held iOS folder to `to`. */
 export async function readFromBookmarkedFolder(name: string, to: string): Promise<void> {
   await throughBookmark(
-    async (bookmark) => await nativeModule().readFromBookmarkedFolder(bookmark, name, plainPath(to))
+    async (bookmark) => await folderModule().readFromBookmarkedFolder(bookmark, name, plainPath(to))
   );
 }
 
 /** Delete the file `name` from the held iOS folder. */
 export async function deleteFromBookmarkedFolder(name: string): Promise<void> {
   await throughBookmark(
-    async (bookmark) => await nativeModule().deleteFromBookmarkedFolder(bookmark, name)
+    async (bookmark) => await folderModule().deleteFromBookmarkedFolder(bookmark, name)
   );
 }
 
@@ -255,7 +235,12 @@ export async function deleteFromBookmarkedFolder(name: string): Promise<void> {
  * Answers false when the screen was backed out of.
  */
 export async function saveToDevice(from: string, name: string, mimeType: string): Promise<boolean> {
-  return await nativeModule().saveDocument(plainPath(from), name, mimeType, heldBackupFolder());
+  return await saveDocumentModule().saveDocument(
+    plainPath(from),
+    name,
+    mimeType,
+    heldBackupFolder()
+  );
 }
 
 /**
@@ -266,9 +251,7 @@ export async function saveToDevice(from: string, name: string, mimeType: string)
 function releaseFolderGrant(uri: string): void {
   if (Platform.OS !== 'android') return;
   try {
-    requireOptionalNativeModule<VeloqBackupFolderModule>(
-      'VeloqBackupExclusion'
-    )?.releaseFolderGrant(uri);
+    veloqBackupFolder()?.releaseFolderGrant(uri);
   } catch (e) {
     log.warn('could not release the grant on', uri, e);
   }

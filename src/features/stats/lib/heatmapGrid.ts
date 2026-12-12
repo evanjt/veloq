@@ -157,10 +157,6 @@ export function cellPosition(col: number, row: number): CellPosition {
  * Every day the grid draws, keyed by its local date, mapped to where it is
  * drawn. Built once alongside the intensities, so a scrub tick is one lookup.
  */
-export function cellPositions(today: Date): Map<string, CellPosition> {
-  return positionsOf(heatmapLayout(today));
-}
-
 export function positionsOf(layout: HeatmapLayout): Map<string, CellPosition> {
   const positions = new Map<string, CellPosition>();
   for (const cell of layout.cells) {

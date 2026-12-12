@@ -74,11 +74,6 @@ export const useTileCacheSettings = create<TileCacheSettingsState>((set) => ({
   },
 }));
 
-/** The current ceiling, for the page builders, which are not components. */
-export function getTileCacheBudgetMb(): number {
-  return useTileCacheSettings.getState().budgetMb;
-}
-
 export async function initialiseTileCacheSettings(): Promise<void> {
   await useTileCacheSettings.getState().initialise();
 }

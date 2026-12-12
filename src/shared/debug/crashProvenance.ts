@@ -14,7 +14,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { FfiInitOutcome } from 'veloqrs';
 
-import { useEngineStatus } from '@/features/routes/stores/EngineStatusStore';
+import { useEngineStatus } from '@/shared/native/engineStatus';
 import { buildCommit, formatVersionLine } from '@/shared/format/buildStamp';
 import { currentEngineReadState } from '@/shared/native/useEngineSubscription';
 

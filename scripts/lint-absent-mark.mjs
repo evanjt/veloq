@@ -13,17 +13,12 @@
 //
 // `src/shared/format/` owns the mark and is exempt, and so are tests.
 
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 // `--root` points the guard at another tree, so the rule itself can be tested.
-const rootFlag = process.argv.indexOf('--root');
-const ROOT =
-  rootFlag === -1
-    ? resolve(dirname(fileURLToPath(import.meta.url)), '..')
-    : resolve(process.argv[rootFlag + 1]);
+const ROOT = guardRoot(import.meta.url);
 
 const OWNER = 'src/shared/format/';
 const MARKS = new Set(['-', '--']);

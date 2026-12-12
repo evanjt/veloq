@@ -18,8 +18,8 @@ import type { Insight, SupportingSection } from '@/types';
 import { SheetContext } from './SheetContext';
 import {
   Button,
-  Card,
   composeAccessibilityLabel,
+  Divider,
   ErrorState,
   PressTarget,
   Stack,
@@ -125,7 +125,7 @@ const SectionAccordionItem = React.memo(function SectionAccordionItem({
   // transition follows the system reduce-motion setting.
   return (
     <Animated.View layout={LinearTransition}>
-      <Card variant="flat" padding="none">
+      <View>
         {/* press-area: a card row with several figures */}
         <PressTarget
           accessibilityRole="button"
@@ -156,20 +156,34 @@ const SectionAccordionItem = React.memo(function SectionAccordionItem({
               </NameText>
             </View>
             <Stack row gap="xs">
-              {bestTime != null ? <Txt role="bodyCompactBold">{bestTime}</Txt> : null}
-              {traversals != null ? (
-                <Txt role="caption" tone="secondary">
-                  {traversals}
-                </Txt>
-              ) : null}
-              {change != null && changeValue != null ? (
-                <Text
-                  testID="section-trend-change"
-                  style={[styles.change, { color: rowTrendColor(Math.sign(changeValue), isDark) }]}
-                >
-                  {change}
-                </Text>
-              ) : null}
+              {/* Each figure sits in a fixed column, so every row's figures share an x and a width. */}
+              <View style={styles.timeColumn}>
+                {bestTime != null ? (
+                  <Txt role="bodyCompactBold" style={styles.figureText}>
+                    {bestTime}
+                  </Txt>
+                ) : null}
+              </View>
+              <View style={styles.traversalsColumn}>
+                {traversals != null ? (
+                  <Txt role="caption" tone="secondary" style={styles.figureText}>
+                    {traversals}
+                  </Txt>
+                ) : null}
+              </View>
+              <View style={styles.changeColumn}>
+                {change != null && changeValue != null ? (
+                  <Text
+                    testID="section-trend-change"
+                    style={[
+                      styles.change,
+                      { color: rowTrendColor(Math.sign(changeValue), isDark) },
+                    ]}
+                  >
+                    {change}
+                  </Text>
+                ) : null}
+              </View>
               <Icon
                 name={rowTrendIcon(section.trend)}
                 size={iconSize.sm}
@@ -204,9 +218,7 @@ const SectionAccordionItem = React.memo(function SectionAccordionItem({
                 testID="section-stream-failure"
               />
             ) : isLoading ? (
-              <Card variant="tinted" padding="sm">
-                <Shimmer width="100%" height={40} borderRadius={8} />
-              </Card>
+              <Shimmer width="100%" height={40} borderRadius={8} />
             ) : records.length > 0 ? (
               <RecentEffortsList records={records} bests={bests} />
             ) : (
@@ -223,7 +235,7 @@ const SectionAccordionItem = React.memo(function SectionAccordionItem({
             />
           </Animated.View>
         ) : null}
-      </Card>
+      </View>
     </Animated.View>
   );
 });
@@ -259,13 +271,15 @@ export const SectionTrendContent = React.memo(function SectionTrendContent({
     <View style={styles.container}>
       <SheetContext heading={context.heading} meta={context.meta} />
 
-      {sections.map((section: SupportingSection) => (
-        <SectionAccordionItem
-          key={sectionRowKey(section)}
-          section={section}
-          expanded={expandedIds.has(sectionRowKey(section))}
-          onToggle={handleToggle}
-        />
+      {sections.map((section: SupportingSection, index: number) => (
+        <React.Fragment key={sectionRowKey(section)}>
+          {index > 0 ? <Divider /> : null}
+          <SectionAccordionItem
+            section={section}
+            expanded={expandedIds.has(sectionRowKey(section))}
+            onToggle={handleToggle}
+          />
+        </React.Fragment>
       ))}
     </View>
   );
@@ -307,9 +321,26 @@ const styles = StyleSheet.create({
   sectionNameDark: {
     color: darkColors.textPrimary,
   },
+  timeColumn: {
+    width: 72,
+    alignItems: 'flex-end',
+  },
+  traversalsColumn: {
+    width: 96,
+    alignItems: 'flex-end',
+  },
+  changeColumn: {
+    width: 60,
+    alignItems: 'flex-end',
+  },
+  figureText: {
+    fontVariant: ['tabular-nums'],
+    textAlign: 'right',
+  },
   change: {
     ...typography.captionBold,
     fontVariant: ['tabular-nums'],
+    textAlign: 'right',
   },
   expandedContent: {
     paddingHorizontal: spacing.sm,

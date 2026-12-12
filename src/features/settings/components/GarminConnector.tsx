@@ -14,7 +14,12 @@ import { ExternalLinkRow } from '@/shared/ui/ExternalLinkRow';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { confirmAction } from '@/shared/ui/dialog';
-import { usePermissionUpgrade, useWriteAccessMissing } from '@/features/recording';
+import {
+  UseApiKeyButton,
+  usePermissionUpgrade,
+  useSwitchToApiKey,
+  useWriteAccessMissing,
+} from '@/features/recording';
 import {
   GARMIN_FORUM_THREAD,
   GARMIN_KEY_PAGE,
@@ -29,7 +34,7 @@ import {
   saveGarminAutoSwap,
   type GarminChoices,
   type GarminConnectorState,
-} from '../lib/garminConnector';
+} from '../lib/garmin/garminConnector';
 import { useExperimental } from '../lib/experimental';
 import { SettingsCard } from './SettingsCard';
 
@@ -63,7 +68,8 @@ export function GarminConnector() {
   const palette = isDark ? darkColors : colors;
   const garminUpdateOn = useExperimental('garminUpdate');
   const { data: athlete } = useAthlete();
-  const { upgradePermissions } = usePermissionUpgrade();
+  const { upgradePermissions, error: upgradeError, offersApiKey } = usePermissionUpgrade();
+  const apiKey = useSwitchToApiKey();
   const writeAccessMissing = useWriteAccessMissing();
   // With no intervals.icu account there is nothing to read its Garmin switches
   // from, no write permission to ask for and no copy of a ride to replace, and
@@ -217,6 +223,9 @@ export function GarminConnector() {
     : status !== null && status !== GarminKeyStatus.Connected
       ? STATUS_KEY[status]
       : null;
+  // The sign-out's own failure comes first, so a failed attempt to use an API key
+  // is shown rather than the upgrade failure that was already on the card.
+  const permissionFailure = apiKey.error ?? upgradeError;
 
   return (
     <SettingsCard>
@@ -372,6 +381,26 @@ export function GarminConnector() {
                   }
                   testID="garmin-auto-swap-switch"
                 />
+              ) : null}
+              {permissionFailure !== null || offersApiKey ? (
+                <View style={styles.content}>
+                  {permissionFailure !== null ? (
+                    <StatusLine
+                      tone="error"
+                      message={permissionFailure}
+                      testID="garmin-permission-failure"
+                    >
+                      <Text style={{ color: palette.textPrimary }}>{permissionFailure}</Text>
+                    </StatusLine>
+                  ) : null}
+                  {offersApiKey ? (
+                    <UseApiKeyButton
+                      onPress={apiKey.switchToApiKey}
+                      small
+                      testID="garmin-use-api-key"
+                    />
+                  ) : null}
+                </View>
               ) : null}
             </>
           ) : null}

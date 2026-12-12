@@ -6,7 +6,7 @@
 //! This times `set_route_representative` on routes of 5, 20 and 60 members at
 //! 2,100 points a track, beside the brute-force kernel over the same pairs, and
 //! takes the peak heap the choice adds. The distance evaluations per choice
-//! are pinned by the unit tests beside `persistence/track_index.rs`, which
+//! are pinned by the unit tests beside `sections/track_index.rs` (`src/sections`), which
 //! hold them under a tree descent per point.
 //!
 //! The corpus is synthetic: each member is one corridor offset by half a metre

@@ -13,10 +13,9 @@
 // Usage: node scripts/lint-connect-day-format.mjs [--root DIR]
 
 import { treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const args = process.argv.slice(2);
-const rootAt = args.indexOf('--root');
-const root = rootAt === -1 ? process.cwd() : args[rootAt + 1];
+const root = guardRoot(import.meta.url);
 
 const OWNERS = new Set(['web/connect/format.ts', 'web/connect/map/view.ts']);
 const ISO_DAY_SLICE = /\.slice\(0, ?10\)/;
@@ -39,16 +38,6 @@ const ALLOWED = [
     why: 'the ISO day a retired row carries, which SectionsPage writes through dayTextOf',
   },
   {
-    file: 'web/connect/dashboard.ts',
-    start: 'const first = Date.parse(`${start.slice(0, 10)}T00:00:00Z`);',
-    why: 'parses the start day of a span to step through its days',
-  },
-  {
-    file: 'web/connect/dashboard.ts',
-    start: 'new Date(first + n * 86_400_000).toISOString().slice(0, 10)',
-    why: 'the day keys a span steps through, matched against the activities',
-  },
-  {
     file: 'web/connect/fitnessOverlay.ts',
     start:
       'const dayOfWall = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);',
@@ -65,14 +54,30 @@ const ALLOWED = [
     why: 'the ISO day of a decoupling row, which FitnessPane writes through dayTextOf',
   },
   {
-    file: 'web/connect/charts/Calendar.tsx',
-    start: 'new Date(Date.parse(date) + n * 86_400_000).toISOString().slice(0, 10);',
-    why: 'day-key arithmetic for the heatmap cells',
-  },
-  {
     file: 'web/connect/pages/FitnessPane.tsx',
     start: 'x={dateAxis(sorted.map((dot) => dot.startDateLocal.slice(0, 10)))}',
     why: 'the ISO day values an axis is built from; the axis writes its own labels',
+  },
+  {
+    file: 'web/connect/curves.ts',
+    start:
+      'new Date(Date.parse(`${day}T00:00:00Z`) - back * 86_400_000).toISOString().slice(0, 10);',
+    why: 'the ISO day a period token resolves to, a request key and never shown',
+  },
+  {
+    file: 'web/connect/periods.ts',
+    start: 'const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10);',
+    why: 'the ISO day of a period boundary, a request key and never shown',
+  },
+  {
+    file: 'web/connect/sectionsList.ts',
+    start: 'date: corridor.createdAt.slice(0, 10),',
+    why: 'the ISO day a named row carries, which SectionsPage writes through dayTextOf',
+  },
+  {
+    file: 'web/connect/volume.ts',
+    start: 'const dayText = (ms: number): string => new Date(ms).toISOString().slice(0, 10);',
+    why: 'the ISO day key of a volume bucket, the wire value of the ask and never shown',
   },
 ];
 

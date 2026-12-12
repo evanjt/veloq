@@ -36,7 +36,7 @@ import type { Period } from '@/shared/app/period';
 /** The separator a Peek line draws between its parts. */
 const PEEK_SEPARATOR = ' · ';
 
-export interface SectionHeaderProps {
+interface SectionHeaderProps {
   section: FrequentSection;
   activityColor: string;
   iconName: MaterialIconName;

@@ -1,83 +1,46 @@
-const COMPONENTS = new Set([
-  'ActivityStatsCard',
-  'BatteryOptimisationNudge',
-  'ControlBar',
-  'DataFieldGrid',
-  'ConnectedDataFieldGrid',
-  'GrantAccessButton',
-  'IndoorDisplay',
-  'ManualEntry',
-  'OutsideAppNotice',
-  'PendingUploadsCard',
-  'PermissionUpgradeBanner',
-  'RecordFAB',
-  'RecordingCloseButton',
-  'RecordingGate',
-  'RecordingMap',
-  'RecordingReturnPill',
-  'RecordingTitle',
-  'ReviewMapHero',
-  'RpeSlider',
-  'SaveErrorBanner',
-  'StatusSlot',
-  'StrengthRecorder',
-  'TimerHeader',
-  'UnlockTrack',
-  'UploadPermissionNotice',
-  'WorkoutGuide',
+import * as fs from 'fs';
+import * as path from 'path';
+
+const BARREL = path.join(__dirname, '../../features/recording/index.ts');
+
+// Keys that module interop, promise resolution and pretty-format probe on any object. They answer
+// undefined rather than naming a barrel export.
+const INTEROP_PROBES = new Set([
+  '__esModule',
+  'default',
+  'then',
+  'asymmetricMatch',
+  'toJSON',
+  '$$typeof',
+  'nodeType',
+  'constructor',
 ]);
 
-const SOURCES: Record<string, string> = {
-  styles: 'RecordingScreen.styles',
-  generatedActivityName: 'hooks/useActivityNameGeneration',
-  useRecordingPreferences: 'stores/RecordingPreferencesStore',
-  initialiseRecordingPreferences: 'stores/RecordingPreferencesStore',
-  useClock: 'hooks/useTimer',
-  useRecordingStore: 'stores/RecordingStore',
-  CALORIES_ASSUMED_AGE: 'hooks/useCaloriesWeight',
-  SENSOR_STALE_MS: 'stores/RecordingStore',
-  useRecordingLiveStore: 'stores/RecordingLiveStore',
-  useUploadPermissionStore: 'stores/UploadPermissionStore',
-  initialiseUploadPermission: 'stores/UploadPermissionStore',
-  useLibrarySports: 'hooks/useLibrarySports',
-  defaultEntrySport: 'lib/recordEntry',
-  entrySportChips: 'lib/recordEntry',
-  recordingEntryHref: 'lib/recordEntry',
-  getRecordingMode: 'lib/recordingModes',
-  parsePairedEventId: 'lib/recordingModes',
-  parseRecordingType: 'lib/recordingModes',
-  screenRecordingMode: 'lib/recordingModes',
-  ALL_DATA_FIELDS: 'lib/dataFields',
-  fieldsForMode: 'lib/dataFields',
-  latestSportInMode: 'lib/dataFields',
-  movingSecondsAtIndex: 'lib/pausedTime',
-  reviewMapHeight: 'lib/reviewMapHeight',
-  MAX_DATA_FIELDS: 'lib/dataFields',
-  recordingActions: 'lib/recordingActions',
-  recordingStats: 'lib/recordingStats',
-  uploadStatusTone: 'lib/uploadStatusTone',
-  installRecordingSession: 'lib/recordingSession',
-  discardReviewedRecording: 'lib/discardReview',
-  resumeStoppedRecording: 'lib/resumeStoppedRecording',
-  sessionReturnRoute: 'lib/sessionReturnRoute',
-  shareRecordingFit: 'lib/shareRecordingFit',
-  recordingBackAction: 'lib/recordingBackAction',
-  promptInterruptedRecording: 'lib/interruptedRecording',
-  armSystemRecordingPath: 'lib/armCountdown',
-  canStartAfterScopeWarning: 'lib/armCountdown',
-  adoptOwnerlessRecordings: 'lib/storage/recordingLibrary',
-  getVisibleRecording: 'lib/storage/recordingLibrary',
-  recordingFitExists: 'lib/storage/recordingLibrary',
-  holdRecordingsOfOtherAthletes: 'lib/storage/recordingLibrary',
-  startUploadQueue: 'lib/upload/startUploadQueue',
-  adoptOwnerlessRecordingBackup: 'lib/storage/recordingBackup',
-  settleOwnerlessAdoptions: 'lib/storage/recordingBackup',
-  readRecordingTrack: 'lib/storage/recordingTrack',
-  useVisibleRecording: 'hooks/useRecordingLibrary',
-  resumeHeldRecordingForAthlete: 'lib/holdRecordingOnSignOut',
-  holdRecordingOnSignOut: 'lib/holdRecordingOnSignOut',
-  heldRideStart: 'lib/holdRecordingOnSignOut',
-};
+// The barrel is the only owner of which module exports each name. Every `export { ... } from
+// './x'` clause contributes its runtime names, `export type` and `type` specifiers are erased
+// and skipped.
+function barrelExportModules(source: string): Map<string, string> {
+  const modules = new Map<string, string>();
+  const clause = /export\s+(type\s+)?\{([^}]*)\}\s*from\s*'(\.\/[^']+)'/g;
+  let match: RegExpExecArray | null;
+  while ((match = clause.exec(source)) !== null) {
+    if (match[1]) continue;
+    const module = match[3].replace(/^\.\//, '');
+    for (const specifier of match[2].split(',')) {
+      const text = specifier.trim();
+      if (!text || text.startsWith('type ')) continue;
+      const name = text.split(/\s+as\s+/).pop() as string;
+      modules.set(name, module);
+    }
+  }
+  return modules;
+}
+
+const MODULES = barrelExportModules(fs.readFileSync(BARREL, 'utf8'));
+
+function isInteropProbe(name: string): boolean {
+  return INTEROP_PROBES.has(name) || name.startsWith('@@');
+}
 
 export function withRecordingOverrides(
   overrides: Record<string, unknown> = {}
@@ -86,12 +49,10 @@ export function withRecordingOverrides(
     get(target, name) {
       if (typeof name !== 'string') return undefined;
       if (Object.prototype.hasOwnProperty.call(target, name)) return target[name];
-      const source =
-        SOURCES[name] ??
-        (COMPONENTS.has(name) ? `components/${name}` : undefined) ??
-        (name.startsWith('use') ? `hooks/${name}` : undefined);
-      if (!source) return undefined;
-      return require(`@/features/recording/${source}`)[name];
+      const module = MODULES.get(name);
+      if (module !== undefined) return require(`@/features/recording/${module}`)[name];
+      if (isInteropProbe(name)) return undefined;
+      throw new Error(`"${name}" is not a runtime export of src/features/recording/index.ts`);
     },
   });
 }

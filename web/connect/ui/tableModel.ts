@@ -12,7 +12,7 @@ export const VIRTUALISE_PAST = 200;
 export const ROW_HEIGHT = 32;
 
 /** The rows mounted above and below the visible ones, so a fast scroll shows no gap. */
-export const OVERSCAN = 8;
+const OVERSCAN = 8;
 
 /** The viewport height assumed before the scroll box has been measured. */
 export const DEFAULT_VIEWPORT = 640;
@@ -138,6 +138,16 @@ export function moveActive(active: number | null, count: number, key: string): n
   }
 }
 
+/**
+ * What a key does to a row's expansion: true opens it, false closes it, null leaves it. Right on
+ * an open row and Left on a closed one do nothing.
+ */
+export function expansionKey(key: string, open: boolean): boolean | null {
+  if (key === 'ArrowRight' && !open) return true;
+  if (key === 'ArrowLeft' && open) return false;
+  return null;
+}
+
 export type Window = { start: number; end: number };
 
 /**
@@ -180,11 +190,6 @@ export interface TableStorage {
 }
 
 const storageKey = (table: string) => `veloq-connect-columns:${table}`;
-
-/** The column keys this browser hid in one table; none when nothing valid is kept. */
-export function readHidden(storage: TableStorage | null, table: string): string[] {
-  return storedHidden(storage, table) ?? [];
-}
 
 /**
  * The hidden columns the browser kept for one table, or null when it has kept none. A

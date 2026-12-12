@@ -6,7 +6,7 @@ import type { FfiBackupScreenData } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { formatFullDate } from '@/shared/format/format';
-import { carrierName } from '@/features/settings/lib/restorePoints';
+import { carrierName } from '@/features/settings/lib/backup/restorePoints';
 import { settingsStyles } from './settingsStyles';
 
 /** The fields of the engine's backup screen read that the status line prints. */
@@ -33,7 +33,7 @@ function backupStatusText(
   const date = formatFullDate(new Date(status.lastBackupAt));
   const destinations = status.destinations
     .map((destination) =>
-      destination.id === 'device' ? t('backup.statusDevice') : carrierName(t, destination.id)
+      destination.id === 'device' ? t('backupDestinations.device') : carrierName(t, destination.id)
     )
     .join(', ');
   const parts = [

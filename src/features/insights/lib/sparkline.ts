@@ -1,3 +1,4 @@
+import type { RoutePath } from '@/shared/app/navigation';
 import type { HistoryMark, HistorySeries, InsightHistory, SeriesPoint } from '../types';
 
 type SeriesKind = 'timeline' | 'sparkline' | 'bars';
@@ -36,9 +37,9 @@ export const HISTORY_MIN_POINTS = 6;
 export function sparkline(
   points: SeriesPoint[] | undefined,
   label: string,
-  target: string,
+  target: RoutePath,
   { kind = 'sparkline', mark, format, unit, marksOnSamples }: SparklineOptions = {}
-): { history?: InsightHistory; dataTarget: string } {
+): { history?: InsightHistory; dataTarget: RoutePath } {
   if (!points || points.length < HISTORY_MIN_POINTS) return { dataTarget: target };
   const series: HistorySeries[] = [
     {

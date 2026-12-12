@@ -1,16 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
-import {
-  Card,
-  Row,
-  RowDivider,
-  ScreenSafeAreaView,
-  ScreenScrollView,
-  SectionTitle,
-  SwitchRow,
-  NavRow,
-} from '@/shared/ui';
+import { Row, RowDivider, ScreenSafeAreaView, SectionTitle, SwitchRow, NavRow } from '@/shared/ui';
 import { ToggleButton } from '@/shared/ui/Button';
 import { Stepper, type StepperScale } from '@/shared/ui/Stepper';
 import { useTranslation } from 'react-i18next';
@@ -23,6 +14,8 @@ import {
   formatElevation,
 } from '@/shared/format/format';
 import { colors, darkColors, spacing, typography } from '@/theme';
+import { SettingsCard, SettingsScreen } from '@/features/settings';
+import { settingsStyles } from '@/features/settings/components/settingsStyles';
 import { navigateTo } from '@/shared/app/navigation';
 import {
   ACCURACY_REJECT_BOUNDS_M,
@@ -39,7 +32,7 @@ import {
 import { SCREEN_HEADERS, headerTitleOf } from '@/shared/app/screenHeaders';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { getSetting, setSetting } from '@/shared/storage';
-import { DEFAULT_AUTO_PAUSE_KMH, type SportCategory } from '@/shared/recording';
+import { DEFAULT_AUTO_PAUSE_KMH, type SportCategory } from '@/features/recording/light';
 
 const GPS_MODES: GpsAccuracyMode[] = ['high', 'balanced', 'batterySaver'];
 
@@ -158,193 +151,199 @@ function RecordingSettingsScreenContent() {
 
   return (
     <ScreenSafeAreaView testID="recording-settings-screen">
-      <ScreenScrollView contentContainerStyle={styles.scrollContent}>
-        <SectionTitle level="group" testID="recording-group-gps">
+      <SettingsScreen>
+        <SectionTitle level="group" style={settingsStyles.groupLabel} testID="recording-group-gps">
           {t('recording.settingsGps')}
         </SectionTitle>
-        <View style={styles.section}>
-          <Card variant="flat">
-            <Text style={[styles.rowLabel, { color: textPrimary }]}>
-              {t('recording.gpsMode', 'GPS accuracy')}
-            </Text>
-            <Text style={[styles.rowDescription, { color: textSecondary }]}>
-              {t(
-                'recording.gpsModeDescription',
-                'Higher accuracy records more points and uses more battery.'
-              )}
-            </Text>
-            <View style={styles.gpsModeRow}>
-              {GPS_MODES.map((mode) => (
-                <ToggleButton
-                  key={mode}
-                  testID={`settings-gps-mode-${mode}`}
-                  style={styles.gpsModeChip}
-                  label={t(`recording.gpsModes.${mode}`)}
-                  selected={gpsAccuracyMode === mode}
-                  onPress={() => handleSelectGpsMode(mode)}
-                />
-              ))}
-            </View>
-
-            <RowDivider inset="none" />
-            <Row inset="none">
-              <View style={styles.switchLabelBlock}>
-                <Text style={[styles.rowLabel, { color: textPrimary }]}>
-                  {t('recording.accuracyFilter', 'Accuracy filter')}
-                </Text>
-                <Text style={[styles.rowDescription, { color: textSecondary }]}>
-                  {t(
-                    'recording.accuracyFilterDescription',
-                    'Discard GPS points less accurate than this.'
-                  )}
-                </Text>
-              </View>
-              <Stepper
-                testID="settings-accuracy-filter"
-                accessibilityLabel={t('recording.accuracyFilter', 'Accuracy filter')}
-                decrementLabel={t('recording.accuracyFilterDecrease')}
-                incrementLabel={t('recording.accuracyFilterIncrease')}
-                value={accuracyRejectThreshold}
-                {...ACCURACY_REJECT_BOUNDS_M}
-                scale={ACCURACY_SCALE[unitSystem]}
-                format={formatAccuracy}
-                onChange={handleSetAccuracyFilter}
+        <SettingsCard padding="md">
+          <NavRow
+            inset="none"
+            testID="settings-data-fields-link"
+            icon="view-grid-outline"
+            title={headerTitleOf(SCREEN_HEADERS['recording-data-fields'], t)}
+            subtitle={fieldsSummary}
+            onPress={() => navigateTo('/recording-data-fields')}
+          />
+          <RowDivider inset="none" />
+          <Text style={[styles.rowLabel, { color: textPrimary }]}>
+            {t('recording.gpsMode', 'GPS accuracy')}
+          </Text>
+          <Text style={[styles.rowDescription, { color: textSecondary }]}>
+            {t(
+              'recording.gpsModeDescription',
+              'Higher accuracy records more points and uses more battery.'
+            )}
+          </Text>
+          <View style={styles.gpsModeRow}>
+            {GPS_MODES.map((mode) => (
+              <ToggleButton
+                key={mode}
+                testID={`settings-gps-mode-${mode}`}
+                style={styles.gpsModeChip}
+                label={t(`recording.gpsModes.${mode}`)}
+                selected={gpsAccuracyMode === mode}
+                onPress={() => handleSelectGpsMode(mode)}
               />
-            </Row>
+            ))}
+          </View>
 
-            <RowDivider inset="none" />
-            <SwitchRow
-              inset="none"
-              title={t('recording.keepAwake', 'Keep screen awake')}
-              description={t(
-                'recording.keepAwakeDescription',
-                'Prevent the screen from sleeping during recording.'
-              )}
-              value={keepAwakeEnabled}
-              onValueChange={handleToggleKeepAwake}
-              testID="settings-keep-awake"
+          <RowDivider inset="none" />
+          <Row inset="none">
+            <View style={styles.switchLabelBlock}>
+              <Text style={[styles.rowLabel, { color: textPrimary }]}>
+                {t('recording.accuracyFilter', 'Accuracy filter')}
+              </Text>
+              <Text style={[styles.rowDescription, { color: textSecondary }]}>
+                {t(
+                  'recording.accuracyFilterDescription',
+                  'Discard GPS points less accurate than this.'
+                )}
+              </Text>
+            </View>
+            <Stepper
+              compact
+              testID="settings-accuracy-filter"
+              accessibilityLabel={t('recording.accuracyFilter', 'Accuracy filter')}
+              decrementLabel={t('recording.accuracyFilterDecrease')}
+              incrementLabel={t('recording.accuracyFilterIncrease')}
+              value={accuracyRejectThreshold}
+              {...ACCURACY_REJECT_BOUNDS_M}
+              scale={ACCURACY_SCALE[unitSystem]}
+              format={formatAccuracy}
+              onChange={handleSetAccuracyFilter}
             />
-          </Card>
-        </View>
+          </Row>
 
-        <SectionTitle level="group" testID="recording-group-auto-pause">
+          <RowDivider inset="none" />
+          <SwitchRow
+            inset="none"
+            title={t('recording.keepAwake', 'Keep screen awake')}
+            description={t(
+              'recording.keepAwakeDescription',
+              'Prevent the screen from sleeping during recording.'
+            )}
+            value={keepAwakeEnabled}
+            onValueChange={handleToggleKeepAwake}
+            testID="settings-keep-awake"
+          />
+        </SettingsCard>
+
+        <SectionTitle
+          level="group"
+          style={settingsStyles.groupLabel}
+          testID="recording-group-auto-pause"
+        >
           {t('recording.settingsAutoPause')}
         </SectionTitle>
-        <View style={styles.section}>
-          <Card variant="flat">
-            <SwitchRow
-              inset="none"
-              title={t('recording.settingsAutoPause')}
-              value={autoPauseEnabled}
-              onValueChange={handleToggleAutoPause}
-              testID="settings-auto-pause"
-            />
+        <SettingsCard padding="md">
+          <SwitchRow
+            inset="none"
+            title={t('recording.settingsAutoPause')}
+            value={autoPauseEnabled}
+            onValueChange={handleToggleAutoPause}
+            testID="settings-auto-pause"
+          />
 
-            {autoPauseEnabled ? (
-              <View style={styles.thresholdList}>
-                <RowDivider inset="none" />
-                <Row inset="none">
-                  <Text style={[styles.rowLabel, { color: textPrimary }]}>
-                    {t('recording.autoPauseDelay', 'Auto-pause delay')}
-                  </Text>
-                  <Stepper
-                    testID="settings-auto-pause-delay"
-                    accessibilityLabel={t('recording.autoPauseDelay', 'Auto-pause delay')}
-                    decrementLabel={t('recording.autoPauseDelayDecrease')}
-                    incrementLabel={t('recording.autoPauseDelayIncrease')}
-                    value={autoPauseDurationMs}
-                    {...AUTO_PAUSE_DURATION_BOUNDS_MS}
-                    scale={DELAY_SCALE}
-                    format={formatDelay}
-                    onChange={handleSetAutoPauseDelay}
-                  />
-                </Row>
-                <Text style={[styles.thresholdTitle, { color: textSecondary }]}>
-                  {t('recording.settingsAutoPauseThreshold')}
+          {autoPauseEnabled ? (
+            <View>
+              <RowDivider inset="none" />
+              <Row inset="none">
+                <Text style={[styles.rowLabel, { color: textPrimary }]}>
+                  {t('recording.autoPauseDelay', 'Auto-pause delay')}
                 </Text>
-                {SPORT_THRESHOLDS.map((sport) => {
-                  const value = autoPauseThresholds[sport.key] ?? DEFAULT_AUTO_PAUSE_KMH[sport.key];
-                  const sportLabel = t(sport.labelKey, sport.fallback);
-                  return (
-                    <React.Fragment key={sport.key}>
-                      <RowDivider inset="none" />
-                      <Row inset="none" testID={`settings-threshold-${sport.key}`}>
-                        <Text style={[styles.rowLabel, { color: textPrimary }]}>{sportLabel}</Text>
-                        <Stepper
-                          testID={`settings-threshold-${sport.key}`}
-                          accessibilityLabel={sportLabel}
-                          decrementLabel={t('recording.speedThresholdDecrease', {
-                            sport: sportLabel,
-                          })}
-                          incrementLabel={t('recording.speedThresholdIncrease', {
-                            sport: sportLabel,
-                          })}
-                          value={value}
-                          {...AUTO_PAUSE_THRESHOLD_BOUNDS_KMH}
-                          scale={THRESHOLD_SCALE[unitSystem]}
-                          format={formatThreshold}
-                          onChange={(kmh) => handleSetThreshold(sport.key, kmh)}
-                        />
-                      </Row>
-                    </React.Fragment>
-                  );
-                })}
-              </View>
-            ) : null}
-          </Card>
-        </View>
+                <Stepper
+                  compact
+                  testID="settings-auto-pause-delay"
+                  accessibilityLabel={t('recording.autoPauseDelay', 'Auto-pause delay')}
+                  decrementLabel={t('recording.autoPauseDelayDecrease')}
+                  incrementLabel={t('recording.autoPauseDelayIncrease')}
+                  value={autoPauseDurationMs}
+                  {...AUTO_PAUSE_DURATION_BOUNDS_MS}
+                  scale={DELAY_SCALE}
+                  format={formatDelay}
+                  onChange={handleSetAutoPauseDelay}
+                />
+              </Row>
+              <RowDivider inset="none" />
+              <SectionTitle
+                level="group"
+                inset={false}
+                testID="recording-speed-threshold"
+                style={styles.thresholdTitle}
+              >
+                {t('recording.settingsAutoPauseThreshold')}
+              </SectionTitle>
+              {SPORT_THRESHOLDS.map((sport, index) => {
+                const value = autoPauseThresholds[sport.key] ?? DEFAULT_AUTO_PAUSE_KMH[sport.key];
+                const sportLabel = t(sport.labelKey, sport.fallback);
+                return (
+                  <React.Fragment key={sport.key}>
+                    {index > 0 ? <RowDivider inset="none" /> : null}
+                    <Row inset="none" testID={`settings-threshold-${sport.key}`}>
+                      <Text style={[styles.rowLabel, { color: textPrimary }]}>{sportLabel}</Text>
+                      <Stepper
+                        compact
+                        testID={`settings-threshold-${sport.key}`}
+                        accessibilityLabel={sportLabel}
+                        decrementLabel={t('recording.speedThresholdDecrease', {
+                          sport: sportLabel,
+                        })}
+                        incrementLabel={t('recording.speedThresholdIncrease', {
+                          sport: sportLabel,
+                        })}
+                        value={value}
+                        {...AUTO_PAUSE_THRESHOLD_BOUNDS_KMH}
+                        scale={THRESHOLD_SCALE[unitSystem]}
+                        format={formatThreshold}
+                        onChange={(kmh) => handleSetThreshold(sport.key, kmh)}
+                      />
+                    </Row>
+                  </React.Fragment>
+                );
+              })}
+            </View>
+          ) : null}
+        </SettingsCard>
 
-        <SectionTitle level="group" testID="recording-group-upload">
+        <SectionTitle
+          level="group"
+          style={settingsStyles.groupLabel}
+          testID="recording-group-upload"
+        >
           {t('recording.settingsUpload')}
         </SectionTitle>
-        <View style={styles.section}>
-          <Card testID="settings-upload-card" variant="flat">
-            <SwitchRow
-              inset="none"
-              title={t('recording.autoUpload', 'Auto-upload')}
-              description={t(
-                'recording.autoUploadDescription',
-                'Uploads recordings to intervals.icu when you save them. When off, they stay on this device until you upload them.'
-              )}
-              value={autoUploadEnabled}
-              onValueChange={handleToggleAutoUpload}
-              testID="settings-auto-upload"
-            />
-            <RowDivider inset="none" />
-            <SwitchRow
-              inset="none"
-              title={t('recording.strengthSummary', 'Strength summary')}
-              description={t(
-                'recording.strengthSummaryDescription',
-                'Adds the exercises, sets, reps and weights of a strength session to its description on intervals.icu.'
-              )}
-              value={strengthSummary}
-              onValueChange={handleToggleStrengthSummary}
-              testID="settings-strength-summary"
-            />
-            <UploadPermissionNotice />
-          </Card>
-        </View>
-
-        <View style={styles.section}>
-          <Card variant="flat" padding="none">
-            <NavRow
-              testID="settings-data-fields-link"
-              icon="view-grid-outline"
-              title={headerTitleOf(SCREEN_HEADERS['recording-data-fields'], t)}
-              subtitle={fieldsSummary}
-              onPress={() => navigateTo('/recording-data-fields')}
-            />
-          </Card>
-        </View>
-      </ScreenScrollView>
+        <SettingsCard testID="settings-upload-card" padding="md">
+          <SwitchRow
+            inset="none"
+            title={t('recording.autoUpload', 'Auto-upload')}
+            description={t(
+              'recording.autoUploadDescription',
+              'Uploads recordings to intervals.icu when you save them. When off, they stay on this device until you upload them.'
+            )}
+            value={autoUploadEnabled}
+            onValueChange={handleToggleAutoUpload}
+            testID="settings-auto-upload"
+          />
+          <RowDivider inset="none" />
+          <SwitchRow
+            inset="none"
+            title={t('recording.strengthSummary', 'Strength summary')}
+            description={t(
+              'recording.strengthSummaryDescription',
+              'Adds the exercises, sets, reps and weights of a strength session to its description on intervals.icu.'
+            )}
+            value={strengthSummary}
+            onValueChange={handleToggleStrengthSummary}
+            testID="settings-strength-summary"
+          />
+          <UploadPermissionNotice />
+        </SettingsCard>
+      </SettingsScreen>
     </ScreenSafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollContent: { paddingTop: spacing.sm },
-  section: { paddingHorizontal: spacing.md, marginBottom: spacing.lg },
   rowLabel: { ...typography.body, flex: 1 },
   switchLabelBlock: { flex: 1, marginRight: spacing.md },
   rowDescription: { ...typography.caption, marginTop: spacing.xxs },
@@ -355,8 +354,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   gpsModeChip: { flex: 1 },
-  thresholdList: { marginTop: spacing.md },
-  thresholdTitle: { ...typography.caption, marginTop: spacing.md, marginBottom: spacing.sm },
+  thresholdTitle: { marginTop: spacing.md },
 });
 
 export default withScreenBoundary(RecordingSettingsScreenContent, 'RecordingSettings');

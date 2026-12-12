@@ -320,11 +320,15 @@ export function SectionDeltaChart({
           <ChartLabel>{formatDistance(sectionLengthM, isMetric)}</ChartLabel>
         </View>
       </ChartSurface>
-      {scrubReading !== null && (
-        <ChartLabel testID="section-delta-scrub" style={styles.caption}>
-          {scrubReading}
-        </ChartLabel>
-      )}
+      {/* The reading keeps its row while idle, so a scrub never changes the panel's height. */}
+      <ChartLabel
+        testID="section-delta-scrub"
+        style={styles.caption}
+        accessibilityElementsHidden={scrubReading === null}
+        importantForAccessibility={scrubReading === null ? 'no-hide-descendants' : 'auto'}
+      >
+        {scrubReading ?? ' '}
+      </ChartLabel>
       <ChartLabel testID="section-delta-caption" style={styles.caption}>
         {legend}
       </ChartLabel>

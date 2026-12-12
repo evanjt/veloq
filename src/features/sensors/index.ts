@@ -1,7 +1,7 @@
 export { useSensorSession } from './hooks/useSensorSession';
 export { useSensorIssue } from './hooks/useSensorIssue';
 export { useEntrySensors } from './hooks/useEntrySensors';
-export { SessionSensorList } from './components/SessionSensorList';
+export { AddSensorChip, SessionSensorList } from './components/SessionSensorList';
 export { SensorRow } from './components/SensorRow';
 export { FORMAT_SAMPLE } from './lib/sensorDisplay';
 export { useSensorStore, initialiseKnownSensors } from './store';
@@ -17,7 +17,7 @@ export {
   turnOnBluetooth,
 } from './lib/sensorManager';
 export { readSensorLinkReport } from './lib/sensorLinkTrace';
-export { displayedSensorSource, metricsSuppliedBy } from './lib/sensorSource';
+export { displayedSensorSource, liveSamplesFor, metricsSuppliedBy } from './lib/sensorSource';
 export type * from './types';
 export {
   canReconnect,

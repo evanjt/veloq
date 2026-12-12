@@ -34,8 +34,8 @@ jest.mock('@/features/sensors', () =>
 jest.mock('@/shared/app/useAthlete', () =>
   require('../__shared__/screenChromeHarness').chromeMock('@/shared/app/useAthlete')
 );
-jest.mock('@/shared/storage/gpsStorage', () =>
-  require('../__shared__/screenChromeHarness').chromeMock('@/shared/storage/gpsStorage')
+jest.mock('@/shared/storage/librarySize', () =>
+  require('../__shared__/screenChromeHarness').chromeMock('@/shared/storage/librarySize')
 );
 jest.mock('@/features/routes/hooks/useNamedCorridors', () =>
   require('../__shared__/screenChromeHarness').chromeMock(
@@ -58,9 +58,7 @@ jest.mock('@/features/recording/hooks/useRecordingLibrary', () =>
   )
 );
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKey());
-jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('@/shared/app/TopSafeAreaContext', () => ({
   ...jest.requireActual('@/shared/app/TopSafeAreaContext'),

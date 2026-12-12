@@ -65,8 +65,8 @@ jobs:
               - 'modules/veloqrs/rust/veloqrs/src/basemap/**'
               - 'modules/veloqrs/rust/veloqrs/src/objects/basemap.rs'
               - 'modules/veloqrs/rust/veloqrs/src/objects/tiles.rs'
-              - 'modules/veloqrs/rust/veloqrs/src/tiles.rs'
-              - 'modules/veloqrs/rust/veloqrs/src/persistence/tiles.rs'
+              - 'modules/veloqrs/rust/veloqrs/src/heatmap/raster.rs'
+              - 'modules/veloqrs/rust/veloqrs/src/persistence/tiles/**'
               - 'modules/veloqrs/android/src/main/java/com/veloq/*Tile*'
             ios-maps:
               - *maps
@@ -90,10 +90,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
+        uses: ./.github/actions/enable-kvm
 
       - name: Download APK
         uses: actions/download-artifact@v8
@@ -167,28 +164,19 @@ jobs:
           # artefact is empty and every failure screenshot is lost.
           include-hidden-files: true
 
-      - name: Upload test report
+      - name: Report the Maestro run
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: ./.github/actions/maestro-report
         with:
-          name: e2e-gate-${{ matrix.shard }}-report
-          path: |
+          artifact: e2e-gate-${{ matrix.shard }}-report
+          paths: |
             gate-report.xml
             flaky-report.xml
             retry-reports/
-          # Ninety days, the most GitHub allows, because these few kilobytes are
-          # the flake evidence: promotion out of the flaky lane needs twenty
-          # runs and the gate runs about daily. The debug bundle above keeps
-          # its week.
-          retention-days: 90
-
-      - name: Publish test results
-        if: always()
-        uses: mikepenz/action-junit-report@6ef3fdcfcd5f0b5d14df3e659ef19b8c6820f93d # v6
-        with:
-          report_paths: gate-report.xml
-          check_name: E2E Gate Results (shard ${{ matrix.shard }})
-          fail_on_failure: false
+          junit: gate-report.xml
+          check-name: E2E Gate Results (shard ${{ matrix.shard }})
+          debug-dir: /tmp/maestro-debug
+          failed: ${{ env.MAESTRO_FAILED }}
 
       # Non-blocking: surfaces the quarantined flaky flows' results as a separate
       # check without gating the PR. Promote a flow back to the core set once it
@@ -207,16 +195,6 @@ jobs:
       - name: Fail on a freeze of our own app
         if: always()
         run: '! grep -F "ANR in com.veloq" /tmp/logcat.txt'
-
-      - name: Fail on a crash of our own app
-        if: always()
-        run: node scripts/check-app-crashes.mjs --logcat /tmp/logcat.txt --package com.veloq.app
-
-      # The failed flows, the last screenshot and the app's crash lines, on the
-      # run page rather than in the artifact.
-      - name: Summarise the failure
-        if: always() && env.MAESTRO_FAILED == 'true'
-        run: node scripts/maestro-failure-summary.mjs --report gate-report.xml --debug /tmp/maestro-debug --logcat /tmp/logcat.txt
 
       - name: Fail if tests failed
         if: always() && env.MAESTRO_FAILED == 'true'
@@ -243,10 +221,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
+        uses: ./.github/actions/enable-kvm
 
       - name: Download APK
         uses: actions/download-artifact@v8
@@ -313,43 +288,24 @@ jobs:
           # artefact is empty and every failure screenshot is lost.
           include-hidden-files: true
 
-      - name: Upload test report
+      - name: Report the Maestro run
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: ./.github/actions/maestro-report
         with:
-          name: e2e-map-${{ matrix.shard }}-report
-          path: |
+          artifact: e2e-map-${{ matrix.shard }}-report
+          paths: |
             map-report.xml
             retry-reports/
-          # Ninety days, the most GitHub allows, because these few kilobytes are
-          # the flake evidence: promotion out of the flaky lane needs twenty
-          # runs and the gate runs about daily. The debug bundle above keeps
-          # its week.
-          retention-days: 90
-
-      - name: Publish test results
-        if: always()
-        uses: mikepenz/action-junit-report@6ef3fdcfcd5f0b5d14df3e659ef19b8c6820f93d # v6
-        with:
-          report_paths: map-report.xml
-          check_name: E2E Map Suite Results (shard ${{ matrix.shard }})
-          fail_on_failure: false
+          junit: map-report.xml
+          check-name: E2E Map Suite Results (shard ${{ matrix.shard }})
+          debug-dir: /tmp/maestro-debug-map
+          failed: ${{ env.MAESTRO_FAILED }}
 
       # The jobs hide system error dialogs so a launcher freeze cannot cover the
       # app, which would hide a freeze of our own too.
       - name: Fail on a freeze of our own app
         if: always()
         run: '! grep -F "ANR in com.veloq" /tmp/logcat.txt'
-
-      - name: Fail on a crash of our own app
-        if: always()
-        run: node scripts/check-app-crashes.mjs --logcat /tmp/logcat.txt --package com.veloq.app
-
-      # The failed flows, the last screenshot and the app's crash lines, on the
-      # run page rather than in the artifact.
-      - name: Summarise the failure
-        if: always() && env.MAESTRO_FAILED == 'true'
-        run: node scripts/maestro-failure-summary.mjs --report map-report.xml --debug /tmp/maestro-debug-map --logcat /tmp/logcat.txt
 
       - name: Fail if tests failed
         if: always() && env.MAESTRO_FAILED == 'true'
@@ -402,34 +358,20 @@ jobs:
           # upload-artifact skips by default.
           include-hidden-files: true
 
-      - name: Upload test report
+      # The report keeps the composite's ninety days, the flake evidence the gate keeps.
+      - name: Report the Maestro run
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: ./.github/actions/maestro-report
         with:
-          name: e2e-ios-map-report
-          path: |
+          artifact: e2e-ios-map-report
+          platform: ios
+          paths: |
             ios-map-report.xml
             retry-reports/
-          # The flake evidence, kept as long as the gate's own.
-          retention-days: 90
-
-      - name: Publish test results
-        if: always()
-        uses: mikepenz/action-junit-report@6ef3fdcfcd5f0b5d14df3e659ef19b8c6820f93d # v6
-        with:
-          report_paths: ios-map-report.xml
-          check_name: E2E Map Suite Results (iOS)
-          fail_on_failure: false
-
-      - name: Fail on a crash of our own app
-        if: always()
-        run: node scripts/check-app-crashes.mjs --ios-reports "$HOME/Library/Logs/DiagnosticReports" --process Veloq
-
-      # The failed flows, the last screenshot and the app's crash lines, on the
-      # run page rather than in the artifact.
-      - name: Summarise the failure
-        if: always() && env.MAESTRO_FAILED == 'true'
-        run: node scripts/maestro-failure-summary.mjs --report ios-map-report.xml --debug /tmp/maestro-debug-ios-map
+          junit: ios-map-report.xml
+          check-name: E2E Map Suite Results (iOS)
+          debug-dir: /tmp/maestro-debug-ios-map
+          failed: ${{ env.MAESTRO_FAILED }}
 
       - name: Fail if tests failed
         if: always() && env.MAESTRO_FAILED == 'true'

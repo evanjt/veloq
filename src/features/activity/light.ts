@@ -7,3 +7,4 @@
 export { useOpenDayActivities, type DayActivity } from './hooks/useOpenDayActivities';
 export { readFeedCards } from './lib/engineActivityRecord';
 export { useActivityPreview } from './hooks/useActivityPreview';
+export { CARD_HEIGHT, CARD_MARGIN } from './lib/cardLayout';

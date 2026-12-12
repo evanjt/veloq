@@ -651,6 +651,10 @@ body {
   background: var(--colour-surface-raised);
 }
 
+.page-drop-card :is(h2, p) {
+  margin: 0;
+}
+
 .link-banner-text {
   display: flex;
   flex: 1 1 auto;
@@ -852,9 +856,16 @@ body {
   pointer-events: none;
 }
 
-.page-drop > p {
+.page-drop-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-sm);
   padding: var(--web-space-xl);
   border: var(--stroke-2) dashed var(--colour-focus-ring);
   border-radius: var(--web-radius-lg);
   background: var(--colour-surface-raised);
+}
+
+.page-drop-card :is(h2, p) {
+  margin: 0;
 }

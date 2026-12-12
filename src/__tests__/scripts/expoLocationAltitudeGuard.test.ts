@@ -23,7 +23,7 @@ const projectRoot = join(__dirname, '../../..');
 const GUARD = join(projectRoot, 'scripts/lint-expo-location-altitude.mjs');
 const GATES = join(projectRoot, 'scripts/run-gates.sh');
 
-const { applyPatch, locationState } = require('../../../scripts/patch-expo-location');
+const { applyPatch, locationState } = require('../../../scripts/patches/expo-location');
 
 type Copy = 'patched' | 'unpatched' | 'changed';
 
@@ -83,7 +83,7 @@ describe('the expo-location altitude guard', () => {
 
     expect(status).toBe(1);
     expect(output).toContain('LocationResults.kt');
-    expect(output).toContain('node scripts/patch-expo-location.js');
+    expect(output).toContain('node scripts/patches/expo-location.js');
   });
 
   it('refuses a file whose altitude line upstream changed', () => {

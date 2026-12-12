@@ -10,7 +10,6 @@ import {
 } from 'react-native';
 import { Text } from 'react-native-paper';
 import { LinearGradient } from 'expo-linear-gradient';
-import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useSharedValue,
@@ -21,7 +20,6 @@ import Animated, {
   runOnJS,
 } from 'react-native-reanimated';
 import { Badge, type BadgeTone } from './Badge';
-import { Icon } from './Icon';
 import * as haptics from './haptics';
 import {
   colors,
@@ -29,7 +27,6 @@ import {
   darkColors,
   duration,
   easing,
-  iconSize,
   layout,
   spacing,
   typography,
@@ -70,7 +67,6 @@ type PagerScrollerEntry = {
 export interface SwipeableTab {
   key: string;
   label: string;
-  icon: keyof typeof MaterialCommunityIcons.glyphMap;
   /** A tab names a place, so its badge is a count at most; a result lives on its page. */
   count?: number;
 }
@@ -102,7 +98,7 @@ interface SwipeableTabsProps {
   sizeToPages?: boolean;
 }
 
-/** The ink a tab draws its icon and its label in, one per state. */
+/** The ink a tab draws its label in, one per state. */
 function tabInk(isActive: boolean, isDark: boolean): string {
   const palette = isDark ? darkColors : colors;
   return isActive ? palette.textPrimary : palette.textSecondary;
@@ -129,12 +125,10 @@ function TabContent({
   const ink = tabInk(isActive, isDark);
   return (
     <View testID={testID} style={styles.tabContent} onLayout={onLayout}>
-      <Icon name={tab.icon} size={iconSize.md} color={ink} />
       <Text
         // The tabs share the width with `flex: 1`, so a label wider than its
-        // share used to wrap mid-word and the icon ended up between the halves:
-        // five tabs at 1080 wide gave "Insight" over "s". Truncating says the
-        // same thing and stays a row.
+        // share used to wrap mid-word: five tabs at 1080 wide gave "Insight"
+        // over "s". Truncating says the same thing and stays a row.
         numberOfLines={1}
         style={[styles.tabText, isActive && styles.tabTextActive, { color: ink }]}
       >
@@ -196,7 +190,7 @@ export function SwipeableTabs({
   const panTaken = useSharedValue(false);
   const isRTL = I18nManager.isRTL;
 
-  // Width each tab needs for its icon, label and badge, reported by the hidden
+  // Width each tab needs for its label and badge, reported by the hidden
   // measuring row, where nothing constrains a tab and every label takes the
   // selected weight, so a selection never moves the strip between layouts.
   const [contentWidths, setContentWidths] = useState<number[]>([]);

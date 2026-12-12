@@ -7,7 +7,7 @@
 
 use rusqlite::{Connection, params};
 
-use crate::persistence::feed_match::{FACT_PREFIX, Facts, Matcher};
+use crate::persistence::feed_match::{FACT_PREFIX, Facts, Matcher, OWN_COLUMNS_AT};
 use crate::remote::protocol::{
     FfiActivityColumn, FfiActivityColumnPair, FfiActivityColumnTrend, FfiLinkActivityColumns,
 };
@@ -196,7 +196,10 @@ pub(crate) fn activity_columns(
         }
         matched = matched.saturating_add(1);
         if rows.len() < MAX_ROWS
-            && let Some(typed) = row_of(&row.get::<_, String>(9)?, &row.get::<_, String>(0)?)
+            && let Some(typed) = row_of(
+                &row.get::<_, String>(OWN_COLUMNS_AT)?,
+                &row.get::<_, String>(0)?,
+            )
         {
             rows.push(typed);
         }

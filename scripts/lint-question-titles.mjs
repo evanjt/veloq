@@ -10,15 +10,10 @@
 //
 // `--root` points the lint at another tree, so the rule itself can be tested.
 
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const rootArg = process.argv.indexOf('--root');
-const ROOT =
-  rootArg === -1
-    ? join(dirname(fileURLToPath(import.meta.url)), '..')
-    : resolve(process.argv[rootArg + 1]);
+const ROOT = guardRoot(import.meta.url);
 
 const LOCALES = /^src\/i18n\/locales\/en(-[A-Za-z]+)?\.json$/;
 const QUESTION_WORD = /^(what|how|why|where|which|who|when)\b/i;

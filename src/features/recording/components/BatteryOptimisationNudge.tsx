@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { AppState, Linking, Platform, StyleSheet } from 'react-native';
+import { AppState, Linking, Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { spacing } from '@/theme';
 import { batteryOptimisationExempt } from '@/features/recording/lib/recordingNotification';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
 import { Button } from '@/shared/ui/Button';
@@ -34,20 +33,17 @@ export function BatteryOptimisationNudge() {
       testID="battery-opt-nudge"
       tone="warning"
       icon="battery-alert-variant-outline"
-      title={t(
-        'recording.batteryOptNudge',
-        'Long recordings work best with battery optimisation off for Veloq.'
-      )}
+      title={t('recording.batteryOptNudge', 'Battery optimisation on')}
       onDismiss={dismiss}
-      style={styles.container}
-    >
-      <Button
-        onPress={openBatterySettings}
-        label={t('recording.batteryOptOpenSettings', 'Open battery settings')}
-        variant="ghost"
-        size="sm"
-      />
-    </InlineNotice>
+      action={
+        <Button
+          onPress={openBatterySettings}
+          label={t('recording.batteryOptOpenSettings', 'Fix')}
+          variant="ghost"
+          size="sm"
+        />
+      }
+    />
   );
 }
 
@@ -70,10 +66,3 @@ function useBatteryOptimisationExempt(): boolean {
 
   return exempt;
 }
-
-const styles = StyleSheet.create({
-  container: {
-    marginHorizontal: spacing.md,
-    marginBottom: spacing.sm,
-  },
-});

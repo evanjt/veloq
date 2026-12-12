@@ -1,4 +1,0 @@
-v0.3.6
-
-• Betrouwbaarheid van in-app aankopen op iOS verbeterd
-• Snellere activiteitssynchronisatie met batchverwerking

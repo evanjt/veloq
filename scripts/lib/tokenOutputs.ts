@@ -16,7 +16,7 @@ import {
 import type { FlatTokenFile, NamedValue, ThemedValue } from '../../src/theme/tokenFile';
 
 export const OUT_TS = 'src/theme/colourTokens.generated.ts';
-export const OUT_RUST = 'modules/veloqrs/rust/veloqrs/src/heatmap_ramp.rs';
+export const OUT_RUST = 'modules/veloqrs/rust/veloqrs/src/heatmap/ramp.rs';
 export const OUT_APP = 'src/theme/appColours.json';
 export const OUT_CSS = 'web/connect/tokens.generated.css';
 export const OUT_THEME = 'src/theme/tokens.generated.ts';

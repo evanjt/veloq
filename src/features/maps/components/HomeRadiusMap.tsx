@@ -29,7 +29,7 @@ import { useSurfaceAttribution } from '@/features/maps/hooks/useSurfaceAttributi
 import { AttributionOverlay } from './AttributionOverlay';
 import { MapSurface, type MapPressEvent, type MapSurfaceRef } from './MapSurface';
 
-export const HOME_RADIUS_MAP_HEIGHT = 180;
+const HOME_RADIUS_MAP_HEIGHT = 180;
 
 /** Street level. Past this the basemap has nothing more to show. */
 const MAX_ZOOM = 17;

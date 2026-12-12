@@ -414,6 +414,12 @@ impl SettingsManager {
         })
     }
 
+    /// How many supporting metrics the summary card draws beside its hero, so
+    /// the settings page offers no more than the engine keeps.
+    fn summary_card_supporting_max(&self) -> u32 {
+        crate::persistence::summary_card_choice::SUPPORTING_MAX as u32
+    }
+
     /// Store what the summary card shows. The engine holds the choice to what
     /// the card can draw and answers what it stored.
     fn set_summary_card_choice(

@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { spacing } from '@/theme';
 import type { Insight, InsightCategory } from '@/features/insights/types';
 import { SectionPRContent } from './SectionPRContent';
@@ -10,12 +11,17 @@ import { HrvTrendContent } from './HrvTrendContent';
 import { PeriodComparisonContent } from './PeriodComparisonContent';
 import { FitnessMilestoneContent } from './FitnessMilestoneContent';
 import { EfficiencyTrendContent } from './EfficiencyTrendContent';
-import { SectionChangedContent } from './SectionChangedContent';
 import { SupportingDataSection } from '../SupportingDataSection';
 import { InsightHero } from './InsightHero';
+import { heroSupport } from './heroSupport';
 
 interface InsightContentProps {
   insight: Insight;
+}
+
+/** A sheet whose picture is its header thumbnail and whose data link is the folded method section. */
+function NoContent() {
+  return null;
 }
 
 /** The flat list, for a category with no screen of its own. */
@@ -47,7 +53,7 @@ export const CONTENT_BY_CATEGORY: Record<
   efficiency_trend: EfficiencyTrendContent,
   strength_progression: SupportingDataOnly,
   strength_balance: SupportingDataOnly,
-  section_changed: SectionChangedContent,
+  section_changed: NoContent,
 };
 
 /**
@@ -57,12 +63,13 @@ export const CONTENT_BY_CATEGORY: Record<
 export const InsightDetailContent = React.memo(function InsightDetailContent({
   insight,
 }: InsightContentProps) {
+  const { t } = useTranslation();
   const Content = CONTENT_BY_CATEGORY[insight.category] ?? SupportingDataOnly;
   const hero = insight.supportingData?.hero;
   if (!hero) return <Content insight={insight} />;
   return (
     <View style={styles.stack}>
-      <InsightHero hero={hero} />
+      <InsightHero hero={hero} support={heroSupport(insight, t)} />
       <Content insight={insight} />
     </View>
   );

@@ -1,11 +1,12 @@
-import { ledgerDate, isRouteMatchingEnabled } from '@/features/routes';
+import { ledgerDate, isRouteMatchingEnabled } from '@/features/routes/light';
 import { experimentalOn } from '@/features/settings/light';
+import { normaliseStrengthProgression, normaliseStrengthSummary } from '@/features/strength/light';
+import { generateStrengthInsights } from '../generators/strength';
 import {
-  generateStrengthInsights,
-  normaliseStrengthProgression,
-  normaliseStrengthSummary,
-} from '@/features/strength';
-import { hasWellnessSourceNow, wellnessSourceKind, wellnessSourceNow } from '@/features/wellness';
+  hasWellnessSourceNow,
+  wellnessSourceKind,
+  wellnessSourceNow,
+} from '@/features/wellness/light';
 import { debug } from '@/shared/debug/debug';
 
 import { fitness, type InsightsData } from 'veloqrs';

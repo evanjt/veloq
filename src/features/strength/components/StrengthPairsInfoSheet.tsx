@@ -4,16 +4,20 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
 import { SheetHeader } from '@/shared/ui';
-import { colors, darkColors, layout, spacing, typography } from '@/theme';
+import { colors, darkColors, layout, spacing, stroke, typography } from '@/theme';
 
 import { listBalancePairNames } from '../lib/analysis';
+import { balanceStatusLabelKey } from '../lib/formatting';
+
+/** The measured bands a ratio can fall in, lowest first. */
+const BAND_STATUSES = ['balanced', 'watch', 'imbalanced'] as const;
 
 interface StrengthPairsInfoSheetProps {
   isDark: boolean;
   onClose: () => void;
 }
 
-/** The pairs the balance view compares, how sets are weighted and the thresholds that flag one, shown in the pairs info sheet route. */
+/** The pairs the balance view compares, how sets are weighted and the bands that name a ratio's range, shown in the pairs info sheet route. */
 export function StrengthPairsInfoSheet({ isDark, onClose }: StrengthPairsInfoSheetProps) {
   const { t } = useTranslation();
 
@@ -32,9 +36,17 @@ export function StrengthPairsInfoSheet({ isDark, onClose }: StrengthPairsInfoShe
         <Text style={[styles.note, isDark && styles.noteDark]}>
           {t('strength.balanceFootnote')}
         </Text>
-        <Text style={[styles.note, isDark && styles.noteDark]}>
-          {t('strength.pairsInfoThresholds')}
-        </Text>
+        <View testID="strength-pairs-bands" style={[styles.bands, isDark && styles.bandsDark]}>
+          {BAND_STATUSES.map((status) => (
+            <Text
+              key={status}
+              testID="strength-pairs-band-row"
+              style={[styles.bandRow, isDark && styles.bandRowDark]}
+            >
+              {t(balanceStatusLabelKey(status))}
+            </Text>
+          ))}
+        </View>
         <Text style={[styles.note, isDark && styles.noteDark]}>
           {t('strength.pairsInfoMinSignal')}
         </Text>
@@ -74,5 +86,24 @@ const styles = StyleSheet.create({
   },
   noteDark: {
     color: darkColors.textSecondary,
+  },
+  bands: {
+    marginTop: spacing.xs,
+    borderTopWidth: stroke.hairline,
+    borderTopColor: colors.border,
+  },
+  bandsDark: {
+    borderTopColor: darkColors.border,
+  },
+  bandRow: {
+    ...typography.bodyCompact,
+    color: colors.textPrimary,
+    paddingVertical: spacing.xxs,
+    borderBottomWidth: stroke.hairline,
+    borderBottomColor: colors.border,
+  },
+  bandRowDark: {
+    color: darkColors.textPrimary,
+    borderBottomColor: darkColors.border,
   },
 });

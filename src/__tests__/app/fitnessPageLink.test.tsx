@@ -1,3 +1,4 @@
+// Mock split: the router and the tab layout differ at load from the variants _layout.test.tsx already switches between
 /**
  * Scenario: a link opens the Fitness tab on a named page, the athlete moves to
  * another page by hand, and the same link arrives again, as a widget, a

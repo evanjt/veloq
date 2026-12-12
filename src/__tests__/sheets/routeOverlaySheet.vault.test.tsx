@@ -10,7 +10,7 @@
 import React from 'react';
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 
-import RouteOverlaySheet, { type RouteOverlaySheetInput } from '@/app/sheets/route-overlay';
+import RouteOverlaySheet from '@/app/sheets/route-overlay';
 import { rootScreenLayout } from '@/shared/ui/rootScreenLayout';
 import { openSheet } from '@/shared/app/sheetRequest';
 import { sheetScrollHandsOff, sheetScrollPlacement } from '../__shared__/sheetScrollPlacement';
@@ -63,7 +63,7 @@ function summary(groupId: string, distanceMeters: number) {
 }
 
 async function renderPicker(selectedRouteId: string | null = null) {
-  const result = openSheet<RouteOverlaySheetInput, string | null>('sheets/route-overlay', {
+  const result = openSheet('sheets/route-overlay', {
     activityType: 'Ride',
     selectedRouteId,
   });
@@ -156,18 +156,22 @@ async function growTrack() {
   return () => act(() => useRecordingStore.setState({ streams }));
 }
 
-it('labels a measured overlap and marks a route the measurement did not answer', async () => {
+it('prints a measured overlap in its row and nothing for a route the measurement did not answer', async () => {
   const restore = await growTrack();
   (getEngine as jest.Mock).mockReturnValue({
     liveRouteOverlaps: jest.fn().mockResolvedValue([{ groupId: 'long', percentage: 75 }]),
   });
 
   const { screen } = await renderPicker();
-  await waitFor(() => expect(screen.getByText(/sections\.overlapPercent.*75/)).toBeTruthy());
+  await waitFor(() =>
+    expect(screen.getByTestId('route-overlay-overlap-long')).toHaveTextContent(
+      /sections\.overlapPercent.*75/
+    )
+  );
+  expect(screen.queryByTestId('route-overlay-overlap-short')).toBeNull();
+  expect(screen.queryByTestId('route-overlay-overlap-unknown')).toBeNull();
   expect(screen.queryByText(/"percent":"0/)).toBeNull();
-  expect(
-    screen.getAllByLabelText(/common\.noData/).filter((node) => String(node.type) === 'Text')
-  ).toHaveLength(2);
+  expect(screen.queryAllByLabelText(/common\.noData/)).toHaveLength(0);
   restore();
 });
 
@@ -181,9 +185,10 @@ it('prints no percentage before the first measurement or after a failed one', as
   await act(async () => {});
 
   expect(screen.queryByText(/sections\.overlapPercent/)).toBeNull();
-  expect(
-    screen.getAllByLabelText(/common\.noData/).filter((node) => String(node.type) === 'Text')
-  ).toHaveLength(3);
+  for (const id of ['long', 'short', 'unknown']) {
+    expect(screen.queryByTestId(`route-overlay-overlap-${id}`)).toBeNull();
+  }
+  expect(screen.queryAllByLabelText(/common\.noData/)).toHaveLength(0);
   restore();
 });
 

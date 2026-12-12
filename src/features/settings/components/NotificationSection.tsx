@@ -8,9 +8,11 @@ import { sourceFor } from '@/shared/app/source';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
 import { useNotificationPermission } from '@/shared/app/permissions/notifications';
+import { useLeaveDemo } from '@/shared/app/DemoBanner';
+import { notificationAvailability } from '@/features/settings/lib/notifications/notificationAvailability';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { settingsStyles } from './settingsStyles';
-import { PermissionNotice, SwitchRow, PressTarget } from '@/shared/ui';
+import { Button, InlineNotice, PermissionNotice, SwitchRow, PressTarget } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { confirmAction } from '@/shared/ui/dialog';
 import { openExternal } from '@/shared/app/openExternal';
@@ -26,6 +28,24 @@ const CATEGORIES = [
   { id: 'sectionPr', label: 'notifications.settings.sectionPr' },
   { id: 'fitnessMilestone', label: 'notifications.settings.fitnessMilestone' },
 ] as const;
+
+/**
+ * The Sign in action on a demo reason. Its own component, so the demo wipe's
+ * query client is read only where the action is drawn.
+ */
+function SignInFromDemo() {
+  const { t } = useTranslation();
+  const leaveDemo = useLeaveDemo();
+  return (
+    <Button
+      testID="settings-notifications-sign-in"
+      label={t('demo.signIn', { defaultValue: 'Sign in' })}
+      onPress={leaveDemo}
+      variant="ghost"
+      size="sm"
+    />
+  );
+}
 
 export function NotificationSection() {
   const { isDark } = useTheme();
@@ -49,7 +69,13 @@ export function NotificationSection() {
   // dialog, so the switch alone cannot turn on.
   const [blocked, setBlocked] = useState(false);
 
-  const canEnable = sourceFor({ authMethod, isDemoMode })?.can.push === true;
+  const source = sourceFor({ authMethod, isDemoMode });
+  const canEnable = source?.can.push === true;
+  const availability = notificationAvailability({
+    source,
+    enabled,
+    intervalsOrigin: origin.intervals,
+  });
 
   // The athlete's choice is kept when the system setting is turned off, so a
   // re-grant there brings notifications back; the notice says why none arrive
@@ -123,6 +149,18 @@ export function NotificationSection() {
   return (
     <>
       <SettingsCard>
+        {availability.notice ? (
+          <View style={styles.notice}>
+            <InlineNotice
+              tone="info"
+              icon="information-outline"
+              title={t(availability.notice)}
+              action={availability.action === 'signIn' ? <SignInFromDemo /> : undefined}
+              testID="settings-notifications-unavailable"
+            />
+          </View>
+        ) : null}
+
         <SwitchRow
           icon="bell-outline"
           title={t('notifications.settings.enable')}
@@ -144,32 +182,24 @@ export function NotificationSection() {
           </View>
         ) : null}
 
-        {CATEGORIES.map((category) => (
-          <SwitchRow
-            key={category.id}
-            inset="nested"
-            title={t(category.label)}
-            value={categories[category.id]}
-            onValueChange={(next) => setCategoryEnabled(category.id, next)}
-            // A switch that can be moved while notifications are off promises
-            // a push that will not arrive.
-            disabled={!enabled || !canEnable || toggling}
-            testID={`settings-notifications-${category.id}`}
-          />
-        ))}
+        {/* Drawn only where push is possible and on: a switch that is shown
+            while notifications cannot arrive promises a push that will not. The
+            stored choices are left as they are, so they apply once it is on. */}
+        {availability.showCategories
+          ? CATEGORIES.map((category) => (
+              <SwitchRow
+                key={category.id}
+                inset="nested"
+                title={t(category.label)}
+                value={categories[category.id]}
+                onValueChange={(next) => setCategoryEnabled(category.id, next)}
+                disabled={toggling}
+                testID={`settings-notifications-${category.id}`}
+              />
+            ))
+          : null}
 
-        {!canEnable ? (
-          <Text
-            testID="settings-notifications-oauth-hint"
-            style={[settingsStyles.hintText, isDark && settingsStyles.textSecondary]}
-          >
-            {t(
-              origin.intervals
-                ? 'notifications.settings.requiresOAuth'
-                : 'notifications.settings.requiresIntervals'
-            )}
-          </Text>
-        ) : (
+        {canEnable ? (
           // press-area: a link row
           <PressTarget
             accessibilityRole="link"
@@ -188,7 +218,7 @@ export function NotificationSection() {
               {t('notifications.settings.privacyHint')}
             </Text>
           </PressTarget>
-        )}
+        ) : null}
       </SettingsCard>
     </>
   );

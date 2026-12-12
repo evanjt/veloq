@@ -1,119 +1,213 @@
-/**
- * Scenario: debug mode on, route matching off, no strength data. The tabs were
- * [Insights, Sync] and the pages [insights, routes, sections, debug], and the
- * tab strip renders page N for tab N, so tapping Sync showed the routes page's
- * disabled notice and the sync page could not be reached. Separately, the
- * screen shipped as beta on the 2026-04-11 decision and said so nowhere.
- *
- * Expected behaviour: each tab has the page of its own key at its own index,
- * whatever is switched off, and the header carries the beta marker.
- */
-
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
-
 import InsightsScreen from '@/app/(tabs)/insights';
+import { requestSyncRefresh } from '@/shared/native/syncRefresh';
+import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
-jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
-jest.mock('expo-router', () => ({
-  ...jest.requireActual('expo-router'),
-  Stack: require('../__shared__/nativeHeaderStandIn').Stack,
-  useFocusEffect: jest.fn(),
-  useLocalSearchParams: () => mockParams.current,
-  router: {
-    push: jest.fn(),
-    setParams: (next: Record<string, string | undefined>) => {
-      mockParams.current = { ...mockParams.current, ...next };
-      for (const key of Object.keys(mockParams.current)) {
-        if (mockParams.current[key] === undefined) delete mockParams.current[key];
-      }
-    },
-  },
-}));
-const mockParams: { current: Record<string, string | undefined> } = { current: {} };
 
-/** The strip as it renders: one page per position, read by index. */
-const mockStrip: {
-  tabs: { key: string }[];
-  pages: React.ReactElement[];
-  activeTab?: string;
-  onTabChange?: (key: string) => void;
-} = { tabs: [], pages: [] };
-jest.mock('@/shared/ui', () => ({
-  IconButton: jest.requireActual('@/shared/ui/IconButton').IconButton,
-  InlineNotice: jest.requireActual('@/shared/ui/InlineNotice').InlineNotice,
-  pressable: (style: unknown) => style,
-  ScreenErrorBoundary: ({ children }: { children: React.ReactNode }) => children,
-  ScreenSafeAreaView: ({ children }: { children: React.ReactNode }) => children,
-  SwipeableTabs: ({
-    tabs,
-    children,
-    activeTab,
-    onTabChange,
-  }: {
-    tabs: { key: string }[];
-    children: React.ReactNode;
-    activeTab: string;
-    onTabChange: (key: string) => void;
-  }) => {
-    const React = require('react');
-    mockStrip.activeTab = activeTab;
-    mockStrip.onTabChange = onTabChange;
-    mockStrip.tabs = tabs;
-    mockStrip.pages = React.Children.toArray(children);
-    return null;
-  },
-}));
-const mockOpenExplainer = jest.fn();
-jest.mock('@/shared/app/explainer', () => ({
-  openExplainer: (...a: unknown[]) => mockOpenExplainer(...a),
-}));
-jest.mock('@/features/insights', () => ({
-  aboutInsightsBody: () => 'insights.aboutBody',
-  InsightsPanel: ({ routesNotice }: { routesNotice?: React.ReactNode }) => routesNotice ?? null,
-  StrengthTab: () => null,
-  useInsights: () => ({ insights: [], markAsSeen: jest.fn() }),
-}));
-jest.mock('@/features/routes/components/RoutesList', () => ({ RoutesList: () => null }));
-jest.mock('@/features/routes/components/SectionsList', () => ({ SectionsList: () => null }));
-jest.mock('@/features/routes/components/DateRangeSummary', () => ({
-  DateRangeSummary: () =>
-    require('react').createElement(require('react-native').View, {
-      testID: 'date-range-summary',
+jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
+
+jest.mock('expo-router', () =>
+  require('../__shared__/moduleVariants').variants('expo-router', [
+    () => ({
+      ...jest.requireActual('expo-router'),
+      Stack: require('../__shared__/nativeHeaderStandIn').Stack,
+      useFocusEffect: jest.fn(),
+      useLocalSearchParams: () => mockParams.current,
+      router: {
+        push: jest.fn(),
+        setParams: (next: Record<string, string | undefined>) => {
+          mockParams.current = { ...mockParams.current, ...next };
+          for (const key of Object.keys(mockParams.current)) {
+            if (mockParams.current[key] === undefined) delete mockParams.current[key];
+          }
+        },
+      },
     }),
-}));
+    () => ({
+      ...jest.requireActual('expo-router'),
+      Stack: require('../__shared__/nativeHeaderStandIn').Stack,
+      useFocusEffect: jest.fn(),
+      useLocalSearchParams: () => ({ tab: 'routes' }),
+      router: { push: jest.fn(), setParams: jest.fn() },
+    }),
+  ])
+);
+
+jest.mock('@/shared/ui', () =>
+  require('../__shared__/moduleVariants').variants('@/shared/ui', [
+    () => ({
+      IconButton: jest.requireActual('@/shared/ui/IconButton').IconButton,
+      InfoButton: jest.requireActual('@/shared/ui/InfoButton').InfoButton,
+      InlineNotice: jest.requireActual('@/shared/ui/InlineNotice').InlineNotice,
+      pressable: (style: unknown) => style,
+      ScreenErrorBoundary: ({ children }: { children: React.ReactNode }) => children,
+      ScreenSafeAreaView: ({ children }: { children: React.ReactNode }) => children,
+      SwipeableTabs: ({
+        tabs,
+        children,
+        activeTab,
+        onTabChange,
+      }: {
+        tabs: { key: string }[];
+        children: React.ReactNode;
+        activeTab: string;
+        onTabChange: (key: string) => void;
+      }) => {
+        const React = require('react');
+        mockStrip.activeTab = activeTab;
+        mockStrip.onTabChange = onTabChange;
+        mockStrip.tabs = tabs;
+        mockStrip.pages = React.Children.toArray(children);
+        return null;
+      },
+    }),
+    () => ({
+      IconButton: jest.requireActual('@/shared/ui/IconButton').IconButton,
+      InfoButton: jest.requireActual('@/shared/ui/InfoButton').InfoButton,
+      ScreenErrorBoundary: ({ children }: { children: React.ReactNode }) => children,
+      ScreenSafeAreaView: ({ children }: { children: React.ReactNode }) => children,
+      SwipeableTabs: ({ children }: { children: React.ReactNode }) => children,
+    }),
+  ])
+);
+
+jest.mock('@/shared/app/explainer', () =>
+  require('../__shared__/moduleVariants').variants('@/shared/app/explainer', [
+    () => ({
+      openExplainer: (...a: unknown[]) => mockOpenExplainer(...a),
+    }),
+    () => jest.requireActual('@/shared/app/explainer'),
+  ])
+);
+
+jest.mock('@/features/insights', () =>
+  require('../__shared__/moduleVariants').variants('@/features/insights', [
+    () => ({
+      aboutInsights: (_t: unknown, tab: string) => ({
+        title: 'insights.aboutTitle',
+        rows: [{ key: tab, text: `about:${tab}` }],
+      }),
+      InsightsPanel: ({ routesNotice }: { routesNotice?: React.ReactNode }) => routesNotice ?? null,
+      StrengthTab: () => null,
+      useInsights: () => ({ insights: [], markAsSeen: jest.fn() }),
+      useReopenInsightOnFocus: () => undefined,
+    }),
+    () => ({
+      aboutInsights: jest.fn(),
+      InsightsPanel: () => null,
+      StrengthTab: () => null,
+      useInsights: () => ({ insights: [], markAsSeen: jest.fn() }),
+      useReopenInsightOnFocus: () => undefined,
+    }),
+  ])
+);
+
+jest.mock('@/features/routes/components/RoutesList', () =>
+  require('../__shared__/moduleVariants').variants('@/features/routes/components/RoutesList', [
+    () => ({
+      RoutesList: (props: Record<string, unknown>) => {
+        mockListProps.push(props);
+        return null;
+      },
+    }),
+    () => ({
+      RoutesList: (
+        props: Record<string, unknown> & { onRefresh: () => void; isRefreshing: boolean }
+      ) => {
+        mockListProps.push(props);
+        const { onRefresh, isRefreshing } = props;
+        const React = require('react');
+        const { Pressable, Text } = require('react-native');
+        return React.createElement(
+          Pressable,
+          { testID: 'routes-refresh', onPress: onRefresh },
+          React.createElement(Text, null, isRefreshing ? 'Refreshing routes' : 'Refresh routes')
+        );
+      },
+    }),
+  ])
+);
+
+jest.mock('@/features/routes/components/SectionsList', () => ({ SectionsList: () => null }));
+
 jest.mock('@/features/routes/hooks/useCustomSections', () => ({
   useSectionCommands: () => ({ removeSection: jest.fn() }),
 }));
-jest.mock('@/features/routes/hooks/useRoutesScreenData', () => ({
-  useRoutesScreenData: () => ({ data: { groups: [], activityCount: 0 } }),
-}));
 
-const mockFlags = { strength: 'hidden', routeMatching: false, debug: true };
-jest.mock('@/features/strength', () => ({
-  useStrengthTabState: () => mockFlags.strength,
-  strengthPeriodOf: jest.requireActual('@/features/strength/periods').strengthPeriodOf,
-}));
+jest.mock('@/features/routes/hooks/useRoutesScreenData', () =>
+  require('../__shared__/moduleVariants').variants('@/features/routes/hooks/useRoutesScreenData', [
+    () => ({
+      useRoutesScreenData: () => ({ data: { groups: [], activityCount: 0 } }),
+    }),
+    () => ({
+      useRoutesScreenData: () => ({ data: mockRoutesData }),
+    }),
+  ])
+);
+
+jest.mock('@/features/strength', () =>
+  require('../__shared__/moduleVariants').variants('@/features/strength', [
+    () => ({
+      useStrengthTabState: () => mockFlags.strength,
+      strengthPeriodOf: jest.requireActual('@/features/strength/periods').strengthPeriodOf,
+    }),
+    () => ({
+      useStrengthTabState: () => 'hidden',
+      strengthPeriodOf: () => null,
+    }),
+  ])
+);
+
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
+
 jest.mock('@/shared/app/useUserLocation', () => ({
   useUserLocation: () => ({ location: null, requestPermission: jest.fn() }),
 }));
-const mockEngine = { initFailed: false };
-jest.mock('@/features/routes/stores/EngineStatusStore', () => ({
-  useEngineStatus: (select: (state: object) => unknown) => select({ ...mockEngine }),
-}));
-jest.mock('@/features/routes/stores/RouteSettingsStore', () => ({
-  useRouteSettings: Object.assign(
-    (select: (state: object) => unknown) =>
-      select({ settings: { enabled: mockFlags.routeMatching } }),
-    { getState: () => ({ setEnabled: jest.fn() }) }
-  ),
-}));
-jest.mock('@/features/settings/stores/DebugStore', () => ({
-  useDebugStore: (select: (state: object) => unknown) => select({ enabled: mockFlags.debug }),
-}));
+
+jest.mock('@/shared/native/engineStatus', () =>
+  require('../__shared__/moduleVariants').variants('@/shared/native/engineStatus', [
+    () => ({
+      useEngineStatus: (select: (state: object) => unknown) => select({ ...mockEngine }),
+    }),
+    () => ({
+      useEngineStatus: (select: (state: object) => unknown) =>
+        select({
+          initFailed: false,
+        }),
+    }),
+  ])
+);
+
+jest.mock('@/features/routes/stores/RouteSettingsStore', () =>
+  require('../__shared__/moduleVariants').variants('@/features/routes/stores/RouteSettingsStore', [
+    () => ({
+      useRouteSettings: Object.assign(
+        (select: (state: object) => unknown) =>
+          select({ settings: { enabled: mockFlags.routeMatching } }),
+        { getState: () => ({ setEnabled: jest.fn() }) }
+      ),
+    }),
+    () => ({
+      useRouteSettings: (select: (state: object) => unknown) =>
+        select({ settings: { enabled: true } }),
+    }),
+  ])
+);
+
+jest.mock('@/features/settings/stores/DebugStore', () =>
+  require('../__shared__/moduleVariants').variants('@/features/settings/stores/DebugStore', [
+    () => ({
+      useDebugStore: (select: (state: object) => unknown) => select({ enabled: mockFlags.debug }),
+    }),
+    () => ({
+      useDebugStore: (select: (state: object) => unknown) => select({ enabled: false }),
+    }),
+  ])
+);
+
 jest.mock('@/shared/app/SyncDateRangeStore', () => ({
   useSyncDateRange: (select: (state: object) => unknown) =>
     select({
@@ -122,11 +216,52 @@ jest.mock('@/shared/app/SyncDateRangeStore', () => ({
       extendedFetch: { phase: 'idle' },
     }),
 }));
+
 jest.mock('@/shared/native/syncRefresh', () => ({ requestSyncRefresh: jest.fn() }));
+
 jest.mock('@/shared/debug/renderTimer', () => ({ logScreenRender: () => jest.fn() }));
 
-/** Each tab's key beside the key of the page rendered at its index. */
-/** The page the strip holds for the Insights tab. */
+jest.mock('@/features/activity', () =>
+  require('../__shared__/moduleVariants').variants(
+    '@/features/activity',
+    [
+      () => jest.requireActual('@/features/activity'),
+      () => ({
+        useActivityBoundsCache: () => ({ sync: jest.fn() }),
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('@/shared/native/useSyncStatus', () =>
+  require('../__shared__/moduleVariants').variants(
+    '@/shared/native/useSyncStatus',
+    [
+      () => jest.requireActual('@/shared/native/useSyncStatus'),
+      () => ({
+        useTrackStage: () => mockTrackStage,
+      }),
+    ],
+    1
+  )
+);
+
+const mockParams: { current: Record<string, string | undefined> } = { current: {} };
+
+const mockStrip: {
+  tabs: { key: string }[];
+  pages: React.ReactElement[];
+  activeTab?: string;
+  onTabChange?: (key: string) => void;
+} = { tabs: [], pages: [] };
+
+const mockOpenExplainer = jest.fn();
+
+const mockFlags = { strength: 'hidden', routeMatching: false, debug: true };
+
+const mockEngine = { initFailed: false };
+
 function insightsPage(): React.ReactElement {
   return mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'insights')];
 }
@@ -138,210 +273,371 @@ function pairs(): [string, string | undefined][] {
   ]);
 }
 
-describe('the Insights screen', () => {
-  it.each([
-    { strength: 'hidden', routeMatching: false, debug: true },
-    { strength: 'shown', routeMatching: false, debug: true },
-    { strength: 'shown', routeMatching: true, debug: true },
-    { strength: 'hidden', routeMatching: true, debug: false },
-    { strength: 'hidden', routeMatching: false, debug: false },
-  ])('renders the page of each tab at its own index: %o', async (flags) => {
-    Object.assign(mockFlags, flags);
+let mockTrackStage: unknown = null;
 
-    await render(<InsightsScreen />);
+const mockListProps: Record<string, unknown>[] = [];
 
-    expect(pairs()).toEqual(mockStrip.tabs.map((tab) => [tab.key, tab.key]));
-    expect(mockStrip.pages).toHaveLength(mockStrip.tabs.length);
+let mockRoutesData: Record<string, unknown> = { groups: [], activityCount: 0 };
+
+afterAll(settleVariants);
+
+describe('insightsTabsAndPages', () => {
+  beforeAll(() => {
+    useVariant('expo-router', 0);
+    useVariant('@/shared/ui', 0);
+    useVariant('@/shared/app/explainer', 0);
+    useVariant('@/features/insights', 0);
+    useVariant('@/features/routes/components/RoutesList', 0);
+    useVariant('@/features/routes/hooks/useRoutesScreenData', 0);
+    useVariant('@/features/strength', 0);
+    useVariant('@/shared/native/engineStatus', 0);
+    useVariant('@/features/routes/stores/RouteSettingsStore', 0);
+    useVariant('@/features/settings/stores/DebugStore', 0);
+    useVariant('@/features/activity', 0);
+    useVariant('@/shared/native/useSyncStatus', 0);
   });
 
-  vaultIt('keeps developer tools out of the tab bar with debug mode on', async () => {
-    Object.assign(mockFlags, { strength: 'shown', routeMatching: true, debug: true });
-
-    await render(<InsightsScreen />);
-
-    expect(mockStrip.tabs.map((tab) => tab.key)).toEqual([
-      'insights',
-      'strength',
-      'routes',
-      'sections',
-    ]);
+  afterAll(() => {
+    jest.restoreAllMocks();
   });
 
-  vaultIt(
-    'offers no Routes or Sections tab and shows the disabled hint with route matching off',
-    async () => {
-      Object.assign(mockFlags, { strength: 'shown', routeMatching: false, debug: true });
+  /**
+   * Scenario: debug mode on, route matching off, no strength data. The tabs were
+   * [Insights, Sync] and the pages [insights, routes, sections, debug], and the
+   * tab strip renders page N for tab N, so tapping Sync showed the routes page's
+   * disabled notice and the sync page could not be reached. Separately, the
+   * screen shipped as beta on the 2026-04-11 decision and said so nowhere.
+   *
+   * Expected behaviour: each tab has the page of its own key at its own index,
+   * whatever is switched off, and the header carries the beta marker.
+   */
+
+  /** The strip as it renders: one page per position, read by index. */
+
+  /** Each tab's key beside the key of the page rendered at its index. */
+  /** The page the strip holds for the Insights tab. */
+
+  describe('the Insights screen', () => {
+    it.each([
+      { strength: 'hidden', routeMatching: false, debug: true },
+      { strength: 'shown', routeMatching: false, debug: true },
+      { strength: 'shown', routeMatching: true, debug: true },
+      { strength: 'hidden', routeMatching: true, debug: false },
+      { strength: 'hidden', routeMatching: false, debug: false },
+    ])('renders the page of each tab at its own index: %o', async (flags) => {
+      Object.assign(mockFlags, flags);
 
       await render(<InsightsScreen />);
 
-      const keys = mockStrip.tabs.map((tab) => tab.key);
-      expect(keys).not.toContain('routes');
-      expect(keys).not.toContain('sections');
-      expect(render(<>{insightsPage()}</>).getByText('insights.routesDisabledLine1')).toBeTruthy();
-    }
-  );
-
-  vaultIt(
-    'offers the Routes and Sections tabs and no disabled hint with route matching on',
-    async () => {
-      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-
-      await render(<InsightsScreen />);
-
-      const keys = mockStrip.tabs.map((tab) => tab.key);
-      expect(keys).toContain('routes');
-      expect(keys).toContain('sections');
-      expect(render(<>{insightsPage()}</>).queryByText('insights.routesDisabledLine1')).toBeNull();
-    }
-  );
-
-  vaultIt('shows the date range on Routes and Sections, never above the tab strip', async () => {
-    Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-
-    await render(<InsightsScreen />);
-
-    expect(screen.queryByTestId('date-range-summary')).toBeNull();
-    const pageOf = (key: string) =>
-      mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === key)];
-    expect(render(<>{pageOf('insights')}</>).queryByTestId('date-range-summary')).toBeNull();
-    expect(render(<>{pageOf('routes')}</>).queryByTestId('date-range-summary')).toBeTruthy();
-    expect(render(<>{pageOf('sections')}</>).queryByTestId('date-range-summary')).toBeTruthy();
-  });
-
-  vaultIt('says in its header that it is beta', async () => {
-    Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-
-    await render(<InsightsScreen />);
-
-    expect(screen.getByTestId('insights-beta-marker')).toBeTruthy();
-    expect(screen.getByText('insights.beta')).toBeTruthy();
-  });
-
-  vaultIt('names the control that explains the screen', async () => {
-    Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-
-    await render(<InsightsScreen />);
-
-    expect(screen.getByRole('button', { name: 'insights.aboutTitle' })).toBeTruthy();
-  });
-
-  vaultIt('opens the explanation of the screen in the explainer sheet, not an alert', async () => {
-    Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
-    mockOpenExplainer.mockClear();
-
-    await render(<InsightsScreen />);
-    await fireEvent.press(screen.getByRole('button', { name: 'insights.aboutTitle' }));
-
-    expect(alertSpy).not.toHaveBeenCalled();
-    expect(mockOpenExplainer).toHaveBeenCalledWith({
-      title: 'insights.aboutTitle',
-      body: 'insights.aboutBody',
+      expect(pairs()).toEqual(mockStrip.tabs.map((tab) => [tab.key, tab.key]));
+      expect(mockStrip.pages).toHaveLength(mockStrip.tabs.length);
     });
-    alertSpy.mockRestore();
-  });
 
-  vaultIt(
-    'leaves a failed engine start to the global banner and shows none of its own',
-    async () => {
-      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-      mockEngine.initFailed = true;
+    vaultIt('keeps developer tools out of the tab bar with debug mode on', async () => {
+      Object.assign(mockFlags, { strength: 'shown', routeMatching: true, debug: true });
 
       await render(<InsightsScreen />);
-      mockEngine.initFailed = false;
 
-      expect(screen.queryByText('engine.initFailed')).toBeNull();
+      expect(mockStrip.tabs.map((tab) => tab.key)).toEqual([
+        'insights',
+        'strength',
+        'routes',
+        'sections',
+      ]);
+    });
+
+    vaultIt(
+      'offers no Routes or Sections tab and shows the disabled hint with route matching off',
+      async () => {
+        Object.assign(mockFlags, { strength: 'shown', routeMatching: false, debug: true });
+
+        await render(<InsightsScreen />);
+
+        const keys = mockStrip.tabs.map((tab) => tab.key);
+        expect(keys).not.toContain('routes');
+        expect(keys).not.toContain('sections');
+        expect(
+          render(<>{insightsPage()}</>).getByText('insights.routesDisabledLine1')
+        ).toBeTruthy();
+      }
+    );
+
+    vaultIt(
+      'offers the Routes and Sections tabs and no disabled hint with route matching on',
+      async () => {
+        Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
+
+        await render(<InsightsScreen />);
+
+        const keys = mockStrip.tabs.map((tab) => tab.key);
+        expect(keys).toContain('routes');
+        expect(keys).toContain('sections');
+        expect(
+          render(<>{insightsPage()}</>).queryByText('insights.routesDisabledLine1')
+        ).toBeNull();
+      }
+    );
+
+    vaultIt(
+      'hands the synced span to the Routes list, with no band above the tab strip',
+      async () => {
+        Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
+        mockListProps.length = 0;
+
+        await render(<InsightsScreen />);
+
+        expect(screen.queryByTestId('routes-date-range-summary')).toBeNull();
+        const pageOf = (key: string) =>
+          mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === key)];
+        render(<>{pageOf('routes')}</>);
+        expect(mockListProps.at(-1)).toHaveProperty('span');
+      }
+    );
+
+    vaultIt('says in its header that it is beta', async () => {
+      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
+
+      await render(<InsightsScreen />);
+
+      expect(screen.getByTestId('insights-beta-marker')).toBeTruthy();
+      expect(screen.getByText('insights.beta')).toBeTruthy();
+    });
+
+    vaultIt('names the control that explains the screen', async () => {
+      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
+
+      await render(<InsightsScreen />);
+
+      expect(screen.getByRole('button', { name: 'common.aboutTopic' })).toBeTruthy();
+    });
+
+    vaultIt(
+      'opens the explanation of the screen in the explainer sheet, not an alert',
+      async () => {
+        Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
+        const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+        mockOpenExplainer.mockClear();
+
+        await render(<InsightsScreen />);
+        await fireEvent.press(screen.getByRole('button', { name: 'common.aboutTopic' }));
+
+        expect(alertSpy).not.toHaveBeenCalled();
+        expect(mockOpenExplainer).toHaveBeenCalledWith({
+          title: 'insights.aboutTitle',
+          explanation: {
+            title: 'insights.aboutTitle',
+            rows: [{ key: 'insights', text: 'about:insights' }],
+          },
+        });
+        alertSpy.mockRestore();
+      }
+    );
+
+    vaultIt(
+      'leaves a failed engine start to the global banner and shows none of its own',
+      async () => {
+        Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
+        mockEngine.initFailed = true;
+
+        await render(<InsightsScreen />);
+        mockEngine.initFailed = false;
+
+        expect(screen.queryByText('engine.initFailed')).toBeNull();
+      }
+    );
+
+    it('opens the explanation of the active tab from the header button, and follows a tab switch', async () => {
+      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
+      mockParams.current = { tab: 'routes' };
+      mockOpenExplainer.mockClear();
+      await render(<InsightsScreen />);
+
+      await fireEvent.press(screen.getByTestId('insights-about-button'));
+      expect(mockOpenExplainer).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          explanation: expect.objectContaining({ rows: [{ key: 'routes', text: 'about:routes' }] }),
+        })
+      );
+
+      await act(() => mockStrip.onTabChange?.('sections'));
+      await fireEvent.press(screen.getByTestId('insights-about-button'));
+      expect(mockOpenExplainer).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          explanation: expect.objectContaining({
+            rows: [{ key: 'sections', text: 'about:sections' }],
+          }),
+        })
+      );
+    });
+
+    it('lands on strength again when a second card pushes the same tab after a swipe away', async () => {
+      Object.assign(mockFlags, { strength: 'shown', routeMatching: false, debug: false });
+      mockParams.current = {};
+      const { rerender } = await render(<InsightsScreen />);
+
+      const push = async () => {
+        mockParams.current = { ...mockParams.current, tab: 'strength' };
+        await rerender(<InsightsScreen />);
+      };
+
+      await push();
+      expect(mockStrip.activeTab).toBe('strength');
+
+      await act(() => mockStrip.onTabChange?.('insights'));
+      expect(mockStrip.activeTab).toBe('insights');
+
+      await push();
+      expect(mockStrip.activeTab).toBe('strength');
+    });
+  });
+
+  describe('a link to the strength tab that names a period', () => {
+    /** The period the strength page was handed, read off the page the strip holds. */
+    function linkedPeriod(): string | undefined {
+      const page = mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'strength')];
+      return (page?.props as { linkedPeriod?: { period: string } } | undefined)?.linkedPeriod
+        ?.period;
     }
-  );
 
-  it('lands on strength again when a second card pushes the same tab after a swipe away', async () => {
-    Object.assign(mockFlags, { strength: 'shown', routeMatching: false, debug: false });
-    mockParams.current = {};
-    const { rerender } = await render(<InsightsScreen />);
+    beforeEach(() => {
+      Object.assign(mockFlags, { strength: 'shown', routeMatching: false, debug: false });
+    });
 
-    const push = async () => {
-      mockParams.current = { ...mockParams.current, tab: 'strength' };
-      await rerender(<InsightsScreen />);
-    };
-
-    await push();
-    expect(mockStrip.activeTab).toBe('strength');
-
-    await act(() => mockStrip.onTabChange?.('insights'));
-    expect(mockStrip.activeTab).toBe('insights');
-
-    await push();
-    expect(mockStrip.activeTab).toBe('strength');
-  });
-});
-
-describe('a link to the strength tab that names a period', () => {
-  /** The period the strength page was handed, read off the page the strip holds. */
-  function linkedPeriod(): string | undefined {
-    const page = mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'strength')];
-    return (page?.props as { linkedPeriod?: { period: string } } | undefined)?.linkedPeriod?.period;
-  }
-
-  beforeEach(() => {
-    Object.assign(mockFlags, { strength: 'shown', routeMatching: false, debug: false });
-  });
-
-  it('hands the named period to the strength tab on the first render and clears the param', async () => {
-    mockParams.current = { tab: 'strength', period: '1m' };
-
-    await render(<InsightsScreen />);
-
-    expect(mockStrip.activeTab).toBe('strength');
-    expect(linkedPeriod()).toBe('1m');
-    expect(mockParams.current.period).toBeUndefined();
-  });
-
-  vaultIt.each(['bogus', '1y', 'all', ''])(
-    'leaves the tab its own period for %p',
-    async (period) => {
-      mockParams.current = { tab: 'strength', period };
+    it('hands the named period to the strength tab on the first render and clears the param', async () => {
+      mockParams.current = { tab: 'strength', period: '1m' };
 
       await render(<InsightsScreen />);
 
       expect(mockStrip.activeTab).toBe('strength');
+      expect(linkedPeriod()).toBe('1m');
+      expect(mockParams.current.period).toBeUndefined();
+    });
+
+    vaultIt.each(['bogus', '1y', 'all', ''])(
+      'leaves the tab its own period for %p',
+      async (period) => {
+        mockParams.current = { tab: 'strength', period };
+
+        await render(<InsightsScreen />);
+
+        expect(mockStrip.activeTab).toBe('strength');
+        expect(linkedPeriod()).toBeUndefined();
+      }
+    );
+
+    vaultIt('leaves the tab its own period when the link names none', async () => {
+      mockParams.current = { tab: 'strength' };
+
+      await render(<InsightsScreen />);
+
       expect(linkedPeriod()).toBeUndefined();
-    }
-  );
+    });
 
-  vaultIt('leaves the tab its own period when the link names none', async () => {
-    mockParams.current = { tab: 'strength' };
+    it('moves the mounted tab to the period a second link names', async () => {
+      mockParams.current = { tab: 'strength', period: '1m' };
+      const { rerender } = await render(<InsightsScreen />);
+      await rerender(<InsightsScreen />);
+      expect(linkedPeriod()).toBe('1m');
 
+      mockParams.current = { ...mockParams.current, tab: 'strength', period: '7d' };
+      await rerender(<InsightsScreen />);
+
+      expect(linkedPeriod()).toBe('7d');
+      expect(mockParams.current.period).toBeUndefined();
+    });
+
+    vaultIt('hands a fresh link when a second link names the same period again', async () => {
+      mockParams.current = { tab: 'strength', period: '1m' };
+      const { rerender } = await render(<InsightsScreen />);
+      await rerender(<InsightsScreen />);
+      const page = mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'strength')];
+      const first = (page.props as { linkedPeriod?: object }).linkedPeriod;
+
+      mockParams.current = { ...mockParams.current, period: '1m' };
+      await rerender(<InsightsScreen />);
+
+      const again = mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'strength')];
+      const second = (again.props as { linkedPeriod?: object }).linkedPeriod;
+      expect(second).toEqual({ period: '1m' });
+      expect(second).not.toBe(first);
+    });
+  });
+});
+
+vaultDescribe('insightsRoutesRefresh', () => {
+  beforeAll(() => {
+    useVariant('expo-router', 1);
+    useVariant('@/shared/ui', 1);
+    useVariant('@/shared/app/explainer', 1);
+    useVariant('@/features/insights', 1);
+    useVariant('@/features/routes/components/RoutesList', 1);
+    useVariant('@/features/routes/hooks/useRoutesScreenData', 1);
+    useVariant('@/features/strength', 1);
+    useVariant('@/shared/native/engineStatus', 1);
+    useVariant('@/features/routes/stores/RouteSettingsStore', 1);
+    useVariant('@/features/settings/stores/DebugStore', 1);
+    useVariant('@/features/activity', 1);
+    useVariant('@/shared/native/useSyncStatus', 1);
+  });
+
+  /**
+   * Scenario: the routes tab of the insights screen, whose list refreshes on a
+   * pull and spins while the track work runs.
+   *
+   * Expected behaviour: a pull asks the engine to sync, and the spinner follows
+   * the track work the engine reports, including a pass it started by itself
+   * after the sync settled. A regroup the engine reports held behind the section
+   * rebuild is a still note above the old routes, not routes being computed.
+   */
+
+  it('asks the engine to sync when the routes list refreshes', async () => {
     await render(<InsightsScreen />);
 
-    expect(linkedPeriod()).toBeUndefined();
+    await fireEvent.press(screen.getByTestId('routes-refresh'));
+
+    expect(requestSyncRefresh).toHaveBeenCalledTimes(1);
   });
 
-  it('moves the mounted tab to the period a second link names', async () => {
-    mockParams.current = { tab: 'strength', period: '1m' };
-    const { rerender } = await render(<InsightsScreen />);
-    await rerender(<InsightsScreen />);
-    expect(linkedPeriod()).toBe('1m');
+  it('spins the list while the engine reports a GPS pass, and only then', async () => {
+    const { FfiTrackStep } = require('../__shared__/veloqrsStub');
+    mockTrackStage = { step: FfiTrackStep.Downloading, completed: 2, total: 9, percent: 22 };
+    const during = await render(<InsightsScreen />);
+    expect(screen.getByText('Refreshing routes')).toBeTruthy();
+    await during.unmount();
 
-    mockParams.current = { ...mockParams.current, tab: 'strength', period: '7d' };
-    await rerender(<InsightsScreen />);
-
-    expect(linkedPeriod()).toBe('7d');
-    expect(mockParams.current.period).toBeUndefined();
+    mockTrackStage = null;
+    await render(<InsightsScreen />);
+    expect(screen.getByText('Refresh routes')).toBeTruthy();
+    expect(screen.queryByText('Refreshing routes')).toBeNull();
   });
 
-  vaultIt('hands a fresh link when a second link names the same period again', async () => {
-    mockParams.current = { tab: 'strength', period: '1m' };
-    const { rerender } = await render(<InsightsScreen />);
-    await rerender(<InsightsScreen />);
-    const page = mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'strength')];
-    const first = (page.props as { linkedPeriod?: object }).linkedPeriod;
+  it('names a regroup held behind the section rebuild as a still note, not as computing', async () => {
+    const { FfiDetectionHold_Tags } = require('../__shared__/veloqrsStub');
+    mockTrackStage = null;
+    mockRoutesData = {
+      groups: [{ groupId: 'old-route' }],
+      groupCount: 14,
+      activityCount: 120,
+      groupsDirty: true,
+      groupsHold: { tag: FfiDetectionHold_Tags.Cutover },
+    };
+    mockListProps.length = 0;
+    await render(<InsightsScreen />);
 
-    mockParams.current = { ...mockParams.current, period: '1m' };
-    await rerender(<InsightsScreen />);
+    const shown = mockListProps.at(-1);
+    expect(shown).toMatchObject({
+      workNotice: { text: 'sections.detectionPaused', busy: false },
+    });
+  });
 
-    const again = mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'strength')];
-    const second = (again.props as { linkedPeriod?: object }).linkedPeriod;
-    expect(second).toEqual({ period: '1m' });
-    expect(second).not.toBe(first);
+  it('says routes are computing while a regroup is owed and nothing holds it', async () => {
+    mockTrackStage = null;
+    mockRoutesData = { groups: [], activityCount: 120, groupsDirty: true };
+    mockListProps.length = 0;
+    await render(<InsightsScreen />);
+
+    expect(mockListProps.at(-1)).toMatchObject({
+      workNotice: { text: 'routesScreen.computingRoutes', busy: true },
+    });
   });
 });

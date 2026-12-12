@@ -11,7 +11,7 @@
  * so the two primitives stay separate and a verdict computed in Rust crosses
  * as a verdict rather than being recomputed.
  *
- * The table itself is Rust's, in `veloqrs/src/trend_table.rs`, and
+ * The table itself is Rust's, in `veloqrs/src/stats/trend_table.rs`, and
  * `trendTable.generated.ts` is written from it. Editing a threshold here fails
  * `npm run audit`; edit the Rust table and run `npm run config:trend`.
  */

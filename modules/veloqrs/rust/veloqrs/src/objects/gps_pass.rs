@@ -427,7 +427,9 @@ fn start_download(range: &PassRange) -> PassStart {
     let candidates = head_first(candidates, &range.head, |c| c.activity_id.as_str());
     let ids: Vec<String> = candidates.iter().map(|c| c.activity_id.clone()).collect();
     let total = ids.len() as u32;
-    let run = crate::ffi::start_fetch_and_store_pass(ids, candidates, |end| GPS_PASSES.finish(end));
+    let run = crate::net::tracks::run::start_fetch_and_store_pass(ids, candidates, |end| {
+        GPS_PASSES.finish(end)
+    });
     match run {
         Some(run) => PassStart {
             outcome: FfiStartOutcome::Started,
@@ -454,7 +456,7 @@ pub(crate) fn request(range: PassRange) -> PassStart {
 /// or `None` when no pass is downloading.
 pub(crate) fn running_download() -> Option<(u32, u32)> {
     let run = GPS_PASSES.running_run()?;
-    let (completed, total, active) = crate::http::run_download_progress(run);
+    let (completed, total, active) = crate::net::tracks::queue::run_download_progress(run);
     active.then_some((completed, total))
 }
 

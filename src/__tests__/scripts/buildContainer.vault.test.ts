@@ -222,8 +222,15 @@ describe('the container the runner starts', () => {
 
   it('sizes compiler parallelism to the memory cap, so a native build is not killed for memory', () => {
     const args: string[] = lib.dockerArgs(base);
-    expect(args).toEqual(expect.arrayContaining(['-e', 'CARGO_BUILD_JOBS=4']));
-    expect(args).toEqual(expect.arrayContaining(['-e', 'CMAKE_BUILD_PARALLEL_LEVEL=4']));
+    expect(args).toEqual(expect.arrayContaining(['-e', 'CARGO_BUILD_JOBS=2']));
+    expect(args).toEqual(expect.arrayContaining(['-e', 'CMAKE_BUILD_PARALLEL_LEVEL=2']));
+  });
+
+  it('leaves room in the memory cap for the Gradle JVMs, which the kernel kills first', () => {
+    const tight: string[] = lib.dockerArgs({ ...base, limits: { memory: '9g', cpus: '8' } });
+    expect(tight).toContain('CARGO_BUILD_JOBS=1');
+    const roomy: string[] = lib.dockerArgs({ ...base, limits: { memory: '24g', cpus: '8' } });
+    expect(roomy).toContain('CARGO_BUILD_JOBS=6');
   });
 
   it('never runs more compilers than its CPU cap, and at least one', () => {

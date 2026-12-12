@@ -8,8 +8,9 @@
 //    the feature. Every gated item compiles away, the binary runs and cargo
 //    prints `ok. 0 passed`, indistinguishable from a pass. `required-features`
 //    makes cargo skip the target and say so. A test source counts as covered
-//    when a gated stanza owns it directly or through an area binary's
-//    `#[path = "../<stem>.rs"]` include.
+//    when a gated stanza owns it directly, through an area binary's
+//    `#[path = "../<stem>.rs"]` include, or as a module an area binary's
+//    `main.rs` declares with a pathless `mod x;`.
 // 2. `autotests = false`, and every `tests/*.rs` has exactly one `[[test]]`
 //    stanza, direct or through an area binary's include.
 // 3. A `[profile.*]` in a workspace member is discarded by cargo, so only the
@@ -24,13 +25,11 @@
 // Usage: node scripts/lint-rust-manifests.mjs [--root <dir>]
 
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, dirname, join } from 'node:path';
 import { treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const rootFlag = process.argv.indexOf('--root');
-const ROOT = rootFlag === -1 ? join(HERE, '..') : resolve(process.argv[rootFlag + 1]);
+const ROOT = guardRoot(import.meta.url);
 const WORKSPACE = join(ROOT, 'modules/veloqrs/rust');
 const CRATE = join(WORKSPACE, 'veloqrs');
 
@@ -161,6 +160,84 @@ function rustFiles(dir) {
     .sort();
 }
 
+/** The `tests/<area>/main.rs` files of the area binaries, one folder deep. */
+function areaMains() {
+  const testsDir = join(CRATE, 'tests');
+  return tree
+    .files(testsDir, (rel) => rel.endsWith('/main.rs'))
+    .filter((file) => dirname(dirname(file)) === testsDir)
+    .sort();
+}
+
+/** The path of `file` relative to the crate, as a manifest names it. */
+const crateRel = (file) => file.slice(CRATE.length + 1);
+
+/**
+ * The names of the `mod x;` declarations in `source` that take their file from
+ * the declaring directory. A declaration with `#[path]` names its own file, so
+ * it is left to the include check.
+ */
+function pathlessModNames(source) {
+  const names = [];
+  let pathed = false;
+  for (const raw of source.split('\n')) {
+    const line = raw.trim();
+    if (line === '' || line.startsWith('//')) continue;
+    if (line.startsWith('#[')) {
+      pathed ||= line.startsWith('#[path');
+      continue;
+    }
+    const declared = /^(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*;/.exec(line);
+    if (declared && !pathed) names.push(declared[1]);
+    pathed = false;
+  }
+  return names;
+}
+
+/**
+ * The module files an area binary's `main.rs` pulls in with pathless `mod x;`,
+ * and the modules those files declare in turn. A `x.rs` file's children sit in
+ * `x/`, a `mod.rs` file's in its own directory.
+ */
+function pathlessModules(main) {
+  const found = [];
+  const visit = (file, childDir) => {
+    for (const name of pathlessModNames(read(file))) {
+      const direct = join(childDir, `${name}.rs`);
+      const nested = join(childDir, name, 'mod.rs');
+      const target = tree.has(direct) ? direct : tree.has(nested) ? nested : null;
+      if (target === null) continue;
+      found.push(target);
+      const own =
+        basename(target) === 'mod.rs'
+          ? dirname(target)
+          : join(dirname(target), basename(target, '.rs'));
+      visit(target, own);
+    }
+  };
+  visit(main, dirname(main));
+  return found;
+}
+
+/** Fails a source gated on a feature when no stanza that compiles it requires the feature. */
+function checkUngatedFeatures(label, source, stanza) {
+  const crateLevel = featureInCrateLevelCfg(source);
+  if (crateLevel !== null) {
+    fail(
+      `${label} gates on feature "${crateLevel}" but has no ${stanza} stanza with ` +
+        'required-features, so it compiles to an empty binary and reports `ok. 0 passed` without the feature'
+    );
+    return;
+  }
+  const itemLevel = featureInItemLevelTestCfg(source);
+  if (itemLevel !== null) {
+    fail(
+      `${label} gates a #[test] on feature "${itemLevel}" but has no ${stanza} stanza with ` +
+        'required-features, so those tests compile away and report `ok. 0 passed` beside the ungated ones'
+    );
+  }
+}
+
 function checkTargets() {
   const manifestPath = join(CRATE, 'Cargo.toml');
   const manifest = read(manifestPath);
@@ -185,21 +262,23 @@ function checkTargets() {
       }
       const covered = gatedNames.has(stem) || owners.some((owner) => owner.gated);
       if (covered) continue;
-      const crateLevel = featureInCrateLevelCfg(source);
-      if (crateLevel !== null) {
-        fail(
-          `${dir}/${file} gates on feature "${crateLevel}" but has no ${stanza} stanza with ` +
-            'required-features, so it compiles to an empty binary and reports `ok. 0 passed` without the feature'
-        );
-        continue;
-      }
-      const itemLevel = featureInItemLevelTestCfg(source);
-      if (itemLevel !== null) {
-        fail(
-          `${dir}/${file} gates a #[test] on feature "${itemLevel}" but has no ${stanza} stanza with ` +
-            'required-features, so those tests compile away and report `ok. 0 passed` beside the ungated ones'
-        );
-      }
+      checkUngatedFeatures(`${dir}/${file}`, source, stanza);
+    }
+  }
+
+  // An area binary's main.rs and the modules it pulls in with pathless `mod x;`
+  // are compiled by that one stanza, so the stanza's gate covers all of them.
+  for (const main of areaMains()) {
+    const mainPath = crateRel(main);
+    const owners = tests.filter((target) => target.path === mainPath);
+    if (owners.length !== 1) {
+      fail(`${mainPath} must have exactly one [[test]] target, found ${owners.length}`);
+    }
+    const gated = owners.some((owner) => owner.gated);
+    for (const file of [main, ...pathlessModules(main)]) {
+      checked += 1;
+      if (gated) continue;
+      checkUngatedFeatures(crateRel(file), read(file), '[[test]]');
     }
   }
   if (checked === 0) fail(`${rel(CRATE)}: no test or bench sources found to check`);

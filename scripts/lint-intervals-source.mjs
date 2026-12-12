@@ -20,19 +20,14 @@
 // Test code is exempt: a `#[cfg(test)]` item, a `tests` directory and a
 // `tests.rs` file. Comments are not read.
 
-import { join, dirname, relative, resolve } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { treeSources } from './lib/indexedSources.mjs';
 import { blankTestItems } from './lib/rustTestItems.mjs';
 import { withoutComments } from './lint-intervals-paths.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const flagValue = (name, fallback) => {
-  const i = process.argv.indexOf(name);
-  return i === -1 ? fallback : resolve(process.argv[i + 1]);
-};
-
-const ROOT = flagValue('--root', join(HERE, '..'));
+const ROOT = guardRoot(import.meta.url);
 const CRATE = 'modules/veloqrs/rust/veloqrs';
 
 // Relative to the crate's `src/`.

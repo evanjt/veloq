@@ -7,6 +7,8 @@
 import fs from 'fs';
 import path from 'path';
 
+import { HEALTH_CONNECT_AVAILABLE } from '@/features/health/lib/healthConnectAvailable';
+
 const healthPlugin = require('@/../src/plugins/with-android-health-connect.js');
 
 const DECLARATION_FILE = path.resolve(
@@ -77,5 +79,46 @@ describe('Health Connect permission declaration', () => {
     expect(names).toContain(existing);
     expect(names.length).toBe(declared.length + 1);
     expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+describe('Health Connect in the app config', () => {
+  const app = require('../../app.json').expo;
+  const reactNativeConfig = require('../../react-native.config.js');
+  const HEALTH_CONNECT_PLUGINS = [
+    'react-native-health-connect',
+    './src/plugins/with-android-health-connect',
+  ];
+
+  it('builds for the Android 7.0 minimum while Health Connect is off', () => {
+    const [, buildProperties] = (app.plugins as unknown[]).find(
+      (plugin) => Array.isArray(plugin) && plugin[0] === 'expo-build-properties'
+    ) as [string, { android: { minSdkVersion: number } }];
+    expect(buildProperties.android.minSdkVersion).toBe(HEALTH_CONNECT_AVAILABLE ? 26 : 24);
+  });
+
+  it('leaves the library out of Android autolinking while Health Connect is off', () => {
+    const android =
+      reactNativeConfig.dependencies['react-native-health-connect']?.platforms?.android;
+    expect(android === null).toBe(!HEALTH_CONNECT_AVAILABLE);
+  });
+
+  it('leaves the library out of Expo autolinking too, since its Expo module needs the React Native project', () => {
+    const excluded: string[] = require('../../package.json').expo?.autolinking?.exclude ?? [];
+    expect(excluded.includes('react-native-health-connect')).toBe(!HEALTH_CONNECT_AVAILABLE);
+  });
+
+  it('lists neither Health Connect plugin, so the build adds no permission or intent filter', () => {
+    const named = (app.plugins as unknown[]).map((plugin) =>
+      Array.isArray(plugin) ? plugin[0] : plugin
+    );
+    expect(named.filter((name) => HEALTH_CONNECT_PLUGINS.includes(name as string))).toEqual([]);
+  });
+
+  it('requests no Health Connect permission', () => {
+    const requested = (app.android.permissions as string[]).filter((name) =>
+      name.startsWith(PERMISSION_PREFIX)
+    );
+    expect(requested).toEqual([]);
   });
 });

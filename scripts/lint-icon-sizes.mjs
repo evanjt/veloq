@@ -13,15 +13,15 @@
 // not counted.
 //
 // A ratchet in the shape of `lint-hand-rolled-buttons.mjs`.
-// `scripts/icon-size-baseline.json` holds the count each file still carries.
+// `scripts/baselines/icon-size-baseline.json` holds the count each file still carries.
 // A file above its baseline fails, a file the baseline never listed fails, and
 // a file the tree has already beaten fails with the command that lowers it.
 
-import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { treeView } from './lib/indexedSources.mjs';
-import { settleRatchet } from './lib/baselineRatchet.mjs';
+import { fileCountRatchet } from './lib/baselineRatchet.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const flagValue = (name, fallback) => {
@@ -29,8 +29,8 @@ const flagValue = (name, fallback) => {
   return i === -1 ? fallback : resolve(process.argv[i + 1]);
 };
 
-const ROOT = flagValue('--root', join(HERE, '..'));
-const BASELINE_FILE = flagValue('--baseline', join(HERE, 'icon-size-baseline.json'));
+const ROOT = guardRoot(import.meta.url);
+const BASELINE_FILE = flagValue('--baseline', join(HERE, 'baselines', 'icon-size-baseline.json'));
 const SRC = join(ROOT, 'src');
 const WRITE = process.argv.includes('--write');
 
@@ -98,46 +98,17 @@ for (const file of tree.files(
   if (hits > 0) counts[rel] = hits;
 }
 
-const sorted = Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
-const total = () => Object.values(counts).reduce((a, b) => a + b, 0);
-
-if (WRITE) {
-  writeFileSync(BASELINE_FILE, JSON.stringify(sorted, null, 2) + '\n');
-  console.log(`icon size baseline written: ${total()} across ${Object.keys(counts).length} files`);
-  process.exit(0);
-}
-
-const baseline = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
-const over = [];
-const under = [];
-for (const [file, n] of Object.entries(counts)) {
-  const allowed = baseline[file] ?? 0;
-  if (n > allowed) over.push([file, n, allowed]);
-  else if (n < allowed) under.push([file, n, allowed]);
-}
-for (const file of Object.keys(baseline)) {
-  if (!(file in counts)) under.push([file, 0, baseline[file]]);
-}
-
-if (over.length === 0 && under.length === 0) {
-  console.log(
-    `icon size guard: ${total()} across ${Object.keys(counts).length} files, all at baseline.`
-  );
-  process.exit(0);
-}
-
-if (over.length > 0) {
-  console.error('An icon drawn at a size off the ladder. Read iconSize from @/theme, one of');
-  console.error('xs 12, sm 16, md 20, lg 24, xl 32, xxl 48.\n');
-  for (const [file, n, allowed] of over) {
-    console.error(`  ${file}  ${n}, baseline ${allowed}`);
-  }
-}
 process.exit(
-  settleRatchet({
-    over,
-    under,
-    line: ([file, n, allowed]) => `  ${file}  ${n}, baseline ${allowed}`,
-    writeCommand: 'npm run lint:icon-sizes -- --write',
+  fileCountRatchet({
+    counts,
+    baselineFile: BASELINE_FILE,
+    label: 'icon size guard',
+    header: [
+      'An icon drawn at a size off the ladder. Read iconSize from @/theme, one of',
+      'xs 12, sm 16, md 20, lg 24, xl 32, xxl 48.',
+      '',
+    ],
+    writeCommand: 'npm run guard -- lint:icon-sizes --write',
+    write: WRITE,
   })
 );

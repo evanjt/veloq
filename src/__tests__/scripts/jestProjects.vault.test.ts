@@ -27,9 +27,6 @@ const { toolingDirectories, toolingSuites, namesToolingDirectory } = require(
   namesToolingDirectory: (source: string) => boolean;
 };
 
-/** Suites that pin a cross-language contract name tooling paths on purpose. */
-const CONTRACT_DIRECTORY = 'src/__tests__/contracts/';
-
 /**
  * The same paths, also when reached through `./` or a sibling package such as
  * `modules/veloqrs/scripts/`. A suite in a tooling directory drives its script that way, so
@@ -42,7 +39,7 @@ function listTests(...args: string[]): string[] {
   const out = execFileSync(
     process.execPath,
     [require.resolve('jest/bin/jest'), '--config', CONFIG, '--listTests', ...args],
-    { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+    { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: gitFreeEnv() }
   );
   return out
     .split('\n')
@@ -72,16 +69,6 @@ describe('the app, tooling and vault projects', () => {
   it('keeps no tooling suite under the per-bug directory', () => {
     expect(toolingSuites.filter((suite) => suite.startsWith('src/__tests__/bugs/'))).toEqual([]);
     expect(tooling.filter((suite) => suite.startsWith('src/__tests__/bugs/'))).toEqual([]);
-  });
-
-  it('leaves no suite that names a tooling path in app', () => {
-    const misplaced = app
-      .filter((suite) => !suite.startsWith(CONTRACT_DIRECTORY))
-      .filter((suite) =>
-        namesToolingDirectory(withoutComments(readFileSync(join(ROOT, suite), 'utf8')))
-      );
-
-    expect(misplaced).toEqual([]);
   });
 
   it('leaves no tooling-directory suite that names no tooling path', () => {

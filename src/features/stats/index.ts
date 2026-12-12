@@ -32,7 +32,9 @@ export {
   LANE_AXIS_HEIGHT,
   LANE_TITLE_HEIGHT,
   laneReadout,
+  bandUnderScrub,
   computeIntervalBands,
+  shadedBands,
   intervalIndices,
   formatScrubValue,
   seriesAverage,
@@ -47,8 +49,6 @@ export {
   type BandColourToken,
   resolveBandColour,
   intervalBandToken,
-  computeTimeAxisLabels,
-  axisLabelsNeedDay,
   curveFreshness,
   type CurveFreshness,
 } from './lib';

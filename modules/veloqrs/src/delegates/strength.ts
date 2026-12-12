@@ -75,18 +75,6 @@ export function setExerciseLabels(host: DelegateHost, labels: Map<string, string
   host.write('setExerciseLabels', () => host.engine.strength().setExerciseLabels(labels));
 }
 
-/** Catalogue label keys best match first for a typed query, over the labels last handed in. */
-export function searchExercises(
-  host: DelegateHost,
-  query: string,
-  relevance: Map<string, number>
-): string[] {
-  if (!host.ready) return [];
-  return host.timed('searchExercises', () =>
-    host.engine.strength().searchExercises(query, relevance)
-  );
-}
-
 export function getExerciseDetailData(
   host: DelegateHost,
   exerciseCategory: number

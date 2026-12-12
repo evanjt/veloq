@@ -47,15 +47,16 @@ import {
 } from '@/features/insights/lib/engineEnums';
 import { LIBERTY_SOURCES } from '@/features/maps/styles/liberty/sources';
 import { widgetPalette } from '@/shared/theme/widgetTheme';
+import { headerPrototypes, prototypeMismatches, rustPrototype } from './cPrototypes';
 import { SPORT_FAMILY_ORDER } from '@/shared/activity/sportCategories';
 import { RECORD_PICKER_URL, WIDGET_STRING_KEYS } from '@/features/home/lib/widgetSnapshot';
 import { buildContentState } from '@/features/recording/lib/liveActivity/contentState';
 import { KEYCHAIN_ACCESS_GROUP } from '@/shared/app/credentialKeychain';
 import { VELOQ_OPEN_EXPORT_URL } from '@/shared/app/supportLinks';
 import { PANIC_LOG_NAME, ROUTE_DB_FILES } from '@/shared/storage/routeDbLocation';
-import { QUARANTINE_INFIX } from '@/features/settings/lib/databaseSidecars';
+import { QUARANTINE_INFIX } from '@/features/settings/lib/backup/databaseSidecars';
 import { RECORD_TEMP_PREFIX } from '@/shared/storage/platformRecord';
-import { ACTIVITY_LINK_ATHLETE_PARAM } from '@/features/insights/lib/pushPayload';
+import { ACTIVITY_LINK_ATHLETE_PARAM } from '@/shared/app/entryRoutes';
 import { DEFAULT_ACTIVITY_DAYS } from '@/shared/native/activityWindow.generated';
 import { DETAIL_STREAM_TYPES, streamTypesKey } from '@/features/activity/lib/engineStreams';
 import { ENGINE_ERROR_TAGS } from '@/shared/native/engineError';
@@ -396,11 +397,11 @@ const CONTRACTS: Contract[] = [
   {
     agree: 'the wipe deletes the quarantined copy under the name the engine gives it',
     a: {
-      file: `${RUST}/persistence/mod.rs`,
+      file: `${RUST}/persistence/persistent_engine_ffi.rs`,
       has: `format!("{}${QUARANTINE_INFIX}{}{}", db_path, ts, suffix)`,
     },
     b: {
-      file: 'src/features/settings/lib/databaseSidecars.ts',
+      file: 'src/features/settings/lib/backup/databaseSidecars.ts',
       has: `QUARANTINE_INFIX = '${QUARANTINE_INFIX}'`,
     },
   },
@@ -433,7 +434,7 @@ const CONTRACTS: Contract[] = [
   })),
   {
     agree: 'the wipe and the open use the panic log name the engine appends to',
-    a: { file: `${RUST}/persistence/mod.rs`, has: `.join("${PANIC_LOG_NAME}")` },
+    a: { file: `${RUST}/persistence/persistent_engine_ffi.rs`, has: `.join("${PANIC_LOG_NAME}")` },
     b: {
       file: 'src/shared/storage/routeDbLocation.ts',
       has: `PANIC_LOG_NAME = '${PANIC_LOG_NAME}'`,
@@ -457,7 +458,7 @@ const CONTRACTS: Contract[] = [
     agree: `a restore reads the engine's sealed refusal ${rust.split(':')[0]}`,
     a: { file: `${RUST}/persistence/record_backup.rs`, has: rust },
     b: {
-      file: 'src/features/settings/lib/restoreRefusal.ts',
+      file: 'src/features/settings/lib/backup/restoreRefusal.ts',
       has: `${rust.split(':')[0]} = '${rust.split('"')[1]}'`,
     },
   })),
@@ -468,7 +469,7 @@ const CONTRACTS: Contract[] = [
       has: `veloq://activity/\${Uri.encode(activityId)}?${ACTIVITY_LINK_ATHLETE_PARAM}=`,
     },
     b: {
-      file: 'src/features/insights/lib/pushPayload.ts',
+      file: 'src/shared/app/entryRoutes.ts',
       has: `ACTIVITY_LINK_ATHLETE_PARAM = '${ACTIVITY_LINK_ATHLETE_PARAM}'`,
     },
   },
@@ -476,7 +477,7 @@ const CONTRACTS: Contract[] = [
     agree: 'the app deletes the folder the share extension copies a shared file into',
     a: { file: 'share/ios/ShareIntoViewController.swift', has: 'sharedIntoFolder = "shared-into"' },
     b: {
-      file: 'src/features/settings/lib/openedBackup.ts',
+      file: 'src/features/settings/lib/backup/openedBackup.ts',
       has: "SHARED_INTO_FOLDER = 'shared-into'",
     },
   },
@@ -744,7 +745,7 @@ const CONTRACTS: Contract[] = [
       has: 'await requireOptionalNativeModule<VeloqPushModule>',
     },
     b: {
-      file: 'src/shared/storage/gpsStorage.ts',
+      file: 'src/shared/storage/libraryWipe.ts',
       has: 'await cancelQueuedActivityPushes()',
     },
   },
@@ -989,70 +990,76 @@ const CONTRACTS: Contract[] = [
     },
   },
   {
-    agree: 'the iOS backup module defines bookmarkFolder, which the backup folder bridge calls',
+    agree: 'the iOS backup folder module defines bookmarkFolder, which the bridge calls',
     a: {
-      file: 'modules/veloq-backup-exclusion/ios/VeloqBackupExclusionModule.swift',
+      file: 'modules/veloq-backup-exclusion/ios/VeloqBackupFolderModule.swift',
       has: 'Function("bookmarkFolder")',
     },
-    b: { file: 'src/shared/native/backupFolder.ts', has: 'nativeModule().bookmarkFolder(' },
+    b: { file: 'src/shared/native/backupFolder.ts', has: 'folderModule().bookmarkFolder(' },
   },
   // A coordinated copy or listing in a cloud folder waits for the download, so
   // it runs off the JavaScript thread and the bridge awaits it.
   ...['writeToBookmarkedFolder', 'listBookmarkedFolder', 'readFromBookmarkedFolder'].map(
     (name) => ({
-      agree: `the iOS backup module runs ${name} off the JavaScript thread, and the bridge awaits it`,
+      agree: `the iOS backup folder module runs ${name} off the JavaScript thread, and the bridge awaits it`,
       a: {
-        file: 'modules/veloq-backup-exclusion/ios/VeloqBackupExclusionModule.swift',
+        file: 'modules/veloq-backup-exclusion/ios/VeloqBackupFolderModule.swift',
         has: `AsyncFunction("${name}")`,
       },
-      b: { file: 'src/shared/native/backupFolder.ts', has: `await nativeModule().${name}(` },
+      b: { file: 'src/shared/native/backupFolder.ts', has: `await folderModule().${name}(` },
     })
   ),
   {
-    agree: 'the Android backup module defines releaseFolderGrant, which the bridge calls',
+    agree: 'the Android backup folder module defines releaseFolderGrant, which the bridge calls',
     a: {
-      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqBackupExclusionModule.kt',
+      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqBackupFolderModule.kt',
       has: 'Function("releaseFolderGrant")',
     },
     b: { file: 'src/shared/native/backupFolder.ts', has: '?.releaseFolderGrant(' },
   },
   ...['writeSharedDocument', 'listSharedDocuments', 'readSharedDocument'].map((name) => ({
-    agree: `the Android backup module defines ${name}, which the shared folder bridge calls`,
+    agree: `the Android shared documents module defines ${name}, which the shared folder bridge calls`,
     a: {
-      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqBackupExclusionModule.kt',
+      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqSharedDocumentsModule.kt',
       has: `AsyncFunction("${name}")`,
     },
-    b: { file: 'src/shared/native/backupFolder.ts', has: `await nativeModule().${name}(` },
+    b: {
+      file: 'src/shared/native/backupFolder.ts',
+      has: `await sharedDocumentsModule().${name}(`,
+    },
   })),
   {
     agree:
-      'the Android backup module defines sharedDocumentsSupported, which the folder default reads',
+      'the Android shared documents module defines sharedDocumentsSupported, which the folder default reads',
     a: {
-      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqBackupExclusionModule.kt',
+      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqSharedDocumentsModule.kt',
       has: 'Function("sharedDocumentsSupported")',
     },
-    b: { file: 'src/shared/native/backupFolder.ts', has: '?.sharedDocumentsSupported?.()' },
+    b: { file: 'src/shared/native/backupFolder.ts', has: '?.sharedDocumentsSupported()' },
   },
   {
-    agree: 'the Android backup module defines getAppStorageStats, which the storage total calls',
+    agree:
+      'the Android storage stats module defines getAppStorageStats, which the storage total calls',
     a: {
-      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqBackupExclusionModule.kt',
+      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqAppStorageStatsModule.kt',
       has: 'AsyncFunction("getAppStorageStats")',
     },
     b: { file: 'src/shared/native/appStorageStats.ts', has: 'mod.getAppStorageStats' },
   },
   {
-    agree: 'the Android backup module defines authorizeGoogleDrive, which the Drive bridge calls',
+    agree:
+      'the Android Google Drive module defines authorizeGoogleDrive, which the Drive bridge calls',
     a: {
-      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqBackupExclusionModule.kt',
+      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqGoogleDriveModule.kt',
       has: 'AsyncFunction("authorizeGoogleDrive")',
     },
     b: { file: 'src/shared/native/googleDrive.ts', has: 'mod.authorizeGoogleDrive(' },
   },
   {
-    agree: 'the Android backup module defines clearGoogleDriveToken, which the Drive bridge calls',
+    agree:
+      'the Android Google Drive module defines clearGoogleDriveToken, which the Drive bridge calls',
     a: {
-      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqBackupExclusionModule.kt',
+      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqGoogleDriveModule.kt',
       has: 'AsyncFunction("clearGoogleDriveToken")',
     },
     b: { file: 'src/shared/native/googleDrive.ts', has: '?.clearGoogleDriveToken(' },
@@ -1068,17 +1075,17 @@ const CONTRACTS: Contract[] = [
   ...['platformKeyAvailable', 'readPlatformKey', 'writePlatformKey', 'deletePlatformKey'].flatMap(
     (name) => [
       {
-        agree: `the Android backup module defines ${name}, which the platform key bridge calls`,
+        agree: `the Android platform key module defines ${name}, which the platform key bridge calls`,
         a: {
-          file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqBackupExclusionModule.kt',
+          file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqPlatformKeyModule.kt',
           has: `AsyncFunction("${name}")`,
         },
         b: { file: 'src/shared/native/platformKey.ts', has: `mod.${name}(` },
       },
       {
-        agree: `the iOS backup module defines ${name}, which the platform key bridge calls`,
+        agree: `the iOS platform key module defines ${name}, which the platform key bridge calls`,
         a: {
-          file: 'modules/veloq-backup-exclusion/ios/VeloqBackupExclusionModule.swift',
+          file: 'modules/veloq-backup-exclusion/ios/VeloqPlatformKeyModule.swift',
           has: `AsyncFunction("${name}")`,
         },
         b: { file: 'src/shared/native/platformKey.ts', has: `mod.${name}(` },
@@ -1086,28 +1093,9 @@ const CONTRACTS: Contract[] = [
     ]
   ),
   {
-    agree: 'the Android backup module is registered under the name the bridge asks for',
-    a: {
-      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqBackupExclusionModule.kt',
-      has: 'Name("VeloqBackupExclusion")',
-    },
-    b: { file: 'src/shared/native/backupFolder.ts', has: "'VeloqBackupExclusion'" },
-  },
-  {
-    agree: 'autolinking registers the Android backup module class',
-    a: {
-      file: 'modules/veloq-backup-exclusion/expo-module.config.json',
-      has: '"com.veloq.backupexclusion.VeloqBackupExclusionModule"',
-    },
-    b: {
-      file: 'modules/veloq-backup-exclusion/android/src/main/java/com/veloq/backupexclusion/VeloqBackupExclusionModule.kt',
-      has: 'package com.veloq.backupexclusion',
-    },
-  },
-  {
     agree: 'an unreachable backup folder crosses with the code the bridge reads',
     a: {
-      file: 'modules/veloq-backup-exclusion/ios/VeloqBackupExclusionModule.swift',
+      file: 'modules/veloq-backup-exclusion/ios/VeloqBackupFolderModule.swift',
       has: 'code: "ERR_FOLDER_UNAVAILABLE"',
     },
     b: { file: 'src/shared/native/backupFolder.ts', has: "'ERR_FOLDER_UNAVAILABLE'" },
@@ -1439,64 +1427,6 @@ const CONTRACTS: Contract[] = [
     },
   },
   ...[
-    'veloq_watch_answer(',
-    'veloq_watch_answer_at(',
-    'veloq_watch_hello(',
-    'veloq_watch_free(',
-  ].map((name) => ({
-    agree: `VeloqWatchEngine.h declares ${name.slice(0, -1)}, a symbol Rust exports`,
-    a: { file: 'modules/veloq-watch/ios/VeloqWatchEngine.h', has: name },
-    b: {
-      file: `${RUST}/remote/watch.rs`,
-      has: new RegExp(`pub extern "C" fn ${name.slice(0, -1)}\\(`),
-    },
-  })),
-  {
-    agree: 'the watch pod registers the subscriber that activates the session before launch ends',
-    a: {
-      file: 'modules/veloq-watch/expo-module.config.json',
-      has: '"appDelegateSubscribers": ["VeloqWatchSessionSubscriber"]',
-    },
-    b: {
-      file: 'modules/veloq-watch/ios/VeloqWatchSessionSubscriber.swift',
-      has: 'public final class VeloqWatchSessionSubscriber: ExpoAppDelegateSubscriber',
-    },
-  },
-  {
-    agree:
-      'a section travels as the application context under the guide key, as the watch reads it',
-    a: {
-      file: 'modules/veloq-watch/ios/VeloqWatchSession.swift',
-      has: '"guide": Data(reply.utf8)',
-    },
-    b: { file: 'watch/ios/VeloqWatch/WatchSession.swift', has: 'static let guideKey = "guide"' },
-  },
-  {
-    agree: 'a section is not sent as user info, which the watch has no handler for',
-    a: {
-      file: 'modules/veloq-watch/ios/VeloqWatchSession.swift',
-      has: /^(?![\s\S]*transferUserInfo)[\s\S]*$/,
-    },
-    b: {
-      file: 'watch/ios/VeloqWatch/WatchSession.swift',
-      has: /^(?![\s\S]*didReceiveUserInfo)[\s\S]*$/,
-    },
-  },
-  {
-    agree:
-      'a cue carries the default interruption level, since the watch holds no time-sensitive entitlement',
-    a: {
-      file: 'watch/ios/VeloqWatch/GuideLocation.swift',
-      has: /^(?![\s\S]*timeSensitive)[\s\S]*$/,
-    },
-    b: { file: 'src/plugins/with-ios-watch.js', has: /^(?![\s\S]*time-sensitive)[\s\S]*$/ },
-  },
-  {
-    agree: 'the watch pod links WatchConnectivity, which the session imports',
-    a: { file: 'modules/veloq-watch/ios/VeloqWatch.podspec', has: "'WatchConnectivity'" },
-    b: { file: 'modules/veloq-watch/ios/VeloqWatchSession.swift', has: 'import WatchConnectivity' },
-  },
-  ...[
     'modules/veloq-debug-crash/ios/VeloqDebugCrashModule.swift',
     'modules/veloq-debug-crash/android/src/main/java/com/veloq/debugcrash/VeloqDebugCrashModule.kt',
   ].flatMap((file) => [
@@ -1676,7 +1606,7 @@ const CONTRACTS: Contract[] = [
   {
     agree: 'the picker link opens a screen',
     a: { file: 'src/features/home/lib/widgetSnapshot.ts', has: `'${RECORD_PICKER_URL}'` },
-    b: { file: 'src/app/record.tsx' },
+    b: { file: 'src/features/recording/components/RecordScreen.tsx' },
   },
   // OpenURLIntent opens universal links only, and the record links are on the
   // app's own scheme: an intent that returned one brought Veloq forward and
@@ -1848,6 +1778,71 @@ function javaTypeTable(java: string): string[] {
     }
   }
   return typed;
+}
+
+/**
+ * The name each call to `requireOptionalNativeModule` or `requireNativeModule`
+ * under `src` asks for. A first argument that is not a string literal is kept
+ * as its file and text, which no native side declares, so every name stays
+ * one this read can check.
+ */
+function requestedNativeModules(): string[] {
+  const dir = path.join(ROOT, 'src');
+  return [...walk(dir, '.ts'), ...walk(dir, '.tsx')]
+    .filter((file) => !file.includes(`${path.sep}__tests__${path.sep}`))
+    .flatMap((file) =>
+      [
+        ...readAbs(file).matchAll(
+          /\brequire(?:Optional)?NativeModule(?:<[^>()]*>)?\(\s*([^,)]*?)\s*[,)]/g
+        ),
+      ].map((m) => /^'(\w+)'$/.exec(m[1])?.[1] ?? `${path.relative(ROOT, file)}: ${m[1]}`)
+    );
+}
+
+/** The Swift and Kotlin sources of every local Expo module, without build output. */
+function nativeModuleSources(): { file: string; text: string }[] {
+  const modules = path.join(ROOT, 'modules');
+  return fs.readdirSync(modules).flatMap((pkg) => {
+    const ios = path.join(modules, pkg, 'ios');
+    const android = path.join(modules, pkg, 'android/src/main');
+    return [
+      ...(fs.existsSync(ios) ? walk(ios, '.swift') : []),
+      ...(fs.existsSync(android) ? walk(android, '.kt') : []),
+    ].map((file) => ({ file, text: readAbs(file) }));
+  });
+}
+
+/** Every module name a local Expo module's `Name(...)` declares, on either platform. */
+function declaredNativeModules(): string[] {
+  return nativeModuleSources().flatMap(({ text }) =>
+    [...text.matchAll(/^\s*Name\("(\w+)"\)/gm)].map((m) => m[1])
+  );
+}
+
+/**
+ * Every class that subclasses an Expo `Module`, as its package's
+ * `expo-module.config.json` names it: the bare class on Apple, the qualified
+ * class on Android.
+ */
+function nativeModuleClasses(): string[] {
+  return nativeModuleSources().flatMap(({ file, text }) => {
+    if (file.endsWith('.swift')) {
+      return [...text.matchAll(/\bclass (\w+): Module\b/g)].map((m) => m[1]);
+    }
+    const pkg = /^package ([\w.]+)/m.exec(text)?.[1];
+    return [...text.matchAll(/\bclass (\w+) : Module\(\)/g)].map((m) => `${pkg}.${m[1]}`);
+  });
+}
+
+/** Every module class a local package's `expo-module.config.json` registers. */
+function registeredNativeModuleClasses(): string[] {
+  const modules = path.join(ROOT, 'modules');
+  return fs.readdirSync(modules).flatMap((pkg) => {
+    const config = path.join(modules, pkg, 'expo-module.config.json');
+    if (!fs.existsSync(config)) return [];
+    const parsed = JSON.parse(readAbs(config)) as Record<string, { modules?: string[] }>;
+    return ['apple', 'ios', 'android'].flatMap((platform) => parsed[platform]?.modules ?? []);
+  });
 }
 
 /** The extension of every tile template the map sources carry. */
@@ -2074,7 +2069,7 @@ it.each(SUPPORTED_LOCALES)('names every engine phase in %s', (locale) => {
 
 /** Every slug `exercise_muscle_groups` can put in a `MuscleActivation`. */
 function muscleSlugsInRust(): string[] {
-  const source = read(`${RUST}/fit.rs`);
+  const source = read(`${RUST}/strength/muscles.rs`);
   const start = source.indexOf('pub fn exercise_muscle_groups');
   if (start === -1) return [];
   const table = source.slice(start, source.indexOf('\n}', start));
@@ -2121,6 +2116,22 @@ type SetContract = {
 };
 
 const SETS: SetContract[] = [
+  {
+    // An undeclared name is not an error: `requireOptionalNativeModule` answers
+    // null and the feature behind it is quietly gone.
+    agree: 'every native module name the app asks for is one a Swift or Kotlin module declares',
+    mode: 'within',
+    atLeast: 10,
+    a: requestedNativeModules,
+    b: declaredNativeModules,
+  },
+  {
+    agree: 'every native module class is the one its package registers for autolinking',
+    mode: 'equal',
+    atLeast: 10,
+    a: nativeModuleClasses,
+    b: registeredNativeModuleClasses,
+  },
   {
     agree: 'the push extension declares only C symbols the crate exports',
     mode: 'within',
@@ -2450,6 +2461,65 @@ const SETS: SetContract[] = [
   },
 ];
 
+describe('C prototypes in the iOS headers match the Rust extern "C" signatures', () => {
+  const mismatches = (header: string, rust: string) =>
+    headerPrototypes(header).flatMap((p) => prototypeMismatches(p, rustPrototype(rust, p.name)));
+
+  it('reports a header whose argument and return types differ from Rust', () => {
+    expect(
+      mismatches('void veloq_f(int);', 'pub extern "C" fn veloq_f() -> bool {}').sort()
+    ).toEqual(['veloq_f: returns void, Rust bool', 'veloq_f: takes 1 arguments, Rust 0']);
+  });
+
+  it('reports a pointer, width or constness difference in one argument', () => {
+    const rust =
+      'pub unsafe extern "C" fn veloq_g(a: *const c_char, b: u32, c: *mut *mut c_char) {}';
+    expect(mismatches('void veloq_g(const char *a, uint32_t b, char **c);', rust)).toEqual([]);
+    expect(mismatches('void veloq_g(char *a, uint32_t b, char **c);', rust)).toHaveLength(1);
+    expect(mismatches('void veloq_g(const char *a, uint64_t b, char **c);', rust)).toHaveLength(1);
+    expect(mismatches('void veloq_g(const char *a, uint32_t b, char *c);', rust)).toHaveLength(1);
+  });
+
+  it('ignores nullability and reads an indented, nested export', () => {
+    const rust = 'mod c {\n    pub extern "C" fn veloq_h(deadline_ms: u32) -> bool {\n    }\n}';
+    expect(mismatches('bool veloq_h(uint32_t deadline_ms);', rust)).toEqual([]);
+    expect(
+      mismatches('char *_Nullable veloq_k(void);', 'pub extern "C" fn veloq_k() -> *mut c_char {}')
+    ).toEqual([]);
+  });
+
+  it('reports a header entry Rust does not export', () => {
+    expect(mismatches('void veloq_gone(void);', '')).toEqual([
+      'veloq_gone: no extern "C" fn in Rust',
+    ]);
+  });
+
+  const HEADERS = [
+    'modules/veloq-widget/ios/VeloqWidgetRefreshEngine.h',
+    'modules/veloq-app-group/ios/VeloqEngineSuspension.h',
+    `${PUSH}/VeloqPushExtension-Bridging-Header.h`,
+  ];
+  const rustSources = (dir: string): string[] =>
+    fs
+      .readdirSync(path.join(ROOT, dir), { withFileTypes: true })
+      .flatMap((e) =>
+        e.isDirectory()
+          ? rustSources(`${dir}/${e.name}`)
+          : e.name.endsWith('.rs')
+            ? [read(`${dir}/${e.name}`)]
+            : []
+      );
+  const RUST_TEXT = rustSources(RUST).join('\n');
+
+  it.each(HEADERS)('%s declares each entry as Rust defines it', (header) => {
+    const protos = headerPrototypes(read(header));
+    expect(protos.length).toBeGreaterThan(0);
+    expect(protos.flatMap((p) => prototypeMismatches(p, rustPrototype(RUST_TEXT, p.name)))).toEqual(
+      []
+    );
+  });
+});
+
 describe('name lists written on two sides agree', () => {
   it.each(SETS.map((s) => [s.agree, s] as const))('%s', (_agree, s) => {
     const a = [...new Set(s.a())].sort();
@@ -2524,6 +2594,14 @@ describe("the Summary widget offers the summary card's own choices, in its order
     expect(rustList('SUMMARY_METRIC_IDS')).toEqual(AVAILABLE_METRICS.map((m) => m.id));
   });
 
+  it("the settings page's cap on supporting metrics is the engine's", () => {
+    const cap = /pub const SUPPORTING_MAX: usize = (\d+);/.exec(
+      read(`${RUST}/persistence/summary_card_choice.rs`)
+    )?.[1];
+    expect(cap).toBeDefined();
+    expect(stub.settings.getSummaryCardSupportingMax()).toBe(Number(cap));
+  });
+
   it("Edit Widget offers the card itself, then the card's heroes", () => {
     expect(swiftCases('WidgetMetric')).toEqual(['summary', ...HERO_METRICS]);
   });
@@ -2531,7 +2609,7 @@ describe("the Summary widget offers the summary card's own choices, in its order
 
 // The layers menu keys the heatmap with the steps the engine serves each base's tiles in.
 describe('the engine heatmap palettes are the map palette heat steps', () => {
-  const ramp = read(`${RUST}/heatmap_ramp.rs`);
+  const ramp = read(`${RUST}/heatmap/ramp.rs`);
   const table = (base: string) => {
     const body = ramp.match(
       new RegExp(`const HEATMAP_${base.toUpperCase()}[^=]*= \\[([\\s\\S]*?)\\];`)
@@ -2882,11 +2960,19 @@ describe('the connect page schema follows the engine', () => {
     // serde attributes of its own: every field that holds one names this module.
     const module = read(`${RUST}/remote/bounds.rs`);
     expect(module).toMatch(/rename_all = "camelCase"/);
-    const holders = read(`${RUST}/ffi_types.rs`).match(/pub bounds: Option<Bounds>/g) ?? [];
+    const ffiTypesDir = path.join(ROOT, RUST, 'ffi_types');
+    const source = fs
+      .readdirSync(ffiTypesDir, { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.rs'))
+      .sort()
+      .map((file) => readAbs(path.join(ffiTypesDir, file)))
+      .join('\n');
+    const holders = source.match(/pub bounds: Option<Bounds>/g) ?? [];
     const renamed =
-      read(`${RUST}/ffi_types.rs`).match(
+      source.match(
         /#\[serde\(default, with = "crate::remote::bounds::option"\)\]\s+pub bounds: Option<Bounds>/g
       ) ?? [];
+    expect(holders.length).toBeGreaterThan(0);
     expect(renamed.length).toBe(holders.length);
   });
 
@@ -2909,6 +2995,7 @@ describe('the connect page schema follows the engine', () => {
       'FfiJobRun',
       'FfiLibraryCheck',
       'FfiLinkActivityPreview',
+      'FfiLinkImportRow',
       'FfiLinkSectionAttempt',
       'FfiLinkSectionBest',
       'FfiNearbyPlace',

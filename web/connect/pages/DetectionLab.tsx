@@ -31,6 +31,7 @@ import {
   type LabEvent,
   type LabMode,
   type LabNotice,
+  type PreviewHold,
   type PreviewSection,
   type RunState,
   type Trial,
@@ -413,6 +414,14 @@ function TrialField(props: {
   );
 }
 
+/** The words for what holds detection, the same ones the phone's sections page uses. */
+function holdText(hold: NonNullable<PreviewHold>, t: TFunction): string {
+  if (hold === 'elevationPaused') return t('sections.detectionHeldElevationPaused');
+  if (hold === 'elevationRunning') return t('sections.detectionPausedElevation');
+  if (hold === 'cutover') return t('sections.detectionPaused');
+  return t('sections.detectionHeldElevationWaiting', { count: hold.elevationWaiting.remaining });
+}
+
 /** The words for what the lab says beside the map. */
 function noticeText(notice: LabNotice, t: TFunction): string {
   if (notice.kind === 'runFailed') return t('settings.previewFailed');
@@ -420,6 +429,7 @@ function noticeText(notice: LabNotice, t: TFunction): string {
     case 'busy':
       return t('connectPage.detectionLab.busy');
     case 'held':
+      if (notice.hold !== null) return holdText(notice.hold, t);
       return notice.retryAtMs === null
         ? t('connectPage.detectionLab.held')
         : t('connectPage.detectionLab.heldUntil', { time: localDateTime(notice.retryAtMs) });
@@ -493,6 +503,7 @@ class SectionRun {
               generation,
               outcome: started.outcome,
               retryAtMs: started.retryAtMs,
+              hold: started.hold,
             });
           },
           () => this.dispatch({ type: 'lost', generation })
@@ -703,6 +714,14 @@ function RunProgressLine({ progress }: { progress: RunState['progress'] }) {
   return (
     <div id="detection-lab-progress" className="lab-progress lab-card" role="status">
       <span>{words}</span>
+      {progress && progress.total > 0 ? (
+        <span className="lab-progress-counts">
+          {t('connectPage.detectionLab.runCounts', {
+            completed: progress.completed,
+            total: progress.total,
+          })}
+        </span>
+      ) : null}
       <progress
         max={100}
         aria-label={words}

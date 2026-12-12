@@ -82,6 +82,11 @@ function pushToEngine(online: boolean, foregrounded = false): void {
   connectivity.setNetworkOnline(online, foregrounded);
 }
 
+/** Reports whether the athlete is touching the screen, so the engine sees the interaction. */
+export function pushInteracting(interacting: boolean): void {
+  connectivity.setInteracting(interacting);
+}
+
 export function NetworkProvider({ children }: { children: ReactNode }) {
   const [networkState, setNetworkState] = useState<{ isOnline: boolean; hasReading: boolean }>({
     isOnline: true, // Assume online initially

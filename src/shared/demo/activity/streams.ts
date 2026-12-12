@@ -1,9 +1,10 @@
-import { createActivitySeededRandom } from '@/data/demo/random';
+import { createSeededRandom } from '@/shared/demo/random';
 import { haversineDistance } from '@/shared/geo/distance';
 
 import type { ApiActivityStreams } from './types';
 import { getActivity } from './activities';
 import { getActivityMap } from './maps';
+import { HEART_RATE_CEILING, HEART_RATE_FLOOR, heartRateLevel } from './heartRate';
 
 /**
  * Seconds at each point of `track`, covered at the activity's average speed.
@@ -45,7 +46,7 @@ export function getActivityStreams(id: string): ApiActivityStreams | null {
   if (!activity) return null;
 
   // Create activity-seeded random for reproducible stream data
-  const streamRandom = createActivitySeededRandom(id + '-streams');
+  const streamRandom = createSeededRandom(id + '-streams');
 
   const duration = activity.moving_time;
   // The track is what the engine stores, and it refuses to compute a lap time
@@ -63,13 +64,14 @@ export function getActivityStreams(id: string): ApiActivityStreams | null {
 
   // Heart rate stream - always include for activities with HR data
   const baseHr = activity.average_heartrate || 140; // Default to 140 if not set
-  streams.heartrate = streams.time.map((t) => {
-    const progress = t / duration;
-    const warmup = Math.min(1, progress * 5); // Warmup effect
-    const fatigue = progress * 5; // Cardiac drift
-    const variation = (streamRandom() - 0.5) * 10;
-    return Math.round(Math.max(80, Math.min(200, baseHr * 0.85 * warmup + fatigue + variation)));
-  });
+  // The profile is shifted so the stream's mean is the activity's stated average.
+  const level = streams.time.map(
+    (t) => heartRateLevel(t / duration, baseHr) + (streamRandom() - 0.5) * 10
+  );
+  const shift = baseHr - level.reduce((sum, v) => sum + v, 0) / level.length;
+  streams.heartrate = level.map((v) =>
+    Math.round(Math.max(HEART_RATE_FLOOR, Math.min(HEART_RATE_CEILING, v + shift)))
+  );
 
   // Power stream (for rides)
   if (activity.type === 'Ride' || activity.type === 'VirtualRide') {

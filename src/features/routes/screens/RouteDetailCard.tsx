@@ -60,7 +60,7 @@ import { openExportSheet } from '@/shared/app/exportSheet';
 import { openLayoutSheet } from '@/shared/app/layoutSheet';
 import { useMapSheetCardAddress, useMapSheetHostHeader } from '@/shared/app/MapSheetHost';
 import { MapSheetCardCloseSpace, useOpenDetail } from '@/shared/app/MapSheetCards';
-import { overMapHeaderOptions } from '@/shared/app/screenHeaders';
+import { heroChrome, overMapHeaderOptions } from '@/shared/app/screenHeaders';
 import {
   Button,
   ErrorState,
@@ -82,7 +82,7 @@ import type {
   FfiSectionSportCount,
   FfiSectionTrendCurves,
 } from 'veloqrs';
-import { iconSize, spacing } from '@/theme';
+import { controlHeight, iconSize, spacing } from '@/theme';
 
 const EMPTY_SPORT_COUNTS: FfiSectionSportCount[] = [];
 const EMPTY_EXCLUDED_POINTS: FfiSectionChartPoint[] = [];
@@ -207,6 +207,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
   const startRename = useCallback(
     () =>
       void openRenameSheet({
+        title: t('routes.renameTitle'),
         label: t('routes.routeNamePlaceholder'),
         initial: customName || engineGroup?.customName || '',
         save: saveName,
@@ -256,6 +257,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
   );
   const headerOptions = useMemo(() => {
     const options = overMapHeaderOptions({ title: heroTitle, isDark });
+    const chip = heroChrome({ ground: 'map', scrolledPastHero: false, isDark }).controlGround;
     return {
       ...options,
       headerRight: () => (
@@ -263,6 +265,11 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
           testID="route-show-on-map"
           accessibilityLabel={t('sections.showOnMap')}
           onPress={showOnMap}
+          {...(chip !== null && {
+            round: controlHeight.button,
+            ground: chip,
+            ink: options.headerTintColor,
+          })}
         >
           <Icon name="map-outline" size={iconSize.md} color={options.headerTintColor} />
         </IconButton>
@@ -387,38 +394,40 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
 
         {!!engineGroup?.activityIds.length && (
           <SectionContentArea
-            subject="route"
+            performance={{
+              subject: 'route',
+              isDark,
+              sportType: effectiveSportType,
+              chartData: combinedChartData,
+              trendCurves: performance?.trendCurves ?? NO_TREND_CURVES,
+              histograms: performance?.histograms ?? NO_HISTOGRAMS,
+              scatterFocus: performance?.scatterFocus,
+              recordProgression: performance?.recordProgression,
+              curves: performance?.curves,
+              onDeltaLineChange: setDeltaLine,
+              onScrubDistanceChange: card.setScrubDistance,
+              streams,
+              forwardStats,
+              reverseStats,
+              bestForwardRecord,
+              bestReverseRecord,
+              bestForwardIsRecord,
+              bestReverseIsRecord,
+              highlightedActivityId: navActivityId,
+              referenceActivityId: effectiveRepresentativeId,
+              showExcluded,
+              excludedCount: excludedPoints.length,
+              sectionTimeRange: routeTimeRange,
+              onActivitySelect: card.selectAttempt,
+              onExcludeActivity: handleExcludeActivity,
+              onIncludeActivity: handleIncludeActivity,
+              onSetAsReference: handleSetAsReference,
+              onToggleShowExcluded: handleToggleShowExcluded,
+              onTimeRangeChange: setRouteTimeRange,
+              sportOptions,
+              onSelectSport: setSelectedSportType,
+            }}
             above={cardLinks(above)}
-            isDark={isDark}
-            combinedChartData={combinedChartData}
-            trendCurves={performance?.trendCurves ?? NO_TREND_CURVES}
-            histograms={performance?.histograms ?? NO_HISTOGRAMS}
-            scatterFocus={performance?.scatterFocus}
-            recordProgression={performance?.recordProgression}
-            curves={performance?.curves}
-            onDeltaLineChange={setDeltaLine}
-            onScrubDistanceChange={card.setScrubDistance}
-            streams={streams}
-            forwardStats={forwardStats}
-            reverseStats={reverseStats}
-            bestForwardRecord={bestForwardRecord}
-            bestReverseRecord={bestReverseRecord}
-            bestForwardIsRecord={bestForwardIsRecord}
-            bestReverseIsRecord={bestReverseIsRecord}
-            effectiveSportType={effectiveSportType}
-            navActivityId={navActivityId}
-            effectiveReferenceId={effectiveRepresentativeId}
-            showExcluded={showExcluded}
-            excludedCount={excludedPoints.length}
-            sectionTimeRange={routeTimeRange}
-            onActivitySelect={card.selectAttempt}
-            onExcludeActivity={handleExcludeActivity}
-            onIncludeActivity={handleIncludeActivity}
-            onSetAsReference={handleSetAsReference}
-            onToggleShowExcluded={handleToggleShowExcluded}
-            onTimeRangeChange={setRouteTimeRange}
-            sportOptions={sportOptions}
-            onSelectSport={setSelectedSportType}
           >
             {cardLinks(below)}
             <Button

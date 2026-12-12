@@ -1,0 +1,430 @@
+//! Screen reads for the status family.
+
+use super::history::activity_year_counts;
+use crate::persistence::fitness::sport_settings::POWER_ZONE_OPEN_TOP_PERCENT;
+use crate::persistence::fitness::sport_settings::SportSettings;
+
+/// The fixed facts on backup settings, read from one SQLite snapshot.
+pub fn backup_screen_data(
+    conn: &rusqlite::Connection,
+) -> Result<crate::FfiBackupScreenData, crate::objects::error::VeloqError> {
+    use crate::objects::error::VeloqError;
+    let setting = |key| {
+        crate::persistence::settings::setting_from(conn, key)
+            .map_err(|error| VeloqError::database(error.to_string()))
+    };
+    let home_lat = setting("__export_home_lat")?;
+    let home_lng = setting("__export_home_lng")?;
+    let radius_m = setting("__export_privacy_radius_m")?;
+    let suggestion = if home_lat.is_some() && home_lng.is_some() {
+        None
+    } else {
+        crate::persistence::export::suggest_export_home_from(conn)
+    };
+    let count = |key| -> Result<u32, VeloqError> {
+        Ok(setting(key)?.and_then(|raw| raw.parse().ok()).unwrap_or(0))
+    };
+    let status = backup_status(conn)?;
+    Ok(crate::FfiBackupScreenData {
+        last_backup_at: status.last_backup_at,
+        destinations: status.destinations,
+        sealed: status.sealed,
+        rides_total: status.rides_total,
+        rides_backed_up: status.rides_backed_up,
+        months_pending: status.months_pending,
+        home_lat,
+        home_lng,
+        radius_m,
+        suggestion,
+        not_restored: count(crate::persistence::record_restore::NOT_RESTORED_KEY)?,
+        names_not_restored: count(crate::persistence::record_restore::NAMES_NOT_RESTORED_KEY)?,
+        record_backup_run: crate::objects::record_backup_run().map(|run| run as f64),
+    })
+}
+
+pub(super) struct BackupStatus {
+    last_backup_at: Option<f64>,
+    destinations: Vec<crate::FfiBackupDestination>,
+    sealed: bool,
+    rides_total: u32,
+    rides_backed_up: u32,
+    months_pending: u32,
+}
+
+/// The one line the backup screen shows: the stamp the last backup left, the
+/// destinations that took one with the rides each holds sealed, and how much
+/// of the library every destination a run reached holds sealed.
+pub(super) fn backup_status(
+    conn: &rusqlite::Connection,
+) -> Result<BackupStatus, crate::objects::error::VeloqError> {
+    let database =
+        |error: rusqlite::Error| crate::objects::error::VeloqError::database(error.to_string());
+    let setting =
+        |key: &str| crate::persistence::settings::setting_from(conn, key).map_err(database);
+    let last_backup_at = setting("__last_auto_backup")?.and_then(|raw| raw.parse::<f64>().ok());
+    let held =
+        crate::persistence::seal::pack_run::rides_held_by_destination(conn).map_err(database)?;
+    let destinations = setting(crate::persistence::seal::pack_run::DESTINATION_STAMPS_KEY)?
+        .and_then(|raw| {
+            serde_json::from_str::<std::collections::BTreeMap<String, serde_json::Value>>(&raw).ok()
+        })
+        .map(|stamps| {
+            stamps
+                .into_iter()
+                .filter_map(|(id, stamp)| {
+                    let last_at = stamp.get("at")?.as_f64()?;
+                    let rides_backed_up = held.get(&id).copied().unwrap_or(0);
+                    Some(crate::FfiBackupDestination {
+                        id,
+                        last_at,
+                        rides_backed_up,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let count = |sql: &str| -> Result<u32, crate::objects::error::VeloqError> {
+        conn.query_row(sql, [], |row| row.get::<_, i64>(0))
+            .map(|n| u32::try_from(n).unwrap_or(u32::MAX))
+            .map_err(database)
+    };
+    let rides_total = count("SELECT COUNT(*) FROM activity_bodies")?;
+    let sealed = count("SELECT COUNT(*) FROM pack_state")? > 0;
+    let rides_backed_up =
+        count("SELECT COALESCE(SUM(rides), 0) FROM pack_state WHERE carried = 1")?;
+    let months_pending = count(
+        "SELECT COUNT(*) FROM (
+             SELECT DISTINCT strftime('%Y-%m', date, 'unixepoch') AS month FROM activity_bodies
+         ) m
+         WHERE m.month NOT IN (SELECT month FROM pack_state WHERE carried = 1)",
+    )?;
+    Ok(BackupStatus {
+        last_backup_at,
+        destinations,
+        sealed,
+        rides_total,
+        rides_backed_up,
+        months_pending,
+    })
+}
+
+/// The record screen's read: the library's sports, most activities first.
+pub fn record_screen_data(
+    conn: &rusqlite::Connection,
+) -> Result<crate::FfiRecordScreenData, crate::objects::error::VeloqError> {
+    let database =
+        |error: rusqlite::Error| crate::objects::error::VeloqError::database(error.to_string());
+    let library_sports = conn
+        .prepare_cached(
+            "SELECT sport_type FROM activity_metrics
+             WHERE sport_type != ''
+             GROUP BY sport_type
+             ORDER BY COUNT(*) DESC, sport_type ASC",
+        )
+        .and_then(|mut stmt| stmt.query_map([], |row| row.get(0))?.collect())
+        .map_err(database)?;
+    Ok(crate::FfiRecordScreenData { library_sports })
+}
+
+/// The stream history readout on cache settings, read from one SQLite snapshot.
+pub fn cache_screen_data(
+    conn: &rusqlite::Connection,
+) -> Result<crate::FfiCacheScreenData, crate::objects::error::VeloqError> {
+    let stream_retention_days =
+        crate::persistence::streams::pooled::retention_days(conn).unwrap_or(0);
+    let stream_store_bytes = crate::persistence::streams::pooled::store_bytes(conn)
+        .map_err(|error| crate::objects::error::VeloqError::database(error.to_string()))?;
+    Ok(crate::FfiCacheScreenData {
+        stream_retention_days: stream_retention_days as f64,
+        stream_store_bytes: stream_store_bytes as f64,
+        original_store_bytes: crate::persistence::originals::originals_bytes(conn)
+            .map_err(|error| crate::objects::error::VeloqError::database(error.to_string()))?
+            as f64,
+        activity_year_counts: activity_year_counts(conn)?,
+    })
+}
+
+/// The library by year and source: how many activities hold a track, streams
+/// or a kept original, and the bytes the last two take. The totals are summed
+/// here so no page adds anything up.
+pub fn library_status(
+    conn: &rusqlite::Connection,
+) -> Result<crate::FfiLibraryStatus, crate::objects::error::VeloqError> {
+    use crate::persistence::origin::library_source_of;
+    use chrono::Datelike;
+    use std::collections::BTreeMap;
+    let database =
+        |error: rusqlite::Error| crate::objects::error::VeloqError::database(error.to_string());
+    let mut stmt = conn
+        .prepare(
+            "SELECT m.activity_id, m.date,
+                    EXISTS (SELECT 1 FROM gps_tracks g WHERE g.activity_id = m.activity_id),
+                    (SELECT COUNT(*) FROM activity_streams s WHERE s.activity_id = m.activity_id),
+                    (SELECT COALESCE(SUM(LENGTH(s.data)), 0) FROM activity_streams s
+                      WHERE s.activity_id = m.activity_id),
+                    (SELECT COALESCE(SUM(LENGTH(o.body)), 0) FROM ride_originals o
+                      WHERE o.activity_id = m.activity_id),
+                    EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = m.activity_id)
+             FROM activity_metrics m",
+        )
+        .map_err(database)?;
+    let mut rows = stmt.query([]).map_err(database)?;
+    let blank = |year, source| crate::FfiLibraryRow {
+        year,
+        source,
+        activities: 0,
+        with_track: 0,
+        with_streams: 0,
+        with_original: 0,
+        stream_bytes: 0.0,
+        original_bytes: 0.0,
+        first_start: 0.0,
+        last_start: 0.0,
+    };
+    let mut cells: BTreeMap<(u32, u8), crate::FfiLibraryRow> = BTreeMap::new();
+    let mut by_year: BTreeMap<u32, crate::FfiLibraryRow> = BTreeMap::new();
+    let mut by_source: BTreeMap<u8, crate::FfiLibraryRow> = BTreeMap::new();
+    let mut total = blank(None, None);
+    while let Some(row) = rows.next().map_err(database)? {
+        let key: String = row.get(0).map_err(database)?;
+        let start: i64 = row.get(1).map_err(database)?;
+        let has_track: bool = row.get(2).map_err(database)?;
+        let streams: i64 = row.get(3).map_err(database)?;
+        let stream_bytes: i64 = row.get(4).map_err(database)?;
+        let original_bytes: i64 = row.get(5).map_err(database)?;
+        let has_original: bool = row.get(6).map_err(database)?;
+        let year = chrono::DateTime::from_timestamp(start, 0)
+            .map(|at| at.year().max(0) as u32)
+            .unwrap_or(0);
+        let source = library_source_of(&key);
+        let rank = source as u8;
+        let add = |target: &mut crate::FfiLibraryRow| {
+            if target.activities == 0 {
+                target.first_start = start as f64;
+                target.last_start = start as f64;
+            } else {
+                target.first_start = target.first_start.min(start as f64);
+                target.last_start = target.last_start.max(start as f64);
+            }
+            target.activities += 1;
+            target.with_track += u32::from(has_track);
+            target.with_streams += u32::from(streams > 0);
+            target.with_original += u32::from(has_original);
+            target.stream_bytes += stream_bytes as f64;
+            target.original_bytes += original_bytes as f64;
+        };
+        add(cells
+            .entry((year, rank))
+            .or_insert_with(|| blank(Some(year), Some(source))));
+        add(by_year
+            .entry(year)
+            .or_insert_with(|| blank(Some(year), None)));
+        add(by_source
+            .entry(rank)
+            .or_insert_with(|| blank(None, Some(source))));
+        add(&mut total);
+    }
+    Ok(crate::FfiLibraryStatus {
+        rows: cells.into_values().collect(),
+        by_year: by_year.into_values().collect(),
+        by_source: by_source.into_values().collect(),
+        total,
+        check: crate::persistence::library_check::last_check(conn).map_err(database)?,
+    })
+}
+
+/// The sport families the thresholds screen offers, by the sport type that
+/// keys their figures.
+pub(crate) const THRESHOLD_SPORTS: [&str; 2] = ["Ride", "Run"];
+
+/// The offered sports scored by pace when a ride has no power or heart rate,
+/// which the thresholds screen also offers a threshold pace for.
+pub(super) const PACE_THRESHOLD_SPORTS: [&str; 1] = ["Run"];
+
+/// The thresholds screen's read: each offered sport's figures as they stand now.
+pub fn thresholds_screen_data(conn: &rusqlite::Connection) -> crate::FfiThresholdsScreenData {
+    thresholds_screen_at(conn, chrono::Utc::now().timestamp())
+}
+
+/// [`thresholds_screen_data`] as of `at`, in Unix seconds.
+pub(crate) fn thresholds_screen_at(
+    conn: &rusqlite::Connection,
+    at: i64,
+) -> crate::FfiThresholdsScreenData {
+    use crate::persistence::fitness::sport_settings::{ThresholdField, thresholds_for};
+    use crate::persistence::fitness::zone_settings::{ZoneKind, default_bounds, zone_bounds};
+    let fields = [
+        (crate::FfiThresholdField::Ftp, ThresholdField::Ftp),
+        (
+            crate::FfiThresholdField::ThresholdHr,
+            ThresholdField::ThresholdHr,
+        ),
+        (crate::FfiThresholdField::MaxHr, ThresholdField::MaxHr),
+    ];
+    let pace_fields = [
+        (
+            crate::FfiThresholdField::ThresholdPace,
+            ThresholdField::ThresholdPace,
+        ),
+        fields[0],
+        fields[1],
+        fields[2],
+    ];
+    let profile_fields = [
+        (
+            crate::FfiThresholdField::RestingHr,
+            ThresholdField::RestingHr,
+        ),
+        (crate::FfiThresholdField::WeightKg, ThresholdField::WeightKg),
+    ];
+    let figures = |found: &crate::persistence::fitness::sport_settings::AthleteThresholds,
+                   list: &[(crate::FfiThresholdField, ThresholdField)]| {
+        list.iter()
+            .map(|(ffi, field)| {
+                let sourced = found.get(*field);
+                crate::FfiThresholdFigure {
+                    field: *ffi,
+                    value: sourced.map(|s| s.value),
+                    source: sourced.map(|s| s.source.into()),
+                    effective_from: sourced
+                        .and_then(|s| s.from)
+                        .and_then(|from| chrono::DateTime::from_timestamp(from, 0))
+                        .map(|from| from.date_naive().to_string()),
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    let settings = SportSettings::read(conn);
+    let sports = THRESHOLD_SPORTS
+        .iter()
+        .map(|sport| {
+            let found = thresholds_for(conn, sport, at);
+            let power = zone_bounds(conn, &settings, sport, ZoneKind::Power);
+            let ftp = found
+                .get(ThresholdField::Ftp)
+                .map(|s| s.value)
+                .filter(|ftp| *ftp > 0.0);
+            let hr_zones = zone_bounds(conn, &settings, sport, ZoneKind::HeartRate);
+            let max_hr = found.get(ThresholdField::MaxHr).map(|s| s.value);
+            crate::FfiSportThresholds {
+                power_zone_watts: power_zone_watts(&power.upper, ftp),
+                hr_zone_bpm: hr_zone_bpm(&hr_zones, max_hr),
+                hr_zones,
+                pace_zones: PACE_THRESHOLD_SPORTS
+                    .contains(sport)
+                    .then(|| zone_bounds(conn, &settings, sport, ZoneKind::Pace)),
+                power_zones: power.upper,
+                power_zone_source: power.source,
+                sport: (*sport).to_string(),
+                figures: if PACE_THRESHOLD_SPORTS.contains(sport) {
+                    figures(&found, &pace_fields)
+                } else {
+                    figures(&found, &fields)
+                },
+            }
+        })
+        .collect();
+    let profile = figures(
+        &thresholds_for(conn, THRESHOLD_SPORTS[0], at),
+        &profile_fields,
+    );
+    crate::FfiThresholdsScreenData {
+        sports,
+        profile,
+        hr_zone_default_percents: default_bounds(ZoneKind::HeartRate),
+    }
+}
+
+/// Each power zone's upper edge in watts at `ftp`, the open top as `None`.
+/// Empty with no FTP, since a percent of nothing is not an edge.
+pub(super) fn power_zone_watts(percents: &[f64], ftp: Option<f64>) -> Vec<Option<f64>> {
+    let Some(ftp) = ftp else {
+        return Vec::new();
+    };
+    percents
+        .iter()
+        .map(|p| (*p < POWER_ZONE_OPEN_TOP_PERCENT).then(|| (p * ftp / 100.0).round()))
+        .collect()
+}
+
+/// Each heart rate zone's upper edge in bpm: the athlete's or the sport's own
+/// edges as listed, else the default percents of `max_hr`, empty when none is
+/// known.
+pub(super) fn hr_zone_bpm(
+    zones: &crate::persistence::fitness::zone_settings::ZoneBounds,
+    max_hr: Option<f64>,
+) -> Vec<f64> {
+    match zones.source {
+        crate::FfiZoneSource::Athlete | crate::FfiZoneSource::SportSettings => zones.upper.clone(),
+        crate::FfiZoneSource::Default => match max_hr.filter(|m| *m > 0.0) {
+            Some(max) => zones
+                .upper
+                .iter()
+                .map(|p| (p * max / 100.0).round())
+                .collect(),
+            None => Vec::new(),
+        },
+    }
+}
+
+/// The background jobs' last runs and what they still owe, from one SQLite
+/// snapshot on a connection that holds no engine lock.
+pub fn background_jobs_data(
+    conn: &rusqlite::Connection,
+) -> Result<crate::FfiBackgroundJobsData, crate::objects::error::VeloqError> {
+    background_jobs_data_under(
+        conn,
+        crate::governor::backfill_allowance_now(),
+        crate::governor::backfill_day_today(),
+    )
+}
+
+/// The background jobs read under the backfill's allowance as the governor
+/// holds it: `allowance` is the one a later day draws against, and `today` is
+/// the figure today draws, which the upgrade day raises, with what has been
+/// drawn of it.
+pub(crate) fn background_jobs_data_under(
+    conn: &rusqlite::Connection,
+    allowance: crate::governor::Allowance,
+    today: (Option<u32>, u32),
+) -> Result<crate::FfiBackgroundJobsData, crate::objects::error::VeloqError> {
+    let (share_today, drawn_today) = today;
+    let left_today = crate::governor::share_left(share_today, drawn_today).unwrap_or_default();
+    let runs = crate::persistence::job_runs::job_runs(conn)
+        .map_err(|error| crate::objects::error::VeloqError::database(error.to_string()))?;
+    let detection_awaiting =
+        crate::persistence::sections::pooled::activities_awaiting_detection(conn)
+            .ok()
+            .map(|owed| owed.try_into().unwrap_or(u32::MAX));
+    let stream_days_to_finish = crate::net::stream_backfill::queue_estimate(conn)
+        .ok()
+        .and_then(|(owed, _)| crate::governor::days_to_draw(owed, allowance, left_today));
+    let hold = crate::net::resume::downloads_hold();
+    Ok(crate::FfiBackgroundJobsData {
+        runs,
+        detection_awaiting,
+        cutover_owed: crate::persistence::cutover::pooled::cutover_is_owed(conn),
+        stream_days_to_finish,
+        backfill_day_share: share_today,
+        garmin_pull: crate::net::garmin::pull::screen_read(conn),
+        downloads_held_until_ms: hold.map(|hold| hold.until.timestamp_millis() as f64),
+        downloads_held_cause: hold.map(|hold| crate::FfiHoldCause::from(hold.cause)),
+        daily_limit: crate::governor::daily_limit(),
+        pass_recount_running: conn
+            .path()
+            .is_some_and(crate::persistence::sections::pass_rule::pass_recount_running),
+        ready_many: Some(crate::objects::ready_many::READY_MANY.progress())
+            .filter(|progress| *progress != Default::default()),
+        staged_history: crate::persistence::cutover::pooled::staged_history(conn).map(
+            |(done, total)| crate::FfiStagedHistory {
+                done,
+                total,
+                days_to_finish: crate::governor::days_to_draw(
+                    u64::from(total.saturating_sub(done)),
+                    allowance,
+                    left_today,
+                ),
+            },
+        ),
+    })
+}

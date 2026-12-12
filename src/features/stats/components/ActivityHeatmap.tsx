@@ -28,6 +28,7 @@ import {
   ChartSurface,
   daysTable,
   heatmapSummary,
+  withPeriod,
   type SummaryDay,
 } from '@/shared/charts';
 import {
@@ -60,7 +61,9 @@ import {
   HEATMAP_PITCH,
 } from '../lib/heatmapGrid';
 import { CardHeader } from '@/shared/ui/CardHeader';
-import { CHART_EMPTY_HEIGHT, EmptyState } from '@/shared/ui/EmptyState';
+import { useCalendarDayLine } from '@/features/fitness';
+import { formatLocalDate } from '@/shared/time/localDay';
+import { CHART_EMPTY_INLINE, EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
 import { ABSENT } from '@/shared/format/absent';
@@ -88,13 +91,13 @@ interface ActivityHeatmapProps {
 
 /**
  * The legend's bins, intensity 1 to 4, which the engine brackets on the day's
- * longest moving time: up to an hour, then 1.5 h, then 2 h, then beyond.
+ * total moving time: up to 45 minutes, then 1.5 h, then 2.5 h, then beyond.
  */
 const LEGEND_BINS = [
-  'stats.longestUnderOneHour',
-  'stats.longestOneToOneAndAHalfHours',
-  'stats.longestOneAndAHalfToTwoHours',
-  'stats.longestOverTwoHours',
+  'stats.dailyTimeUpTo45Minutes',
+  'stats.dailyTime45MinutesToOneAndAHalfHours',
+  'stats.dailyTimeOneAndAHalfToTwoAndAHalfHours',
+  'stats.dailyTimeOverTwoAndAHalfHours',
 ] as const;
 
 /**
@@ -160,7 +163,7 @@ export function ActivityHeatmap({
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const palette = themePalette(isDark);
-  // Level 0 to 4, the engine's bracket of the day's longest session.
+  // Level 0 to 4, the engine's bracket of the day's total moving time.
   const intensityColors = contributionRamp[isDark ? 'dark' : 'light'];
   const scrollRef = useRef<ScrollViewInstance>(null);
   // The grid scrolls under a pan on it, and a pan at either end pages the tabs.
@@ -189,13 +192,20 @@ export function ActivityHeatmap({
   const days = useMemo(() => {
     const map = new Map<
       string,
-      { intensity: number; maxDuration: number; activityCount: number }
+      { intensity: number; totalDuration: number; activityCount: number }
     >();
     for (const day of heatmap) map.set(day.date, day);
     return map;
   }, [heatmap]);
 
   const coverage = useWindowCoverage(firstDay, lastDay);
+  // The selected day's line takes the header's subtitle slot while a day is held, so the card
+  // states nothing above its title and the grid below never moves.
+  const dayLine = useCalendarDayLine(
+    highlightDate,
+    formatLocalDate(grid.first),
+    formatLocalDate(grid.last)
+  );
 
   // Flat intensity array for the picture, `col * 7 + row`, and the count of
   // activities on the days drawn. A day whose activities have no moving time
@@ -232,29 +242,32 @@ export function ActivityHeatmap({
   );
 
   // What a screen reader hears and the Show data sheet lists: every day of the window, and the
-  // longest session the colour stands for on each day that holds one.
+  // total moving time the colour stands for on each day that holds one.
   const reading = useMemo(() => {
     const title = t('stats.activityCalendar');
     const summaryDays: SummaryDay[] = grid.cells.map((cell) => {
       const day = days.get(cell.date);
-      const longest = day && day.maxDuration > 0 ? day.maxDuration : null;
+      const total = day && day.totalDuration > 0 ? day.totalDuration : null;
       return {
         label: formatFullDate(cell.date),
         key: cell.date,
         count: day?.activityCount ?? 0,
-        value: longest,
-        cells: [String(day?.activityCount ?? 0), longest ? formatDurationHuman(longest) : ABSENT],
+        value: total,
+        cells: [String(day?.activityCount ?? 0), total ? formatDurationHuman(total) : ABSENT],
       };
     });
     return {
       summary: heatmapSummary(title, summaryDays, formatDurationHuman, t),
-      table: daysTable(
-        title,
-        [t('charts.column.date'), t('charts.column.activities'), t('stats.longestSession')],
-        summaryDays
+      table: withPeriod(
+        daysTable(
+          title,
+          [t('charts.column.date'), t('charts.column.activities'), t('stats.dailyTime')],
+          summaryDays
+        ),
+        labels.range
       ),
     };
-  }, [grid, days, t]);
+  }, [grid, days, labels.range, t]);
 
   const dividerColor = isDark ? darkColors.border : colors.border;
 
@@ -305,7 +318,7 @@ export function ActivityHeatmap({
   );
   const activeDays = useMemo(() => activeCells.map((cell) => cell.date), [activeCells]);
 
-  // What a day says: its date, its activity count and its longest session.
+  // What a day says: its date, its activity count and its total moving time.
   const dayReading = useCallback(
     (date: string) => {
       const day = days.get(date);
@@ -313,9 +326,9 @@ export function ActivityHeatmap({
       return composeAccessibilityLabel(
         formatFullDate(date),
         t('stats.activitiesCount', { count: day.activityCount }),
-        day.maxDuration > 0
-          ? t('stats.dayLongest', {
-              duration: formatDurationHuman(day.maxDuration),
+        day.totalDuration > 0
+          ? t('stats.dayTotal', {
+              duration: formatDurationHuman(day.totalDuration),
             })
           : null
       );
@@ -499,7 +512,8 @@ export function ActivityHeatmap({
       <CardHeader
         testID="activity-heatmap-header"
         title={t('stats.activityCalendar')}
-        subtitle={labels.range}
+        subtitle={dayLine ?? labels.range}
+        subtitleLines={2}
         accessory={
           <Txt role="caption" tone="secondary" dense testID="activity-heatmap-count">
             {t('stats.activitiesCount', { count: totalActivities })}
@@ -667,7 +681,7 @@ export function ActivityHeatmap({
       {/* Legend: the measure the colour stands for, and its bins */}
       <View testID="activity-heatmap-legend" style={styles.legend}>
         <Txt role="captionBold" tone="secondary" dense>
-          {t('stats.longestSession')}
+          {t('stats.dailyTime')}
         </Txt>
         <ChartKey
           isDark={isDark}
@@ -756,6 +770,6 @@ const styles = StyleSheet.create({
     borderWidth: stroke.two,
   },
   pending: {
-    minHeight: CHART_EMPTY_HEIGHT,
+    minHeight: CHART_EMPTY_INLINE,
   },
 });

@@ -31,7 +31,6 @@ export function usePushedWritesOnForeground(): void {
   const take = useCallback(() => {
     if (getEngine()?.takeExternalWrites?.() !== true) return;
 
-    queryClient.invalidateQueries({ queryKey: queryKeys.activities.all });
     queryClient.invalidateQueries({ queryKey: queryKeys.activities.infinite.all });
     queryClient.invalidateQueries({ queryKey: queryKeys.sections.all });
   }, [queryClient]);

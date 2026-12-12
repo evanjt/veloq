@@ -15,6 +15,7 @@
 // hands it a fixture root that is not a repository.
 import fs from 'fs';
 import path from 'path';
+import { withoutTestItems } from './rustTestItems.mjs';
 
 function rustFiles(dir) {
   const out = [];
@@ -72,11 +73,10 @@ function engineMethods(root, srcDir) {
  * of call sites. The declaration itself is `pub fn name(`, which neither shape
  * matches, so a declaration is never counted as its own caller.
  */
-function callers(name, files, sources) {
+function callers(name, sources) {
   let count = 0;
   const re = new RegExp(`(?:\\.|\\b[A-Za-z_][A-Za-z0-9_]*::)${name}\\s*\\(`);
-  for (const file of files) {
-    const source = sourceOf(file, sources);
+  for (const source of sources) {
     // A file that never spells the name has no call to it, so its lines are not read.
     if (!source.text.includes(name)) continue;
     for (const line of source.lines) {
@@ -86,32 +86,48 @@ function callers(name, files, sources) {
   return count;
 }
 
-// Each file is read and split once, however many methods are asked about.
-function sourceOf(file, sources) {
-  let source = sources.get(file);
-  if (source === undefined) {
-    const text = fs.readFileSync(file, 'utf8');
-    source = { text, lines: text.split('\n') };
-    sources.set(file, source);
-  }
-  return source;
+const toSource = (text) => ({ text, lines: text.split('\n') });
+
+// A file under a `tests` directory, or one named `tests.rs` or `*_tests.rs`, is test
+// code even though it sits in `src`.
+const isTestFile = (file) => /(?:^|[\\/])tests[\\/]/.test(file) || /(?:^|_)tests\.rs$/.test(file);
+
+// A `src` file split into the text the app runs and the text only tests run: its
+// `#[cfg(test)]` items are the second, the rest is the first.
+function srcSources(file) {
+  const text = fs.readFileSync(file, 'utf8');
+  if (isTestFile(file)) return { app: toSource(''), test: toSource(text) };
+  const app = withoutTestItems(text);
+  return { app: toSource(app), test: toSource(app === text ? '' : text) };
 }
 
 /** The two lists and every refusal, for the tree at `root`. */
 export function orphanFindings(root) {
   const crate = path.join(root, 'modules/veloqrs/rust/veloqrs');
   const srcDir = path.join(crate, 'src');
-  const testsDir = path.join(crate, 'tests');
-  const sources = new Map();
   const methods = engineMethods(root, srcDir);
-  const srcFiles = rustFiles(srcDir);
-  const testFiles = fs.existsSync(testsDir) ? rustFiles(testsDir) : [];
+
+  // The app is the `src` text outside test items. Tests, benches and examples
+  // all compile the crate without running it, so a call from any of them keeps a
+  // method compiling and does not make it app surface.
+  const appSources = [];
+  const testSources = [];
+  for (const file of rustFiles(srcDir)) {
+    const { app, test } = srcSources(file);
+    appSources.push(app);
+    testSources.push(test);
+  }
+  for (const dir of ['tests', 'benches', 'examples']) {
+    const full = path.join(crate, dir);
+    if (!fs.existsSync(full)) continue;
+    for (const file of rustFiles(full)) testSources.push(toSource(fs.readFileSync(file, 'utf8')));
+  }
 
   const orphans = [];
   const testOnly = [];
   for (const [name, file] of [...methods.entries()].sort()) {
-    if (callers(name, srcFiles, sources) > 0) continue;
-    const inTests = callers(name, testFiles, sources);
+    if (callers(name, appSources) > 0) continue;
+    const inTests = callers(name, testSources);
     if (inTests > 0) testOnly.push({ name, file, inTests });
     else orphans.push({ name, file });
   }

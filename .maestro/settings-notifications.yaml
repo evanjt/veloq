@@ -22,12 +22,16 @@ tags:
     timeout: 10000
 
 # A demo session is not an OAuth one, so notifications cannot be turned on: the
-# switch is there and disabled, and the hint under it says why.
+# switch is there and disabled, and the first line of the card says why and
+# offers the way out.
 - assertVisible:
     id: "settings-notifications-toggle"
     enabled: false
 
 - assertVisible:
-    id: "settings-notifications-oauth-hint"
+    id: "settings-notifications-unavailable"
+
+- assertVisible:
+    id: "settings-notifications-sign-in"
 
 - takeScreenshot: "screenshots/settings-notifications"

@@ -20,7 +20,6 @@ pub mod service;
 pub mod stun;
 pub mod vectors;
 pub mod wake_registry;
-pub mod watch;
 
 /// Why the phone ends a connection, which it tells the browser before it
 /// hangs up so the page can say so at once. The farewell line carries it in

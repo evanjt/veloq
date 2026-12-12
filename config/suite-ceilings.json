@@ -1,8 +1,11 @@
 {
-  "appJestFiles": 2629,
+  "appJestFiles": 1732,
   "bugsFiles": 0,
-  "secondHomeFiles": 56,
-  "sourceReadingFiles": 12,
-  "restatedGlobalMocks": 451,
-  "guards": 180
+  "secondHomeFiles": 0,
+  "sourceReadingFiles": 6,
+  "toolingSourceReadingFiles": 135,
+  "misplacedFiles": 0,
+  "restatedGlobalMocks": 0,
+  "storeCeiling": 18,
+  "gitEnvSpawns": 0
 }

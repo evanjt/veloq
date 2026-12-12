@@ -21,6 +21,9 @@ export function PeriodPicker(props: {
   extras?: readonly PresetId[];
   /** The button's label, where the picker adds a range and does not name the window. */
   trigger?: string;
+  /** Opens or closes the preset menu from outside; see `Menu`. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const [choosing, setChoosing] = useState(false);
@@ -49,6 +52,8 @@ export function PeriodPicker(props: {
       <Menu
         label={t('connectPage.period.label')}
         trigger={props.trigger ?? periodLabel(props.value, t, i18n.language)}
+        {...(props.open === undefined ? {} : { open: props.open })}
+        {...(props.onOpenChange === undefined ? {} : { onOpenChange: props.onOpenChange })}
         items={[
           ...ids.map((id) => ({
             id,

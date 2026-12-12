@@ -1,37 +1,32 @@
-/**
- * Scenario: a library that syncs the server holds imported rides the server
- * does not serve. Those scored on the phone count in fitness with Veloq's
- * loads; those with no load are left out. The chart card is the place the
- * athlete reads those figures.
- *
- * Expected behaviour: the card says how many imported rides the figures
- * include, worked out on this phone, and names the ones left out in a second
- * clause only while there are any. The Garmin provenance line stays its own.
- */
-
 import React from 'react';
-import { render } from '@testing-library/react-native';
-
+import { render, fireEvent } from '@testing-library/react-native';
 import { initialiseI18n } from '@/i18n';
 import { FitnessChartCard } from '@/features/fitness/components/sections/FitnessChartCard';
 import { statedForm } from '../__shared__/statedForm';
+import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
+jest.mock('@/shared/app/source/useSource', () =>
+  require('../__shared__/moduleVariants').variants('@/shared/app/source/useSource', [
+    () => ({ useSource: () => mockSource }),
+    () => jest.requireActual('@/shared/app/source/useSource'),
+  ])
+);
 
 let mockSource: { id: string } | null = null;
-jest.mock('@/shared/app/source/useSource', () => ({ useSource: () => mockSource }));
 
-beforeAll(async () => {
-  await initialiseI18n('en-GB');
-});
+const mockOpenExplainer = jest.fn();
+jest.mock('@/shared/app/explainer', () => ({
+  openExplainer: (...a: unknown[]) => mockOpenExplainer(...a),
+}));
 
-beforeEach(() => {
-  mockSource = null;
-});
-
-function card(countedImports: number, uncountedImports: number) {
+function card(
+  countedImports: number,
+  uncountedImports: number,
+  days: { fitnessDays?: number | null; fatigueDays?: number | null } = {}
+) {
   return (
     <FitnessChartCard
+      timeRange="1m"
       wellness={statedForm([{ id: '2026-04-01', ctl: 40, atl: 48 }])}
       wellnessCoverage={'Fetched' as never}
       loadDots={[]}
@@ -43,45 +38,106 @@ function card(countedImports: number, uncountedImports: number) {
       onInteractionChange={() => {}}
       countedImports={countedImports}
       uncountedImports={uncountedImports}
+      {...days}
     />
   );
 }
 
-it('says the figures include the rides worked out on this phone, and not that they are left out', async () => {
-  const tree = await render(card(2, 0));
-  const line = tree.getByTestId('fitness-imports');
-  expect(line).toHaveTextContent(/include 2 imported rides/);
-  expect(line).toHaveTextContent(/worked out on this phone/);
-  expect(line).not.toHaveTextContent(/left out/);
-});
+afterAll(settleVariants);
 
-it('uses the singular form for one included ride', async () => {
-  const tree = await render(card(1, 0));
-  expect(tree.getByTestId('fitness-imports')).toHaveTextContent(/include 1 imported ride /);
-});
+describe('fitnessImportsUncounted', () => {
+  beforeAll(() => {
+    useVariant('@/shared/app/source/useSource', 0);
+  });
 
-it('names the rides still left out in the same line', async () => {
-  const tree = await render(card(2, 1));
-  const line = tree.getByTestId('fitness-imports');
-  expect(line).toHaveTextContent(/include 2 imported rides/);
-  expect(line).toHaveTextContent(/1 imported ride is shown as a ride and left out/);
-});
+  /**
+   * Scenario: a library that syncs the server holds imported rides the server
+   * does not serve. Those scored on the phone count in fitness with Veloq's
+   * loads; those with no load are left out. The chart card is the place the
+   * athlete reads those figures.
+   *
+   * Expected behaviour: the card says how many imported rides the figures
+   * include, worked out on this phone, and names the ones left out in a second
+   * clause only while there are any. The Garmin provenance line stays its own.
+   */
 
-it('says only what is left out when no ride is included', async () => {
-  const tree = await render(card(0, 2));
-  const line = tree.getByTestId('fitness-imports');
-  expect(line).toHaveTextContent(/^2 imported rides are shown as rides and left out/);
-  expect(line).not.toHaveTextContent(/include/);
-});
+  beforeAll(async () => {
+    await initialiseI18n('en-GB');
+  });
 
-it('draws nothing when no import is included or left out', async () => {
-  const tree = await render(card(0, 0));
-  expect(tree.queryByTestId('fitness-imports')).toBeNull();
-});
+  beforeEach(() => {
+    mockSource = null;
+  });
 
-it('leaves a Garmin library with only its own provenance line', async () => {
-  mockSource = { id: 'garmin' };
-  const tree = await render(card(0, 0));
-  expect(tree.getByTestId('fitness-provenance')).toBeTruthy();
-  expect(tree.queryByTestId('fitness-imports')).toBeNull();
+  it('says the figures include the rides worked out on this phone, and not that they are left out', async () => {
+    const tree = await render(card(2, 0));
+    const line = tree.getByTestId('fitness-imports');
+    expect(line).toHaveTextContent(/include 2 imported rides/);
+    expect(line).toHaveTextContent(/worked out on this phone/);
+    expect(line).not.toHaveTextContent(/left out/);
+  });
+
+  it('uses the singular form for one included ride', async () => {
+    const tree = await render(card(1, 0));
+    expect(tree.getByTestId('fitness-imports')).toHaveTextContent(/include 1 imported ride /);
+  });
+
+  it('names the rides still left out in the same line', async () => {
+    const tree = await render(card(2, 1));
+    const line = tree.getByTestId('fitness-imports');
+    expect(line).toHaveTextContent(/include 2 imported rides/);
+    expect(line).toHaveTextContent(/1 imported ride is shown as a ride and left out/);
+  });
+
+  it('says only what is left out when no ride is included', async () => {
+    const tree = await render(card(0, 2));
+    const line = tree.getByTestId('fitness-imports');
+    expect(line).toHaveTextContent(/^2 imported rides are shown as rides and left out/);
+    expect(line).not.toHaveTextContent(/include/);
+  });
+
+  it('draws nothing when no import is included or left out', async () => {
+    const tree = await render(card(0, 0));
+    expect(tree.queryByTestId('fitness-imports')).toBeNull();
+  });
+
+  it('leaves a Garmin library with only its own provenance line', async () => {
+    mockSource = { id: 'garmin' };
+    const tree = await render(card(0, 0));
+    expect(tree.getByTestId('fitness-provenance')).toBeTruthy();
+    expect(tree.queryByTestId('fitness-imports')).toBeNull();
+  });
+
+  it('opens the explanation from the header button with the days in effect', async () => {
+    const tree = await render(card(0, 0, { fitnessDays: 28, fatigueDays: 5 }));
+    fireEvent.press(tree.getByTestId('fitness-about-button'));
+
+    const request = mockOpenExplainer.mock.calls.at(-1)?.[0] as {
+      title: string;
+      explanation: { rows: { key: string; text: string }[] };
+    };
+    expect(request.explanation.rows.map((row) => row.key)).toEqual(['fitness', 'fatigue', 'form']);
+    expect(request.explanation.rows[0]?.text).toMatch(/28-day/);
+    expect(request.explanation.rows[1]?.text).toMatch(/5-day/);
+  });
+
+  it('keeps the button when the wellness read failed', async () => {
+    const tree = await render(
+      <FitnessChartCard
+        timeRange="1m"
+        wellness={[]}
+        wellnessCoverage={'Fetched' as never}
+        loadDots={[]}
+        dailyLoads={[]}
+        eftpChanges={[]}
+        selectedDate={null}
+        sharedSelectedIdx={{ value: -1 } as never}
+        onDateSelect={() => {}}
+        onInteractionChange={() => {}}
+        readError={new Error('read failed')}
+        onRetry={() => {}}
+      />
+    );
+    expect(tree.getByTestId('fitness-about-button')).toBeTruthy();
+  });
 });

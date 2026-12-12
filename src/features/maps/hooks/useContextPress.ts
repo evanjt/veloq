@@ -1,6 +1,5 @@
 import { useCallback } from 'react';
 
-import type { SectionChooserInput } from '@/app/sheets/section-chooser';
 import { pushHostCard, useMapSheetHosts } from '@/shared/app/mapSheetHost';
 import { detailHref } from '@/shared/app/MapSheetCards';
 import { navigateTo } from '@/shared/app/navigation';
@@ -37,11 +36,12 @@ export function useContextPress(hostKey: string): (event: MapPressEvent) => bool
           name,
           distanceMeters,
         }));
-        void openSheet<SectionChooserInput, string>('sheets/section-chooser', { sections }).then(
-          (result) => {
-            if (result.kind === 'selected') open({ kind: 'section', id: result.value });
-          }
-        );
+        void openSheet('sheets/section-chooser', {
+          sections,
+          tap: event.coordinate,
+        }).then((result) => {
+          if (result.kind === 'selected') open({ kind: 'section', id: result.value });
+        });
       } else {
         open(first);
       }

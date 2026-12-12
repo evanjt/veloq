@@ -1,7 +1,0 @@
-v0.3.4
-
-• Les PR de parcours comparent uniquement les tentatives de même direction
-• Les PR de section utilisent l'allure la plus rapide au lieu du temps le plus court
-• L'axe Y du graphique de parcours affiche le temps (plus court = plus haut)
-• Le badge PR sur les cartes d'activité affiche le format delta PR+Xs
-• PR cohérent sur les badges, graphiques et vues détaillées

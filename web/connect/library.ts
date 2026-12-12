@@ -10,7 +10,7 @@ import type { ParseKeys } from 'i18next';
 export type LibrarySection = { section: string; title: ParseKeys; href: string };
 
 /** The section `#/library` opens. */
-export const LIBRARY_FIRST = 'status';
+const LIBRARY_FIRST = 'status';
 
 /** The sections in the site map's order. */
 export const LIBRARY_SECTIONS: readonly LibrarySection[] = [

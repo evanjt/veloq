@@ -5,13 +5,15 @@
  *
  * On the left the name, with the reticle when it is this activity, then the
  * date and direction. On the right the attempt's figure in the basis the chart
- * plots on, with its standing against the record from the engine. Under them
- * one row of labelled actions: Open, its laps when it lapped the section,
- * Compare, Use as reference, Exclude or Include.
+ * plots on, with its standing against the record from the engine. The whole
+ * summary row opens the attempt, with a chevron, unless it is this activity.
+ * Under it one line: Show on map and Compare as compact buttons and a menu
+ * holding its laps when it lapped the section, Use as reference, and Exclude or
+ * Include. The menu's enabled entries are also actions on the row.
  */
 
 import { useMetricSystem } from '@/shared/app';
-import React from 'react';
+import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
@@ -24,11 +26,13 @@ import { ChartMarkKey } from '@/shared/charts';
 import { formatAttemptHeadline, type AttemptBasis } from '@/features/routes/lib/attemptBasis';
 import { directionColour } from '@/features/routes/lib/directionColour';
 import { scatterStanding, scatterStandingText } from '@/features/routes/lib/scatterMarks';
-import { iconSize, type Palette, spacing, themedStyles, typography } from '@/theme';
+import { iconSize, layout, type Palette, spacing, themedStyles, typography } from '@/theme';
 import type { ActivityType, PerformanceDataPoint } from '@/types';
 import type { FfiRecordStep } from 'veloqrs';
-import { Card, Stack, Txt } from '@/shared/ui';
-import { ButtonRow, type ButtonRowProps } from '@/shared/ui/ButtonRow';
+import { Button, Divider, IconButton, Stack, Txt } from '@/shared/ui';
+import { accessibleActions } from '@/shared/ui/accessibleActions';
+import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
+import { PressTarget } from '@/shared/ui/PressTarget';
 import { Icon } from '@/shared/ui/Icon';
 import { NameText } from '@/shared/ui/NameText';
 
@@ -77,6 +81,7 @@ export function SelectedAttemptCard({
   const mapCard = useMapSheetCard();
   const isMetric = useMetricSystem();
   const styles = themedStyles(makeStyles, isDark);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const activityId = attempt.activityId;
   const lapCount = attempt.lapCount ?? 0;
@@ -85,15 +90,18 @@ export function SelectedAttemptCard({
   const isRecord = recordsSettled && attempt.isBest === true && attempt.isExcluded !== true;
   const isReference = activityId === referenceActivityId;
   const axis = basis === 'time' ? 'time' : 'speed';
-  const standing = recordsSettled
-    ? scatterStandingText(
-        scatterStanding(attempt, progression, axis),
-        axis,
-        activityType,
-        isMetric,
-        t
-      )
-    : null;
+  const standing =
+    attempt.outsideDistanceBand === true
+      ? t('sections.legendOutsideBand')
+      : recordsSettled
+        ? scatterStandingText(
+            scatterStanding(attempt, progression, axis),
+            axis,
+            activityType,
+            isMetric,
+            t
+          )
+        : null;
   const headline = formatAttemptHeadline(
     basis,
     attempt.sectionTime,
@@ -121,122 +129,172 @@ export function SelectedAttemptCard({
     .filter((part): part is string => !!part)
     .join(', ');
 
-  const actions: ButtonRowProps['actions'][number][] = [];
-  if (!isThisActivity) {
-    actions.push({
-      variant: 'secondary',
-      size: 'sm',
-      label: t('sections.attemptOpen'),
-      accessibilityLabel: `${t('sections.attemptOpen')}, ${attempt.activityName}`,
-      onPress: () => openDetail({ kind: 'activity', id: activityId }),
-      testID: 'selected-attempt-open',
-    });
-  }
-  if (mapCard) {
-    actions.push({
-      variant: 'secondary',
-      size: 'sm',
-      label: t('sections.showOnMap'),
-      accessibilityLabel: `${t('sections.showOnMap')}, ${attempt.activityName}`,
-      onPress: () => focusOnMap(mapCard.hostKey, mapCard.index, { kind: 'effort', id: activityId }),
-      testID: 'selected-attempt-show-on-map',
-    });
-  }
+  const canOpen = !isThisActivity;
+  const canAct = attempt.isExcluded !== true;
+  const menu: MenuPopupAction[] = [];
   if (lapCount > 1 && onOpenLaps) {
-    actions.push({
-      variant: 'secondary',
-      size: 'sm',
+    menu.push({
+      key: 'laps',
       label: t('sections.lapsCount', { count: lapCount }),
       onPress: () => onOpenLaps(activityId),
-      testID: 'selected-attempt-laps',
     });
   }
-  if (onCompare && attempt.isExcluded !== true) {
-    const isCompared = activityId === comparedActivityId;
-    actions.push({
-      variant: 'secondary',
-      size: 'sm',
-      label: t('sections.attemptCompare'),
-      disabled: isCompared,
-      onPress: () => onCompare(activityId),
-      testID: 'selected-attempt-compare',
-    });
-  }
-  if (onSetAsReference && attempt.isExcluded !== true) {
-    actions.push({
-      variant: 'secondary',
-      size: 'sm',
+  if (onSetAsReference && canAct) {
+    menu.push({
+      key: 'reference',
       label: isReference ? t('sections.legendReference') : t('sections.setAsReference'),
       disabled: isReference,
       onPress: () => onSetAsReference(activityId),
-      testID: 'selected-attempt-reference',
     });
   }
-  if (attempt.isExcluded === true && onIncludeActivity) {
-    actions.push({
-      variant: 'secondary',
-      size: 'sm',
+  if (!canAct && onIncludeActivity) {
+    menu.push({
+      key: 'include',
       label: t('sections.attemptInclude'),
       onPress: () => onIncludeActivity(activityId),
-      testID: 'selected-attempt-include',
     });
-  } else if (attempt.isExcluded !== true && onExcludeActivity) {
-    actions.push({
-      variant: 'secondary',
-      size: 'sm',
+  } else if (canAct && onExcludeActivity) {
+    menu.push({
+      key: 'exclude',
       label: t('sections.attemptExclude'),
       onPress: () => onExcludeActivity(activityId),
-      testID: 'selected-attempt-exclude',
     });
   }
+  const rowActions = accessibleActions(
+    menu
+      .filter((entry) => entry.disabled !== true)
+      .map((entry) => ({ name: entry.key, label: entry.label, run: entry.onPress }))
+  );
+  const isCompared = activityId === comparedActivityId;
+  const showCompare = onCompare !== undefined && canAct;
+  const hasLine = mapCard !== null || showCompare || menu.length > 0;
+
+  const summaryRow = (
+    <Stack row align="start" justify="between" gap="sm">
+      <View style={styles.left}>
+        <View style={styles.nameRow}>
+          {isThisActivity ? (
+            <ChartMarkKey mark="reticle" testID="selected-attempt-this-activity" />
+          ) : null}
+          {isRecord ? <Icon name="trophy" size={iconSize.xs} color={styles.record.color} /> : null}
+          <NameText style={styles.name}>{attempt.activityName}</NameText>
+        </View>
+        <Txt role="caption" tone="secondary">
+          {meta.join(' · ')}
+        </Txt>
+      </View>
+      <View style={styles.right}>
+        <Text
+          testID="selected-attempt-value"
+          style={[styles.value, { color: directionColour(direction, isDark) }]}
+        >
+          {headline}
+        </Text>
+        {standing ? (
+          <Txt
+            testID="selected-attempt-standing"
+            role={isRecord ? 'captionBold' : 'caption'}
+            tone="secondary"
+            style={isRecord ? styles.record : undefined}
+          >
+            {standing}
+          </Txt>
+        ) : null}
+      </View>
+      {canOpen ? (
+        <Icon
+          testID="selected-attempt-chevron"
+          name="chevron-right"
+          size={iconSize.md}
+          color={styles.chevron.color}
+        />
+      ) : null}
+    </Stack>
+  );
 
   return (
-    <Card variant="flat" padding="sm" testID="selected-attempt-card">
-      <Stack row align="start" justify="between" gap="sm" accessible accessibilityLabel={summary}>
-        <View style={styles.left}>
-          <View style={styles.nameRow}>
-            {isThisActivity ? (
-              <ChartMarkKey mark="reticle" testID="selected-attempt-this-activity" />
-            ) : null}
-            {isRecord ? (
-              <Icon name="trophy" size={iconSize.xs} color={styles.record.color} />
-            ) : null}
-            <NameText style={styles.name}>{attempt.activityName}</NameText>
-          </View>
-          <Txt role="caption" tone="secondary">
-            {meta.join(' · ')}
-          </Txt>
-        </View>
-        <View style={styles.right}>
-          <Text
-            testID="selected-attempt-value"
-            style={[styles.value, { color: directionColour(direction, isDark) }]}
+    <View>
+      <Divider space="sm" />
+      <View testID="selected-attempt-card" style={styles.card}>
+        {canOpen ? (
+          <PressTarget
+            testID="selected-attempt-open"
+            accessible
+            accessibilityLabel={`${summary}, ${t('sections.attemptOpen')}`}
+            {...rowActions}
+            accessibilityRole="button"
+            onPress={() => openDetail({ kind: 'activity', id: activityId })}
+            style={styles.openRow}
           >
-            {headline}
-          </Text>
-          {standing ? (
-            <Txt
-              testID="selected-attempt-standing"
-              role={isRecord ? 'captionBold' : 'caption'}
-              tone="secondary"
-              style={isRecord ? styles.record : undefined}
-            >
-              {standing}
-            </Txt>
-          ) : null}
-        </View>
-      </Stack>
-      {actions.length > 0 ? (
-        <View style={styles.actions}>
-          <ButtonRow actions={actions} />
-        </View>
-      ) : null}
-    </Card>
+            {summaryRow}
+          </PressTarget>
+        ) : (
+          <View
+            testID="selected-attempt-open"
+            accessible
+            accessibilityLabel={summary}
+            {...rowActions}
+            style={styles.openRow}
+          >
+            {summaryRow}
+          </View>
+        )}
+        {hasLine ? (
+          <Stack row align="center" gap="sm" wrap style={styles.actions}>
+            {mapCard ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="map-outline"
+                label={t('sections.showOnMap')}
+                accessibilityLabel={`${t('sections.showOnMap')}, ${attempt.activityName}`}
+                onPress={() =>
+                  focusOnMap(mapCard.hostKey, mapCard.index, { kind: 'effort', id: activityId })
+                }
+                testID="selected-attempt-show-on-map"
+              />
+            ) : null}
+            {showCompare ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="compare-horizontal"
+                label={t('sections.attemptCompare')}
+                disabled={isCompared}
+                onPress={() => onCompare(activityId)}
+                testID="selected-attempt-compare"
+              />
+            ) : null}
+            {menu.length > 0 ? (
+              <View style={styles.menu}>
+                <MenuPopup
+                  title={t('activity.moreActions')}
+                  entries={menu}
+                  visible={menuOpen}
+                  onDismiss={() => setMenuOpen(false)}
+                >
+                  <IconButton
+                    testID="selected-attempt-menu"
+                    accessibilityLabel={t('activity.moreActions')}
+                    onPress={() => setMenuOpen(true)}
+                  >
+                    <Icon name="dots-vertical" size={iconSize.md} color={styles.chevron.color} />
+                  </IconButton>
+                </MenuPopup>
+              </View>
+            ) : null}
+          </Stack>
+        ) : null}
+      </View>
+    </View>
   );
 }
 
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
+    card: {
+      padding: spacing.sm,
+    },
     left: {
       flex: 1,
     },
@@ -262,7 +320,17 @@ const makeStyles = (palette: Palette) =>
     record: {
       color: palette.achievementText,
     },
+    openRow: {
+      minHeight: layout.minTapTarget,
+      justifyContent: 'center',
+    },
+    chevron: {
+      color: palette.iconSecondary,
+    },
     actions: {
       marginTop: spacing.sm,
+    },
+    menu: {
+      marginLeft: 'auto',
     },
   });

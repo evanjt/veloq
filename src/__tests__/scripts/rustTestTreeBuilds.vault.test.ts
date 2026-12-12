@@ -23,12 +23,12 @@ const ROOT = join(__dirname, '../../..');
 const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
 
 describe('the Rust test tree is built by a gate', () => {
-  it('is checked on the merged tree, where two branches can combine into a break', () => {
-    expect(read('scripts/merge-gates.sh')).toMatch(/cargo check --tests/);
+  it('is checked by the daily run on main, where two branches can combine into a break', () => {
+    expect(read('scripts/daily-main.sh')).toMatch(/cargo check --tests/);
   });
 
   it('is checked with the synthetic feature, because cargo drops gated suites from --tests silently', () => {
-    const gate = read('scripts/merge-gates.sh');
+    const gate = read('scripts/daily-main.sh');
     expect(gate).toMatch(/cargo check --tests -p veloqrs --features synthetic/);
     expect(gate).toMatch(/cargo check --tests -p tracematch --features synthetic/);
   });
@@ -39,7 +39,7 @@ describe('the Rust test tree is built by a gate', () => {
 
   it('is checked by the branch that staged the Rust, so it fails on its own commit', () => {
     expect(read('.husky/pre-commit')).toMatch(/rust-tests/);
-    expect(read('package.json')).toMatch(/"lint:rust-tests"/);
+    expect(read('package.json')).toMatch(/"check:rust-tests"/);
   });
 
   it('only runs when Rust is staged, so a TypeScript commit pays nothing', () => {

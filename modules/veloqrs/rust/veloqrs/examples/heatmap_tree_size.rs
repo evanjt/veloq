@@ -9,7 +9,7 @@
 //! personal activity history and never enters the repository.
 //!
 //! Usage:
-//!   cargo run --release -p veloqrs --example heatmap_tree_size -- \
+//!   cargo run --release -p veloqrs --features measure --example heatmap_tree_size -- \
 //!     CORPUS_DIR [FROM_DATE] [TO_DATE] [LIMIT]
 //!
 //! FROM_DATE and TO_DATE are `YYYY-MM-DD`, inclusive, `-` for open. LIMIT keeps

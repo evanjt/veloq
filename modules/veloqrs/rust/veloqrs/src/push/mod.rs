@@ -230,9 +230,13 @@ fn fetch_and_index_json_for(
     activity_id: &str,
     sport_type: &str,
 ) -> Result<String, String> {
-    crate::ffi::fetch_and_index_activity_for(install, activity_id, sport_type.to_string())
-        .map(|summary| index_summary_json(&summary))
-        .map_err(|e| e.to_string())
+    crate::net::tracks::run::fetch_and_index_activity_for(
+        install,
+        activity_id,
+        sport_type.to_string(),
+    )
+    .map(|summary| index_summary_json(&summary))
+    .map_err(|e| e.to_string())
 }
 
 /// The title and body for one activity, as JSON, for a handler that speaks no
@@ -865,7 +869,7 @@ fn ready_pushed_activity(
         if !stored.indexed {
             // An activity with no track has nothing to index, and the ladder
             // still reads its metrics.
-            match crate::ffi::index_stored_track(install, activity_id) {
+            match crate::net::tracks::run::index_stored_track(install, activity_id) {
                 Ok(_) => {}
                 // A moved install is the wipe's doing, and the ladder after
                 // this reads nothing of this ride from the new library.

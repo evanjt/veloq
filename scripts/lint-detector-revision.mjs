@@ -20,23 +20,10 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { guardRoot } from './lib/guardArgs.mjs';
+import { gitFreeEnv } from './lib/indexedSources.mjs';
 
-const GIT_ENV = (() => {
-  const env = { ...process.env };
-  for (const key of [
-    'GIT_DIR',
-    'GIT_INDEX_FILE',
-    'GIT_WORK_TREE',
-    'GIT_OBJECT_DIRECTORY',
-    'GIT_COMMON_DIR',
-    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
-    'GIT_PREFIX',
-    'GIT_CEILING_DIRECTORIES',
-  ]) {
-    delete env[key];
-  }
-  return env;
-})();
+const GIT_ENV = gitFreeEnv();
 
 const SUB = 'modules/veloqrs/rust/tracematch';
 const GOLDEN = 'tests/fixtures/geolife_bitwise_golden.txt';
@@ -44,8 +31,7 @@ const REVISION_FILE = 'modules/veloqrs/rust/veloqrs/src/persistence/sections/mod
 const REVISION = /pub const DETECTOR_REVISION:\s*u32\s*=\s*(\d+)\s*;/;
 
 const argv = process.argv.slice(2);
-const rootFlag = argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 const option = (name) => {
   const at = argv.indexOf(name);
   return at === -1 ? undefined : argv[at + 1];

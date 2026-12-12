@@ -4,10 +4,11 @@
  * and a `MetricId` added without a row here fails to compile.
  */
 
+import type { RoutePath } from '@/shared/app/navigation';
 import type { MetricId } from '@/features/settings';
 import { fitnessTarget } from '@/shared/app/fitnessEntry';
 
-const TARGETS: Record<MetricId, string> = {
+const TARGETS: Record<MetricId, RoutePath> = {
   fitness: fitnessTarget({ chart: 'fitness' }),
   form: fitnessTarget({ chart: 'form' }),
   ftp: fitnessTarget({ chart: 'ftp' }),
@@ -21,6 +22,6 @@ const TARGETS: Record<MetricId, string> = {
 };
 
 /** The route and chart a tap on `metric` opens. */
-export function summaryCardTarget(metric: MetricId): string {
+export function summaryCardTarget(metric: MetricId): RoutePath {
   return TARGETS[metric];
 }

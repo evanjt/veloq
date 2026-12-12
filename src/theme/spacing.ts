@@ -92,7 +92,6 @@ export const layout = {
   recordFabSize: sizeTokens['record-fab'], // Floating record button diameter
   // The app icon drawn inside the app, with the home screen's corner: the
   // system masks an icon at about 22.5 % of its side.
-  appIconSize: 80,
   borderRadiusAppIcon: 18,
   // The widest a single column of screen content is drawn. A wider window,
   // a tablet or a phone in landscape, centres the column in it. It matches

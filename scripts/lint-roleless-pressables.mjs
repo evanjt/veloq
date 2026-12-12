@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // A press target with no `accessibilityRole` is announced by a screen reader as a plain element,
-// with no hint that it can be pressed. `lint-source-rules.mjs` holds `src/shared/ui` at zero; the
-// rest of `src/` was never counted, so the number could only grow.
+// with no hint that it can be pressed. The source rules in `lib/sourceRules/` hold `src/shared/ui`
+// at zero; the rest of `src/` was never counted, so the number could only grow.
 //
 // Demanding zero would fail every commit, so this is a ratchet in the shape of
-// `lint-hand-rolled-buttons.mjs`. `scripts/roleless-pressable-baseline.json` holds the count each
+// `lint-hand-rolled-buttons.mjs`. `scripts/baselines/roleless-pressable-baseline.json` holds the count each
 // file still carries. A file above its baseline fails, a file the baseline never listed fails, and
 // a file the tree has already beaten fails with the flag to paste back.
 //
@@ -23,11 +23,11 @@
 // with a role and no label does. A role of `none` is exempt: it hides the target from a screen
 // reader, so nothing is announced.
 
-import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { treeView } from './lib/indexedSources.mjs';
-import { settleRatchet } from './lib/baselineRatchet.mjs';
+import { fileCountRatchet } from './lib/baselineRatchet.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const flagValue = (name, fallback) => {
@@ -35,8 +35,11 @@ const flagValue = (name, fallback) => {
   return i === -1 ? fallback : resolve(process.argv[i + 1]);
 };
 
-const ROOT = flagValue('--root', join(HERE, '..'));
-const BASELINE_FILE = flagValue('--baseline', join(HERE, 'roleless-pressable-baseline.json'));
+const ROOT = guardRoot(import.meta.url);
+const BASELINE_FILE = flagValue(
+  '--baseline',
+  join(HERE, 'baselines', 'roleless-pressable-baseline.json')
+);
 const SRC = join(ROOT, 'src');
 const WRITE = process.argv.includes('--write');
 
@@ -154,15 +157,20 @@ for (const file of tree.files(
   if (hits > 0) counts[rel] = hits;
 }
 
-const total = () => Object.values(counts).reduce((a, b) => a + b, 0);
+const ratchet = {
+  counts,
+  baselineFile: BASELINE_FILE,
+  label: 'role-less pressable guard',
+  header: [
+    'A pressable with no accessibilityRole above the baseline. Give it a role and a',
+    'label, or use Button from src/shared/ui.',
+    '',
+  ],
+  writeCommand: 'npm run guard -- lint:roleless-pressables --write',
+  write: WRITE,
+};
 
-if (WRITE) {
-  writeFileSync(BASELINE_FILE, JSON.stringify(counts, null, 2) + '\n');
-  console.log(
-    `role-less pressable baseline written: ${total()} across ${Object.keys(counts).length} files`
-  );
-  process.exit(0);
-}
+if (WRITE) process.exit(fileCountRatchet(ratchet));
 
 if (unnamed.length > 0) {
   console.error('A press target with a role and no name is announced as "button" alone. Give it');
@@ -173,37 +181,4 @@ if (unnamed.length > 0) {
   process.exit(1);
 }
 
-const baseline = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
-const over = [];
-const under = [];
-for (const [file, n] of Object.entries(counts)) {
-  const allowed = baseline[file] ?? 0;
-  if (n > allowed) over.push([file, n, allowed]);
-  else if (n < allowed) under.push([file, n, allowed]);
-}
-for (const file of Object.keys(baseline)) {
-  if (!(file in counts)) under.push([file, 0, baseline[file]]);
-}
-
-if (over.length === 0 && under.length === 0) {
-  console.log(
-    `role-less pressable guard: ${total()} across ${Object.keys(counts).length} files, all at baseline.`
-  );
-  process.exit(0);
-}
-
-if (over.length > 0) {
-  console.error('A pressable with no accessibilityRole above the baseline. Give it a role and a');
-  console.error('label, or use Button from src/shared/ui.\n');
-  for (const [file, n, allowed] of over) {
-    console.error(`  ${file}  ${n}, baseline ${allowed}`);
-  }
-}
-process.exit(
-  settleRatchet({
-    over,
-    under,
-    line: ([file, n, allowed]) => `  ${file}  ${n}, baseline ${allowed}`,
-    writeCommand: 'npm run lint:roleless-pressables -- --write',
-  })
-);
+process.exit(fileCountRatchet(ratchet));

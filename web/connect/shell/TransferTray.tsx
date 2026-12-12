@@ -73,7 +73,7 @@ export function TransferTray({
       >
         <ul className="tray-rows">
           {rows.map((row) => (
-            <li key={row.id} className="tray-row" data-tray-row={row.id}>
+            <li key={row.id} className="tray-row">
               <p>{t(row.text, row.values)}</p>
               {row.running && row.progress ? (
                 <progress value={row.progress.value} max={row.progress.max} />

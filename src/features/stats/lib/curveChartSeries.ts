@@ -2,13 +2,14 @@ import type { FfiPaceText } from 'veloqrs';
 
 import type { PlacedLabel } from '@/shared/charts';
 import { formatDecimal } from '@/shared/format';
+import { chartHeight } from '@/theme';
 import { getCurrentLanguage } from '@/i18n';
 import { paceCurveSamples, type PaceCurveSample, type PaceCurveSource } from './paceCurvePoints';
 
 const METRES_PER_MILE = 1609.344;
 
 /** The height a performance curve's plot is given, apart from its card's header and footer. */
-export const CURVE_PLOT_HEIGHT = 160;
+export const CURVE_PLOT_HEIGHT = chartHeight.detail;
 
 /** A distance mark on the pace curve's log axis: where it sits and how it reads. */
 interface DistanceMark {

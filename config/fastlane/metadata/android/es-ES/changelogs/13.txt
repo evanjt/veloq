@@ -1,8 +1,0 @@
-v0.1.3 (13 de feb. de 2026)
-
-• Corregido el cálculo de ritmo de secciones, ahora muestra el ritmo preciso para cada esfuerzo
-• Mejorada la interacción con la lista de secciones, mantened pulsado para resaltar secciones
-• Corregidas las entradas duplicadas en los gráficos de historial de rendimiento
-• Corregido el desfase de coordenadas al desplazaros por la lista de secciones
-
-Full details: https://github.com/evanjt/veloq/releases/tag/v0.1.3

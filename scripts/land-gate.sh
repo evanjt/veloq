@@ -6,12 +6,21 @@
 # landing touches Rust. It runs no guard, no Jest suite and no engine test. CI runs those on push,
 # and the canary runs them after each landed batch.
 #
+# It runs no Android JVM test either, and the canary does not. The Gradle tests of the modules
+# with tracked files under `android/src/test` run only in CI's build-android step, so a landing
+# that changes Kotlin is checked by CI on push. The guard `check-android-jvm-modules.mjs` keeps
+# that step's module list complete. Running them here would need the Gradle toolchain and an
+# Android SDK on the gate machine.
+#
 # Usage: scripts/land-gate.sh [--canary] [--list-lanes [BASE]]
 #   (none)         the gate lanes
 #   --canary       the whole-suite lanes: `tsc -b`, the core Jest suites once in each CI zone, the
-#                  engine lib and migration tests and `cargo audit`. The zones are ZONES in
+#                  engine lib and migration tests, `cargo audit` and the bitwise goldens when the
+#                  tracematch pin moved since the last pin the canary judged. The zones are ZONES in
 #                  scripts/ci-required.mjs. The first zone also runs the tooling project. Each
-#                  failing lane prints `--- gate: <lane> failed`.
+#                  failing lane prints `--- gate: <lane> failed`. Each lane's wall and CPU seconds
+#                  are printed as a table with the verdict on config/suite-budget.json, which
+#                  reports and never fails the canary.
 #   --list-lanes   print the lanes and exit, before anything is built
 #   --list-bounds  print each Jest lane's bound and the link-file regeneration's, in seconds, and
 #                  exit
@@ -101,6 +110,7 @@ planned_lanes() {
     for zone in $JEST_ZONES; do echo "jest-$zone"; done
     echo rust-tests
     echo cargo-audit
+    echo goldens
   elif touches "$RUST_PATHS"; then
     echo rust-check
   fi
@@ -158,7 +168,7 @@ fi
 step 'the tracematch submodule' 600 scripts/gate-tracematch.sh
 
 if [ -z "$canary" ]; then
-  GENERATED='web/connect/methods.json python/veloq-link/src/veloq_link/methods.json modules/veloqrs/rust/veloqrs/examples/link/vectors.json web/connect/schema.d.ts web/connect/schema.json docs/api/index.html modules/veloqrs/src/generated'
+  GENERATED=$(tr '\n' ' ' <scripts/lib/generated-files.txt)
   if touches '^(modules/veloqrs/|web/connect/|Cargo\.lock)'; then
     step 'regenerating the link files' "$regenerate_default" node scripts/regenerate-link-files.mjs
     # The generated files follow from the merged tree, so a landing commits them over the batch.
@@ -180,18 +190,29 @@ fi
 logs=$(mktemp -d)
 trap 'bounded_reap; rm -rf "$logs"' EXIT
 
+# The canary times each lane with a function, since the lanes are functions of this shell.
+[ -z "$canary" ] || . "$PWD/scripts/gate-lane-time.sh"
+
 # Independent checks run side by side, so the wall clock is the slowest lane's.
 lane() {
   name=$1
   shift
-  ("$@") >"$logs/$(printf %s "$name" | tr / _)" 2>&1 &
+  file=$logs/$(printf %s "$name" | tr / _)
+  if [ -n "$canary" ]; then
+    # The canary records each lane's wall and CPU seconds in `<lane>.time`.
+    (lane_time "$file.time" "$@") >"$file" 2>&1 &
+  else
+    ("$@") >"$file" 2>&1 &
+  fi
   echo "$name $!" >>"$logs/.pids"
 }
+
+start_load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0)
 
 # The test lanes run through the lane wrapper: no global git config, as in CI, and workers capped
 # from the free memory so the OOM killer is not what ends them.
 LANE_ENV="$PWD/scripts/gate-lane-env.sh"
-types() { step 'the type check' 900 npx tsc -b; }
+types() { step 'the type check' 900 ./scripts/typecheck.sh; }
 rust_check() {
   cd modules/veloqrs/rust
   cargo check -p veloqrs
@@ -206,6 +227,7 @@ rust_tests() {
   "$LANE_ENV" cargo nextest run -p veloqrs --lib
   "$LANE_ENV" cargo nextest run -p veloqrs --features synthetic --test migration
 }
+goldens() { "$LANE_ENV" scripts/canary-goldens.sh; }
 cargo_audit() { "$LANE_ENV" scripts/gate-cargo-audit.sh cargo audit --deny warnings; }
 
 for name in $(planned_lanes); do
@@ -219,6 +241,7 @@ for name in $(planned_lanes); do
       ;;
     rust-tests) lane "$name" rust_tests ;;
     cargo-audit) lane "$name" cargo_audit ;;
+    goldens) lane "$name" goldens ;;
   esac
 done
 
@@ -232,6 +255,12 @@ while read -r name pid; do
     if scripts/gate-oom.sh "$logs/$(printf %s "$name" | tr / _)" "$lane_status"; then killed="$killed $name"; fi
   fi
 done <"$logs/.pids"
+
+# The canary prints each lane's time and the suite budget's verdict. It reports and never fails.
+if [ -n "$canary" ]; then
+  # shellcheck disable=SC2046
+  node scripts/gate-lane-summary.mjs "$logs" "$start_load" $(cut -d' ' -f1 "$logs/.pids") || true
+fi
 
 [ -z "$failed" ] && exit 0
 

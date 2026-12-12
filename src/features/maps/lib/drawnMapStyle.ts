@@ -4,7 +4,7 @@ import type {
   SmartFallback,
 } from '@/features/maps/components/mapStyles';
 
-export interface DrawnStyleState {
+interface DrawnStyleState {
   isOnline: boolean;
   /** Whether imagery is sharp over what the surface shows; unknown counts as not sharp. */
   imagerySharp?: boolean | undefined;

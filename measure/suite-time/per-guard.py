@@ -9,8 +9,7 @@ with open(sys.argv[2], 'w') as out:
     for g in guards:
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
         t = time.monotonic()
-        code = subprocess.run(g['cmd'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                              env={**os.environ, 'VELOQ_GUARD_SET': 'all'}).returncode
+        code = subprocess.run(g['cmd'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
         wall = time.monotonic() - t
         after = resource.getrusage(resource.RUSAGE_CHILDREN)
         cpu = after.ru_utime - before.ru_utime + after.ru_stime - before.ru_stime

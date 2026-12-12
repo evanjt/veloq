@@ -50,7 +50,6 @@ pub(crate) mod retired_map;
 mod save_backstop_tests;
 pub(crate) mod scatter_focus;
 pub(crate) mod track_pool;
-pub(crate) mod trend_curve;
 
 use crate::persistence::schema_info;
 use crate::persistence::sql::question_marks;

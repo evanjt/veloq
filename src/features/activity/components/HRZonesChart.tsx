@@ -13,9 +13,19 @@ interface HRZonesChartProps {
   maxHR?: number | undefined;
   /** Where `maxHR` came from, from the same read */
   maxHrSource?: FfiMaxHrSource | undefined;
+  /** The seconds the engine totals across the bands */
+  hrZoneSeconds?: number | undefined;
+  /** Whether this chart opens the card, so its header keeps the close control's room */
+  leadsCard?: boolean | undefined;
 }
 
-export function HRZonesChart({ hrZones, maxHR, maxHrSource }: HRZonesChartProps) {
+export function HRZonesChart({
+  hrZones,
+  maxHR,
+  maxHrSource,
+  hrZoneSeconds,
+  leadsCard,
+}: HRZonesChartProps) {
   const { t } = useTranslation();
 
   if (!hrZones || hrZones.length === 0) {
@@ -41,6 +51,8 @@ export function HRZonesChart({ hrZones, maxHR, maxHrSource }: HRZonesChartProps)
       blockId="hr-zones"
       title={t('activity.timeInHRZones')}
       headerLabel={headerLabel}
+      zoneSeconds={hrZoneSeconds}
+      leadsCard={leadsCard}
       notes={notes}
       zoneTotalLabel={(duration) => t('activity.hrZoneTotal', { duration })}
       bands={hrZones.map((band) => ({

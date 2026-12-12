@@ -1,7 +1,0 @@
-v0.3.4
-
-• Routen-PRs vergleichen jetzt nur Versuche in gleicher Richtung
-• Abschnitts-PRs nutzen schnellstes Tempo statt kürzester Zeit
-• Routendiagramm Y-Achse zeigt Zeit (kürzer = höher)
-• PR-Badge auf Aktivitätskarten zeigt PR+Xs Deltaformat
-• Einheitliche PR in Badges, Diagrammen und Detailansichten

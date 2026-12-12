@@ -2,7 +2,8 @@
 
 // Guard the SDK's native dependency versions in both package files.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -125,6 +126,25 @@ function heldAtFloor(candidate, fix) {
   return /^\d/.test(candidate) && sharesMajorMinor(candidate, fix) && !isBelow(candidate, fix);
 }
 
+// A postinstall patch edits a package's installed source and throws on any other
+// version, so the package is declared and locked at the exact VERSION its patch
+// exports. A patch removed from scripts/ holds nothing.
+const PATCHED_BY = {
+  'react-native-screens': [
+    'screens-sheet-width.js',
+    'screens-sheet-hide.js',
+    'screens-sheet-scroll.js',
+  ],
+  'react-native-nitro-modules': ['nitro-jsi-install.js'],
+};
+
+function patchVersions(name) {
+  return PATCHED_BY[name]
+    .map((file) => join(root, 'scripts', 'patches', file))
+    .filter((path) => existsSync(path))
+    .map((path) => createRequire(import.meta.url)(path).VERSION);
+}
+
 let bundled;
 let pkg;
 let lock;
@@ -193,6 +213,19 @@ for (const [name, bundledRange] of Object.entries(bundled)) {
   const lockExpected = isHeld ? declaredRange : bundledRange;
   if (resolved === null || !matchesSdk(resolved, lockExpected)) {
     drift.push({ name, declared: declaredRange, resolved: resolved ?? 'missing' });
+  }
+}
+
+for (const name of Object.keys(PATCHED_BY)) {
+  if (!(name in declared)) continue;
+  const resolved = lockVersion(name);
+  for (const version of new Set(patchVersions(name))) {
+    if (declared[name] !== version) {
+      mismatches.push({ name, declared: declared[name], expected: `exact ${version}` });
+    }
+    if (resolved !== version) {
+      drift.push({ name, declared: declared[name], resolved: resolved ?? 'missing' });
+    }
   }
 }
 

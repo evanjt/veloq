@@ -1,4 +1,0 @@
-v0.3.6
-
-• Corregida la fiabilidad de compras dentro de la app en iOS
-• Sincronización de actividades más rápida con ingesta por lotes

@@ -19,6 +19,7 @@ import { safeGetTime } from '@/shared/format/format';
 import { backupNameTimestamp } from './backupName';
 import { BackupTransferError } from './errors';
 import type { BackupEntry, BackupObject, RestoreSource } from './types';
+import { plainPath } from '@/shared/native/plainPath';
 
 /** The container the config plugin entitles the app to. */
 export const ICLOUD_CONTAINER = 'iCloud.com.veloq.app';
@@ -55,11 +56,6 @@ function cloudStorage(): {
   } catch {
     return null;
   }
-}
-
-/** Native file APIs take a filesystem path, not the file:// URI expo hands out. */
-function plainPath(path: string): string {
-  return path.startsWith('file://') ? path.slice('file://'.length) : path;
 }
 
 function remotePath(name: string): string {

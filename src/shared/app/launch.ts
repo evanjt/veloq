@@ -7,7 +7,10 @@ import {
   initialiseTileCacheSettings,
   registerSatelliteComposites,
 } from '@/features/maps';
-import { initialiseRecordingPreferences, initialiseUploadPermission } from '@/features/recording';
+import {
+  initialiseRecordingPreferences,
+  initialiseUploadPermission,
+} from '@/features/recording/light';
 import { initialiseRouteSettings } from '@/features/routes/stores/RouteSettingsStore';
 import { initialiseDebugStore } from '@/features/settings/stores/DebugStore';
 import { initialiseNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
@@ -43,6 +46,7 @@ import { initialiseI18n } from '@/i18n';
 import { pushNotificationTemplates } from '@/i18n/notificationTemplates';
 import { handExerciseLabels } from '@/i18n/exerciseLabels';
 import type { StartupArea } from '@/shared/ui/StartupErrorBanner';
+import { plainPath } from '@/shared/native/plainPath';
 
 /** A `launch:` mark survives a release build, so a trace can split the JS window. */
 function markLaunch(step: 'auth' | 'engine' | 'stores'): void {
@@ -96,7 +100,7 @@ function excludeDatabaseFromDeviceBackup(): void {
 function openBasemapStore(): void {
   const docDir = FileSystem.documentDirectory;
   if (!docDir) return;
-  const plain = docDir.startsWith('file://') ? docDir.slice(7) : docDir;
+  const plain = plainPath(docDir);
   const path = `${plain}basemap-tiles`;
   try {
     basemapStore().setPath(path);
@@ -127,9 +131,7 @@ function openBasemapStore(): void {
  * iCloud backup carrying 150 JPEGs of them is pure cost.
  */
 function openTerrainPreviews(): void {
-  const plain = TERRAIN_PREVIEW_DIR.startsWith('file://')
-    ? TERRAIN_PREVIEW_DIR.slice(7)
-    : TERRAIN_PREVIEW_DIR;
+  const plain = plainPath(TERRAIN_PREVIEW_DIR);
   if (excludeFromBackup(plain) === false) {
     console.warn('[launch] terrain previews are not excluded from the device backup');
   }

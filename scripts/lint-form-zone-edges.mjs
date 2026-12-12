@@ -8,16 +8,10 @@
 //
 // Tests are exempt, since a fixture states what the engine answers.
 
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const flag = (name) => {
-  const i = process.argv.indexOf(name);
-  return i === -1 ? undefined : process.argv[i + 1];
-};
-const ROOT = resolve(flag('--root') ?? join(HERE, '..'));
+const ROOT = guardRoot(import.meta.url);
 
 const EDGE_LIST = /-30\s*,\s*-10\s*,\s*5\s*,\s*25/;
 const EDGE_COMPARE = /<\s*-30\b/;

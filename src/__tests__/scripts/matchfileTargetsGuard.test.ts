@@ -80,6 +80,20 @@ describe('the Matchfile targets guard', () => {
     expect(result.stderr).toContain('com.example.app');
   });
 
+  it('fails and names an identifier the list holds that no plugin in app.json adds', () => {
+    const result = run({
+      'app.json': appJson([TARGET_PLUGIN]),
+      'plugin/add-example.js': ADDS_TARGET,
+      'config/fastlane/Matchfile': matchfile([
+        'com.example.app',
+        'com.example.app.ExampleTarget',
+        'com.example.app.Retired',
+      ]),
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('com.example.app.Retired');
+  });
+
   it('judges no plugin that adds no target', () => {
     const result = run({
       'app.json': appJson(['./plugin/logo']),

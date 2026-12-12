@@ -130,7 +130,7 @@ const MAX_ZIP32 = 0xffffffff;
 const UTF8_NAME = 0x0800;
 
 /** The name the bundle is sent under. */
-export const BUNDLE_NAME = 'import.zip';
+const BUNDLE_NAME = 'import.zip';
 
 /** Raised when a collection does not fit a zip's 32-bit sizes or its 65,535 entries. */
 export class BundleTooLarge extends Error {}

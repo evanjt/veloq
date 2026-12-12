@@ -148,6 +148,7 @@ export const SummaryCardHRVSparkline = memo(function SummaryCardHRVSparkline({
 
   const labelStyle = [chartStyles.chartLabelStrong, isDark && chartStyles.chartLabelStrongDark];
   const scrubbed = scrubIndex >= 0 ? scrubIndex : undefined;
+  const rangeLabel = t('units.daysShort', { days: hrvData.length });
   const row = (
     key: 'hrv' | 'rhr',
     points: SparklinePoint[],
@@ -169,6 +170,7 @@ export const SummaryCardHRVSparkline = memo(function SummaryCardHRVSparkline({
         color={summarySeriesColor(key, isDark)}
         scrubIndex={scrubbed}
         showRange
+        period={rangeLabel}
       />
     </Stack>
   );
@@ -182,9 +184,7 @@ export const SummaryCardHRVSparkline = memo(function SummaryCardHRVSparkline({
         {rhrPoints ? row('rhr', rhrPoints, formatRhr, t('units.bpm')) : null}
 
         {/* Time range label */}
-        <ChartLabel style={styles.rangeLabel}>
-          {t('units.daysShort', { days: hrvData.length })}
-        </ChartLabel>
+        <ChartLabel style={styles.rangeLabel}>{rangeLabel}</ChartLabel>
 
         <ChartCrosshair style={crosshairStyle} topOffset={0} bottomOffset={0} />
       </View>

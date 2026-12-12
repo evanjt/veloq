@@ -39,8 +39,12 @@ const PROBE_KEYS: [&str; 21] = [
 
 /// The columns every matched read selects first, before its own: the body,
 /// then the metrics name, sport, distance and moving time. [`Matcher::columns`]
-/// follows them, so a read's own columns start at index 9.
+/// follows them, so a read's own columns start at [`OWN_COLUMNS_AT`].
 pub(crate) const FACT_PREFIX: &str = "b.raw, m.name, m.sport_type, m.distance, m.moving_time";
+
+/// The index of a read's own first column, after the prefix and the five
+/// columns [`Matcher::columns`] answers.
+pub(crate) const OWN_COLUMNS_AT: usize = 10;
 
 /// What the matcher reads of one activity.
 pub(crate) struct Facts {
@@ -52,9 +56,16 @@ pub(crate) struct Facts {
     heatmap_hidden: bool,
     sync_failed: bool,
     in_import_run: bool,
+    /// The labels the activity carries, as the library spells them.
+    labels: Vec<String>,
 }
 
 impl Facts {
+    /// The labels the activity carries. Empty unless the matcher read them.
+    pub(crate) fn labels(&self) -> &[String] {
+        &self.labels
+    }
+
     pub(crate) fn sport(&self) -> &str {
         &self.sport
     }
@@ -69,6 +80,10 @@ impl Facts {
         let heatmap_hidden = row.get::<_, i64>(6)? != 0;
         let sync_failed = row.get::<_, i64>(7)? != 0;
         let in_import_run = row.get::<_, i64>(8)? != 0;
+        let labels = row
+            .get::<_, Option<String>>(9)?
+            .map(|joined| joined.split(LABEL_SEPARATOR).map(str::to_owned).collect())
+            .unwrap_or_default();
         let (name, sport, distance, moving_time) = match (
             row.get::<_, Option<String>>(1)?,
             row.get::<_, Option<String>>(2)?,
@@ -98,6 +113,7 @@ impl Facts {
             heatmap_hidden,
             sync_failed,
             in_import_run,
+            labels,
         }))
     }
 
@@ -131,16 +147,25 @@ impl Facts {
                 .and_then(Value::as_array)
                 .is_some_and(|types| types.iter().any(|t| t.as_str() == Some("latlng"))),
             FfiFeedFlag::HiddenFromHeatmap => self.heatmap_hidden,
+            FfiFeedFlag::Labelled => !self.labels.is_empty(),
             FfiFeedFlag::NeedsAttention => self.sync_failed || self.key("_note").is_some(),
         }
     }
 }
 
+/// Separates the labels of one activity in the column that carries them. It
+/// is a control character, which no label may hold.
+const LABEL_SEPARATOR: char = '\u{1f}';
+
 pub(crate) struct Matcher<'q> {
     query: &'q FfiActivityBodiesQuery,
     needle: String,
+    /// The folded keys of the label filter.
+    label_keys: Vec<String>,
     /// Read the probe for every row, as a read of figures needs.
     probe_always: bool,
+    /// Read the labels for every row, as a read grouped by label needs.
+    labels_always: bool,
 }
 
 impl<'q> Matcher<'q> {
@@ -148,7 +173,14 @@ impl<'q> Matcher<'q> {
         Self {
             query,
             needle: fold_name(query.needle.trim()),
+            label_keys: query
+                .filters
+                .labels
+                .iter()
+                .map(|label| crate::persistence::activity_labels::key_of(label))
+                .collect(),
             probe_always: false,
+            labels_always: false,
         }
     }
 
@@ -158,6 +190,15 @@ impl<'q> Matcher<'q> {
         Self {
             probe_always: true,
             ..Self::new(query)
+        }
+    }
+
+    /// A matcher for a read that sums figures by label, which reads the
+    /// labels of every row as well.
+    pub(crate) fn for_label_totals(query: &'q FfiActivityBodiesQuery) -> Self {
+        Self {
+            labels_always: true,
+            ..Self::for_figures(query)
         }
     }
 
@@ -182,9 +223,13 @@ impl<'q> Matcher<'q> {
             || !filters.flags.is_empty()
     }
 
-    /// The four columns after [`FACT_PREFIX`]: the probe, whether the
-    /// heatmap hides the row, whether its last sync failed and whether the
-    /// import run the filter names stored it. A column the filter does not
+    fn needs_labels(&self) -> bool {
+        self.labels_always || !self.label_keys.is_empty() || self.flagged(FfiFeedFlag::Labelled)
+    }
+
+    /// The five columns after [`FACT_PREFIX`]: the probe, whether the
+    /// heatmap hides the row, whether its last sync failed, whether the
+    /// import run the filter names stored it and the row's labels joined. A column the filter does not
     /// read is a constant.
     pub(crate) fn columns(&self) -> String {
         let probe = if self.needs_probe() {
@@ -218,7 +263,14 @@ impl<'q> Matcher<'q> {
             ),
             None => "1".to_owned(),
         };
-        format!("{probe}, {hidden}, {failed}, {in_run}")
+        let labels = if self.needs_labels() {
+            "(SELECT group_concat(l.label, char(31)) FROM activity_labels l
+              WHERE l.activity_id = b.activity_id)"
+                .to_owned()
+        } else {
+            "NULL".to_owned()
+        };
+        format!("{probe}, {hidden}, {failed}, {in_run}, {labels}")
     }
 
     /// Whether the activity passes every narrowing. `with_families` false
@@ -239,6 +291,7 @@ impl<'q> Matcher<'q> {
                 || facts
                     .text("device_name")
                     .is_some_and(|device| filters.devices.iter().any(|d| d == device)))
+            && self.admits_labels(facts)
             && self.admits_text(facts)
             && filters.figures.iter().all(|range| {
                 if range.min.is_none() && range.max.is_none() {
@@ -250,6 +303,15 @@ impl<'q> Matcher<'q> {
                 })
             })
             && filters.flags.iter().all(|f| facts.flag(f.flag) == f.wanted)
+    }
+
+    /// Whether the activity carries any label the filter lists.
+    fn admits_labels(&self, facts: &Facts) -> bool {
+        self.label_keys.is_empty()
+            || facts.labels.iter().any(|label| {
+                let key = crate::persistence::activity_labels::key_of(label);
+                self.label_keys.contains(&key)
+            })
     }
 
     /// The search text against the name, sport, device, tags and description.

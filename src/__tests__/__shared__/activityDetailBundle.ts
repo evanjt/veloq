@@ -28,7 +28,14 @@ export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailB
     matchedSections: [],
     customSections: [],
     encounters: [],
-    highlights: { indicators: [], routeHighlights: [], newGround: [], strengthCards: [] },
+    sectionCardCount: 0,
+    highlights: {
+      indicators: [],
+      routeHighlights: [],
+      newGround: [],
+      strengthCards: [],
+      sectionCounts: [],
+    },
     sectionTraces: {},
     prSectionIds: new Set<string>(),
     preview: { records: [] },
@@ -36,6 +43,8 @@ export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailB
     maxHrSource: ACTIVITY_ZONES,
     hrZones: [],
     powerZones: [],
+    hrZoneSeconds: 0,
+    powerZoneSeconds: 0,
     summary: { cadenceUnit: RPM },
     ledgerChanges: [],
     intervalsId: null,
@@ -48,6 +57,7 @@ export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailB
     provenance: null,
     heatmapHidden: false,
     edits: { edited: {}, source: {} },
+    labels: [],
     blocks: [],
   };
   const merged: Record<string, unknown> = { ...complete };

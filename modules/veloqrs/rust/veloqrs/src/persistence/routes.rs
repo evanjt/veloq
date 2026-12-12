@@ -412,7 +412,7 @@ fn measure_group(
     load_track: &impl Fn(&str) -> Option<Vec<GpsPoint>>,
     match_config: &tracematch::MatchConfig,
 ) -> (Vec<MemberMeasurement>, GroupMeasurement) {
-    use super::track_index::TrackIndex;
+    use crate::sections::track_index::TrackIndex;
     use rayon::prelude::*;
 
     let mut stats = GroupMeasurement::default();

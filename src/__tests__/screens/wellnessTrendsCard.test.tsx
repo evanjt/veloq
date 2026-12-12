@@ -95,7 +95,7 @@ describe('wellness trends card controls', () => {
     void fireEvent.press(screen.getByTestId('wellness-smoothing-button'));
     expect(mockPush.mock.calls[0][0].pathname).toBe('sheets/smoothing');
     mockParams.request = mockPush.mock.calls[0][0].params.request;
-    const sheet = await renderHook(() => useSheetRequest<{ window: unknown }, number>());
+    const sheet = await renderHook(() => useSheetRequest<'sheets/smoothing'>());
     expect(sheet.result.current.input).toEqual({ window: 'auto', timeRange: '3m' });
     await act(() => sheet.result.current.resolve(14));
     await sheet.unmount();

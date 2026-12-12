@@ -1,4 +1,0 @@
-v0.3.5
-
-• Rettede drikkepenge-knapper, der ikke blev vist i nogle konfigurationer
-• Forbedret pålidelighed af indkøb i appen

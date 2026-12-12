@@ -585,7 +585,6 @@ export function Chart(props: ChartProps) {
                 <circle
                   key={`${x}-${value}`}
                   className="mark-point"
-                  data-mark={props.marks?.name}
                   cx={xScale.position(x)}
                   cy={yOf(value, axis, box)}
                   r={4}

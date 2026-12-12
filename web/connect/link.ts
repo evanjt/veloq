@@ -1030,7 +1030,7 @@ export async function resultDigest(resultText: string): Promise<string> {
 
 /**
  * The raw size limit of one message on the data channel, header included. It
- * is the engine's `FRAME_BYTES` in `remote/protocol.rs`, which names the
+ * is the engine's `FRAME_BYTES` in `remote/protocol/mod.rs`, which names the
  * browsers' and the stack's limits it stays under: a frame above it is not
  * one the engine wrote.
  */
@@ -1046,7 +1046,7 @@ export const FRAME_VERSION = 1;
 export const FLAG_GZIP = 1;
 export const FLAG_LAST = 2;
 /** The frames' bytes, joined, are a file range: neither JSON nor gzip. */
-export const FLAG_RAW = 4;
+const FLAG_RAW = 4;
 
 /** The first protocol version whose replies are binary frames; before it, one text message each. */
 export const FRAMED_FROM = 3;
@@ -1106,7 +1106,7 @@ export function cancelMessage(id: number): string {
 export class UnreadableReply extends Error {}
 
 /** The error the engine answers a request with when it does not speak the version named. */
-export const VERSION_ERROR = 'version';
+const VERSION_ERROR = 'version';
 
 /** The error the engine answers an ask whose id no frame can carry, as one text reply. */
 export const BAD_ID_ERROR = 'bad id';
@@ -1526,7 +1526,14 @@ export function feedPageAsk(
     minMovingTime: filter.minMovingTime ?? null,
     maxMovingTime: filter.maxMovingTime ?? null,
     sort: sort ? { key: FEED_SORT_KEYS[sort.column], descending: sort.dir === 'desc' } : null,
-    filters: filter.filters ?? { figures: [], sports: [], devices: [], flags: [], importRun: null },
+    filters: filter.filters ?? {
+      figures: [],
+      sports: [],
+      devices: [],
+      flags: [],
+      labels: [],
+      importRun: null,
+    },
     lean: false,
   };
 }
@@ -1540,7 +1547,7 @@ export function feedTotalsAsk(
   filter: FeedFilter,
   ids: readonly string[] | null
 ): Methods['feed.totals']['params'] {
-  const filters = { figures: [], sports: [], devices: [], flags: [], importRun: null };
+  const filters = { figures: [], sports: [], devices: [], flags: [], labels: [], importRun: null };
   if (ids !== null) {
     return {
       ids: [...ids],
@@ -1566,6 +1573,57 @@ export function feedTotalsAsk(
     minMovingTime: filter.minMovingTime ?? null,
     maxMovingTime: filter.maxMovingTime ?? null,
     filters,
+  };
+}
+
+/** The ask for the totals of the matches of `filter` per label. */
+export function feedLabelTotalsAsk(filter: FeedFilter): Methods['feed.labelTotals']['params'] {
+  return {
+    needle: filter.needle,
+    sportFamilies: filter.families,
+    oldestTs: filter.oldestTs ?? null,
+    newestTs: filter.newestTs ?? null,
+    minDistance: filter.minDistance ?? null,
+    maxDistance: filter.maxDistance ?? null,
+    minMovingTime: filter.minMovingTime ?? null,
+    maxMovingTime: filter.maxMovingTime ?? null,
+    filters: filter.filters ?? {
+      figures: [],
+      sports: [],
+      devices: [],
+      flags: [],
+      labels: [],
+      importRun: null,
+    },
+  };
+}
+
+/**
+ * The filter of one label group: the page's own with that label added, or for the unlabelled group
+ * the `labelled` flag turned off. The engine's label filter matches any listed label, so a label
+ * the filter already names is replaced by this one, not added beside it.
+ */
+export function groupFilter(filter: FeedFilter, label: string | null): FeedFilter {
+  const held = filter.filters ?? {
+    figures: [],
+    sports: [],
+    devices: [],
+    flags: [],
+    labels: [],
+    importRun: null,
+  };
+  return {
+    ...filter,
+    filters:
+      label === null
+        ? {
+            ...held,
+            flags: [
+              ...held.flags.filter((f) => f.flag !== 'labelled'),
+              { flag: 'labelled', wanted: false },
+            ],
+          }
+        : { ...held, labels: [label] },
   };
 }
 
@@ -1608,7 +1666,7 @@ export function feedChips(
  * The span of days each strength period reads, keyed by the period the
  * strength tab's `period` query names.
  */
-export const STRENGTH_PERIOD_DAYS: Readonly<Record<string, number>> = {
+const STRENGTH_PERIOD_DAYS: Readonly<Record<string, number>> = {
   '7d': 7,
   '1m': 30,
   '3m': 90,
@@ -1617,7 +1675,7 @@ export const STRENGTH_PERIOD_DAYS: Readonly<Record<string, number>> = {
 };
 
 /** The period a strength tab opens on when the address names none, or an unknown one. */
-export const STRENGTH_PERIOD_DEFAULT = '7d';
+const STRENGTH_PERIOD_DEFAULT = '7d';
 
 /** The days a strength period reads: the named period's span, else the default's. */
 export function strengthPeriodDays(period: string | null): number {
@@ -1680,34 +1738,3 @@ export const SETTING_LABELS: readonly (readonly [key: string, label: ParseKeys])
   ['veloq-recording-preferences', 'connectPage.settings.values.recording'],
   ['veloq-experimental', 'connectPage.settings.values.experimental'],
 ];
-
-/** One line of the settings view. No row can be changed from the page yet. */
-/** `value` is null for a setting the phone has not set. */
-export type SettingRow = {
-  key: string;
-  label: ParseKeys;
-  value: string | null;
-  editable: false;
-};
-
-const SETTING_VALUE_CHARS = 120;
-
-/** The text a stored value is shown as; null for a value not set on the phone. */
-function settingText(value: string | null | undefined): string | null {
-  if (value == null) return null;
-  return value.length > SETTING_VALUE_CHARS ? `${value.slice(0, SETTING_VALUE_CHARS)}…` : value;
-}
-
-/**
- * The rows of the settings view from the phone's answer: one per setting the
- * page knows, each with the value the phone holds, and none editable.
- */
-export function settingRows(answer: Methods['settings.get']['result'] | undefined): SettingRow[] {
-  const held = new Map((answer?.values ?? []).map((entry) => [entry.key, entry.value]));
-  return SETTING_LABELS.filter(([key]) => held.has(key)).map(([key, label]) => ({
-    key,
-    label,
-    value: settingText(held.get(key)),
-    editable: false,
-  }));
-}

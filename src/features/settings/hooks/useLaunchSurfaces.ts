@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import Constants from 'expo-constants';
 
-import { useEngineStatus } from '@/features/routes';
+import { useEngineStatus } from '@/shared/native/engineStatus';
 import { useAuthStore } from '@/shared/app/AuthStore';
 
 import { getSlidesSince } from '../components/whatsNew/slides';

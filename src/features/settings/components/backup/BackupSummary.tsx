@@ -1,0 +1,193 @@
+import React from 'react';
+import { View } from 'react-native';
+import { router } from 'expo-router';
+import { useTranslation } from 'react-i18next';
+import { Button, NavRow, Row, SectionTitle, StatusLine, SwitchRow, Txt } from '@/shared/ui';
+import { Icon } from '@/shared/ui/Icon';
+import { RowGroup } from '@/shared/ui/RowGroup';
+import { useTheme } from '@/shared/app';
+import { colors, darkColors, iconSize } from '@/theme';
+import { getWebdavConfig } from '@/features/settings/lib/autobackup';
+import { backupLeadAction } from '@/features/settings/lib/backup/backupLeadAction';
+import { openRecoverySetupStep } from '@/features/settings/lib/backup/recoverySetup';
+import { carrierName } from '@/features/settings/lib/backup/restorePoints';
+import { SettingsCard } from '../SettingsCard';
+import { settingsStyles } from '../settingsStyles';
+import { RecoveryKeyRow } from '../RecoveryKeyRow';
+import { BackupStatusLine } from '../BackupStatusLine';
+import { CarrierFailure } from './CarrierFailure';
+import { describeBackupRun } from './describeBackupRun';
+import { backupStyles as styles } from './backupStyles';
+import {
+  useBackupDestinations,
+  useBackupRun,
+  type BackupDestinationsState,
+  type BackupRunState,
+} from './useBackupSectionState';
+
+/** The status of the last run, the switch, the key and the rows to the other pages. */
+export function BackupSummaryView({
+  run,
+  destinations,
+}: {
+  run: BackupRunState;
+  destinations: BackupDestinationsState;
+}) {
+  const { isDark } = useTheme();
+  const { t } = useTranslation();
+  const iconColor = isDark ? darkColors.textSecondary : colors.textSecondary;
+  const { folderName, driveAccount, webdavSet, sharedFolder, backupStatus, carrierFailures } =
+    destinations;
+
+  const destinationNames = [
+    t('backupDestinations.device'),
+    ...(folderName ? [carrierName(t, 'folder')] : []),
+    ...(driveAccount ? [carrierName(t, 'googleDrive')] : []),
+    ...(webdavSet ? [carrierName(t, 'webdav')] : []),
+  ].join(', ');
+
+  const runStatus = describeBackupRun(t, run.backupResult, run.backupError, run.runResult, {
+    webdav: getWebdavConfig()?.url ?? '',
+    folder: folderName ?? '',
+    googleDrive: driveAccount ?? '',
+    sharedFolder,
+  });
+
+  // Until the key's status is read, the lead is Back up now: a run that finds
+  // the key unsaved opens the key step itself.
+  const lead = backupLeadAction({
+    keySaved: run.keyStatus?.saved ?? true,
+    running: run.backingUp,
+    kind: 'backup',
+  });
+
+  return (
+    <>
+      <SectionTitle level="group" style={settingsStyles.groupLabel}>
+        {t('backup.sectionStatus')}
+      </SectionTitle>
+      <SettingsCard>
+        <RowGroup>
+          <Row>
+            <Icon name="history" size={iconSize.lg} color={iconColor} />
+            <View style={styles.fill}>
+              <BackupStatusLine
+                testID="backup-last-run-text"
+                status={backupStatus}
+                running={run.backingUp}
+              />
+              {lead === 'saveKey' ? (
+                run.autoEnabled && run.pausedForKey ? (
+                  <StatusLine tone="info" message={t('backup.pausedForKey')}>
+                    <Txt testID="backup-paused-for-key" role="caption" tone="danger">
+                      {t('backup.pausedForKey')}
+                    </Txt>
+                  </StatusLine>
+                ) : (
+                  <Txt testID="backup-recovery-key-consequence" role="caption" tone="secondary">
+                    {t('backup.recoveryKeyConsequence')}
+                  </Txt>
+                )
+              ) : null}
+              {carrierFailures.device ? (
+                <CarrierFailure failure={carrierFailures.device} testID="backup-device-failure" />
+              ) : null}
+              {run.backupCancelled ? (
+                <StatusLine tone="info" message={t('common.cancelled')}>
+                  <Txt testID="backup-cancelled" role="caption" tone="secondary">
+                    {t('common.cancelled')}
+                  </Txt>
+                </StatusLine>
+              ) : null}
+              {runStatus ? (
+                <StatusLine tone={runStatus.tone} message={runStatus.spoken}>
+                  {runStatus.saved ? (
+                    <Txt
+                      testID="backup-success-message"
+                      role="caption"
+                      style={[styles.success, isDark && styles.successDark]}
+                    >
+                      {runStatus.saved.join('\n')}
+                    </Txt>
+                  ) : null}
+                  {runStatus.carriers.map((carrier) => (
+                    <Txt
+                      key={carrier.id}
+                      testID={`backup-carrier-${carrier.state}-${carrier.id}`}
+                      role="caption"
+                      tone="danger"
+                    >
+                      {carrier.lines.join('\n')}
+                    </Txt>
+                  ))}
+                  {runStatus.error !== null && (
+                    <Txt testID="backup-error-message" role="caption" tone="danger">
+                      {runStatus.error}
+                    </Txt>
+                  )}
+                </StatusLine>
+              ) : null}
+            </View>
+            {lead === 'saveKey' ? (
+              <Button
+                testID="backup-save-key-button"
+                label={t('backup.pausedForKeyAction')}
+                variant="primary"
+                size="sm"
+                onPress={() => void openRecoverySetupStep()}
+              />
+            ) : (
+              <Button
+                testID="backup-now-button"
+                label={lead === 'cancel' ? t('common.cancel') : t('backup.backupNow')}
+                variant="secondary"
+                size="sm"
+                onPress={run.handleBackupNow}
+              />
+            )}
+          </Row>
+          <SwitchRow
+            icon="cloud-sync-outline"
+            title={t('backup.autoBackup')}
+            description={t('backup.autoBackupScope')}
+            descriptionTestID="backup-holds"
+            value={run.autoEnabled}
+            onValueChange={run.handleToggleAutoBackup}
+            testID="backup-auto-switch"
+          />
+          <RecoveryKeyRow status={run.keyStatus} />
+        </RowGroup>
+      </SettingsCard>
+
+      <SettingsCard>
+        <RowGroup>
+          <NavRow
+            testID="backup-restore-row"
+            icon="backup-restore"
+            title={t('backup.sectionRestore')}
+            onPress={() => router.push('/backup-restore')}
+          />
+          <NavRow
+            testID="backup-destinations-row"
+            icon="cloud-sync-outline"
+            title={t('backup.sectionDestinations')}
+            subtitle={destinationNames}
+            onPress={() => router.push('/backup-destinations')}
+          />
+          <NavRow
+            testID="backup-export-row"
+            icon="database-export-outline"
+            title={t('backup.sectionExport')}
+            onPress={() => router.push('/backup-export')}
+          />
+        </RowGroup>
+      </SettingsCard>
+    </>
+  );
+}
+
+export function BackupSummary() {
+  const run = useBackupRun();
+  const destinations = useBackupDestinations(run.backingUp);
+  return <BackupSummaryView run={run} destinations={destinations} />;
+}

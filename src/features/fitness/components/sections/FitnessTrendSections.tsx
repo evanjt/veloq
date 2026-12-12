@@ -10,7 +10,16 @@ import { type PrimarySport } from '@/features/fitness/stores';
 import { paceUnitLabel } from '@/shared/format/format';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { PERIOD_LABEL_KEYS } from '@/shared/app/period';
-import { colors, darkColors, opacity, spacing, stroke, typography, themePalette } from '@/theme';
+import {
+  chartHeight,
+  colors,
+  darkColors,
+  opacity,
+  spacing,
+  stroke,
+  typography,
+  themePalette,
+} from '@/theme';
 import { type TimeRange } from '@/features/wellness';
 import type { ZoneDistribution } from '@/types';
 import type { FtpTrendView } from '../../lib/ftpTrendView';
@@ -96,7 +105,7 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
               change={eftpTrend?.change}
               glyph={eftpTrend?.glyph}
               lookbackDays={eftpTrend?.lookbackDays}
-              height={180}
+              height={chartHeight.detail}
               coverage={eftpCoverage}
             />
           </Card>

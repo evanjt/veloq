@@ -1,4 +1,0 @@
-v0.3.5
-
-• Corregidos los botones de propina que no aparecían en algunas configuraciones
-• Mejora en la fiabilidad de la carga de compras dentro de la app

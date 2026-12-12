@@ -1,7 +1,0 @@
-v0.3.4
-
-• Route-PR's vergelijken nu alleen pogingen in dezelfde richting
-• Sectie-PR's gebruiken snelste tempo in plaats van kortste tijd
-• Route-grafiek Y-as toont tijd (korter = hoger)
-• PR-badge op activiteitenkaarten toont PR+Xs deltaformaat
-• Consistent PR in badges, grafieken en detailweergaven

@@ -1,7 +1,0 @@
-Novidades na versão 0.1.0:
-
-- Separador fitness reorganizado com curvas de potência/ritmo e zonas de treino
-- Rotas e secções ordenadas por ritmo para atividades de corrida
-- Estatísticas semanais usam semanas de calendário (seg-dom) como intervals.icu
-- Comparações anuais usam anos de calendário em vez de períodos móveis
-- Melhorias de desempenho em toda a aplicação

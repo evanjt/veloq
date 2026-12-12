@@ -1011,7 +1011,8 @@ mod workout_trend_encoding_tests {
     #[test]
     fn the_banner_pr_is_a_strict_record_in_one_direction() {
         // (label, efforts as (date, time, direction), banner PR, the best it beat)
-        let cases: [(&str, &[(i64, f64, &str)], f64, f64); 2] = [
+        type Case<'a> = (&'a str, &'a [(i64, f64, &'a str)], f64, f64);
+        let cases: [Case; 2] = [
             (
                 "the_banner_pr_is_a_strict_record_in_one_direction",
                 &[

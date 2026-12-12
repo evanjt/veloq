@@ -2,9 +2,11 @@ import React, { Component, ReactNode, useState } from 'react';
 import { Appearance, StyleSheet, Text, View } from 'react-native';
 import { initialWindowMetrics } from 'react-native-safe-area-context';
 import { i18n } from '@/i18n';
-import { endRecordingSession } from '@/features/recording/lib/endRecordingSession';
-import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
-import { useRecordingLiveStore } from '@/features/recording/stores/RecordingLiveStore';
+import {
+  endRecordingSession,
+  useRecordingLiveStore,
+  useRecordingStore,
+} from '@/features/recording/light';
 import { shareCrashLog } from '@/shared/app/supportLinks';
 import { recordBoundaryCrash } from '@/shared/debug/boundaryCrash';
 import { settleForcedRenderCrash } from '@/shared/debug/forcedRenderCrash';

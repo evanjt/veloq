@@ -67,7 +67,14 @@ import { FitText } from './FitText';
 import { Stack } from './Stack';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive';
-export type ButtonSize = 'sm' | 'md';
+/**
+ * `compact` is drawn at the selector chip's height with the small label, so a
+ * control beside chips reads at the same height and reaches the tap target
+ * through the same slop.
+ */
+export type ButtonSize = 'sm' | 'md' | 'compact';
+/** The sizes a selector chip draws at. */
+type ChipSize = Exclude<ButtonSize, 'compact'>;
 
 type MaterialGlyph = keyof typeof MaterialCommunityIcons.glyphMap;
 
@@ -176,6 +183,7 @@ export function paint(variant: ButtonVariant, isDark: boolean, shapes = false) {
 const GLYPH_SIZE = {
   sm: iconSize.sm,
   md: iconSize.md,
+  compact: iconSize.sm,
 } as const;
 
 /**
@@ -184,13 +192,13 @@ const GLYPH_SIZE = {
  * plus this.
  */
 export function buttonChromeWidth(size: ButtonSize, hasGlyph: boolean): number {
-  const padding = size === 'sm' ? spacing.smPlus : spacing.md;
+  const padding = size === 'md' ? spacing.md : spacing.smPlus;
   return padding * 2 + stroke.one * 2 + (hasGlyph ? GLYPH_SIZE[size] + spacing.xs : 0);
 }
 
 /** The type a button's label is drawn in, for measuring a word as the button will draw it. */
 export function buttonLabelType(size: ButtonSize) {
-  return size === 'sm' ? typography.bodySmallBold : typography.bodyBold;
+  return size === 'md' ? typography.bodyBold : typography.bodySmallBold;
 }
 
 function Glyph({ glyph, size, color }: { glyph: ButtonGlyph; size: number; color: string }) {
@@ -289,7 +297,7 @@ export function Button({
           testID={labelTestID ?? (testID && `${testID}-label`)}
           onTextLayout={reportMidWordBreak}
           style={[
-            size === 'sm' ? styles.labelSm : styles.labelMd,
+            size === 'md' ? styles.labelMd : styles.labelSm,
             styles.label,
             { color: skin.color },
           ]}
@@ -374,7 +382,7 @@ export interface ToggleButtonProps {
   icon?: ButtonGlyph;
   selected?: boolean;
   disabled?: boolean;
-  size?: ButtonSize;
+  size?: ChipSize;
   /**
    * The ground and label when selected, for an exception to the selected
    * colours. They come as a pair, so a fill never takes an ink chosen for
@@ -623,6 +631,7 @@ export function ToggleButtonRow<T extends string>({
 const BUTTON_HEIGHT = {
   sm: controlHeight.buttonSm,
   md: controlHeight.button,
+  compact: controlHeight.chip,
 } as const;
 const CHIP_HEIGHT = {
   sm: controlHeight.chip,
@@ -631,6 +640,7 @@ const CHIP_HEIGHT = {
 const BUTTON_SLOP = {
   sm: slopToMinTapTarget(BUTTON_HEIGHT.sm),
   md: slopToMinTapTarget(BUTTON_HEIGHT.md),
+  compact: slopToMinTapTarget(BUTTON_HEIGHT.compact),
 } as const;
 const CHIP_SLOP = {
   sm: slopToMinTapTarget(CHIP_HEIGHT.sm),
@@ -669,6 +679,10 @@ const styles = StyleSheet.create({
     minHeight: BUTTON_HEIGHT.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
+  },
+  compact: {
+    minHeight: BUTTON_HEIGHT.compact,
+    paddingHorizontal: spacing.smPlus,
   },
   // Hidden rather than unmounted, so a loading button measures what an idle one does.
   hidden: {

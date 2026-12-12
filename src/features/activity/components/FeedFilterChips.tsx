@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import type { FfiLibraryLabel } from 'veloqrs';
 import { SportChipRow } from '@/shared/ui/SportChipRow';
 import { ToggleButton } from '@/shared/ui';
 import { FEED_GROUPS, FEED_GROUP_LABELS, type FeedGroup } from '../lib/feedActivityGroups';
@@ -61,6 +62,29 @@ export function FeedRangePresets(props: RangePresetProps) {
   return (
     <SportChipRow chips={[]} selected={new Set()} onToggle={() => {}}>
       <RangePresetChips {...props} />
+    </SportChipRow>
+  );
+}
+
+interface FeedLabelChipsProps {
+  labels: readonly FfiLibraryLabel[];
+  selected: ReadonlySet<string>;
+  onToggle: (label: string) => void;
+}
+
+/** One toggle chip per library label, the most used first. A chosen label matches on any. */
+export function FeedLabelChips({ labels, selected, onToggle }: FeedLabelChipsProps) {
+  return (
+    <SportChipRow chips={[]} selected={new Set()} onToggle={() => {}}>
+      {labels.map(({ label }) => (
+        <ToggleButton
+          key={label}
+          testID={`home-filter-label-${label.toLowerCase()}`}
+          label={label}
+          selected={selected.has(label)}
+          onPress={() => onToggle(label)}
+        />
+      ))}
     </SportChipRow>
   );
 }

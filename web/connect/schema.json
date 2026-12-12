@@ -116,6 +116,41 @@
       }
     },
     {
+      "name": "feed.labelTotals",
+      "write": false,
+      "reads": [
+        "activities",
+        "settings"
+      ],
+      "item": null,
+      "clock": [],
+      "hold": "held",
+      "description": "The totals of what a feed filter matches, one group per label the matches carry and one for those with none. An activity with two labels is in both groups and counted once in the whole.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkFeedLabelTotalsAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiFeedLabelTotals"
+      }
+    },
+    {
+      "name": "labels.list",
+      "write": false,
+      "reads": [
+        "activities"
+      ],
+      "item": null,
+      "clock": [],
+      "hold": "held",
+      "description": "Every label of the library with how many activities carry it, the most used first.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkNoAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkLabelList"
+      }
+    },
+    {
       "name": "feed.summary",
       "write": false,
       "reads": [
@@ -2392,6 +2427,66 @@
       }
     },
     {
+      "name": "activity.setEdit",
+      "write": true,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": null,
+      "description": "Sets the name, sport, description and effort the athlete gives one activity, as the phone's edit sheet does; a field left out is the source's value and every field out clears the edit. Answers the edits the activity held before, so an undo restores them. The phone's own refusals come back as the refusal text.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkActivityEditAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiActivityEdits"
+      }
+    },
+    {
+      "name": "activity.setLabels",
+      "write": true,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": null,
+      "description": "Adds labels to and takes labels off several activities as one change: every activity takes it or none does. Answers, for each label, the activities it changed, which an undo reverses. More activities than a totals read allows is refused.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkLabelsSetAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkLabelChanges"
+      }
+    },
+    {
+      "name": "labels.rename",
+      "write": true,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": null,
+      "description": "Renames a label on every activity that carries it, merging it into a label already held. Answers the activities that carried it.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkLabelRenameAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkLabelIds"
+      }
+    },
+    {
+      "name": "labels.remove",
+      "write": true,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": null,
+      "description": "Takes a label off every activity. Answers the activities that carried it.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkLabelRemoveAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkLabelIds"
+      }
+    },
+    {
       "name": "activity.readyMany",
       "write": true,
       "reads": [],
@@ -3444,6 +3539,11 @@
           "$ref": "#/$defs/FfiActivityHighlightsBundle",
           "description": "Section indicators and route highlights for this activity"
         },
+        "sectionCardCount": {
+          "type": "number",
+          "description": "Cards on the Sections tab: one per section in `encounters`, whatever\ndirections it was crossed in.",
+          "unit": "count"
+        },
         "sectionTraces": {
           "type": "array",
           "items": {
@@ -3488,6 +3588,16 @@
             "$ref": "#/$defs/FfiPowerZoneBand"
           },
           "description": "The power zone bands in watts for this activity and the time in each,\nfrom its own zones and FTP. Empty when the activity has no power zone\ntime or no zones to place it in."
+        },
+        "hrZoneSeconds": {
+          "type": "number",
+          "description": "Seconds spent in the heart rate zones, the total of `hr_zones`. Zero\nwhen the activity has none.",
+          "unit": "second"
+        },
+        "powerZoneSeconds": {
+          "type": "number",
+          "description": "Seconds spent in the power zones, the total of `power_zones`. Zero\nwhen the activity has none.",
+          "unit": "second"
         },
         "ledgerChanges": {
           "type": "array",
@@ -3567,6 +3677,13 @@
           "$ref": "#/$defs/FfiActivityEdits",
           "description": "The name, sport, description and effort the athlete set, and what the\nsource says for each, which the edit sheet shows for a cleared field."
         },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The labels the athlete put on the activity, as the library spells\nthem, in the order they were added."
+        },
         "imagerySharp": {
           "anyOf": [
             {
@@ -3598,6 +3715,7 @@
         "encounters",
         "memberships",
         "highlights",
+        "sectionCardCount",
         "sectionTraces",
         "prSectionIds",
         "preview",
@@ -3606,6 +3724,8 @@
         "hrZones",
         "summary",
         "powerZones",
+        "hrZoneSeconds",
+        "powerZoneSeconds",
         "ledgerChanges",
         "intervalsId",
         "poolSwim",
@@ -3617,6 +3737,7 @@
         "provenance",
         "heatmapHidden",
         "edits",
+        "labels",
         "imagerySharp",
         "blocks"
       ],
@@ -3794,13 +3915,21 @@
             "$ref": "#/$defs/FfiStrengthCardSummary"
           },
           "description": "One row per strength activity among the ids, with what its card paints."
+        },
+        "sectionCounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiActivitySectionCounts"
+          },
+          "description": "One row per activity among the ids that has a section indicator, each\nsection counted once by its best standing."
         }
       },
       "required": [
         "indicators",
         "routeHighlights",
         "newGround",
-        "strengthCards"
+        "strengthCards",
+        "sectionCounts"
       ],
       "additionalProperties": false,
       "description": "Combined payload for batched activity-list highlights: pre-computed\nsection indicators (PRs + trends) and route highlights for the same\nactivity IDs, and the strength cards among them, delivered in a single FFI\nround-trip."
@@ -4891,6 +5020,42 @@
       "additionalProperties": false,
       "description": "Lightweight route highlight for an activity: was this a PR on the route?"
     },
+    "FfiActivitySectionCounts": {
+      "type": "object",
+      "properties": {
+        "activityId": {
+          "type": "string"
+        },
+        "sections": {
+          "type": "number",
+          "description": "Sections with a PR or trend indicator.",
+          "unit": "count"
+        },
+        "prs": {
+          "type": "number",
+          "unit": "count"
+        },
+        "faster": {
+          "type": "number",
+          "description": "Sections whose best standing is a faster trend, not a PR.",
+          "unit": "count"
+        },
+        "slower": {
+          "type": "number",
+          "description": "Sections whose best standing is a slower trend.",
+          "unit": "count"
+        }
+      },
+      "required": [
+        "activityId",
+        "sections",
+        "prs",
+        "faster",
+        "slower"
+      ],
+      "additionalProperties": false,
+      "description": "An activity's sections counted by card. A section crossed both ways is one,\nheld at its best standing, so `prs + faster + slower <= sections`."
+    },
     "FfiActivityStreams": {
       "type": "object",
       "properties": {
@@ -5102,7 +5267,7 @@
         },
         "failedAt": {
           "$ref": "#/$defs/WholeNumber",
-          "description": "When the attempt failed, in epoch milliseconds, from\n[`super::attempts::now_ms`]."
+          "description": "When the attempt failed, in epoch milliseconds, from\n[`crate::persistence::attempts::now_ms`]."
         }
       },
       "required": [
@@ -5369,14 +5534,20 @@
         "lastAt": {
           "type": "number",
           "unit": "epoch_millisecond"
+        },
+        "ridesBackedUp": {
+          "type": "number",
+          "description": "Rides in the month packs this destination holds, sealed under the\nlibrary's key at the target it writes to now. A destination that took\nno pack holds none.",
+          "unit": "count"
         }
       },
       "required": [
         "id",
-        "lastAt"
+        "lastAt",
+        "ridesBackedUp"
       ],
       "additionalProperties": false,
-      "description": "When one backup destination last took a backup."
+      "description": "When one backup destination last took a backup, and how much of the library\nit holds."
     },
     "FfiBackupScreenData": {
       "type": "object",
@@ -5599,6 +5770,10 @@
             }
           ],
           "description": "The same pace per mile, or per 100 yd for a swim."
+        },
+        "isNew": {
+          "type": "boolean",
+          "description": "Whether the athlete has not seen this best in the period read."
         }
       },
       "required": [
@@ -5611,7 +5786,8 @@
         "wkgActivityId",
         "activity",
         "paceMetricText",
-        "paceImperialText"
+        "paceImperialText",
+        "isNew"
       ],
       "additionalProperties": false
     },
@@ -5642,11 +5818,20 @@
             "$ref": "#/$defs/FfiClimbBests"
           },
           "description": "The Ride and Run climbing families."
+        },
+        "newPeriods": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "The days of every period holding a best the athlete has not seen, in\nthe page's order, zero for all time. Empty outside a visit that\nfollowed a new best.",
+          "unit": "day"
         }
       },
       "required": [
         "sports",
-        "climbing"
+        "climbing",
+        "newPeriods"
       ],
       "additionalProperties": false,
       "description": "Everything the Best Efforts screen paints with, over one period."
@@ -7429,6 +7614,22 @@
           },
           "description": "Rest after each preceding active set, when both timestamps are known.",
           "unit": "second"
+        },
+        "hasReps": {
+          "type": "boolean",
+          "description": "Whether any set of the group has a repetition count."
+        },
+        "hasWeight": {
+          "type": "boolean",
+          "description": "Whether any set of the group has a weight."
+        },
+        "hasTime": {
+          "type": "boolean",
+          "description": "Whether any set of the group has a duration."
+        },
+        "bestSetStandsOut": {
+          "type": "boolean",
+          "description": "Whether the best set differs in weight or repetitions from another set\nof the group. False for a group of one set and for a group with no best set."
         }
       },
       "required": [
@@ -7436,7 +7637,11 @@
         "exerciseCategory",
         "sets",
         "bestSet",
-        "restSeconds"
+        "restSeconds",
+        "hasReps",
+        "hasWeight",
+        "hasTime",
+        "bestSetStandsOut"
       ],
       "additionalProperties": false,
       "description": "Consecutive active sets of one exercise within a session."
@@ -7853,6 +8058,13 @@
           "type": "boolean",
           "description": "Whether the athlete hid the activity from the heatmap. The detail\nrecord carries the same flag; a list that offers a bulk hide marks the\nrows it hid from this one."
         },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The labels the athlete put on the activity, as the library spells\nthem, in the order they were added."
+        },
         "imagerySharp": {
           "anyOf": [
             {
@@ -8028,6 +8240,7 @@
         "syncFailure",
         "stub",
         "heatmapHidden",
+        "labels",
         "imagerySharp",
         "averageSpeed",
         "maxSpeed",
@@ -8234,6 +8447,13 @@
             "$ref": "#/$defs/FfiFeedFacet"
           },
           "description": "Every device the library holds, most activities first."
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiFeedFacet"
+          },
+          "description": "Every label the library holds, most activities first."
         }
       },
       "required": [
@@ -8245,7 +8465,8 @@
         "maxMovingTime",
         "figures",
         "sports",
-        "devices"
+        "devices",
+        "labels"
       ],
       "additionalProperties": false,
       "description": "The span of the library the feed's filter bars draw across: the first and\nlast start, and the shortest and longest distance and moving time. Every\nfield is absent when nothing answers it, so an empty library draws no bar.\n\nThe dates reach every stored activity. A distance or a time bound takes\nonly the positive values, so a session with neither (a strength session,\nsay) does not pull a minimum to zero."
@@ -8279,6 +8500,13 @@
             "$ref": "#/$defs/FfiFeedFlagFilter"
           }
         },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The athlete's labels; an activity carrying any listed one matches. A\nlabel is compared on its folded key, so case and spacing do not\nmatter."
+        },
         "importRun": {
           "anyOf": [
             {
@@ -8288,7 +8516,8 @@
               "type": "null"
             }
           ],
-          "description": "Only the rides the import run with this id stored, those stored beside\na candidate among them. None narrows nothing."
+          "description": "Only the rides the import run with this id stored, those stored beside\na candidate among them. None narrows nothing.",
+          "unit": "identifier"
         }
       },
       "required": [
@@ -8296,6 +8525,7 @@
         "sports",
         "devices",
         "flags",
+        "labels",
         "importRun"
       ],
       "additionalProperties": false,
@@ -8309,7 +8539,8 @@
         "hasHeartRate",
         "hasTrack",
         "hiddenFromHeatmap",
-        "needsAttention"
+        "needsAttention",
+        "labelled"
       ],
       "description": "A yes-or-no fact about an activity a feed filter asks for."
     },
@@ -8329,6 +8560,50 @@
       ],
       "additionalProperties": false,
       "description": "A flag and the answer a row must give: `wanted` true keeps the activities\nthe flag holds for, false the ones it does not."
+    },
+    "FfiFeedLabelTotal": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "The label as the library spells it."
+        },
+        "totals": {
+          "$ref": "#/$defs/FfiFeedTotals"
+        }
+      },
+      "required": [
+        "label",
+        "totals"
+      ],
+      "additionalProperties": false,
+      "description": "The totals of one label over a match."
+    },
+    "FfiFeedLabelTotals": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "$ref": "#/$defs/FfiFeedTotals"
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiFeedLabelTotal"
+          },
+          "description": "One group per label the match carries, most activities first."
+        },
+        "unlabelled": {
+          "$ref": "#/$defs/FfiFeedTotals",
+          "description": "The activities of the match with no label."
+        }
+      },
+      "required": [
+        "total",
+        "labels",
+        "unlabelled"
+      ],
+      "additionalProperties": false,
+      "description": "The totals of a match grouped by label. An activity with two labels is in\nboth groups, so the groups do not add up to `total`, which counts each\nactivity of the match once."
     },
     "FfiFeedSort": {
       "type": "object",
@@ -8439,6 +8714,10 @@
     "FfiFitnessScreenData": {
       "type": "object",
       "properties": {
+        "hasNewBestEfforts": {
+          "type": "boolean",
+          "description": "Whether a best effort is new since the athlete last visited the Best\nEfforts page."
+        },
         "ftpTrend": {
           "$ref": "#/$defs/FfiFtpTrend",
           "description": "The cycling eFTP compared across the chart's three months, with the\ndaily series of that window and every activity that moved it."
@@ -8581,6 +8860,7 @@
         }
       },
       "required": [
+        "hasNewBestEfforts",
         "ftpTrend",
         "ftpTrendCoverage",
         "thresholdPaces",
@@ -8728,6 +9008,20 @@
           ],
           "description": "`high` as pace text, as `low_pace`."
         },
+        "paceTicksMetric": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiPaceTick"
+          },
+          "description": "Marks at round pace values per kilometre (per 100 m for a swim) inside\nthe range, fastest first, for a sport read as a pace. Empty otherwise."
+        },
+        "paceTicksImperial": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiPaceTick"
+          },
+          "description": "As `pace_ticks_metric`, per mile (per 100 yd for a swim)."
+        },
         "slowCount": {
           "type": "number",
           "description": "Points drawn past the slow end.",
@@ -8745,6 +9039,8 @@
         "lowPace",
         "midPace",
         "highPace",
+        "paceTicksMetric",
+        "paceTicksImperial",
         "slowCount",
         "fastCount"
       ],
@@ -9360,12 +9656,17 @@
         },
         "intensity": {
           "type": "number",
-          "description": "Intensity bracket: 0 (none), 1 (light), 2 (medium-light), 3 (medium), 4 (high)",
+          "description": "Bracket of the day's total moving time: 0 (none), 1 (up to 45 min),\n2 (up to 1.5 h), 3 (up to 2.5 h), 4 (beyond)",
           "unit": "code"
         },
         "maxDuration": {
           "type": "number",
           "description": "Longest activity duration in seconds for this day",
+          "unit": "second"
+        },
+        "totalDuration": {
+          "type": "number",
+          "description": "Total moving time of the day's activities in seconds, the measure the\nintensity brackets.",
           "unit": "second"
         },
         "activityCount": {
@@ -9378,6 +9679,7 @@
         "date",
         "intensity",
         "maxDuration",
+        "totalDuration",
         "activityCount"
       ],
       "additionalProperties": false,
@@ -9867,6 +10169,13 @@
           },
           "description": "Up to 3 recent section PRs (best times set in last 7 days)"
         },
+        "recentPrCounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiSportPrCount"
+          },
+          "description": "Sections holding a record set inside the window, per sport. The\nworkout list holds five rows, so a count taken from it stops at five."
+        },
         "sectionCount": {
           "type": "number",
           "description": "Sections held by the engine, for the section-readiness check",
@@ -10023,6 +10332,7 @@
         "runPaceTrend",
         "swimPaceTrend",
         "recentPrs",
+        "recentPrCounts",
         "sectionCount",
         "sportTypes",
         "rankedSections",
@@ -10278,6 +10588,31 @@
       ],
       "additionalProperties": false,
       "description": "One job's last run. A job leaves at zero the counts it has no measure of."
+    },
+    "FfiLabelChange": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "added": {
+          "type": "boolean"
+        },
+        "activityIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The activities that gained or lost the label. One that already stood\nas asked is not here."
+        }
+      },
+      "required": [
+        "label",
+        "added",
+        "activityIds"
+      ],
+      "additionalProperties": false,
+      "description": "What one label in a change did: the spelling the library holds for it,\nwhether it was added or removed, and the activities it changed, which an\nundo reverses exactly."
     },
     "FfiLapDelta": {
       "type": "object",
@@ -10586,6 +10921,24 @@
       ],
       "additionalProperties": false,
       "description": "The last check of the library file."
+    },
+    "FfiLibraryLabel": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "activityCount": {
+          "type": "number",
+          "unit": "count"
+        }
+      },
+      "required": [
+        "label",
+        "activityCount"
+      ],
+      "additionalProperties": false,
+      "description": "One label of the library and how many activities carry it."
     },
     "FfiLibraryRow": {
       "type": "object",
@@ -10900,6 +11253,23 @@
       ],
       "additionalProperties": false,
       "description": "What `fitness.activities` answers: one entry per activity in each column,\noldest first. A figure is a run of little-endian 64-bit floats, one per\nrow, with NaN where the activity has none."
+    },
+    "FfiLinkActivityEditAsk": {
+      "type": "object",
+      "properties": {
+        "activityId": {
+          "type": "string"
+        },
+        "edit": {
+          "$ref": "#/$defs/FfiActivityEdit"
+        }
+      },
+      "required": [
+        "activityId",
+        "edit"
+      ],
+      "additionalProperties": false,
+      "description": "What `activity.setEdit` is asked: the activity and the edit the athlete\nsets on it. A field left out is the source's value; every field out clears\nthe edit."
     },
     "FfiLinkActivityFit": {
       "type": "object",
@@ -12269,11 +12639,23 @@
             }
           ],
           "unit": "epoch_millisecond"
+        },
+        "hold": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiDetectionHold"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What holds detection, when the outcome is \"held\" and the engine can name it."
         }
       },
       "required": [
         "outcome",
-        "retryAtMs"
+        "retryAtMs",
+        "hold"
       ],
       "additionalProperties": false,
       "description": "What `detection.previewStart` answers: the start's verdict as a word, and when a failed\ncomponent may be asked again."
@@ -13217,6 +13599,103 @@
       ],
       "additionalProperties": false,
       "description": "One sport family and how many stored activities fall in it."
+    },
+    "FfiLinkFeedLabelTotalsAsk": {
+      "type": "object",
+      "properties": {
+        "needle": {
+          "type": "string"
+        },
+        "sportFamilies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiSportFamily"
+          },
+          "description": "Empty matches every sport."
+        },
+        "oldestTs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "epoch_second"
+        },
+        "newestTs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "epoch_second"
+        },
+        "minDistance": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "metre"
+        },
+        "maxDistance": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "metre"
+        },
+        "minMovingTime": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "second"
+        },
+        "maxMovingTime": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "second"
+        },
+        "filters": {
+          "$ref": "#/$defs/FfiFeedFilters"
+        }
+      },
+      "required": [
+        "needle",
+        "sportFamilies",
+        "oldestTs",
+        "newestTs",
+        "minDistance",
+        "maxDistance",
+        "minMovingTime",
+        "maxMovingTime",
+        "filters"
+      ],
+      "additionalProperties": false,
+      "description": "What `feed.labelTotals` is asked: the feed filter whose matches are\ntotalled per label."
     },
     "FfiLinkFeedPage": {
       "type": "object",
@@ -14437,7 +14916,8 @@
         },
         "ambiguous": {
           "type": "number",
-          "description": "Files stored as a row of their own although more than one row could be\ntheir ride. Unit: count."
+          "description": "Files stored as a row of their own although more than one row could be\ntheir ride.",
+          "unit": "count"
         },
         "current": {
           "anyOf": [
@@ -14478,7 +14958,8 @@
               "type": "null"
             }
           ],
-          "description": "The import run the job is, the id `feed.page` narrows to by\n`filters.importRun`. None before a scan has made one."
+          "description": "The import run the job is, the id `feed.page` narrows to by\n`filters.importRun`. None before a scan has made one.",
+          "unit": "identifier"
         },
         "rows": {
           "type": "array",
@@ -14508,6 +14989,114 @@
       ],
       "additionalProperties": false,
       "description": "What `import.status` answers: where one import stands and what its job has\nwalked. `state` is `idle` for an id the phone does not hold, `receiving`\nwhile its bytes arrive, `scanning`, `scanned` once its preview can be read,\nthen `running`, `done` or `stopped` once the athlete confirmed it. A stopped\nimport says why in `stopped`: `cancelled`, `unreadable` or `unstorable`."
+    },
+    "FfiLinkLabelChanges": {
+      "type": "object",
+      "properties": {
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLabelChange"
+          }
+        }
+      },
+      "required": [
+        "changes"
+      ],
+      "additionalProperties": false,
+      "description": "What `activity.setLabels` answers: for each label of the change, the\nactivities it changed."
+    },
+    "FfiLinkLabelIds": {
+      "type": "object",
+      "properties": {
+        "activityIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "activityIds"
+      ],
+      "additionalProperties": false,
+      "description": "What `labels.rename` and `labels.remove` answer: the activities that\ncarried the label."
+    },
+    "FfiLinkLabelList": {
+      "type": "object",
+      "properties": {
+        "labels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLibraryLabel"
+          }
+        }
+      },
+      "required": [
+        "labels"
+      ],
+      "additionalProperties": false,
+      "description": "What `labels.list` answers: every label of the library with how many\nactivities carry it, the most used first."
+    },
+    "FfiLinkLabelRemoveAsk": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "additionalProperties": false,
+      "description": "What `labels.remove` is asked: the label to take off every activity."
+    },
+    "FfiLinkLabelRenameAsk": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "additionalProperties": false,
+      "description": "What `labels.rename` is asked: the label and the text it takes, which\nmerges it into a label already held."
+    },
+    "FfiLinkLabelsSetAsk": {
+      "type": "object",
+      "properties": {
+        "activityIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "add": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "remove": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "activityIds",
+        "add",
+        "remove"
+      ],
+      "additionalProperties": false,
+      "description": "What `activity.setLabels` is asked: the activities and the labels to add\nto and take off all of them, as one change; at most [`MAX_TOTAL_IDS`]\nactivities."
     },
     "FfiLinkLapAsk": {
       "type": "object",
@@ -19727,6 +20316,25 @@
       "additionalProperties": false,
       "description": "A speed as pace text in both unit systems, no unit: per kilometre or mile on\nfoot, per 100 m or 100 yd in the water. Present only for a sport read as a\npace."
     },
+    "FfiPaceTick": {
+      "type": "object",
+      "properties": {
+        "speed": {
+          "type": "number",
+          "description": "Metres per second.",
+          "unit": "metre_per_second"
+        },
+        "pace": {
+          "$ref": "#/$defs/FfiPaceText"
+        }
+      },
+      "required": [
+        "speed",
+        "pace"
+      ],
+      "additionalProperties": false,
+      "description": "An axis mark at a round pace: the speed it sits at and the text it prints."
+    },
     "FfiPaceTrend": {
       "type": "object",
       "properties": {
@@ -23462,6 +24070,40 @@
           "description": "How many total traversals exist for this (section, direction)",
           "unit": "count"
         },
+        "bestTime": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The fastest complete traversal of this section in this direction, over\nthe same laps that give `rank`. `None` for a fragment with no history.",
+          "unit": "second"
+        },
+        "bestPaceMetricText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`best_time` over this section's length as pace text per kilometre (per\n100 m for a swim), no unit. `None` for a sport read as a speed."
+        },
+        "bestPaceImperialText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`best_time` over this section's length as pace text per mile (per 100 yd\nfor a swim)."
+        },
         "historyTimes": {
           "type": "array",
           "items": {
@@ -23515,6 +24157,9 @@
         "isComplete",
         "rank",
         "visitCount",
+        "bestTime",
+        "bestPaceMetricText",
+        "bestPaceImperialText",
         "historyTimes",
         "historyPaceMetricTexts",
         "historyPaceImperialTexts",
@@ -25639,6 +26284,24 @@
       ],
       "additionalProperties": false,
       "description": "The latest activities by the three sports the fitness tab draws."
+    },
+    "FfiSportPrCount": {
+      "type": "object",
+      "properties": {
+        "sportType": {
+          "type": "string"
+        },
+        "count": {
+          "type": "number",
+          "unit": "count"
+        }
+      },
+      "required": [
+        "sportType",
+        "count"
+      ],
+      "additionalProperties": false,
+      "description": "How many sections hold a recent record in one sport."
     },
     "FfiSportThresholdHistory": {
       "type": "object",
@@ -28703,15 +29366,12 @@
     "FfiFeedFigureBounds.min",
     "FfiFeedFigureRange.max",
     "FfiFeedFigureRange.min",
-    "FfiFeedFilters.importRun",
     "FfiFeedSum.sum",
     "FfiLibraryRow.withOriginal",
     "FfiLibraryRow.withStreams",
     "FfiLibraryRow.withTrack",
     "FfiLibraryRow.year",
     "FfiLinkCurveCheckpointWindow.change",
-    "FfiLinkImportStatus.ambiguous",
-    "FfiLinkImportStatus.runId",
     "FfiLinkLeanRow.cadence",
     "FfiLinkLeanRow.effort",
     "FfiLinkLeanRow.feel",

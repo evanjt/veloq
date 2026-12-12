@@ -30,7 +30,7 @@ export const LAYERS = ['heatmap', 'routes', 'sections', 'starts', 'tracks'] as c
 export type Layer = (typeof LAYERS)[number];
 
 /** The layers an address that names none shows; `tracks` is chosen, never assumed. */
-export const DEFAULT_LAYERS: readonly Layer[] = ['heatmap', 'routes', 'sections', 'starts'];
+const DEFAULT_LAYERS: readonly Layer[] = ['heatmap', 'routes', 'sections', 'starts'];
 
 /** The distance bands, as the engine's `MapDistanceBand` spells them. */
 export const BANDS = ['all', 'xShort', 'short', 'medium', 'long'] as const;
@@ -216,7 +216,7 @@ export function keepKnown(
 }
 
 /** Most chosen activities whose tracks are drawn, as many as the compare colours. */
-export const MAX_TRACKED = 10;
+const MAX_TRACKED = 10;
 
 /** The chosen ids whose tracks draw; past the cap none do and the start marks alone are lit. */
 export const trackedIds = (ids: readonly string[]): string[] =>
@@ -471,9 +471,9 @@ export function inView<A extends MapActivity>(box: Box, all: MapContents<A>): Ma
 }
 
 /** From this zoom the tracks layer hands over to each filtered activity's full track. */
-export const FULL_TRACK_ZOOM = 15;
+const FULL_TRACK_ZOOM = 15;
 /** The most full tracks drawn at once; more in view keeps the tracks layer's coarse lines. */
-export const FULL_TRACK_LIMIT = 50;
+const FULL_TRACK_LIMIT = 50;
 
 /**
  * The filtered activities drawn as full tracks: those whose bounds meet the viewport, newest

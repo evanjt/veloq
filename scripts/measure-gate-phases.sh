@@ -122,9 +122,6 @@ fi
 stage
 cache_state
 printf '%s\tchanged\t%s\n' "$SCENARIO" "$(git diff --cached --name-only | tr '\n' ' ')" | tee -a "$OUT"
-printf '%s\tmerge-plan\t%s\n' "$SCENARIO" \
-  "$(git diff --cached --name-only --diff-filter=d HEAD | npx tsx scripts/plan-merge-tests.ts | tr '\n' ';')" |
-  tee -a "$OUT"
 
 # The hook as git runs it, gates overlapping. First, so its caches are the ones
 # the previous run left rather than the ones the phases below warm.
@@ -136,11 +133,11 @@ phase pre-commit format-staged ./scripts/format-staged.sh
 tree=$(./scripts/check-staged-tree.sh record)
 phase pre-commit staged-tree-record ./scripts/check-staged-tree.sh record
 phase pre-commit gate-audit sh -c './scripts/check-merge-format.sh && node scripts/run-guards.mjs --set commit'
-phase pre-commit gate-tsc npx tsc -b
+phase pre-commit gate-tsc ./scripts/typecheck.sh
 phase pre-commit gate-lint ./scripts/check-staged-lint.sh
 phase pre-commit gate-test npm run test:changed
-phase pre-commit gate-rustfmt npm run lint:rust-fmt
-phase pre-commit gate-rusttests npm run lint:rust-tests
+phase pre-commit gate-rustfmt npm run check:rust-fmt
+phase pre-commit gate-rusttests npm run check:rust-tests
 # shellcheck disable=SC2086
 phase pre-commit staged-tree-verify ./scripts/check-staged-tree.sh verify $tree
 
@@ -151,11 +148,9 @@ phase commit-msg merge-message ./scripts/check-merge-message.sh "$msg"
 # The landing battery, step by step as merge-gates.sh runs them, judging the
 # index against HEAD as `pre-merge-commit` does. The private-data step has no
 # merge to read here, so it reads the range of the last landing on HEAD.
-phase land lint ./scripts/check-merge-lint.sh
-phase land tsc npx tsc -b
+phase land tsc ./scripts/typecheck.sh
 phase land format ./scripts/check-merge-format.sh
 phase land guards npm run audit:guards
 phase land private-data env VELOQ_MERGE_BASE="$(git rev-parse HEAD^1)" ./scripts/check-no-private-data.sh --merge
 phase land rustfmt sh -c 'cd modules/veloqrs/rust && cargo fmt -p veloqrs -- --check'
 phase land rust-test-tree sh -c 'cd modules/veloqrs/rust && cargo check --tests -p veloqrs'
-phase land suites ./scripts/check-merge-tests.sh

@@ -1,3 +1,4 @@
+import type { RoutePath } from '@/shared/app/navigation';
 import { useRecordingStore } from '../stores/RecordingStore';
 import type { RecordingBackup } from '../types';
 import {
@@ -32,7 +33,7 @@ export async function holdRecordingOnSignOut(athleteId: string | null): Promise<
 }
 
 /** Reopen a held ride only for its athlete, after authentication. */
-export async function resumeHeldRecordingForAthlete(athleteId: string): Promise<string | null> {
+export async function resumeHeldRecordingForAthlete(athleteId: string): Promise<RoutePath | null> {
   const state = useRecordingStore.getState();
   if (state.status !== 'idle' && state.savedToLibrary) {
     // The library holds it, so there is nothing to reopen for anyone.

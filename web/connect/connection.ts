@@ -191,7 +191,7 @@ export type Traffic = { at: number; sent: number; received: number };
 export type Rate = Traffic;
 
 /** The plot spans the last three minutes. */
-export const TRAFFIC_WINDOW_MS = 180_000;
+const TRAFFIC_WINDOW_MS = 180_000;
 
 /**
  * The samples kept once `next` is added: those within the window ending at

@@ -2,7 +2,9 @@ import { openSheet } from '@/shared/app/sheetRequest';
 import type { NameSaveOutcome } from './sectionRenameFailure';
 
 export interface RenameSheetInput {
-  /** What is being named, the sheet's title and its field's name. */
+  /** The sheet's title, what the athlete is doing: "Rename section". */
+  title: string;
+  /** What is being named: the field's accessible name. Not drawn, the title names it. */
   label: string;
   /** The name the field opens on, empty for a subject with no name. */
   initial: string;
@@ -15,5 +17,5 @@ export interface RenameSheetInput {
 
 /** Opens the rename sheet. The result is not read: the sheet saves through `input.save`. */
 export function openRenameSheet(input: RenameSheetInput) {
-  return openSheet<RenameSheetInput, void>('sheets/rename', input);
+  return openSheet('sheets/rename', input);
 }

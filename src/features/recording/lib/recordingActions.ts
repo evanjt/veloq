@@ -1,4 +1,4 @@
-import type { RecordingLibraryEntry } from '@/types';
+import type { RecordingLibraryEntry } from '../types';
 
 // Sharing requires a retained FIT, regardless of upload status. Uploading
 // requires a source that can upload: one that cannot keeps every ride on the

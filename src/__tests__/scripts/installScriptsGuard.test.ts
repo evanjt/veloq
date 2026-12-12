@@ -60,7 +60,7 @@ function writeProject(
   );
 }
 
-/** The guard as the landing gate runs it: through the runner, in the tree it judges. */
+/** The guard as the commit hook runs it: through the runner, in the tree it judges. */
 function runGuard(cwd: string) {
   const guards = join(cwd, 'guards.json');
   writeFileSync(
@@ -76,7 +76,7 @@ function runGuard(cwd: string) {
   );
   return spawnSync(
     process.execPath,
-    [join(root, 'scripts', 'run-guards.mjs'), '--set', 'land', '--guards', guards],
+    [join(root, 'scripts', 'run-guards.mjs'), '--set', 'commit', '--guards', guards],
     { cwd, encoding: 'utf8' }
   );
 }

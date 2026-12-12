@@ -640,7 +640,7 @@ function YearStrip({ data }: { data: Screen }) {
 }
 
 /** The activities behind a picked day or week, read from what the screen already holds. */
-export function DayPreview({ dots, onClose }: { dots: Dot[]; onClose: () => void }) {
+function DayPreview({ dots, onClose }: { dots: Dot[]; onClose: () => void }) {
   const { t } = useTranslation();
   if (dots.length === 0) return null;
   return (
@@ -694,10 +694,13 @@ export function FitnessPane({
   panels,
   choices,
   onChoose,
+  views,
 }: {
   panels: Panels;
   choices: FitnessChoices;
   onChoose: (choices: FitnessChoices) => void;
+  /** The saved views control of the page header. */
+  views?: ReactNode;
 }) {
   const { t } = useTranslation();
   const [wellnessAt, setWellnessAt] = useState<number | null>(null);
@@ -837,6 +840,7 @@ export function FitnessPane({
   const toolbar = (
     <div className="fitness-head">
       <PageHeader
+        views={views}
         start={
           <>
             <PeriodPicker

@@ -21,7 +21,7 @@ import { instrument } from './connectPhoneShim';
 import type { Script } from './connectPhoneShim';
 import { Protocol, greyPng } from './headlessMapPage';
 
-export { findChromium } from './headlessMapPage';
+export { describeWithChromium, findChromium } from './headlessMapPage';
 export { INVITE_ROOM } from './connectPhoneShim';
 export type { Script } from './connectPhoneShim';
 

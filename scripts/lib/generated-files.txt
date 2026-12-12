@@ -1,0 +1,10 @@
+web/connect/methods.json
+python/veloq-link/src/veloq_link/methods.json
+modules/veloqrs/rust/veloqrs/examples/link/vectors.json
+web/connect/schema.d.ts
+web/connect/schema.json
+docs/api/index.html
+modules/veloqrs/src/generated/veloqrs.ts
+modules/veloqrs/src/generated/veloqrs-ffi.ts
+modules/veloqrs/cpp/generated/veloqrs.cpp
+modules/veloqrs/cpp/generated/veloqrs.hpp

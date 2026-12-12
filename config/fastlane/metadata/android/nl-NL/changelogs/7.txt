@@ -1,8 +1,0 @@
-Nieuw in 0.0.7:
-
-- Meerdere iOS-crashes opgelost (locatieknop, volledig scherm grafieken, sectie aanmaken)
-- Activiteiten-schakelaar toegevoegd in regionale kaartweergave
-- Nieuwe luchtfoto/satellietkaart opties
-- Aangepaste secties aanmaken met kaartlegenda
-- Verbeterde stabiliteit bij het wisselen van kaarttoestanden
-- Versoepelde GPS-puntvereisten voor sectie aanmaken

@@ -18,6 +18,11 @@ import { join, relative, sep } from 'node:path';
 // `cwd` does not decide which repository git reads. The pre-commit hook exports
 // GIT_DIR and GIT_INDEX_FILE, and those win, so a guard pointed at a fixture
 // with --root would list the repository's own files instead. Drop them.
+//
+// Only these pointers go. Every other GIT_ variable stays, because the gate
+// lanes set GIT_CONFIG_GLOBAL=/dev/null on purpose (scripts/gate-lane-env.sh),
+// so a guard ignores the developer's global git config, and a scrub of the
+// whole GIT_ prefix would lift that.
 const INHERITED = [
   'GIT_DIR',
   'GIT_INDEX_FILE',

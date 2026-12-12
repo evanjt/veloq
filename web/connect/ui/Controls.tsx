@@ -30,9 +30,11 @@ export function TextField(
     unit?: string | undefined;
     inputRef?: Ref<HTMLInputElement>;
     onChange?: (value: string) => void;
+    /** The reason the last change was refused, shown under the input and read as an alert. */
+    error?: string | null;
   }
 ) {
-  const { label, hideLabel, beside, width, unit, inputRef, onChange, ...rest } = props;
+  const { label, hideLabel, beside, width, unit, inputRef, onChange, error, ...rest } = props;
   return (
     <TextInput
       {...(rest as TextInputProps)}
@@ -45,6 +47,8 @@ export function TextField(
       }}
       rightSection={unit === undefined ? undefined : <span data-kit="field-unit">{unit}</span>}
       rightSectionPointerEvents="none"
+      error={error || undefined}
+      errorProps={{ role: 'alert' }}
       label={hideLabel ? undefined : label}
       aria-label={hideLabel ? label : undefined}
       onChange={onChange ? (event) => onChange(event.currentTarget.value) : undefined}

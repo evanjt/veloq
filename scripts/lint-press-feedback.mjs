@@ -31,14 +31,12 @@
 // `Animated.createAnimatedComponent(Pressable)` are refused outside the files
 // that define the answer.
 
-import { join, dirname, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative } from 'node:path';
 import ts from 'typescript';
 import { treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const rootFlag = process.argv.indexOf('--root');
-const ROOT = rootFlag === -1 ? join(HERE, '..') : resolve(process.argv[rootFlag + 1]);
+const ROOT = guardRoot(import.meta.url);
 const SRC = join(ROOT, 'src');
 
 /** The shared controls, the one place a `Pressable` is still written by hand. */

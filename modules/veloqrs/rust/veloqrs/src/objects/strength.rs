@@ -11,13 +11,14 @@ use super::observer::Announcement;
 use super::sync;
 use crate::fit;
 use crate::governor::Intent;
-use crate::http::ActivityFetcher;
 use crate::net::Source;
+use crate::net::tracks::fetcher::ActivityFetcher;
 use crate::net::transport::NetError;
 use crate::persistence::attempts::JobKey;
 use crate::persistence::strength::{ParsedFit, pooled};
 use crate::persistence::with_persistent_engine_blocking_for;
 use crate::persistence::{FitIntake, FitOutcome};
+use crate::strength::muscles;
 use crate::{
     FfiExerciseContribution, FfiExerciseGroup, FfiExerciseSession, FfiExerciseSet, FfiMuscleGroup,
     FfiMuscleGroupDetail, FfiMuscleVolume, FfiStrengthCardSummary, FfiStrengthProgression,
@@ -567,7 +568,7 @@ impl StrengthManager {
             let sets = pooled::exercise_sets(conn, &activity_id)
                 .map_err(|e| VeloqError::database(format!("{}", e)))?;
 
-            let groups = fit::aggregate_muscle_groups(&sets);
+            let groups = muscles::aggregate_muscle_groups(&sets);
             Ok(groups
                 .into_iter()
                 .map(|g| FfiMuscleGroup {
@@ -610,7 +611,7 @@ pub(crate) fn sets_to_ffi(activity_id: &str, sets: &[fit::FitExerciseSet]) -> Ve
             set_order: s.set_order,
             exercise_category: s.exercise_category,
             exercise_name: s.exercise_name,
-            display_name: fit::exercise_display_name(s.exercise_category, s.exercise_name),
+            display_name: muscles::exercise_display_name(s.exercise_category, s.exercise_name),
             set_type: s.set_type,
             repetitions: s.repetitions,
             weight_kg: s.weight_kg,
@@ -618,7 +619,7 @@ pub(crate) fn sets_to_ffi(activity_id: &str, sets: &[fit::FitExerciseSet]) -> Ve
             start_time: s.start_time.map(|time| time as f64),
             recorded_display_name: s
                 .corrected_from
-                .map(|(category, name)| fit::exercise_display_name(category, name)),
+                .map(|(category, name)| muscles::exercise_display_name(category, name)),
         })
         .collect()
 }
@@ -682,8 +683,21 @@ pub fn summarise_session(sets: Vec<FfiExerciseSet>) -> FfiExerciseSession {
                     .filter(|weight| weight.is_finite())
                     .map(|_| set.clone()),
                 rest_seconds: Vec::new(),
+                has_reps: set.repetitions.is_some(),
+                has_weight: set.weight_kg.is_some(),
+                has_time: set.duration_secs.is_some(),
+                best_set_stands_out: false,
             }),
         }
+    }
+
+    for group in &mut groups {
+        group.best_set_stands_out = group.best_set.as_ref().is_some_and(|best| {
+            group
+                .sets
+                .iter()
+                .any(|s| s.weight_kg != best.weight_kg || s.repetitions != best.repetitions)
+        });
     }
 
     FfiExerciseSession {
@@ -738,7 +752,7 @@ pub(crate) fn strength_card_summary(
         active_set_count: session.active_set_count,
         exercise_count: session.exercise_count,
         total_volume_kg: session.total_volume_kg,
-        muscles: fit::aggregate_muscle_groups(sets)
+        muscles: muscles::aggregate_muscle_groups(sets)
             .into_iter()
             .map(|g| FfiMuscleGroup {
                 slug: g.slug,
@@ -767,6 +781,9 @@ fn add_to_group(group: &mut FfiExerciseGroup, set: &FfiExerciseSet) {
             group.best_set = Some(set.clone());
         }
     }
+    group.has_reps |= set.repetitions.is_some();
+    group.has_weight |= set.weight_kg.is_some();
+    group.has_time |= set.duration_secs.is_some();
     group.sets.push(set.clone());
 }
 
@@ -808,29 +825,43 @@ fn set_volume_kg(weight_kg: Option<f64>, repetitions: Option<u16>) -> f64 {
 /// the strength ramp the front end draws them in.
 pub const DIAGRAM_SHADES: u8 = 5;
 
-/// A muscle's body-diagram shade: its weighted sets as a share of the most
-/// trained muscle's, rounded up to one of `DIAGRAM_SHADES` steps. Every
-/// trained muscle is at least the lightest shade, so none drawn disappears.
+/// A muscle's body-diagram shade: the first step of `diagram_shade_ceilings`
+/// that covers its weighted sets. Every trained muscle is at least the
+/// lightest shade, so none drawn disappears.
 pub fn diagram_shade(weighted_sets: f64, max_weighted_sets: f64) -> u8 {
     if max_weighted_sets <= 0.0 || !weighted_sets.is_finite() {
         return 1;
     }
-    let steps = (weighted_sets / max_weighted_sets * DIAGRAM_SHADES as f64).ceil();
-    steps.clamp(1.0, DIAGRAM_SHADES as f64) as u8
+    let ceilings = diagram_shade_ceilings(max_weighted_sets);
+    let step = ceilings
+        .iter()
+        .position(|&ceiling| weighted_sets <= ceiling)
+        .unwrap_or(ceilings.len() - 1);
+    step as u8 + 1
 }
 
-/// The most weighted sets each shade covers, lightest first, to a tenth of a
-/// set: shade k ends at k of `DIAGRAM_SHADES` parts of the maximum, and the
-/// last at the maximum itself. A maximum that is zero, negative or not finite
+/// The most weighted sets each shade covers, lightest first. The ceilings are
+/// `DIAGRAM_SHADES` multiples of one step, the smallest of 1, 2, 2.5 or 5
+/// times a power of ten whose last ceiling reaches the maximum, so the key
+/// reads in round numbers. A maximum that is zero, negative or not finite
 /// covers no sets at any shade.
 pub fn diagram_shade_ceilings(max_weighted_sets: f64) -> Vec<f64> {
-    let max = if max_weighted_sets.is_finite() && max_weighted_sets > 0.0 {
-        max_weighted_sets
-    } else {
-        0.0
-    };
+    if !(max_weighted_sets.is_finite() && max_weighted_sets > 0.0) {
+        return vec![0.0; usize::from(DIAGRAM_SHADES)];
+    }
+    let parts = f64::from(DIAGRAM_SHADES);
+    let exponent = (max_weighted_sets / parts).log10().floor() as i32;
+    let step = [exponent - 1, exponent, exponent + 1]
+        .into_iter()
+        .flat_map(|power| {
+            [1.0, 2.0, 2.5, 5.0]
+                .into_iter()
+                .map(move |mantissa| mantissa * 10f64.powi(power))
+        })
+        .find(|step| step * parts >= max_weighted_sets * (1.0 - 1e-12))
+        .unwrap_or(max_weighted_sets / parts);
     (1..=DIAGRAM_SHADES)
-        .map(|k| ((max * f64::from(k)) / f64::from(DIAGRAM_SHADES) * 10.0).round() / 10.0)
+        .map(|k| (step * f64::from(k) * 1e6).round() / 1e6)
         .collect()
 }
 
@@ -854,8 +885,8 @@ pub fn aggregate_strength_sets(sets: &[(String, fit::FitExerciseSet)]) -> FfiStr
         activity_ids.insert(activity_id.clone());
         total_active_sets += 1;
 
-        let display_name = fit::exercise_display_name(set.exercise_category, set.exercise_name);
-        let muscles = fit::exercise_muscle_groups(set.exercise_category);
+        let display_name = muscles::exercise_display_name(set.exercise_category, set.exercise_name);
+        let muscles = muscles::exercise_muscle_groups(set.exercise_category);
 
         for muscle in &muscles {
             let agg = muscle_map.entry(muscle.slug.clone()).or_insert(MuscleAgg {
@@ -928,7 +959,7 @@ pub fn aggregate_strength_sets(sets: &[(String, fit::FitExerciseSet)]) -> FfiStr
 pub fn muscle_session_counts(sets: &[(String, fit::FitExerciseSet)]) -> HashMap<String, u32> {
     let mut sessions: HashMap<String, std::collections::HashSet<&str>> = HashMap::new();
     for (activity_id, set) in sets {
-        for muscle in fit::exercise_muscle_groups(set.exercise_category) {
+        for muscle in muscles::exercise_muscle_groups(set.exercise_category) {
             sessions
                 .entry(muscle.slug)
                 .or_default()
@@ -960,7 +991,7 @@ pub fn exercises_by_muscle(
         std::collections::HashMap::new();
 
     for (activity_id, set) in sets {
-        for muscle in fit::exercise_muscle_groups(set.exercise_category) {
+        for muscle in muscles::exercise_muscle_groups(set.exercise_category) {
             let agg = by_muscle
                 .entry(muscle.slug.to_string())
                 .or_default()
@@ -992,7 +1023,7 @@ pub fn exercises_by_muscle(
                 .map(|(category, agg)| {
                     let activity_count = agg.activity_ids.len() as u32;
                     crate::FfiExerciseSummary {
-                        exercise_name: fit::exercise_display_name(category, None),
+                        exercise_name: muscles::exercise_display_name(category, None),
                         exercise_category: category,
                         total_sets: agg.total_sets,
                         total_reps: agg.total_reps,
@@ -1326,7 +1357,7 @@ fn aggregate_muscle_detail(
         if set.set_type != 0 {
             continue;
         }
-        let muscles = fit::exercise_muscle_groups(set.exercise_category);
+        let muscles = muscles::exercise_muscle_groups(set.exercise_category);
         let hit = muscles.iter().find(|m| m.slug == muscle_slug);
         let Some(muscle) = hit else { continue };
 
@@ -1336,7 +1367,7 @@ fn aggregate_muscle_detail(
             "secondary"
         };
 
-        let name = fit::exercise_display_name(set.exercise_category, set.exercise_name);
+        let name = muscles::exercise_display_name(set.exercise_category, set.exercise_name);
         let contribution = muscle_contribution(set, muscle.intensity);
 
         let entry = by_name.entry(name).or_insert(ExAgg {
@@ -1500,7 +1531,7 @@ mod tests {
     fn correcting_three_sets_returns_the_session_with_the_watch_label_kept() {
         let (_dir, engine) = watch_engine();
         let recorded = exercise_session_from(&engine.db, "a").unwrap();
-        let chosen = fit::exercise_display_name(28, Some(3));
+        let chosen = muscles::exercise_display_name(28, Some(3));
 
         let session = correct_session(&engine.db, "a", &[3, 4, 5], 28, Some(3)).unwrap();
 
@@ -1509,7 +1540,7 @@ mod tests {
                 assert_eq!(set.display_name, chosen);
                 assert_eq!(
                     set.recorded_display_name.as_deref(),
-                    Some(fit::exercise_display_name(23, Some(2)).as_str())
+                    Some(muscles::exercise_display_name(23, Some(2)).as_str())
                 );
             } else {
                 assert_eq!(set.recorded_display_name, None);
@@ -1536,7 +1567,7 @@ mod tests {
         assert_eq!(session.sets[3].recorded_display_name, None);
         assert_eq!(
             session.sets[3].display_name,
-            fit::exercise_display_name(23, Some(2))
+            muscles::exercise_display_name(23, Some(2))
         );
         assert!(session.sets[4].recorded_display_name.is_some());
     }

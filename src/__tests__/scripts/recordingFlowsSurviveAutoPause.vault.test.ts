@@ -9,7 +9,9 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseDocument } from 'yaml';
+
+// js-yaml ships no types, so the test declares the one function it reads.
+const { load } = require('js-yaml') as { load: (source: string) => unknown };
 
 const MAESTRO_DIR = path.resolve(__dirname, '../../../.maestro');
 
@@ -23,7 +25,7 @@ const recordingFlows = fs
 function commandsOf(file: string): unknown[] {
   const body = fs.readFileSync(path.join(MAESTRO_DIR, file), 'utf8');
   const steps = body.split(/^---$/m).slice(1).join('---');
-  return (parseDocument(steps).toJS() ?? []) as unknown[];
+  return (load(steps) ?? []) as unknown[];
 }
 
 /** Every `{command: value}` pair in a flow, nested `runFlow` blocks included. */

@@ -149,7 +149,10 @@ describe('the gate workflow', () => {
     expect(job.strategy.matrix.shard).toEqual([1, 2, 3]);
     const script = JSON.stringify(job.steps);
     expect(script).toContain('MAESTRO_SHARD');
-    expect(script).toContain('e2e-gate-${{ matrix.shard }}-report');
+    const report = (job.steps as { uses?: string; with?: { artifact?: string } }[]).find(
+      (step) => step.uses === './.github/actions/maestro-report'
+    );
+    expect(report?.with?.artifact).toBe('e2e-gate-${{ matrix.shard }}-report');
     expect(script).toContain('e2e-gate-${{ matrix.shard }}-debug');
   });
 });

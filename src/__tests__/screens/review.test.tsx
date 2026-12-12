@@ -12,7 +12,7 @@ import {
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import type { RecordingStreams } from '@/features/recording/types';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { OVER_MAP_TITLE_COLOR, headerLargeTitle, mapHeroChrome } from '@/shared/app/screenHeaders';
+import { OVER_MAP_TITLE_COLOR, headerLargeTitle, heroChrome } from '@/shared/app/screenHeaders';
 import * as haptics from '@/shared/ui/haptics';
 import type { ActivityType } from '@/types';
 import { layout } from '@/theme';
@@ -52,7 +52,7 @@ jest.mock('@/shared/app/sheetRequest', () =>
 );
 jest.mock('@/shared/native/engine', () => ({ isEngineReady: () => true, getEngine: () => null }));
 jest.mock('@/shared/ui/haptics', () => require('../__shared__/reviewScreenHarness').hapticsMock());
-jest.mock('@/features/settings/lib/pushTokenRegistration', () => ({
+jest.mock('@/features/settings/lib/notifications/pushTokenRegistration', () => ({
   registerPushToken: jest.fn(async () => true),
   unregisterPushToken: jest.fn(async () => true),
 }));
@@ -657,7 +657,7 @@ describe('GPS review header', () => {
         headerTransparent: true,
         headerTitleStyle: { color: OVER_MAP_TITLE_COLOR },
         headerLargeTitle: false,
-        headerTintColor: mapHeroChrome({ scrolledPastHero: false, isDark: false }).tint,
+        headerTintColor: heroChrome({ ground: 'map', scrolledPastHero: false, isDark: false }).tint,
         headerBackVisible: true,
         gestureEnabled: true,
       });
@@ -674,6 +674,13 @@ describe('GPS review header', () => {
       headerBackVisible: false,
       gestureEnabled: false,
     });
+  });
+
+  it('leaves the header back to the platform, with no second chip floating over the map', async () => {
+    stopRide(3);
+    await render(<ReviewScreen />);
+
+    expect(lastOptions().headerLeft).toBeUndefined();
   });
 
   vaultIt('draws no back arrow on the review screen or its hero', async () => {

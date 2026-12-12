@@ -1,4 +1,4 @@
-import { requireOptionalNativeModule } from 'expo-modules-core';
+import { requireOptionalNativeModule } from 'expo';
 
 /** A DNS-SD service to announce on the local network. */
 export interface AnnouncedService {

@@ -1,9 +1,11 @@
-// Native side of src/shared/native/backupExclusion.ts, replaceFile.ts,
-// backupFolder.ts and googleDrive.ts, reached through
-// requireOptionalNativeModule('VeloqBackupExclusion'). The Android side holds
-// the backup folder's grant release, the save to a place the athlete picks and
-// the Google Drive authorisation, and excludes nothing: Android's own backup is off for the
-// app, so no directory is in it. This entry exists so
-// the local module resolves as a package; Expo autolinking registers the
-// native side from expo-module.config.json.
+// Native side of the bridges in src/shared/native, one Expo module per concern,
+// each reached through its accessor in src/shared/native/modules.ts: the backup
+// attribute (VeloqBackupExclusion), the atomic replace (VeloqReplaceFile), the
+// image disk cache (VeloqImageCache), the platform key (VeloqPlatformKey), the
+// password prompt (VeloqPasswordSave), the backup folder (VeloqBackupFolder),
+// the shared Documents/Veloq (VeloqSharedDocuments), the save to a place the
+// athlete picks (VeloqSaveDocument), Google Drive (VeloqGoogleDrive) and the
+// app's storage figure (VeloqAppStorageStats). Each is built for the platforms
+// that have it. This entry exists so the local module resolves as a package;
+// Expo autolinking registers the native side from expo-module.config.json.
 export {};

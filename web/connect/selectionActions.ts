@@ -9,10 +9,11 @@ import type { Shortcut } from './shortcuts';
 import type { BulkAction } from './ui/DataTable';
 
 /** The key that runs each bulk action, by the action's key, and what the keys sheet calls it. */
-export const SELECTION_KEYS: Readonly<Record<string, { key: string; label: ParseKeys }>> = {
+const SELECTION_KEYS: Readonly<Record<string, { key: string; label: ParseKeys }>> = {
   compare: { key: 'c', label: 'connectPage.keys.selectionCompare' },
   hideFromHeatmap: { key: 'h', label: 'connectPage.keys.selectionHide' },
   showOnHeatmap: { key: 'H', label: 'connectPage.keys.selectionShow' },
+  label: { key: 'l', label: 'connectPage.keys.selectionLabel' },
   fetchAgain: { key: 'r', label: 'connectPage.keys.selectionFetchAgain' },
   'export-gpx': { key: 'x', label: 'connectPage.keys.selectionGpx' },
   'export-fit': { key: 'X', label: 'connectPage.keys.selectionFit' },

@@ -235,15 +235,16 @@ export function SectionDeltaSummaryChart({
             {formatDistance(sectionLengthM, isMetric)}
           </Text>
         </View>
-        {scrubReading !== null && (
-          <Text
-            testID="section-delta-summary-scrub"
-            maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-            style={[chartStyles.chartLabel, styles.caption, isDark && chartStyles.chartLabelDark]}
-          >
-            {scrubReading}
-          </Text>
-        )}
+        {/* The reading keeps its row while idle, so a scrub never changes the panel's height. */}
+        <Text
+          testID="section-delta-summary-scrub"
+          maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+          accessibilityElementsHidden={scrubReading === null}
+          importantForAccessibility={scrubReading === null ? 'no-hide-descendants' : 'auto'}
+          style={[chartStyles.chartLabel, styles.caption, isDark && chartStyles.chartLabelDark]}
+        >
+          {scrubReading ?? ' '}
+        </Text>
         <Text
           testID="section-delta-summary-caption"
           maxFontSizeMultiplier={DENSE_TEXT_SCALE}

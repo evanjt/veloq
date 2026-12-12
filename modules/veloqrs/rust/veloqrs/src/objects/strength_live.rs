@@ -9,7 +9,6 @@
 use super::error::{VeloqError, with_engine, with_reader};
 use super::strength::StrengthManager;
 use crate::persistence::PersistentEngine;
-use crate::persistence::strength_focus::FocusState;
 use crate::persistence::strength_live::{LiveEdit, LiveError, LiveOutcome, StartFrom, read_live};
 use crate::persistence::strength_saved::{
     SavedError, SavedWorkout, removed_workouts, saved_workouts,
@@ -19,6 +18,7 @@ use crate::persistence::strength_sessions::athlete_weight_unit_on;
 use crate::persistence::strength_signature::exercises_of;
 use crate::persistence::strength_signature::{RECENT_GROUP_LIMIT, recent};
 use crate::strength::catalogue;
+use crate::strength::focus::FocusState;
 use crate::strength::weight::{WeightUnit, display_weight, stored_weight_kg};
 use crate::{
     FfiFocusState, FfiLiveEdit, FfiLiveEditKind, FfiLiveStrengthExercise, FfiLiveStrengthGroup,
@@ -94,7 +94,7 @@ pub(crate) fn session_to_ffi(
                     category: exercise.exercise_category,
                     name: exercise.exercise_name,
                     label_key: entry.map_or_else(String::new, |e| e.label_key.to_string()),
-                    display_name: crate::fit::exercise_display_name(
+                    display_name: crate::strength::muscles::exercise_display_name(
                         exercise.exercise_category,
                         exercise.exercise_name,
                     ),
@@ -287,7 +287,9 @@ pub(crate) fn start_data(conn: &Connection, now: i64) -> Result<FfiStrengthStart
         .into_iter()
         .map(|group| FfiStrengthStartGroup {
             exercise_names: exercises_of(&group.signature)
-                .map(|(category, name)| crate::fit::exercise_display_name(category, name))
+                .map(|(category, name)| {
+                    crate::strength::muscles::exercise_display_name(category, name)
+                })
                 .collect(),
             signature: group.signature,
             times: group.times,

@@ -1,3 +1,4 @@
+import type { RoutePath } from '@/shared/app/navigation';
 import React, { useCallback, useMemo, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
@@ -6,10 +7,9 @@ import { sectionRowKey } from '../../lib/cardSport';
 import { insightGraphicColour } from '../../lib/insightCategory';
 import { useTheme } from '@/shared/app';
 import { useSectionDetail } from '@/shared/native/useSectionDetail';
-import { navigateTo } from '@/shared/app/navigation';
 import { SectionMapView } from '@/features/routes';
-import { fromInsightsPath } from '@/shared/app/sectionOrigin';
-import { InsightSeriesChart } from '../InsightSeriesChart';
+import { followInsightLink } from '../../lib/followLink';
+import { InsightSeriesChart } from '@/shared/charts';
 import { formatSeriesValue } from '../InsightHistoryChart';
 import { useInsightSheet } from '../InsightSheetContext';
 import {
@@ -31,7 +31,7 @@ import {
   Txt,
 } from '@/shared/ui';
 import { ToggleButton } from '@/shared/ui/Button';
-import { Card } from '@/shared/ui/Card';
+import { CardHeader } from '@/shared/ui/CardHeader';
 import { NameText } from '@/shared/ui/NameText';
 import { SheetContext } from './SheetContext';
 
@@ -53,7 +53,7 @@ const SelectedSectionMap = React.memo(function SelectedSectionMap({
   onOpen,
 }: {
   entry: StalePrSheetSection;
-  onOpen: (target: string) => void;
+  onOpen: (target: RoutePath) => void;
 }) {
   const { t } = useTranslation();
   const { section, error, retry } = useSectionDetail(entry.sectionId);
@@ -96,7 +96,7 @@ const StalePrChart = React.memo(function StalePrChart({
   entry: StalePrSheetSection;
   insight: Insight;
   /** Opens a screen from the sheet; absent outside one, so nothing is offered. */
-  onOpen?: ((target: string) => void) | undefined;
+  onOpen?: ((target: RoutePath) => void) | undefined;
 }) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
@@ -126,13 +126,8 @@ const StalePrChart = React.memo(function StalePrChart({
 
   return (
     <ComponentErrorBoundary part="chart" height={MAP_HEIGHT * 2}>
-      <Card
-        variant="flat"
-        padding="sm"
-        testID="insight-history-chart"
-        title={entry.name}
-        style={styles.chartStack}
-      >
+      <View testID="insight-history-chart" style={styles.chartStack}>
+        <CardHeader title={entry.name} />
         {entry.fitness.points.length >= 2 ? (
           <View testID="stale-pr-fitness-chart">
             <InsightSeriesChart
@@ -169,7 +164,7 @@ const StalePrChart = React.memo(function StalePrChart({
             {entry.gapLabel}
           </Txt>
         ) : null}
-      </Card>
+      </View>
     </ComponentErrorBoundary>
   );
 });
@@ -193,10 +188,7 @@ export const StalePRContent = React.memo(function StalePRContent({ insight }: St
   const selected = entries.find((entry) => sectionRowKey(entry) === selectedKey) ?? entries[0];
 
   const open = useCallback(
-    (target: string) => {
-      sheet?.onLeave();
-      navigateTo(fromInsightsPath(target));
-    },
+    (target: RoutePath) => followInsightLink(target, sheet?.onLeave, sheet?.insight.id),
     [sheet]
   );
 
@@ -253,7 +245,7 @@ export const StalePRContent = React.memo(function StalePRContent({ insight }: St
             behaviour="navigate"
             testID="stale-pr-open-activity"
             accessibilityLabel={t('insights.stalePr.openActivity')}
-            onPress={() => open(selected.activityTarget as string)}
+            onPress={() => selected.activityTarget && open(selected.activityTarget)}
           >
             <View style={styles.link}>
               <Text style={[styles.linkText, isDark && styles.linkTextDark]}>

@@ -6,7 +6,7 @@
 //
 // Not every read is a title. Some borrow the size for a figure, so this is a ratchet in the
 // shape of `lint-hand-rolled-buttons.mjs` rather than a rule that refuses.
-// `scripts/heading-token-baseline.json` holds the reads each file still carries. A file above
+// `scripts/baselines/heading-token-baseline.json` holds the reads each file still carries. A file above
 // its baseline fails, a file the baseline never listed fails, and a file the tree has already
 // beaten fails with the flag to paste back.
 //
@@ -14,11 +14,11 @@
 //
 // Not counted: `src/shared/ui/`, where the title components are built, and tests.
 
-import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { treeView } from './lib/indexedSources.mjs';
-import { settleRatchet } from './lib/baselineRatchet.mjs';
+import { fileCountRatchet } from './lib/baselineRatchet.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const flagValue = (name, fallback) => {
@@ -26,8 +26,11 @@ const flagValue = (name, fallback) => {
   return i === -1 ? fallback : resolve(process.argv[i + 1]);
 };
 
-const ROOT = flagValue('--root', join(HERE, '..'));
-const BASELINE_FILE = flagValue('--baseline', join(HERE, 'heading-token-baseline.json'));
+const ROOT = guardRoot(import.meta.url);
+const BASELINE_FILE = flagValue(
+  '--baseline',
+  join(HERE, 'baselines', 'heading-token-baseline.json')
+);
 const SRC = join(ROOT, 'src');
 const WRITE = process.argv.includes('--write');
 
@@ -48,47 +51,17 @@ for (const file of tree.files(
   if (hits > 0) counts[rel] = hits;
 }
 
-const total = () => Object.values(counts).reduce((a, b) => a + b, 0);
-
-if (WRITE) {
-  writeFileSync(BASELINE_FILE, JSON.stringify(counts, null, 2) + '\n');
-  console.log(
-    `heading token baseline written: ${total()} across ${Object.keys(counts).length} files`
-  );
-  process.exit(0);
-}
-
-const baseline = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
-const over = [];
-const under = [];
-for (const [file, n] of Object.entries(counts)) {
-  const allowed = baseline[file] ?? 0;
-  if (n > allowed) over.push([file, n, allowed]);
-  else if (n < allowed) under.push([file, n, allowed]);
-}
-for (const file of Object.keys(baseline)) {
-  if (!(file in counts)) under.push([file, 0, baseline[file]]);
-}
-
-if (over.length === 0 && under.length === 0) {
-  console.log(
-    `heading token guard: ${total()} across ${Object.keys(counts).length} files, all at baseline.`
-  );
-  process.exit(0);
-}
-
-if (over.length > 0) {
-  console.error('A title role read outside the shared title components, which carry the header');
-  console.error('role. Use SectionTitle or the card title from src/shared/ui.\n');
-  for (const [file, n, allowed] of over) {
-    console.error(`  ${file}  ${n}, baseline ${allowed}`);
-  }
-}
 process.exit(
-  settleRatchet({
-    over,
-    under,
-    line: ([file, n, allowed]) => `  ${file}  ${n}, baseline ${allowed}`,
-    writeCommand: 'npm run lint:heading-tokens -- --write',
+  fileCountRatchet({
+    counts,
+    baselineFile: BASELINE_FILE,
+    label: 'heading token guard',
+    header: [
+      'A title role read outside the shared title components, which carry the header',
+      'role. Use SectionTitle or the card title from src/shared/ui.',
+      '',
+    ],
+    writeCommand: 'npm run guard -- lint:heading-tokens --write',
+    write: WRITE,
   })
 );

@@ -5,7 +5,7 @@
 // question to ask.
 
 import { tapBody } from '../../src/features/strength/lib/pickerFilter';
-import { leavesPage, type Route } from './router';
+import { leavesPage } from './router';
 import type { Methods } from './schema';
 
 export type DraftSet =
@@ -32,7 +32,7 @@ export type PickerState = {
 };
 
 /** The set a row starts as: nothing asked of it yet. */
-export const BLANK_SET: Readonly<DraftSet> = Object.freeze({
+const BLANK_SET: Readonly<DraftSet> = Object.freeze({
   reps: null,
   weight: null,
   durationSecs: null,
@@ -48,10 +48,6 @@ export const openingPicker = (): PickerState => ({
   region: null,
   muscle: null,
 });
-
-/** The address of a workout opened for editing, or of a new one when there is no id. */
-export const routeFor = (id: string | null): Route =>
-  id === null ? { screen: 'workouts', id: null, query: [] } : { screen: 'workout', id, query: [] };
 
 /**
  * The ask for the picker's list: the filters and query as typed, and the
@@ -142,17 +138,125 @@ export function restoredExercise(
   };
 }
 
-/** The exercise at `index` moved one place up or down; at an end it stays. */
+/**
+ * The draft settled by the engine's group rule: a group of one ends, a group's members sit
+ * together where its first member is, groups are numbered 1, 2, ... in the order they appear, and
+ * a group keeps only the rest it was given while an exercise belongs to it.
+ */
+function settledGroups(draft: Draft): Draft {
+  const counts = new Map<number, number>();
+  for (const { groupNo } of draft.exercises) {
+    if (groupNo !== null) counts.set(groupNo, (counts.get(groupNo) ?? 0) + 1);
+  }
+  const alone = (groupNo: number | null): boolean =>
+    groupNo !== null && (counts.get(groupNo) ?? 0) < 2;
+  const ordered: DraftExercise[] = [];
+  const placed = new Set<number>();
+  for (const exercise of draft.exercises) {
+    const { groupNo } = exercise;
+    if (groupNo === null || alone(groupNo)) {
+      ordered.push({ ...exercise, groupNo: null });
+    } else if (!placed.has(groupNo)) {
+      placed.add(groupNo);
+      ordered.push(...draft.exercises.filter((other) => other.groupNo === groupNo));
+    }
+  }
+  const numbers = new Map<number, number>();
+  for (const { groupNo } of ordered) {
+    if (groupNo !== null && !numbers.has(groupNo)) numbers.set(groupNo, numbers.size + 1);
+  }
+  const exercises = ordered.map((exercise) =>
+    exercise.groupNo === null
+      ? exercise
+      : { ...exercise, groupNo: numbers.get(exercise.groupNo) ?? null }
+  );
+  const groups = [...numbers].map(([was, groupNo]) => ({
+    groupNo,
+    restSecs: draft.groups.find((group) => group.groupNo === was)?.restSecs ?? null,
+  }));
+  return { ...draft, exercises, groups };
+}
+
+/** The exercise at `index` put in the group of the one above it, which starts one when it has none. */
+export function grouped(draft: Draft, index: number): Draft {
+  const held = draft.exercises[index];
+  const above = draft.exercises[index - 1];
+  if (!held || !above) return draft;
+  const used = Math.max(0, ...draft.exercises.map((e) => e.groupNo ?? 0));
+  const groupNo = above.groupNo ?? used + 1;
+  const exercises = draft.exercises.map((exercise, at) =>
+    at === index - 1 || at === index ? { ...exercise, groupNo } : exercise
+  );
+  return settledGroups({ ...draft, exercises });
+}
+
+/** The exercise at `index` out of its group; a group left with one member ends. */
+export function ungrouped(draft: Draft, index: number): Draft {
+  const held = draft.exercises[index];
+  if (!held || held.groupNo === null) return draft;
+  return settledGroups({
+    ...draft,
+    exercises: replaceAt(draft.exercises, index, { ...held, groupNo: null }),
+  });
+}
+
+/** The rest after an exercise, or after a group, in seconds; null clears it. An unknown target changes nothing. */
+export function withRest(
+  draft: Draft,
+  target: { exercise: number } | { group: number },
+  secs: number | null
+): Draft {
+  if ('exercise' in target) {
+    const held = draft.exercises[target.exercise];
+    if (!held) return draft;
+    return {
+      ...draft,
+      exercises: replaceAt(draft.exercises, target.exercise, { ...held, restSecs: secs }),
+    };
+  }
+  if (!draft.groups.some((group) => group.groupNo === target.group)) return draft;
+  return {
+    ...draft,
+    groups: draft.groups.map((group) =>
+      group.groupNo === target.group ? { ...group, restSecs: secs } : group
+    ),
+  };
+}
+
+/** A rest typed as seconds or as m:ss: empty clears it, anything else that is not a time is refused. */
+export function typedRest(text: string): number | null | undefined {
+  const trimmed = text.trim();
+  if (trimmed === '') return null;
+  const clock = /^(\d+):([0-5]\d)$/.exec(trimmed);
+  if (clock) return Number(clock[1]) * 60 + Number(clock[2]);
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : undefined;
+}
+
+/**
+ * The exercise at `index` moved one place up or down; at an end it stays. An ungrouped exercise
+ * steps over a whole block, and a member at the edge of its block leaves it.
+ */
 export function movedExercise(draft: Draft, index: number, by: -1 | 1): Draft {
   const target = index + by;
-  if (target < 0 || target >= draft.exercises.length) return draft;
-  const exercises = [...draft.exercises];
-  const moved = exercises[index];
-  const other = exercises[target];
+  const moved = draft.exercises[index];
+  const other = draft.exercises[target];
   if (moved === undefined || other === undefined) return draft;
-  exercises[index] = other;
-  exercises[target] = moved;
-  return { ...draft, exercises };
+  const free: DraftExercise =
+    moved.groupNo !== null && moved.groupNo !== other.groupNo ? { ...moved, groupNo: null } : moved;
+  const exercises = [...draft.exercises];
+  exercises.splice(index, 1);
+  let to = target;
+  if (free.groupNo === null && other.groupNo !== null) {
+    while (
+      to + by >= 0 &&
+      to + by < draft.exercises.length &&
+      draft.exercises[to + by]?.groupNo === other.groupNo
+    ) {
+      to += by;
+    }
+  }
+  exercises.splice(to, 0, free);
+  return settledGroups({ ...draft, exercises });
 }
 
 /** The exercise at `from` taken out and put back at `to`; a place off the list leaves the draft alone. */
@@ -163,7 +267,184 @@ export function movedTo(draft: Draft, from: number, to: number): Draft {
   const [moved] = exercises.splice(from, 1);
   if (moved === undefined) return draft;
   exercises.splice(to, 0, moved);
-  return { ...draft, exercises };
+  return settledGroups({ ...draft, exercises });
+}
+
+/** A run of exercises the engine treats as one: a whole group, or a single ungrouped exercise. */
+function unitsOf(exercises: DraftExercise[]): number[][] {
+  const units: number[][] = [];
+  exercises.forEach((exercise, at) => {
+    const last = units[units.length - 1];
+    const before = last === undefined ? undefined : exercises[last[0] ?? 0];
+    if (last && exercise.groupNo !== null && before?.groupNo === exercise.groupNo) last.push(at);
+    else units.push([at]);
+  });
+  return units;
+}
+
+/**
+ * The selected exercises moved one place up or down as a block, keeping their order and their
+ * groups, with where they sit afterwards. A group with any selected member moves whole, and a
+ * block steps over a whole group or exercise at a time; at an end it stays.
+ */
+export function movedBlock(
+  draft: Draft,
+  selected: number[],
+  by: -1 | 1
+): { draft: Draft; selected: number[] } {
+  const picked = new Set(selected);
+  const units = unitsOf(draft.exercises);
+  const chosen = units.map((unit) => unit.some((at) => picked.has(at)));
+  const order = units.map((_, at) => at);
+  const indices = by === 1 ? [...order].reverse() : order;
+  for (const at of indices) {
+    const to = at + by;
+    if (!chosen[at] || chosen[to] !== false) continue;
+    [order[at], order[to]] = [order[to] as number, order[at] as number];
+    [chosen[at], chosen[to]] = [false, true];
+  }
+  // `chosen` was swapped in step with `order`, so it now reads by new position.
+  const moved = order.some((unit, at) => unit !== at);
+  if (!moved) return { draft, selected: [...selected].sort((a, b) => a - b) };
+  const exercises: DraftExercise[] = [];
+  const now: number[] = [];
+  order.forEach((unit, position) => {
+    for (const at of units[unit] ?? []) {
+      if (chosen[position]) now.push(exercises.length);
+      exercises.push(draft.exercises[at] as DraftExercise);
+    }
+  });
+  return { draft: settledGroups({ ...draft, exercises }), selected: now };
+}
+
+/** Every index from one to the other, in order, whichever is larger. */
+export function selectedRange(from: number, to: number): number[] {
+  const low = Math.min(from, to);
+  return Array.from({ length: Math.abs(to - from) + 1 }, (_, at) => low + at);
+}
+
+/** The selection with `index` added, or taken out when it is in. */
+export function toggledSelection(selected: number[], index: number): number[] {
+  return selected.includes(index)
+    ? selected.filter((at) => at !== index)
+    : [...selected, index].sort((a, b) => a - b);
+}
+
+/** The selected exercises put in one group, which pulls them together; fewer than two change nothing. */
+export function groupedSelection(draft: Draft, selected: number[]): Draft {
+  const picked = new Set(selected.filter((at) => draft.exercises[at] !== undefined));
+  if (picked.size < 2) return draft;
+  const groupNo = Math.max(0, ...draft.exercises.map((e) => e.groupNo ?? 0)) + 1;
+  const exercises = draft.exercises.map((e, at) => (picked.has(at) ? { ...e, groupNo } : e));
+  return settledGroups({ ...draft, exercises });
+}
+
+/** The selected exercises out of their groups; a group left with one member ends. */
+export function ungroupedSelection(draft: Draft, selected: number[]): Draft {
+  const picked = new Set(selected);
+  const exercises = draft.exercises.map((e, at) =>
+    picked.has(at) && e.groupNo !== null ? { ...e, groupNo: null } : e
+  );
+  return settledGroups({ ...draft, exercises });
+}
+
+/** The draft without the exercises at `indices`, and without a group they leave empty. */
+export function withoutExercises(draft: Draft, indices: number[]): Draft {
+  const gone = new Set(indices);
+  const exercises = draft.exercises.filter((_, at) => !gone.has(at));
+  const used = new Set(exercises.map((exercise) => exercise.groupNo));
+  return { ...draft, exercises, groups: draft.groups.filter((group) => used.has(group.groupNo)) };
+}
+
+/** Exercises removed together put back, each at the place it held, with the groups the removal ended. */
+export function restoredExercises(
+  draft: Draft,
+  removed: { at: number; exercise: DraftExercise }[],
+  groups: Draft['groups']
+): Draft {
+  return [...removed]
+    .sort((a, b) => a.at - b.at)
+    .reduce((held, { at, exercise }) => restoredExercise(held, at, exercise, groups), draft);
+}
+
+/** A set in the grid: the exercise, the set within it and the column of its fields. */
+export type Cell = { exercise: number; set: number; column: number };
+
+/** How many fields a set row holds in the grid: reps, weight and duration. */
+const GRID_COLUMNS = 3;
+
+const rowsOf = (draft: Draft, exercise: number): number =>
+  draft.exercises[exercise]?.sets.length ?? 0;
+
+/** The cell after this one in reading order, crossing into the next exercise; none after the last. */
+export function nextCell(draft: Draft, cell: Cell): Cell | null {
+  if (cell.column + 1 < GRID_COLUMNS) return { ...cell, column: cell.column + 1 };
+  if (cell.set + 1 < rowsOf(draft, cell.exercise)) {
+    return { exercise: cell.exercise, set: cell.set + 1, column: 0 };
+  }
+  return nextRowStart(draft, cell.exercise, 0);
+}
+
+function nextRowStart(draft: Draft, after: number, column: number): Cell | null {
+  for (let exercise = after + 1; exercise < draft.exercises.length; exercise += 1) {
+    if (rowsOf(draft, exercise) > 0) return { exercise, set: 0, column };
+  }
+  return null;
+}
+
+/** The cell before this one in reading order; none before the first. */
+export function previousCell(draft: Draft, cell: Cell): Cell | null {
+  if (cell.column > 0) return { ...cell, column: cell.column - 1 };
+  const last = GRID_COLUMNS - 1;
+  if (cell.set > 0) return { exercise: cell.exercise, set: cell.set - 1, column: last };
+  return previousRowEnd(draft, cell.exercise, last);
+}
+
+function previousRowEnd(draft: Draft, before: number, column: number): Cell | null {
+  for (let exercise = before - 1; exercise >= 0; exercise -= 1) {
+    const rows = rowsOf(draft, exercise);
+    if (rows > 0) return { exercise, set: rows - 1, column };
+  }
+  return null;
+}
+
+/** The cell under this one in the same column, crossing into the next exercise; none under the last. */
+export function cellBelow(draft: Draft, cell: Cell): Cell | null {
+  if (cell.set + 1 < rowsOf(draft, cell.exercise)) return { ...cell, set: cell.set + 1 };
+  return nextRowStart(draft, cell.exercise, cell.column);
+}
+
+/** The cell over this one in the same column; none over the first. */
+export function cellAbove(draft: Draft, cell: Cell): Cell | null {
+  if (cell.set > 0) return { ...cell, set: cell.set - 1 };
+  return previousRowEnd(draft, cell.exercise, cell.column);
+}
+
+/** Whether a set row holds nothing the athlete asked for. */
+export function isEmptySet(set: DraftSet): boolean {
+  return set.reps === null && set.weight === null && set.durationSecs === null;
+}
+
+/** The set at `set` made a copy of the one above it in its exercise; the first row has none above. */
+export function copiedFromAbove(draft: Draft, exercise: number, set: number): Draft {
+  const held = draft.exercises[exercise];
+  const above = held?.sets[set - 1];
+  if (!held || !above) return draft;
+  const sets = replaceAt(held.sets, set, { ...above });
+  return { ...draft, exercises: replaceAt(draft.exercises, exercise, { ...held, sets }) };
+}
+
+/** A new draft with the same exercises, groups and rests under the name with `suffix` after it. */
+export function duplicated(draft: Draft, suffix: string): Draft {
+  return {
+    id: null,
+    name: `${draft.name.trim()} ${suffix}`.trim(),
+    exercises: draft.exercises.map((exercise) => ({
+      ...exercise,
+      sets: exercise.sets.map((set) => ({ ...set })),
+    })),
+    groups: draft.groups.map((group) => ({ ...group })),
+  };
 }
 
 /** One value of one set, `null` clearing it. */
@@ -260,9 +541,6 @@ export const missingFields = (draft: Draft): ('name' | 'exercises')[] => [
   ...(draft.name.trim() === '' ? (['name'] as const) : []),
   ...(draft.exercises.length === 0 ? (['exercises'] as const) : []),
 ];
-
-/** Whether the draft can be saved: it has a name and an exercise. */
-export const canSave = (draft: Draft): boolean => missingFields(draft).length === 0;
 
 /** The ask that saves the draft as it stands. */
 export const saveAsk = (draft: Draft): Methods['strength.saveWorkout']['params'] => ({

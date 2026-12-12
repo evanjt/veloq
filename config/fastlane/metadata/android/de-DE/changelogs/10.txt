@@ -1,7 +1,0 @@
-Neu in Version 0.1.0:
-
-- Fitness-Tab mit Leistungs-/Tempokurven und Trainingszonen neu organisiert
-- Routen und Abschnitte werden nach Tempo sortiert (Laufaktivitäten)
-- Wochenstatistiken verwenden Kalenderwochen (Mo-So) wie intervals.icu
-- Jahresvergleiche nutzen Kalenderjahre statt rollierender Zeiträume
-- Leistungsverbesserungen in der gesamten App

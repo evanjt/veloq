@@ -73,10 +73,9 @@ it('passes the declaring file and tests', () => {
 it('fails a layer builder that reads the base past its palette', () => {
   const root = fixture({
     ...READERS,
-    'src/features/maps/components/regional/regionalMapLayerSpecs.ts':
-      'const isDark = isDarkStyle(mapStyle);\n',
+    'src/features/maps/lib/regionalMapLayerSpecs.ts': 'const isDark = isDarkStyle(mapStyle);\n',
   });
   const { status, output } = runGuard(root);
   expect(status).toBe(1);
-  expect(output).toContain('src/features/maps/components/regional/regionalMapLayerSpecs.ts:1');
+  expect(output).toContain('src/features/maps/lib/regionalMapLayerSpecs.ts:1');
 });

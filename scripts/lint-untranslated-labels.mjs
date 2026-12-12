@@ -14,14 +14,12 @@
 // letter in it (a bullet, a slash, an arrow) is not a sentence, and a proper name or symbol listed
 // below is written the same in every language, so it is removed before the letter is looked for.
 
-import { join, dirname, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative } from 'node:path';
 import ts from 'typescript';
 import { treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const rootFlag = process.argv.indexOf('--root');
-const ROOT = rootFlag === -1 ? join(HERE, '..') : resolve(process.argv[rootFlag + 1]);
+const ROOT = guardRoot(import.meta.url);
 
 const SCOPES = ['src/features', 'src/app'];
 const EXEMPT = [/\/__tests__\//, /\/GlobalErrorBoundary\.tsx$/];
@@ -38,10 +36,9 @@ const ATTRIBUTES = new Set([
 
 // Screens only the developer switch reaches, which stay in English in every locale.
 const DEBUG_SCREENS = [
-  'src/app/debug.tsx',
+  'src/features/settings/components/DebugScreen.tsx',
   'src/app/dev-gallery.tsx',
   'src/features/insights/components/InsightDebugPanel.tsx',
-  'src/features/routes/components/DebugInfoPanel.tsx',
   'src/features/routes/components/SyncDebugSection.tsx',
 ];
 

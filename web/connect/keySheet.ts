@@ -17,7 +17,7 @@ export type SheetEntry = {
 };
 
 /** True when the first key is a bare character, which the single-key switch turns off. */
-export function isSingleKey(keys: readonly string[]): boolean {
+function isSingleKey(keys: readonly string[]): boolean {
   return /^[\x21-\x7e]$/.test(keys[0] ?? '');
 }
 

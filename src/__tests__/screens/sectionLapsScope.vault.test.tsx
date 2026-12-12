@@ -18,7 +18,6 @@ const mockParams: { id: string; range?: string; sport?: string } = { id: 'sectio
 const mockPerformance: { sportType: string; sportCounts: { sportType: string; count: number }[] } =
   { sportType: 'Ride', sportCounts: [] };
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -58,6 +57,11 @@ function mockLappedRecord(activityId: string) {
   };
 }
 
+const mockRead: { loaded: boolean; lapRecords: ReturnType<typeof mockLappedRecord>[] } = {
+  loaded: true,
+  lapRecords: [mockLappedRecord('a')],
+};
+
 jest.mock('@/features/routes/hooks/useSectionDetailData', () => ({
   ...jest.requireActual('@/features/routes/hooks/useSectionDetailData'),
   useSectionDetailData: () => ({
@@ -65,7 +69,7 @@ jest.mock('@/features/routes/hooks/useSectionDetailData', () => ({
     status: { kind: 'open' },
   }),
   useSectionDetailPerformance: () => ({
-    data: { ...mockPerformance, lapRecords: [mockLappedRecord('a')] },
+    data: mockRead.loaded ? { ...mockPerformance, lapRecords: mockRead.lapRecords } : null,
     error: undefined,
   }),
 }));
@@ -119,6 +123,54 @@ describe('the section laps screen', () => {
 
     expect(getByTestId('section-lap-list')).toBeTruthy();
     expect(queryByTestId('section-laps-scope')).toBeNull();
+  });
+});
+
+describe('the section laps screen with nothing lapped', () => {
+  beforeEach(() => {
+    Object.assign(mockParams, { range: undefined, sport: undefined });
+    mockPerformance.sportCounts = [{ sportType: 'Ride', count: 4 }];
+  });
+
+  it('says once that no activity went over the section more than once', async () => {
+    mockRead.loaded = true;
+    mockRead.lapRecords = [
+      { ...mockLappedRecord('a'), laps: [mockLappedRecord('a').laps[0]], lapCount: 1 },
+    ];
+
+    const { getByTestId, queryByTestId } = await render(<Screen />);
+
+    expect(getByTestId('section-laps-empty')).toHaveTextContent(i18n.t('sections.lapsEmpty'));
+    expect(queryByTestId('section-lap-list')).toBeNull();
+  });
+
+  it('says the same when the section has no activity at all', async () => {
+    mockRead.loaded = true;
+    mockRead.lapRecords = [];
+
+    const { getByTestId } = await render(<Screen />);
+
+    expect(getByTestId('section-laps-empty')).toHaveTextContent(i18n.t('sections.lapsEmpty'));
+  });
+
+  it('draws no line while the read is still loading', async () => {
+    mockRead.loaded = false;
+    mockRead.lapRecords = [];
+
+    const { queryByTestId } = await render(<Screen />);
+
+    expect(queryByTestId('section-laps-empty')).toBeNull();
+    expect(queryByTestId('section-lap-list')).toBeNull();
+  });
+
+  it('draws no line when an activity went over the section more than once', async () => {
+    mockRead.loaded = true;
+    mockRead.lapRecords = [mockLappedRecord('a')];
+
+    const { getByTestId, queryByTestId } = await render(<Screen />);
+
+    expect(getByTestId('section-lap-list')).toBeTruthy();
+    expect(queryByTestId('section-laps-empty')).toBeNull();
   });
 });
 

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { AppState } from 'react-native';
 import { remote } from 'veloqrs';
 import { serviceAnnouncer } from '@/shared/native/serviceAnnouncer';
-import { createLinkAnnouncement } from '../lib/linkAnnouncement';
+import { createLinkAnnouncement } from '../lib/deviceLink/linkAnnouncement';
 
 /** How often the engine's announcement is read again, so a new port is followed. */
 const POLL_MS = 2_000;

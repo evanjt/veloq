@@ -9,47 +9,39 @@
 //
 // Sets:
 //   commit       correctness and data guards, run by pre-commit
-//   data         the data guards alone
-//   landing      the commit set and the style guards, run by a hand landing and CI
-//   land         every kind, run by the merge gates
-//   all          the same as land, run by CI through `npm run audit`
+//   all          every kind but the worktree checks, run by CI through `npm run audit` and the sweep
 //   environment  the worktree checks alone, `npm run doctor`
 //
-// A guard may carry `paths`, prefixes of the files it judges. In the land and data sets, with
-// `VELOQ_MERGE_BASE` set, a guard whose paths the landed range does not touch is
-// skipped and printed as such. The `all` set, a hook and an unreadable range run every
-// guard.
+// The land gate and the merge gates run no guard.
 //
-// Usage: node scripts/run-guards.mjs [--set commit|data|land|all|environment]
-//          [--list | --json | --planned]
-// `--planned` prints the names of the guards the set runs for the landing `VELOQ_MERGE_BASE` names.
+// Usage: node scripts/run-guards.mjs [--set commit|all|environment]
+//          [--list | --json]
+//        node scripts/run-guards.mjs --only <name> [-- args]
+// `--only` runs the one guard of that name from the registry, whatever its set, with the
+// arguments after `--` appended to its command, and exits with its status. An unknown name
+// exits 2. `npm run guard -- <name> [args]` is the same.
 // GUARD_WORKERS sets how many run at once, 4 when unset.
 // Each guard is killed at its `bound`, in seconds, with every process it started. The default
 // is 120 s, about three times the slowest warm guard, which took 39 s when measured under a load
 // average of 8 on 4 cores. A guard that freezes is retried once, and one that freezes twice is
 // reported as a timeout naming its bound, not as a rule failure.
 // `--guards <file.json>` swaps the list for a test's own, the way `--root` does in
-// the lints. `VELOQ_GUARD_KINDS_REPORT=<file>` has the kinds of the guards that
-// failed written there, so `merge-gates.sh` can tell a lander when only style
-// guards did.
+// the lints.
 
-import { execFileSync, spawn } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 import { guardWorkers } from './lib/guardWorkers.mjs';
-import { planGuards } from './lib/guardPaths.mjs';
 import { gitFreeEnv } from './lib/indexedSources.mjs';
 
 const node = (script, ...args) => ['node', `scripts/${script}`, ...args];
 const tsx = (script, ...args) => ['npx', 'tsx', `scripts/${script}`, ...args];
 
 // correctness: a violation is a broken build, a wrong number or a crash.
-// data: a violation loses stored data or breaks an upgrade, so the land gate runs these too.
+// data: a violation loses stored data or breaks an upgrade, so pre-commit runs these too.
 // style: the code works either way, and the guard keeps it consistent.
 // environment: the worktree this runs in is set up wrongly, not the code.
-// build: correctness checks that need the host compiler, run at land and in CI.
-// merge: correctness checks that compare the tree with its merge base, so they have
-// nothing to compare at commit.
+// build: correctness checks that need the host compiler, run in CI.
 const GUARDS = [
   {
     name: 'check:install-scripts',
@@ -65,9 +57,29 @@ const GUARDS = [
       'a shell script in scripts/ that starts with a shebang and is tracked without the executable bit, so running it by path fails with Permission denied on every checkout',
   },
   {
+    name: 'check:android-jvm-modules',
+    kind: 'correctness',
+    cmd: node('check-android-jvm-modules.mjs'),
+    catches:
+      'an Android module with tracked JVM tests that the CI unit-test step or test:android:unit never runs, so its tests run nowhere',
+  },
+  {
+    name: 'check:spawn-errors',
+    kind: 'correctness',
+    cmd: node('check-spawn-errors.mjs'),
+    catches:
+      'a spawnSync in a script an operator waits on a lock for that does not report why the command could not start, so the run ends with a bare exit 1 after the wait',
+  },
+  {
+    name: 'check:generated-files',
+    kind: 'correctness',
+    cmd: node('check-generated-files.mjs'),
+    catches:
+      'a file the landing regenerates that .gitattributes does not mark merge=regenerated, so two branches that each change it conflict as text',
+  },
+  {
     name: 'check:typed-mocks',
     kind: 'correctness',
-    paths: ['src/__tests__/', 'scripts/check-typed-mocks.mjs', 'scripts/lib/typedMocks.mjs'],
     cmd: node('check-typed-mocks.mjs'),
     catches:
       'a test that mocks the record backup export hook or the activity detail read without its typed factory, so a field added to the real type crashes every suite whose literal lacks it instead of failing the type check where the field is added',
@@ -91,7 +103,6 @@ const GUARDS = [
     kind: 'build',
     // It compiles Rust on a cold cache, which takes longer than the 120 s default on a CI runner.
     bound: 300,
-    paths: ['modules/veloqrs/', 'src/', 'package.json'],
     cmd: node('check-bindings-fresh.mjs'),
     catches:
       'stale generated bindings after a Rust signature or doc comment changes its UniFFI checksum',
@@ -99,7 +110,6 @@ const GUARDS = [
   {
     name: 'check:apple-crypto',
     kind: 'build',
-    paths: ['modules/veloqrs/rust/', 'scripts/check-apple-crypto.mjs', 'scripts/lib/'],
     cmd: node('check-apple-crypto.mjs'),
     catches:
       'an Apple build carrying its own copy of a DTLS cipher for the remote link, or its own SHA-256 and HMAC for the pairing proof',
@@ -107,7 +117,6 @@ const GUARDS = [
   {
     name: 'check:export-compliance',
     kind: 'correctness',
-    paths: ['app.json', 'app.config.js', 'scripts/check-export-compliance.mjs', 'scripts/lib/'],
     cmd: node('check-export-compliance.mjs'),
     catches:
       "a store build that is asked the encryption question at every upload because the declaration is missing, or one declaring non-exempt encryption for standard TLS and DTLS that protect only the app's own traffic",
@@ -117,7 +126,6 @@ const GUARDS = [
     kind: 'build',
     // It compiles Rust on a cold cache, which takes longer than the 120 s default on a CI runner.
     bound: 300,
-    paths: ['modules/veloqrs/rust/tracematch', 'scripts/check-tracematch-docs.mjs', 'scripts/lib/'],
     cmd: node('check-tracematch-docs.mjs'),
     catches:
       "a tracematch doc link to a renamed, moved or private item, which passes every local gate and fails the doc step of tracematch's own CI",
@@ -145,12 +153,6 @@ const GUARDS = [
   {
     name: 'check:matchfile-targets',
     kind: 'correctness',
-    paths: [
-      'app.json',
-      'config/fastlane/Matchfile',
-      'src/plugins/',
-      'scripts/check-matchfile-targets.mjs',
-    ],
     cmd: node('check-matchfile-targets.mjs'),
     catches:
       'an iOS extension or watch app added by a plugin whose bundle id is missing from the Matchfile, so App Store signing fails at the release step',
@@ -165,9 +167,9 @@ const GUARDS = [
   {
     name: 'check:licences',
     kind: 'correctness',
-    cmd: node('check-license-coverage.mjs'),
+    cmd: node('check-licence-coverage.mjs'),
     catches:
-      'a direct shipped dependency missing its in-app licence or repository and notice entry',
+      'a direct shipped dependency missing its in-app licence or repository and notice entry, or a released binary or wheel dependency missing from the notice binaries section',
   },
   {
     name: 'check:font-licences',
@@ -191,7 +193,7 @@ const GUARDS = [
       'a web view library upgrade that renames or changes a private hook the tile overrides replace, which still compiles and drops tiles or the crash client',
   },
   {
-    name: 'check:expo',
+    name: 'check:expo-sdk',
     kind: 'correctness',
     cmd: node('check-expo-sdk.mjs'),
     catches: 'an Expo package on a different SDK major than expo, which breaks the native build',
@@ -231,7 +233,7 @@ const GUARDS = [
       'the forced render crash receiver or launch argument reaching a release build, which lets any launch open the crash screen',
   },
   {
-    name: 'check:private-data',
+    name: 'check:no-private-data',
     kind: 'correctness',
     cmd: ['bash', 'scripts/check-no-private-data.sh', '--all'],
     catches:
@@ -240,7 +242,6 @@ const GUARDS = [
   {
     name: 'check:oauth-proxy-types',
     kind: 'correctness',
-    paths: ['oauth-proxy/', 'scripts/check-oauth-proxy-types.mjs', 'scripts/lib/'],
     cmd: node('check-oauth-proxy-types.mjs'),
     catches:
       'a type error in the OAuth proxy, its own package that no other local gate typechecks, which fails CI on the next push',
@@ -273,13 +274,13 @@ const GUARDS = [
       'request logging switched on for the auth worker, or a console call outside its fault module, which would keep who connected or a token, state or id',
   },
   {
-    name: 'config:sports:check',
+    name: 'check:sports',
     kind: 'correctness',
     cmd: tsx('generate-sport-taxonomy.ts', '--check'),
     catches: 'the generated sport taxonomy drifting from its Rust source',
   },
   {
-    name: 'config:trend:check',
+    name: 'check:trend',
     kind: 'correctness',
     cmd: tsx('generate-trend-table.ts', '--check'),
     catches: 'the generated trend table drifting from its Rust source',
@@ -287,7 +288,6 @@ const GUARDS = [
   {
     name: 'ffi:reach',
     kind: 'correctness',
-    paths: ['modules/veloqrs/', 'src/', 'package.json'],
     cmd: tsx('ffi-usage-report.ts', '--check'),
     catches:
       'an engine export no TypeScript caller reaches and no list accounts for, or a list row for an export that is now called or gone, an EngineClient method no production code calls, left for the next caller to reach for a fact a screen read already serves, or an engine method only tests call, or none call, that the checked-in list does not account for',
@@ -295,11 +295,6 @@ const GUARDS = [
   {
     name: 'lint:engine-client-forwards',
     kind: 'style',
-    paths: [
-      'modules/veloqrs/src/EngineClient.ts',
-      'scripts/lint-engine-client-forwards.mjs',
-      'scripts/lib/',
-    ],
     cmd: node('lint-engine-client-forwards.mjs'),
     catches:
       'a client member that only hands itself to a delegate, a second door to a function the bound namespace already exports',
@@ -307,12 +302,6 @@ const GUARDS = [
   {
     name: 'check:gallery-coverage',
     kind: 'style',
-    paths: [
-      'src/shared/ui/index.ts',
-      'src/shared/gallery/',
-      'scripts/check-gallery-coverage.mjs',
-      'scripts/lib/galleryCoverage.mjs',
-    ],
     cmd: node('check-gallery-coverage.mjs'),
     catches:
       'a shared UI component added with no gallery entry, so the design discussion has no picture of it and the gallery drifts the way the screen captures did',
@@ -320,44 +309,20 @@ const GUARDS = [
   {
     name: 'lint:connect-css',
     kind: 'style',
-    paths: ['web/connect/'],
     cmd: node('lint-connect-css.mjs'),
     catches:
       'a colour, a spacing, radius, border or font-size length, or a z-index number written into the connect page past the generated token file, so the page drifts from the app and a dialog paints under a sticky header',
   },
   {
-    name: 'lint:connect-toggle-controls',
-    kind: 'style',
-    paths: ['web/connect/ui/', 'scripts/lint-connect-toggle-controls.mjs', 'scripts/lib/'],
-    cmd: node('lint-connect-toggle-controls.mjs'),
-    catches:
-      'a filter chip or a segmented control drawn from the kit button again, so a choice shares a variant with the page actions and reads as one',
-  },
-  {
     name: 'lint:connect-data-attributes',
     kind: 'correctness',
-    paths: [
-      'web/connect/',
-      'src/__tests__/',
-      'scripts/lint-connect-data-attributes.mjs',
-      'scripts/connect-data-attributes-baseline.json',
-      'scripts/lib/',
-    ],
     cmd: node('lint-connect-data-attributes.mjs'),
     catches:
       'a state flag a connect page sets on an element that no stylesheet, test or lookup reads, so the state is set and never shown',
   },
   {
-    name: 'lint:connect-new-tab',
-    kind: 'correctness',
-    paths: ['web/connect/', 'scripts/lint-connect-new-tab.mjs', 'scripts/lib/'],
-    cmd: node('lint-connect-new-tab.mjs'),
-    catches: 'a link that opens a new tab without telling the athlete',
-  },
-  {
     name: 'lint:connect-day-format',
     kind: 'correctness',
-    paths: ['web/connect/', 'scripts/lint-connect-day-format.mjs', 'scripts/lib/'],
     cmd: node('lint-connect-day-format.mjs'),
     catches:
       'a connect page that prints an ISO day in a table cell, an axis or a palette row beside days the page locale writes, so one page shows two date formats',
@@ -365,7 +330,6 @@ const GUARDS = [
   {
     name: 'lint:connect-css-elements',
     kind: 'style',
-    paths: ['web/connect/', 'scripts/lint-connect-css-elements.mjs', 'scripts/lib/'],
     cmd: node('lint-connect-css-elements.mjs'),
     catches:
       'a page stylesheet naming a kit `ui-` class, so a component is styled in two places, or a bare svg, section, table, td or th, which restyles every such element on the page, so a kit chart stretches to its card and a kit table shrink-wraps',
@@ -373,7 +337,6 @@ const GUARDS = [
   {
     name: 'lint:connect-contrast',
     kind: 'correctness',
-    paths: ['web/connect/', 'scripts/lint-connect-contrast.mjs', 'scripts/lib/'],
     cmd: node('lint-connect-contrast.mjs'),
     catches:
       'a text or link colour under 4.5:1 on a connect ground in either scheme, such as a link that read the button fill and drew 3.8:1 on the dark page',
@@ -434,7 +397,7 @@ const GUARDS = [
       'a lazily required name missing from its module, which typechecks as any and throws at runtime',
   },
   {
-    name: 'lint:muscle-polygons',
+    name: 'check:muscle-polygons',
     kind: 'correctness',
     cmd: node('generate-muscle-polygons.mjs', '--check'),
     catches:
@@ -487,7 +450,7 @@ const GUARDS = [
     catches: 'a generated file a fresh clone cannot regenerate going untracked',
   },
   {
-    name: 'config:activity-window:check',
+    name: 'check:activity-window',
     kind: 'correctness',
     cmd: node('generate-activity-window.mjs', '--check'),
     catches:
@@ -496,10 +459,7 @@ const GUARDS = [
   {
     name: 'lint:engine-surface',
     kind: 'correctness',
-    paths: ['modules/veloqrs/', 'src/', 'package.json'],
-    // Through npm, so the ceiling stays in the one place the ratchet tells you to
-    // lower it.
-    cmd: ['npm', 'run', '--silent', 'lint:engine-surface'],
+    cmd: node('lint-engine-surface.mjs'),
     catches: 'a new store, giving a fact a second reader',
   },
   {
@@ -567,7 +527,6 @@ const GUARDS = [
   {
     name: 'lint:connect-theme-subset',
     kind: 'style',
-    paths: ['web/connect/', 'src/theme/', 'scripts/lint-connect-theme-subset.mjs', 'scripts/lib/'],
     cmd: node('lint-connect-theme-subset.mjs'),
     catches:
       'a native import reaching the connect page theme subset, which a browser bundle cannot load',
@@ -582,7 +541,6 @@ const GUARDS = [
   {
     name: 'lint:intervals-paths',
     kind: 'style',
-    paths: ['modules/veloqrs/rust/veloqrs/', 'scripts/lib/', 'scripts/lint-intervals-paths.mjs'],
     cmd: node('lint-intervals-paths.mjs'),
     catches:
       'an intervals.icu request built outside the endpoint module, which a second data source could not be put behind',
@@ -590,7 +548,6 @@ const GUARDS = [
   {
     name: 'lint:intervals-source',
     kind: 'style',
-    paths: ['modules/veloqrs/rust/veloqrs/', 'scripts/lib/', 'scripts/lint-intervals-source.mjs'],
     cmd: node('lint-intervals-source.mjs'),
     catches:
       'an intervals.icu request that calls the endpoint module past the session, or the intervals.icu session named past the live source owner, bypassing the source boundary a second data source is put behind',
@@ -611,7 +568,6 @@ const GUARDS = [
   {
     name: 'lint:link-serialize',
     kind: 'style',
-    paths: ['modules/veloqrs/rust/veloqrs/', 'scripts/lib/', 'scripts/lint-link-serialize.mjs'],
     cmd: node('lint-link-serialize.mjs'),
     catches:
       'a uniffi::Record or Enum without serde::Serialize, or a Vec<u8> field without the base64 helper, which the link protocol would then refuse or bloat',
@@ -621,7 +577,7 @@ const GUARDS = [
     kind: 'correctness',
     cmd: node('lint-point-shapes.mjs'),
     catches:
-      'a local copy of the track point type that stops following LatLng when a field is added or renamed',
+      'a local copy of the track point type that stops following LatLng when a field is added or renamed, or a bare lat/lng shape declared beside LatLngShort, which typechecks and ignores a change to it',
   },
   {
     name: 'lint:setting-keys',
@@ -631,17 +587,8 @@ const GUARDS = [
       'a key written through setSetting that the settings migration does not copy, so an upgrade silently drops that preference',
   },
   {
-    name: 'lint:maestro-open-link',
-    kind: 'style',
-    paths: ['.maestro/', 'scripts/lint-maestro-open-link.mjs', 'scripts/lib/'],
-    cmd: node('lint-maestro-open-link.mjs'),
-    catches:
-      'a Maestro flow following a deep link with a one-shot tap on the iOS open-in-app sheet, which a late sheet outlives so the flow asserts its screen behind the sheet',
-  },
-  {
     name: 'lint:maestro-strip-tap',
     kind: 'style',
-    paths: ['.maestro/', 'scripts/lint-maestro-strip-tap.mjs', 'scripts/lib/'],
     cmd: node('lint-maestro-strip-tap.mjs'),
     catches:
       'a Maestro flow tapping the insights Sections tab while the screen is still resizing, so the tap lands on the search field and the section list never appears',
@@ -649,7 +596,6 @@ const GUARDS = [
   {
     name: 'lint:maestro-capture-debug',
     kind: 'style',
-    paths: ['.maestro/', 'scripts/lint-maestro-capture-debug.mjs', 'scripts/lib/'],
     cmd: node('lint-maestro-capture-debug.mjs'),
     catches:
       'a store capture shot taken with debug mode on, putting the repost buttons into the listing set, or a debug-mode switch-off that is missed without the run noticing',
@@ -657,7 +603,6 @@ const GUARDS = [
   {
     name: 'lint:maestro-debug-switch',
     kind: 'style',
-    paths: ['.maestro/', 'scripts/lint-maestro-debug-switch.mjs', 'scripts/lib/'],
     cmd: node('lint-maestro-debug-switch.mjs'),
     catches:
       'a Maestro flow tapping the debug switch under the version line before scrolling to it, so the switch reads as not found below the fold and the flow stops at the tap',
@@ -665,7 +610,6 @@ const GUARDS = [
   {
     name: 'lint:maestro-store-shots',
     kind: 'style',
-    paths: ['.maestro/', 'scripts/lint-maestro-store-shots.mjs', 'scripts/lib/'],
     cmd: node('lint-maestro-store-shots.mjs'),
     catches:
       'a store shot that no longer shows what its headline claims: a section page that is not the notified section, an insights shot with no insight opened to its method, or a recording shot taken before the ride has covered distance',
@@ -786,7 +730,7 @@ const GUARDS = [
       'a commit raising --max-warnings beside the warnings that fill it, or an ESLint cache in the node_modules every worktree shares',
   },
   {
-    name: 'lint:jest-mocks',
+    name: 'lint:jest-mock-partial',
     kind: 'correctness',
     cmd: node('lint-jest-mock-partial.mjs'),
     catches:
@@ -899,7 +843,7 @@ const GUARDS = [
     kind: 'correctness',
     cmd: node('lint-source-rules.mjs'),
     catches:
-      'a source rule broken, each failing rule printed under its own name with what it catches: translations joined or counted by hand, a wait drawn without motion or a second spinner, a hand-rolled header, a text colour that dims or drops its dark counterpart, a screen with two owners of one fact, a shared import cycle, a missing accessibility role, a geocoder, or a locale key nobody reads. Reads the union of their paths once and parses each file once',
+      'a source rule broken, each failing rule printed under its own name with what it catches: translations joined or counted by hand, a wait drawn without motion or a second spinner, a hand-rolled header, a text colour that dims or drops its dark counterpart, a screen with two owners of one fact, a shared import cycle, a missing accessibility role, a geocoder, or a locale key nobody reads, a connect page new tab, icon-only button, role="alert", duplicate screen title or retired term, a filter chip drawn from the kit button, or a Maestro flow bare openLink. Reads the union of their paths once and parses each file once',
   },
   {
     name: 'lint:prose',
@@ -911,7 +855,6 @@ const GUARDS = [
   {
     name: 'lint:question-titles',
     kind: 'style',
-    paths: ['src/i18n/locales/', 'scripts/lib/', 'scripts/lint-question-titles.mjs'],
     cmd: node('lint-question-titles.mjs'),
     catches:
       'a settings group header or info title phrased as a clause opening with a question word where a noun belongs',
@@ -919,14 +862,12 @@ const GUARDS = [
   {
     name: 'lint:sentence-case',
     kind: 'style',
-    paths: ['src/i18n/locales/', 'scripts/lib/', 'scripts/lint-sentence-case.mjs'],
     cmd: node('lint-sentence-case.mjs'),
     catches: 'a Title Case label beside sentence-case ones, so one term reads two ways',
   },
   {
     name: 'lint:locale-ellipsis',
     kind: 'style',
-    paths: ['src/i18n/locales/', 'scripts/lib/', 'scripts/lint-locale-ellipsis.mjs'],
     cmd: node('lint-locale-ellipsis.mjs'),
     catches:
       'three full stops written for an ellipsis in a locale value, which a line that adds its own then doubles',
@@ -953,7 +894,6 @@ const GUARDS = [
   {
     name: 'lint:translation-keys',
     kind: 'correctness',
-    paths: ['src/', 'web/connect/', 'scripts/lib/', 'scripts/lint-translation-keys.mjs'],
     cmd: node('lint-translation-keys.mjs'),
     catches:
       'a source file passing `t` a key the reference bundle lacks, so the screen shows the key path where a label belongs',
@@ -961,7 +901,6 @@ const GUARDS = [
   {
     name: 'lint:locale-capitals',
     kind: 'style',
-    paths: ['src/i18n/locales/', 'scripts/lib/', 'scripts/lint-locale-capitals.mjs'],
     cmd: node('lint-locale-capitals.mjs'),
     catches: 'a label stored in capitals, so the style and the string both claim the case',
   },
@@ -980,12 +919,6 @@ const GUARDS = [
   {
     name: 'lint:exhaustive-deps-disables',
     kind: 'style',
-    paths: [
-      'src/',
-      'modules/veloqrs/src/',
-      'scripts/lint-exhaustive-deps-disables.mjs',
-      'scripts/lib/',
-    ],
     cmd: node('lint-exhaustive-deps-disables.mjs'),
     catches:
       'an exhaustive-deps disable with no stated reason for omitting a dependency, or any disable in an effect that rebuilds its list from a key',
@@ -993,14 +926,13 @@ const GUARDS = [
   {
     name: 'lint:feature-imports',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-feature-imports.mjs', 'scripts/lib/'],
     cmd: node('lint-feature-imports.mjs'),
-    catches: 'a new deep import between features, past the recorded baseline',
+    catches:
+      'a new deep import between features, or a new import or require from src/shared into src/features, past the recorded baseline',
   },
   {
     name: 'lint:window-dimensions',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-window-dimensions.mjs', 'scripts/lib/'],
     cmd: node('lint-window-dimensions.mjs'),
     catches: 'a static Dimensions read that ignores rotation and split screen',
   },
@@ -1009,6 +941,13 @@ const GUARDS = [
     kind: 'correctness',
     cmd: node('lint-chart-window-width.mjs'),
     catches: 'a chart sized from the window overflows a sheet or pane narrower than the window',
+  },
+  {
+    name: 'lint:chart-heights',
+    kind: 'style',
+    cmd: node('lint-chart-heights.mjs'),
+    catches:
+      "a chart, plot or sparkline given a numeric height, or a chart height constant set to a number, outside the chartHeight family, so plot sizes drift per file instead of following the chart's job",
   },
   {
     name: 'lint:route-default-exports',
@@ -1025,17 +964,8 @@ const GUARDS = [
       'a tsconfig path alias left pointing at a deleted directory, which reads as a real location and resolves nothing',
   },
   {
-    name: 'lint:point-shape',
-    kind: 'style',
-    paths: ['src/', 'modules/veloqrs/src/', 'scripts/lint-point-shape.mjs', 'scripts/lib/'],
-    cmd: node('lint-point-shape.mjs'),
-    catches:
-      'a second lat/lng point declaration, which typechecks beside LatLngShort and ignores a change to it',
-  },
-  {
     name: 'lint:generated-name-aliases',
     kind: 'style',
-    paths: ['modules/veloqrs/src/', 'scripts/lint-generated-name-aliases.mjs', 'scripts/lib/'],
     cmd: node('lint-generated-name-aliases.mjs'),
     catches:
       'a generated engine export renamed on its way out of the veloqrs barrel, so one export has two names and every stub mirrors one',
@@ -1043,7 +973,6 @@ const GUARDS = [
   {
     name: 'lint:retired-names',
     kind: 'style',
-    paths: ['src/', 'modules/veloqrs/', 'scripts/lint-retired-names.mjs', 'scripts/lib/'],
     cmd: node('lint-retired-names.mjs'),
     catches:
       'the removed activity retention path coming back by name, in the store, the engine or the stream window comment',
@@ -1051,14 +980,12 @@ const GUARDS = [
   {
     name: 'lint:verdict-palette',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-verdict-palette.mjs', 'scripts/lib/'],
     cmd: node('lint-verdict-palette.mjs'),
     catches: 'a verdict colour outside the shared palette',
   },
   {
     name: 'lint:mark-contrast',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-mark-contrast.mjs', 'scripts/lib/'],
     cmd: node('lint-mark-contrast.mjs'),
     catches:
       'success or warning used as a text, border or icon colour, below the contrast a mark needs',
@@ -1066,7 +993,6 @@ const GUARDS = [
   {
     name: 'lint:press-feedback',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-press-feedback.mjs', 'scripts/lib/'],
     cmd: node('lint-press-feedback.mjs'),
     catches:
       'a new press target that shows no focus ring, a pressable with no pressed state, a rendered Touchable control, a press wrapper that skips the platform press answer, or an icon glyph that takes a press itself',
@@ -1077,6 +1003,13 @@ const GUARDS = [
     cmd: node('lint-canvas-owner.mjs'),
     catches:
       'a Skia canvas sized from layout or data growing past the GPU texture limit, which aborts the Android render thread with Invalid GrBackendTexture and kills the app',
+  },
+  {
+    name: 'lint:track-preview-owner',
+    kind: 'correctness',
+    cmd: node('lint-track-preview-owner.mjs'),
+    catches:
+      'a screen drawing a route or section shape with its own Svg polyline instead of TrackPreview',
   },
   {
     name: 'lint:navigation-haptics',
@@ -1093,6 +1026,19 @@ const GUARDS = [
       'a row in a map sheet card that pushes a detail screen, opening a second screen with its own sheet stacked over the first',
   },
   {
+    name: 'lint:navigation-casts',
+    kind: 'correctness',
+    cmd: node('lint-navigation-casts.mjs'),
+    catches:
+      'a cast route at a navigation call, which compiles after the file it names is renamed or deleted',
+  },
+  {
+    name: 'lint:sheet-card-ground',
+    kind: 'style',
+    cmd: node('lint-sheet-card-ground.mjs'),
+    catches: 'a card ground drawn inside a sheet body',
+  },
+  {
     name: 'lint:gesture-callbacks',
     kind: 'correctness',
     cmd: node('lint-gesture-callbacks.mjs'),
@@ -1102,14 +1048,12 @@ const GUARDS = [
   {
     name: 'lint:hold-durations',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-hold-durations.mjs', 'scripts/lib/'],
     cmd: node('lint-hold-durations.mjs'),
     catches: 'a local hold drifting from its preview, deliberate or confirm class',
   },
   {
     name: 'lint:tap-targets',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-tap-targets.mjs', 'scripts/lib/'],
     cmd: node('lint-tap-targets.mjs'),
     catches:
       'an explicitly undersized pressable with no hit slop, or a literal hit slop that lets a target drift under the platform minimum',
@@ -1117,7 +1061,6 @@ const GUARDS = [
   {
     name: 'lint:rgba',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-rgba-literals.mjs', 'scripts/lib/'],
     cmd: node('lint-rgba-literals.mjs'),
     catches: 'a colour literal outside the theme tokens',
   },
@@ -1128,24 +1071,6 @@ const GUARDS = [
     // tsconfig.json and the scripts and modules its imports pull in. Tests are exempt from the
     // count, and the JavaScript the tests read is not checked, so neither is listed. A landing
     // that changes none of these cannot move the count.
-    paths: [
-      'src/',
-      'web/',
-      'modules/veloq-',
-      'modules/veloqrs/src/',
-      'oauth-proxy/src/',
-      'scripts/lib/',
-      'scripts/store-',
-      'scripts/connect-',
-      'scripts/site-copy.ts',
-      'scripts/validate-store-metadata.ts',
-      'scripts/lint-unchecked-index.mjs',
-      'scripts/unchecked-index-baseline.json',
-      'app.json',
-      'package.json',
-      'package-lock.json',
-      'tsconfig',
-    ],
     // It runs tsc over the whole tree. On a 32-core host with no device build running, cold (no
     // incremental build info) it took 73.5 s and 88.1 s at a 1-minute load of 11 to 14, and warm
     // 9.3 s and 7.3 s at a load of 21. Beside a debug device build (Gradle assembleDebug and the
@@ -1159,54 +1084,15 @@ const GUARDS = [
       'a new index read that can be undefined, in a directory whose count under noUncheckedIndexedAccess only falls, and reads the whole tree',
   },
   {
-    name: 'lint:connect-page-titles',
-    kind: 'style',
-    paths: ['web/connect/pages/', 'scripts/lint-connect-page-titles.mjs', 'scripts/lib/'],
-    cmd: node('lint-connect-page-titles.mjs'),
-    catches:
-      'a connect page drawing its own screen name as an h1 or h2 under the top bar, which already shows it, so the title appears twice',
-  },
-  {
-    name: 'lint:connect-terms',
-    kind: 'correctness',
-    paths: ['src/i18n/locales/en-GB.json', 'scripts/lint-connect-terms.mjs'],
-    cmd: node('lint-connect-terms.mjs'),
-    catches:
-      'a retired Connect term (ride for an activity, passes, attempts or visits for a count) reappears in a connectPage string',
-  },
-  {
     name: 'lint:connect-bare-controls',
     kind: 'style',
-    paths: [
-      'web/connect/',
-      'scripts/connect-bare-controls-baseline.json',
-      'scripts/lint-connect-bare-controls.mjs',
-      'scripts/lib/',
-    ],
     cmd: node('lint-connect-bare-controls.mjs'),
     catches:
       'a bare button, select or input in a connect page file instead of the kit in web/connect/ui, so controls differ page to page',
   },
   {
-    name: 'lint:connect-icon-buttons',
-    kind: 'correctness',
-    paths: ['web/connect/', 'scripts/lint-connect-icon-buttons.mjs', 'scripts/lib/'],
-    cmd: node('lint-connect-icon-buttons.mjs'),
-    catches:
-      'an icon-only control shipped with no visible name, or a typed glyph standing in for an icon',
-  },
-  {
-    name: 'lint:connect-alert-owner',
-    kind: 'style',
-    paths: ['web/connect/', 'scripts/lint-connect-alert-owner.mjs', 'scripts/lib/'],
-    cmd: node('lint-connect-alert-owner.mjs'),
-    catches:
-      'a refusal drawn as plain muted text with no tone or icon, because a page wrote role="alert" itself instead of using Alert from web/connect/ui',
-  },
-  {
     name: 'lint:connect-mantine',
     kind: 'correctness',
-    paths: ['web/connect/', 'scripts/lint-connect-mantine.mjs', 'scripts/lib/'],
     cmd: node('lint-connect-mantine.mjs'),
     catches:
       "a Mantine import outside web/connect/ui, or ColorSchemeScript, an inline script the page's strict script-src blocks so the page boots without its colour scheme",
@@ -1214,12 +1100,6 @@ const GUARDS = [
   {
     name: 'lint:connect-i18n-namespaces',
     kind: 'correctness',
-    paths: [
-      'web/connect/',
-      'src/i18n/locales/',
-      'scripts/lint-connect-i18n-namespaces.mjs',
-      'scripts/lib/',
-    ],
     cmd: node('lint-connect-i18n-namespaces.mjs'),
     catches:
       'a connect page calling t() under a namespace its locale chunk does not carry, so the reader sees a raw translation key where the words belong, on a label, a toast or a confirm',
@@ -1227,15 +1107,19 @@ const GUARDS = [
   {
     name: 'lint:local-card-surfaces',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-local-card-surfaces.mjs', 'scripts/lib/'],
     cmd: node('lint-local-card-surfaces.mjs'),
     catches:
       'a component drawing its own rounded card surface or card elevation instead of rendering Card, which gives its card a different edge from the cards beside it',
   },
   {
+    name: 'lint:card-shadow',
+    kind: 'style',
+    cmd: node('lint-card-shadow.mjs'),
+    catches: "a card shadow on a card that is not one of the feed's tap-to-open cards",
+  },
+  {
     name: 'lint:hand-rolled-buttons',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-hand-rolled-buttons.mjs', 'scripts/lib/'],
     cmd: node('lint-hand-rolled-buttons.mjs'),
     catches:
       "a new hand-built button instead of the shared one, or Paper's IconButton, which takes no label and reaches a screen reader unnamed",
@@ -1243,7 +1127,6 @@ const GUARDS = [
   {
     name: 'lint:heading-tokens',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-heading-tokens.mjs', 'scripts/lib/'],
     cmd: node('lint-heading-tokens.mjs'),
     catches:
       'a title styled as a section or card title by hand, with no header role for heading navigation',
@@ -1251,7 +1134,6 @@ const GUARDS = [
   {
     name: 'lint:icon-sizes',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-icon-sizes.mjs', 'scripts/lib/'],
     cmd: node('lint-icon-sizes.mjs'),
     catches:
       "an icon drawn at a size the guide does not have, so one screen's glyph reads larger than its neighbour's",
@@ -1259,7 +1141,6 @@ const GUARDS = [
   {
     name: 'lint:row-chevrons',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-row-chevrons.mjs', 'scripts/lib/'],
     cmd: node('lint-row-chevrons.mjs'),
     catches:
       'a disclosure chevron or typed › drawn beside the shared Row, or one on a row that acts rather than opens',
@@ -1267,7 +1148,6 @@ const GUARDS = [
   {
     name: 'lint:single-line-text',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-single-line-text.mjs', 'scripts/lib/'],
     cmd: node('lint-single-line-text.mjs'),
     catches:
       'a number, date or name held to one line and cut off with an ellipsis, past the recorded baseline, instead of shrinking through FitText or wrapping through NameText',
@@ -1275,22 +1155,25 @@ const GUARDS = [
   {
     name: 'lint:button-row-siblings',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-button-row-siblings.mjs', 'scripts/lib/'],
     cmd: node('lint-button-row-siblings.mjs'),
     catches:
       'a new row of flex: 1 Button siblings outside ButtonRow, which breaks a label inside a word when a share is narrower than its longest word',
   },
   {
+    name: 'lint:settings-cards',
+    kind: 'style',
+    cmd: node('lint-settings-cards.mjs'),
+    catches: 'a settings card drawn edge to edge or flush against the next',
+  },
+  {
     name: 'lint:empty-state-styles',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-empty-state-styles.mjs', 'scripts/lib/'],
     cmd: node('lint-empty-state-styles.mjs'),
     catches: 'a new hand-rolled empty state style instead of the shared EmptyState',
   },
   {
     name: 'lint:font-size-pluck',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-font-size-pluck.mjs', 'scripts/lib/'],
     cmd: node('lint-font-size-pluck.mjs'),
     catches:
       "a text style built from one role's size, line height or weight and the rest set by hand, which drops the role's tracking and figures",
@@ -1298,7 +1181,6 @@ const GUARDS = [
   {
     name: 'lint:floor-type-styles',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-floor-type-styles.mjs', 'scripts/lib/'],
     cmd: node('lint-floor-type-styles.mjs'),
     catches:
       'a sentence or a new label set at the 9 or 10px floor, except licence and attribution text',
@@ -1306,12 +1188,6 @@ const GUARDS = [
   {
     name: 'lint:style-literals',
     kind: 'style',
-    paths: [
-      'src/',
-      'scripts/lint-style-literals.mjs',
-      'scripts/style-size-geometry.json',
-      'scripts/lib/',
-    ],
     cmd: node('lint-style-literals.mjs'),
     catches:
       'a style value written by hand where a token in src/theme owns it, named by class with the rule it breaks: weight, line height, tracking, family, borders, strokes, icon sizes, shadows, opacity, tints, layers, motion, sizes, containers, badges, theme imports, restated style shapes and layout constants',
@@ -1319,7 +1195,6 @@ const GUARDS = [
   {
     name: 'check:style-owners',
     kind: 'style',
-    paths: ['src/', 'scripts/check-style-owners.mjs', 'scripts/run-guards.mjs', 'scripts/lib/'],
     cmd: node('check-style-owners.mjs'),
     catches:
       'a style property key with no token owner in src/theme and no guard, so a new class of style value arrives unowned',
@@ -1333,14 +1208,12 @@ const GUARDS = [
   {
     name: 'lint:modal-sheets',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-modal-sheets.mjs', 'scripts/lib/'],
     cmd: node('lint-modal-sheets.mjs'),
     catches: 'a hand-built Modal sheet instead of a formSheet route',
   },
   {
     name: 'lint:react-native-text',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-react-native-text.mjs', 'scripts/lib/'],
     cmd: node('lint-react-native-text.mjs'),
     catches:
       "a new react-native Text, which skips the Material 3 type and colour defaults Android takes from Paper's",
@@ -1354,14 +1227,12 @@ const GUARDS = [
   {
     name: 'lint:sheet-headers',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-sheet-headers.mjs', 'scripts/lib/'],
     cmd: node('lint-sheet-headers.mjs'),
     catches: 'a sheet route drawing its own title row and dismissal instead of SheetHeader',
   },
   {
     name: 'lint:roleless-pressables',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-roleless-pressables.mjs', 'scripts/lib/'],
     cmd: node('lint-roleless-pressables.mjs'),
     catches:
       'a new press target outside the shared ui, an icon taking a press among them, that a screen reader announces with no role, or one anywhere with a role and no label or text, announced as "button" alone',
@@ -1383,7 +1254,6 @@ const GUARDS = [
   {
     name: 'lint:light-only-roles',
     kind: 'style',
-    paths: ['src/', 'scripts/lint-light-only-roles.mjs', 'scripts/lib/'],
     cmd: node('lint-light-only-roles.mjs'),
     catches:
       'a bare light primary drawn on a dark ground, or a raw brand ramp step read outside the theme, in a file whose count only falls',
@@ -1454,24 +1324,23 @@ const GUARDS = [
   {
     name: 'lint:test-placement',
     kind: 'style',
-    paths: [
-      'src/__tests__/',
-      'config/suite-ceilings.json',
-      'config/jest.tooling.js',
-      'scripts/lint-test-placement.mjs',
-      'scripts/lib/',
-    ],
     cmd: node('lint-test-placement.mjs'),
     catches:
       'a per-bug test file, a second test file for a unit that already has one, a test that matches the text of a source file, or an app-side Jest file count that grows back',
   },
   {
-    name: 'lint:guard-count',
-    kind: 'style',
-    paths: ['config/suite-ceilings.json', 'scripts/run-guards.mjs', 'scripts/lint-guard-count.mjs'],
-    cmd: node('lint-guard-count.mjs'),
+    name: 'lint:test-tree-git',
+    kind: 'correctness',
+    cmd: node('lint-test-tree.mjs', '--rules', 'git'),
     catches:
-      'a landing set that grows past its ceiling with no guard retired or merged, so every landing and CI run pays for checks nobody counted',
+      'a test that runs git or a script that reads git without the environment gitFreeEnv builds, which writes the real index when a hook runs the suite, and a count of such spawns that grows back',
+  },
+  {
+    name: 'lint:test-tree',
+    kind: 'style',
+    cmd: node('lint-test-tree.mjs', '--rules', 'style'),
+    catches:
+      'an app suite naming a tooling path, a test mocking the engine binding with its own object instead of the shared stub, or a test writing a fixture under src/ that other gates scan',
   },
   {
     name: 'check:no-install-gate',
@@ -1484,15 +1353,9 @@ const GUARDS = [
 
 const SETS = {
   commit: ['correctness', 'data'],
-  data: ['data'],
-  landing: ['correctness', 'data', 'style'],
-  land: ['correctness', 'data', 'style', 'environment', 'build', 'merge'],
-  all: ['correctness', 'data', 'style', 'environment', 'build', 'merge'],
+  all: ['correctness', 'data', 'style', 'environment', 'build'],
   environment: ['environment'],
 };
-
-// The sets the land gates run, which skip a guard whose paths the landing does not touch.
-const SCOPED_SETS = new Set(['land', 'data', 'landing']);
 
 // The lines git prints for `args`, run without the environment a hook hands down.
 function gitLines(...args) {
@@ -1545,13 +1408,12 @@ for (const [signal, status] of [
 // One run of a guard as a process group of its own, so the bound kills the guard and the
 // processes it started together. The bound settles the run without waiting for the pipes to
 // close, since a child that escaped the group could hold them open.
-function attempt(guard, set) {
+function attempt(guard) {
   return new Promise((resolve) => {
     const [bin, ...args] = guard.cmd;
     const started = Date.now();
     const child = spawn(bin, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, VELOQ_GUARD_SET: set },
       detached: true,
     });
     live.add(child.pid);
@@ -1577,37 +1439,19 @@ function attempt(guard, set) {
 
 // A freeze is retried once, since a guard frozen before its script starts has judged nothing.
 // A rule failure is not retried.
-async function run(guard, set) {
-  let result = await attempt(guard, set);
+async function run(guard) {
+  let result = await attempt(guard);
   for (let retry = 0; retry < TIMEOUT_RETRIES && result.timedOut; retry++) {
-    result = { ...(await attempt(guard, set)), retried: true };
+    result = { ...(await attempt(guard)), retried: true };
   }
   return result;
 }
 
-// The files the landing changes, or null when the range cannot be read: no base, a base
-// the repository lacks, or not a repository. Then every guard runs. The working tree and its
-// untracked files count too: a job's gate runs before its work is committed, and a landing's
-// tree is clean, so the two agree there.
-function landedPaths(base) {
-  if (!base) return null;
-  try {
-    return [
-      ...new Set([
-        ...gitLines('diff', '--name-only', base),
-        ...gitLines('ls-files', '-o', '--exclude-standard'),
-      ]),
-    ];
-  } catch {
-    return null;
-  }
-}
-
-async function runAll(guards, limit, set) {
+async function runAll(guards, limit) {
   const results = [];
   let next = 0;
   async function worker() {
-    while (next < guards.length) results.push(await run(guards[next++], set));
+    while (next < guards.length) results.push(await run(guards[next++]));
   }
   await Promise.all(Array.from({ length: Math.min(limit, guards.length) }, worker));
   return results;
@@ -1616,6 +1460,27 @@ async function runAll(guards, limit, set) {
 async function main() {
   const argv = process.argv.slice(2);
   const set = argv.includes('--set') ? argv[argv.indexOf('--set') + 1] : 'all';
+  if (argv.includes('--only')) {
+    const rest = argv.indexOf('--') < 0 ? [] : argv.slice(argv.indexOf('--') + 1);
+    const name = argv[argv.indexOf('--only') + 1];
+    const registry = argv.includes('--guards')
+      ? JSON.parse(readFileSync(argv[argv.indexOf('--guards') + 1], 'utf8'))
+      : GUARDS;
+    const guard = registry.find((g) => g.name === name);
+    if (!name || !guard) {
+      console.error(`run-guards: no guard named "${name ?? ''}", \`--list --set all\` names them`);
+      process.exit(2);
+    }
+    const [bin, ...args] = guard.cmd;
+    const result = spawnSync(bin, [...args, ...rest], {
+      stdio: 'inherit',
+    });
+    if (result.error) {
+      console.error(`run-guards: could not run ${bin}: ${result.error.message}`);
+      process.exit(1);
+    }
+    process.exit(result.status ?? 1);
+  }
   if (!SETS[set]) {
     console.error(
       `run-guards: unknown set "${set}", expected one of ${Object.keys(SETS).join(', ')}`
@@ -1625,9 +1490,6 @@ async function main() {
   const source = argv.includes('--guards')
     ? JSON.parse(readFileSync(argv[argv.indexOf('--guards') + 1], 'utf8'))
     : GUARDS;
-  // The landing set is the commit set and the style guards: a job's commit runs no hook, so a
-  // whole-tree guard the land gate left out reached main unjudged and then refused every commit
-  // and every hand landing made on top of it.
   const guards = source.filter((g) => SETS[set].includes(g.kind));
   if (argv.includes('--json')) {
     console.log(JSON.stringify(guards, null, 2));
@@ -1637,12 +1499,6 @@ async function main() {
     for (const g of guards) console.log(`${g.kind.padEnd(12)} ${g.name.padEnd(26)} ${g.catches}`);
     return;
   }
-  if (argv.includes('--planned')) {
-    const plan = planGuards(guards, landedPaths(process.env.VELOQ_MERGE_BASE));
-    for (const g of plan.run) console.log(g.name);
-    return;
-  }
-
   if (set === 'all') {
     const unstaged = unstagedPaths();
     if (unstaged.length > 0) {
@@ -1653,20 +1509,9 @@ async function main() {
     }
   }
 
-  let toRun = guards;
-  if (SCOPED_SETS.has(set)) {
-    const plan = planGuards(guards, landedPaths(process.env.VELOQ_MERGE_BASE));
-    toRun = plan.run;
-    for (const g of plan.skipped) {
-      console.log(
-        `run-guards: skipped ${g.name}, the landing touches none of ${g.paths.join(' ')}`
-      );
-    }
-  }
-
   const limit = guardWorkers();
   const started = Date.now();
-  const results = await runAll(toRun, limit, set);
+  const results = await runAll(guards, limit);
   const failed = results.filter((r) => r.code !== 0);
   for (const r of failed) {
     if (r.timedOut) {
@@ -1687,10 +1532,6 @@ async function main() {
   }
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   if (failed.length > 0) {
-    if (process.env.VELOQ_GUARD_KINDS_REPORT) {
-      const kinds = [...new Set(failed.map((r) => r.guard.kind))].sort();
-      writeFileSync(process.env.VELOQ_GUARD_KINDS_REPORT, `${kinds.join(' ')}\n`);
-    }
     console.error(
       `\nrun-guards: ${failed.length} of ${results.length} ${set} guards failed in ${seconds} s`
     );

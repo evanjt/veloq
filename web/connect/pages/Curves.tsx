@@ -11,7 +11,6 @@ import { CurveSet, type SetLine } from "../charts/CurveSet";
 import { compareLineColour } from "../charts/colours";
 import { DISTANCE_TICKS, DURATION_TICKS } from "../charts/scale";
 import {
-  CURVE_KINDS,
   KIND_SPORTS,
   addWindow,
   curveSetAsk,
@@ -19,7 +18,9 @@ import {
   curvesChoices,
   curvesQuery,
   figuresAt,
+  kindsOffered,
   lineOf,
+  owedOf,
   spanToken,
   windowPresets,
   type Answer,
@@ -45,7 +46,7 @@ import {
   Select,
 } from "../ui";
 import { PeriodPicker } from "../ui/PeriodPicker";
-import { useRead } from "../useRead";
+import { useQueries, useRead } from "../useRead";
 import type { FfiBestEffort } from "../schema";
 import type { PageProps } from "./types";
 
@@ -53,7 +54,7 @@ const distanceText = (metres: number) =>
   metres >= 1000 ? `${metres / 1000} km` : `${metres} m`;
 
 /** The text of a checkpoint figure: watts, beats a minute, or the time taken for a distance. */
-export function effortText(kind: CurveKind, effort: FfiBestEffort): string {
+function effortText(kind: CurveKind, effort: FfiBestEffort): string {
   if (kind === "pace")
     return effort.time === null ? "" : (clock(effort.time) ?? "");
   if (effort.value === null) return "";
@@ -61,7 +62,9 @@ export function effortText(kind: CurveKind, effort: FfiBestEffort): string {
 }
 
 export function CurvesPage({ route }: PageProps) {
-  const choices = curvesChoices(route);
+  const queries = useQueries();
+  const offered = kindsOffered((method) => queries.lists(method));
+  const choices = curvesChoices(route, offered);
   const now = useMemo(() => settledNow(), []);
   const key = JSON.stringify(choices);
   const windows = useMemo(
@@ -90,6 +93,7 @@ export function CurvesPage({ route }: PageProps) {
     <div id="curves" className="curves">
       <Header
         choices={choices}
+        kinds={offered}
         choose={choose}
         add={add}
         refused={refused}
@@ -113,6 +117,7 @@ export function CurvesPage({ route }: PageProps) {
 
 function Header(props: {
   choices: CurvesChoices;
+  kinds: readonly CurveKind[];
   choose: (next: Partial<CurvesChoices>) => void;
   add: (token: string) => void;
   refused: Refusal | null;
@@ -134,7 +139,7 @@ function Header(props: {
             hideLabel
             label={t("connectPage.compare.curve.label")}
             value={choices.kind}
-            options={CURVE_KINDS.map((value) => ({
+            options={props.kinds.map((value) => ({
               value,
               label: names[value],
             }))}
@@ -195,7 +200,7 @@ function Header(props: {
           {props.refused ? (
             <span role="status" data-note={`refused-${props.refused}`}>
               {props.refused === "full"
-                ? t("connectPage.curves.full", { max: 6 })
+                ? t("connectPage.curves.full", { count: 6 })
                 : t("connectPage.curves.duplicate")}
             </span>
           ) : null}
@@ -270,6 +275,7 @@ function Body(props: {
         >
           {lines.map((line, index) => {
             const empty = line.xs.length === 0;
+            const owed = owedOf(answer, index, kind);
             const hidden = off.includes(line.key);
             return (
               <li
@@ -299,6 +305,11 @@ function Body(props: {
                 {empty ? (
                   <span data-note="empty">
                     {t("connectPage.curves.emptyWindow")}
+                  </span>
+                ) : null}
+                {owed > 0 ? (
+                  <span data-note="owed">
+                    {t("connectPage.curves.owed", { count: owed })}
                   </span>
                 ) : null}
                 {index > 0 ? (
@@ -333,7 +344,7 @@ function Body(props: {
           onAt={setAt}
         />
         {at !== null ? (
-          <ul className="curves-readout" data-position={at} aria-hidden="true">
+          <ul className="curves-readout" aria-hidden="true">
             {lines.map((line, index) => {
               const figure = figures[index];
               return (
@@ -389,7 +400,6 @@ function CheckpointTable(props: {
         {props.answer.checkpoints.map((row) => (
           <tr
             key={`${row.kind}-${row.checkpoint}`}
-            data-checkpoint={row.checkpoint}
           >
             <th scope="row">{props.speed(row.checkpoint)}</th>
             {row.windows.map((cell, index) => {

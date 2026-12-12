@@ -1,3 +1,4 @@
+// Mock split: the recording stores and expo-router differ at load from the variants recordScreen.test.tsx already switches between
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { ScrollView, StyleSheet } from 'react-native';

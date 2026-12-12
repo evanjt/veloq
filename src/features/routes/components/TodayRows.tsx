@@ -4,12 +4,12 @@ import { Text } from 'react-native-paper';
 import { FfiPlanTarget, type FfiPlannedEvent } from 'veloqrs';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import { useTodayWorkout, useWorkoutSections, type WorkoutSection } from '@/features/home';
+import { useTodayWorkout } from '@/features/home';
 import { formZoneColor, formZoneLabel } from '@/features/fitness';
 import type { TodayForm } from '@/types';
 import { formatDuration, formatLoad, isolateNumeric } from '@/shared/format/format';
 import { SportIcon } from '@/shared/activity/SportIcon';
-import { WorkoutStepBar } from './WorkoutStepBar';
+import { WorkoutStepBar } from '@/shared/ui/WorkoutStepBar';
 import {
   themePalette,
   colors,
@@ -19,16 +19,13 @@ import {
   opacity,
   spacing,
   typography,
-  verdictColor,
   stroke,
 } from '@/theme';
 import { PressTarget, Dot, Stack, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { navigateTo } from '@/shared/app/navigation';
-import { NameText } from '@/shared/ui/NameText';
 import { Card } from '@/shared/ui/Card';
-
-const PR_RECENCY_DAYS = 7;
+import { RowDivider } from '@/shared/ui/RowGroup';
 
 interface TodayRowsProps {
   /**
@@ -36,6 +33,15 @@ interface TodayRowsProps {
    * holds no wellness row. Without one the readiness row is not drawn.
    */
   form: TodayForm | null;
+  /** More rows follow on the same surface, so the last row here is closed by a hairline. */
+  followed?: boolean;
+  /** Nothing shares the surface, so the rows draw their own card, and none when they draw nothing. */
+  surface?: boolean;
+  /**
+   * Sections holding a record set this week, by sport, as the engine counts
+   * them. Absent draws no count row.
+   */
+  recentPrCounts?: Readonly<Record<string, number>> | undefined;
 }
 
 /**
@@ -43,12 +49,17 @@ interface TodayRowsProps {
  * the planned workout with its section highlights. Each is one row of its own,
  * and a day with neither draws nothing.
  */
-export const TodayRows = React.memo(function TodayRows({ form: formLoads }: TodayRowsProps) {
+export const TodayRows = React.memo(function TodayRows({
+  form: formLoads,
+  followed = false,
+  surface = false,
+  recentPrCounts,
+}: TodayRowsProps) {
   const { isDark } = useTheme();
   const { todayWorkout, tomorrowWorkout, isLoading } = useTodayWorkout();
 
   const sportType = todayWorkout?.sport ?? tomorrowWorkout?.sport;
-  const { sections } = useWorkoutSections(sportType);
+  const prCount = (sportType ? recentPrCounts?.[sportType] : undefined) ?? 0;
 
   if (isLoading) return null;
   if (!todayWorkout && !tomorrowWorkout && !formLoads) return null;
@@ -56,22 +67,34 @@ export const TodayRows = React.memo(function TodayRows({ form: formLoads }: Toda
   const isTomorrow = !todayWorkout && !!tomorrowWorkout;
   const workout = todayWorkout ?? tomorrowWorkout;
 
-  return (
+  const rows = (
     <>
       {formLoads ? (
-        <Card variant="raised" padding="sm" testID="insights-form-row">
+        <View style={styles.row} testID="insights-form-row">
           <ReadinessRow loads={formLoads} isTomorrow={isTomorrow} isDark={isDark} />
-        </Card>
+        </View>
       ) : null}
-
+      {formLoads && workout ? <RowDivider inset="edge" /> : null}
       {workout ? (
-        <Card variant="raised" padding="sm" testID="insights-workout-row">
+        <View style={styles.row} testID="insights-workout-row">
           <WorkoutCard workout={workout} isTomorrow={isTomorrow} isDark={isDark} />
-          {!isTomorrow && sections.length > 0 && (
-            <SectionHighlights sections={sections} isDark={isDark} />
-          )}
-        </Card>
+          {!isTomorrow && prCount > 0 && <SectionPrRow count={prCount} isDark={isDark} />}
+        </View>
       ) : null}
+    </>
+  );
+
+  if (surface) {
+    return (
+      <Card variant="flat" padding="none">
+        {rows}
+      </Card>
+    );
+  }
+  return (
+    <>
+      {rows}
+      {followed ? <RowDivider inset="edge" /> : null}
     </>
   );
 });
@@ -90,20 +113,21 @@ const ReadinessRow = React.memo(function ReadinessRow({
   const { zone: formZone, text: formValue, asPercent } = loads;
   const formColor = formZone ? formZoneColor(formZone, isDark) : 'transparent';
   const formLabel = formZone ? formZoneLabel(formZone) : '';
+  const formFigure =
+    formValue !== null
+      ? `${t(asPercent ? 'metrics.form' : 'activity.stats.formTSB')} ${isolateNumeric(formValue)}`
+      : null;
+  const reading = [formFigure, formLabel].filter(Boolean).join(' \u00B7 ');
 
   return (
     <Stack row>
       <Dot color={formColor} style={styles.formDot} />
-      <Text style={[styles.readinessLabel, isDark && styles.textLight]}>
-        {isTomorrow
-          ? t('routeIntelligence.tomorrow', 'Tomorrow')
-          : t('routeIntelligence.today', 'Today')}
-      </Text>
-      <Txt role="captionBold">
-        {formLabel}
-        {formValue !== null &&
-          ` \u00B7 ${t(asPercent ? 'metrics.form' : 'activity.stats.formTSB')} ${isolateNumeric(formValue)}`}
-      </Txt>
+      {isTomorrow ? (
+        <Text style={[styles.readinessLabel, isDark && styles.textLight]}>
+          {t('routeIntelligence.tomorrow', 'Tomorrow')}
+        </Text>
+      ) : null}
+      <Txt role="captionBold">{reading}</Txt>
     </Stack>
   );
 });
@@ -149,105 +173,43 @@ const WorkoutCard = React.memo(function WorkoutCard({
   );
 });
 
-/** Section PR + trend highlights */
-const SectionHighlights = React.memo(function SectionHighlights({
-  sections,
+/** One row counting the sport's sections with a record this week, opening the Sections list */
+const SectionPrRow = React.memo(function SectionPrRow({
+  count,
   isDark,
 }: {
-  sections: WorkoutSection[];
+  count: number;
   isDark: boolean;
 }) {
   const { t } = useTranslation();
-  const displayed = sections.slice(0, 3);
-  const recentPRCount = sections.filter(
-    (s) => s.prTimeSecs != null && s.prDaysAgo != null && s.prDaysAgo <= PR_RECENCY_DAYS
-  ).length;
 
   return (
     <View style={[styles.sectionsContainer, isDark && styles.sectionsContainerDark]}>
-      {recentPRCount > 0 && (
-        <View style={styles.prSummaryRow}>
-          <Icon name="trophy-outline" size={iconSize.sm} color={themePalette(isDark).achievement} />
-          <Text style={[styles.prSummaryText, isDark && styles.prGoldDark]}>
-            {t('todayBanner.prCountThisWeek', {
-              count: recentPRCount,
-              defaultValue: '{{count}} section PRs this week',
-            })}
-          </Text>
-        </View>
-      )}
-      {displayed.map((section) => {
-        const prTimeSecs = section.prTimeSecs ?? null;
-        const isRecentPR =
-          prTimeSecs != null && section.prDaysAgo != null && section.prDaysAgo <= PR_RECENCY_DAYS;
-        const delta =
-          prTimeSecs != null && section.previousBestTimeSecs != null
-            ? section.previousBestTimeSecs - prTimeSecs
-            : null;
-        const gain = delta != null && delta > 0 ? delta : null;
-
-        return (
-          // press-area: a list row
-          <PressTarget
-            key={section.id}
-            style={styles.sectionRow}
-            onPress={() => navigateTo(`/section/${section.id}`)}
-            accessibilityRole="button"
-            accessibilityLabel={section.name}
-          >
-            <NameText
-              style={[
-                styles.sectionName,
-                isDark && styles.textLight,
-                isRecentPR && styles.sectionNamePR,
-              ]}
-            >
-              {section.name}
-            </NameText>
-            <Stack row>
-              {prTimeSecs != null && isRecentPR ? (
-                <Stack row gap="xs">
-                  <Icon name="trophy" size={iconSize.sm} color={themePalette(isDark).achievement} />
-                  <Text style={[styles.prTextCelebration, isDark && styles.prGoldDark]}>
-                    {t('routes.prTime', { time: formatDuration(prTimeSecs) })}
-                  </Text>
-                  {gain != null && (
-                    <Text
-                      style={[styles.prDelta, isDark && styles.accentTextDark]}
-                    >{` -${formatDuration(gain)}`}</Text>
-                  )}
-                </Stack>
-              ) : null}
-              {prTimeSecs != null && !isRecentPR && (
-                <Text style={[styles.prBadgeAccent, isDark && styles.accentTextDark]}>
-                  {t('routes.prTime', { time: formatDuration(prTimeSecs) })}
-                  {gain != null ? ` (-${formatDuration(gain)})` : ''}
-                </Text>
-              )}
-              {section.trend ? (
-                <Text style={[styles.trendArrow, getTrendStyle(section.trend, isDark)]}>
-                  {section.trend === 'improving'
-                    ? ' \u2191'
-                    : section.trend === 'declining'
-                      ? ' \u2193'
-                      : ' \u2192'}
-                </Text>
-              ) : null}
-            </Stack>
-          </PressTarget>
-        );
-      })}
+      {/* press-area: a list row */}
+      <PressTarget
+        style={styles.prSummaryRow}
+        onPress={() => navigateTo('/insights?tab=sections')}
+        accessibilityRole="button"
+        testID="insights-section-pr-row"
+      >
+        <Icon name="trophy-outline" size={iconSize.sm} color={themePalette(isDark).achievement} />
+        <Text style={[styles.prSummaryText, isDark && styles.prGoldDark]}>
+          {t('todayBanner.prCountThisWeek', {
+            count,
+            defaultValue: '{{count}} section PRs this week',
+          })}
+        </Text>
+        <Icon name="chevron-right" size={iconSize.sm} color={themePalette(isDark).achievement} />
+      </PressTarget>
     </View>
   );
 });
 
-export function getTrendStyle(trend: string, isDark: boolean) {
-  if (trend === 'improving') return { color: verdictColor('positive', isDark) };
-  if (trend === 'declining') return { color: verdictColor('negative', isDark) };
-  return { color: verdictColor('neutral', isDark) };
-}
-
 const styles = StyleSheet.create({
+  row: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
   formDot: {
     marginRight: spacing.xs,
   },
@@ -287,51 +249,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    marginBottom: spacing.xs,
+    minHeight: layout.minTapTarget,
   },
   prSummaryText: {
+    flex: 1,
     ...typography.captionBold,
     color: colors.achievementText,
     fontVariant: ['tabular-nums'],
   },
   prGoldDark: {
     color: darkColors.achievementText,
-  },
-  sectionRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: spacing.xs,
-    minHeight: layout.minTapTarget,
-  },
-  sectionName: {
-    ...typography.bodyCompact,
-    color: colors.textPrimary,
-    flex: 1,
-    marginRight: spacing.sm,
-  },
-  sectionNamePR: {
-    ...typography.bodyCompactBold,
-  },
-  prTextCelebration: {
-    ...typography.bodyCompactBold,
-    color: colors.achievementText,
-    fontVariant: ['tabular-nums'],
-  },
-  prDelta: {
-    ...typography.captionBold,
-    color: colors.actionLink,
-    fontVariant: ['tabular-nums'],
-  },
-  prBadgeAccent: {
-    ...typography.captionBold,
-    color: colors.actionLink,
-    fontVariant: ['tabular-nums'],
-  },
-  accentTextDark: {
-    color: darkColors.actionLink,
-  },
-  trendArrow: {
-    ...typography.bodyCompactBold,
   },
 });

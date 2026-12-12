@@ -22,8 +22,8 @@ import {
   syncSiteHook,
   hasDistinctDark,
 } from '../../../scripts/site-copy';
-import { CAPTURED_STEMS, shotsFor } from '../../../scripts/store-shots';
-import { WEB_PLATFORMS, webSets } from '../../../scripts/store-screenshots';
+import { CAPTURED_STEMS, shotsFor } from '../../../scripts/store/store-shots';
+import { WEB_PLATFORMS, webSets } from '../../../scripts/store/store-screenshots';
 
 const PAGE = `<p data-i18n="hero.subtitle">
   <!-- store-copy:hook -->Old English line.<!-- /store-copy:hook -->

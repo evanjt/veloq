@@ -196,7 +196,9 @@ vaultIt('draws the saved stats with the review card, and no Recorded row', async
     })
   );
   expect(screen.queryByText('Recorded')).toBeNull();
-  expect(screen.getByText(formatDateTime(ENTRY.startTime))).toBeTruthy();
+  expect(
+    screen.getByText(`${formatDateTime(ENTRY.startTime)} · recording.library.status.pending`)
+  ).toBeTruthy();
 });
 
 vaultIt.each([
@@ -205,17 +207,21 @@ vaultIt.each([
   ['failed', true],
   ['permissionBlocked', true],
   ['uploaded', false],
-] as const)('shows the status line on a %s recording: %s', async (uploadStatus, shown) => {
-  (getVisibleRecording as jest.Mock).mockResolvedValue({ ...ENTRY, uploadStatus });
-  await render(<RecordingDetailScreen />);
-  await screen.findByText('Moving time');
+] as const)(
+  'puts the upload status in the caption on a %s recording: %s',
+  async (uploadStatus, shown) => {
+    (getVisibleRecording as jest.Mock).mockResolvedValue({ ...ENTRY, uploadStatus });
+    await render(<RecordingDetailScreen />);
+    await screen.findByText('Moving time');
 
-  if (shown) {
-    expect(screen.getByText('Status')).toBeTruthy();
-  } else {
-    expect(screen.queryByText('Status')).toBeNull();
+    const date = formatDateTime(ENTRY.startTime);
+    if (shown) {
+      expect(screen.getByText(`${date} · recording.library.status.${uploadStatus}`)).toBeTruthy();
+    } else {
+      expect(screen.getByText(date)).toBeTruthy();
+    }
   }
-});
+);
 
 vaultIt('keeps Share and Delete out of the body, in the header overflow', async () => {
   await render(<RecordingDetailScreen />);
@@ -295,7 +301,7 @@ vaultIt.each([
   (getVisibleRecording as jest.Mock).mockResolvedValue({ ...ENTRY, ...fields });
   (recordingFitExists as jest.Mock).mockResolvedValue(false);
   await render(<RecordingDetailScreen />);
-  await screen.findByText('Status');
+  await screen.findByTestId('recording-detail-date');
   await openOverflow();
   expect(screen.queryByRole('menuitem', { name: 'Share FIT file' })).toBeNull();
   expect(Sharing.shareAsync).not.toHaveBeenCalled();

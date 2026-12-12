@@ -133,6 +133,19 @@ describe('resolving a flow id against the tree', () => {
     expect(resolves(map, 'other-map-3d-toggle')).toBe(false);
   });
 
+  it('takes an id a consumer builds from an object-form testIDPrefix, and only the suffixes it builds', () => {
+    // The prefix is set in a props object and the consumer appends the suffix
+    // it renders, so `activity-map-bogus` is a suffix nothing builds.
+    const controls = [
+      "const props = { testIDPrefix: 'activity-map' };",
+      'const rows = [{ testID: `${testIDPrefix}-3d-toggle` }];',
+    ].join('\n');
+
+    expect(resolves(controls, 'activity-map-3d-toggle')).toBe(true);
+    expect(resolves(controls, 'activity-map-bogus')).toBe(false);
+    expect(resolves(controls, 'activity-map')).toBe(false);
+  });
+
   it('takes an id the operating system draws, which no component renders', () => {
     expect(resolves('<View testID="routes-list" />', 'BackButton')).toBe(true);
     expect(resolves('<View testID="routes-list" />', 'Toolbar')).toBe(true);

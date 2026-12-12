@@ -1,4 +1,0 @@
-v0.3.5
-
-• Corretti i pulsanti delle mance che non apparivano in alcune configurazioni
-• Migliorata l'affidabilità del caricamento degli acquisti in-app

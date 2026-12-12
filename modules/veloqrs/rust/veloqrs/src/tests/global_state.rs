@@ -1,6 +1,6 @@
-use crate::http::{DownloadPriority, enqueue_download, run_download_progress};
 use crate::net::connectivity;
 use crate::net::elevation_backfill;
+use crate::net::tracks::queue::{DownloadPriority, enqueue_download, run_download_progress};
 use crate::test_globals::serial_global_state;
 
 #[test]

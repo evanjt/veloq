@@ -22,6 +22,8 @@ interface SectionSparklineProps {
   summary: string;
   /** Whether the range prints beside the plot; a row too narrow for it drops it. */
   showRange?: boolean | undefined;
+  /** Draws a lower value higher, for a quantity where less is better, such as a time. */
+  invert?: boolean | undefined;
   testID?: string | undefined;
 }
 
@@ -34,6 +36,7 @@ export const SectionSparkline = React.memo(function SectionSparkline({
   highlightIndex,
   summary,
   showRange = true,
+  invert = false,
   testID,
 }: SectionSparklineProps) {
   if (points.length < 2 || width <= 0 || height <= 0) return null;
@@ -48,6 +51,7 @@ export const SectionSparkline = React.memo(function SectionSparkline({
       highlightIndex={highlightIndex}
       summary={summary}
       showRange={showRange}
+      invert={invert}
     />
   );
 });

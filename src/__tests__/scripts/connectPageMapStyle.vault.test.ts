@@ -27,7 +27,6 @@ import {
   TERRAIN_EXAGGERATION,
   TERRAIN_PITCH,
   baseForScheme,
-  otherBase,
   pageAttribution,
   pageStyle,
   toneOf,
@@ -111,11 +110,9 @@ describe('the connect page basemap styles', () => {
     expect(pageAttribution()).toBe(MAP_ATTRIBUTIONS[base]);
   });
 
-  it('follows the colour scheme, and the toggle goes to the other base', () => {
+  it('follows the colour scheme', () => {
     expect(baseForScheme(true)).toBe('dark');
     expect(baseForScheme(false)).toBe('light');
-    expect(otherBase('light')).toBe('dark');
-    expect(otherBase('dark')).toBe('light');
   });
 
   it("draws the satellite base from the phone's global imagery and nothing else", () => {

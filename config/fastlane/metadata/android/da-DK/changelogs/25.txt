@@ -1,4 +1,0 @@
-v0.3.6
-
-• Rettet pålidelighed af køb i appen på iOS
-• Hurtigere aktivitetssynkronisering med batchindlæsning

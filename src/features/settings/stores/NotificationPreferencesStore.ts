@@ -125,10 +125,14 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
     if (!athleteId) return;
     try {
       if (enabled) {
-        const { registerPushToken } = require('@/features/settings/lib/pushTokenRegistration');
+        const {
+          registerPushToken,
+        } = require('@/features/settings/lib/notifications/pushTokenRegistration');
         registerPushToken(athleteId);
       } else {
-        const { unregisterPushToken } = require('@/features/settings/lib/pushTokenRegistration');
+        const {
+          unregisterPushToken,
+        } = require('@/features/settings/lib/notifications/pushTokenRegistration');
         unregisterPushToken(athleteId).then((success: boolean) => {
           if (success) get().clearPendingUnregister();
         });
@@ -196,17 +200,6 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
   },
 }));
 
-/**
- * Notifications are on and the privacy notice was never accepted. Hydration
- * writes consent for a stored `enabled` install, so this holds only for a pair
- * set in memory after load. Not owed until the stored preferences have loaded.
- */
-export function isPrivacyNoticeOwed(
-  state: Pick<NotificationPreferencesState, 'isLoaded' | 'enabled' | 'privacyAccepted'>
-): boolean {
-  return state.isLoaded && state.enabled && !state.privacyAccepted;
-}
-
 export function getNotificationPreferences(): NotificationPreferences {
   const state = useNotificationPreferences.getState();
   return {
@@ -238,7 +231,9 @@ export function resolvePendingUnregisterAthleteId(): string | null {
 
 /** Retry a failed unregister request (called on app open) */
 export async function retryPendingUnregister(athleteId: string): Promise<void> {
-  const { unregisterPushToken } = require('@/features/settings/lib/pushTokenRegistration');
+  const {
+    unregisterPushToken,
+  } = require('@/features/settings/lib/notifications/pushTokenRegistration');
   const success = await unregisterPushToken(athleteId);
   if (success) {
     useNotificationPreferences.getState().clearPendingUnregister();

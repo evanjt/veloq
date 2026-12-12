@@ -112,7 +112,7 @@ describe('ffi timing gate', () => {
 });
 
 describe('committed ffi baseline', () => {
-  const committedPath = path.resolve(__dirname, '../../../scripts/ffi-baseline.json');
+  const committedPath = path.resolve(__dirname, '../../../scripts/baselines/ffi-baseline.json');
   const committed = JSON.parse(fs.readFileSync(committedPath, 'utf8'));
 
   function gateCommitted(ring: Summary) {

@@ -15,7 +15,6 @@ import { SectionHistoryCard } from '@/features/routes/screens/SectionHistoryCard
 
 const mockParams: { id: string } = { id: 'section-1' };
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),

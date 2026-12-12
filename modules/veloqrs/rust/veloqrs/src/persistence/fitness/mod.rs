@@ -8,6 +8,7 @@
 
 pub(crate) mod activity_columns;
 pub(crate) mod activity_range;
+pub(crate) mod bests_seen;
 pub(crate) mod curve_backfill;
 pub(crate) mod curves_local;
 pub(crate) mod derivations;

@@ -11,16 +11,14 @@
 // as a literal size: 44 on Android is 4 short of its 48, so a target is drawn
 // at a control height and lifted by slop, or sized from layout.minTapTarget.
 
-import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative } from 'node:path';
 
 import ts from 'typescript';
 
 import { treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const rootFlag = process.argv.indexOf('--root');
-const root = rootFlag === -1 ? join(here, '..') : resolve(process.argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 const tree = treeView(root, ['src']);
 const spacingSource = tree.text(join(root, 'src/theme/spacing.ts'));
 if (!spacingSource) throw new Error('Tap target guard could not read src/theme/spacing.ts');

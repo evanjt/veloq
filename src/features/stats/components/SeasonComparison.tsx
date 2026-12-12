@@ -37,7 +37,7 @@ import { StatTile } from '@/shared/ui/StatTile';
 import { seasonChange } from '@/features/stats/lib/periodWindows';
 import { seasonColours } from '@/features/stats/lib/seasonColours';
 import { useWindowCoverage } from '@/shared/native/useRangeCoverage';
-import { getIntlLocale, metersToLongDistance } from '@/shared/format/format';
+import { formatFullDate, getIntlLocale, metersToLongDistance } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import {
@@ -48,6 +48,7 @@ import {
   useChartColors,
   useChartGestures,
   YAxisLabels,
+  withPeriod,
   type SummarySeries,
 } from '@/shared/charts';
 import { ChartLabel } from '@/shared/charts/ChartLabel';
@@ -227,6 +228,15 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
   // What a screen reader hears and the Show data sheet lists: each year's month totals. A month
   // of this year still to come is a gap, not a month with nothing in it.
   const metricLabel = metricLabels[metric].label;
+  // Both years are read from the first day of last year to today.
+  const period = useMemo(
+    () =>
+      t('stats.calendarRange', {
+        start: formatFullDate(windows.seasonFrom),
+        end: formatFullDate(windows.today),
+      }),
+    [windows, t]
+  );
   const reading = useMemo(() => {
     const title = `${t('stats.seasonComparison')}, ${metricLabel}`;
     const year = (
@@ -245,9 +255,9 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
     ];
     return {
       summary: lanesSummary(title, lanes, t),
-      table: seriesTable(title, t('charts.column.month'), lanes),
+      table: withPeriod(seriesTable(title, t('charts.column.month'), lanes), period),
     };
-  }, [data, unit, valueText, metricLabel, currentYear, currentMonth, t]);
+  }, [data, unit, valueText, metricLabel, currentYear, currentMonth, period, t]);
 
   const {
     gesture: panGesture,

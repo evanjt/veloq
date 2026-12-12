@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { iconSize } from '@/theme';
+import { controlHeight, iconSize } from '@/theme';
 import { chromeMenuIcon, IconButton } from '@/shared/ui';
 import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { Icon } from '@/shared/ui/Icon';
@@ -15,6 +15,8 @@ interface ActivityOverflowMenuProps {
   onExport: () => void;
   /** Opens the sheet that edits the name, sport, description and effort. Absent before the read answers. */
   onEdit?: (() => void) | undefined;
+  /** Opens the sheet that sets the activity's labels. Absent before the read answers. */
+  onLabels?: (() => void) | undefined;
   /** Starts the section tool on the map. Absent while it already runs. */
   onCreateSection?: (() => void) | undefined;
   onToggleHeatmapHidden: () => void;
@@ -22,10 +24,12 @@ interface ActivityOverflowMenuProps {
   onOpenOnIntervals?: (() => void) | undefined;
   /** The header's tint, so the trigger reads on the map and on the opaque header alike. */
   tint: string;
+  /** The chip behind the trigger over a map; none where the bar or the hero is the ground. */
+  chip?: string | null;
 }
 
 /**
- * The activity page's actions, in the native header's overflow menu: the edit sheet, the export
+ * The activity page's actions, in the native header's overflow menu: the edit sheet, the labels sheet, the export
  * sheet, Create section, the heatmap choice, then the link to the activity's page on
  * intervals.icu. A row the activity cannot use is not drawn.
  */
@@ -35,10 +39,12 @@ export function ActivityOverflowMenu({
   heatmapHidden,
   onExport,
   onEdit,
+  onLabels,
   onCreateSection,
   onToggleHeatmapHidden,
   onOpenOnIntervals,
   tint,
+  chip = null,
 }: ActivityOverflowMenuProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -50,6 +56,14 @@ export function ActivityOverflowMenu({
       label: t('activityDetail.edit.menu'),
       icon: 'pencil',
       onPress: onEdit,
+    });
+  }
+  if (onLabels) {
+    entries.push({
+      key: 'labels',
+      label: t('activityDetail.labels.menu'),
+      icon: 'tag-outline',
+      onPress: onLabels,
     });
   }
   if (canExport) {
@@ -97,6 +111,7 @@ export function ActivityOverflowMenu({
       onDismiss={() => setOpen(false)}
     >
       <IconButton
+        {...(chip !== null && { round: controlHeight.button, ground: chip, ink: tint })}
         testID="activity-overflow-menu"
         accessibilityLabel={t('activity.moreActions')}
         onPress={() => setOpen(true)}

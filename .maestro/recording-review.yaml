@@ -7,24 +7,8 @@ tags:
   - tier2
   - pack-recording
 onFlowComplete:
-  # Only a demo session is this flow's to clean up. The hook runs after a
-  # failure too, including the shared setup refusing a real account, and that
-  # session is left as it was found.
   - runFlow:
-      when:
-        visible:
-          id: "demo-mode-banner"
-      commands:
-        - runFlow:
-            file: helpers/open-link.yaml
-            env:
-              LINK: "veloq://"
-              TARGET: "home-screen"
-        - runFlow:
-            when:
-              visible: "(?i)discard"
-            commands:
-              - tapOn: "(?i)discard"
+      file: helpers/recording-teardown.yaml
 ---
 - runFlow:
     file: helpers/setup-demo-mode.yaml

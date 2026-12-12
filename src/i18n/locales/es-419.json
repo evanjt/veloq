@@ -10,7 +10,6 @@
     "stats": {
       "decoupling": "Desacoplamiento",
       "fitnessCTL": "Condición física (CTL)",
-      "fitnessImpact": "Impacto en la condición física",
       "maxLabel": "Max",
       "percentOfMaxHR": "{{percent}} de FC max",
       "percentOfMaxHRLabel": "% de FC Max",
@@ -31,7 +30,6 @@
     "accountChangeUnknownDemoMessage": "Este dispositivo tiene una biblioteca de otra cuenta. Continuar en modo demo la eliminará permanentemente. Para conservarla, regresa e inicia sesión con esa cuenta primero."
   },
   "backup": {
-    "pausedForKey": "Las copias de seguridad están en pausa hasta que guardes tu clave de recuperación",
     "exportBackup": "Exportar respaldo",
     "exportError": "Error al exportar el respaldo.",
     "importBackup": "Importar respaldo",
@@ -42,8 +40,9 @@
     "autoBackup": "Respaldo de seguridad automática",
     "title": "Respaldo y restauración",
     "lastBackup": "Último respaldo: {{date}}",
-    "noBrowsableDestination": "El respaldo del dispositivo solo vuelve en un teléfono nuevo, así que no aparece aquí. Para restaurar en este teléfono, agrega WebDAV o una carpeta abajo, o importa un archivo.",
+    "pausedForKey": "Las copias de seguridad están en pausa hasta que guardes tu clave de recuperación",
     "carrierOlderOnDevice": "Respaldos anteriores en este dispositivo",
+    "noBrowsableDestination": "El respaldo del dispositivo solo vuelve en un teléfono nuevo, así que no aparece aquí. Para restaurar en este teléfono, agrega WebDAV o una carpeta abajo, o importa un archivo.",
     "backupFailedMessage": "No se pudo completar el respaldo. Revisa el destino e inténtalo de nuevo.",
     "backupFailedQuota": "El servidor no tiene espacio para el respaldo.",
     "backupFailedPath": "El servidor no encontró la carpeta de respaldos. Revisa la URL del servidor.",
@@ -71,11 +70,11 @@
   },
   "engine": {
     "initReason": {
-      "wipeFailed": "No se pudieron borrar de este dispositivo las actividades del atleta anterior, así que se siguen mostrando. Probá de nuevo.",
       "busy": "Otra cosa estaba ocupando la base de datos. Probá de nuevo en un momento.",
       "forwardSchema": "Estos datos se guardaron con una versión más nueva de Veloq. Actualizá la app para abrirlos.",
       "storageUnavailable": "No se pudo escribir la base de datos. Liberá espacio y probá otra vez.",
       "storageShortfall": "Actualizar tu biblioteca necesita {{needed}} libres en este dispositivo. Liberá espacio y probá otra vez.",
+      "wipeFailed": "No se pudieron borrar de este dispositivo las actividades del atleta anterior, así que se siguen mostrando. Probá de nuevo.",
       "failed": "No se pudo abrir tu biblioteca de actividades por una razón que la app no puede nombrar. Sigue en tu dispositivo, intacta.",
       "versionMismatch": "No se pudieron abrir estos datos. Siguen en tu dispositivo: pedí ayuda en el foro desde Configuración."
     }
@@ -96,15 +95,15 @@
     "linkTrainingLoad": "Monitoreo de carga de entrenamiento (Science2Sport)"
   },
   "insights": {
+    "weeklyLoad": {
+      "title": "Carga de entrenamiento {{percent}} respecto al promedio"
+    },
     "methodology": {
       "periodComparisonRestDay": "Compara la semana pasada con tu promedio de 4 semanas cuando la semana actual aún no tiene actividades."
     },
     "data": {
       "fourWeekAvgTss": "Promedio de 4 semanas",
       "sevenDayAvg": "Promedio de 7 días"
-    },
-    "weeklyLoad": {
-      "title": "Carga de entrenamiento {{percent}} respecto al promedio"
     },
     "aboutRanking": "Las tarjetas se ordenan por lo recientes que son, cuánto se salen de lo habitual, cuánto han cambiado y con qué frecuencia repetís el tramo."
   },
@@ -147,23 +146,18 @@
     "gpsWaiting": "Esperando señal GPS. Ve al exterior para mejor recepción.",
     "resumePreviousMessage": "Una grabación iniciada el {{startTime}} fue interrumpida con {{duration}} de tiempo en movimiento. Descartarla la eliminará permanentemente.",
     "settings": "Configuración de grabación",
-    "batteryOptOpenSettings": "Abrir configuración de batería",
     "writeScopeNotGranted": "No se otorgó el permiso de escritura"
-  },
-  "refresh": {
-    "busy": "Se actualizará después de la sincronización en curso.",
-    "notReady": "La sincronización se está preparando. Vuelve a intentarlo en un momento."
   },
   "routes": {
     "sectionsDescription": "Las secciones se detectan cuando recorres las mismas calles varias veces, incluso en rutas diferentes",
     "largeSectionPerformanceWarning": "Las secciones grandes pueden tardar más en procesarse."
   },
   "sections": {
+    "avgGrade": "Pendiente promedio",
     "deltaReadoutAhead": "{{distance}}: {{time}} adelante",
     "deltaReadoutBehind": "{{distance}}: {{time}} atrás",
     "deltaEndAhead": "Tramo completo: {{time}} adelante",
     "deltaEndBehind": "Tramo completo: {{time}} atrás",
-    "avgGrade": "Pendiente promedio",
     "renameFailedMessage": "No se guardó el nombre de la sección. Inténtalo de nuevo."
   },
   "settings": {
@@ -192,6 +186,10 @@
     "swimPaceCurve": "Curva de ritmo de natación",
     "ftpLabelAtWeight": "Configuración de FTP {{value}} a {{weight}}"
   },
+  "refresh": {
+    "busy": "Se actualizará después de la sincronización en curso.",
+    "notReady": "La sincronización se está preparando. Vuelve a intentarlo en un momento."
+  },
   "whatsNew": {
     "v022": {
       "fitnessBody": "Sigue tu condición física, fatiga y forma con zonas codificadas por colores."
@@ -203,9 +201,11 @@
     }
   },
   "strength": {
-    "pairsInfoThresholds": "Rangos: menos de 1.35×, de 1.35× a 2×, 2× o más.",
     "recentAvg": "Promedio reciente",
     "earlierAvg": "Promedio anterior"
+  },
+  "support": {
+    "tipNote": "Una propina es un donativo. No desbloquea nada: Veloq es gratis para todos."
   },
   "sectionHistory": {
     "kind_reference_anchored": "Trazado colocado sobre una actividad que realizaste",
@@ -220,11 +220,8 @@
     "detection": "Detección de secciones",
     "cutover": "Reconstrucción de secciones",
     "lastRunSections_one": "{{count}} sección",
-    "lastRunSections_other": "{{count}} secciones",
-    "lastRunSections_many": "{{count}} de secciones"
-  },
-  "support": {
-    "tipNote": "Una propina es un donativo. No desbloquea nada: Veloq es gratis para todos."
+    "lastRunSections_many": "{{count}} de secciones",
+    "lastRunSections_other": "{{count}} secciones"
   },
   "connectPage": {
     "notice": {
@@ -266,8 +263,7 @@
       "maxHr": "Frecuencia cardiaca máxima {{bpm}} lpm, de {{source}}",
       "maxHrSource": {
         "sportSettings": "la configuración del deporte"
-      },
-      "group": {}
+      }
     },
     "fitness": {
       "fitnessFatigue": "Condición física y fatiga",
@@ -276,8 +272,6 @@
     "settings": {
       "notOnBrowserBody": "Esta configuración aún no está en el navegador. Ábrela en tu teléfono.",
       "tracksOnPhone": "Trazados GPS en el teléfono",
-      "backup": "Respaldo",
-      "backupSetUp": "Configurado en el teléfono",
       "columns": {
         "setting": "Configuración"
       },
@@ -285,7 +279,6 @@
         "maxLength": "Sección más larga (m)",
         "enabledNote": "Al activar la coincidencia de rutas, se empieza a agregar la elevación a los trazados de las actividades y después se detectan secciones."
       },
-      "rows": {},
       "phoneOnly": {
         "backupRestore": {
           "title": "Respaldo y restauración",
@@ -309,8 +302,7 @@
           "bpm": "{{value}} lpm",
           "note": "Un deporte cuya configuración de intervals.icu no tiene zonas muestra los límites por defecto."
         }
-      },
-      "kept": {}
+      }
     },
     "table": {
       "selected_one": "{{count}} seleccionada"
@@ -327,12 +319,6 @@
       "stats": "Vueltas, mejor, promedio y última para cada sentido",
       "unflagLift": "¿Quitar la marca de remonte?",
       "unflagLiftBody": "Veloq marcó esto como terreno de remonte. Quitar la marca no se puede deshacer.",
-      "names": "Nombres",
-      "noNames": "Ningún tramo tiene nombre todavía",
-      "nameGiven": "Dado",
-      "nameShowing": "Tramo ahora",
-      "nameDormant": "Ningún tramo cubre esta zona",
-      "footprint": "Huella",
       "removeName": "Eliminar",
       "removeNameTitle": "¿Eliminar este nombre?",
       "removeNameBody": "«{{name}}» vuelve al nombre generado del tramo, y un nombre eliminado no vuelve.",
@@ -350,32 +336,6 @@
     },
     "libraryPage": {
       "backup": "Respaldo"
-    },
-    "panels": {
-      "years": "Años",
-      "year": "Año",
-      "passes": "Pasadas",
-      "activities": "Actividades",
-      "bestTime": "Mejor",
-      "record": "Récord",
-      "splits": "Parciales por 100 m",
-      "splitRange": "Parcial",
-      "median": "Mediana",
-      "spread": "Rango intercuartílico",
-      "movesWith": "Qué se mueve con el tiempo",
-      "variable": "Variable",
-      "correlation": "Correlación",
-      "pairs": "Pares",
-      "efficiency": "Tendencia de eficiencia",
-      "improving": "Mejorando",
-      "flat": "Estable",
-      "worsening": "Empeorando",
-      "hrChange": "Cambio de frecuencia cardíaca",
-      "efforts": "Esfuerzos",
-      "experimental": "Experimental",
-      "heartRate": "Frecuencia cardíaca",
-      "power": "Potencia",
-      "climb": "Desnivel"
     }
   }
 }

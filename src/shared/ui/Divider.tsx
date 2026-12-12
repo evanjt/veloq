@@ -2,7 +2,7 @@
  * The hairline between two blocks, in the border colour, kept soft by its thinness.
  *
  * `none` runs it the full width, `edge` starts it at the content's edge padding, and `icon`
- * where the words of an icon row start, so it divides the words and not the icon column.
+ * where the words of an icon row start, `thumbnail` where the words of a row with a preview start, so it divides the words and not the icon column.
  * `TextSeparator` is the mark between two items on one line.
  */
 
@@ -13,14 +13,19 @@ import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize, spacing, stroke } from '@/theme';
 
 import type { SpaceName } from './Stack';
+import { ROW_PADDING_HORIZONTAL, ROW_PREVIEW_WIDTH } from './trackRowLayout';
 
 /** Where a row's words start: its edge padding, a 24px icon and the gap after it. */
 export const ROW_DIVIDER_INSET = spacing.md + iconSize.lg + spacing.sm;
 
-export type DividerInset = 'icon' | 'edge' | 'none';
+/** Where a track row's words start: its edge padding, the 48px preview and the gap after it. */
+const THUMBNAIL_DIVIDER_INSET = ROW_PADDING_HORIZONTAL + ROW_PREVIEW_WIDTH + spacing.sm;
+
+export type DividerInset = 'icon' | 'thumbnail' | 'edge' | 'none';
 
 const INSET: Record<DividerInset, number | undefined> = {
   icon: ROW_DIVIDER_INSET,
+  thumbnail: THUMBNAIL_DIVIDER_INSET,
   edge: spacing.md,
   none: undefined,
 };

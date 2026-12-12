@@ -31,11 +31,11 @@ import { FullWindowModal } from '@/shared/ui/FullWindowModal';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { useDevicePairing } from '../hooks/useDevicePairing';
 import { useLinkAnnouncement } from '../hooks/useLinkAnnouncement';
-import { linkDirectOn, setLinkDirect } from '../lib/linkDirect';
-import { linkedDeviceState } from '../lib/linkedDeviceState';
-import { scopeSummary } from '../lib/linkedDeviceScope';
-import { askForWakeNotifications } from '../lib/linkWake';
-import { remoteLink } from '../lib/remoteLinkSession';
+import { linkDirectOn, setLinkDirect } from '../lib/deviceLink/linkDirect';
+import { linkedDeviceState } from '../lib/deviceLink/linkedDeviceState';
+import { scopeSummary } from '../lib/deviceLink/linkedDeviceScope';
+import { askForWakeNotifications } from '../lib/deviceLink/linkWake';
+import { remoteLink } from '../lib/deviceLink/remoteLinkSession';
 import { QrScanner } from './QrScanner';
 import { SettingsCard } from './SettingsCard';
 

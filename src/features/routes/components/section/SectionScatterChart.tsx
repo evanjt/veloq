@@ -18,7 +18,6 @@ import {
   ChartCanvas,
   ChartCrosshair,
   ChartDot,
-  ChartShowDataButton,
   ChartSurface,
   EdgeTriangleMark,
   HollowDot,
@@ -31,6 +30,8 @@ import {
   areaWashOpacity,
   bandSvgPath,
   chartStroke,
+  durationTicks,
+  fittedAxis,
   polylineSvgPath,
   seriesSummary,
   seriesTable,
@@ -41,13 +42,19 @@ import {
 } from '@/shared/charts';
 import { GestureDetector } from 'react-native-gesture-handler';
 import {
-  formatAxisDate,
+  formatCalendarTick,
   formatDuration,
   formatShortDate,
   formatSportSpeedText,
+  formatSportSpeedValue,
+  sportSpeedUnitLabel,
+  MPS_TO_KPH,
+  MPS_TO_MPH,
 } from '@/shared/format/format';
+import { readsAsPace } from '@/shared/activity/activityUtils';
 import { directionColour } from '@/features/routes/lib/directionColour';
 import {
+  scatterTimeTicks,
   splitAndPositionChartData,
   placeEngineTrend,
   nearestScatterPointIndex,
@@ -65,30 +72,23 @@ import {
   scatterStandingText,
   type ScatterMark,
 } from '@/features/routes/lib/scatterMarks';
-import { computeTimeAxisLabels, axisLabelsNeedDay } from '@/features/stats';
-import {
-  chartStyles,
-  colors,
-  darkColors,
-  iconSize,
-  opacity,
-  PERFORMANCE_PLOT_HEIGHT,
-  spacing,
-  typography,
-} from '@/theme';
+import { chartStyles, opacity, PERFORMANCE_PLOT_HEIGHT, typography } from '@/theme';
 import type {
   FfiPaceText,
+  FfiPaceTick,
   FfiRecordProgressions,
   FfiScatterFocus,
   FfiSectionTrendCurves,
 } from 'veloqrs';
 import type { ActivityType, PerformanceDataPoint } from '@/types';
 import type { DirectionSummaryStats } from '@/features/routes/lib/performanceTypes';
+import { showsDirectionRow } from '@/features/routes/lib/performancePanel';
 import { StatsRow } from './StatsRow';
-import { Icon } from '@/shared/ui/Icon';
-import { Stack } from '@/shared/ui';
 
 const X_STRIP = typography.caption.lineHeight;
+/** The most calendar ticks on the time axis, and the width each label may take. */
+const TIME_TICK_MAX = 4;
+const TIME_TICK_WIDTH = 72;
 /** Every mark round a point reaches as far as the reticle, so the plot is inset by it. */
 const PLOT_PADDING = {
   left: RETICLE_REACH,
@@ -100,6 +100,7 @@ const X_DOMAIN: [number, number] = [0, 1];
 const NO_SERIES = {} as Record<never, (p: ScatterChartPoint) => number>;
 const NO_PROGRESSION: FfiRecordProgressions = { forward: [], reverse: [] };
 const NO_FOCUS: FfiScatterFocus = {};
+const NO_TICKS: FfiPaceTick[] = [];
 const xOf = (p: { x: number }) => p.x;
 
 export interface SectionScatterChartProps {
@@ -137,8 +138,6 @@ export interface SectionScatterChartProps {
   selectedPointId?: string | undefined;
   /** Called with the point a tap or a scrub lands on. */
   onSelectPoint?: ((point: ScatterChartPoint) => void) | undefined;
-  /** Drawn at the start of the row that holds Show data, such as the excluded attempts link. */
-  showDataRowStart?: React.ReactNode;
 }
 
 interface PlacedPoint {
@@ -165,7 +164,6 @@ export function SectionScatterChart({
   selectedDirection: controlledDirection,
   selectedPointId,
   onSelectPoint,
-  showDataRowStart,
 }: SectionScatterChartProps) {
   const axis = useTimeAxis ? 'time' : 'speed';
   const chartColors = useChartColors();
@@ -203,6 +201,7 @@ export function SectionScatterChart({
   const focus = scatterFocus[selectedDirection];
   // The engine writes the pace of every speed the plot prints: each point's own
   // and the axis marks'. A value that is neither prints no pace.
+  const paceTicks = (isMetric ? focus?.paceTicksMetric : focus?.paceTicksImperial) ?? NO_TICKS;
   const paceTexts = useMemo(() => {
     const texts = new Map<number, FfiPaceText>();
     for (const point of allPoints) {
@@ -213,13 +212,22 @@ export function SectionScatterChart({
       if (focus.midPace) texts.set((focus.low + focus.high) / 2, focus.midPace);
       if (focus.highPace) texts.set(focus.high, focus.highPace);
     }
+    for (const tick of paceTicks) texts.set(tick.speed, tick.pace);
     return texts;
-  }, [allPoints, focus]);
+  }, [allPoints, focus, paceTicks]);
   const formatValue = useCallback(
     (value: number) =>
       useTimeAxis
         ? formatDuration(value)
         : formatSportSpeedText(value, activityType, isMetric, paceTexts.get(value) ?? {}),
+    [useTimeAxis, activityType, isMetric, paceTexts]
+  );
+  // Ticks are bare values: the axis caption states the unit once.
+  const formatTick = useCallback(
+    (value: number) =>
+      useTimeAxis
+        ? formatDuration(value)
+        : formatSportSpeedValue(value, activityType, isMetric, paceTexts.get(value) ?? {}),
     [useTimeAxis, activityType, isMetric, paceTexts]
   );
   const range = useMemo(
@@ -231,14 +239,33 @@ export function SectionScatterChart({
     () => (useTimeAxis ? [range[1], range[0]] : [range[0], range[1]]),
     [range, useTimeAxis]
   );
+  // Round values inside the engine's range, so a label never prints a raw end of the data. A
+  // pace sport takes the engine's round pace values, the only ones it has pace text for.
+  const tickValues = useMemo(() => {
+    const [low, high] = range;
+    const fallback = [yDomain[1], (yDomain[0] + yDomain[1]) / 2, yDomain[0]];
+    let round: number[] = [];
+    if (useTimeAxis) {
+      round = durationTicks([low, high], 4);
+    } else if (readsAsPace(activityType)) {
+      round = paceTicks.map((tick) => tick.speed);
+    } else {
+      round = fittedAxis([low, high], {
+        baseline: 'free',
+        unit: { kind: 'linear', factor: isMetric ? MPS_TO_KPH : MPS_TO_MPH },
+      }).ticks.filter((tick) => tick >= low && tick <= high);
+    }
+    if (round.length < 2) return fallback;
+    return round;
+  }, [range, yDomain, useTimeAxis, activityType, isMetric, paceTicks]);
   const yTicks = useMemo(
     () =>
-      [yDomain[1], (yDomain[0] + yDomain[1]) / 2, yDomain[0]].map((value, i) => ({
+      tickValues.map((value, i) => ({
         value,
-        label: formatValue(value),
+        label: formatTick(value),
         testID: `section-scatter-y-axis-${i}`,
       })),
-    [yDomain, formatValue]
+    [tickValues, formatTick]
   );
   const gridValues = useMemo(() => yTicks.map((tick) => tick.value), [yTicks]);
 
@@ -267,8 +294,7 @@ export function SectionScatterChart({
     );
   }, [recordProgression, selectedDirection, allPoints, axis, range, recordsSettled]);
 
-  const timeAxisLabels = useMemo(() => computeTimeAxisLabels(allPoints), [allPoints]);
-  const needsDayLabel = useMemo(() => axisLabelsNeedDay(timeAxisLabels), [timeAxisLabels]);
+  const timeTicks = useMemo(() => scatterTimeTicks(allPoints, TIME_TICK_MAX), [allPoints]);
 
   const selectedPoint = drawnPoints.find((point) => point.id === selectedPointId);
   const markContext = useMemo(
@@ -386,17 +412,23 @@ export function SectionScatterChart({
   if (chartData.length < 1) return null;
 
   const labelStyle = [chartStyles.chartLabel, isDark && chartStyles.chartLabelDark];
-  const slowCount = focus?.slowCount ?? 0;
-  const fastCount = focus?.fastCount ?? 0;
 
   return (
     <View style={styles.container}>
+      <Text
+        testID="section-scatter-y-title"
+        maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+        style={labelStyle}
+      >
+        {useTimeAxis
+          ? t('sections.fasterAtTopTitle')
+          : `${t('sections.fasterAtTopTitle')} · ${sportSpeedUnitLabel(activityType, isMetric)}`}
+      </Text>
       <ChartSurface
         testID="section-scatter-chart"
         summary={spoken.summary}
         table={spoken.table}
         style={styles.plot}
-        showDataButton={false}
       >
         <View style={styles.row}>
           <YAxisLabels
@@ -415,6 +447,7 @@ export function SectionScatterChart({
                 yDomain={yDomain}
                 padding={PLOT_PADDING}
                 gridValues={gridValues}
+                solidGrid
               >
                 {({ bounds, xFor, yFor }) => {
                   syncBounds(bounds);
@@ -502,12 +535,20 @@ export function SectionScatterChart({
                 />
               ) : null}
 
-              {timeAxisLabels.length > 0 ? (
+              {timeTicks.length > 0 ? (
                 <View style={styles.timeAxis} pointerEvents="none">
-                  {timeAxisLabels.map((date, idx) => (
-                    <Text maxFontSizeMultiplier={DENSE_TEXT_SCALE} key={idx} style={labelStyle}>
-                      {formatAxisDate(date, needsDayLabel)}
-                    </Text>
+                  {timeTicks.map((tick) => (
+                    <View
+                      key={tick.value}
+                      style={[
+                        styles.timeTick,
+                        { left: PLOT_PADDING.left + tick.x * contentWidth - TIME_TICK_WIDTH / 2 },
+                      ]}
+                    >
+                      <Text maxFontSizeMultiplier={DENSE_TEXT_SCALE} style={labelStyle}>
+                        {formatCalendarTick(new Date(tick.value), tick.unit, tick.showYear)}
+                      </Text>
+                    </View>
                   ))}
                 </View>
               ) : null}
@@ -515,50 +556,27 @@ export function SectionScatterChart({
           </GestureDetector>
         </View>
       </ChartSurface>
-      <Stack row gap="sm">
-        <View style={styles.showDataRowStart}>{showDataRowStart}</View>
-        <ChartShowDataButton table={spoken.table} testID="section-scatter-chart" />
-      </Stack>
 
-      {fastCount > 0 || slowCount > 0 ? (
-        <View style={styles.offScaleRow} testID="section-scatter-off-scale">
-          {fastCount > 0 ? (
-            <OffScaleCount
-              pointing="up"
-              isDark={isDark}
-              label={t('sections.scatterOffScale', { count: fastCount })}
-              spoken={t('sections.scatterOffScaleFaster', { count: fastCount })}
-            />
-          ) : null}
-          {slowCount > 0 ? (
-            <OffScaleCount
-              pointing="down"
-              isDark={isDark}
-              label={t('sections.scatterOffScale', { count: slowCount })}
-              spoken={t('sections.scatterOffScaleSlower', { count: slowCount })}
-            />
-          ) : null}
-        </View>
-      ) : null}
-
-      {selectedDirection === 'forward' && forwardPoints.length > 0 && (
-        <StatsRow
-          direction="forward"
-          stats={forwardStats}
-          bestIsRecord={bestForwardIsRecord}
-          pointCount={forwardPoints.length}
-          isDark={isDark}
-        />
-      )}
-      {selectedDirection === 'reverse' && reversePoints.length > 0 && (
-        <StatsRow
-          direction="reverse"
-          stats={reverseStats}
-          bestIsRecord={bestReverseIsRecord}
-          pointCount={reversePoints.length}
-          isDark={isDark}
-        />
-      )}
+      {showsDirectionRow(forwardStats?.count ?? 0, reverseStats?.count ?? 0) &&
+        selectedDirection === 'forward' &&
+        forwardPoints.length > 0 && (
+          <StatsRow
+            direction="forward"
+            bestIsRecord={bestForwardIsRecord}
+            pointCount={forwardPoints.length}
+            isDark={isDark}
+          />
+        )}
+      {showsDirectionRow(forwardStats?.count ?? 0, reverseStats?.count ?? 0) &&
+        selectedDirection === 'reverse' &&
+        reversePoints.length > 0 && (
+          <StatsRow
+            direction="reverse"
+            bestIsRecord={bestReverseIsRecord}
+            pointCount={reversePoints.length}
+            isDark={isDark}
+          />
+        )}
     </View>
   );
 }
@@ -626,32 +644,6 @@ function StandingLabel({
   );
 }
 
-/** How many attempts lie past one end of the range, with an arrow pointing to that end. */
-function OffScaleCount({
-  pointing,
-  isDark,
-  label,
-  spoken,
-}: {
-  pointing: 'up' | 'down';
-  isDark: boolean;
-  label: string;
-  spoken: string;
-}) {
-  const ink = isDark ? darkColors.textSecondary : colors.textSecondary;
-  return (
-    <Stack row gap="xxs" accessible accessibilityLabel={spoken}>
-      <Text
-        maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-        style={[chartStyles.chartLabel, isDark && chartStyles.chartLabelDark]}
-      >
-        {label}
-      </Text>
-      <Icon name={pointing === 'up' ? 'arrow-up' : 'arrow-down'} size={iconSize.xs} color={ink} />
-    </Stack>
-  );
-}
-
 const styles = StyleSheet.create({
   container: {
     overflow: 'hidden',
@@ -659,29 +651,23 @@ const styles = StyleSheet.create({
   plot: {
     height: PERFORMANCE_PLOT_HEIGHT,
   },
-  showDataRowStart: {
-    flex: 1,
-  },
   row: {
     flex: 1,
     flexDirection: 'row',
   },
   timeAxis: {
     position: 'absolute',
-    left: PLOT_PADDING.left,
-    right: PLOT_PADDING.right,
+    left: 0,
+    right: 0,
     bottom: 0,
     height: X_STRIP,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  },
+  timeTick: {
+    position: 'absolute',
+    width: TIME_TICK_WIDTH,
+    alignItems: 'center',
   },
   standing: {
     position: 'absolute',
-  },
-  offScaleRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: spacing.md,
-    paddingTop: spacing.xs,
   },
 });

@@ -16,7 +16,7 @@ import {
   planStoreRelease,
   previousReleaseTag,
   storeTree,
-} from '../../../scripts/store-release';
+} from '../../../scripts/store/store-release';
 
 const VERSION_CODE = 41;
 const NOTE = 'Faster kite tracking.\n';

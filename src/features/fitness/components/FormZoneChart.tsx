@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useCallback, useState } from 'react';
+import React, { useMemo, useCallback, useState } from 'react';
 import { View, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import { useTheme } from '@/shared/app';
 
@@ -8,8 +8,8 @@ import { denseExtent } from '@/shared/ui/DenseText';
 import { useTranslation } from 'react-i18next';
 import { Line as SkiaLine, Rect, vec } from '@shopify/react-native-skia';
 import { GestureDetector } from 'react-native-gesture-handler';
-import { SharedValue, useSharedValue } from 'react-native-reanimated';
-import { chartStyles, spacing, typography } from '@/theme';
+import type { SharedValue } from 'react-native-reanimated';
+import { chartHeight, chartStyles, spacing, typography } from '@/theme';
 import { formatSignedPercentage } from '@/shared/format';
 import {
   chartBoundsFor,
@@ -20,12 +20,14 @@ import {
   type ChartReadingSource,
   CurveLine,
   dataExtent,
+  plotBoxHeight,
   projectRuns,
   ScrubDot,
   seriesSummary,
   seriesTable,
   useChartColors,
   useChartGestures,
+  withPeriod,
   yForValue,
   YAxisLabels,
   type SummarySeries,
@@ -38,6 +40,8 @@ import {
   type FormChartPoint,
   type FormZone,
 } from '@/features/fitness/lib/fitness';
+import { formDomain } from '@/features/fitness/lib/formDomain';
+import { useLinkedDateSelection } from '@/features/fitness/hooks/useLinkedDateSelection';
 import { zoneLabelSpots, type ZoneBandPx } from '@/features/fitness/lib/zoneLabelSpots';
 import { formatShortDate } from '@/shared/format/format';
 import type { WellnessData } from '@/types';
@@ -54,10 +58,8 @@ interface FormZoneChartProps {
   onInteractionChange?: (isInteracting: boolean) => void;
   /** The data is the previous range's, kept on screen while the new range is read. */
   held?: boolean;
-  /** The left gutter's least width, so stacked plots share one left edge. */
-  axisMinWidth?: number | undefined;
-  /** Called with the left gutter's width after each layout. */
-  onAxisWidth?: ((width: number) => void) | undefined;
+  /** The period the plot covers, named in the Show data sheet above the table. */
+  periodLabel?: string | undefined;
 }
 
 /** The card's one date axis, a label row under this, its last lane. */
@@ -89,24 +91,17 @@ const ZONES: FormZone[] = ['transition', 'fresh', 'greyZone', 'optimal', 'highRi
 
 export const FormZoneChart = React.memo(function FormZoneChart({
   data,
-  height = 100,
+  height = chartHeight.glance,
   selectedDate,
   sharedSelectedIdx,
   onDateSelect,
   onInteractionChange,
   held = false,
-  axisMinWidth,
-  onAxisWidth,
+  periodLabel,
 }: FormZoneChartProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const chartColors = useChartColors();
-  const onDateSelectRef = useRef(onDateSelect);
-  const onInteractionChangeRef = useRef(onInteractionChange);
-  onDateSelectRef.current = onDateSelect;
-  onInteractionChangeRef.current = onInteractionChange;
-
-  const externalSelectedIdx = useSharedValue(-1);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const onPlotLayout = useCallback((e: LayoutChangeEvent) => {
     const { width, height: h } = e.nativeEvent.layout;
@@ -137,22 +132,19 @@ export const FormZoneChart = React.memo(function FormZoneChart({
       };
       return {
         summary: seriesSummary(series, t),
-        table: seriesTable(series.name, t('charts.column.date'), [series]),
+        table: withPeriod(seriesTable(series.name, t('charts.column.date'), [series]), periodLabel),
       };
     };
     return { hasRows: chartData.some((d) => Number.isFinite(d.form)), read: build };
-  }, [chartData, asPercent, t]);
+  }, [chartData, asPercent, periodLabel, t]);
 
-  const handleSelect = useCallback((point: FormChartPoint) => {
-    onDateSelectRef.current?.(point.date);
-  }, []);
-
-  const handleInteractionChange = useCallback((active: boolean) => {
-    onInteractionChangeRef.current?.(active);
-    if (!active) {
-      onDateSelectRef.current?.(null);
-    }
-  }, []);
+  const { externalSelectedIdx, handleSelect, handleInteractionChange } =
+    useLinkedDateSelection<FormChartPoint>({
+      data: chartData,
+      selectedDate,
+      onDateSelect,
+      onInteractionChange,
+    });
 
   const describePoint = useCallback(
     (point: FormChartPoint) => {
@@ -168,32 +160,16 @@ export const FormZoneChart = React.memo(function FormZoneChart({
     [t]
   );
 
-  const {
-    gesture,
-    isActive,
-    crosshairStyle,
-    syncBounds,
-    syncXCoords,
-    accessibilityProps,
-    scrubIndex,
-  } = useChartGestures<FormChartPoint>({
-    data: chartData,
-    accessibilityLabel: t('metrics.form'),
-    onSelect: handleSelect,
-    onInteractionChange: handleInteractionChange,
-    sharedSelectedIdx,
-    externalSelectedIdx,
-    describePoint,
-  });
-
-  // Sync with external selectedDate (from other chart)
-  React.useEffect(() => {
-    if (selectedDate && chartData.length > 0 && !isActive) {
-      externalSelectedIdx.value = chartData.findIndex((d) => d.date === selectedDate);
-    } else if (!selectedDate && !isActive) {
-      externalSelectedIdx.value = -1;
-    }
-  }, [selectedDate, chartData, isActive, externalSelectedIdx]);
+  const { gesture, crosshairStyle, syncBounds, syncXCoords, accessibilityProps, scrubIndex } =
+    useChartGestures<FormChartPoint>({
+      data: chartData,
+      accessibilityLabel: t('metrics.form'),
+      onSelect: handleSelect,
+      onInteractionChange: handleInteractionChange,
+      sharedSelectedIdx,
+      externalSelectedIdx,
+      describePoint,
+    });
 
   // The day this chart's scrub or step holds, else the day the sibling chart pinned.
   const scrubbed =
@@ -207,11 +183,9 @@ export const FormZoneChart = React.memo(function FormZoneChart({
     return <EmptyState variant="inline" title={t('fitness.noData')} />;
   }
 
-  // Calculate domain - show at least -35 to 30
   const formValues = chartData.flatMap((d) => (d.form === null ? [] : [d.form]));
-  const minForm = Math.min(-35, ...formValues);
-  const maxForm = Math.max(30, ...formValues);
-  const yDomain: [number, number] = [minForm, maxForm];
+  const yDomain = formDomain(formValues);
+  const [minForm, maxForm] = yDomain;
   // The ends and zero, each on its own value, so zero sits on the zero line.
   // The unit, when form is a percentage, is printed once, on the top label.
   const yTicks = [Math.round(maxForm), 0, Math.round(minForm)].map((value, i) => ({
@@ -247,24 +221,23 @@ export const FormZoneChart = React.memo(function FormZoneChart({
       yDomain,
       bounds
     );
-    return zoneLabelSpots(bandsPx, line, bounds, zoneLabelSize, ZONE_LABEL_INSET);
+    return zoneLabelSpots(
+      bandsPx,
+      line,
+      bounds,
+      zoneLabelSize,
+      ZONE_LABEL_INSET,
+      yForValue(0, yDomain, bounds)
+    );
   })();
 
   return (
     <View style={styles.container}>
       <ChartSurface reading={reading} style={styles.plot} held={held} showDataButton={false}>
         <View style={styles.plotRow}>
-          <YAxisLabels
-            ticks={yTicks}
-            domain={yDomain}
-            padding={CHART_PADDING}
-            testID="form-chart-y-axis"
-            minWidth={axisMinWidth}
-            onWidth={onAxisWidth}
-          />
           <GestureDetector gesture={gesture}>
             <View
-              style={[chartStyles.chartWrapper, { height: height + DATE_AXIS_HEIGHT }]}
+              style={[chartStyles.chartWrapper, { height: plotBoxHeight(height, CHART_PADDING) }]}
               testID="form-chart-surface"
               onLayout={onPlotLayout}
               {...accessibilityProps}
@@ -290,8 +263,8 @@ export const FormZoneChart = React.memo(function FormZoneChart({
                               <ZoneBackground
                                 key={zone}
                                 bounds={bounds}
-                                minY={yFor(band.max)}
-                                maxY={yFor(band.min)}
+                                minY={Math.max(bounds.top, yFor(band.max))}
+                                maxY={Math.min(bounds.bottom, yFor(band.min))}
                                 color={formZoneBandColor(zone, isDark)}
                               />,
                             ]
@@ -339,6 +312,12 @@ export const FormZoneChart = React.memo(function FormZoneChart({
               </View>
             </View>
           </GestureDetector>
+          <YAxisLabels
+            ticks={yTicks}
+            domain={yDomain}
+            padding={CHART_PADDING}
+            testID="form-chart-y-axis"
+          />
         </View>
       </ChartSurface>
     </View>

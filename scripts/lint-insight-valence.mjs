@@ -4,6 +4,7 @@
 // overrides at the point they are written. Other locales are held by translation review.
 
 import { trackedText } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const PUNITIVE_PATTERNS = [
   /\byou (haven't|have not|didn't|did not) /i,
@@ -16,8 +17,7 @@ const PUNITIVE_PATTERNS = [
 // card, so its data-availability labels are not second-person feedback.
 const EXEMPT_PREFIXES = ['insights.ranking.'];
 
-const rootFlag = process.argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : process.argv[rootFlag + 1];
+const root = guardRoot(import.meta.url);
 
 const regionalText = trackedText(root, 'src/i18n/locales/en-AU.json');
 if (regionalText === undefined) {

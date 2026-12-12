@@ -1,6 +1,6 @@
 import { formatDecimalTrimmed } from '@/shared/format/number';
 import { ABSENT } from '@/shared/format/absent';
-import { formatWeight } from '@/shared/format/weight';
+import { formatWeight, formatWeightRounded } from '@/shared/format/weight';
 
 import type { StrengthBalancePair, StrengthBalanceStatus } from '../types';
 import { formatDecimal } from '@/shared/format';
@@ -64,4 +64,24 @@ const BALANCE_STATUS_LABEL_KEYS = {
  */
 export function balanceStatusLabelKey(status: StrengthBalanceStatus) {
   return BALANCE_STATUS_LABEL_KEYS[status];
+}
+
+type SessionLineKey = 'strength.exerciseCount' | 'activity.muscle.setCount';
+
+/**
+ * The line that opens the Exercises page: the exercises, the sets and the weight lifted, joined by
+ * a middle dot. The weight part is left out when no set carried a load.
+ */
+export function strengthSessionLine(
+  groupCount: number,
+  session: { activeSetCount: number; totalVolumeKg: number },
+  isMetric: boolean,
+  t: (key: SessionLineKey, values: { count: number }) => string
+): string {
+  const parts = [
+    t('strength.exerciseCount', { count: groupCount }),
+    t('activity.muscle.setCount', { count: session.activeSetCount }),
+  ];
+  if (session.totalVolumeKg > 0) parts.push(formatWeightRounded(session.totalVolumeKg, isMetric));
+  return parts.join(' · ');
 }

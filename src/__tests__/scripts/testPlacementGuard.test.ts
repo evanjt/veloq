@@ -21,11 +21,14 @@ const ZERO = {
   bugsFiles: 0,
   secondHomeFiles: 0,
   sourceReadingFiles: 0,
+  toolingSourceReadingFiles: 0,
+  misplacedFiles: 99,
 };
 
 function run(
   files: Record<string, string>,
-  ceilings: Record<string, number> = ZERO
+  ceilings: Record<string, number> = ZERO,
+  extraArgs: string[] = []
 ): { status: number; output: string } {
   const root = mkdtempSync(join(tmpdir(), 'test-placement-'));
   roots.push(root);
@@ -40,7 +43,7 @@ function run(
   }
   execFileSync('git', ['add', '-A'], { cwd: root, env: gitFreeEnv() });
   try {
-    const output = execFileSync('node', [SCRIPT, '--root', root], {
+    const output = execFileSync('node', [SCRIPT, '--root', root, ...extraArgs], {
       encoding: 'utf8',
       env: gitFreeEnv(),
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -74,6 +77,53 @@ it('refuses a second file for a unit, naming the first', () => {
   expect(status).toBe(1);
   expect(output).toContain('gizmoPanelWide.test.tsx is a second file');
   expect(output).toContain('src/__tests__/components/gizmoPanel.test.tsx');
+});
+
+vaultIt('accepts a file whose unit is another module that shares the home file name', () => {
+  const { status } = run({
+    'src/__tests__/screens/settingsScreen.test.tsx': `import S from '@/app/settings';\nit('a', () => {});\n`,
+    'src/__tests__/web/Settings.test.tsx': `import { SettingsPage } from '../../../web/connect/pages/Settings';\nit('a', () => {});\n`,
+  });
+  expect(status).toBe(0);
+});
+
+vaultIt(
+  'accepts a file named for the unit it calls, which imports a collaborator named like another home',
+  () => {
+    const { status } = run({
+      'src/__tests__/features/settings/components/BackupSection.test.tsx': `import { BackupSection } from '@/features/settings/components/BackupSection';\nimport { performBackup } from '@/features/settings/lib/backup';\nit('a', () => {});\n`,
+      'src/__tests__/features/settings/lib/backup.test.ts': `import { performBackup } from '@/features/settings/lib/backup';\nit('a', () => {});\n`,
+    });
+    expect(status).toBe(0);
+  }
+);
+
+vaultIt(
+  'accepts a dom file beside a plain file of the same name, since they run in different projects',
+  () => {
+    const { status } = run({
+      'src/__tests__/components/gizmoPanel.test.tsx': body,
+      'src/__tests__/components/gizmoPanel.dom.test.tsx': body,
+    });
+    expect(status).toBe(0);
+  }
+);
+
+vaultIt('refuses a vault file beside its core file for the same unit', () => {
+  const { status, output } = run({
+    'src/__tests__/components/gizmoPanel.test.tsx': body,
+    'src/__tests__/components/gizmoPanel.vault.test.tsx': body,
+  });
+  expect(status).toBe(1);
+  expect(output).toContain('gizmoPanel.vault.test.tsx is a second file');
+});
+
+it('accepts two files of one name that run different scripts', () => {
+  const { status } = run({
+    'src/__tests__/scripts/gizmoGuard.test.ts': `const GUARD = join(__dirname, '../../../scripts/check-gizmo.mjs');\nit('a', () => {});\n`,
+    'src/__tests__/scripts/gizmoGuard.vault.test.ts': `const GUARD = join(__dirname, '../../../scripts/lint-gizmo.mjs');\nit('a', () => {});\n`,
+  });
+  expect(status).toBe(0);
 });
 
 it('refuses a second home for one stem in another root', () => {
@@ -116,6 +166,16 @@ it('refuses an app test that reads a source file and accepts a contract', () => 
   expect(run({ 'src/__tests__/contracts/gizmoSpin.test.ts': read }).status).toBe(0);
 });
 
+it('counts a tooling suite that reads a script or workflow text under its own ceiling', () => {
+  const read = `import { readFileSync } from 'fs';\nreadFileSync('scripts/gizmo-build.sh', 'utf8');\n`;
+  const tree = { 'src/__tests__/scripts/gizmoBuild.test.ts': read };
+  const refused = run(tree);
+  expect(refused.status).toBe(1);
+  expect(refused.output).toContain('toolingSourceReadingFiles is 1, over its ceiling of 0');
+  expect(refused.output).toContain('src/__tests__/scripts/gizmoBuild.test.ts reads');
+  expect(run(tree, { ...ZERO, toolingSourceReadingFiles: 1 }).status).toBe(0);
+});
+
 it('refuses a tree one file over the ceiling and accepts one under it', () => {
   const two = {
     'src/__tests__/lib/alpha.test.ts': `it('a', () => {});`,
@@ -125,4 +185,85 @@ it('refuses a tree one file over the ceiling and accepts one under it', () => {
   expect(over.status).toBe(1);
   expect(over.output).toContain('appJestFiles is 2, over its ceiling of 1');
   expect(run(two, { ...ZERO, appJestFiles: 3 }).status).toBe(0);
+});
+
+describe('mirrored directory rule', () => {
+  const unit = {
+    'src/features/gizmo/hooks/useNew.ts': 'export const useNew = 1;\n',
+    'src/features/gizmo/lib/spin.ts': 'export const spin = 1;\n',
+  };
+  const useNewBody = `import { useNew } from '@/features/gizmo/hooks/useNew';\nit('a', () => {});\n`;
+  const spinBody = `import { spin } from '@/features/gizmo/lib/spin';\nit('a', () => {});\n`;
+  const atCeiling = { ...ZERO, misplacedFiles: 0 };
+
+  it('refuses a new suite under a type-first directory, naming the mirrored path', () => {
+    const { status, output } = run(
+      { ...unit, 'src/__tests__/hooks/useNew.test.ts': useNewBody },
+      atCeiling
+    );
+    expect(status).toBe(1);
+    expect(output).toContain('misplacedFiles is 1, over its ceiling of 0');
+    expect(output).toContain('src/__tests__/hooks/useNew.test.ts');
+    expect(output).toContain('src/__tests__/features/gizmo/hooks/useNew.test.ts');
+  });
+
+  it('refuses a suite in a __tests__ directory beside its unit', () => {
+    const { status, output } = run(
+      { ...unit, 'src/features/gizmo/lib/__tests__/spin.test.ts': spinBody },
+      atCeiling
+    );
+    expect(status).toBe(1);
+    expect(output).toContain('src/features/gizmo/lib/__tests__/spin.test.ts');
+  });
+
+  it('refuses a suite directly in the features directory or a feature directory', () => {
+    const flat = run({ ...unit, 'src/__tests__/features/spin.test.ts': spinBody }, atCeiling);
+    expect(flat.status).toBe(1);
+    const feature = run(
+      { ...unit, 'src/__tests__/features/gizmo/spin.test.ts': spinBody },
+      atCeiling
+    );
+    expect(feature.status).toBe(1);
+  });
+
+  it('accepts a suite at its mirrored path and one in integration', () => {
+    const { status } = run(
+      {
+        ...unit,
+        'src/__tests__/features/gizmo/lib/spin.test.ts': spinBody,
+        'src/__tests__/integration/gizmoFlow.test.ts': `it('a', () => {});`,
+        'src/__tests__/scripts/tool.test.ts': `it('a', () => {});`,
+      },
+      atCeiling
+    );
+    expect(status).toBe(0);
+  });
+
+  it('prints the lower count when a suite moves to its mirrored path', () => {
+    const { status, output } = run(
+      { ...unit, 'src/__tests__/features/gizmo/lib/spin.test.ts': spinBody },
+      { ...atCeiling, misplacedFiles: 1 }
+    );
+    expect(status).toBe(0);
+    expect(output).toContain(
+      'misplacedFiles is 0, under its ceiling of 1. Lower the ceiling to 0.'
+    );
+  });
+
+  it('prints each misplaced suite with its mirrored path, or unresolved, under --homes', () => {
+    const { status, output } = run(
+      {
+        ...unit,
+        'src/__tests__/lib/spin.test.ts': spinBody,
+        'src/__tests__/components/Orphan.test.tsx': `it('a', () => {});`,
+      },
+      ZERO,
+      ['--homes']
+    );
+    expect(status).toBe(0);
+    expect(output).toContain(
+      'src/__tests__/lib/spin.test.ts -> src/__tests__/features/gizmo/lib/spin.test.ts'
+    );
+    expect(output).toContain('src/__tests__/components/Orphan.test.tsx unresolved');
+  });
 });

@@ -1060,3 +1060,38 @@ fn an_import_scored_on_the_phone_is_counted_as_held_by_fitness() {
     assert_eq!(data.counted_imports, 1);
     assert_eq!(data.uncounted_imports, 1);
 }
+
+/// Scenario: one day holds two 50-minute sessions and another one 70-minute
+/// ride, under the week card that reports the week's total time.
+///
+/// Expected behaviour: a cell shades by the day's total moving time, so the
+/// day of two sessions is the darker one.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_cell_shades_by_the_days_total_time_rather_than_its_longest_session() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .set_activity_metrics(vec![
+            activity("morning", "2026-03-02", "Run", 50 * 60),
+            activity("evening", "2026-03-02", "Ride", 50 * 60),
+            activity("long", "2026-03-03", "Ride", 70 * 60),
+        ])
+        .unwrap();
+
+    let heatmap = read(&engine.db, &windows()).unwrap().heatmap;
+    let [two, one] = heatmap.as_slice() else {
+        panic!("two days drawn: {heatmap:?}")
+    };
+    assert_eq!(
+        (two.date.as_str(), one.date.as_str()),
+        ("2026-03-02", "2026-03-03")
+    );
+    assert_eq!((two.total_duration, one.total_duration), (6_000.0, 4_200.0));
+    assert_eq!((two.max_duration, two.activity_count), (3_000.0, 2));
+    assert!(
+        two.intensity > one.intensity,
+        "two 50-minute sessions shade {} against one 70-minute ride's {}",
+        two.intensity,
+        one.intensity
+    );
+}

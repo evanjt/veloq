@@ -23,7 +23,7 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { useTimer } from '@/features/recording/hooks/useTimer';
 import { FloatingPill } from '@/shared/ui/FloatingPill';
 import { sessionReturnRoute } from '@/features/recording/lib/sessionReturnRoute';
-import type { RecordingStatus } from '@/types';
+import type { RecordingStatus } from '../types';
 
 /**
  * Global pill shown while a session is in the store and the user has navigated

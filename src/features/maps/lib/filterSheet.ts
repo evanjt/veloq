@@ -1,4 +1,4 @@
-import { controlHeight, spacing } from '@/theme';
+import { controlHeight, minTapTarget, slopToMinTapTarget, spacing, typography } from '@/theme';
 
 /**
  * The sheet's two stops. Lowered it shows `loweredHeight`, the handle and the rows
@@ -15,6 +15,35 @@ export function filterSheetStops(
     lowered: Math.min(loweredHeight, bound),
     raised: Math.min(loweredHeight + raisedRows, bound),
   };
+}
+
+export const SHEET_HANDLE_HEIGHT = spacing.xs;
+export const SHEET_HANDLE_ROW_PADDING = spacing.sm;
+export const SHEET_HANDLE_ROW_HEIGHT = SHEET_HANDLE_HEIGHT + 2 * SHEET_HANDLE_ROW_PADDING;
+/** The foot line's space above its text. */
+export const SHEET_FOOT_PADDING_TOP = spacing.xs;
+/** The foot line is drawn one caption line tall. Its tap target reaches the minimum by hit slop. */
+export const SHEET_FOOT_ROW_HEIGHT = typography.caption.lineHeight;
+export const SHEET_FOOT_SLOP = slopToMinTapTarget(SHEET_FOOT_ROW_HEIGHT);
+/** The sport chip row's height: a tap target tall, the period button inside it. */
+const SHEET_CHIP_ROW_HEIGHT = minTapTarget;
+/** The credit line: one micro line with its own vertical padding. */
+const SHEET_CREDIT_HEIGHT = typography.micro.lineHeight + 2 * spacing.xxs;
+
+/**
+ * The lowered sheet's height at the default font for a screen whose bottom clearance is
+ * `bottomClearance`: the handle row, the credit on one line, the chip row, the foot line and the
+ * padding under it. The screen measures the real rows, this is what they come to without scaling.
+ */
+export function filterSheetDefaultLoweredHeight(bottomClearance: number): number {
+  return (
+    SHEET_HANDLE_ROW_HEIGHT +
+    SHEET_CREDIT_HEIGHT +
+    SHEET_CHIP_ROW_HEIGHT +
+    SHEET_FOOT_PADDING_TOP +
+    SHEET_FOOT_ROW_HEIGHT +
+    filterSheetPadding(bottomClearance, 0)
+  );
 }
 
 /**
@@ -81,7 +110,7 @@ export function filterSheetKeyboardLift(
  * keyboard covers while it is up, so then the rows keep only their own margin.
  */
 export function filterSheetPadding(bottomClearance: number, keyboardLift: number): number {
-  return keyboardLift > 0 ? spacing.md : bottomClearance + spacing.md;
+  return keyboardLift > 0 ? spacing.sm : bottomClearance + spacing.sm;
 }
 
 /**

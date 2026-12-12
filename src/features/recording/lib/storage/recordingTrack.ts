@@ -4,7 +4,7 @@
 import { activities, decodeCoords, engine } from 'veloqrs';
 
 import { debug } from '@/shared/debug/debug';
-import type { RecordingLibraryEntry } from '@/types';
+import type { RecordingLibraryEntry } from '../../types';
 
 const log = debug.create('Recording');
 

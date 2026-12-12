@@ -14,6 +14,12 @@ interface RecordingLiveState {
   heading: number | null;
   /** Wall time of the last location callback, any accuracy. Null before the first fix. */
   lastFixAt: number | null;
+  /**
+   * The fix the entry screen held when Start was tapped, carried in memory so
+   * the live map opens on it rather than on the world. Never written to a backup.
+   */
+  entryFix: { latitude: number; longitude: number } | null;
+  setEntryFix: (fix: { latitude: number; longitude: number } | null) => void;
   /** True while the pause was taken by the auto-pause detector, not the rider. */
   autoPaused: boolean;
   /**
@@ -62,12 +68,15 @@ export const useRecordingLiveStore = create<RecordingLiveState>((set) => ({
   accuracy: null,
   heading: null,
   lastFixAt: null,
+  entryFix: null,
   autoPaused: false,
   backgroundTrackingFailed: false,
   backupFailures: 0,
   routeChoice: null,
   guidance: null,
   routeTurns: [],
+
+  setEntryFix: (entryFix) => set({ entryFix }),
 
   setGuidance: (guidance) => set({ guidance }),
 
@@ -94,6 +103,7 @@ export const useRecordingLiveStore = create<RecordingLiveState>((set) => ({
       accuracy: null,
       heading: null,
       lastFixAt: null,
+      entryFix: null,
       autoPaused: false,
       backgroundTrackingFailed: false,
       backupFailures: 0,

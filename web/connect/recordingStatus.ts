@@ -4,7 +4,7 @@
 
 import type { BadgeTone } from './ui';
 
-export const UPLOAD_STATUSES = [
+const UPLOAD_STATUSES = [
   'localOnly',
   'pending',
   'uploading',

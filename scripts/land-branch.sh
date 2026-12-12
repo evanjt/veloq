@@ -183,11 +183,10 @@ gate() {
   (cd "$LANDING" && VELOQ_MERGE_BASE=$base VELOQ_MERGE_TEST_REVISION=$test_revision VELOQ_GATE_REPORT=$report ./scripts/merge-gates.sh)
 }
 
-# A style sweep lowers counts, and a style ratchet fails a tree below its
-# baseline as well as above it, so a candidate that improved the tree failed
-# until someone wrote the baseline down by hand. The candidate's own lowerer
+# The style baselines are written down as the tree now holds them, so the daily
+# `--set all` sweep does not flag a stale baseline. The candidate's own lowerer
 # does that here, before the gates, and what it wrote becomes a commit on the
-# candidate. A count above its baseline is left for the gate to refuse.
+# candidate. A count above its baseline is left as it is.
 lower_baselines() {
   local lowered classes list
   [ -e "$LANDING/scripts/lower-style-baselines.mjs" ] || return 0
@@ -212,16 +211,6 @@ lower_baselines() {
 }
 
 . "$SCRIPTS/lib/regenerate-link-files.sh"
-
-# Format and style fail on what the candidate's own lines hold, and the target
-# passed the same gates when it landed, so re-running its battery to attribute
-# them spent a quarter of an hour to learn what the gate name already said.
-candidate_brings() {
-  case "$(cat "$1")" in
-    format | rustfmt | style-guards) return 0 ;;
-  esac
-  return 1
-}
 
 # A failure the target already carries is not the branch's to fix, and a lander
 # told otherwise goes hunting through a branch that is fine. So the target's own
@@ -328,11 +317,6 @@ while [ "$attempt" -le "$ATTEMPTS" ]; do
     lower_baselines
     candidate=$(git -C "$LANDING" rev-parse HEAD)
     if ! gate "$base" "$report"; then
-      if candidate_brings "$report"; then
-        echo "land-branch: the $(cat "$report") gate fails on the candidate, so $TARGET was not moved." >&2
-        echo "land-branch: $TARGET passed it when it landed, so this branch brings the failure, and $TARGET's gates were not re-run." >&2
-        exit 1
-      fi
       judge_against_target "$base" "$report" "$candidate"
       exit 1
     fi

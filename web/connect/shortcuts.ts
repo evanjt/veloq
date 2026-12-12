@@ -54,7 +54,7 @@ export function useShortcuts(): readonly Shortcut[] {
 }
 
 /** Where the browser keeps whether the single-key shortcuts are on. */
-export const SHORTCUTS_KEY = 'veloq-connect-shortcuts';
+const SHORTCUTS_KEY = 'veloq-connect-shortcuts';
 
 /** Single-key shortcuts are on unless the kept text says they are off. */
 export function parseShortcutsSetting(raw: string | null): boolean {

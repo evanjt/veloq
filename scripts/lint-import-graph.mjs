@@ -16,13 +16,13 @@ import { refuseEmptyListing } from './lib/indexedSources.mjs';
 import { readGraph } from './lib/importGraph/resolve.mjs';
 import * as reachability from './lib/importGraph/reachability.mjs';
 import * as unusedExports from './lib/importGraph/unusedExports.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const RULES = [reachability, unusedExports];
 
 const args = process.argv.slice(2);
 const flag = (name) => args.indexOf(name);
-const rootAt = flag('--root');
-const root = rootAt === -1 ? process.cwd() : args[rootAt + 1];
+const root = guardRoot(import.meta.url);
 
 const values = (name) => args.flatMap((arg, i) => (arg === name ? [args[i + 1]] : []));
 const wanted = values('--rule');
@@ -54,7 +54,7 @@ let failed = false;
 for (const rule of selected) {
   let result;
   try {
-    result = rule.check({ root, sources, allow, fixture: rootAt !== -1 });
+    result = rule.check({ root, sources, allow, fixture: process.argv.includes('--root') });
   } catch (error) {
     console.error(error.message);
     process.exit(2);

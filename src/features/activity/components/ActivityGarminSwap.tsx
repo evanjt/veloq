@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { FfiSwapState, type FfiFitFile, type FfiGarminMatch } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
-import { GrantAccessButton } from '@/features/recording';
+import { GrantAccessButton, UseApiKeyButton, useSwitchToApiKey } from '@/features/recording';
 import { ABSENT } from '@/shared/format';
 import { formatDateTime, formatFileSize } from '@/shared/format/format';
 import { formatDecimal } from '@/shared/format/number';
@@ -39,7 +39,10 @@ function GarminSwapBody({ activityId }: Props) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const { state, match, busy, notice, check, swap, undo } = useGarminSwap(activityId);
-  const { askToSwap, isUpgrading, upgradePermissions, upgradeError } = useAskGarminSwap(swap);
+  const { askToSwap, isUpgrading, upgradePermissions, upgradeError, offersApiKey } =
+    useAskGarminSwap(swap);
+  const apiKey = useSwitchToApiKey();
+  const failure = apiKey.error ?? upgradeError;
   const palette = isDark ? darkColors : colors;
 
   if (state === FfiSwapState.Hidden && !notice) return null;
@@ -107,14 +110,23 @@ function GarminSwapBody({ activityId }: Props) {
           loading={busy}
         />
       ) : null}
-      {upgradeError ? (
+      {failure ? (
         <StatusLine
-          message={upgradeError}
+          message={failure}
           tone="error"
           style={styles.status}
           textStyle={statusStyle}
           testID={`activity-${activityId}-garmin-swap-upgrade-error`}
         />
+      ) : null}
+      {offersApiKey ? (
+        <View style={styles.status}>
+          <UseApiKeyButton
+            testID={`activity-${activityId}-garmin-swap-use-api-key`}
+            onPress={apiKey.switchToApiKey}
+            small
+          />
+        </View>
       ) : null}
       {notice ? (
         <StatusLine

@@ -6,26 +6,23 @@
 
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
 import { directionColour } from '@/features/routes/lib/directionColour';
 import { DirectionArrow, directionWord } from './DirectionCue';
-import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
-import type { DirectionSummaryStats } from '@/features/routes/lib/performanceTypes';
+import { colors, darkColors, iconSize, spacing } from '@/theme';
 import { Icon } from '@/shared/ui/Icon';
 import { Stack, Txt } from '@/shared/ui';
 
 interface StatsRowProps {
   direction: 'forward' | 'reverse';
-  stats: DirectionSummaryStats | null;
   /** True when the direction's best is its record, as the engine judges it. */
   bestIsRecord: boolean;
   pointCount: number;
   isDark: boolean;
 }
 
-export function StatsRow({ direction, stats, bestIsRecord, pointCount, isDark }: StatsRowProps) {
+export function StatsRow({ direction, bestIsRecord, pointCount, isDark }: StatsRowProps) {
   const { t } = useTranslation();
   if (pointCount === 0) return null;
   const color = directionColour(direction, isDark);
@@ -52,14 +49,6 @@ export function StatsRow({ direction, stats, bestIsRecord, pointCount, isDark }:
           </View>
         ) : null}
       </View>
-      {(stats?.outsideBandCount ?? 0) > 0 && (
-        <Text
-          testID={`stats-row-outside-band-${direction}`}
-          style={[styles.outsideBand, isDark && styles.textSecondary]}
-        >
-          {t('sections.histogramOutsideBand', { attempts: stats?.outsideBandCount })}
-        </Text>
-      )}
     </View>
   );
 }
@@ -71,14 +60,5 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     paddingHorizontal: spacing.smPlus,
     paddingVertical: spacing.sm,
-  },
-  outsideBand: {
-    ...typography.caption,
-    paddingHorizontal: spacing.smPlus,
-    paddingBottom: spacing.xs,
-    color: colors.textSecondary,
-  },
-  textSecondary: {
-    color: darkColors.textSecondary,
   },
 });

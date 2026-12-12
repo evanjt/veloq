@@ -94,6 +94,7 @@ fn test_feed_highlights_return_while_engine_writer_holds() {
             ),
             new_ground: Vec::new(),
             strength_cards: Vec::new(),
+            section_counts: Vec::new(),
         }
     })
     .unwrap();

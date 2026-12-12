@@ -13,7 +13,7 @@ import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import { getVisibleRecording } from '@/features/recording/lib/storage/recordingLibrary';
 import { SportIcon } from '@/shared/activity/SportIcon';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
-import type { RecordingLibraryEntry } from '@/types';
+import type { RecordingLibraryEntry } from '../types';
 import { NameText } from '@/shared/ui/NameText';
 
 export function RecordingTitle() {

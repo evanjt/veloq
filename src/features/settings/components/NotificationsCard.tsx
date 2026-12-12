@@ -16,7 +16,7 @@ import { PermissionNotice, TextLink } from '@/shared/ui';
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 
 import { useNotificationsEligible } from '../hooks/useFeedAsk';
-import { requestNotificationPermission } from '../lib/notificationService';
+import { requestNotificationPermission } from '../lib/notifications/notificationService';
 import { useNotificationPreferences } from '../stores/NotificationPreferencesStore';
 import { useNotificationPrompt } from '../stores/NotificationPromptStore';
 

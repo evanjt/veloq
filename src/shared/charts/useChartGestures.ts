@@ -69,7 +69,7 @@ export interface ChartBounds {
 }
 
 /** What `GestureDetector` accepts, whether or not a tap was composed in. */
-export type ChartGesture = GestureType | LegacyComposedGesture;
+type ChartGesture = GestureType | LegacyComposedGesture;
 
 /** Spread on the gesture surface. Empty when the chart has nothing to step. */
 interface ChartAccessibilityProps {
@@ -161,7 +161,7 @@ export interface ChartGestureOptions<T> {
   actions?: readonly AccessibleAction[] | undefined;
 }
 
-export interface ChartGestureResult<T> {
+interface ChartGestureResult<T> {
   /** Attach to a `GestureDetector`. */
   gesture: ChartGesture;
 

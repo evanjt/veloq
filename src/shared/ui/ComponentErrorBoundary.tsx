@@ -136,7 +136,7 @@ function ErrorFallback({ part, minHeight, height, onRetry }: FallbackProps) {
         height ? { height } : undefined,
       ]}
     >
-      <Card variant="outline" padding="none" style={styles.card}>
+      <Card variant="flat" padding="none" style={styles.card}>
         <View style={styles.content}>
           <Text style={[styles.errorText, isDark && styles.errorTextDark]}>{title}</Text>
           <Text style={[styles.hintText, isDark && styles.hintTextDark]}>{hint}</Text>

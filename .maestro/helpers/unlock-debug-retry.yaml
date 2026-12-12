@@ -1,0 +1,27 @@
+# unlock-debug.yaml, run again when the switch it reveals did not appear. The
+# five taps are driver commands and a pair of them can land outside the six
+# second window on a loaded simulator, which reports every tap as completed and
+# reveals nothing. The version line must be on screen.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: unlock-debug.yaml
+- scrollUntilVisible:
+    element:
+      id: "settings-debug-switch"
+    direction: DOWN
+    timeout: 8000
+    optional: true
+- runFlow:
+    when:
+      notVisible:
+        id: "settings-debug-switch"
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "settings-version-text"
+          direction: UP
+          timeout: 8000
+          optional: true
+      - runFlow:
+          file: unlock-debug.yaml

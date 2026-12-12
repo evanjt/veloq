@@ -91,6 +91,7 @@ fn test_feed_cards_carry_every_card_field_from_the_stored_body() {
             sync_failure: None,
             stub: crate::net::garmin_swap::FfiStubVerdict::NotStub,
             heatmap_hidden: false,
+            labels: Vec::new(),
             imagery_sharp: None,
             average_speed: None,
             max_speed: None,

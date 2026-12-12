@@ -120,7 +120,27 @@
   font-variant-numeric: var(--web-numerals);
 }
 
-/* A value: its number field over its slider. */
+/* A value: its label and a short right-aligned number field on one line, the slider under them. */
+.lab-value [data-kit='field'] {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.lab-value [data-kit='field'] .mantine-Input-wrapper {
+  width: 4.5rem;
+}
+
+.lab-value [data-kit='field'] .mantine-Input-input {
+  text-align: right;
+}
+
+.lab-value [data-kit='slider'] {
+  --slider-size: 0.25rem;
+  --slider-thumb-size: 0.875rem;
+}
+
 .lab-value {
   display: flex;
   flex-direction: column;
@@ -255,7 +275,7 @@
   top: var(--web-space-md);
   left: var(--web-space-md);
   right: var(--web-space-md);
-  z-index: 1;
+  z-index: var(--layer-raised);
   padding: var(--web-space-sm) var(--web-space-md);
   background: var(--card);
   border: var(--stroke-1) solid var(--border);
@@ -266,7 +286,7 @@
   position: absolute;
   left: var(--web-space-md);
   bottom: var(--web-space-md);
-  z-index: 1;
+  z-index: var(--layer-raised);
   display: flex;
   flex-direction: column;
   gap: var(--web-space-xxs);

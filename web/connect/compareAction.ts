@@ -6,7 +6,7 @@ import type { TFunction } from 'i18next';
 
 import type { BulkAction } from './ui/DataTable';
 
-export const COMPARE_MIN = 2;
+const COMPARE_MIN = 2;
 
 export function compareAction<Row>(
   t: TFunction,

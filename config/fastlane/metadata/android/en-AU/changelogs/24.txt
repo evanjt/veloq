@@ -1,4 +1,0 @@
-v0.3.5
-
-• Fixed tip buttons not appearing in some configurations
-• Improved reliability of in-app purchase loading

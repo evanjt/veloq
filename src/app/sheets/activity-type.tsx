@@ -27,6 +27,7 @@ import {
   sportMarkColour,
 } from '@/shared/activity/sportCategories';
 import type { ActivityType } from '@/types';
+import type { ActivityTypeSheetInput } from '@/features/recording';
 import { toActivityType } from '@/types';
 import { Row, SheetHeader, sheetScrollProps } from '@/shared/ui';
 import { goBack } from '@/shared/app/navigation';
@@ -42,10 +43,7 @@ import { goBack } from '@/shared/app/navigation';
  * recording, `review` (default) for a completed or manual activity.
  */
 
-export interface ActivityTypeSheetInput {
-  selectedType: ActivityType;
-  mode?: 'review' | 'recording';
-}
+export type { ActivityTypeSheetInput };
 
 type SectionKey = 'recent' | SportFamily;
 
@@ -55,12 +53,13 @@ interface TypeSection {
 }
 
 /** The picker's sections, recent first when there are any, each type once per section. */
-function activityTypeSections(
+export function activityTypeSections(
   selectedType: ActivityType | undefined,
   recent: readonly ActivityType[]
 ): TypeSection[] {
   const sections: TypeSection[] = [];
-  if (recent.length > 0) sections.push({ key: 'recent', data: [...recent] });
+  const otherRecent = recent.filter((type) => type !== selectedType);
+  if (otherRecent.length > 0) sections.push({ key: 'recent', data: otherRecent });
   const listed = new Set<string>();
   for (const [key, types] of Object.entries(SPORT_FAMILY_MEMBERS)) {
     types.forEach((type) => listed.add(type));
@@ -75,7 +74,7 @@ function activityTypeSections(
 function ActivityTypeSheetContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const { input, resolve } = useSheetRequest<ActivityTypeSheetInput, ActivityType>();
+  const { input, resolve } = useSheetRequest<'sheets/activity-type'>();
   const recent = useRecordingPreferences((state) => state.recentActivityTypes);
   const selectedType = input?.selectedType;
   const isRecording = input?.mode === 'recording';

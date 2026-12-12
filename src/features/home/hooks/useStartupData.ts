@@ -28,7 +28,7 @@ export interface PreviewTrack {
 /**
  * Result from the single getStartupData() FFI call.
  */
-export interface StartupResult {
+interface StartupResult {
   /** Summary card data from Rust (same record as getSummaryCardData) */
   summaryCardData: SummaryCardData;
   /** Pre-fetched GPS tracks keyed by activity ID */

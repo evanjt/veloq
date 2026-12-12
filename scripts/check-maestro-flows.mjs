@@ -1,13 +1,19 @@
-// Fails when a Maestro flow is not valid YAML or names a command Maestro lacks.
+// Fails when a Maestro flow is not valid YAML or names a command Maestro lacks,
+// and when a helper flow nothing reaches.
 //
 // Maestro reads every file under .maestro before it runs the first flow, so one
 // that does not parse, or uses a command it does not know, stops the whole suite
 // on both platforms with no flow named.
 // The E2E gate only runs after a push to main, which is a week away from the
 // commit that broke it when pushes are that far apart.
+//
+// A helper under .maestro/helpers is reached when a flow runs it with runFlow,
+// or a script or workflow under scripts/ or .github/ names it by path. Nothing
+// reports a helper that no flow runs, so one left behind by a removed flow goes
+// on being parsed and maintained with no reader.
 
 import { createRequire } from 'node:module';
-import { join, relative, resolve } from 'node:path';
+import { join, posix, relative, resolve, sep } from 'node:path';
 
 import { loadAll } from 'js-yaml';
 
@@ -99,8 +105,8 @@ export function selectedByIosGate(docs) {
   return Array.isArray(tags) && tags.some((tag) => IOS_GATE_TAGS.has(tag));
 }
 
-// `npm run maestro:screenshots` selects by tag and passes the run only APP_ID, so a
-// flow it selects cannot read any other environment variable.
+// A tier4 sweep selects by tag and passes the run only APP_ID, so a flow it
+// selects cannot read any other environment variable.
 const SWEEP_TAG = 'tier4';
 const SWEEP_ENV = new Set(['APP_ID']);
 
@@ -127,6 +133,71 @@ export function fixedAppId(text) {
   return under[0] !== null && under.every((id) => id === under[0]) ? under[0] : null;
 }
 
+const HELPER_DIR = '.maestro/helpers/';
+
+/** The files a flow's documents run with runFlow, as the flow writes them. */
+export function runFlowTargets(docs) {
+  const found = [];
+  const walk = (list) => {
+    for (const item of list ?? []) {
+      if (!item || typeof item !== 'object') continue;
+      for (const [name, args] of Object.entries(item)) {
+        if (name === 'runFlow') {
+          const file = typeof args === 'string' ? args : args?.file;
+          if (typeof file === 'string') found.push(file);
+        }
+        if (args && Array.isArray(args.commands)) walk(args.commands);
+      }
+    }
+  };
+  for (const doc of docs ?? []) {
+    if (Array.isArray(doc)) walk(doc);
+    else if (doc && typeof doc === 'object') {
+      walk(doc.onFlowStart);
+      walk(doc.onFlowComplete);
+    }
+  }
+  return found;
+}
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The helpers under `.maestro/helpers` that nothing reaches. `flows` maps each
+ * flow's path relative to the root, with `/` separators, to its parsed documents,
+ * or `null` when it did not parse. A flow outside the helpers directory is a
+ * root, as is a helper a script or workflow names in `texts`. A runFlow target
+ * is resolved against the directory of the flow that names it, and a helper
+ * that only an unreached helper runs is unreached too.
+ */
+export function unreachedHelpers(flows, texts) {
+  const isHelper = (rel) => rel.startsWith(HELPER_DIR);
+  const named = (rel) => {
+    const short = rel.slice(HELPER_DIR.length);
+    const pattern = new RegExp(`(?<![\\w.-])helpers/${escapeRegExp(short)}(?![\\w.-])`);
+    return texts.some((text) => pattern.test(text));
+  };
+
+  const reached = new Set();
+  const queue = [];
+  const reach = (rel) => {
+    if (reached.has(rel)) return;
+    reached.add(rel);
+    queue.push(rel);
+  };
+  for (const rel of flows.keys()) {
+    if (!isHelper(rel) || named(rel)) reach(rel);
+  }
+  while (queue.length > 0) {
+    const rel = queue.pop();
+    for (const target of runFlowTargets(flows.get(rel))) {
+      const next = posix.normalize(posix.join(posix.dirname(rel), target));
+      if (flows.has(next)) reach(next);
+    }
+  }
+  return [...flows.keys()].filter((rel) => isHelper(rel) && !reached.has(rel)).sort();
+}
+
 export function unknownCommands(docs) {
   const found = [];
   const walk = (list) => {
@@ -148,18 +219,25 @@ export function unknownCommands(docs) {
 
 const rootArg = process.argv.indexOf('--root');
 const root = resolve(rootArg < 0 ? '.' : process.argv[rootArg + 1]);
-const tree = treeView(root, ['.maestro']);
+const tree = treeView(root, ['.maestro', 'scripts', '.github']);
+const relOf = (file) => relative(root, file).split(sep).join('/');
+const isYaml = (rel) => /\.ya?ml$/.test(rel);
 
-const flows = tree.files(join(root, '.maestro'), (rel) => /\.ya?ml$/.test(rel));
+const flows = tree.files(join(root, '.maestro'), isYaml);
 if (flows.length === 0) {
   console.error('check-maestro-flows: no YAML files under .maestro, so nothing was checked');
   process.exit(1);
 }
 
+// Every flow a runFlow can reach, parsed or not: a flow that does not parse
+// still roots the helpers it names, so they are not reported as unreached.
+const parsed = new Map();
 const failures = [];
 for (const file of flows) {
+  parsed.set(relOf(file), null);
   try {
     const docs = loadAll(tree.text(file));
+    parsed.set(relOf(file), docs);
     for (const name of unknownCommands(docs)) {
       failures.push(`${relative(root, file)}: Maestro has no command ${name}`);
     }
@@ -188,9 +266,29 @@ for (const file of flows) {
   }
 }
 
+// YAML under scripts/ may run a flow, so it counts as a caller. A parse error
+// there is not reported, because that YAML is not a Maestro flow.
+for (const file of tree.files(join(root, 'scripts'), isYaml)) {
+  try {
+    parsed.set(relOf(file), loadAll(tree.text(file)));
+  } catch {
+    parsed.set(relOf(file), null);
+  }
+}
+const texts = [...tree.files(join(root, 'scripts')), ...tree.files(join(root, '.github'))].map(
+  (file) => tree.text(file) ?? ''
+);
+const unreached = unreachedHelpers(parsed, texts);
+
 if (failures.length > 0) {
   console.error(`check-maestro-flows: ${failures.length} flow file(s) do not parse:`);
   for (const failure of failures) console.error(`  ${failure}`);
-  process.exit(1);
 }
+if (unreached.length > 0) {
+  console.error(`check-maestro-flows: ${unreached.length} helper file(s) nothing reaches:`);
+  for (const rel of unreached) {
+    console.error(`  ${rel}: no flow runs it, and no script or workflow names it`);
+  }
+}
+if (failures.length > 0 || unreached.length > 0) process.exit(1);
 console.log(`check-maestro-flows: ${flows.length} flow files parse`);

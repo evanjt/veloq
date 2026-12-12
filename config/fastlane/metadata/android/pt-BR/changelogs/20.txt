@@ -1,5 +1,0 @@
-v0.3.1
-
-• Apoie o projeto com gorjetas pela tela inicial ou configurações
-• Motor nativo atualizado (UniFFI 0.31)
-• Atualizações de dependências para estabilidade e desempenho

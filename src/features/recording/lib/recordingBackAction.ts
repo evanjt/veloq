@@ -10,7 +10,7 @@ import type { RecordingStatus } from '../types';
  *   pill brings the athlete back to it.
  * - `pass`: no ride is under way, so back is an ordinary back.
  */
-export type RecordingBackAction = 'consume' | 'leave' | 'pass';
+type RecordingBackAction = 'consume' | 'leave' | 'pass';
 
 export function recordingBackAction({
   status,

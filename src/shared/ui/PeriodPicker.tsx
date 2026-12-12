@@ -25,6 +25,8 @@ export interface PeriodPickerProps<T extends string> {
   onChange: (value: T) => void;
   /** The track's id; each segment is `${testID}-${id}`. */
   testID: string;
+  /** The periods drawn in the gold shine, selected or not. */
+  highlighted?: ReadonlySet<T>;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -33,13 +35,18 @@ export function PeriodPicker<T extends string>({
   options,
   onChange,
   testID,
+  highlighted,
   style,
 }: PeriodPickerProps<T>) {
   const { t } = useTranslation();
   return (
     <SegmentedSwitch<T>
       value={value}
-      options={options.map((option) => ({ value: option.id, label: t(option.labelKey as never) }))}
+      options={options.map((option) => ({
+        value: option.id,
+        label: t(option.labelKey as never),
+        ...(highlighted?.has(option.id) === true && { highlight: true }),
+      }))}
       onChange={onChange}
       testID={testID}
       {...(style !== undefined && { style })}

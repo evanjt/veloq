@@ -1,0 +1,2589 @@
+import {
+  performBackup,
+  getLastBackupTimestamp,
+  getLastBackupFailure,
+  isPlatformRecordAnswered,
+  type BackupBackend,
+  getBackupFailures,
+  cleanUpRetiredBackupSettings,
+  getDestinationLastBackup,
+  forgetBackupCarrier,
+  pruneStaleDestinationStamps,
+  onBackupReconnect,
+  onSyncComplete,
+  onAppForeground,
+  onAppBackground,
+  type BackupEntry,
+  isBackupPausedForRecoveryKey,
+  subscribeBackupPausedForKey,
+  getRidePackProgress,
+} from '@/features/settings/lib/autobackup';
+import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
+import {
+  transferFailure,
+  BackupTransferError,
+  transportFailure,
+} from '@/features/settings/lib/autobackup/backends/errors';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Network from 'expo-network';
+import type { FfiSeal } from 'veloqrs';
+import { SEAL_WITHHELD, setBackupSealSource } from '@/features/settings/lib/backup/backupSeal';
+import { Platform } from 'react-native';
+import { icloudBackend } from '@/features/settings/lib/autobackup/backends/icloudBackend';
+import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+
+jest.mock('veloqrs', () =>
+  require('@/__tests__/__shared__/veloqrsStub').withOverrides(
+    require('@/__tests__/__shared__/veloqrsStub').namespacesOver(() =>
+      require('@/shared/native/engine').getEngine()
+    )
+  )
+);
+
+jest.mock('@/features/settings/lib/autobackup/backends/carriers', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    '@/features/settings/lib/autobackup/backends/carriers',
+    [
+      () => ({
+        get backupCarriers() {
+          return mockCarriers;
+        },
+      }),
+      () => ({
+        get backupCarriers() {
+          return mockCarriersAutoBackupFailure;
+        },
+      }),
+      () => jest.requireActual('@/features/settings/lib/autobackup/backends/carriers'),
+    ]
+  )
+);
+
+jest.mock('@/shared/native/engine', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('@/shared/native/engine', [
+    () => ({
+      isEngineReady: () => true,
+      getEngine: () => ({
+        getSetting: (key: string) => mockSettings.get(key),
+        setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        engineInstall: () => mockInstall,
+        runRecordBackup: () => mockRunRecordBackup(),
+      }),
+    }),
+    () => ({
+      isEngineReady: () => true,
+      getEngine: () => ({
+        getSetting: (key: string) => mockSettings.get(key),
+        deleteSetting: (key: string) => mockSettings.delete(key),
+        engineInstall: () => 1,
+        setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        runRecordBackup: (path: string) => mockRunRecordBackupAutoBackupCarriers(path),
+      }),
+    }),
+    () => ({
+      isEngineReady: () => true,
+      getEngine: () => ({
+        getSetting: (key: string) => mockSettings.get(key),
+        deleteSetting: (key: string) => mockSettings.delete(key),
+        engineInstall: () => 1,
+        setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        runRecordBackup: async () => {},
+      }),
+    }),
+    () => ({
+      isEngineReady: () => true,
+      getEngine: () => ({
+        getSetting: (key: string) => mockSettings.get(key),
+        engineInstall: () => 1,
+        setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        runRecordBackup: (...args: unknown[]) => mockRunRecordBackupAutoBackupFailure(...args),
+        getBackupMetadata: () => ({
+          schema_version: '14',
+          activity_count: '312',
+          athlete_id: 'i12345',
+        }),
+      }),
+    }),
+    () => ({
+      isEngineReady: () => true,
+      getEngine: () => ({
+        getSetting: (key: string) => mockSettings.get(key),
+        deleteSetting: (key: string) => mockSettings.delete(key),
+        engineInstall: () => 1,
+        setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        runRecordBackup: (path: string) => mockRunRecordBackupAutoBackupOwedCopy(path),
+      }),
+    }),
+    () => ({
+      isEngineReady: () => true,
+      getEngine: () => ({
+        getSetting: (key: string) => mockSettings.get(key),
+        setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        deleteSetting: (key: string) => mockSettings.delete(key),
+        engineInstall: () => 1,
+        runRecordBackup: async (path: string) => {
+          mockFilesAutoBackupReadBack.set(`file://${path}`, MOCK_ZIP);
+        },
+      }),
+    }),
+    () => ({
+      isEngineReady: () => true,
+      getEngine: () => ({
+        getSetting: (key: string) => mockSettings.get(key),
+        engineInstall: () => 1,
+        setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        runRecordBackup: (path: string, scope: number, seal?: unknown) =>
+          mockRunRecordBackupAutoBackupRecordArchive(path, scope, seal),
+        getBackupMetadata: () => ({ schema_version: '14', activity_count: '1', athlete_id: 'i1' }),
+      }),
+    }),
+    () => ({
+      isEngineReady: () => true,
+      getEngine: () => ({
+        getSetting: (key: string) => mockSettings.get(key),
+        deleteSetting: (key: string) => mockSettings.delete(key),
+        engineInstall: () => 1,
+        setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        runRecordBackup: (path: string) => mockRunRecordBackupAutoBackupRidePacks(path),
+        runPackBackup: (dir: string, seal: unknown) => mockRunPackBackup(dir, seal),
+        markPackCarried: (name: string, took: string[], missed: string[]) =>
+          mockMarkPackCarried(name, took, missed),
+        packsOwedRepair: () => mockPacksOwedRepair(),
+        repairFromPack: (path: string, seal: unknown) => mockRepairFromPack(path, seal),
+      }),
+    }),
+    () => ({
+      isEngineReady: () => true,
+      getEngine: () => ({
+        getSetting: (key: string) => mockSettings.get(key),
+        setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        deleteSetting: (key: string) => mockSettings.delete(key),
+        engineInstall: () => 1,
+        runRecordBackup: async (path: string) => {
+          mockFilesIcloudBackupCarrier.set(`file://${path}`, MOCK_ZIP_BYTES);
+        },
+      }),
+    }),
+  ])
+);
+
+jest.mock('expo-file-system/legacy', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('expo-file-system/legacy', [
+    () => ({
+      ...jest.requireActual('expo-file-system/legacy'),
+      cacheDirectory: 'file:///cache/',
+      documentDirectory: 'file:///docs/',
+      getInfoAsync: jest.fn(async () => ({ exists: true, size: 4096 })),
+      readDirectoryAsync: jest.fn(async () => []),
+      writeAsStringAsync: jest.fn(async (path: string, value: string) => {
+        mockFiles.set(path, value);
+      }),
+      copyAsync: jest.fn(async () => {}),
+      deleteAsync: jest.fn(async (path: string) => {
+        for (const file of mockFiles.keys()) {
+          if (file === path || file.startsWith(path.endsWith('/') ? path : `${path}/`))
+            mockFiles.delete(file);
+        }
+      }),
+    }),
+    () => ({
+      ...jest.requireActual('expo-file-system/legacy'),
+      documentDirectory: 'file:///docs/',
+      cacheDirectory: 'file:///cache/',
+      deleteAsync: jest.fn().mockResolvedValue(undefined),
+      getInfoAsync: jest.fn().mockResolvedValue({ exists: true, size: 4096 }),
+      copyAsync: jest.fn().mockResolvedValue(undefined),
+      makeDirectoryAsync: jest.fn().mockResolvedValue(undefined),
+      writeAsStringAsync: jest.fn().mockResolvedValue(undefined),
+    }),
+    () => ({
+      ...jest.requireActual('expo-file-system/legacy'),
+      documentDirectory: 'file:///docs/',
+      cacheDirectory: 'file:///cache/',
+      makeDirectoryAsync: jest.fn().mockResolvedValue(undefined),
+      deleteAsync: jest.fn().mockResolvedValue(undefined),
+      getInfoAsync: jest.fn().mockResolvedValue({ exists: true, size: 4096 }),
+    }),
+    () => ({
+      ...jest.requireActual('expo-file-system/legacy'),
+      cacheDirectory: 'file:///cache/',
+      documentDirectory: 'file:///docs/',
+      getInfoAsync: jest.fn().mockResolvedValue({ exists: true, size: 4096 }),
+      deleteAsync: jest.fn().mockResolvedValue(undefined),
+    }),
+    () => ({
+      ...jest.requireActual('expo-file-system/legacy'),
+      documentDirectory: 'file:///docs/',
+      cacheDirectory: 'file:///cache/',
+      makeDirectoryAsync: async () => undefined,
+      getInfoAsync: async (uri: string) => {
+        const bytes = mockFilesAutoBackupReadBack.get(uri);
+        return bytes ? { exists: true, size: bytes.length } : { exists: false };
+      },
+      deleteAsync: async (uri: string) => {
+        mockFilesAutoBackupReadBack.delete(uri);
+      },
+    }),
+    () => ({
+      ...jest.requireActual('expo-file-system/legacy'),
+      documentDirectory: 'file:///docs/',
+      cacheDirectory: 'file:///cache/',
+      getInfoAsync: jest.fn().mockResolvedValue({ exists: true, size: 4096 }),
+      deleteAsync: jest.fn().mockResolvedValue(undefined),
+    }),
+    () => ({
+      ...jest.requireActual('expo-file-system/legacy'),
+      documentDirectory: 'file:///docs/',
+      cacheDirectory: 'file:///cache/',
+      makeDirectoryAsync: async () => undefined,
+      deleteAsync: async (uri: string) => {
+        mockFilesIcloudBackupCarrier.delete(uri);
+      },
+      getInfoAsync: async (uri: string) => {
+        const bytes = mockFilesIcloudBackupCarrier.get(uri);
+        return bytes ? { exists: true, size: bytes.length } : { exists: false };
+      },
+    }),
+  ])
+);
+
+jest.mock('@/features/settings/lib/autobackup/zipFingerprint', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    '@/features/settings/lib/autobackup/zipFingerprint',
+    [
+      () => ({
+        ...jest.requireActual('@/features/settings/lib/autobackup/zipFingerprint'),
+        zipFingerprint: async () => ({ sha256: '00', size: 4096 }),
+      }),
+      () => jest.requireActual('@/features/settings/lib/autobackup/zipFingerprint'),
+      () => ({
+        zipFingerprint: async (uri: string) => {
+          const bytes = mockFilesIcloudBackupCarrier.get(uri);
+          if (!bytes) throw new Error(`missing ${uri}`);
+          const sha256 = jest
+            .requireActual<typeof import('crypto')>('crypto')
+            .createHash('sha256')
+            .update(bytes)
+            .digest('hex');
+          return { sha256, size: bytes.length };
+        },
+      }),
+    ]
+  )
+);
+
+jest.mock('expo-network', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    'expo-network',
+    [
+      () => jest.requireActual('expo-network'),
+      () => ({
+        ...jest.requireActual('expo-network'),
+        getNetworkStateAsync: jest
+          .fn()
+          .mockResolvedValue({ isConnected: true, isInternetReachable: true }),
+      }),
+      () => ({
+        ...jest.requireActual('expo-network'),
+        getNetworkStateAsync: jest.fn(),
+      }),
+      () => ({
+        ...jest.requireActual('expo-network'),
+        getNetworkStateAsync: async () => ({ isConnected: true, isInternetReachable: true }),
+      }),
+      () => ({
+        ...jest.requireActual('expo-network'),
+        getNetworkStateAsync: jest.fn().mockResolvedValue({
+          isConnected: true,
+          isInternetReachable: true,
+        }),
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('@/features/settings/lib/autobackup/webdavConfig', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    '@/features/settings/lib/autobackup/webdavConfig',
+    [
+      () => jest.requireActual('@/features/settings/lib/autobackup/webdavConfig'),
+      () => ({
+        ...jest.requireActual('@/features/settings/lib/autobackup/webdavConfig'),
+        getWebdavConfig: () =>
+          mockWebdavUrl ? { url: mockWebdavUrl, username: 'rider', password: 'pw' } : null,
+      }),
+      () => ({
+        ...jest.requireActual('@/features/settings/lib/autobackup/webdavConfig'),
+        getWebdavConfig: () => ({
+          url: 'https://dav.example.org/files/rower',
+          username: 'r',
+          password: 'p',
+        }),
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('@/shared/native/backupFolder', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    '@/shared/native/backupFolder',
+    [
+      () => jest.requireActual('@/shared/native/backupFolder'),
+      () => ({
+        ...jest.requireActual('@/shared/native/backupFolder'),
+        heldBackupFolder: () => mockFolderUri,
+        backupFolderTarget: () => mockFolderUri,
+        forgetBackupFolder: () => {
+          mockFolderUri = null;
+        },
+      }),
+      () => ({
+        ...jest.requireActual('@/shared/native/backupFolder'),
+        heldBackupFolder: () => 'content://tree/primary%3ARegatta',
+        backupFolderTarget: () => 'content://tree/primary%3ARegatta',
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('@/features/settings/lib/autobackup/backends/folderBackend', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    '@/features/settings/lib/autobackup/backends/folderBackend',
+    [
+      () => jest.requireActual('@/features/settings/lib/autobackup/backends/folderBackend'),
+      () => ({
+        ...jest.requireActual('@/features/settings/lib/autobackup/backends/folderBackend'),
+        forgetBackupFolder: () => {},
+      }),
+      () => ({
+        folderBackend: mockUnsetCarrier('folder'),
+        forgetBackupFolder: () => {},
+        pickBackupFolder: async () => null,
+        getBackupFolderName: () => null,
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('expo-file-system', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    'expo-file-system',
+    [
+      () => jest.requireActual('expo-file-system'),
+      () => ({
+        File: class {
+          uri: string;
+          constructor(uri: string) {
+            this.uri = uri;
+          }
+          async bytes(): Promise<Uint8Array> {
+            const bytes = mockFilesAutoBackupReadBack.get(this.uri);
+            if (!bytes) throw new Error(`missing ${this.uri}`);
+            return bytes;
+          }
+        },
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('expo-crypto', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    'expo-crypto',
+    [
+      () => jest.requireActual('expo-crypto'),
+      () => ({
+        ...jest.requireActual('expo-crypto'),
+        digest: async (_algorithm: string, data: Uint8Array) => {
+          const hash = jest
+            .requireActual<typeof import('crypto')>('crypto')
+            .createHash('sha256')
+            .update(data)
+            .digest();
+          return hash.buffer.slice(hash.byteOffset, hash.byteOffset + hash.byteLength);
+        },
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('@/shared/native/backupExclusion', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    '@/shared/native/backupExclusion',
+    [
+      () => ({
+        ...jest.requireActual('@/shared/native/backupExclusion'),
+        excludeFromBackup: (path: string) => mockExcludeFromBackup(path),
+      }),
+      () => ({
+        ...jest.requireActual('@/shared/native/backupExclusion'),
+        excludeExistingFromBackup: (path: string) => mockExcludeExisting(path),
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('react-native-cloud-storage', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    'react-native-cloud-storage',
+    [
+      () => jest.requireActual('react-native-cloud-storage'),
+      () => ({
+        ...jest.requireActual('react-native-cloud-storage'),
+        CloudStorageScope: { Documents: 'documents', AppData: 'app_data' },
+        CloudStorage: {
+          setProviderOptions: (options: { scope?: string }) => {
+            mockCloud.scope = options.scope ?? null;
+          },
+          isCloudAvailable: async () => {
+            mockCloud.calls.push('isCloudAvailable');
+            const next = mockCloud.availability.shift();
+            return next ?? mockCloud.available;
+          },
+          exists: async (path: string) => mockCloud.dirs.has(path) || mockCloud.files.has(path),
+          mkdir: async (path: string) => {
+            mockCloud.writes.push(`mkdir ${path}`);
+            mockCloud.dirs.add(path);
+          },
+          readdir: async (path: string) => {
+            mockCloud.calls.push(`readdir ${path}`);
+            if (!mockCloud.dirs.has(path)) {
+              throw mockCloudError(`no directory ${path}`, 'ERR_DIRECTORY_NOT_FOUND');
+            }
+            return [...mockCloud.files.keys()]
+              .filter((file) => mockParent(file) === path)
+              .map((file) => file.slice(path.length + 1));
+          },
+          stat: async (path: string) => {
+            const bytes = mockCloud.files.get(path);
+            if (!bytes) throw mockCloudError(`no file ${path}`, 'ERR_FILE_NOT_FOUND');
+            return { size: bytes.length, isFile: () => true, isDirectory: () => false };
+          },
+          uploadFile: async (remote: string, local: string, options: { mimeType: string }) => {
+            mockCloud.writes.push(`uploadFile ${remote} ${options.mimeType}`);
+            const bytes = mockFilesIcloudBackupCarrier.get(`file://${local}`);
+            if (!bytes) throw mockCloudError(`missing ${local}`, 'ERR_FILE_NOT_FOUND');
+            mockCloud.dirs.add(mockParent(remote));
+            mockCloud.files.set(
+              remote,
+              mockCloud.truncates ? bytes.slice(0, bytes.length - 2) : bytes
+            );
+            mockCloud.onDevice.add(remote);
+          },
+          triggerSync: async (path: string) => {
+            mockCloud.calls.push(`triggerSync ${path}`);
+            if (!mockCloud.files.has(path)) throw mockCloudError(path, 'ERR_FILE_NOT_FOUND');
+            mockCloud.onDevice.add(path);
+          },
+          downloadFile: async (remote: string, local: string, scope: string) => {
+            expect(scope).toBe('documents');
+            const bytes = mockCloud.files.get(remote);
+            if (!bytes) throw mockCloudError(remote, 'ERR_FILE_NOT_FOUND');
+            if (!mockCloud.onDevice.has(remote))
+              throw mockCloudError(remote, 'ERR_FILE_NOT_DOWNLOADABLE');
+            if (mockFilesIcloudBackupCarrier.has(`file://${local}`))
+              throw mockCloudError(local, 'ERR_FILE_EXISTS');
+            mockFilesIcloudBackupCarrier.set(`file://${local}`, bytes);
+          },
+          unlink: async (path: string) => {
+            mockCloud.writes.push(`unlink ${path}`);
+            mockCloud.unlinks.push(path);
+            mockCloud.files.delete(path);
+          },
+        },
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('@/features/settings/lib/autobackup/backends/webdavBackend', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    '@/features/settings/lib/autobackup/backends/webdavBackend',
+    [
+      () => jest.requireActual('@/features/settings/lib/autobackup/backends/webdavBackend'),
+      () => ({
+        webdavBackend: mockUnsetCarrier('webdav'),
+        testWebdavConnection: async () => ({ kind: 'ok' }),
+      }),
+    ],
+    1
+  )
+);
+
+jest.mock('@/features/settings/lib/autobackup/backends/googleDriveBackend', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants(
+    '@/features/settings/lib/autobackup/backends/googleDriveBackend',
+    [
+      () => jest.requireActual('@/features/settings/lib/autobackup/backends/googleDriveBackend'),
+      () => ({
+        googleDriveBackend: mockUnsetCarrier('googleDrive'),
+        forgetGoogleDrive: async () => {},
+        signInToGoogleDrive: async () => null,
+        getGoogleDriveAccount: () => null,
+        loadGoogleDriveAccount: async () => null,
+        isGoogleDriveSupported: () => false,
+      }),
+    ],
+    1
+  )
+);
+
+const mockSettings = new Map<string, string>();
+
+const mockFiles = new Map<string, string>();
+
+let mockInstall = 1;
+
+const mockRunRecordBackup = jest.fn(async () => {});
+
+const mockCarriers: BackupBackend[] = [];
+
+function deferred() {
+  let resolve!: () => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<void>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+const upload = jest.fn(async (): Promise<string> => 'veloq-backup.zip');
+
+const listBackups = jest.fn(async () => []);
+
+const backend: BackupBackend = {
+  id: 'held-remote',
+  name: 'Held remote',
+  isRemote: true,
+  isAvailable: async () => true,
+  listBackups,
+  upload,
+  download: async () => {},
+  putObject: async () => {},
+  listObjects: async () => [],
+  fetchObject: async () => {},
+};
+
+function wipe() {
+  mockInstall += 1;
+  mockSettings.clear();
+  mockFiles.clear();
+}
+
+function expectNoSettings() {
+  expect(getLastBackupTimestamp()).toBeNull();
+  expect(getLastBackupFailure()).toBeNull();
+  expect(isPlatformRecordAnswered()).toBe(false);
+  expect([...mockSettings.keys()]).toEqual([]);
+}
+
+const NOTHING = { wroteZip: false, carriers: {} };
+
+const mockRunRecordBackupAutoBackupCarriers = jest.fn(async (_path: string) => {});
+
+function carrier(id: string, upload: BackupBackend['upload'], available = true): BackupBackend {
+  return {
+    id,
+    name: id,
+    isRemote: false,
+    isAvailable: async () => available,
+    listBackups: async () => [],
+    upload,
+    download: async () => {},
+    putObject: async () => {},
+    listObjects: async () => [],
+    fetchObject: async () => {},
+  };
+}
+
+const webdavUpload = jest.fn(async (_path: string, _entry: unknown) => 'veloq-backup.zip');
+
+const folderUpload = jest.fn(async (_path: string, _entry: unknown) => 'veloq-backup.zip');
+
+let mockWebdavUrl: string | null = 'https://dav.example.org/files/rider';
+
+let mockFolderUri: string | null = 'content://tree/primary%3ALogbook';
+
+function carrierAutoBackupDestinationStamps(
+  id: string,
+  upload: BackupBackend['upload']
+): BackupBackend {
+  return {
+    id,
+    name: id,
+    isRemote: false,
+    isAvailable: async () => true,
+    listBackups: async () => [],
+    upload,
+    download: async () => {},
+    putObject: async () => {},
+    listObjects: async () => [],
+    fetchObject: async () => {},
+  };
+}
+
+const RUN_AT = Date.parse('2026-05-04T06:30:00Z');
+
+const mockRunRecordBackupAutoBackupFailure = jest.fn();
+
+const uploadAutoBackupFailure = jest.fn();
+
+const testBackend: BackupBackend = {
+  id: 'test-remote',
+  name: 'Test Remote',
+  isRemote: false,
+  isAvailable: async () => true,
+  listBackups: async () => [],
+  upload: (localPath, metadata) => uploadAutoBackupFailure(localPath, metadata),
+  download: async () => {},
+  putObject: async () => {},
+  listObjects: async () => [],
+  fetchObject: async () => {},
+};
+
+const mockCarriersAutoBackupFailure: BackupBackend[] = [testBackend];
+
+const mockRunRecordBackupAutoBackupOwedCopy = jest.fn(async (_path: string) => {});
+
+const networkState = () => Network.getNetworkStateAsync as jest.Mock;
+
+function radio(up: boolean) {
+  networkState().mockResolvedValue({ isConnected: up, isInternetReachable: up });
+}
+
+function carrierAutoBackupOwedCopy(
+  id: string,
+  isRemote: boolean,
+  upload: BackupBackend['upload']
+): BackupBackend {
+  return {
+    id,
+    name: id,
+    isRemote,
+    isAvailable: async () => true,
+    listBackups: async () => [],
+    upload,
+    download: async () => {},
+    putObject: async () => {},
+    listObjects: async () => [],
+    fetchObject: async () => {},
+  };
+}
+
+const remoteUpload = jest.fn(async (_path: string, _entry: unknown) => 'veloq-backup.zip');
+
+async function settle() {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+async function backUpNowOffline() {
+  radio(false);
+  const result = await performBackup(true);
+  expect(result.carriers.webdav).toEqual({ status: 'skipped', reason: 'no-radio' });
+  expect(remoteUpload).not.toHaveBeenCalled();
+  expect(folderUpload).toHaveBeenCalledTimes(1);
+  radio(true);
+}
+
+const MOCK_ZIP = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4, 5, 6, 7, 8]);
+
+const mockFilesAutoBackupReadBack = new Map<string, Uint8Array>();
+
+type ReadBack = 'faithful' | 'altered' | 'truncated' | 'throws' | 'refused';
+
+interface StubCarrier extends BackupBackend {
+  readBack: ReadBack;
+  /** What the carrier holds, by the id `upload` returned. */
+  held: Map<string, Uint8Array>;
+  downloads: { id: string; dest: string }[];
+}
+
+function stubCarrier(id: 'webdav' | 'folder'): StubCarrier {
+  const carrier: StubCarrier = {
+    id,
+    name: id,
+    isRemote: false,
+    readBack: 'faithful',
+    held: new Map(),
+    downloads: [],
+    isAvailable: async () => true,
+    listBackups: async () => [],
+    async upload(localPath: string, entry: Omit<BackupEntry, 'id'>) {
+      const backupId = `veloq-${entry.timestamp}.zip`;
+      carrier.held.set(backupId, mockFilesAutoBackupReadBack.get(localPath)!);
+      return backupId;
+    },
+    async download(backupId: string, destPath: string) {
+      carrier.downloads.push({ id: backupId, dest: destPath });
+      const held = carrier.held.get(backupId);
+      if (carrier.readBack === 'refused') {
+        throw new BackupTransferError('Download', 'auth', 'Download failed: 403', 403);
+      }
+      if (!held || carrier.readBack === 'throws') throw new Error('read refused');
+      if (carrier.readBack === 'altered') {
+        const altered = held.slice();
+        altered[altered.length - 1] ^= 0xff;
+        mockFilesAutoBackupReadBack.set(destPath, altered);
+      } else if (carrier.readBack === 'truncated') {
+        mockFilesAutoBackupReadBack.set(destPath, held.slice(0, held.length - 3));
+      } else {
+        mockFilesAutoBackupReadBack.set(destPath, held);
+      }
+    },
+    putObject: async () => {},
+    listObjects: async () => [],
+    fetchObject: async () => {},
+  };
+  return carrier;
+}
+
+function owedCarriers(): string[] {
+  const raw = mockSettings.get('__backup_owed_carriers');
+  return raw ? (JSON.parse(raw) as string[]) : [];
+}
+
+function cacheFiles(): string[] {
+  return [...mockFilesAutoBackupReadBack.keys()].filter((uri) => uri.startsWith('file:///cache/'));
+}
+
+let webdav: StubCarrier;
+
+let folder: StubCarrier;
+
+const mockRunRecordBackupAutoBackupRecordArchive = jest.fn(
+  async (_path: string, _scope?: number, _seal?: unknown) => {}
+);
+
+const mockExcludeExisting = jest.fn();
+
+const mockExcludeFromBackup = jest.fn((path: string) => {
+  mockCalls.push(`exclude:${path}`);
+  return null;
+});
+
+const uploadAutoBackupRecordArchive = jest.fn(
+  async (_path: string, _entry: unknown) => 'veloq-backup.zip'
+);
+
+const remoteBackend: BackupBackend = {
+  id: 'test-remote',
+  name: 'Test Remote',
+  isRemote: true,
+  isAvailable: async () => true,
+  listBackups: async () => [],
+  upload: (path, entry) => uploadAutoBackupRecordArchive(path, entry),
+  download: async () => {},
+  putObject: async () => {},
+  listObjects: async () => [],
+  fetchObject: async () => {},
+};
+
+const localish: BackupBackend = {
+  ...remoteBackend,
+  id: 'test-localish',
+  name: 'Test Localish',
+  isRemote: false,
+};
+
+const deleteAsync = () =>
+  FileSystem.deleteAsync as jest.MockedFunction<typeof FileSystem.deleteAsync>;
+
+const networkStateAutoBackupRecordArchive = () =>
+  Network.getNetworkStateAsync as jest.MockedFunction<typeof Network.getNetworkStateAsync>;
+
+function useBackend(id: string) {
+  mockSettings.clear();
+  mockCarriers.length = 0;
+  mockCarriers.push(id === 'test-localish' ? localish : remoteBackend);
+  mockSettings.set('__auto_backup_enabled', '1');
+}
+
+const mockCalls: string[] = [];
+
+const mockRunRecordBackupAutoBackupRidePacks = jest.fn(async (_path: string) => {
+  mockCalls.push('record');
+});
+
+const mockRunPackBackup = jest.fn();
+
+const mockMarkPackCarried = jest.fn();
+
+const mockPacksOwedRepair = jest.fn((): string[] => []);
+
+const mockRepairFromPack = jest.fn(async (_path: string, _seal: unknown) => {
+  mockCalls.push('repair');
+  return 1;
+});
+
+const STAGING = 'file:///docs/veloq-ride-packs/';
+
+const SEAL = { key: [1, 2, 3] };
+
+function staged(...names: string[]) {
+  return {
+    staged: names.map((name) => ({ name, bytes: 10 })),
+    removed: [],
+    months: Math.max(names.length - 1, 0),
+    rides: 3,
+    bytes: 10 * names.length,
+  };
+}
+
+function carrierAutoBackupRidePacks(
+  id: string,
+  putObject: (name: string, path: string) => Promise<void>
+): BackupBackend {
+  return {
+    id,
+    name: id,
+    isRemote: true,
+    isAvailable: async () => true,
+    listBackups: async () => [],
+    upload: async () => {
+      mockCalls.push(`${id}:record`);
+      return 'veloq-backup.zip';
+    },
+    download: async () => {},
+    putObject: async (name, path) => {
+      mockCalls.push(`${id}:${name}`);
+      return putObject(name, path);
+    },
+    listObjects: async () => [],
+    fetchObject: async (name) => {
+      mockCalls.push(`${id}:fetch:${name}`);
+    },
+  };
+}
+
+const okPut = async () => {};
+
+let alphaPut: jest.Mock;
+
+let betaPut: jest.Mock;
+
+const MOCK_ZIP_BYTES = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 7, 7, 7, 7]);
+
+const mockFilesIcloudBackupCarrier = new Map<string, Uint8Array>();
+
+const mockCloud = {
+  available: true,
+  /** Answers `isCloudAvailable` gives, in order, before it settles on `available`. */
+  availability: [] as boolean[],
+  scope: null as string | null,
+  dirs: new Set<string>(),
+  files: new Map<string, Uint8Array>(),
+  onDevice: new Set<string>(),
+  /** Whether a write keeps only part of the bytes. */
+  truncates: false,
+  unlinks: [] as string[],
+  writes: [] as string[],
+  calls: [] as string[],
+};
+
+function mockCloudError(message: string, code: string): Error {
+  return Object.assign(new Error(message), { code });
+}
+
+function mockParent(path: string): string {
+  return path.slice(0, path.lastIndexOf('/')) || '/';
+}
+
+function mockUnsetCarrier(id: string) {
+  return {
+    id,
+    name: id,
+    isRemote: false,
+    isAvailable: async () => false,
+    listBackups: async () => [],
+    upload: async () => '',
+    download: async () => {},
+    delete: async () => {},
+  };
+}
+
+const os = Platform.OS;
+
+function onPlatform(platform: 'ios' | 'android'): void {
+  Object.defineProperty(Platform, 'OS', { value: platform, configurable: true });
+}
+
+function containerFiles(): string[] {
+  return [...mockCloud.files.keys()];
+}
+
+const ARCHIVE = 'veloq-2026-06-10T08-00-00-000Z.zip';
+
+const OLDER = 'veloq-2026-06-03T08-00-00-000Z.zip';
+
+function seedEarlierArchives(): void {
+  mockCloud.dirs.add('/Veloq');
+  mockCloud.files.set(`/Veloq/${ARCHIVE}`, MOCK_ZIP_BYTES);
+  mockCloud.files.set(`/Veloq/${OLDER}`, MOCK_ZIP_BYTES);
+}
+
+afterAll(settleVariants);
+
+describe('autoBackupAcrossWipe', () => {
+  beforeAll(() => {
+    useVariant('@/features/settings/lib/autobackup/backends/carriers', 0);
+    useVariant('@/shared/native/engine', 0);
+    useVariant('expo-file-system/legacy', 0);
+    useVariant('@/features/settings/lib/autobackup/zipFingerprint', 0);
+    useVariant('expo-network', 0);
+    useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
+    useVariant('@/shared/native/backupFolder', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/folderBackend', 0);
+    useVariant('expo-file-system', 0);
+    useVariant('expo-crypto', 0);
+    useVariant('@/shared/native/backupExclusion', 0);
+    useVariant('react-native-cloud-storage', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/webdavBackend', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/googleDriveBackend', 0);
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSettings.clear();
+    mockFiles.clear();
+    mockInstall = 1;
+    mockRunRecordBackup.mockImplementation(async () => {});
+    upload.mockImplementation(async () => 'veloq-backup.zip');
+    mockCarriers.length = 0;
+    mockCarriers.push(backend);
+    mockSettings.set('__auto_backup_enabled', '1');
+  });
+
+  // The stub carriers keep nothing, so every copy they hand back reads as the zip sent.
+
+  it.each([false, true])(
+    'drops settings and keeps remote data when an upload crosses a wipe (failure: %s)',
+    async (fails) => {
+      const started = deferred();
+      const held = deferred();
+      upload.mockImplementation(async () => {
+        started.resolve();
+        await held.promise;
+        return 'veloq-backup.zip';
+      });
+      const backup = performBackup(true);
+      await started.promise;
+      wipe();
+      if (fails) held.reject(transferFailure('Upload backup', 401));
+      else held.resolve();
+
+      await expect(backup).resolves.toEqual(NOTHING);
+      expectNoSettings();
+    }
+  );
+
+  it.each([false, true])(
+    'writes nothing when an archive finishes after the wipe (rejected: %s)',
+    async (rejects) => {
+      const started = deferred();
+      const held = deferred();
+      mockRunRecordBackup.mockImplementation(async () => {
+        started.resolve();
+        await held.promise;
+      });
+      const backup = performBackup(true);
+      await started.promise;
+      wipe();
+      if (rejects) held.reject(new Error('The library changed while the backup was written'));
+      else held.resolve();
+
+      await expect(backup).resolves.toEqual(NOTHING);
+      expectNoSettings();
+      expect(upload).not.toHaveBeenCalled();
+    }
+  );
+
+  it('does not upload after the library changes during the availability check', async () => {
+    mockCarriers[0] = {
+      ...backend,
+      isAvailable: async () => {
+        wipe();
+        return true;
+      },
+    };
+    await expect(performBackup(true)).resolves.toEqual(NOTHING);
+    expectNoSettings();
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('can back up the next library after dropping an old upload', async () => {
+    upload.mockImplementationOnce(async () => {
+      wipe();
+      return 'veloq-backup.zip';
+    });
+    await expect(performBackup(true)).resolves.toEqual(NOTHING);
+    expectNoSettings();
+    mockSettings.set('__auto_backup_enabled', '1');
+    await expect(performBackup(true)).resolves.toMatchObject({ wroteZip: true });
+    expect(getLastBackupTimestamp()).not.toBeNull();
+    expect(isPlatformRecordAnswered()).toBe(true);
+    expect(mockRunRecordBackup).toHaveBeenCalledTimes(2);
+  });
+
+  it('tries no further carrier once the library has changed under an earlier one', async () => {
+    const second = jest.fn(async () => 'veloq-backup.zip');
+    mockCarriers.push({ ...backend, id: 'second', upload: second });
+    upload.mockImplementationOnce(async () => {
+      wipe();
+      return 'veloq-backup.zip';
+    });
+    await expect(performBackup(true)).resolves.toEqual(NOTHING);
+    expect(second).not.toHaveBeenCalled();
+    expectNoSettings();
+  });
+
+  it('does not start a queued archive after its library is wiped', async () => {
+    const started = deferred();
+    const held = deferred();
+    const first = inBackupSlot(async () => {
+      started.resolve();
+      await held.promise;
+    });
+    await started.promise;
+    const backup = performBackup(true);
+    wipe();
+    held.resolve();
+    await first;
+    await expect(backup).resolves.toEqual(NOTHING);
+    expect(mockRunRecordBackup).not.toHaveBeenCalled();
+    expectNoSettings();
+  });
+});
+
+describe('autoBackupCarriers', () => {
+  beforeAll(() => {
+    useVariant('@/features/settings/lib/autobackup/backends/carriers', 0);
+    useVariant('@/shared/native/engine', 1);
+    useVariant('expo-file-system/legacy', 1);
+    useVariant('@/features/settings/lib/autobackup/zipFingerprint', 0);
+    useVariant('expo-network', 1);
+    useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
+    useVariant('@/shared/native/backupFolder', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/folderBackend', 0);
+    useVariant('expo-file-system', 0);
+    useVariant('expo-crypto', 0);
+    useVariant('@/shared/native/backupExclusion', 0);
+    useVariant('react-native-cloud-storage', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/webdavBackend', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/googleDriveBackend', 0);
+  });
+
+  /**
+   * Scenario: the athlete has more than one carrier set up.
+   * Expected behaviour: one run writes the zip once and hands it to every
+   * available carrier, each on its own, and reports what each one did.
+   */
+
+  // The stub carriers keep nothing, so every copy they hand back reads as the zip sent.
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSettings.clear();
+    mockSettings.set('__auto_backup_enabled', '1');
+    webdavUpload.mockImplementation(async () => 'veloq-backup.zip');
+    folderUpload.mockImplementation(async () => 'veloq-backup.zip');
+    mockCarriers.length = 0;
+    mockCarriers.push(carrier('webdav', webdavUpload), carrier('folder', folderUpload));
+  });
+
+  describe('automatic backup carriers', () => {
+    it('uploads the same zip to every available carrier', async () => {
+      const result = await performBackup();
+
+      expect(webdavUpload.mock.calls[0][0]).toBe('file:///docs/veloq-decisions.zip');
+      expect(folderUpload.mock.calls[0][0]).toBe('file:///docs/veloq-decisions.zip');
+      expect(result).toEqual({
+        wroteZip: true,
+        carriers: { webdav: { status: 'written' }, folder: { status: 'written' } },
+      });
+      expect(mockSettings.get('__last_auto_backup')).toBeDefined();
+    });
+
+    it('keeps writing to the other carrier when one is rejected permanently', async () => {
+      webdavUpload.mockRejectedValue(new BackupTransferError('upload', 'auth', 'rejected', 401));
+
+      const result = await performBackup();
+
+      expect(folderUpload).toHaveBeenCalledTimes(1);
+      expect(result.carriers.folder).toEqual({ status: 'written' });
+      expect(result.carriers.webdav).toEqual({ status: 'failed', kind: 'auth' });
+      expect(Object.keys(getBackupFailures())).toEqual(['webdav']);
+      expect(getLastBackupFailure()).toMatchObject({ kind: 'auth', status: 401 });
+    });
+
+    it('stamps the schedule once one carrier took the zip, so a passing failure on another does not rewrite it on the next trigger', async () => {
+      folderUpload.mockRejectedValue(new BackupTransferError('upload', 'server', 'timed out', 503));
+
+      await performBackup();
+      expect(mockSettings.get('__last_auto_backup')).toBeDefined();
+      expect(webdavUpload).toHaveBeenCalledTimes(1);
+
+      await performBackup();
+
+      expect(webdavUpload).toHaveBeenCalledTimes(1);
+      expect(folderUpload).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves the schedule due when no carrier took the zip', async () => {
+      webdavUpload.mockRejectedValue(new BackupTransferError('upload', 'server', 'timed out', 503));
+      folderUpload.mockRejectedValue(new BackupTransferError('upload', 'server', 'timed out', 503));
+
+      await performBackup();
+
+      expect(mockSettings.get('__last_auto_backup')).toBeUndefined();
+    });
+
+    it('clears a carrier failure once that carrier writes again', async () => {
+      webdavUpload.mockRejectedValueOnce(
+        new BackupTransferError('upload', 'auth', 'rejected', 401)
+      );
+      await performBackup(true);
+      await performBackup(true);
+
+      expect(getBackupFailures()).toEqual({});
+    });
+
+    it('skips a carrier that is not set up and reports it', async () => {
+      mockCarriers[1] = carrier('folder', folderUpload, false);
+
+      const result = await performBackup();
+
+      expect(folderUpload).not.toHaveBeenCalled();
+      expect(result.carriers.folder).toEqual({ status: 'skipped', reason: 'unavailable' });
+      expect(result.carriers.webdav).toEqual({ status: 'written' });
+    });
+
+    it('writes nothing while the switch is off, and a forced run writes the zip and uploads', async () => {
+      mockSettings.set('__auto_backup_enabled', '0');
+
+      expect(await performBackup()).toEqual({ wroteZip: false, carriers: {} });
+      expect(mockRunRecordBackupAutoBackupCarriers).not.toHaveBeenCalled();
+      expect(webdavUpload).not.toHaveBeenCalled();
+      expect(folderUpload).not.toHaveBeenCalled();
+
+      const forced = await performBackup(true);
+      expect(mockRunRecordBackupAutoBackupCarriers).toHaveBeenCalledTimes(1);
+      expect(forced.wroteZip).toBe(true);
+      expect(webdavUpload).toHaveBeenCalledTimes(1);
+      expect(folderUpload).toHaveBeenCalledTimes(1);
+    });
+
+    it('never writes under the old backups directory, whatever the retired setting says', async () => {
+      mockSettings.set('__backup_backend', 'local');
+      mockCarriers.length = 0;
+
+      await performBackup();
+
+      expect(FileSystem.copyAsync).not.toHaveBeenCalled();
+      expect(FileSystem.writeAsStringAsync).not.toHaveBeenCalled();
+      expect(FileSystem.makeDirectoryAsync).not.toHaveBeenCalled();
+    });
+
+    it('retires the carrier choice at launch and keeps the switch', () => {
+      mockSettings.set('__backup_backend', 'webdav');
+
+      cleanUpRetiredBackupSettings();
+
+      expect(mockSettings.has('__backup_backend')).toBe(false);
+      expect(mockSettings.get('__auto_backup_enabled')).toBe('1');
+    });
+  });
+});
+
+describe('autoBackupDestinationStamps', () => {
+  beforeAll(() => {
+    useVariant('@/features/settings/lib/autobackup/backends/carriers', 0);
+    useVariant('@/shared/native/engine', 2);
+    useVariant('expo-file-system/legacy', 2);
+    useVariant('@/features/settings/lib/autobackup/zipFingerprint', 0);
+    useVariant('expo-network', 1);
+    useVariant('@/features/settings/lib/autobackup/webdavConfig', 1);
+    useVariant('@/shared/native/backupFolder', 1);
+    useVariant('@/features/settings/lib/autobackup/backends/folderBackend', 0);
+    useVariant('expo-file-system', 0);
+    useVariant('expo-crypto', 0);
+    useVariant('@/shared/native/backupExclusion', 0);
+    useVariant('react-native-cloud-storage', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/webdavBackend', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/googleDriveBackend', 0);
+  });
+
+  afterAll(() => {
+    jest.restoreAllMocks();
+  });
+
+  /**
+   * Scenario: the backup screen shows, on each destination, when it last
+   * received a backup.
+   * Expected behaviour: a run stamps the device backup when it writes the zip
+   * and each carrier when that carrier takes it, and a stamp belongs to the
+   * server or folder it was written to, so a new one starts with none.
+   */
+
+  // The stub carriers keep nothing, so every copy they hand back reads as the zip sent.
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(Date, 'now').mockReturnValue(RUN_AT);
+    mockSettings.clear();
+    mockSettings.set('__auto_backup_enabled', '1');
+    mockWebdavUrl = 'https://dav.example.org/files/rider';
+    mockFolderUri = 'content://tree/primary%3ALogbook';
+    webdavUpload.mockImplementation(async () => 'veloq-backup.zip');
+    folderUpload.mockImplementation(async () => 'veloq-backup.zip');
+    mockCarriers.length = 0;
+    mockCarriers.push(
+      carrierAutoBackupDestinationStamps('webdav', webdavUpload),
+      carrierAutoBackupDestinationStamps('folder', folderUpload)
+    );
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('has no stamp on any destination before the first run', () => {
+    expect(getDestinationLastBackup('device')).toBeNull();
+    expect(getDestinationLastBackup('webdav')).toBeNull();
+    expect(getDestinationLastBackup('folder')).toBeNull();
+  });
+
+  it('stamps the device backup and every carrier that took the zip', async () => {
+    await performBackup(true);
+
+    expect(getDestinationLastBackup('device')).toBe(RUN_AT);
+    expect(getDestinationLastBackup('webdav')).toBe(RUN_AT);
+    expect(getDestinationLastBackup('folder')).toBe(RUN_AT);
+  });
+
+  it('leaves a carrier that failed on its previous stamp while the others move on', async () => {
+    await performBackup(true);
+    const later = RUN_AT + 86_400_000;
+    (Date.now as jest.Mock).mockReturnValue(later);
+    webdavUpload.mockRejectedValue(new BackupTransferError('upload', 'auth', 'rejected', 401));
+
+    await performBackup(true);
+
+    expect(getDestinationLastBackup('webdav')).toBe(RUN_AT);
+    expect(getDestinationLastBackup('folder')).toBe(later);
+    expect(getDestinationLastBackup('device')).toBe(later);
+  });
+
+  it('shows no stamp for a WebDAV server or folder other than the one written to', async () => {
+    await performBackup(true);
+
+    mockWebdavUrl = 'https://dav.example.net/files/other';
+    mockFolderUri = 'content://tree/primary%3AArchive';
+
+    expect(getDestinationLastBackup('webdav')).toBeNull();
+    expect(getDestinationLastBackup('folder')).toBeNull();
+    expect(getDestinationLastBackup('device')).toBe(RUN_AT);
+  });
+
+  it('shows no stamp on a carrier that is no longer set up', async () => {
+    await performBackup(true);
+
+    mockWebdavUrl = null;
+    mockFolderUri = null;
+
+    expect(getDestinationLastBackup('webdav')).toBeNull();
+    expect(getDestinationLastBackup('folder')).toBeNull();
+  });
+
+  it('forgets every stamp with the carriers', async () => {
+    await performBackup(true);
+
+    forgetBackupCarrier();
+    mockWebdavUrl = 'https://dav.example.org/files/rider';
+    mockFolderUri = 'content://tree/primary%3ALogbook';
+
+    expect(getDestinationLastBackup('device')).toBeNull();
+    expect(getDestinationLastBackup('webdav')).toBeNull();
+    expect(getDestinationLastBackup('folder')).toBeNull();
+  });
+
+  describe('pruning the stamps of a target that changed', () => {
+    const stored = () =>
+      JSON.parse(mockSettings.get('__last_backup_by_destination') ?? '{}') as Record<
+        string,
+        unknown
+      >;
+
+    it('removes the stamp of a server or folder other than the one written to', async () => {
+      await performBackup(true);
+      mockWebdavUrl = 'https://dav.example.net/files/other';
+      mockFolderUri = 'content://tree/primary%3AArchive';
+
+      pruneStaleDestinationStamps();
+
+      expect(Object.keys(stored())).toEqual(['device']);
+    });
+
+    it('removes the stamp of a carrier that is no longer set up', async () => {
+      await performBackup(true);
+      mockWebdavUrl = null;
+
+      pruneStaleDestinationStamps();
+
+      expect(Object.keys(stored()).sort()).toEqual(['device', 'folder']);
+    });
+
+    it('keeps every stamp whose target is unchanged, and a second prune changes nothing', async () => {
+      await performBackup(true);
+      const before = mockSettings.get('__last_backup_by_destination');
+
+      pruneStaleDestinationStamps();
+      pruneStaleDestinationStamps();
+
+      expect(mockSettings.get('__last_backup_by_destination')).toBe(before);
+    });
+
+    it('does nothing when no stamp was ever written', () => {
+      pruneStaleDestinationStamps();
+
+      expect(mockSettings.has('__last_backup_by_destination')).toBe(false);
+    });
+  });
+});
+
+describe('autoBackupFailure', () => {
+  beforeAll(() => {
+    useVariant('@/features/settings/lib/autobackup/backends/carriers', 1);
+    useVariant('@/shared/native/engine', 3);
+    useVariant('expo-file-system/legacy', 3);
+    useVariant('@/features/settings/lib/autobackup/zipFingerprint', 0);
+    useVariant('expo-network', 0);
+    useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
+    useVariant('@/shared/native/backupFolder', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/folderBackend', 0);
+    useVariant('expo-file-system', 0);
+    useVariant('expo-crypto', 0);
+    useVariant('@/shared/native/backupExclusion', 0);
+    useVariant('react-native-cloud-storage', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/webdavBackend', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/googleDriveBackend', 0);
+  });
+
+  /**
+   * Scenario: a backup destination rejects the upload.
+   * Expected behaviour: the last-backup timestamp stays where it was, so the 24h
+   * throttle cannot hide a failure for a day, and a failure the user has to act
+   * on is kept for the settings screen to read.
+   */
+
+  // The stub carriers keep nothing, so every copy they hand back reads as the zip sent.
+
+  beforeEach(() => {
+    mockSettings.clear();
+    uploadAutoBackupFailure.mockReset();
+    mockRunRecordBackupAutoBackupFailure.mockReset().mockResolvedValue(undefined);
+  });
+
+  describe('performBackup', () => {
+    it('records an address failure for a switched-on carrier whose address is refused', async () => {
+      const refused: BackupBackend = {
+        ...testBackend,
+        id: 'test-refused',
+        isAvailable: async () => false,
+        addressProblem: () => true,
+      };
+      mockCarriersAutoBackupFailure.push(refused);
+      try {
+        const result = await performBackup(true);
+
+        expect(result).toMatchObject({
+          carriers: { 'test-refused': { status: 'failed', kind: 'address' } },
+        });
+        expect(getLastBackupFailure()).toMatchObject({ kind: 'address' });
+      } finally {
+        mockCarriersAutoBackupFailure.pop();
+      }
+    });
+
+    it('leaves the last-backup timestamp alone when the upload is rejected', async () => {
+      uploadAutoBackupFailure.mockRejectedValue(transferFailure('Upload backup', 401));
+
+      await expect(performBackup(true)).resolves.toMatchObject({ wroteZip: true });
+
+      expect(getLastBackupTimestamp()).toBeNull();
+      expect(getLastBackupFailure()).toMatchObject({ kind: 'auth', status: 401 });
+    });
+
+    it('does not overwrite an older timestamp on a later failure', async () => {
+      mockSettings.set('__last_auto_backup', '1000');
+      uploadAutoBackupFailure.mockRejectedValue(transferFailure('Upload backup', 507));
+
+      await expect(performBackup(true)).resolves.toMatchObject({ wroteZip: true });
+
+      expect(getLastBackupTimestamp()).toBe(1000);
+      expect(getLastBackupFailure()?.kind).toBe('quota');
+    });
+
+    it('keeps quiet about a transient failure', async () => {
+      uploadAutoBackupFailure.mockRejectedValue(
+        transportFailure('Upload backup', new Error('socket hang up'))
+      );
+
+      await expect(performBackup(true)).resolves.toMatchObject({ wroteZip: true });
+
+      expect(getLastBackupFailure()).toBeNull();
+    });
+
+    it('records the timestamp and clears a standing failure on success', async () => {
+      mockSettings.set(
+        '__last_backup_failure',
+        JSON.stringify({ kind: 'auth', status: 401, at: 5 })
+      );
+      uploadAutoBackupFailure.mockResolvedValue('veloq-backup.zip');
+
+      await expect(performBackup(true)).resolves.toMatchObject({ wroteZip: true });
+
+      expect(getLastBackupTimestamp()).toBeGreaterThan(0);
+      expect(getLastBackupFailure()).toBeNull();
+    });
+
+    it('records a device failure when the engine cannot write the record archive', async () => {
+      mockRunRecordBackupAutoBackupFailure.mockRejectedValue(new Error('no space left on device'));
+
+      await expect(performBackup(true)).rejects.toThrow('no space left on device');
+
+      expect(getBackupFailures().device).toMatchObject({ kind: 'device' });
+      expect(getLastBackupTimestamp()).toBeNull();
+    });
+
+    it('records a device failure when the archive is not there afterwards', async () => {
+      (FileSystem.getInfoAsync as jest.Mock).mockResolvedValueOnce({ exists: false });
+
+      await expect(performBackup(true)).rejects.toThrow('Record archive was not created');
+
+      expect(getBackupFailures().device).toMatchObject({ kind: 'device' });
+    });
+
+    it('clears the device failure when a later run writes the archive', async () => {
+      mockRunRecordBackupAutoBackupFailure.mockRejectedValueOnce(
+        new Error('no space left on device')
+      );
+      await expect(performBackup(true)).rejects.toThrow();
+      expect(getBackupFailures().device).toBeDefined();
+      uploadAutoBackupFailure.mockResolvedValue('veloq-backup.zip');
+
+      await expect(performBackup(true)).resolves.toMatchObject({ wroteZip: true });
+
+      expect(getBackupFailures().device).toBeUndefined();
+    });
+
+    it('keeps a carrier failure when the device failure clears', async () => {
+      mockSettings.set(
+        '__last_backup_failure',
+        JSON.stringify({
+          device: { kind: 'device', status: null, at: 5 },
+          'test-remote': { kind: 'auth', status: 401, at: 6 },
+        })
+      );
+      uploadAutoBackupFailure.mockRejectedValue(transferFailure('Upload backup', 401));
+
+      await performBackup(true);
+
+      expect(Object.keys(getBackupFailures())).toEqual(['test-remote']);
+    });
+
+    it('keeps a standing device failure when the run is skipped', async () => {
+      mockRunRecordBackupAutoBackupFailure.mockRejectedValueOnce(
+        new Error('no space left on device')
+      );
+      await expect(performBackup(true)).rejects.toThrow();
+      mockSettings.set('__auto_backup_enabled', '1');
+      mockSettings.set('__last_auto_backup', String(Date.now()));
+
+      await performBackup();
+
+      expect(getBackupFailures().device).toBeDefined();
+    });
+  });
+});
+
+describe('autoBackupOwedCopy', () => {
+  beforeAll(() => {
+    useVariant('@/features/settings/lib/autobackup/backends/carriers', 0);
+    useVariant('@/shared/native/engine', 4);
+    useVariant('expo-file-system/legacy', 2);
+    useVariant('@/features/settings/lib/autobackup/zipFingerprint', 0);
+    useVariant('expo-network', 2);
+    useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
+    useVariant('@/shared/native/backupFolder', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/folderBackend', 1);
+    useVariant('expo-file-system', 0);
+    useVariant('expo-crypto', 0);
+    useVariant('@/shared/native/backupExclusion', 0);
+    useVariant('react-native-cloud-storage', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/webdavBackend', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/googleDriveBackend', 0);
+  });
+
+  /**
+   * Scenario: Back Up Now runs with automatic backup off while a remote carrier
+   * cannot take the zip, because the radio is down or the server did not answer.
+   * Expected behaviour: the copy stays owed, the next reconnect, sync, foreground
+   * or background sends it to that carrier alone, whatever the switch says, and
+   * once it lands nothing more is retried.
+   */
+
+  // The stub carriers keep nothing, so every copy they hand back reads as the zip sent.
+
+  /** Let a fire-and-forget trigger run its backup to the end. */
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSettings.clear();
+    mockSettings.set('__auto_backup_enabled', '0');
+    radio(true);
+    remoteUpload.mockImplementation(async () => 'veloq-backup.zip');
+    folderUpload.mockImplementation(async () => 'veloq-backup.zip');
+    mockCarriers.length = 0;
+    mockCarriers.push(
+      carrierAutoBackupOwedCopy('webdav', true, remoteUpload),
+      carrierAutoBackupOwedCopy('folder', false, folderUpload)
+    );
+  });
+
+  describe('a remote copy Back Up Now could not send', () => {
+    it.each([
+      ['reconnect', onBackupReconnect],
+      ['sync', onSyncComplete],
+      ['foreground', onAppForeground],
+      ['background', onAppBackground],
+    ])('is sent on the next %s with the switch off, to that carrier alone', async (_, trigger) => {
+      await backUpNowOffline();
+
+      trigger();
+      await settle();
+
+      expect(remoteUpload).toHaveBeenCalledTimes(1);
+      expect(remoteUpload.mock.calls[0][0]).toBe('file:///docs/veloq-decisions.zip');
+      expect(folderUpload).toHaveBeenCalledTimes(1);
+    });
+
+    it('is sent once, and a later trigger retries nothing', async () => {
+      await backUpNowOffline();
+
+      onBackupReconnect();
+      await settle();
+      onBackupReconnect();
+      onAppForeground();
+      onSyncComplete();
+      await settle();
+
+      expect(remoteUpload).toHaveBeenCalledTimes(1);
+      expect(mockRunRecordBackupAutoBackupOwedCopy).toHaveBeenCalledTimes(2);
+    });
+
+    it('waits while the radio is still down, writing no archive', async () => {
+      await backUpNowOffline();
+      radio(false);
+
+      onAppForeground();
+      onAppBackground();
+      await settle();
+
+      expect(remoteUpload).not.toHaveBeenCalled();
+      expect(mockRunRecordBackupAutoBackupOwedCopy).toHaveBeenCalledTimes(1);
+
+      radio(true);
+      onBackupReconnect();
+      await settle();
+      expect(remoteUpload).toHaveBeenCalledTimes(1);
+    });
+
+    it('is retried after a transient failure, and dropped after a permanent one', async () => {
+      remoteUpload.mockRejectedValueOnce(
+        new BackupTransferError('upload', 'transport', 'unreachable')
+      );
+      await performBackup(true);
+      expect(remoteUpload).toHaveBeenCalledTimes(1);
+
+      remoteUpload.mockRejectedValueOnce(
+        new BackupTransferError('upload', 'auth', 'rejected', 401)
+      );
+      onAppForeground();
+      await settle();
+      expect(remoteUpload).toHaveBeenCalledTimes(2);
+
+      onAppForeground();
+      onBackupReconnect();
+      await settle();
+      expect(remoteUpload).toHaveBeenCalledTimes(2);
+    });
+
+    it('stays owed while the retry still cannot reach the server', async () => {
+      remoteUpload.mockRejectedValue(new BackupTransferError('upload', 'transport', 'unreachable'));
+      await performBackup(true);
+      onBackupReconnect();
+      await settle();
+      expect(remoteUpload).toHaveBeenCalledTimes(2);
+
+      remoteUpload.mockImplementation(async () => 'veloq-backup.zip');
+      onAppForeground();
+      await settle();
+      expect(remoteUpload).toHaveBeenCalledTimes(3);
+      expect(folderUpload).toHaveBeenCalledTimes(1);
+    });
+
+    it('is forgotten with the carriers, so the next athlete inherits no retry', async () => {
+      await backUpNowOffline();
+
+      forgetBackupCarrier();
+      onBackupReconnect();
+      onAppForeground();
+      await settle();
+
+      expect(remoteUpload).not.toHaveBeenCalled();
+    });
+
+    it('is dropped when the carrier is removed before the retry', async () => {
+      await backUpNowOffline();
+      mockCarriers[0] = { ...mockCarriers[0], isAvailable: async () => false };
+
+      onBackupReconnect();
+      await settle();
+      mockCarriers[0] = carrierAutoBackupOwedCopy('webdav', true, remoteUpload);
+      onBackupReconnect();
+      await settle();
+
+      expect(remoteUpload).not.toHaveBeenCalled();
+    });
+
+    it('owes nothing when every carrier took the zip', async () => {
+      await performBackup(true);
+
+      onBackupReconnect();
+      onAppForeground();
+      await settle();
+
+      expect(remoteUpload).toHaveBeenCalledTimes(1);
+      expect(mockRunRecordBackupAutoBackupOwedCopy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('Back Up Now during a run that pays only an owed copy', () => {
+    /** Hold the next remote upload until the returned release is called. */
+    function holdRemoteUpload(): () => void {
+      let release: () => void = () => {};
+      remoteUpload.mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            release = () => resolve('veloq-backup.zip');
+          })
+      );
+      return () => release();
+    }
+
+    async function until(condition: () => boolean, what: string) {
+      for (let i = 0; i < 300 && !condition(); i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      if (!condition()) throw new Error(`${what} never happened`);
+    }
+
+    it('reaches every carrier and reports each one, not the narrower run', async () => {
+      await backUpNowOffline();
+      const release = holdRemoteUpload();
+
+      onBackupReconnect();
+      await until(() => remoteUpload.mock.calls.length === 1, 'the owed upload');
+      const forced = performBackup(true);
+      release();
+      const result = await forced;
+
+      expect(remoteUpload).toHaveBeenCalledTimes(2);
+      expect(folderUpload).toHaveBeenCalledTimes(2);
+      expect(result.wroteZip).toBe(true);
+      expect(result.carriers).toEqual({
+        webdav: { status: 'written' },
+        folder: { status: 'written' },
+      });
+    });
+
+    it('never asks for a second archive while the first is still being written', async () => {
+      await backUpNowOffline();
+      const release = holdRemoteUpload();
+
+      onBackupReconnect();
+      await until(() => remoteUpload.mock.calls.length === 1, 'the owed upload');
+      const forced = performBackup(true);
+      await settle();
+
+      expect(mockRunRecordBackupAutoBackupOwedCopy).toHaveBeenCalledTimes(2);
+      release();
+      await forced;
+      expect(mockRunRecordBackupAutoBackupOwedCopy).toHaveBeenCalledTimes(3);
+    });
+
+    it('shares one forced run between two taps', async () => {
+      await backUpNowOffline();
+      const release = holdRemoteUpload();
+
+      onBackupReconnect();
+      await until(() => remoteUpload.mock.calls.length === 1, 'the owed upload');
+      const first = performBackup(true);
+      const second = performBackup(true);
+      release();
+      const [a, b] = await Promise.all([first, second]);
+
+      expect(b).toBe(a);
+      expect(mockRunRecordBackupAutoBackupOwedCopy).toHaveBeenCalledTimes(3);
+      expect(folderUpload).toHaveBeenCalledTimes(2);
+    });
+
+    it('runs its own backup when the run it met turns out not to be due', async () => {
+      await backUpNowOffline();
+      let answerRadio: (up: boolean) => void = () => {};
+      networkState().mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerRadio = (up) => resolve({ isConnected: up, isInternetReachable: up });
+          })
+      );
+      radio(false);
+      const checksBefore = networkState().mock.calls.length;
+
+      onAppForeground();
+      await until(() => networkState().mock.calls.length > checksBefore, 'the radio check');
+      const forced = performBackup(true);
+      answerRadio(false);
+      const result = await forced;
+
+      expect(result.wroteZip).toBe(true);
+      expect(folderUpload).toHaveBeenCalledTimes(2);
+      expect(result.carriers.folder).toEqual({ status: 'written' });
+      expect(result.carriers.webdav).toEqual({ status: 'skipped', reason: 'no-radio' });
+    });
+
+    it('is joined by a later automatic trigger rather than run beside', async () => {
+      await backUpNowOffline();
+      const release = holdRemoteUpload();
+
+      onBackupReconnect();
+      await until(() => remoteUpload.mock.calls.length === 1, 'the owed upload');
+      const forced = performBackup(true);
+      const automatic = performBackup();
+      release();
+
+      await expect(automatic).resolves.toBe(await forced);
+      expect(mockRunRecordBackupAutoBackupOwedCopy).toHaveBeenCalledTimes(3);
+    });
+  });
+});
+
+describe('autoBackupReadBack', () => {
+  beforeAll(() => {
+    useVariant('@/features/settings/lib/autobackup/backends/carriers', 0);
+    useVariant('@/shared/native/engine', 5);
+    useVariant('expo-file-system/legacy', 4);
+    useVariant('@/features/settings/lib/autobackup/zipFingerprint', 1);
+    useVariant('expo-network', 3);
+    useVariant('@/features/settings/lib/autobackup/webdavConfig', 2);
+    useVariant('@/shared/native/backupFolder', 2);
+    useVariant('@/features/settings/lib/autobackup/backends/folderBackend', 0);
+    useVariant('expo-file-system', 1);
+    useVariant('expo-crypto', 1);
+    useVariant('@/shared/native/backupExclusion', 0);
+    useVariant('react-native-cloud-storage', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/webdavBackend', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/googleDriveBackend', 0);
+  });
+
+  afterAll(() => {
+    jest.restoreAllMocks();
+  });
+
+  /**
+   * Scenario: a carrier says it took the zip, but what it holds is truncated,
+   * altered or cannot be fetched again.
+   *
+   * Expected behaviour: a run reads every carrier's copy back and compares it
+   * with the zip it sent before stamping the destination. A copy that differs or
+   * cannot be read back is a failed write of kind `unverified`: the destination
+   * keeps its previous stamp, the carrier stays owed so the next trigger sends
+   * the zip again, and the temporary copy is deleted either way.
+   */
+
+  /** Every file on the device by uri, the record zip among them. */
+
+  /** How a carrier answers when the run asks for its copy back. */
+
+  /** Files left in the cache, where the read-back copies are taken. */
+
+  beforeEach(() => {
+    jest.spyOn(Date, 'now').mockReturnValue(RUN_AT);
+    mockSettings.clear();
+    mockFilesAutoBackupReadBack.clear();
+    mockSettings.set('__auto_backup_enabled', '1');
+    webdav = stubCarrier('webdav');
+    folder = stubCarrier('folder');
+    mockCarriers.length = 0;
+    mockCarriers.push(webdav, folder);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('stamps a carrier whose copy reads back the same, after fetching the id it wrote', async () => {
+    const result = await performBackup(true);
+
+    expect(result.carriers).toEqual({
+      webdav: { status: 'written' },
+      folder: { status: 'written' },
+    });
+    expect(webdav.downloads.map((d) => d.id)).toEqual([...webdav.held.keys()]);
+    expect(folder.downloads.map((d) => d.id)).toEqual([...folder.held.keys()]);
+    expect(getDestinationLastBackup('webdav')).toBe(RUN_AT);
+    expect(getDestinationLastBackup('folder')).toBe(RUN_AT);
+    expect(getLastBackupTimestamp()).toBe(RUN_AT);
+    expect(owedCarriers()).toEqual([]);
+    expect(cacheFiles()).toEqual([]);
+  });
+
+  it.each<ReadBack>(['altered', 'truncated', 'throws'])(
+    'reports a copy that reads back %s as unverified, leaves it unstamped and owed, while the other carrier settles the schedule',
+    async (readBack) => {
+      webdav.readBack = readBack;
+
+      const result = await performBackup(true);
+
+      expect(result.carriers.webdav).toEqual({ status: 'failed', kind: 'unverified' });
+      expect(result.carriers.folder).toEqual({ status: 'written' });
+      expect(getDestinationLastBackup('webdav')).toBeNull();
+      expect(getDestinationLastBackup('folder')).toBe(RUN_AT);
+      expect(owedCarriers()).toEqual(['webdav']);
+      // The folder took the zip, so the schedule is settled. The owed carrier is retried alone.
+      expect(getLastBackupTimestamp()).toBe(RUN_AT);
+      // It passes on its own, so nothing stands on the settings screen.
+      expect(getBackupFailures()).toEqual({});
+      expect(cacheFiles()).toEqual([]);
+    }
+  );
+
+  it('sends an owed copy again on the next trigger and stamps it once it reads back the same', async () => {
+    await performBackup(true);
+    const failedAt = RUN_AT + 60_000;
+    (Date.now as jest.Mock).mockReturnValue(failedAt);
+    webdav.readBack = 'altered';
+    await performBackup(true);
+    expect(owedCarriers()).toEqual(['webdav']);
+
+    const later = RUN_AT + 120_000;
+    (Date.now as jest.Mock).mockReturnValue(later);
+    webdav.readBack = 'faithful';
+    const retry = await performBackup();
+
+    expect(retry.carriers).toEqual({ webdav: { status: 'written' } });
+    expect(getDestinationLastBackup('webdav')).toBe(later);
+    expect(getDestinationLastBackup('folder')).toBe(failedAt);
+    expect(owedCarriers()).toEqual([]);
+    expect(getLastBackupTimestamp()).toBe(later);
+  });
+
+  it('keeps a carrier on its previous stamp when a later copy does not read back', async () => {
+    await performBackup(true);
+    const later = RUN_AT + 86_400_000;
+    (Date.now as jest.Mock).mockReturnValue(later);
+    folder.readBack = 'truncated';
+
+    await performBackup(true);
+
+    expect(getDestinationLastBackup('folder')).toBe(RUN_AT);
+    expect(getDestinationLastBackup('webdav')).toBe(later);
+  });
+
+  it('keeps the kind of a transfer failure from the read-back, stores it and does not resend on the next trigger', async () => {
+    webdav.readBack = 'refused';
+
+    const result = await performBackup(true);
+
+    expect(result.carriers.webdav).toEqual({ status: 'failed', kind: 'auth' });
+    expect(getBackupFailures().webdav?.kind).toBe('auth');
+    expect(getDestinationLastBackup('webdav')).toBeNull();
+    expect(owedCarriers()).toEqual([]);
+    expect(cacheFiles()).toEqual([]);
+
+    const uploadsBefore = webdav.held.size;
+    (Date.now as jest.Mock).mockReturnValue(RUN_AT + 60_000);
+    await performBackup();
+    expect(webdav.downloads.length).toBe(uploadsBefore);
+  });
+});
+
+describe('autoBackupRecordArchive', () => {
+  beforeAll(() => {
+    useVariant('@/features/settings/lib/autobackup/backends/carriers', 0);
+    useVariant('@/shared/native/engine', 6);
+    useVariant('expo-file-system/legacy', 5);
+    useVariant('@/features/settings/lib/autobackup/zipFingerprint', 0);
+    useVariant('expo-network', 4);
+    useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
+    useVariant('@/shared/native/backupFolder', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/folderBackend', 0);
+    useVariant('expo-file-system', 0);
+    useVariant('expo-crypto', 0);
+    useVariant('@/shared/native/backupExclusion', 1);
+    useVariant('react-native-cloud-storage', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/webdavBackend', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/googleDriveBackend', 0);
+  });
+
+  /**
+   * Auto-backup writes the native record archive before uploading it. A failed
+   * upload must leave that archive available to platform backup, and a remote
+   * destination with no radio must still refresh the platform copy.
+   */
+
+  // The stub carriers keep nothing, so every copy they hand back reads as the zip sent.
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    networkStateAutoBackupRecordArchive().mockResolvedValue({
+      isConnected: true,
+      isInternetReachable: true,
+    } as never);
+    uploadAutoBackupRecordArchive.mockImplementation(async () => 'veloq-backup.zip');
+    useBackend('test-remote');
+  });
+
+  describe('the record archive used by auto-backup', () => {
+    it('hands the sealed file to every carrier once the run is sealed, under the sealed name', async () => {
+      const seal = { dek: new ArrayBuffer(32) } as unknown as FfiSeal;
+      setBackupSealSource(async () => seal);
+
+      await performBackup();
+
+      expect(mockRunRecordBackupAutoBackupRecordArchive).toHaveBeenCalledWith(
+        '/docs/veloq-decisions.zip',
+        expect.anything(),
+        seal
+      );
+      expect(FileSystem.getInfoAsync).toHaveBeenCalledWith('file:///docs/veloq-decisions.sealed');
+      expect(uploadAutoBackupRecordArchive).toHaveBeenCalledWith(
+        'file:///docs/veloq-decisions.sealed',
+        expect.objectContaining({ sealed: true })
+      );
+    });
+
+    it('deletes the plain zips a carrier holds once the sealed copy is verified, and none on a plain run', async () => {
+      const deleteBackup = jest.fn(async (_id: string) => {});
+      const holder: BackupBackend = {
+        ...remoteBackend,
+        listBackups: async () => [
+          {
+            id: 'veloq-backup-2026-03-13-073005.zip',
+            timestamp: '2026-03-13T07:30:05.000Z',
+            sizeBytes: 1,
+            appVersion: '',
+            sealed: false,
+          },
+          {
+            id: 'my-own-copy.zip',
+            timestamp: '2026-03-12T07:30:05.000Z',
+            sizeBytes: 1,
+            appVersion: '',
+            sealed: false,
+          },
+        ],
+        deleteBackup,
+      };
+      mockCarriers.length = 0;
+      mockCarriers.push(holder);
+
+      await performBackup();
+      expect(deleteBackup).not.toHaveBeenCalled();
+
+      setBackupSealSource(async () => ({ dek: new ArrayBuffer(32) }) as unknown as FfiSeal);
+      await performBackup(true);
+
+      expect(deleteBackup.mock.calls).toEqual([['veloq-backup-2026-03-13-073005.zip']]);
+    });
+
+    it('keeps the plain zips when the sealed upload fails', async () => {
+      const deleteBackup = jest.fn(async (_id: string) => {});
+      mockCarriers.length = 0;
+      mockCarriers.push({ ...remoteBackend, deleteBackup });
+      setBackupSealSource(async () => ({ dek: new ArrayBuffer(32) }) as unknown as FfiSeal);
+      uploadAutoBackupRecordArchive.mockRejectedValueOnce(new Error('upload refused'));
+
+      await performBackup(true);
+
+      expect(deleteBackup).not.toHaveBeenCalled();
+    });
+
+    it('writes and sends nothing while the recovery key is not saved, and keeps an older plain record out of the device backup', async () => {
+      setBackupSealSource(async () => SEAL_WITHHELD);
+
+      const result = await performBackup(true);
+
+      expect(result).toEqual({ wroteZip: false, carriers: {}, waitingOnRecoveryKey: true });
+      expect(mockRunRecordBackupAutoBackupRecordArchive).not.toHaveBeenCalled();
+      expect(uploadAutoBackupRecordArchive).not.toHaveBeenCalled();
+      expect(mockExcludeExisting).toHaveBeenCalledWith('file:///docs/veloq-decisions.zip');
+    });
+
+    it('reports the backup as paused for the recovery key after a scheduled run waits on it, and clears once a sealed run completes', async () => {
+      setBackupSealSource(async () => SEAL_WITHHELD);
+
+      await performBackup();
+      expect(isBackupPausedForRecoveryKey()).toBe(true);
+
+      setBackupSealSource(async () => ({ dek: new ArrayBuffer(32) }) as unknown as FfiSeal);
+      await performBackup(true);
+
+      expect(isBackupPausedForRecoveryKey()).toBe(false);
+    });
+
+    it('tells subscribers when the pause begins and when a sealed run lifts it', async () => {
+      const listener = jest.fn();
+      const unsubscribe = subscribeBackupPausedForKey(listener);
+      try {
+        setBackupSealSource(async () => SEAL_WITHHELD);
+        await performBackup();
+        expect(listener).toHaveBeenCalledTimes(1);
+
+        setBackupSealSource(async () => ({ dek: new ArrayBuffer(32) }) as unknown as FfiSeal);
+        await performBackup(true);
+        expect(listener).toHaveBeenCalledTimes(2);
+      } finally {
+        unsubscribe();
+      }
+    });
+
+    it('does not report the pause while automatic backup is off', async () => {
+      setBackupSealSource(async () => SEAL_WITHHELD);
+
+      await performBackup(true);
+      expect(isBackupPausedForRecoveryKey()).toBe(true);
+
+      mockSettings.set('__auto_backup_enabled', '0');
+      expect(isBackupPausedForRecoveryKey()).toBe(false);
+    });
+
+    it('uploads the record archive and refreshes the native backup copy', async () => {
+      await performBackup();
+
+      expect(mockRunRecordBackupAutoBackupRecordArchive).toHaveBeenCalledWith(
+        '/docs/veloq-decisions.zip',
+        expect.anything(),
+        undefined
+      );
+      expect(uploadAutoBackupRecordArchive).toHaveBeenCalledWith(
+        'file:///docs/veloq-decisions.zip',
+        expect.anything()
+      );
+      expect(uploadAutoBackupRecordArchive.mock.calls[0][1]).toMatchObject({ sizeBytes: 4096 });
+      expect(uploadAutoBackupRecordArchive.mock.calls[0][1]).not.toHaveProperty('schemaVersion');
+    });
+    it('marks the platform archive as this library its own, so it is never offered back', async () => {
+      networkStateAutoBackupRecordArchive().mockResolvedValue({
+        isConnected: false,
+        isInternetReachable: false,
+      } as never);
+
+      await performBackup();
+
+      expect(mockSettings.get('__platform_record_answered')).toBe('1');
+    });
+
+    it('keeps the native archive when the upload succeeds', async () => {
+      await performBackup();
+
+      expect(deleteAsync()).not.toHaveBeenCalledWith(
+        'file:///docs/veloq-decisions.zip',
+        expect.anything()
+      );
+    });
+
+    it('keeps the native archive when the upload throws', async () => {
+      uploadAutoBackupRecordArchive.mockRejectedValueOnce(new Error('upload refused'));
+
+      await expect(performBackup()).resolves.toMatchObject({
+        wroteZip: true,
+        carriers: { 'test-remote': { status: 'failed', kind: 'unknown' } },
+      });
+
+      expect(deleteAsync()).not.toHaveBeenCalled();
+    });
+
+    it('refreshes the platform archive while skipping remote upload without a radio', async () => {
+      networkStateAutoBackupRecordArchive().mockResolvedValue({
+        isConnected: false,
+        isInternetReachable: false,
+      } as never);
+
+      await expect(performBackup()).resolves.toMatchObject({
+        wroteZip: true,
+        carriers: { 'test-remote': { status: 'skipped', reason: 'no-radio' } },
+      });
+
+      expect(uploadAutoBackupRecordArchive).not.toHaveBeenCalled();
+      expect(mockRunRecordBackupAutoBackupRecordArchive).toHaveBeenCalledWith(
+        '/docs/veloq-decisions.zip',
+        expect.anything(),
+        undefined
+      );
+      expect(deleteAsync()).not.toHaveBeenCalled();
+    });
+
+    it('still backs up to a backend that writes locally while the radio is down', async () => {
+      useBackend('test-localish');
+      networkStateAutoBackupRecordArchive().mockResolvedValue({
+        isConnected: false,
+        isInternetReachable: false,
+      } as never);
+
+      await expect(performBackup()).resolves.toMatchObject({ wroteZip: true });
+
+      expect(uploadAutoBackupRecordArchive).toHaveBeenCalled();
+    });
+
+    it('does not skip on a network read that throws, so a backup is never lost to it', async () => {
+      networkStateAutoBackupRecordArchive().mockRejectedValue(new Error('no permission'));
+
+      await expect(performBackup()).resolves.toMatchObject({ wroteZip: true });
+
+      expect(uploadAutoBackupRecordArchive).toHaveBeenCalled();
+    });
+  });
+});
+
+describe('autoBackupRidePacks', () => {
+  beforeAll(() => {
+    useVariant('@/features/settings/lib/autobackup/backends/carriers', 0);
+    useVariant('@/shared/native/engine', 7);
+    useVariant('expo-file-system/legacy', 2);
+    useVariant('@/features/settings/lib/autobackup/zipFingerprint', 0);
+    useVariant('expo-network', 2);
+    useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
+    useVariant('@/shared/native/backupFolder', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/folderBackend', 1);
+    useVariant('expo-file-system', 0);
+    useVariant('expo-crypto', 0);
+    useVariant('@/shared/native/backupExclusion', 0);
+    useVariant('react-native-cloud-storage', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/webdavBackend', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/googleDriveBackend', 0);
+  });
+
+  /**
+   * Scenario: a run with a backup key writes the record, then carries the month
+   * packs the engine staged to every carrier that took the record.
+   * Expected behaviour: the record is put and stamped before any pack call; a
+   * carrier that refuses a pack keeps the record's stamp and owes that object
+   * and the manifest; the next trigger sends only what is owed; an unchanged
+   * library puts the manifest alone; with no key the engine's pack call is never
+   * made; a pack holding a damaged part is fetched and handed to the engine
+   * before the months are sealed again.
+   */
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSettings.clear();
+    mockCalls.length = 0;
+    (Network.getNetworkStateAsync as jest.Mock).mockResolvedValue({
+      isConnected: true,
+      isInternetReachable: true,
+    });
+    setBackupSealSource(async () => SEAL as never);
+    alphaPut = jest.fn(okPut);
+    betaPut = jest.fn(okPut);
+    mockCarriers.length = 0;
+    mockCarriers.push(
+      carrierAutoBackupRidePacks('alpha', alphaPut),
+      carrierAutoBackupRidePacks('beta', betaPut)
+    );
+    mockPacksOwedRepair.mockReturnValue([]);
+    mockRunPackBackup.mockImplementation(async () => {
+      mockCalls.push('packs');
+      return staged('2025-01.pack', '2025-02.pack', 'manifest.bin');
+    });
+  });
+
+  afterEach(() => {
+    setBackupSealSource(null);
+    forgetBackupCarrier();
+  });
+
+  describe('carrying the month packs', () => {
+    it('keeps the staging directory out of the device backup before the engine writes a pack into it', async () => {
+      await performBackup(true);
+      await performBackup(true);
+
+      const marked = mockCalls.indexOf(`exclude:${STAGING}`);
+      expect(marked).toBeGreaterThanOrEqual(0);
+      expect(marked).toBeLessThan(mockCalls.indexOf('packs'));
+      expect(mockCalls.filter((call) => call === `exclude:${STAGING}`)).toHaveLength(2);
+    });
+
+    it('puts the record and stamps it before the engine stages any pack', async () => {
+      await performBackup(true);
+
+      expect(mockCalls.indexOf('alpha:record')).toBeLessThan(mockCalls.indexOf('packs'));
+      expect(mockCalls.indexOf('beta:record')).toBeLessThan(mockCalls.indexOf('packs'));
+      expect(mockRunPackBackup).toHaveBeenCalledWith('/docs/veloq-ride-packs/', SEAL);
+      expect(getLastBackupTimestamp()).not.toBeNull();
+      for (const put of [alphaPut, betaPut]) {
+        expect(put.mock.calls.map((c) => c[0])).toEqual([
+          '2025-01.pack',
+          '2025-02.pack',
+          'manifest.bin',
+        ]);
+        expect(put.mock.calls[0][1]).toBe(`${STAGING}2025-01.pack`);
+      }
+    });
+
+    it('restores a damaged part from the carried pack before the months are sealed again', async () => {
+      mockPacksOwedRepair.mockReturnValue(['2025-01.pack']);
+
+      await performBackup(true);
+
+      expect(mockRepairFromPack).toHaveBeenCalledTimes(1);
+      expect(mockRepairFromPack.mock.calls[0][1]).toBe(SEAL);
+      const fetched = mockCalls.indexOf('alpha:fetch:2025-01.pack');
+      expect(fetched).toBeGreaterThan(mockCalls.indexOf('alpha:record'));
+      expect(fetched).toBeLessThan(mockCalls.indexOf('repair'));
+      expect(mockCalls.indexOf('repair')).toBeLessThan(mockCalls.indexOf('packs'));
+      expect(mockCalls).not.toContain('beta:fetch:2025-01.pack');
+    });
+
+    it('marks each month carried once, naming every carrier that took its pack', async () => {
+      await performBackup(true);
+
+      expect(mockMarkPackCarried.mock.calls).toEqual([
+        ['2025-01.pack', ['alpha', 'beta'], []],
+        ['2025-02.pack', ['alpha', 'beta'], []],
+      ]);
+    });
+
+    it('names the carrier that refused a month beside the one that took it', async () => {
+      alphaPut.mockImplementation(async (name: string) => {
+        if (name === '2025-02.pack') {
+          throw new BackupTransferError('Upload', 'transport', 'dropped');
+        }
+      });
+
+      await performBackup(true);
+
+      expect(mockMarkPackCarried.mock.calls).toEqual([
+        ['2025-01.pack', ['alpha', 'beta'], []],
+        ['2025-02.pack', ['beta'], ['alpha']],
+      ]);
+    });
+
+    it('removes a staged object once every carrier holds it', async () => {
+      await performBackup(true);
+
+      const deleted = (FileSystem.deleteAsync as jest.Mock).mock.calls.map((c) => c[0]);
+      expect(deleted).toEqual(
+        expect.arrayContaining([`${STAGING}2025-01.pack`, `${STAGING}manifest.bin`])
+      );
+    });
+
+    it('keeps the record stamped, owes the refused pack and the manifest, and leaves the other carrier whole', async () => {
+      alphaPut.mockImplementation(async (name: string) => {
+        if (name === '2025-02.pack') {
+          throw new BackupTransferError('Upload', 'transport', 'dropped');
+        }
+      });
+
+      const result = await performBackup(true);
+
+      expect(result.carriers.alpha).toEqual({ status: 'written' });
+      expect(getLastBackupTimestamp()).not.toBeNull();
+      expect(betaPut.mock.calls.map((c) => c[0])).toEqual([
+        '2025-01.pack',
+        '2025-02.pack',
+        'manifest.bin',
+      ]);
+      expect(alphaPut.mock.calls.map((c) => c[0])).toEqual(['2025-01.pack', '2025-02.pack']);
+      const deleted = (FileSystem.deleteAsync as jest.Mock).mock.calls.map((c) => c[0]);
+      expect(deleted).not.toContain(`${STAGING}2025-02.pack`);
+      expect(deleted).not.toContain(`${STAGING}manifest.bin`);
+    });
+
+    it('sends only the owed objects on the next trigger, without writing a record', async () => {
+      let refuse = true;
+      alphaPut.mockImplementation(async (name: string) => {
+        if (refuse && name === '2025-02.pack') {
+          throw new BackupTransferError('Upload', 'transport', 'dropped');
+        }
+      });
+      await performBackup(true);
+      refuse = false;
+      alphaPut.mockClear();
+      betaPut.mockClear();
+      mockRunRecordBackupAutoBackupRidePacks.mockClear();
+      mockRunPackBackup.mockClear();
+      mockMarkPackCarried.mockClear();
+
+      onBackupReconnect();
+      for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve));
+
+      expect(alphaPut.mock.calls.map((c) => c[0])).toEqual(['2025-02.pack', 'manifest.bin']);
+      expect(mockMarkPackCarried.mock.calls).toEqual([['2025-02.pack', ['alpha'], []]]);
+      expect(betaPut).not.toHaveBeenCalled();
+      expect(mockRunRecordBackupAutoBackupRidePacks).not.toHaveBeenCalled();
+      expect(mockRunPackBackup).not.toHaveBeenCalled();
+    });
+
+    it('puts the manifest alone when the engine staged nothing else', async () => {
+      mockRunPackBackup.mockImplementation(async () => staged('manifest.bin'));
+
+      await performBackup(true);
+
+      expect(alphaPut.mock.calls.map((c) => c[0])).toEqual(['manifest.bin']);
+      expect(betaPut.mock.calls.map((c) => c[0])).toEqual(['manifest.bin']);
+    });
+
+    it('never calls the engine for packs when there is no backup key', async () => {
+      setBackupSealSource(async () => undefined as never);
+
+      await performBackup(true);
+
+      expect(mockRunPackBackup).not.toHaveBeenCalled();
+      expect(alphaPut).not.toHaveBeenCalled();
+      expect(getLastBackupTimestamp()).not.toBeNull();
+    });
+
+    it('leaves the record outcome alone when the engine fails to stage', async () => {
+      mockRunPackBackup.mockRejectedValue(new Error('disk full'));
+
+      const result = await performBackup(true);
+
+      expect(result.wroteZip).toBe(true);
+      expect(result.carriers.alpha).toEqual({ status: 'written' });
+      expect(getLastBackupTimestamp()).not.toBeNull();
+    });
+
+    it('reports months done of months total while it goes, and clears at the end', async () => {
+      const seen: ({ done: number; total: number } | null)[] = [];
+      alphaPut.mockImplementation(async () => {
+        seen.push(getRidePackProgress());
+      });
+
+      await performBackup(true);
+
+      expect(seen[0]).toEqual({ done: 0, total: 2 });
+      expect(seen[1]).toEqual({ done: 1, total: 2 });
+      expect(getRidePackProgress()).toBeNull();
+    });
+  });
+});
+
+describe('icloudBackupCarrier', () => {
+  beforeAll(() => {
+    useVariant('@/features/settings/lib/autobackup/backends/carriers', 2);
+    useVariant('@/shared/native/engine', 8);
+    useVariant('expo-file-system/legacy', 6);
+    useVariant('@/features/settings/lib/autobackup/zipFingerprint', 2);
+    useVariant('expo-network', 3);
+    useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
+    useVariant('@/shared/native/backupFolder', 0);
+    useVariant('@/features/settings/lib/autobackup/backends/folderBackend', 2);
+    useVariant('expo-file-system', 0);
+    useVariant('expo-crypto', 0);
+    useVariant('@/shared/native/backupExclusion', 0);
+    useVariant('react-native-cloud-storage', 1);
+    useVariant('@/features/settings/lib/autobackup/backends/webdavBackend', 1);
+    useVariant('@/features/settings/lib/autobackup/backends/googleDriveBackend', 1);
+  });
+
+  /**
+   * Scenario: an iPhone holds archives an earlier build wrote to Veloq's own folder in iCloud Drive.
+   * The iOS build no longer writes there, and the archives stay listed for a restore.
+   *
+   * Expected behaviour: a run makes no upload, folder or delete call on the container and reports no
+   * iCloud outcome. The folder still lists newest first, waiting for iCloud to answer, and a backup
+   * not yet on the phone is fetched before it is copied. An owed list from an older build that names
+   * iCloud leaves nothing owed. Forgetting the carriers never touches a file. On Android there is
+   * nothing to list.
+   */
+
+  /** Every file on the device by uri, the record zip among them. */
+
+  /**
+   * Veloq's iCloud container as the cloud-storage module shows it. A file the container holds is
+   * on the phone only once it was written here or fetched, as after a reinstall.
+   */
+
+  /** A carrier the athlete has not set up, standing in for the others. */
+
+  // expo-crypto needs a native module at import, so the copy a run reads back is
+  // hashed here from the files above.
+
+  beforeEach(() => {
+    mockSettings.clear();
+    mockFilesIcloudBackupCarrier.clear();
+    mockCloud.available = true;
+    mockCloud.availability = [];
+    mockCloud.dirs.clear();
+    mockCloud.files.clear();
+    mockCloud.onDevice.clear();
+    mockCloud.truncates = false;
+    mockCloud.unlinks = [];
+    mockCloud.writes = [];
+    mockCloud.calls = [];
+    mockSettings.set('__auto_backup_enabled', '1');
+  });
+
+  afterEach(() => {
+    Object.defineProperty(Platform, 'OS', { value: os, configurable: true });
+  });
+
+  describe('on iPhone', () => {
+    beforeEach(() => onPlatform('ios'));
+
+    it('writes nothing to the container from a run and reports no iCloud outcome', async () => {
+      seedEarlierArchives();
+
+      const result = await performBackup(true);
+
+      expect(result.carriers.icloud).toBeUndefined();
+      expect(mockCloud.writes).toEqual([]);
+      expect(containerFiles()).toHaveLength(2);
+    });
+
+    it('stays out of the container on a first run with no folder yet', async () => {
+      await performBackup(true);
+
+      expect(mockCloud.writes).toEqual([]);
+      expect(mockCloud.dirs.size).toBe(0);
+    });
+
+    it('lists the earlier archives newest first and restores one by its listed id', async () => {
+      seedEarlierArchives();
+      mockCloud.files.set('/Veloq/notes.txt', new Uint8Array([1]));
+      mockCloud.availability = [false, false];
+
+      const entries = await icloudBackend.listBackups();
+
+      expect(entries.map((entry) => entry.id)).toEqual([ARCHIVE, OLDER]);
+      expect(entries[0].timestamp).toBe('2026-06-10T08:00:00.000Z');
+      expect(entries[0].sizeBytes).toBe(MOCK_ZIP_BYTES.length);
+      expect(mockCloud.calls.indexOf('readdir /Veloq')).toBeGreaterThan(
+        mockCloud.calls.lastIndexOf('isCloudAvailable')
+      );
+
+      await icloudBackend.download(OLDER, 'file:///cache/restore.zip');
+      expect(mockCloud.calls).toContain(`triggerSync /Veloq/${OLDER}`);
+      expect(mockFilesIcloudBackupCarrier.get('file:///cache/restore.zip')).toEqual(MOCK_ZIP_BYTES);
+      expect(mockCloud.writes).toEqual([]);
+    });
+
+    it('keeps waiting for iCloud when the clock jumps past the wait in one tick, as a suspension does', async () => {
+      jest.useFakeTimers();
+      try {
+        seedEarlierArchives();
+        mockCloud.availability = [false, false];
+
+        const listed = icloudBackend.listBackups();
+        await jest.advanceTimersByTimeAsync(0);
+        jest.setSystemTime(Date.now() + 60 * 60 * 1_000);
+        await jest.advanceTimersByTimeAsync(1_000);
+
+        await expect(listed).resolves.toHaveLength(2);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('is a read-only source: no upload, delete or object write is offered', () => {
+      const offered = icloudBackend as unknown as Record<string, unknown>;
+      expect(offered.upload).toBeUndefined();
+      expect(offered.deleteBackup).toBeUndefined();
+      expect(offered.putObject).toBeUndefined();
+    });
+
+    it('lists and fetches the sealed pack objects an earlier build left beside the record', async () => {
+      const pack = 'veloq-pack-abcd-2024-05.sealed';
+      const bytes = new Uint8Array([9, 8, 7, 6, 5]);
+      seedEarlierArchives();
+      mockCloud.files.set(`/Veloq/${pack}`, bytes);
+
+      await expect(icloudBackend.listObjects('veloq-pack-abcd-')).resolves.toEqual([
+        { name: pack, sizeBytes: bytes.length },
+      ]);
+      await expect(icloudBackend.listObjects('veloq-pack-zzzz-')).resolves.toEqual([]);
+      await icloudBackend.fetchObject(pack, 'file:///cache/out');
+      expect(mockFilesIcloudBackupCarrier.get('file:///cache/out')).toEqual(bytes);
+      expect((await icloudBackend.listBackups()).map((entry) => entry.id)).toEqual([
+        ARCHIVE,
+        OLDER,
+      ]);
+    });
+
+    it('lists nothing from a container with no folder', async () => {
+      await expect(icloudBackend.listBackups()).resolves.toEqual([]);
+      await expect(icloudBackend.listObjects('veloq-pack-')).resolves.toEqual([]);
+    });
+
+    it('replaces a copy a failed restore left behind rather than refusing it', async () => {
+      seedEarlierArchives();
+      mockFilesIcloudBackupCarrier.set('file:///cache/restore.zip', new Uint8Array([9]));
+
+      await icloudBackend.download(ARCHIVE, 'file:///cache/restore.zip');
+
+      expect(mockFilesIcloudBackupCarrier.get('file:///cache/restore.zip')).toEqual(MOCK_ZIP_BYTES);
+    });
+
+    it('refuses a listing when the iPhone is signed out of iCloud', async () => {
+      mockCloud.available = false;
+
+      await expect(icloudBackend.listBackups()).rejects.toThrow();
+      expect(mockCloud.writes).toEqual([]);
+    });
+
+    it('owes nothing to iCloud when an older build left it in the owed list', async () => {
+      seedEarlierArchives();
+      mockSettings.set('__backup_owed_carriers', JSON.stringify(['icloud']));
+
+      const result = await performBackup(true);
+
+      expect(result.carriers.icloud).toBeUndefined();
+      expect(mockSettings.get('__backup_owed_carriers') ?? '').toBe('');
+      expect(mockCloud.writes).toEqual([]);
+    });
+
+    it('forgets the carriers and leaves every file in iCloud', async () => {
+      seedEarlierArchives();
+
+      forgetBackupCarrier();
+
+      expect(containerFiles()).toHaveLength(2);
+      expect(mockCloud.writes).toEqual([]);
+    });
+  });
+
+  describe('on Android', () => {
+    beforeEach(() => onPlatform('android'));
+
+    it('lists nothing and writes nothing', async () => {
+      expect(await icloudBackend.isAvailable()).toBe(false);
+      await expect(icloudBackend.listBackups()).resolves.toEqual([]);
+
+      const result = await performBackup(true);
+
+      expect(result.carriers.icloud).toBeUndefined();
+      expect(containerFiles()).toEqual([]);
+      expect(mockCloud.calls).toEqual([]);
+    });
+  });
+});

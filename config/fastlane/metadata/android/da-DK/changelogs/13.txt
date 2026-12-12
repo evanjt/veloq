@@ -1,8 +1,0 @@
-v0.1.3 (13. feb. 2026)
-
-• Rettet beregning af sektionstempo – viser nu korrekt tempo for hver indsats
-• Forbedret interaktion med sektionslisten – hold nede for at fremhæve sektioner
-• Rettet duplikerede poster i præstationshistorikdiagrammer
-• Rettet koordinatfejl ved skrubning gennem sektionslisten
-
-Full details: https://github.com/evanjt/veloq/releases/tag/v0.1.3

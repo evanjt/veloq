@@ -7,7 +7,12 @@
 # are therefore regenerated over every merged tree, and any change becomes a
 # commit on the candidate. A generator that fails stops the landing: the
 # freshness guards would only say the files are stale.
-GENERATED_LINK_FILES=(web/connect/methods.json python/veloq-link/src/veloq_link/methods.json modules/veloqrs/rust/veloqrs/examples/link/vectors.json web/connect/schema.d.ts web/connect/schema.json modules/veloqrs/src/generated/veloqrs.ts)
+# One path per line in scripts/lib/generated-files.txt, which land-resolve.sh and land-gate.sh
+# read too and which .gitattributes must mark `merge=regenerated` (check-generated-files.mjs).
+GENERATED_LINK_FILES=()
+while IFS= read -r generated_path; do
+  [ -n "$generated_path" ] && GENERATED_LINK_FILES+=("$generated_path")
+done <"$(dirname "${BASH_SOURCE[0]}")/generated-files.txt"
 regenerate_link_files() {
   [ -e "$LANDING/scripts/regenerate-link-files.mjs" ] || return 0
   if ! (cd "$LANDING" && node scripts/regenerate-link-files.mjs); then

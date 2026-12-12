@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { requireOptionalNativeModule } from 'expo-modules-core';
+import { requireOptionalNativeModule } from 'expo';
 
 /**
  * A render throw a debug native build can request, so the global crash screen

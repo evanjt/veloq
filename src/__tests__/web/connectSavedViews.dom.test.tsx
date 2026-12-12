@@ -15,7 +15,7 @@ import { notifications } from '@mantine/notifications';
 import type { ReactElement } from 'react';
 
 import { listPageActions } from '../../../web/connect/paletteActions';
-import { SavedViews } from '../../../web/connect/ViewsControl';
+import { SavedViews, SavedViewsPalette } from '../../../web/connect/ViewsControl';
 import { parse } from '../../../web/connect/router';
 import { ToastProvider } from '../../../web/connect/ui/Toast';
 import { fakePhone } from '../__shared__/connectPhone';
@@ -63,6 +63,7 @@ function phone(initial: Stored[], refuse?: (params: object) => boolean) {
 const mount = (stand: ReturnType<typeof phone>, hash: string): ReactElement =>
   stand.wrap(
     <ToastProvider dismissLabel="Dismiss">
+      <SavedViewsPalette />
       <SavedViews route={parse(hash)} />
     </ToastProvider>
   );
@@ -159,5 +160,33 @@ describe('saved views control', () => {
       )
     );
     expect(screen.queryByRole('button', { name: 'connectPage.views.title' })).toBeNull();
+  });
+
+  it('lists the views in the palette on a page that draws no control', async () => {
+    const stand = phone([BASE]);
+    await show(
+      stand.wrap(
+        <ToastProvider dismissLabel="Dismiss">
+          <SavedViewsPalette />
+        </ToastProvider>
+      )
+    );
+    await waitFor(() =>
+      expect(listPageActions().some((action) => action.label.endsWith('Base block'))).toBe(true)
+    );
+  });
+
+  it('reorders by dropping a row on another', async () => {
+    const second: Stored = { id: 'v2', name: 'Peak', address: '#/activities', position: 1 };
+    const stand = phone([BASE, second]);
+    await show(mount(stand, '#/activities?range=last3Days'));
+    fireEvent.click(await screen.findByRole('button', { name: 'connectPage.views.title' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'connectPage.views.manage' }));
+    const rows = (await screen.findAllByRole('listitem')).filter((row) => row.draggable);
+    fireEvent.dragStart(rows[0]!);
+    fireEvent.dragOver(rows[1]!);
+    fireEvent.drop(rows[1]!);
+    await waitFor(() => expect(stand.callsOf('views.reorder')).toHaveLength(1));
+    expect(stand.callsOf('views.reorder')[0]?.params).toEqual({ ids: ['v2', 'v1'] });
   });
 });

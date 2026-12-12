@@ -3,7 +3,7 @@ import * as Location from 'expo-location';
 import { BleErrorCode, State } from 'react-native-ble-plx';
 
 import { debug } from '@/shared/debug/debug';
-import { useRecordingStore } from '@/features/recording';
+import { useRecordingStore } from '@/features/recording/light';
 import { useSensorStore } from '../store';
 import {
   HEART_RATE_SERVICE,
@@ -22,25 +22,65 @@ import {
   parseBatteryLevel,
   base64ToBytes,
 } from './gatt';
+import {
+  SCANNED_SERVICES,
+  adapterStateForError,
+  askBleAccess,
+  isSettled,
+  kindsFromServiceUUIDs,
+  sensorAvailability,
+  type BleAccess,
+} from './bleAccess';
+import {
+  activeConnections,
+  advertisementHeard,
+  bleState,
+  connectGenerations,
+  droppedForSession,
+  holders,
+  pairingConnections,
+  parkedSensors,
+  pendingConnects,
+  reconnectTimers,
+  recoveredSilent,
+  seeking,
+  silentWatch,
+  traceLink,
+  SENSOR_RELEASE_GRACE_MS,
+  type ActiveConnection,
+  type MonitorLink,
+  type SensorHolder,
+} from './bleState';
+import {
+  HEALTH_TICK_MS,
+  configureWatchdog,
+  noteSample,
+  noteSeen,
+  publishHealth,
+  resetSeekBackoff,
+  seekSensor,
+  startSeekScan,
+  stopSeekScanIfIdle,
+  watchdogTick,
+} from './sensorWatchdog';
 import { applyRscFrame } from './runningPod';
 import { createCrankCadenceCalculator } from './cadence';
-import {
-  SENSOR_NO_DATA_MS,
-  sensorConnectionHealth,
-  stuckBroadcastAction,
-} from './connectionHealth';
-import { recordSensorLink, type SensorLinkEvent } from './sensorLinkTrace';
 import { stopSimulatedSensors } from './simulatedSensors';
-import type { KnownSensor, SensorAvailability, SensorKind } from '../types';
-import type { BleManager, ConnectionOptions, Device, Subscription } from 'react-native-ble-plx';
+import type { KnownSensor } from '../types';
+import type { BleManager, ConnectionOptions } from 'react-native-ble-plx';
+
+export {
+  androidPermissionOutcome,
+  kindsFromServiceUUIDs,
+  sensorAvailability,
+  type BleAccess,
+} from './bleAccess';
+export { SCAN_RETRY_BACKOFF_MS, SENSOR_RELEASE_GRACE_MS, type SensorHolder } from './bleState';
 
 const log = debug.create('Sensors');
 
-const SCANNED_SERVICES = [HEART_RATE_SERVICE, CYCLING_POWER_SERVICE, CSC_SERVICE, RSC_SERVICE];
 const RECONNECT_BASE_MS = 2000;
 const RECONNECT_MAX_MS = 30_000;
-/** How often a live connection is re-checked against the no-data watchdog. */
-const HEALTH_TICK_MS = 2000;
 /**
  * How long one scan runs before it stops by itself. A strap or meter that is
  * awake advertises several times a second, so a sensor not heard in this
@@ -48,32 +88,23 @@ const HEALTH_TICK_MS = 2000;
  */
 export const SCAN_WINDOW_MS = 30_000;
 
-let bleManager: BleManager | null = null;
-let bleUnavailable = false;
-
-/** The adapter as the manager last heard it, null until the manager exists. */
-let adapterState: State | null = null;
-/** The last Android permission outcome, null until one is asked for. iOS answers through the adapter. */
-let access: BleAccess | null = null;
-let adapterWaiters: ((state: State) => void)[] = [];
-
 /**
  * Lazily create the BleManager; null when the native module is absent (Expo
  * Go, tests). Constructing it is what raises the iOS Bluetooth prompt, so it
  * happens only once the athlete scans or starts a ride with paired sensors.
  */
 function getBle(): BleManager | null {
-  if (bleManager) return bleManager;
+  if (bleState.manager) return bleState.manager;
   if (!isBleAvailable()) return null;
   try {
     const { BleManager: Manager } = require('react-native-ble-plx');
     const ble: BleManager = new Manager();
-    bleManager = ble;
+    bleState.manager = ble;
     ble.onStateChange(onAdapterState, true);
     return ble;
   } catch (e) {
     log.warn('BLE unavailable:', e);
-    bleUnavailable = true;
+    bleState.unavailable = true;
     publishAvailability();
     return null;
   }
@@ -81,66 +112,27 @@ function getBle(): BleManager | null {
 
 /** Whether this build carries the Bluetooth module. Never constructs the manager. */
 export function isBleAvailable(): boolean {
-  return !bleUnavailable && NativeModules.BlePlx != null;
-}
-
-/**
- * `granted`, refused but askable, refused for good, or (Android 7 to 11)
- * granted with location services off, where a scan finds nothing.
- */
-export type BleAccess = 'granted' | 'denied' | 'blocked' | 'needsLocation';
-
-interface AvailabilityInput {
-  moduleAvailable: boolean;
-  access: BleAccess | null;
-  adapter: State | null;
-  os: string;
-}
-
-/**
- * The one answer to whether sensors can be reached. A refusal outranks the
- * radio, because nothing about the radio can be read or fixed without the
- * grant, and the radio outranks location services, which only matter to a
- * scan once it is on. iOS never asks twice, so its refusal is blocked.
- */
-export function sensorAvailability({
-  moduleAvailable,
-  access: granted,
-  adapter,
-  os,
-}: AvailabilityInput): SensorAvailability {
-  if (!moduleAvailable || adapter === State.Unsupported) return 'unsupported';
-  if (granted === 'denied') return 'unauthorised';
-  if (granted === 'blocked') return 'blocked';
-  if (adapter === State.Unauthorized) return os === 'ios' ? 'blocked' : 'unauthorised';
-  if (adapter === State.PoweredOff) return 'poweredOff';
-  if (granted === 'needsLocation') return 'needsLocation';
-  if (adapter === State.PoweredOn) return 'ready';
-  return 'unknown';
+  return !bleState.unavailable && NativeModules.BlePlx != null;
 }
 
 function publishAvailability(): void {
   const availability = sensorAvailability({
     moduleAvailable: isBleAvailable(),
-    access,
-    adapter: adapterState,
+    access: bleState.access,
+    adapter: bleState.adapterState,
     os: Platform.OS,
   });
   if (useSensorStore.getState().availability === availability) return;
   useSensorStore.getState().setAvailability(availability);
 }
 
-function isSettled(state: State): boolean {
-  return state !== State.Unknown && state !== State.Resetting;
-}
-
 function onAdapterState(state: State): void {
-  const wasOn = adapterState === State.PoweredOn;
-  adapterState = state;
+  const wasOn = bleState.adapterState === State.PoweredOn;
+  bleState.adapterState = state;
   publishAvailability();
   if (isSettled(state)) {
-    const waiters = adapterWaiters;
-    adapterWaiters = [];
+    const waiters = bleState.adapterWaiters;
+    bleState.adapterWaiters = [];
     for (const resolve of waiters) resolve(state);
   }
   if (state === State.PoweredOn && !wasOn) resumeParkedSensors();
@@ -148,8 +140,9 @@ function onAdapterState(state: State): void {
 
 /** The adapter once it has said on, off or refused; on iOS that waits for the prompt. */
 function adapterSettled(): Promise<State> {
-  if (adapterState && isSettled(adapterState)) return Promise.resolve(adapterState);
-  return new Promise((resolve) => adapterWaiters.push(resolve));
+  if (bleState.adapterState && isSettled(bleState.adapterState))
+    return Promise.resolve(bleState.adapterState);
+  return new Promise((resolve) => bleState.adapterWaiters.push(resolve));
 }
 
 /**
@@ -158,15 +151,7 @@ function adapterSettled(): Promise<State> {
  * Returns whether the error was one of those.
  */
 function noteBleError(error: unknown): boolean {
-  const code = (error as { errorCode?: number } | null)?.errorCode;
-  const state =
-    code === BleErrorCode.BluetoothPoweredOff
-      ? State.PoweredOff
-      : code === BleErrorCode.BluetoothUnauthorized
-        ? State.Unauthorized
-        : code === BleErrorCode.BluetoothUnsupported
-          ? State.Unsupported
-          : null;
+  const state = adapterStateForError(error);
   if (!state) return false;
   onAdapterState(state);
   return true;
@@ -183,41 +168,17 @@ function radioBlocksConnect(): boolean {
   );
 }
 
-/** Pick between granted and refused on Android, where one refusal of either permission is a refusal. */
-export function androidPermissionOutcome(results: string[]): 'granted' | 'denied' | 'blocked' {
-  if (results.every((r) => r === PermissionsAndroid.RESULTS.GRANTED)) return 'granted';
-  if (results.some((r) => r === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN)) return 'blocked';
-  return 'denied';
-}
-
-async function askBleAccess(): Promise<BleAccess> {
-  // iOS asks when the manager is constructed and reports through the adapter.
-  if (Platform.OS !== 'android') return 'granted';
-  try {
-    if (Platform.Version < 31) {
-      // Android 7 to 11 return scan results only to an app holding the
-      // location grant, and only while location services are on.
-      const { status, canAskAgain } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') return canAskAgain ? 'denied' : 'blocked';
-      return (await Location.hasServicesEnabledAsync()) ? 'granted' : 'needsLocation';
-    }
-    const results = await PermissionsAndroid.requestMultiple([
-      PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
-      PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
-    ]);
-    return androidPermissionOutcome(Object.values(results));
-  } catch {
-    return 'denied';
-  }
-}
-
 function recordAccess(outcome: BleAccess): void {
-  access = outcome;
+  bleState.access = outcome;
   // A refusal a scan error reported is superseded by a grant, so the adapter
   // is read again rather than trusted.
-  if (outcome !== 'denied' && outcome !== 'blocked' && adapterState === State.Unauthorized) {
-    adapterState = null;
-    bleManager
+  if (
+    outcome !== 'denied' &&
+    outcome !== 'blocked' &&
+    bleState.adapterState === State.Unauthorized
+  ) {
+    bleState.adapterState = null;
+    bleState.manager
       ?.state()
       .then(onAdapterState)
       .catch(() => {
@@ -245,7 +206,7 @@ export async function requestBlePermissions(): Promise<BleAccess> {
  * asking, so a refusal keeps the last answer, askable or blocked.
  */
 export async function refreshBleAccess(): Promise<void> {
-  if (Platform.OS !== 'android' || access === null) return;
+  if (Platform.OS !== 'android' || bleState.access === null) return;
   try {
     const held =
       Platform.Version < 31
@@ -253,7 +214,8 @@ export async function refreshBleAccess(): Promise<void> {
         : (await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN)) &&
           (await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT));
     if (!held) {
-      if (access === 'granted' || access === 'needsLocation') recordAccess('denied');
+      if (bleState.access === 'granted' || bleState.access === 'needsLocation')
+        recordAccess('denied');
       return;
     }
     const servicesOn = Platform.Version >= 31 || (await Location.hasServicesEnabledAsync());
@@ -281,16 +243,6 @@ export async function turnOnBluetooth(): Promise<void> {
   await Linking.sendIntent('android.bluetooth.adapter.action.REQUEST_ENABLE').catch(
     openBluetoothSettings
   );
-}
-
-export function kindsFromServiceUUIDs(serviceUUIDs: string[] | null): SensorKind[] {
-  const kinds: SensorKind[] = [];
-  const lower = (serviceUUIDs ?? []).map((u) => u.toLowerCase());
-  if (lower.includes(HEART_RATE_SERVICE)) kinds.push('heartRate');
-  if (lower.includes(CYCLING_POWER_SERVICE)) kinds.push('power');
-  if (lower.includes(CSC_SERVICE)) kinds.push('cadence');
-  if (lower.includes(RSC_SERVICE)) kinds.push('runningCadence');
-  return kinds;
 }
 
 // ─── Scanning ─────────────────────────────────────────────────────────────────
@@ -331,7 +283,7 @@ export async function startScan(): Promise<void> {
 
   // One scan runs at a time, so this one replaces a search for a sensor and
   // `noteSeen` below keeps serving it.
-  seekScanActive = false;
+  bleState.seekScanActive = false;
   ble.startDeviceScan(SCANNED_SERVICES, { allowDuplicates: false }, (error, device) => {
     if (generation !== scanGeneration) return;
     if (error) {
@@ -364,88 +316,12 @@ export async function startScan(): Promise<void> {
 export function stopScan(): void {
   scanGeneration++;
   clearScanWindow();
-  bleManager?.stopDeviceScan();
+  bleState.manager?.stopDeviceScan();
   useSensorStore.getState().setScanning(false);
   startSeekScan();
 }
 
 // ─── Connections ──────────────────────────────────────────────────────────────
-
-/** One characteristic monitor, counted so the trace can say what it carried. */
-interface MonitorLink {
-  characteristic: string;
-  registeredAt: number;
-  samples: number;
-}
-
-interface ActiveConnection {
-  sensor: KnownSensor;
-  device: Device;
-  monitors: MonitorLink[];
-  subscriptions: Subscription[];
-  disconnectSub: Subscription | null;
-  cancelled: boolean;
-  /** `first` for the initial connect, `retry` once a reconnect drove it. */
-  attempt: 'first' | 'retry';
-  /** When the monitors were registered, null while they are being registered. */
-  subscribedAt: number | null;
-  /** When this sensor last delivered a notification, null if it never has. */
-  lastSampleAt: number | null;
-  healthTimer: ReturnType<typeof setInterval> | null;
-}
-
-const activeConnections = new Map<string, ActiveConnection>();
-
-/** Write one event about this sensor's link into the trace the debug screen reads. */
-function traceLink(
-  sensor: KnownSensor,
-  kind: SensorLinkEvent['kind'],
-  fields?: Pick<SensorLinkEvent, 'characteristic' | 'ms' | 'count' | 'detail'>
-): void {
-  recordSensorLink({ sensorId: sensor.id, sensorName: sensor.name, kind, ...fields });
-}
-
-/**
- * The pending reconnect per sensor, so a deliberate disconnect can cancel it.
- * It used to be a field on `ActiveConnection`, which is deleted before the
- * reconnect is ever scheduled, so nothing held the handle and the `clearTimeout`
- * that read it could never fire.
- */
-const reconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
-
-/**
- * Bumped by every teardown, so a connect still in flight can see that the
- * sensor it is connecting was disconnected while it awaited. Without it the
- * landing connect recreated the entry after the ride ended, and the next
- * ride's `connectKnownSensors` returned early against it.
- */
-const connectGenerations = new Map<string, number>();
-
-/** A screen that keeps the paired sensors connected while it is open. */
-export type SensorHolder = 'entry' | 'session';
-
-/**
- * The screens holding the paired sensors: the record entry screen from the
- * moment it opens, and the recording screen. Emptied by
- * `disconnectAllSensors`, which ends the session.
- */
-const holders = new Set<SensorHolder>();
-
-/**
- * How long the last hold may be let go before the sensors are disconnected.
- * Start replaces the entry screen with the recording screen, and which of the
- * two runs its effect first is up to the navigator, so the recording screen's
- * hold has this long to land before anything is torn down.
- */
-export const SENSOR_RELEASE_GRACE_MS = 2000;
-
-let releaseTimer: ReturnType<typeof setTimeout> | null = null;
-
-/** Sensors the athlete disconnected for this session, which no hold connects again. */
-const droppedForSession = new Set<string>();
-
-/** Sensors the Sensors screen connected to confirm a pairing. */
-const pairingConnections = new Set<string>();
 
 /**
  * Whether a recording session owns the connections: the recording screen has
@@ -454,54 +330,6 @@ const pairingConnections = new Set<string>();
  */
 function sessionOwnsConnections(): boolean {
   return holders.size > 0 || useRecordingStore.getState().status !== 'idle';
-}
-
-/**
- * Write the sensor's derived status into the store. Called when a sample
- * lands and on every watchdog tick, so the row follows the link rather than
- * the GATT handshake.
- */
-function publishHealth(sensor: KnownSensor, active: ActiveConnection): void {
-  const now = Date.now();
-  const status = sensorConnectionHealth({
-    attempt: active.attempt,
-    subscribedAt: active.subscribedAt,
-    lastSampleAt: active.lastSampleAt,
-    now,
-  });
-  const existing = useSensorStore.getState().connections[sensor.id];
-  if (existing?.status === status) return;
-  if (status === 'noData') {
-    const since = active.lastSampleAt ?? active.subscribedAt ?? now;
-    log.warn(`Sensor sent nothing for ${now - since} ms: ${sensor.name}`);
-    traceLink(sensor, 'watchdogFired', { ms: now - since });
-  }
-  const { stuck, ...rest } = existing ?? {};
-  useSensorStore.getState().setConnection(sensor.id, {
-    ...rest,
-    status,
-    name: sensor.name,
-    kinds: sensor.kinds,
-    ...(status === 'noData' && stuck ? { stuck } : {}),
-  });
-}
-
-/**
- * A notification arrived, whatever it carried. The link is what is being
- * timed here, so an unparseable frame counts: it still proves data flows.
- */
-function noteSample(sensor: KnownSensor, active: ActiveConnection, link: MonitorLink): void {
-  const now = Date.now();
-  active.lastSampleAt = now;
-  link.samples++;
-  recoveredSilent.delete(sensor.id);
-  if (link.samples === 1) {
-    traceLink(sensor, 'firstSample', {
-      characteristic: link.characteristic,
-      ms: now - link.registeredAt,
-    });
-  }
-  publishHealth(sensor, active);
 }
 
 /**
@@ -534,7 +362,7 @@ function recoverFromMonitorError(active: ActiveConnection, sensor: KnownSensor):
   cleanupConnection(sensor.id, { keepStoreEntry: true });
   void (async () => {
     try {
-      await bleManager?.cancelDeviceConnection(sensor.id);
+      await bleState.manager?.cancelDeviceConnection(sensor.id);
     } catch {
       // Already gone, which is the outcome wanted.
     }
@@ -685,14 +513,6 @@ function isTimeout(error: unknown): boolean {
   return (error as { errorCode?: number } | null)?.errorCode === BleErrorCode.OperationTimedOut;
 }
 
-/**
- * The connect running for each sensor, with the generation it started in. A
- * second connect to a device that is connecting makes the platform cancel the
- * first, so a request for a sensor with one in flight joins it. A teardown
- * moves the generation on, and a request after that starts its own.
- */
-const pendingConnects = new Map<string, { generation: number; done: Promise<void> }>();
-
 function connectAndSubscribe(
   sensor: KnownSensor,
   attempt: number,
@@ -839,152 +659,6 @@ function pendReconnect(sensor: KnownSensor, { freshTable = false } = {}): void {
   void connectAndSubscribe(sensor, 1, 'pending', { freshTable });
 }
 
-/**
- * Sensors a direct connect could not find. Android's pending connect completes
- * only for a device the stack has an address type for, one bonded or seen by a
- * scan since boot, so a filtered scan runs until each is seen and the connect
- * is pended then. A scan is bounded by the session: ending the sensor's link
- * removes it from here.
- */
-const seeking = new Map<string, KnownSensor>();
-/** Whether the scan running now was started for `seeking`, as opposed to the athlete's scan. */
-let seekScanActive = false;
-/**
- * When the search scan last failed to run. The silence watch asks for a scan on
- * every health tick, so without a pause a scan that cannot start (location
- * services off below Android 12) is retried every tick for as long as the link
- * is silent.
- */
-let seekScanFailedAt: number | null = null;
-/** How long after a failed search scan the next is held back. */
-export const SCAN_RETRY_BACKOFF_MS = 20_000;
-
-/**
- * Linked sensors whose subscription has been silent, awaiting an advertisement:
- * a watch advertises only while it broadcasts, so hearing one means a broadcast
- * that is stuck rather than off.
- */
-const silentWatch = new Set<string>();
-/** Of those, the ones whose advertisement has been heard since the current subscription. */
-const advertisementHeard = new Set<string>();
-/** Sensors already reconnected with a fresh service table for their current silence. */
-const recoveredSilent = new Set<string>();
-
-function seekSensor(sensor: KnownSensor): void {
-  if (!useSensorStore.getState().connections[sensor.id]) return;
-  useSensorStore.getState().setConnectionStatus(sensor.id, 'reconnecting');
-  traceLink(sensor, 'seeking');
-  seeking.set(sensor.id, sensor);
-  startSeekScan();
-}
-
-function startSeekScan(): void {
-  const ble = bleManager;
-  if (!ble || (seeking.size === 0 && silentWatch.size === 0) || seekScanActive) return;
-  if (seekScanFailedAt !== null && Date.now() - seekScanFailedAt < SCAN_RETRY_BACKOFF_MS) return;
-  seekScanActive = true;
-  ble.startDeviceScan(SCANNED_SERVICES, { allowDuplicates: false }, (error, device) => {
-    if (error) {
-      log.warn('Sensor search scan error:', error.message);
-      noteBleError(error);
-      seekScanActive = false;
-      seekScanFailedAt = Date.now();
-      ble.stopDeviceScan();
-      // Without a scan the timed retry is what is left.
-      silentWatch.clear();
-      const lost = [...seeking.values()];
-      seeking.clear();
-      for (const sensor of lost) scheduleReconnect(sensor, 1);
-      return;
-    }
-    seekScanFailedAt = null;
-    if (device) noteSeen(device.id);
-  });
-}
-
-/** A sensor was advertised: pend the connect of one being looked for. */
-function noteSeen(id: string): void {
-  if (silentWatch.delete(id)) {
-    advertisementHeard.add(id);
-    stopSeekScanIfIdle();
-  }
-  const sensor = seeking.get(id);
-  if (!sensor) return;
-  seeking.delete(id);
-  stopSeekScanIfIdle();
-  if (!useSensorStore.getState().connections[id]) return;
-  traceLink(sensor, 'reconnectPending', { detail: Platform.OS });
-  void connectAndSubscribe(sensor, 1, 'pending');
-}
-
-function stopSeekScanIfIdle(): void {
-  if (seeking.size > 0 || silentWatch.size > 0 || !seekScanActive) return;
-  seekScanActive = false;
-  bleManager?.stopDeviceScan();
-}
-
-/**
- * Publishes the link's health and reads its signal. A link that has carried
- * nothing reads as no data and stays subscribed: tearing it down writes the
- * CCCD off and on over a link another client may share, and a peripheral that
- * starts notifying late is heard by the subscription already in place. The
- * athlete's way to a fresh subscription is `reconnectSensor`.
- */
-function watchdogTick(sensor: KnownSensor): void {
-  const active = activeConnections.get(sensor.id);
-  if (!active || active.cancelled) return;
-  publishHealth(sensor, active);
-  readSignal(sensor.id, active);
-  judgeSilence(sensor, active);
-}
-
-/**
- * A subscription that has sent nothing is watched for the sensor's
- * advertisement. Heard, the broadcast is stuck: the link is made again once with
- * a fresh service table, and if that is silent too the row says so.
- */
-function judgeSilence(sensor: KnownSensor, active: ActiveConnection): void {
-  const now = Date.now();
-  const since = active.lastSampleAt ?? active.subscribedAt ?? now;
-  const silentMs = now - since;
-  if (silentMs < SENSOR_NO_DATA_MS) return;
-  const action = stuckBroadcastAction({
-    advertisementSeen: advertisementHeard.has(sensor.id),
-    samplesSinceSubscribe: active.monitors.reduce((total, link) => total + link.samples, 0),
-    silentMs,
-    recoveryTried: recoveredSilent.has(sensor.id),
-  });
-  if (action === 'wait') {
-    if (!advertisementHeard.has(sensor.id)) {
-      silentWatch.add(sensor.id);
-      startSeekScan();
-    }
-    return;
-  }
-  if (action === 'tell') {
-    const existing = useSensorStore.getState().connections[sensor.id];
-    if (existing && !existing.stuck) {
-      traceLink(sensor, 'stuckBroadcast');
-      useSensorStore.getState().setConnection(sensor.id, { ...existing, stuck: true });
-    }
-    return;
-  }
-  traceLink(sensor, 'stuckRecovery');
-  recoveredSilent.add(sensor.id);
-  void recoverSilentLink(sensor);
-}
-
-async function recoverSilentLink(sensor: KnownSensor): Promise<void> {
-  cleanupConnection(sensor.id, { keepStoreEntry: true });
-  try {
-    await bleManager?.cancelDeviceConnection(sensor.id);
-  } catch {
-    // Already gone, which is the outcome wanted.
-  }
-  if (!useSensorStore.getState().connections[sensor.id]) return;
-  await connectAndSubscribe(sensor, 0, 'direct', { freshTable: true });
-}
-
 /** End a paired sensor's link and connect it again at once, for a link that reads no data. */
 export async function reconnectSensor(id: string): Promise<void> {
   const sensor = useSensorStore.getState().knownSensors.find((s) => s.id === id);
@@ -992,34 +666,17 @@ export async function reconnectSensor(id: string): Promise<void> {
   recoveredSilent.delete(id);
   cleanupConnection(id, { keepStoreEntry: true });
   try {
-    await bleManager?.cancelDeviceConnection(id);
+    await bleState.manager?.cancelDeviceConnection(id);
   } catch {
     // Already gone, which is the outcome wanted.
   }
   await connectAndSubscribe(sensor, 0, 'direct', { freshTable: true });
 }
 
-/**
- * The received signal strength of an open link, for the row that shows it. A
- * failed read leaves the last reading, since the watchdog is what judges the
- * link.
- */
-function readSignal(id: string, active: ActiveConnection): void {
-  void Promise.resolve()
-    .then(() => active.device.readRSSI())
-    .then((device) => {
-      if (active.cancelled || device.rssi == null) return;
-      useSensorStore.getState().setSignal(id, device.rssi);
-    })
-    .catch(() => {
-      // No reading this tick.
-    });
-}
-
 /** Drop the device a superseded connect opened, so it does not stay connected. */
 function abandonConnect(id: string): void {
   log.log(`Dropping a sensor connect that was disconnected while it was in flight: ${id}`);
-  void bleManager?.cancelDeviceConnection(id).catch(() => {
+  void bleState.manager?.cancelDeviceConnection(id).catch(() => {
     // Already gone, which is the outcome wanted.
   });
 }
@@ -1052,13 +709,6 @@ function scheduleReconnect(sensor: KnownSensor, attempt = 1, { freshTable = fals
   if (previous) clearTimeout(previous);
   reconnectTimers.set(sensor.id, timer);
 }
-
-/**
- * Sensors a ride wants while the radio is off or refused. Retrying against
- * an adapter that is off fails every time, so they wait here for it to come
- * on rather than backing off for the whole ride.
- */
-const parkedSensors = new Map<string, KnownSensor>();
 
 function parkSensor(sensor: KnownSensor): void {
   log.log(`Waiting for Bluetooth before connecting: ${sensor.name}`);
@@ -1120,9 +770,9 @@ function cleanupConnection(id: string, options?: { keepStoreEntry?: boolean }): 
  */
 export function holdSensors(holder: SensorHolder): void {
   holders.add(holder);
-  if (releaseTimer) {
-    clearTimeout(releaseTimer);
-    releaseTimer = null;
+  if (bleState.releaseTimer) {
+    clearTimeout(bleState.releaseTimer);
+    bleState.releaseTimer = null;
   }
 }
 
@@ -1138,10 +788,10 @@ export function holdsSensors(holder: SensorHolder): boolean {
  */
 export function releaseSensors(holder: SensorHolder, options?: { immediate?: boolean }): void {
   if (!holders.delete(holder) || holders.size > 0) return;
-  if (releaseTimer) clearTimeout(releaseTimer);
-  releaseTimer = null;
+  if (bleState.releaseTimer) clearTimeout(bleState.releaseTimer);
+  bleState.releaseTimer = null;
   const release = () => {
-    releaseTimer = null;
+    bleState.releaseTimer = null;
     if (holders.size > 0 || useRecordingStore.getState().status !== 'idle') return;
     stopSimulatedSensors();
     void disconnectAllSensors();
@@ -1149,7 +799,7 @@ export function releaseSensors(holder: SensorHolder, options?: { immediate?: boo
   const nothingConnected =
     activeConnections.size === 0 && Object.keys(useSensorStore.getState().connections).length === 0;
   if (options?.immediate || nothingConnected) release();
-  else releaseTimer = setTimeout(release, SENSOR_RELEASE_GRACE_MS);
+  else bleState.releaseTimer = setTimeout(release, SENSOR_RELEASE_GRACE_MS);
 }
 
 /**
@@ -1206,7 +856,7 @@ export async function disconnectSensor(id: string): Promise<void> {
   pairingConnections.delete(id);
   cleanupConnection(id);
   try {
-    await bleManager?.cancelDeviceConnection(id);
+    await bleState.manager?.cancelDeviceConnection(id);
   } catch {
     // Already disconnected
   }
@@ -1215,10 +865,10 @@ export async function disconnectSensor(id: string): Promise<void> {
 export async function disconnectAllSensors(): Promise<void> {
   holders.clear();
   droppedForSession.clear();
-  seekScanFailedAt = null;
-  if (releaseTimer) {
-    clearTimeout(releaseTimer);
-    releaseTimer = null;
+  resetSeekBackoff();
+  if (bleState.releaseTimer) {
+    clearTimeout(bleState.releaseTimer);
+    bleState.releaseTimer = null;
   }
   const ids = [...activeConnections.keys()];
   const storeIds = Object.keys(useSensorStore.getState().connections);
@@ -1226,3 +876,11 @@ export async function disconnectAllSensors(): Promise<void> {
     await disconnectSensor(id);
   }
 }
+
+configureWatchdog({
+  noteBleError,
+  reconnectLater: (sensor) => scheduleReconnect(sensor, 1),
+  pendConnect: (sensor) => void connectAndSubscribe(sensor, 1, 'pending'),
+  dropLink: (id) => cleanupConnection(id, { keepStoreEntry: true }),
+  connectFresh: (sensor) => connectAndSubscribe(sensor, 0, 'direct', { freshTable: true }),
+});

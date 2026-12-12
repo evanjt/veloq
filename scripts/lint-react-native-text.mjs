@@ -4,7 +4,7 @@
 // colour or a font, so one screen importing both shows two typefaces.
 //
 // The files that still import react-native's `Text` are too many to convert in
-// one sweep, so this is a ratchet. `scripts/react-native-text-baseline.json`
+// one sweep, so this is a ratchet. `scripts/baselines/react-native-text-baseline.json`
 // lists each file that may still import it. A file the list does not name
 // fails, and a listed file that no longer imports it fails as stale, so a
 // conversion deletes its own line and the list only shrinks.
@@ -18,6 +18,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const flagValue = (name, fallback) => {
@@ -25,8 +26,11 @@ const flagValue = (name, fallback) => {
   return i === -1 ? fallback : resolve(process.argv[i + 1]);
 };
 
-const ROOT = flagValue('--root', join(HERE, '..'));
-const BASELINE_FILE = flagValue('--baseline', join(HERE, 'react-native-text-baseline.json'));
+const ROOT = guardRoot(import.meta.url);
+const BASELINE_FILE = flagValue(
+  '--baseline',
+  join(HERE, 'baselines', 'react-native-text-baseline.json')
+);
 const SRC = join(ROOT, 'src');
 const WRITE = process.argv.includes('--write');
 
@@ -82,6 +86,6 @@ if (stale.length > 0) {
   );
   console.error('Delete the line so the list only shrinks:\n');
   for (const file of stale) console.error(`  ${file}`);
-  console.error('\n  npm run lint:react-native-text -- --write');
+  console.error('\n  npm run guard -- lint:react-native-text --write');
 }
 process.exit(1);

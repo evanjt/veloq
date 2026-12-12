@@ -200,6 +200,28 @@ export function typeBindings(source: string): Record<string, string> {
 }
 
 /**
+ * Which object each local takes from an accessor call, `const store = basemapStore()`.
+ *
+ * The accessor's declared return type is what `accessors` holds, so a local
+ * bound to its call takes that object, and a method called on the local is a
+ * call to the object's export. A call to a name the accessors do not declare
+ * binds nothing.
+ */
+export function assignedBindings(
+  source: string,
+  accessors: Record<string, string>
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const m of source.matchAll(
+    /\b(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\(\)/g
+  )) {
+    const object = accessors[m[2]];
+    if (object) map[m[1]] = object;
+  }
+  return map;
+}
+
+/**
  * Which object a receiver names, through a declaration in its own file, the
  * engine's accessor, or the object's own name.
  *
@@ -369,33 +391,18 @@ export const OWNED_ELSEWHERE: Record<string, string> = {
   'StrengthManager.new': 'built by the engine accessor in Rust, never constructed from TypeScript',
   'SyncManager.new': 'built by the engine accessor in Rust, never constructed from TypeScript',
 
-  // The basemap tile store. Reached by the offline map work rather than a
-  // screen, so none of it has a caller here yet.
-  'BasemapManager.setPath':
-    'the basemap tile store, reached from the offline map work rather than a screen',
-  'BasemapManager.regionalImageryCoversPoint':
-    'read by the Explore Map when it opens, through the basemap store handle the scan does not follow',
-  'BasemapManager.getCacheSize':
-    'read by the cache screen and the hub total, through a lazy require the scan does not follow',
-  'BasemapManager.getSourceSize':
-    'read by the cache screen for its vector row, through a lazy require the scan does not follow',
-  'BasemapManager.clearTiles': 'the basemap tile store, the whole-store clear',
-  'BasemapManager.clearUnpinnedTiles':
-    'the Clear cache buttons, through a lazy require the scan does not follow',
-  'BasemapManager.tileCounts':
-    "the debug screen's tile table, through a lazy require the scan does not follow",
-  'BasemapManager.resetTileCounts':
-    "the debug screen's Clear metrics button, through a lazy require the scan does not follow",
-  'BasemapManager.setBudget':
-    'handed the tile limit by the settings store, through a lazy require the scan does not follow',
-  'BasemapManager.flush':
-    'written back when the app backgrounds, through a lazy require the scan does not follow',
-  'BasemapManager.setSourceTemplate':
-    "handed each source's upstream template at style load, through a lazy require the scan does not follow",
-  'BasemapManager.setCompositeSource':
-    "handed each satellite composite's providers at style load, through a lazy require the scan does not follow",
-  'BasemapManager.tileListener':
-    "asked for the Android listener's ports and token at style load and on a return to the foreground, through a lazy require the scan does not follow",
+  // The label totals read. The link method and the screens that group the
+  // feed by label read it in later work.
+  'ActivityManager.getFeedLabelTotals':
+    'the grouped-by-label feed read, whose callers (the link method and the grouped list) are not built yet',
+
+  // The TypeScript delegates for these two were deleted with no caller. The
+  // exports stay on the FFI surface, because removing one changes the manifest
+  // and the generated bindings, which is decided apart from the delegates.
+  'RouteManager.getRepresentativeRoute':
+    'FFI export kept after its delegate was deleted; removing it changes the FFI surface and manifest',
+  'StrengthManager.searchExercises':
+    'FFI export kept after its delegate was deleted; removing it changes the FFI surface and manifest',
 };
 
 /**

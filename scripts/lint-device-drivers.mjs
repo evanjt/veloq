@@ -32,14 +32,12 @@
 // native build pushed a 31 GB host into swap. A script that launches one
 // itself boots a second beside whatever another session runs.
 
-import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { indexedSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const rootFlag = process.argv.indexOf('--root');
-const ROOT = rootFlag === -1 ? resolve(HERE, '..') : resolve(process.argv[rootFlag + 1]);
+const ROOT = guardRoot(import.meta.url);
 
 const LOCK_MACHINERY = new Set([
   'scripts/with-device-lock.sh',

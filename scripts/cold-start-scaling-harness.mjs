@@ -52,9 +52,9 @@ if (!process.env.VELOQ_DEVICE_LOCK_HELD) {
 const CSV_PATH = join(SCRIPT_DIR, '.cold-start-baseline.csv');
 
 const APP_ID = process.env.APP_ID || 'com.veloq.app.dev';
-// The detection progress banner stays indeterminate after ~120s on a large first
-// sync (see "Detection progress" in docs/AUDIT_PLAN.md §7). We settle for that long
-// so the banner-state capture reflects the post-120s case the audit cares about.
+// On a large first sync the detection progress banner stays indeterminate for
+// about 120 s. The default settle waits that long, so the banner-state capture
+// records the state after that point.
 const SETTLE_MS = Number(process.env.SETTLE_MS || 120000);
 const RING_DIR = process.env.RING_DIR || '';
 const MEMINFO_POLL_MS = Number(process.env.MEMINFO_POLL_MS || 3000);
@@ -97,7 +97,7 @@ function checkEmulator() {
   }
 }
 
-// The app ships a built-in demo mode (src/data/demo/) with a fixed, small fixture
+// The app ships a built-in demo mode (src/shared/demo/) with a fixed, small fixture
 // corpus. There is NO programmatic API to seed N=500/1000 GPS activities. Seeding a
 // large corpus is a manual step until a debug FFI or fixture multiplier exists. We
 // do not fabricate one here. For N at or below the demo size, "seeding" means
@@ -118,7 +118,7 @@ function describeSeeding(n) {
 function clearAppData() {
   // pm clear wipes the app data dir including the Rust SQLite DB. The Rust
   // PERSISTENT_ENGINE singleton can hold a stale handle to the deleted DB across a
-  // warm relaunch (see CLAUDE.md "clearState + Rust singleton"), so force-stop too.
+  // warm relaunch, so force-stop too.
   adbShell(`am force-stop ${APP_ID}`);
   adbShell(`pm clear ${APP_ID}`);
 }

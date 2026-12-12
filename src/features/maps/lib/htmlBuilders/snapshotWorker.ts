@@ -21,13 +21,14 @@ import { dropRetiredTileCachesScript } from '@/features/maps/lib/tileCacheBudget
 import { regionalSatelliteSourceIds } from '@/features/maps/components/mapStyles';
 import { snapshotRenderScript } from './terrainSnapshotScripts';
 import { endpointImagesScript } from '@/features/maps/lib/terrain3DPaint';
+import { CARD_HEIGHT } from '@/features/activity/light';
 
 /**
  * Snapshot viewport height in CSS pixels. Mirrors the value in
  * `TerrainSnapshotWebView` - kept here so the builder stays self-contained
  * and can be called without the container's module state.
  */
-const SNAPSHOT_HEIGHT = 240;
+const SNAPSHOT_HEIGHT = CARD_HEIGHT;
 
 /**
  * The page's animation frame loop, and the rule for when it runs.

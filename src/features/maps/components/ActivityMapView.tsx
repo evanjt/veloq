@@ -40,7 +40,7 @@ import { TRACK_FIT_PADDING, visibleMapInset } from '@/features/maps/lib/activity
 import { paddedFit, terrainOpeningCamera } from '@/features/maps/lib/cameraPadding';
 import { restoredCamera } from '@/features/maps/lib/settledCamera';
 import type { MapSideCover } from '@/features/maps/lib/selectionFrame';
-import { useSettleCamera } from '@/features/maps/lib/useSettleCamera';
+import { useSettleCamera } from '@/features/maps/hooks/useSettleCamera';
 import type { ActivityType, ActivityStreams, RoutePoint } from '@/types';
 import { BaseMapView } from './BaseMapView';
 import { type MapCameraState, type MapPressEvent } from './MapSurface';
@@ -62,7 +62,7 @@ import {
 import { AttributionOverlay, type AttributionOverlayRef } from './AttributionOverlay';
 import { ActivityMapControls } from './ActivityMapControls';
 import { ActivityMapKey } from './ActivityMapKey';
-import { activityKeyRows } from './activityMapKey';
+import { activityKeyRows } from '../lib/activityMapKey';
 import { withContextLayers } from '../lib/contextLayerSpecs';
 import { useDetailLayers } from './DetailMapLayers';
 import { activityMapControlCount, useMapControlColumn } from '../lib/mapControlColumnLayout';
@@ -76,7 +76,7 @@ import {
   buildFullscreenSectionLayers,
   buildFullscreenSectionSources,
   FULLSCREEN_INTERACTIVE_LAYER_IDS,
-} from './activityMapLayerSpecs';
+} from '../lib/activityMapLayerSpecs';
 import { styles } from './ActivityMapView.styles';
 
 /** The 2D layer, held transparent until the surface reports one way or the other. */
@@ -324,7 +324,7 @@ export const ActivityMapView = memo(function ActivityMapView({
     currentBoundsRef,
     currentZoomRef,
     bearingAnim,
-    locationLoading,
+    compassShown,
     userLocation,
     handleMapReady,
     handleMapFailed,
@@ -333,7 +333,6 @@ export const ActivityMapView = memo(function ActivityMapView({
     handleRegionDidChange: handleCameraRegionDidChange,
     settledCameraRef,
     resetOrientation,
-    handleGetLocation,
   } = useMapCamera({ validCoordinates });
 
   // The line comes from the engine whenever it holds the track, so the page
@@ -607,10 +606,8 @@ export const ActivityMapView = memo(function ActivityMapView({
   // does not reflow on the way back.
   const controlCount = activityMapControlCount({
     shown: showStyleToggle && bounds != null && validCoordinates.length > 0,
-    hasGradientData,
-    hasContextRows: detailLayers.rows.length > 0,
-    hasRoute,
     enableFullscreen,
+    compassShown,
   });
   // The key sits opposite the control column, at the same height.
   const { top: keyTop, footprint: controlFootprint } = useMapControlColumn(height, controlCount);
@@ -1037,9 +1034,7 @@ export const ActivityMapView = memo(function ActivityMapView({
           onToggle3D={toggle3D}
           bearingAnim={bearingAnim}
           onResetOrientation={resetOrientation}
-          locationLoading={locationLoading}
-          userLocationActive={userLocation !== null}
-          onGetLocation={handleGetLocation}
+          compassShown={compassShown}
           enableFullscreen={enableFullscreen}
           onOpenFullscreen={openFullscreen}
           mapHeight={height}

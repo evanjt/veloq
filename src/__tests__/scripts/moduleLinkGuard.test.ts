@@ -2,7 +2,7 @@
  * Scenario: `node_modules/veloqrs` is one symlink shared by every checkout on
  * the machine, because a worktree links the whole `node_modules` to the main
  * one. An agent building natively in a worktree repoints it at that worktree,
- * which is what `CLAUDE.md` tells it to do, and nothing puts it back. Every
+ * as the worktree notes instruct, and nothing puts it back. Every
  * other checkout then resolves `veloqrs` to a branch it knows nothing about:
  * `tsc` reports errors for methods that exist, and Metro and a release bundle
  * ship that branch's engine module.

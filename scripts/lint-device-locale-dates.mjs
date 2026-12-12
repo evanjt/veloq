@@ -5,16 +5,13 @@
 // `Intl.DateTimeFormat()` and a call that passes `undefined` or a fixed 'en-US' render English
 // month names. The debug screens are the two exempt files: their readers are developers.
 
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const rootFlag = process.argv.indexOf('--root');
-const ROOT = resolve(rootFlag === -1 ? join(HERE, '..') : process.argv[rootFlag + 1]);
+const ROOT = guardRoot(import.meta.url);
 
 const EXEMPT = new Set([
-  'src/app/debug.tsx',
+  'src/features/settings/components/DebugScreen.tsx',
   'src/features/routes/components/SyncDebugSection.tsx',
 ]);
 const DEVICE_LOCALE_CALL =

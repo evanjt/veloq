@@ -47,6 +47,25 @@ export function findChromium(): string | null {
   return null;
 }
 
+function chooseDescribe(chromium: string | null): jest.Describe {
+  if (chromium) return describe;
+  if (process.env.VELOQ_BROWSER === '1') {
+    throw new Error('No Chromium found. Install one or point CHROME_PATH at it.');
+  }
+  return describe.skip;
+}
+
+/**
+ * The `describe` a browser suite runs under: `describe` when Chromium is found
+ * and `describe.skip` when it is not. Under `VELOQ_BROWSER=1`, which
+ * `npm run test:map-pages` sets, a missing Chromium throws when the suite
+ * loads, so the run fails instead of reporting skipped suites. Only Jest
+ * defines `describe`; the scripts that import this module never read it.
+ */
+export const describeWithChromium = (
+  typeof describe === 'function' ? chooseDescribe(findChromium()) : undefined
+) as jest.Describe;
+
 /** A 256 px square PNG of one grey, which decodes as a raster tile and a flat DEM. */
 export function greyPng(): Buffer {
   const size = 256;

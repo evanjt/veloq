@@ -3,11 +3,7 @@ import { router } from 'expo-router';
 import type { FfiMergeCandidate } from 'veloqrs';
 
 import { useSheetOpener } from '@/shared/app/sheetRequest';
-import {
-  type MergeConfirmSheetInput,
-  type MergeConfirmSheetResult,
-  type MergeSectionInfo,
-} from '../lib/mergeSheets';
+import { type MergeSectionInfo } from '../lib/mergeSheets';
 import { useMergeSections } from './useMergeSections';
 
 interface UseSectionMergeFlowArgs {
@@ -32,19 +28,16 @@ export function useSectionMergeFlow({
     if (!section || candidates.length === 0 || running.current) return;
     running.current = true;
     try {
-      const confirmation = await openSheet<MergeConfirmSheetInput, MergeConfirmSheetResult>(
-        'sheets/merge-confirm',
-        {
-          primary: {
-            id: section.id,
-            name: section.name ?? section.id,
-            sportTypes: section.sportTypes,
-            visitCount: section.visitCount,
-            distanceMeters: section.distanceMeters,
-          },
-          candidates,
-        }
-      );
+      const confirmation = await openSheet('sheets/merge-confirm', {
+        primary: {
+          id: section.id,
+          name: section.name ?? section.id,
+          sportTypes: section.sportTypes,
+          visitCount: section.visitCount,
+          distanceMeters: section.distanceMeters,
+        },
+        candidates,
+      });
       if (confirmation.kind !== 'selected') return;
       const survivor = await merge(confirmation.value.primaryId, confirmation.value.secondaryId);
       if (survivor && survivor !== section.id) router.replace(`/section/${survivor}`);

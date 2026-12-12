@@ -43,6 +43,7 @@ import { RANGE_DAYS } from '../constants';
 import { hasPartialExclusion } from '../hooks/useSectionLaps';
 import { isSportOffered, sportCountFor, sportMenuOptions } from '../lib/sectionSport';
 import { rescanRefusalKey } from '../lib/rescanRefusal';
+import { isSectionRetired, portionActivityIds } from '../lib/sectionFacts';
 import { hiddenCount, linkRowsAround } from '../lib/sectionLayout';
 import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
 import { sectionActionChips } from '../lib/sectionActionChips';
@@ -60,11 +61,10 @@ import {
 } from '@/shared/app/mapSheetStop';
 import type { ChartDirection } from '@/features/routes/lib/scatterData';
 import type { ShowAttemptRequest } from '@/features/routes/components/section/PerformanceChartPanel';
-import { overMapHeaderOptions } from '@/shared/app/screenHeaders';
+import { heroChrome, overMapHeaderOptions } from '@/shared/app/screenHeaders';
 import { focusOnMap } from '@/shared/app/mapSelection';
 import { returnTo } from '@/shared/app/navigation';
 import { sectionOpenRange } from '@/shared/app/sectionOrigin';
-import { isWatchLinkEnabled, sendSectionGuide } from '@/shared/native/watchLink';
 import { useReadRetry } from '@/shared/native/useEngineSubscription';
 import { useFFITimer } from '@/shared/debug/useFFITimer';
 import { Button, EmptyState, ErrorState, Txt, useBottomClearance } from '@/shared/ui';
@@ -155,7 +155,7 @@ function SectionDetailCardContent({
   }, [handleTrimRefresh, bumpSectionRefresh]);
 
   // Disabled state from section data
-  const isSectionDisabled = !!(section?.disabled || section?.supersededBy);
+  const isSectionDisabled = isSectionRetired(section);
 
   // The ledger: stored versions, the pin, and every change with its context.
   // The bundle carries the ledger flat, the hook takes it as one value.
@@ -204,11 +204,8 @@ function SectionDetailCardContent({
 
   // Section times come from activity streams, so wait for the gap the bundle
   // reported to close before reading the records.
-  const portionActivityIds = useMemo(() => {
-    if (!section?.activityPortions) return [];
-    return Array.from(new Set(section.activityPortions.map((p) => p.activityId)));
-  }, [section]);
-  const streamSync = useSectionTimeStreamSync(portionActivityIds, detail?.missingTimeStreamIds);
+  const sectionActivityIds = useMemo(() => portionActivityIds(section), [section]);
+  const streamSync = useSectionTimeStreamSync(sectionActivityIds, detail?.missingTimeStreamIds);
   const streamsReady = streamSync.ready;
   const streams = sectionStreamsState(streamSync);
 
@@ -332,16 +329,6 @@ function SectionDetailCardContent({
   // The header floats over the map the sheet leaves, named after the section. Its overflow menu
   // holds the section's actions, Show on map first, then Edit bounds.
   const sectionType = section?.sectionType;
-  const sectionLine = section?.polyline;
-  // The switch lives in settings, so it is read again whenever this page comes back into focus.
-  const [watchLinkOn, setWatchLinkOn] = useState(isWatchLinkEnabled);
-  useFocusEffect(useCallback(() => setWatchLinkOn(isWatchLinkEnabled()), []));
-  const sendToWatch = useMemo(() => {
-    if (!sectionLine || sectionLine.length === 0 || !watchLinkOn) return undefined;
-    return () => {
-      void sendSectionGuide(id).catch(() => false);
-    };
-  }, [sectionLine, id, watchLinkOn]);
   const layoutBlocks = detail?.blocks;
   const editLayout = useMemo(() => {
     if (!layoutBlocks) return undefined;
@@ -381,9 +368,9 @@ function SectionDetailCardContent({
           onShowOnMap={showOnMap}
           onOpenInMap={openInMap}
           onEditBounds={startTrim}
-          onSendToWatch={sendToWatch}
           onEditLayout={editLayout}
           tint={options.headerTintColor}
+          chip={heroChrome({ ground: 'map', scrolledPastHero: false, isDark }).controlGround}
         />
       ),
     };
@@ -401,7 +388,6 @@ function SectionDetailCardContent({
     handleRematchActivities,
     showOnMap,
     openInMap,
-    sendToWatch,
     editLayout,
     startTrim,
   ]);
@@ -522,43 +508,45 @@ function SectionDetailCardContent({
         )}
 
         <SectionContentArea
-          isDark={isDark}
+          performance={{
+            isDark,
+            sportType: effectiveSportType,
+            chartData: combinedChartData,
+            trendCurves: performance?.trendCurves ?? NO_TREND_CURVES,
+            histograms: performance?.histograms ?? NO_HISTOGRAMS,
+            scatterFocus: performance?.scatterFocus,
+            recordProgression: performance?.recordProgression,
+            curves: performance?.curves,
+            onDeltaLineChange: card.setDeltaLine,
+            onShownDirectionChange: card.setShownDirection,
+            onScrubDistanceChange: card.setScrubDistance,
+            forwardStats,
+            reverseStats,
+            bestForwardRecord,
+            bestReverseRecord,
+            bestForwardIsRecord,
+            bestReverseIsRecord,
+            recordsSettled,
+            highlightedActivityId: navActivityId,
+            showAttempt,
+            onShowAttemptDone: () => setShowAttempt(null),
+            referenceActivityId: effectiveReferenceId,
+            showExcluded,
+            excludedCount: excludedPoints.length,
+            sectionTimeRange,
+            onActivitySelect: card.selectAttempt,
+            onExcludeActivity: handleExcludeActivity,
+            onIncludeActivity: handleIncludeActivity,
+            onOpenLaps: openLaps,
+            onSetAsReference: handleSetAsReference,
+            onToggleShowExcluded: handleToggleShowExcluded,
+            onTimeRangeChange: setSectionTimeRange,
+            streams,
+            sportOptions,
+            onSelectSport: setSelectedSportType,
+          }}
           isSectionDisabled={isSectionDisabled}
           mergeCandidates={mergeCandidates}
-          combinedChartData={combinedChartData}
-          trendCurves={performance?.trendCurves ?? NO_TREND_CURVES}
-          histograms={performance?.histograms ?? NO_HISTOGRAMS}
-          scatterFocus={performance?.scatterFocus}
-          recordProgression={performance?.recordProgression}
-          curves={performance?.curves}
-          onDeltaLineChange={card.setDeltaLine}
-          onShownDirectionChange={card.setShownDirection}
-          onScrubDistanceChange={card.setScrubDistance}
-          forwardStats={forwardStats}
-          reverseStats={reverseStats}
-          bestForwardRecord={bestForwardRecord}
-          bestReverseRecord={bestReverseRecord}
-          bestForwardIsRecord={bestForwardIsRecord}
-          bestReverseIsRecord={bestReverseIsRecord}
-          recordsSettled={recordsSettled}
-          effectiveSportType={effectiveSportType}
-          navActivityId={navActivityId}
-          showAttempt={showAttempt}
-          onShowAttemptDone={() => setShowAttempt(null)}
-          effectiveReferenceId={effectiveReferenceId}
-          showExcluded={showExcluded}
-          excludedCount={excludedPoints.length}
-          sectionTimeRange={sectionTimeRange}
-          onActivitySelect={card.selectAttempt}
-          onExcludeActivity={handleExcludeActivity}
-          onIncludeActivity={handleIncludeActivity}
-          onOpenLaps={openLaps}
-          onSetAsReference={handleSetAsReference}
-          onToggleShowExcluded={handleToggleShowExcluded}
-          onTimeRangeChange={setSectionTimeRange}
-          streams={streams}
-          sportOptions={sportOptions}
-          onSelectSport={setSelectedSportType}
           onToggleDisable={handleToggleDisable}
           onMergePress={startMerge}
           above={cardLinks(above)}

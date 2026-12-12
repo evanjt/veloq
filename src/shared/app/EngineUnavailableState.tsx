@@ -12,7 +12,7 @@ import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { EmptyState, Shimmer } from '@/shared/ui';
-import { useEngineStatus } from '@/features/routes/stores/EngineStatusStore';
+import { useEngineStatus } from '@/shared/native/engineStatus';
 import { engineInitReasonLine, engineRecoveryActions } from '@/shared/app/engineInitReason';
 import type { EngineReadState } from '@/shared/native/useEngineSubscription';
 import { layout, spacing } from '@/theme';

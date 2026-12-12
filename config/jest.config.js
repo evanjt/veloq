@@ -72,16 +72,11 @@ const collectCoverageFrom = [
   '!src/**/__tests__/**',
   '!src/**/*.d.ts',
   '!src/**/index.ts',
-  '!src/components/**',
   '!src/i18n/**',
-  '!src/data/**',
-  '!src/styles/**',
   '!src/theme/**',
   '!src/types/**',
   '!src/features/**/components/**',
   '!src/shared/ui/**',
-  '!src/features/**/demo/**',
-  '!src/features/**/demo.ts',
   '!src/features/**/types.ts',
   '!src/features/**/constants.ts',
 ];
@@ -119,7 +114,6 @@ const project = {
     // never reach, so its requireNativeModule runs unmocked and throws "Cannot find native
     // module". Pinning the name to this tree's copy keeps the mocks on the one module.
     '^expo-modules-core$': '<rootDir>/node_modules/expo-modules-core/build/index.js',
-    '^@/theme$': '<rootDir>/src/__tests__/__mocks__/theme.js',
     '^@/(.*)$': '<rootDir>/src/$1',
     // The auth worker's Durable Object base, which only the Workers runtime provides.
     '^cloudflare:workers$': '<rootDir>/src/__tests__/__mocks__/cloudflareWorkers.js',
@@ -128,7 +122,7 @@ const project = {
     // `uuid` resolves its `.` export through the `node` condition to an ESM
     // build, and `xcode` requires it, so a test that touches the iOS config
     // plugins fails to parse rather than to assert.
-    'node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|standard-navigation|@sentry/react-native|native-base|react-native-svg|react-native-paper|@shopify/react-native-skia|d3-shape|d3-path|uuid)',
+    'node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|@react-navigation/.*|standard-navigation|react-native-svg|react-native-paper|@shopify/react-native-skia|d3-shape|d3-path|uuid)',
   ],
   transform: {
     '\\.[jt]sx?$': babelTransform,
@@ -159,7 +153,7 @@ module.exports = {
   // which will never settle fails inside it.
   testTimeout: 30000,
   collectCoverageFrom,
-  // Three projects. `npm test` selects `app` and `npm run test:tooling` selects
+  // Four projects. `npm test` selects `app` and `dom`, and `npm run test:tooling` selects
   // `tooling`, split in config/jest.tooling.js. `vault` holds the suites that
   // guard nothing an athlete would lose: edge cases, copy, layout and tooling
   // checks. They run on demand and before a release (`npm run test:vault`),

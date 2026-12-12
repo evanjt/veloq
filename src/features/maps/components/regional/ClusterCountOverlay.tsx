@@ -5,7 +5,7 @@ import { colors, typography } from '@/theme';
 import { denseExtent } from '@/shared/ui/DenseText';
 import { Txt } from '@/shared/ui/Txt';
 import type { MapSurfaceRef } from '../MapSurface';
-import { CLUSTER_CIRCLE_LAYER_ID } from './regionalMapLayerSpecs';
+import { CLUSTER_CIRCLE_LAYER_ID } from '../../lib/regionalMapLayerSpecs';
 
 /**
  * Overlay of React Text nodes showing cluster counts on top of the regional map.

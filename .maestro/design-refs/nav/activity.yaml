@@ -46,7 +46,7 @@ appId: ${APP_ID}
 # A scroll inside the sheet is unreliable, so fast swipes until a stat card shows.
 - repeat:
     while:
-      notVisible: { id: "stat-icon-disc" }
+      notVisible: { id: "stat-row" }
     times: 15
     commands:
       - swipe:
@@ -59,7 +59,7 @@ appId: ${APP_ID}
     duration: 300
 - waitForAnimationToEnd:
     timeout: 2000
-- tapOn: { id: "stat-icon-disc", index: 0, optional: true }
+- tapOn: { id: "stat-row", index: 0, optional: true }
 - runFlow:
     file: shot.yaml
     env: { NAME: "sheets-stat-detail", ID: "stat-detail-sheet" }
@@ -108,10 +108,11 @@ appId: ${APP_ID}
     file: go.yaml
     env: { LINK: "veloq://activity/demo-strength-push-0", TARGET: "activity-detail-screen" }
 - scrollUntilVisible:
-    element: { id: "exercise-change-0" }
+    element: { id: "exercise-overflow-0" }
     direction: DOWN
     timeout: 20000
     optional: true
+- tapOn: { id: "exercise-overflow-0", optional: true }
 - tapOn: { id: "exercise-change-0", optional: true }
 - runFlow:
     file: shot.yaml

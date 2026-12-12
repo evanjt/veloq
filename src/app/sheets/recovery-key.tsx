@@ -15,12 +15,11 @@ import { useTheme } from '@/shared/app';
 import { SheetActions, SheetHeader, TextField } from '@/shared/ui';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
-import type { RecoveryKeySheetInput } from '@/features/settings';
 
 function RecoveryKeySheetContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const { input, resolve } = useSheetRequest<RecoveryKeySheetInput, void>();
+  const { input, resolve } = useSheetRequest<'sheets/recovery-key'>();
   const [text, setText] = useState('');
   const [wrong, setWrong] = useState(false);
   const [opening, setOpening] = useState(false);

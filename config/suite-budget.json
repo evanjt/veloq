@@ -1,0 +1,5 @@
+{
+  "wallSeconds": 600,
+  "cpuSeconds": 2700,
+  "loadCeiling": 32
+}

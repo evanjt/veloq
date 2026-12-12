@@ -112,7 +112,7 @@ export function PoolLengthsTable({ poolSwim }: PoolLengthsTableProps) {
   if (poolSwim.state === FfiPoolSwimState.Owed) {
     return (
       <View style={styles.frame}>
-        <Card variant="raised">
+        <Card variant="flat">
           <Text style={[styles.pending, { color: palette.textSecondary }]}>
             {t('poolSwim.pending')}
           </Text>
@@ -146,7 +146,7 @@ export function PoolLengthsTable({ poolSwim }: PoolLengthsTableProps) {
   return (
     <>
       <View style={styles.frame}>
-        <Card variant="raised" padding="none">
+        <Card variant="flat" padding="none">
           <View style={styles.header}>
             <CardHeader title={t('poolSwim.byStroke')} subtitle={poolLength} />
           </View>
@@ -166,7 +166,7 @@ export function PoolLengthsTable({ poolSwim }: PoolLengthsTableProps) {
         </Card>
       </View>
       <View style={styles.frame}>
-        <Card variant="raised" padding="none">
+        <Card variant="flat" padding="none">
           <View style={styles.header}>
             <CardHeader title={t('poolSwim.lengths')} />
           </View>

@@ -132,6 +132,7 @@ describe('the activities filter builder', () => {
       sports: [],
       devices: [],
       flags: [],
+      labels: [],
       importRun: null,
     });
     expect(window.location.hash).toContain('figures=load%3A80%3A');

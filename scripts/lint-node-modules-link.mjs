@@ -10,15 +10,13 @@
 
 import { execFileSync } from 'node:child_process';
 import { lstatSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
+import { guardRoot } from './lib/guardArgs.mjs';
+import { gitFreeEnv } from './lib/indexedSources.mjs';
 
-const GIT_ENV = Object.fromEntries(
-  Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
-);
+const GIT_ENV = gitFreeEnv();
 
-const argv = process.argv.slice(2);
-const at = argv.indexOf('--root');
-const root = resolve(at === -1 ? process.cwd() : argv[at + 1]);
+const root = guardRoot(import.meta.url);
 const modules = join(root, 'node_modules');
 
 const gitDir = git(['rev-parse', '--path-format=absolute', '--git-dir']);

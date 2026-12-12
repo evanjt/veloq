@@ -25,7 +25,7 @@ import { Button } from './Button';
 import { EmptyState } from './EmptyState';
 import { StatusLine } from './StatusLine';
 
-export type ErrorStateVariant = 'screen' | 'inline';
+type ErrorStateVariant = 'screen' | 'inline';
 
 interface ErrorStateProps {
   /** What the read threw. An engine failure names its own cause. */

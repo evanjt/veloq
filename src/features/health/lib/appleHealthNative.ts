@@ -1,17 +1,13 @@
-import { requireOptionalNativeModule } from 'expo-modules-core';
 import { activities } from 'veloqrs';
 
-import type { AppleNativePage, AppleNativePlatform } from './appleHealthSync';
+import { veloqHealth } from '@/shared/native/modules';
+import type { VeloqHealthModule } from '@/shared/native/modules';
+
+import type { AppleNativePlatform } from './appleHealthSync';
 import type { HealthEngine } from './healthConnectSync';
 
-/** The workout calls of the native `VeloqHealth` module. */
-interface VeloqHealthWorkoutModule {
-  requestAuthorization(): Promise<boolean>;
-  readPage(anchor: string | null, limit: number): Promise<AppleNativePage>;
-}
-
 /** The port over the native module, so the read logic holds no native import. */
-function createAppleHealthPlatform(native: VeloqHealthWorkoutModule): AppleNativePlatform {
+function createAppleHealthPlatform(native: VeloqHealthModule): AppleNativePlatform {
   return { readPage: ({ anchor, limit }) => native.readPage(anchor, limit) };
 }
 
@@ -21,7 +17,7 @@ export const appleHealthEngine: HealthEngine = {
   removeHealthSession: async (source, id) => activities.removeHealthSession(source, id),
 };
 
-const native = requireOptionalNativeModule<VeloqHealthWorkoutModule>('VeloqHealth');
+const native = veloqHealth();
 
 /** The native workout read, or null where the module is not built in. */
 export const nativeAppleHealth = native ? createAppleHealthPlatform(native) : null;

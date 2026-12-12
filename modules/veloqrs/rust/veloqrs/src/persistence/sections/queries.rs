@@ -691,8 +691,8 @@ pub(crate) mod pooled {
     }
 
     /// The visible custom sections that name an activity, as their source or
-    /// through a counted traversal, in catalogue order. Only those rows are
-    /// loaded, so the cost follows the activity rather than the catalogue.
+    /// through a counted traversal, newest first by creation. Only those rows
+    /// are loaded, so the cost follows the activity rather than the catalogue.
     pub(crate) fn custom_sections_naming_activity(
         conn: &Connection,
         activity_id: &str,
@@ -705,7 +705,7 @@ pub(crate) mod pooled {
                     OR EXISTS(SELECT 1 FROM section_activities sa
                               WHERE sa.section_id = s.id AND sa.activity_id = ?1
                                 AND sa.excluded = 0))
-             ORDER BY s.rowid"
+             ORDER BY s.created_at DESC, s.rowid"
         );
         let ids: Vec<String> = match conn.prepare(&query) {
             Ok(mut stmt) => stmt

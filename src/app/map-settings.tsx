@@ -1,17 +1,14 @@
 import React from 'react';
-import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
-import { spacing } from '@/theme';
-import { MapsSection } from '@/features/settings';
+import { ScreenSafeAreaView } from '@/shared/ui';
+import { MapsSection, SettingsScreen } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function MapSettingsScreenContent() {
   return (
     <ScreenSafeAreaView>
-      <ScreenScrollView
-        contentContainerStyle={{ paddingTop: spacing.md, paddingBottom: spacing.xl }}
-      >
+      <SettingsScreen>
         <MapsSection />
-      </ScreenScrollView>
+      </SettingsScreen>
     </ScreenSafeAreaView>
   );
 }

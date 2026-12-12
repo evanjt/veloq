@@ -1,3 +1,4 @@
+import type { RoutePath } from '@/shared/app/navigation';
 import type {
   DataPoint,
   HistorySeries,
@@ -232,7 +233,7 @@ function effortText(opportunity: StalePROpportunity, t: TFunc, isMetric: boolean
 }
 
 /** The section's screen, opened on the record's activity when the engine matched one. */
-function sectionTarget(opportunity: StalePROpportunity): string {
+function sectionTarget(opportunity: StalePROpportunity): RoutePath {
   const activity = opportunity.bestActivityId;
   return `/section/${opportunity.sectionId}${activity ? `?activityId=${encodeURIComponent(activity)}` : ''}`;
 }
@@ -385,6 +386,8 @@ export function stalePROpportunityToInsight(
       sourceTimestamp: timestamp - opportunity.daysSinceLast * TIME.DAY,
       placeName: opportunity.sectionName,
       sectionId: opportunity.sectionId,
+      fitnessMetric: isPower ? 'power' : isSwimPace ? 'swim' : 'run',
+      recordReading: displayedPrevious,
     },
     supportingData: {
       ...opportunityHistory(opportunity, t),

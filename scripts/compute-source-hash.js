@@ -13,10 +13,8 @@ const buildDirectories = new Set([
   'widget',
   'push',
   'share',
-  'watch',
   'assets',
   'patches',
-  'expo-modules',
   'ios',
   'android',
   'config',
@@ -39,7 +37,7 @@ const excludedDirectories = new Set([
 ]);
 
 // Directories split by platform, whose other platform's half a profile skips.
-const platformDirectories = ['widget', 'push', 'share', 'watch'];
+const platformDirectories = ['widget', 'push', 'share'];
 
 // Workflows that build a native app, or call a workflow that does and so set
 // its inputs. Any other workflow runs tests, gates or publishing, and nothing
@@ -62,7 +60,8 @@ const nativeWorkflows = new Set([
 // is hashed until it is named here.
 const gateScript =
   /^scripts\/(lint-[^/]*|run-guards\.mjs|in-build-container\.sh|build-warm-image\.sh|build-image\/.*|lib\/build-container(-entry)?\.(js|sh))$/;
-const gateData = /^scripts\/([^/]+-(baseline|allowlist)|feature-lazy-requires)\.json$/;
+const gateData =
+  /^scripts\/(baselines\/[^/]+-baseline|[^/]+-allowlist|feature-lazy-requires)\.json$/;
 
 // What a debug build's JavaScript half reads and its native half does not: the
 // app's TypeScript and the root files only Metro and the type checker read. A

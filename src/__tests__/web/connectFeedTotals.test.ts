@@ -66,7 +66,7 @@ describe('the feed totals ask', () => {
       maxDistance: null,
       minMovingTime: null,
       maxMovingTime: 3600,
-      filters: { figures: [], sports: [], devices: [], flags: [], importRun: null },
+      filters: { figures: [], sports: [], devices: [], flags: [], labels: [], importRun: null },
     });
   });
 

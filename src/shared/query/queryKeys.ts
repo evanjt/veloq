@@ -3,17 +3,15 @@
  *
  * Usage:
  *   queryKey: queryKeys.activities.detail(id)
- *   invalidateQueries({ queryKey: queryKeys.activities.all })
+ *   invalidateQueries({ queryKey: queryKeys.activities.infinite.all })
  *
- * Partial key matching: queryKeys.activities.all (['activities']) matches
- * all activity queries when used with invalidateQueries/resetQueries.
+ * Partial key matching: queryKeys.activities.infinite.all (['activities-infinite'])
+ * matches every feed window when used with invalidateQueries/resetQueries.
  */
 
 export const queryKeys = {
   activities: {
-    all: ['activities'] as const,
-    list: (athleteId: string, oldest: string, newest: string) =>
-      ['activities', athleteId, oldest, newest] as const,
+    libraryLabels: ['activities-library-labels'] as const,
     infinite: {
       all: ['activities-infinite'] as const,
       byAthlete: (athleteId: string) => ['activities-infinite', athleteId] as const,
@@ -101,7 +99,16 @@ export const queryKeys = {
 
   calendar: {
     oldestDate: ['oldestActivityDate'] as const,
-    yearCounts: ['activityYearCounts'] as const,
     events: (today: string) => ['calendar-events', today] as const,
   },
 } as const;
+
+/**
+ * The athlete-data keys that every refresh invalidates: the feed's pull, the
+ * fitness pull and the post-sync refresh. Each caller adds the keys only it holds.
+ */
+export const athleteDataKeys = [
+  queryKeys.charts.powerCurve.all,
+  queryKeys.charts.paceCurve.all,
+  queryKeys.charts.bestEfforts.all,
+] as const;

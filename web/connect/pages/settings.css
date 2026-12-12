@@ -147,7 +147,7 @@
   align-items: start;
 }
 
-@media (max-width: 60rem) {
+@media (max-width: 61rem) {
   .thresholds-history {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -173,8 +173,23 @@
   border-radius: var(--web-radius-md);
 }
 
-@media (min-width: 80rem) {
+@media (min-width: 75rem) {
   .export-builder {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+
+#settings-backup-coverage {
+  display: block;
+  width: 100%;
+  margin: var(--web-space-sm) 0;
+}
+
+.backup-held {
+  color: var(--colour-text-secondary);
+}
+
+.backup-held[data-state='behind'] {
+  color: var(--colour-text-primary);
+  font-weight: 600;
 }

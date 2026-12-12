@@ -20,14 +20,11 @@
 // are light tones on a near-black surface and clear the bar comfortably. It is
 // `colors.*`, the light set, that this names.
 
-import { join, dirname, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative } from 'node:path';
 import { treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-
-const rootFlag = process.argv.indexOf('--root');
-const ROOT = rootFlag === -1 ? join(HERE, '..') : resolve(process.argv[rootFlag + 1]);
+const ROOT = guardRoot(import.meta.url);
 const SRC = join(ROOT, 'src');
 
 const EXEMPT = ['src/theme/colors.ts', 'src/theme/index.ts'];

@@ -11,13 +11,26 @@ import { mapDataLicenceEntries } from '@/features/maps/lib/mapSourceCredits';
 const root = path.resolve(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
 
+const MAPS_ROOT = 'src/features/maps';
+
+function mapSourceFiles(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) {
+      if (entry.name === 'assets' || entry.name === '__tests__') continue;
+      files.push(...mapSourceFiles(rel));
+    } else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
+      if (entry.name === 'mapSourceCredits.ts') continue;
+      files.push(rel);
+    }
+  }
+  return files;
+}
+
 function tileHosts(): string[] {
   const hosts = new Set<string>();
-  for (const rel of [
-    'src/features/maps/components/mapStyles.ts',
-    'src/features/maps/lib/eoxTemplate.ts',
-    'src/features/maps/styles/darkMatter.ts',
-  ]) {
+  for (const rel of mapSourceFiles(MAPS_ROOT)) {
     for (const m of read(rel).matchAll(/https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)\//g)) {
       hosts.add(m[1].replace(/^wmts\d\./, ''));
     }

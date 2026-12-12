@@ -8,18 +8,16 @@
 // and the step that switches debug mode off is followed by an assertion that the
 // switch reads off, rather than a tap that is skipped when the switch is missed.
 
-import { resolve } from 'node:path';
 import { loadAll } from 'js-yaml';
 import { trackedText } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const FLOW = '.maestro/store-capture.yaml';
 const HELPER = 'helpers/assert-debug-ui-absent.yaml';
 const DEBUG_IDS = ['activity-regenerate-notification', 'activity-regenerate-notification-delayed'];
 const SWITCH = 'settings-debug-switch';
 
-const argv = process.argv.slice(2);
-const rootFlag = argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 
 const failures = [];
 

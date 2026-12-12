@@ -14,7 +14,7 @@ import { useUploadPermissionStore } from '@/features/recording/stores/UploadPerm
 import { useCanRecord } from '@/features/recording/hooks/useCanRecord';
 import { useWriteAccessMissing } from '@/features/recording/hooks/useWriteAccessMissing';
 import { uploadRecordingNow } from '@/features/recording/lib/upload/intervalsUploads';
-import { reconcilePushRegistrationOnLaunch } from '@/features/settings/lib/reconcilePushRegistration';
+import { reconcilePushRegistrationOnLaunch } from '@/features/settings/lib/notifications/reconcilePushRegistration';
 import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
 
 jest.mock('veloqrs', () =>
@@ -24,14 +24,14 @@ jest.mock('veloqrs', () =>
 );
 
 const mockEnsureRegistered = jest.fn(async (_athleteId: string) => true);
-jest.mock('@/features/settings/lib/pushTokenRegistration', () => ({
-  ...jest.requireActual('@/features/settings/lib/pushTokenRegistration'),
+jest.mock('@/features/settings/lib/notifications/pushTokenRegistration', () => ({
+  ...jest.requireActual('@/features/settings/lib/notifications/pushTokenRegistration'),
   ensurePushTokenRegistered: (id: string) => mockEnsureRegistered(id),
 }));
 
 const { authorizationHeader } = jest.requireActual(
-  '@/features/settings/lib/pushTokenRegistration'
-) as typeof import('@/features/settings/lib/pushTokenRegistration');
+  '@/features/settings/lib/notifications/pushTokenRegistration'
+) as typeof import('@/features/settings/lib/notifications/pushTokenRegistration');
 
 interface State {
   name: string;

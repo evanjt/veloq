@@ -4,7 +4,7 @@ import {
   getRouteCoordinates,
   getRouteCoordinatesWithVariation,
 } from '@/shared/demo/routes/routes';
-import { createActivitySeededRandom } from '@/data/demo/random';
+import { createSeededRandom } from '@/shared/demo/random';
 
 import type { ApiActivity, ApiActivityMap } from './types';
 import { getActivity } from './activities';
@@ -31,7 +31,7 @@ export function getActivityMap(id: string, boundsOnly = false): ApiActivityMap |
     const isStable = id.startsWith('demo-test-') || id.startsWith('demo-stress-');
     const coords = isStable
       ? getRouteCoordinates(routeId)
-      : getRouteCoordinatesWithVariation(routeId, createActivitySeededRandom(id + '-gps'));
+      : getRouteCoordinatesWithVariation(routeId, createSeededRandom(id + '-gps'));
     const bounds = getRouteBounds(coords);
     return {
       bounds,
@@ -50,7 +50,8 @@ export function getActivityMap(id: string, boundsOnly = false): ApiActivityMap |
     const angle = (i / points) * Math.PI * 2;
     coords.push([baseLat + Math.sin(angle) * 0.01, baseLng + Math.cos(angle) * 0.01]);
   }
-  coords.push(coords[0]); // Close loop
+  const start = coords[0];
+  if (start) coords.push(start); // Close loop
 
   return {
     bounds: getRouteBounds(coords),

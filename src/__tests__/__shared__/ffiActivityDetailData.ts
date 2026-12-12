@@ -24,8 +24,15 @@ export function ffiActivityDetailData(overrides: Overrides = {}): FfiActivityDet
     matchedSections: [],
     customSections: [],
     encounters: [],
+    sectionCardCount: 0,
     memberships: [],
-    highlights: { indicators: [], routeHighlights: [], newGround: [], strengthCards: [] },
+    highlights: {
+      indicators: [],
+      routeHighlights: [],
+      newGround: [],
+      strengthCards: [],
+      sectionCounts: [],
+    },
     sectionTraces: [],
     prSectionIds: [],
     preview: { records: [] },
@@ -34,6 +41,8 @@ export function ffiActivityDetailData(overrides: Overrides = {}): FfiActivityDet
     hrZones: [],
     summary: { cadenceUnit: RPM },
     powerZones: [],
+    hrZoneSeconds: 0,
+    powerZoneSeconds: 0,
     ledgerChanges: [],
     lostTrack: false,
     originalUnreadable: false,
@@ -41,6 +50,7 @@ export function ffiActivityDetailData(overrides: Overrides = {}): FfiActivityDet
     provenance: 0 as FfiActivityDetailData['provenance'],
     heatmapHidden: false,
     edits: { edited: {}, source: {} },
+    labels: [],
     blocks: [],
   };
   const merged: Record<string, unknown> = { ...complete };

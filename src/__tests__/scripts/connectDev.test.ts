@@ -11,11 +11,13 @@ import { spawnSync } from 'node:child_process';
 import { get as httpGet } from 'node:http';
 import {
   appendFileSync,
+  cpSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
-  writeFileSync,
+  symlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -26,22 +28,37 @@ import methods from '../../../web/connect/methods.json';
 import { OLD_METHODS } from '../__shared__/connectPhoneScripts';
 
 const ROOT = resolve(__dirname, '../../..');
-const SOURCE = join(ROOT, 'web/connect/connect.css');
+/**
+ * The server is run over a tree of links to the checkout in which only `web/connect` is a copy, so
+ * the edit below changes no tracked file and a parallel test reading `git status` never sees it.
+ */
+const EDITED_ROOT = mkdtempSync(join(tmpdir(), 'connect-dev-root-'));
+const SOURCE = join(EDITED_ROOT, 'web/connect/connect.css');
+
+function linkEditedRoot() {
+  for (const name of readdirSync(ROOT)) {
+    if (name !== 'web') symlinkSync(join(ROOT, name), join(EDITED_ROOT, name));
+  }
+  mkdirSync(join(EDITED_ROOT, 'web'));
+  for (const name of readdirSync(join(ROOT, 'web'))) {
+    if (name !== 'connect') symlinkSync(join(ROOT, 'web', name), join(EDITED_ROOT, 'web', name));
+  }
+  cpSync(join(ROOT, 'web/connect'), join(EDITED_ROOT, 'web/connect'), { recursive: true });
+}
 const protocolMethods = (methods as { methods: { name: string }[] }).methods.map((m) => m.name);
 
 jest.setTimeout(120_000);
 
 let dev: ConnectDev;
-let original: string;
 
 beforeAll(async () => {
-  original = readFileSync(SOURCE, 'utf8');
-  dev = await startConnectDev();
+  linkEditedRoot();
+  dev = await startConnectDev({ root: EDITED_ROOT });
 });
 
 afterAll(async () => {
-  writeFileSync(SOURCE, original);
   await dev.close();
+  rmSync(EDITED_ROOT, { recursive: true, force: true });
 });
 
 interface Reply {

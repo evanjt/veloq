@@ -83,7 +83,7 @@ function startDay(
   return weekDays(monday).includes(today) ? today : monday;
 }
 
-export function CalendarWeekPane({
+function CalendarWeekPane({
   address,
   monday,
   read,

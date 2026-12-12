@@ -21,7 +21,12 @@ import {
   type ChosenLap,
 } from '../../../web/connect/effortOverlay';
 import type { Methods } from '../../../web/connect/schema';
-import { singles } from '../__shared__/connectDemoBase';
+import {
+  boundsOfFootprint,
+  footprintLine,
+  withFootprint,
+} from '../../../web/connect/map/overlayLayers';
+import { encodeTrack, singles } from '../__shared__/connectDemoBase';
 
 type Read = Methods['section.series']['result'];
 
@@ -208,5 +213,40 @@ describe('the profile shading', () => {
   vaultIt('holds no run for a grade of one point or none', () => {
     expect(gradeRuns([4])).toEqual([]);
     expect(gradeRuns([])).toEqual([]);
+  });
+});
+
+describe('a name footprint on the map', () => {
+  const FOOTPRINT = encodeTrack([
+    [46.5, 6.6],
+    [46.51, 6.62],
+    [46.52, 6.65],
+  ]);
+
+  it('draws the hovered name as a line, longitude first, and nothing without a hover', () => {
+    const drawn = footprintLine(FOOTPRINT);
+    expect(drawn.features).toHaveLength(1);
+    const geometry = drawn.features[0]?.geometry as GeoJSON.LineString;
+    expect(geometry.type).toBe('LineString');
+    expect(geometry.coordinates[0]?.[0]).toBeCloseTo(6.6, 4);
+    expect(geometry.coordinates[0]?.[1]).toBeCloseTo(46.5, 4);
+    expect(footprintLine(null).features).toEqual([]);
+    expect(footprintLine('').features).toEqual([]);
+  });
+
+  it('frames the footprint by its own box, and a dormant name draws without a section', () => {
+    const bounds = boundsOfFootprint(FOOTPRINT);
+    expect(bounds?.[0]).toBeCloseTo(6.6, 4);
+    expect(bounds?.[1]).toBeCloseTo(46.5, 4);
+    expect(bounds?.[2]).toBeCloseTo(6.65, 4);
+    expect(bounds?.[3]).toBeCloseTo(46.52, 4);
+    expect(boundsOfFootprint(null)).toBeNull();
+  });
+
+  it('adds one layer above the spec, and none while no footprint is lit', () => {
+    const spec = { sources: {}, layers: [], interactiveLayers: [] };
+    const lit = withFootprint(spec, 'light', footprintLine(FOOTPRINT));
+    expect(lit.layers.map((layer) => layer.id)).toEqual(['name-footprint', 'name-footprint-core']);
+    expect(withFootprint(spec, 'light', footprintLine(null))).toBe(spec);
   });
 });

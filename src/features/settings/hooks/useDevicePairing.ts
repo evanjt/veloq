@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { remote, type FfiPairingAsk } from 'veloqrs';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
-import type { PairingAnswer, PairingAsk } from '../components/PairingAskSheet';
-import { remoteLink } from '../lib/remoteLinkSession';
+import type { PairingAnswer } from '../components/PairingAskSheet';
+import { remoteLink } from '../lib/deviceLink/remoteLinkSession';
 
 /**
  * Starts pairing from an invitation the opening link carried. Nothing happens
@@ -98,7 +98,7 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
   const ask = useCallback(
     async (asked: FfiPairingAsk) => {
       asking.current = true;
-      const result = await openSheet<PairingAsk, PairingAnswer>(
+      const result = await openSheet(
         'sheets/pairing-ask',
         typed.current === null ? asked : { ...asked, code: typed.current }
       );

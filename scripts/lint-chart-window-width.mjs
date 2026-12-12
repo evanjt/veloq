@@ -12,15 +12,12 @@
 // destructured or through the returned object. A height is left alone. A file
 // that is genuinely sized by the window is listed in ALLOWED with the reason.
 
-import { join, dirname, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative } from 'node:path';
 import ts from 'typescript';
 import { treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-
-const rootFlag = process.argv.indexOf('--root');
-const ROOT = rootFlag === -1 ? join(HERE, '..') : resolve(process.argv[rootFlag + 1]);
+const ROOT = guardRoot(import.meta.url);
 const FEATURES = join(ROOT, 'src', 'features');
 
 const ALLOWED = new Map([

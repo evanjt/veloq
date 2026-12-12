@@ -12,19 +12,18 @@
 // sheet and opens the screen outside one, and its own call is made with a computed path.
 
 import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 import { treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
+import { navigationCallName } from './lib/navigationCalls.mjs';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const rootFlag = process.argv.indexOf('--root');
-const root = rootFlag === -1 ? resolve(here, '..') : resolve(process.argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 const SRC = join(root, 'src');
 const tree = treeView(root, ['src']);
 const REGISTRY = 'src/features/routes/screens/DetailCardStack.tsx';
 const DETAIL_PATH = /^\/(activity|route|section)\//;
-const ROUTER_PUSHES = new Set(['push', 'navigate']);
+const PUSH_CALLS = new Set(['navigateTo', 'router.push', 'router.navigate']);
 
 const rel = (file) => relative(root, file).split('\\').join('/');
 
@@ -184,22 +183,11 @@ function pathOf(arg) {
   return null;
 }
 
-function isNavigationCall(node) {
-  const callee = node.expression;
-  if (ts.isIdentifier(callee)) return callee.text === 'navigateTo';
-  return (
-    ts.isPropertyAccessExpression(callee) &&
-    ts.isIdentifier(callee.expression) &&
-    callee.expression.text === 'router' &&
-    ROUTER_PUSHES.has(callee.name.text)
-  );
-}
-
 const failures = [];
 for (const file of [...reached].sort()) {
   const { sf } = moduleOf(file);
   const visit = (node) => {
-    if (ts.isCallExpression(node) && isNavigationCall(node)) {
+    if (ts.isCallExpression(node) && PUSH_CALLS.has(navigationCallName(node))) {
       const path = pathOf(node.arguments[0]);
       if (path !== null && DETAIL_PATH.test(path)) {
         const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;

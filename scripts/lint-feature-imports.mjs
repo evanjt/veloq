@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// `src/features/CLAUDE.md` states one layering rule: a cross-feature import goes
-// through the barrel, `@/features/maps`, never a deep path into another
-// feature. This is the ban. Any deep cross-feature import fails, with no
-// baseline to lend it ground.
+// The layering rule for `src/features/`: a cross-feature import goes through the
+// feature's barrel, `@/features/maps`, never a deep path into another feature.
+// This is the ban. Any deep cross-feature import fails, with no baseline to
+// lend it ground.
 //
 // Counted: every specifier in `src/features/**` and `src/app/**` that resolves
 // under another feature, whether it is written `@/features/x/...` or as a
@@ -20,6 +20,14 @@
 // barrel under another name. A `light.ts` anywhere but the feature root is an
 // ordinary deep path.
 //
+// The shared layer. `src/shared` sits below the features, so it imports none of
+// them. Every specifier in `src/shared/**` that resolves anywhere under
+// `src/features`, an import, a re-export, `import()` or a `require()` at any
+// depth, barrel or deep, counts against a per-file baseline,
+// `scripts/baselines/shared-feature-imports-baseline.json`. A file above its record, a
+// file the record never listed and a file below its record all fail, so the
+// record only falls; `--write` rewrites it. Tests are not counted.
+//
 // One deep path is allowed to stay: a `require()` inside a function, which
 // defers the module on purpose (a headless task that must not load a feature's
 // native modules, a cycle the call breaks). Routing it through the barrel would
@@ -31,11 +39,13 @@
 // when its file also imports the same feature at module scope, because the
 // deferral then buys nothing.
 
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { treeSources } from './lib/indexedSources.mjs';
+import { settleRatchet } from './lib/baselineRatchet.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -46,11 +56,17 @@ const flagValue = (name, fallback) => {
 
 // `--root` points the lint at another tree and `--lazy` at another permitted list,
 // so the rule itself can be tested.
-const ROOT = flagValue('--root', join(HERE, '..'));
+const ROOT = guardRoot(import.meta.url);
 const LAZY_FILE = flagValue('--lazy', join(HERE, 'feature-lazy-requires.json'));
+const SHARED_BASELINE_FILE = flagValue(
+  '--shared-baseline',
+  join(ROOT, 'scripts', 'baselines', 'shared-feature-imports-baseline.json')
+);
+const WRITE = process.argv.includes('--write');
 const SRC = join(ROOT, 'src');
 const FEATURES = join(SRC, 'features');
 const APP = join(SRC, 'app');
+const SHARED = join(SRC, 'shared');
 const JSON_OUT = process.argv.includes('--json');
 
 const APP_OWNER = '~app';
@@ -63,7 +79,11 @@ const FORBIDDEN_EDGES = new Map([
 const ENTRIES = new Set(['index', 'light']);
 
 // The tree this commit or merge records, not the disk another session is editing.
-const TREE = treeSources(ROOT, [relative(ROOT, FEATURES), relative(ROOT, APP)]);
+const TREE = treeSources(ROOT, [
+  relative(ROOT, FEATURES),
+  relative(ROOT, APP),
+  relative(ROOT, SHARED),
+]);
 const relOf = (file) => relative(ROOT, file).split(sep).join('/');
 
 function walk(dir) {
@@ -276,7 +296,63 @@ const hasBarrel = (feature) =>
   TREE.has(relOf(join(FEATURES, feature, 'index.ts'))) ||
   TREE.has(relOf(join(FEATURES, feature, 'index.tsx')));
 
+// How many specifiers of each `src/shared` file resolve under `src/features`.
+function sharedFeatureCounts() {
+  const counts = {};
+  for (const file of walk(SHARED)) {
+    let n = 0;
+    for (const { spec } of specifiersIn(file)) {
+      const abs = absOf(file, spec);
+      if (abs === null) continue;
+      const rel = relative(FEATURES, abs);
+      if (!rel.startsWith('..') && !rel.startsWith(sep)) n += 1;
+    }
+    if (n > 0) counts[relOf(file)] = n;
+  }
+  return counts;
+}
+
+// Judge the shared counts against their baseline. Returns the exit code.
+function judgeShared(counts) {
+  let baseline = {};
+  if (existsSync(SHARED_BASELINE_FILE))
+    baseline = JSON.parse(readFileSync(SHARED_BASELINE_FILE, 'utf8'));
+  const over = [];
+  const under = [];
+  for (const [file, n] of Object.entries(counts)) {
+    const allowed = baseline[file] ?? 0;
+    if (n > allowed) over.push([file, n, allowed]);
+    else if (n < allowed) under.push([file, n, allowed]);
+  }
+  for (const [file, allowed] of Object.entries(baseline))
+    if (!(file in counts)) under.push([file, 0, allowed]);
+  if (over.length > 0) {
+    console.error('Shared code importing from a feature, above its baseline:');
+    for (const [file, n, allowed] of over) console.error(`  ${file}  ${n}, baseline ${allowed}`);
+    console.error('');
+    console.error('Fix: `src/shared` sits below the features. Take the value as a parameter, move');
+    console.error('     the code that needs a feature up into that feature, or move the helper');
+    console.error('     down into `src/shared`. A require() inside a function counts too.');
+  }
+  return settleRatchet({
+    over,
+    under,
+    line: ([file, n, allowed]) => `  ${file}  ${n}, baseline ${allowed}`,
+    writeCommand: 'node scripts/lint-feature-imports.mjs --write',
+  });
+}
+
 function main() {
+  const sharedCounts = sharedFeatureCounts();
+  if (WRITE) {
+    writeFileSync(SHARED_BASELINE_FILE, JSON.stringify(sharedCounts, null, 2) + '\n');
+    const total = Object.values(sharedCounts).reduce((a, b) => a + b, 0);
+    console.log(
+      `shared feature imports baseline written: ${total} across ${Object.keys(sharedCounts).length} files`
+    );
+    return;
+  }
+
   const heavy = lightViolations();
   if (heavy.length > 0) {
     console.error('A light entry that is not light:');
@@ -314,6 +390,8 @@ function main() {
     return;
   }
 
+  const sharedStatus = judgeShared(sharedCounts);
+
   const problems = [...listProblems, ...lazyProblems(entries, lazyHits, moduleScope)];
   if (problems.length > 0) {
     console.error(
@@ -336,8 +414,8 @@ function main() {
     }
     console.error('');
     console.error("Fix: import the target feature's barrel, `@/features/<name>`, and export what");
-    console.error('     you need from it. The barrel is the rule in src/features/CLAUDE.md. A');
-    console.error('     module that must not load the barrel imports `@/features/<name>/light`.');
+    console.error('     you need from it. Cross-feature imports go through the barrel. A module');
+    console.error('     that must not load the barrel imports `@/features/<name>/light`.');
     console.error(
       '     A require() inside a function that defers the module on purpose stays deep'
     );
@@ -355,6 +433,8 @@ function main() {
     }
     process.exit(1);
   }
+
+  if (sharedStatus !== 0) process.exit(sharedStatus);
 
   const total = deep.length + barrel;
   console.log('lint-feature-imports: OK');

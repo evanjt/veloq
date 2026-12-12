@@ -1,6 +1,7 @@
-import { createActivitySeededRandom } from '@/data/demo/random';
+import { createSeededRandom } from '@/shared/demo/random';
 
 import { getActivity } from './activities';
+import { getActivityStreams } from './streams';
 
 /** The summary keys an interval and a group both carry on the wire. */
 interface WireSummary {
@@ -39,11 +40,24 @@ interface DemoIntervalBody {
   icu_groups: WireGroup[];
 }
 
+/**
+ * The first and last sample of `times` that fall in `[from, to]`. A span past
+ * the end of the stream takes its last sample, so no interval is empty.
+ */
+function sampleSpan(times: number[], from: number, to: number): [number, number] {
+  const last = times.length - 1;
+  let first = times.findIndex((t) => t >= from);
+  if (first < 0) first = last;
+  let end = first;
+  while (end < last && (times[end + 1] ?? Infinity) <= to) end++;
+  return [first, end];
+}
+
 export function getActivityIntervals(id: string): DemoIntervalBody {
   const activity = getActivity(id);
   if (!activity) return { icu_intervals: [], icu_groups: [] };
 
-  const random = createActivitySeededRandom(id + '-intervals');
+  const random = createSeededRandom(id + '-intervals');
   const isRide = activity.type === 'Ride' || activity.type === 'VirtualRide';
   const isRun = activity.type === 'Run';
 
@@ -55,31 +69,35 @@ export function getActivityIntervals(id: string): DemoIntervalBody {
   const totalDist = activity.distance;
   const numSplits = Math.max(2, Math.min(12, Math.floor(totalDist / splitDist)));
   const avgSpeed = activity.average_speed || 5;
-  let currentIndex = 0;
+  const streams = getActivityStreams(id);
+  const heartrate = streams?.heartrate;
   let elapsedSeconds = 0;
 
   for (let i = 0; i < numSplits; i++) {
     const isWork = i % 2 === 0;
     const segDist = splitDist * (0.9 + random() * 0.2);
     const segTime = Math.round(segDist / avgSpeed);
-    const endIndex = currentIndex + Math.round(segTime / 5); // ~5 sec per sample
+    const elapsed = Math.round(segTime * 1.02);
+    const [startIndex, endIndex] = streams?.time
+      ? sampleSpan(streams.time, elapsedSeconds, elapsedSeconds + elapsed)
+      : [0, 0];
+    // An interval's heart rate is read from the stream over its own span.
+    const span = heartrate?.slice(startIndex, endIndex + 1) ?? [];
 
     const interval: WireInterval = {
       id: i + 1,
       type: isWork ? 'WORK' : 'RECOVERY',
       label: isWork ? `Interval ${Math.ceil((i + 1) / 2)}` : null,
-      start_index: currentIndex,
+      start_index: startIndex,
       end_index: endIndex,
       start_time: elapsedSeconds,
-      end_time: elapsedSeconds + Math.round(segTime * 1.02),
+      end_time: elapsedSeconds + elapsed,
       distance: Math.round(segDist),
       moving_time: segTime,
-      elapsed_time: Math.round(segTime * 1.02),
+      elapsed_time: elapsed,
       average_speed: avgSpeed * (isWork ? 1.05 + random() * 0.1 : 0.85 + random() * 0.1),
-      average_heartrate: activity.average_heartrate
-        ? Math.round(
-            activity.average_heartrate * (isWork ? 1.05 + random() * 0.05 : 0.88 + random() * 0.05)
-          )
+      average_heartrate: span.length
+        ? Math.round(span.reduce((sum, v) => sum + v, 0) / span.length)
         : undefined,
       average_watts:
         isRide && activity.icu_average_watts
@@ -97,9 +115,7 @@ export function getActivityIntervals(id: string): DemoIntervalBody {
       average_cadence: activity.average_cadence
         ? Math.round(activity.average_cadence + (random() - 0.5) * 6)
         : undefined,
-      max_heartrate: activity.average_heartrate
-        ? Math.round(activity.average_heartrate * (isWork ? 1.15 : 1.0))
-        : undefined,
+      max_heartrate: span.length ? Math.max(...span) : undefined,
       max_watts:
         isRide && activity.icu_average_watts
           ? Math.round(activity.icu_average_watts * (isWork ? 1.4 : 1.0))
@@ -110,8 +126,7 @@ export function getActivityIntervals(id: string): DemoIntervalBody {
     };
 
     intervals.push(interval);
-    currentIndex = endIndex;
-    elapsedSeconds += Math.round(segTime * 1.02);
+    elapsedSeconds += elapsed;
   }
 
   // Build a summary group

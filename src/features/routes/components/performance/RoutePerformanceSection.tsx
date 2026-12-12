@@ -8,7 +8,6 @@
 import React, { useMemo, useCallback } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTheme } from '@/shared/app';
-import { ChartKey } from '@/shared/charts';
 import { Card, Row, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { Text } from 'react-native-paper';
@@ -16,9 +15,6 @@ import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { rowIsMarked, useRowPress } from '@/shared/app/rowFocus';
 import { useTranslation } from 'react-i18next';
 import { useRoutePerformances } from '@/features/routes/hooks/useRoutePerformances';
-import { useRouteDetailData } from '@/features/routes/hooks/useRouteDetailData';
-import { useDrawnMapStyle } from '@/features/maps';
-import { useMapPreferences } from '@/features/settings';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { useRouteDetailPerformance } from '@/features/routes/hooks/useSectionDetailData';
 import { useSectionChartData } from '@/features/routes/hooks/useSectionChartData';
@@ -27,7 +23,6 @@ import {
   colors,
   darkColors,
   iconSize,
-  mapPalette,
   spacing,
   typography,
   themePalette,
@@ -83,13 +78,6 @@ export function RoutePerformanceSection({
     retry,
   } = useRoutePerformances(activityId, { groups: routeGroups });
 
-  // The key repeats the colours the activity map draws its lines in, for the
-  // base that map opens on.
-  const { getStyleForActivity } = useMapPreferences();
-  const { data: routeDetail } = useRouteDetailData(routeGroup?.id);
-  const mapColours = mapPalette(
-    useDrawnMapStyle(getStyleForActivity(activityType, activityId), routeDetail?.imagerySharp)
-  );
   const activityColor = sportMarkColour(activityType, isDark);
 
   // The chart points and the record flag are the engine's route read, the one
@@ -184,7 +172,12 @@ export function RoutePerformanceSection({
                     <Txt role="caption" tone="secondary">
                       {' · '}
                     </Txt>
-                    <Txt role="badge">{bestTimeDisplay}</Txt>
+                    <Txt role="caption" tone="secondary">
+                      {t('activityDetail.routeBest')}
+                    </Txt>
+                    <Txt role="caption" style={styles.bestTime}>
+                      {bestTimeDisplay}
+                    </Txt>
                     {isCurrentBest ? (
                       <Icon
                         name="trophy"
@@ -199,25 +192,6 @@ export function RoutePerformanceSection({
             </View>
           </Row>
         </View>
-
-        <ChartKey
-          isDark={isDark}
-          style={styles.lineKey}
-          entries={[
-            {
-              kind: 'swatch',
-              color: mapColours.route,
-              label: t('activityDetail.lineKeyActivity'),
-              markTestID: 'route-key-activity',
-            },
-            {
-              kind: 'swatch',
-              color: mapColours.muted,
-              label: t('activityDetail.lineKeyRoute'),
-              markTestID: 'route-key-route',
-            },
-          ]}
-        />
 
         {chartData.length >= 1 && (
           <View style={styles.chartWrap}>
@@ -266,9 +240,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
   },
-  lineKey: {
-    paddingHorizontal: spacing.sm,
-    paddingBottom: spacing.sm,
+  bestTime: {
+    marginLeft: spacing.xxs,
   },
   standing: {
     ...typography.body,

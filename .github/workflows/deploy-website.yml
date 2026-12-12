@@ -25,6 +25,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       # Older pages named in web/connect/kept.json are built from their commits.
       - name: Checkout

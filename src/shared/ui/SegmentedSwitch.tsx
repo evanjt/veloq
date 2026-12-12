@@ -11,6 +11,7 @@
 
 import React from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
 import * as haptics from '@/shared/ui/haptics';
@@ -30,6 +31,7 @@ import { elevatedGround } from './elevatedGround';
 import { composeAccessibilityLabel } from './accessibilityLabel';
 import { DENSE_TEXT_SCALE } from './DenseText';
 import { FitText } from './FitText';
+import { GoldShine } from './GoldShine';
 
 export interface SegmentedSwitchOption<T extends string> {
   value: T;
@@ -38,6 +40,11 @@ export interface SegmentedSwitchOption<T extends string> {
   count?: number;
   /** The colour the segment is keyed by, drawn as a mark before its label. */
   mark?: string;
+  /**
+   * Draws the segment inside the gold shine, selected or not, and speaks it as holding a
+   * new best.
+   */
+  highlight?: boolean;
 }
 
 export interface SegmentedSwitchProps<T extends string> {
@@ -46,6 +53,12 @@ export interface SegmentedSwitchProps<T extends string> {
   onChange: (value: T) => void;
   /** The track's id; each segment is `${testID}-${value}`. */
   testID: string;
+  /**
+   * `fill` stretches the track across its container, for a switch that is a
+   * row of its own. `hug` sizes the track to its segments, for a switch that
+   * sits beside other controls on a row.
+   */
+  fit?: 'fill' | 'hug';
   style?: StyleProp<ViewStyle>;
 }
 
@@ -54,40 +67,29 @@ export function SegmentedSwitch<T extends string>({
   options,
   onChange,
   testID,
+  fit = 'fill',
   style,
 }: SegmentedSwitchProps<T>) {
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
+  const { t } = useTranslation();
 
   return (
     <View
       testID={testID}
       accessibilityRole="tablist"
-      style={[styles.track, { backgroundColor: palette.fillNeutral }, style]}
+      style={[
+        styles.track,
+        fit === 'fill' ? styles.trackFill : styles.trackHug,
+        { backgroundColor: palette.fillNeutral },
+        style,
+      ]}
     >
       {options.map((option) => {
         const selected = option.value === value;
         const ink = selected ? palette.textPrimary : palette.textSecondary;
-        return (
-          <PressTarget
-            key={option.value}
-            testID={`${testID}-${option.value}`}
-            accessibilityRole="tab"
-            accessibilityLabel={composeAccessibilityLabel(option.label, option.count)}
-            accessibilityState={{ selected }}
-            hitSlop={SEGMENT_SLOP}
-            fade={false}
-            onPress={() => {
-              if (selected) return;
-              haptics.selection();
-              onChange(option.value);
-            }}
-            style={({ pressed }) => [
-              styles.segment,
-              selected ? elevatedGround('card', isDark, palette.surface) : null,
-              { opacity: pressedOpacity(pressed) },
-            ]}
-          >
+        const content = (
+          <>
             {option.mark !== undefined ? (
               <View
                 testID={`${testID}-${option.value}-mark`}
@@ -105,6 +107,39 @@ export function SegmentedSwitch<T extends string>({
                 {option.count}
               </Text>
             ) : null}
+          </>
+        );
+        return (
+          <PressTarget
+            key={option.value}
+            testID={`${testID}-${option.value}`}
+            accessibilityRole="tab"
+            accessibilityLabel={composeAccessibilityLabel(
+              option.label,
+              option.count,
+              option.highlight === true && t('common.newBest')
+            )}
+            accessibilityState={{ selected }}
+            hitSlop={SEGMENT_SLOP}
+            fade={false}
+            onPress={() => {
+              if (selected) return;
+              haptics.selection();
+              onChange(option.value);
+            }}
+            style={({ pressed }) => [
+              styles.segment,
+              selected ? elevatedGround('card', isDark, palette.surface) : null,
+              { opacity: pressedOpacity(pressed) },
+            ]}
+          >
+            {option.highlight === true ? (
+              <GoldShine testID={`${testID}-${option.value}-shine`} style={styles.shine}>
+                {content}
+              </GoldShine>
+            ) : (
+              content
+            )}
           </PressTarget>
         );
       })}
@@ -117,10 +152,16 @@ const SEGMENT_SLOP = slopToMinTapTarget(controlHeight.chip);
 const styles = StyleSheet.create({
   track: {
     flexDirection: 'row',
-    alignSelf: 'stretch',
     padding: spacing.xxs,
     gap: spacing.xxs,
     borderRadius: layout.borderRadiusMd,
+  },
+  trackFill: {
+    alignSelf: 'stretch',
+  },
+  // Sized to its segments, and given up to the row's width when the row is short.
+  trackHug: {
+    flexShrink: 1,
   },
   // Each segment grows from its own content rather than from a zero basis, so
   // inside a row, where the track sizes to its content, the words still fit.
@@ -137,6 +178,14 @@ const styles = StyleSheet.create({
     // Every segment carries the raised edge's width, so choosing one does not move the row.
     borderWidth: stroke.one,
     borderColor: 'transparent',
+  },
+  // The shine fills the segment and lays its contents out as the segment does.
+  shine: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexDirection: 'row',
+    gap: spacing.xs,
+    borderRadius: layout.borderRadiusSm,
   },
   // The data-mark size, as a chip keys its series.
   mark: {

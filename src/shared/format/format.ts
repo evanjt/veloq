@@ -24,7 +24,7 @@ export { getIntlLocale };
 export const KM_TO_MI = 0.621371;
 export const M_TO_FT = 3.28084;
 export const MPS_TO_KPH = 3.6;
-const MPS_TO_MPH = MPS_TO_KPH * KM_TO_MI;
+export const MPS_TO_MPH = MPS_TO_KPH * KM_TO_MI;
 
 /** 100 yards in metres, the imperial swim pace distance. */
 export const YARDS_100_IN_METRES = 91.44;
@@ -344,6 +344,28 @@ export function formatSportSpeedText(
   return `${text} ${swimming ? swimPaceUnitLabel(isMetric) : paceUnitLabel(isMetric)}`;
 }
 
+/** The unit a sport's speed column is headed with: `km/h`, `mph`, or its pace unit. */
+export function sportSpeedUnitLabel(sportType: ActivityType, isMetric: boolean): string {
+  if (isSwimmingActivity(sportType)) return swimPaceUnitLabel(isMetric);
+  if (isPaceSport(sportType)) return paceUnitLabel(isMetric);
+  return isMetric ? 'km/h' : 'mph';
+}
+
+/**
+ * The value `formatSportSpeedText` prints, without its unit, for a column whose header carries
+ * the unit. The absent marks are the same.
+ */
+export function formatSportSpeedValue(
+  metersPerSecond: number,
+  sportType: ActivityType,
+  isMetric: boolean,
+  paceText: { metricText?: string | null | undefined; imperialText?: string | null | undefined }
+): string {
+  const text = formatSportSpeedText(metersPerSecond, sportType, isMetric, paceText);
+  const unit = sportSpeedUnitLabel(sportType, isMetric);
+  return text.endsWith(` ${unit}`) ? text.slice(0, -(unit.length + 1)) : text;
+}
+
 /**
  * Format speed in kilometers per hour (metric) or miles per hour (imperial).
  *
@@ -559,6 +581,31 @@ export function formatRelativeDate(dateString: string): string {
   }
 }
 
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+const WEEK_MS = 7 * DAY_MS;
+
+/**
+ * How long before the clock an instant was, in the app language: minutes under an
+ * hour, hours under a day, days under two weeks, then weeks. The instant is epoch
+ * seconds, as the engine sends a start, and the clock is epoch milliseconds, passed
+ * in so the words do not read the wall clock. An instant after the clock reads as
+ * no time ago.
+ *
+ * ```ts
+ * formatTimeSince(startSeconds, Date.now()); // "5 hours ago"
+ * ```
+ */
+export function formatTimeSince(atSeconds: number, nowMs: number): string {
+  const age = Math.max(0, nowMs - atSeconds * 1000);
+  const words = new Intl.RelativeTimeFormat(getIntlLocale(), { numeric: 'always' });
+  if (age < HOUR_MS) return words.format(-Math.floor(age / MINUTE_MS), 'minute');
+  if (age < DAY_MS) return words.format(-Math.floor(age / HOUR_MS), 'hour');
+  if (age < 2 * WEEK_MS) return words.format(-Math.floor(age / DAY_MS), 'day');
+  return words.format(-Math.floor(age / WEEK_MS), 'week');
+}
+
 /** A clock time in the app language and the system's 12 or 24-hour setting, with no seconds. */
 function formatShortTime(date: Date, locale: string): string {
   return formatDateIn(date, { timeStyle: 'short', hourCycle: systemHourCycle() }, locale);
@@ -757,6 +804,24 @@ export function formatAxisDate(date: Date, includeDay: boolean): string {
       : { month: 'short', year: 'numeric' },
     getIntlLocale()
   );
+}
+
+/**
+ * A calendar tick: the month, with the year when `showYear`, or the day and
+ * month for a week start. Year form and order come from the app language.
+ */
+export function formatCalendarTick(
+  date: Date,
+  unit: 'week' | 'month' | 'year',
+  showYear: boolean
+): string {
+  const options: Intl.DateTimeFormatOptions =
+    unit === 'year'
+      ? { year: 'numeric' }
+      : unit === 'week'
+        ? { day: 'numeric', month: 'short', ...(showYear ? { year: 'numeric' } : {}) }
+        : { month: 'short', ...(showYear ? { year: 'numeric' } : {}) };
+  return formatDateIn(date, options, getIntlLocale());
 }
 
 /**

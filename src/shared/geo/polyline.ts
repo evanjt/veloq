@@ -20,7 +20,7 @@ export type { LatLng };
  * Calculate bounding box for a set of coordinates.
  *
  * Returns the minimum and maximum latitude/longitude values that encompass
- * all provided coordinates. Filters out NaN values before calculation.
+ * all provided coordinates. Skips any coordinate that is not finite.
  *
  * ```ts
  * const bounds = getBounds([
@@ -30,31 +30,47 @@ export type { LatLng };
  * // {minLat: 34.0522, maxLat: 40.7128, minLng: -118.2437, maxLng: -74.0060}
  * ```
  */
-export function getBounds(coordinates: LatLng[]): {
+export function getBounds(coordinates: LatLng[]): LatLngExtent | null {
+  return extentOf(
+    coordinates,
+    (c) => c.longitude,
+    (c) => c.latitude
+  );
+}
+
+/** Smallest box holding a set of points, as latitude and longitude limits. */
+export interface LatLngExtent {
   minLat: number;
   maxLat: number;
   minLng: number;
   maxLng: number;
-} | null {
-  // Filter out invalid coordinates (NaN values)
-  const validCoords = coordinates.filter((c) => !isNaN(c.latitude) && !isNaN(c.longitude));
+}
 
-  if (validCoords.length === 0) {
-    return null;
+/**
+ * The one min and max loop the bounds builders share. A point whose longitude or
+ * latitude is not finite is skipped. Returns null when no point is finite.
+ */
+export function extentOf<T>(
+  points: readonly T[],
+  lngOf: (point: T) => number,
+  latOf: (point: T) => number
+): LatLngExtent | null {
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+
+  for (const point of points) {
+    const lng = lngOf(point);
+    const lat = latOf(point);
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+    minLat = Math.min(minLat, lat);
+    maxLat = Math.max(maxLat, lat);
+    minLng = Math.min(minLng, lng);
+    maxLng = Math.max(maxLng, lng);
   }
 
-  let minLat = validCoords[0].latitude;
-  let maxLat = validCoords[0].latitude;
-  let minLng = validCoords[0].longitude;
-  let maxLng = validCoords[0].longitude;
-
-  for (const coord of validCoords) {
-    minLat = Math.min(minLat, coord.latitude);
-    maxLat = Math.max(maxLat, coord.latitude);
-    minLng = Math.min(minLng, coord.longitude);
-    maxLng = Math.max(maxLng, coord.longitude);
-  }
-
+  if (!Number.isFinite(minLat)) return null;
   return { minLat, maxLat, minLng, maxLng };
 }
 
@@ -263,10 +279,27 @@ export function getBoundsCenter(bounds: [[number, number], [number, number]]): [
 
 export type { LatLngShort };
 
-/** MapLibre bounds format with northeast and southwest corners */
+/**
+ * MapLibre bounds format with northeast and southwest corners. Also the one bounds
+ * type the map surfaces use, as `LngLatBounds` in `features/maps`.
+ */
 export interface MapLibreBounds {
   ne: [number, number]; // [lng, lat]
   sw: [number, number]; // [lng, lat]
+}
+
+/**
+ * MapLibre corners of an extent, grown on each side by `padding` times its size
+ * (0.1 = 10%). A padding of zero or less leaves the extent as it is.
+ */
+export function mapLibreBoundsOf(extent: LatLngExtent, padding = 0): MapLibreBounds {
+  const grow = Math.max(padding, 0);
+  const latPad = (extent.maxLat - extent.minLat) * grow;
+  const lngPad = (extent.maxLng - extent.minLng) * grow;
+  return {
+    ne: [extent.maxLng + lngPad, extent.maxLat + latPad],
+    sw: [extent.minLng - lngPad, extent.minLat - latPad],
+  };
 }
 
 /**
@@ -275,37 +308,12 @@ export interface MapLibreBounds {
  * or null if no point is valid.
  */
 export function getBoundsFromPoints(points: LatLngShort[], padding = 0): MapLibreBounds | null {
-  if (points.length === 0) return null;
-
-  let minLat = Infinity,
-    maxLat = -Infinity;
-  let minLng = Infinity,
-    maxLng = -Infinity;
-
-  for (const p of points) {
-    if (isNaN(p.lat) || isNaN(p.lng)) continue;
-    minLat = Math.min(minLat, p.lat);
-    maxLat = Math.max(maxLat, p.lat);
-    minLng = Math.min(minLng, p.lng);
-    maxLng = Math.max(maxLng, p.lng);
-  }
-
-  if (!isFinite(minLat)) return null;
-
-  // Apply padding
-  if (padding > 0) {
-    const latPad = (maxLat - minLat) * padding;
-    const lngPad = (maxLng - minLng) * padding;
-    minLat -= latPad;
-    maxLat += latPad;
-    minLng -= lngPad;
-    maxLng += lngPad;
-  }
-
-  return {
-    ne: [maxLng, maxLat],
-    sw: [minLng, minLat],
-  };
+  const extent = extentOf(
+    points,
+    (p) => p.lng,
+    (p) => p.lat
+  );
+  return extent ? mapLibreBoundsOf(extent, padding) : null;
 }
 
 /**
@@ -313,23 +321,6 @@ export function getBoundsFromPoints(points: LatLngShort[], padding = 0): MapLibr
  * Wrapper around getBounds that converts output format.
  */
 export function getMapLibreBounds(coordinates: LatLng[], padding = 0): MapLibreBounds | null {
-  const bounds = getBounds(coordinates);
-  if (!bounds) return null;
-
-  let { minLat, maxLat, minLng, maxLng } = bounds;
-
-  // Apply padding
-  if (padding > 0) {
-    const latPad = (maxLat - minLat) * padding;
-    const lngPad = (maxLng - minLng) * padding;
-    minLat -= latPad;
-    maxLat += latPad;
-    minLng -= lngPad;
-    maxLng += lngPad;
-  }
-
-  return {
-    ne: [maxLng, maxLat],
-    sw: [minLng, minLat],
-  };
+  const extent = getBounds(coordinates);
+  return extent ? mapLibreBoundsOf(extent, padding) : null;
 }

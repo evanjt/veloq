@@ -8,7 +8,7 @@
 
 import { colourIndexExpression, type MapPalette } from '@/theme';
 import { previewAreaLayerSpec } from '@/features/routes/lib/previewAreaOutline';
-import { EMPTY_FEATURE_COLLECTION, type MapLayerSpec, type MapSourceSpec } from '@/features/maps';
+import { type MapLayerSpec, type MapSourceSpec } from '@/features/maps';
 
 export const PREVIEW_INTERACTIVE_LAYERS = [
   'proposed-line',
@@ -24,7 +24,7 @@ export const PREVIEW_INTERACTIVE_LAYERS = [
  */
 const DIMMED_OPACITY = 0.25;
 
-export interface PreviewLayerInput {
+interface PreviewLayerInput {
   current: GeoJSON.FeatureCollection;
   proposed: GeoJSON.FeatureCollection;
   gone: GeoJSON.FeatureCollection;
@@ -233,5 +233,3 @@ export function previewLayerSwatch(
   if (Array.isArray(colour)) return colour[colour.length - 1] as string;
   return typeof colour === 'string' ? colour : palette.layer.current;
 }
-
-export { EMPTY_FEATURE_COLLECTION };

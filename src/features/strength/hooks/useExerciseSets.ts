@@ -4,6 +4,7 @@ import type { ExtendedBodyPart } from 'react-native-body-highlighter';
 import type { ActivityHighlightsBundle, FfiExerciseSession, FfiMuscleGroup } from 'veloqrs';
 
 import { getEngine } from '@/shared/native/engine';
+import { requestFitFile } from '@/shared/native/requestFitFile';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { queryKeys } from '@/shared/query/queryKeys';
 import { useReconnect } from '@/shared/app/useRetryTriggers';
@@ -14,15 +15,6 @@ import { strength } from 'veloqrs';
 
 function isDemo(): boolean {
   return useAuthStore.getState().isDemoMode;
-}
-
-/**
- * Ask the engine to download and read one activity's FIT file, for whatever
- * its sport takes from it: a strength session's sets, a pool swim's lengths.
- * The read lands in the engine and announces `fitParsed`; nothing is returned.
- */
-export function requestFitFile(activityId: string): void {
-  strength.fetchAndParseExerciseSets(activityId);
 }
 
 /**

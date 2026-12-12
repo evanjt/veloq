@@ -1,6 +1,7 @@
 /**
- * The map credit as the first line inside a map sheet, under its handle or grabber, in the sheet's
- * own text colour. It is a child of the sheet, so it moves with every frame of a drag. The text
+ * The map credit a sheet draws, in the sheet's own text colour: the sheet places it beside the
+ * grabber in the handle row, or under the grabber when it does not fit there. The Map tab's filter
+ * sheet draws it in the flow under its handle. It is a child of the sheet, so it moves with every frame of a drag. The text
  * wraps rather than truncates: the credit is a licence condition.
  *
  * `floating` takes it out of the layout, over the sheet's top edge, and reports its height so the

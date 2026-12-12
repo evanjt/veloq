@@ -2,7 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import Constants from 'expo-constants';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
-import { setUpInSettings } from '@/features/settings/lib/tourSetUp';
+import { setUpInSettings } from '@/features/settings/lib/tour/tourSetUp';
 import { FloatingPill } from '@/shared/ui/FloatingPill';
 
 /**

@@ -5,7 +5,7 @@ import type {
   SensorConnectionStatus,
   SensorMetric,
 } from '../types';
-import { metricsSuppliedBy } from './sensorSource';
+import { liveSamplesFor, metricsSuppliedBy, type RecordingStream } from './sensorSource';
 
 /** Bars of signal, from one for a sensor at the edge of range to three for one beside the phone. */
 export type SignalLevel = 1 | 2 | 3;
@@ -91,8 +91,6 @@ export interface SessionSensorRow {
   rssi: number | null;
 }
 
-const RECORDING_KIND = { heartRate: 'heartrate', power: 'power', cadence: 'cadence' } as const;
-
 /**
  * One row per paired sensor, in pairing order, from the sensor store and the
  * recording store's live samples. A value shows only while the link is
@@ -110,20 +108,18 @@ export function sessionSensorRows({
   connections: Record<string, SensorConnection>;
   activeSources: Partial<Record<SensorMetric, string>>;
   suppliedKinds: Record<string, SensorMetric[]>;
-  latestSensor: Partial<Record<'heartrate' | 'power' | 'cadence', { value: number } | null>>;
+  latestSensor: Partial<Record<RecordingStream, { value: number } | null>>;
 }): SessionSensorRow[] {
   return knownSensors.map((sensor) => {
     const connection = connections[sensor.id];
     const state: SessionSensorState = connection?.status ?? 'off';
-    const live =
-      state === 'connected'
-        ? metricsSuppliedBy(sensor, suppliedKinds[sensor.id]).flatMap((kind) => {
-            const sample = latestSensor[RECORDING_KIND[kind]];
-            return activeSources[kind] === sensor.id && sample
-              ? [{ kind, value: sample.value }]
-              : [];
-          })
-        : [];
+    const live = liveSamplesFor({
+      sensorId: sensor.id,
+      connected: state === 'connected',
+      metrics: metricsSuppliedBy(sensor, suppliedKinds[sensor.id]),
+      activeSources,
+      latestSensor,
+    }).map(({ kind, sample }) => ({ kind, value: sample.value }));
     return {
       id: sensor.id,
       sensor,

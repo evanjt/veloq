@@ -15,6 +15,7 @@ import { renderRouter } from 'expo-router/testing-library';
 import { router, Stack } from 'expo-router';
 
 import { useBackIntercept } from '@/shared/app/useBackIntercept';
+import { testRoute } from '../__shared__/testRoute';
 
 jest.unmock('expo-router');
 jest.unmock('expo-router/react-navigation');
@@ -44,7 +45,7 @@ async function renderHeldOverHome() {
     },
     { initialUrl: '/' }
   );
-  await act(() => router.push('/held'));
+  await act(() => router.push(testRoute('/held')));
   expect(app.getPathname()).toBe('/held');
 }
 
@@ -85,7 +86,7 @@ it('lets a return to the root through while held', async () => {
 it('lets a replace through while held', async () => {
   await renderHeldOverHome();
 
-  await act(() => router.replace('/other'));
+  await act(() => router.replace(testRoute('/other')));
 
   expect(app.getPathname()).toBe('/other');
   expect(onBack).not.toHaveBeenCalled();

@@ -5,7 +5,7 @@ import { useMetricSystem } from '@/shared/app';
 import { formatDistance, formatElevation } from '@/shared/format/format';
 import { useFocusOnAppear } from '@/shared/ui/useFocusOnAppear';
 import { MapPopup } from './MapPopup';
-import { pageEfforts, type MapPagePreview } from './pageEfforts';
+import { pageEfforts, type MapPagePreview } from '../../lib/pageEfforts';
 import { ACTIVITY_COUNT_GLYPH } from '@/features/maps/lib/mapGlyphs';
 
 /** What the popup shows for a route, as the map read gives it. */

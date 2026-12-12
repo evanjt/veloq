@@ -8,7 +8,7 @@ import { headFirst } from '@/features/routes/lib/gpsFetchOrder';
 import { demoGpsCandidates } from '@/features/routes/lib/demoGpsCandidates';
 import { readFeedCards } from '@/features/activity/light';
 
-import { useGpsDataFetcher } from './useGpsDataFetcher';
+import { fetchApiGps, fetchDemoGps } from '@/features/routes/lib/gpsFetch';
 import { i18n } from '@/i18n';
 import { getEngine, getNativeModule } from '@/shared/native/engine';
 import { readLibraryCount } from '@/shared/native/libraryCount';
@@ -121,7 +121,7 @@ function readActivityCount(): number | null {
  * automatic trigger.
  *
  * Progress lives in `useRouteSyncProgress`, the lifecycle refs in
- * `useRouteSyncContext` and the fetching in `useGpsDataFetcher`. This file is
+ * `useRouteSyncContext` and the fetching in `lib/gpsFetch`. This file is
  * the order they run in, nothing more. The progress orders this hook's own
  * lifecycle only: what the screens show of the track work is the engine's,
  * read from the sync status.
@@ -144,7 +144,6 @@ export function useRouteDataSync(enabled: boolean = true): UseRouteDataSyncResul
     canStartSync,
     markSyncComplete,
   } = useRouteSyncContext();
-  const { fetchDemoGps, fetchApiGps } = useGpsDataFetcher();
 
   // The add-one span starts where a track lands, not at this sync's download:
   // the engine also stores tracks while it pulls an activity's streams, and
@@ -450,8 +449,6 @@ export function useRouteDataSync(enabled: boolean = true): UseRouteDataSyncResul
     createAbortController,
     markSyncComplete,
     setGpsSyncPendingIds,
-    fetchDemoGps,
-    fetchApiGps,
   ]);
 
   // Listen for engine reset (cache clear) and force a resync

@@ -34,6 +34,8 @@ export interface MapLayerRow {
   onPress: () => void;
   /** The key drawn under the label. */
   layerKey?: React.ReactNode;
+  /** The row's change is under way, so a screen reader hears it as busy and a press does nothing. */
+  busy?: boolean | undefined;
   /** The key's text, read after the label by a screen reader. */
   keyHint?: string | undefined;
 }
@@ -50,7 +52,9 @@ function MenuRow({ row, isDark }: { row: MapLayerRow; isDark: boolean }) {
       onPress={row.onPress}
       accessibilityLabel={row.label}
       accessibilityRole={isToggle ? 'checkbox' : 'button'}
-      accessibilityState={isToggle ? { checked } : undefined}
+      accessibilityState={
+        isToggle || row.busy ? { ...(isToggle ? { checked } : {}), busy: !!row.busy } : undefined
+      }
       accessibilityHint={row.layerKey ? row.keyHint : undefined}
     >
       <Icon

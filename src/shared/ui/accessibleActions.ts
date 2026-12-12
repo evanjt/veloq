@@ -17,7 +17,7 @@ export interface AccessibleAction {
   run: () => void;
 }
 
-export interface AccessibleActionProps {
+interface AccessibleActionProps {
   accessibilityActions: AccessibilityActionInfo[] | undefined;
   onAccessibilityAction: ((event: AccessibilityActionEvent) => void) | undefined;
 }

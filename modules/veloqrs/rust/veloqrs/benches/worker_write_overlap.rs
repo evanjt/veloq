@@ -22,7 +22,7 @@
 #![cfg(feature = "synthetic")]
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -30,9 +30,15 @@ use tempfile::TempDir;
 use tracematch::scenarios::{LifecycleActivity, LifecycleConfig, LifecycleCorpus};
 use veloqrs::PersistentEngine;
 use veloqrs::objects::DetectionManager;
-use veloqrs::objects::observer::{EngineObserver, set_observer};
+use veloqrs::objects::observer::set_observer;
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
 use veloqrs::persistence::with_persistent_engine;
+
+#[path = "../tests/observer_support/mod.rs"]
+#[allow(dead_code)]
+mod observer_support;
+
+use observer_support::Recorder;
 
 /// The pause between two probe writes.
 const PROBE_GAP: Duration = Duration::from_millis(1);
@@ -40,33 +46,6 @@ const PROBE_GAP: Duration = Duration::from_millis(1);
 /// baseline printed beside it shows the margin.
 const WAITED: Duration = Duration::from_millis(2);
 const PROBE_KEY: &str = "overlapProbe";
-
-struct Applied(AtomicUsize);
-
-impl EngineObserver for Applied {
-    fn remote_wrote(&self, _kind: String) {}
-    fn sync_progress(&self) {}
-    fn sync_settled(&self) {}
-    fn activities_stored(&self) {}
-    fn body_stored(&self, _kind: String, _activity_id: String) {}
-    fn time_streams_stored(&self, _activity_ids: Vec<String>) {}
-    fn gps_track_stored(&self, _activity_id: String) {}
-    fn gps_tracks_mutated(&self, _activity_ids: Vec<String>) {}
-    fn fit_parsed(&self, _activity_id: String) {}
-    fn detection_applied(&self) {
-        self.0.fetch_add(1, Ordering::SeqCst);
-    }
-    fn groups_changed(&self) {}
-    fn tiles_generated(&self) {}
-    fn backfill_phase(&self, _phase: String) {}
-    fn stream_backfill_phase(&self, _phase: String) {}
-    fn cutover_settled(&self) {}
-    fn preview_phase(&self, _phase: String) {}
-    fn preview_finished(&self) {}
-    fn recordings_changed(&self) {}
-    fn upload_permission_refused(&self) {}
-    fn request_budget_changed(&self) {}
-}
 
 fn ingest(activities: &[&LifecycleActivity]) {
     with_persistent_engine(|engine| {
@@ -150,8 +129,8 @@ fn probe_while(done: &AtomicBool) -> Vec<(u128, u128)> {
     samples
 }
 
-fn detect_under_probe(label: &str, applied: &Arc<Applied>, force: bool) {
-    let before = applied.0.load(Ordering::SeqCst);
+fn detect_under_probe(label: &str, applied: &Arc<Recorder>, force: bool) {
+    let before = applied.count("detection_applied");
     let done = Arc::new(AtomicBool::new(false));
     let prober = {
         let done = Arc::clone(&done);
@@ -166,7 +145,7 @@ fn detect_under_probe(label: &str, applied: &Arc<Applied>, force: bool) {
     };
     assert!(start.expect("start").started(), "{label}: the run started");
     let deadline = started + Duration::from_secs(600);
-    while applied.0.load(Ordering::SeqCst) == before {
+    while applied.count("detection_applied") == before {
         assert!(Instant::now() < deadline, "{label}: the run never ended");
         thread::sleep(Duration::from_millis(5));
     }
@@ -229,7 +208,7 @@ fn settings_writes_against_the_detection_worker(year_expansion: usize) {
     let dir = TempDir::new().expect("tempdir");
     let path = dir.path().join("overlap.db");
     assert!(persistent_engine_init(path.to_str().unwrap().to_string()));
-    let applied = Arc::new(Applied(AtomicUsize::new(0)));
+    let applied = Recorder::new();
     set_observer(Some(applied.clone()));
 
     ingest(&library);

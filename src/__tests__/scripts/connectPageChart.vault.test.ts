@@ -3,19 +3,15 @@
  * switchable between distance and time, with a crosshair that reads every
  * visible series at the pointer.
  *
- * Expected behaviour: a pointer position names the same sample on either axis
- * as the sample's own position on that axis; a gap in a series breaks its line
- * rather than bridging it; hiding a series leaves the x extent and the other
+ * Expected behaviour: a gap in a series breaks its line rather than bridging it; hiding a series leaves the x extent and the other
  * series' ranges as they were; the crosshair reports visible series only.
  */
 
 import {
   axisRange,
   crosshair,
-  indexAtX,
   linePath,
   seriesRange,
-  xOf,
   type ChartData,
 } from '../../../web/connect/chart';
 
@@ -29,38 +25,6 @@ const ride: ChartData = {
   },
 };
 const WIDTH = 600;
-
-describe('the pointer and the sample index', () => {
-  it.each(['distance', 'time'] as const)('round-trips every sample on the %s axis', (axis) => {
-    const seen = new Set<number>();
-    for (let i = 0; i < ride.time.length; i++) {
-      const found = indexAtX(ride, axis, xOf(ride, axis, i, WIDTH), WIDTH)!;
-      // Samples sharing a distance share a place: the pointer lands on one of them.
-      expect(ride[axis][found]).toBe(ride[axis][i]);
-      seen.add(found);
-    }
-    if (axis === 'time') expect(seen.size).toBe(ride.time.length);
-  });
-
-  it('puts one sample at different places on the two axes but names it from either', () => {
-    const i = 5;
-    const onDistance = xOf(ride, 'distance', i, WIDTH);
-    const onTime = xOf(ride, 'time', i, WIDTH);
-    expect(onDistance).not.toBeCloseTo(onTime);
-    expect(indexAtX(ride, 'distance', onDistance, WIDTH)).toBe(i);
-    expect(indexAtX(ride, 'time', onTime, WIDTH)).toBe(i);
-  });
-
-  it('clamps a pointer outside the plot to the first and last sample', () => {
-    expect(indexAtX(ride, 'time', -50, WIDTH)).toBe(0);
-    expect(indexAtX(ride, 'time', WIDTH + 50, WIDTH)).toBe(6);
-  });
-
-  it('answers index 0 for a ride with one sample and null for none', () => {
-    expect(indexAtX({ time: [5], distance: [0], series: {} }, 'time', 100, WIDTH)).toBe(0);
-    expect(indexAtX({ time: [], distance: [], series: {} }, 'time', 100, WIDTH)).toBeNull();
-  });
-});
 
 describe('a line with a gap', () => {
   it('starts a new subpath after a gap and draws nothing through it', () => {

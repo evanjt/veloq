@@ -2,7 +2,6 @@ import { useTabFirstFrame } from '@/shared/debug/tabSwitchTiming';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, StyleSheet, type ScrollViewInstance } from 'react-native';
-import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import { ScrollView } from 'react-native-gesture-handler';
 import {
@@ -24,10 +23,8 @@ import {
   FitnessChartCard,
   PerformanceCurveSection,
   FitnessTrendSections,
-  FitnessDefinitionsCard,
   SportToggleSelector,
   BestEffortsHeaderButton,
-  CalendarDayReadout,
   WellnessTrendsCard,
   useFitnessRefresh,
   useFitnessScreenData,
@@ -42,11 +39,9 @@ import {
 import { openLayoutSheet } from '@/shared/app/layoutSheet';
 import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
 import { timeRangeToDays, useHasWellnessSource } from '@/features/wellness';
-import { formatLocalDate } from '@/shared/time/localDay';
 import { ActivityHeatmap, SeasonComparison, WeeklySummary } from '@/features/stats';
 import { useTheme } from '@/shared/app';
-import { spacing, layout } from '@/theme';
-import { createSharedStyles } from '@/styles';
+import { spacing, layout, chartHeight, themedStyles, type Palette } from '@/theme';
 
 import {
   FITNESS_CHART_PLACEMENT,
@@ -58,6 +53,7 @@ import {
   type FitnessChart,
   type FitnessPlace,
 } from '@/shared/app/fitnessEntry';
+import { FitnessHeaderMenu } from '@/features/fitness';
 import { useFitnessPlace } from '@/shared/app/useFitnessPlace';
 import { useSetOwnParams } from '@/shared/app/useSetOwnParams';
 import { useRevealChart } from '@/shared/app/useRevealChart';
@@ -91,16 +87,13 @@ const SECTION_STAGE = 1;
 /** A page's pinned header is its scroll's first child. */
 const PINNED_HEADER = [0];
 
-/** Each page's tab: its label and its glyph. */
-const PLACE_TABS = {
-  fitness: { label: 'fitnessScreen.places.fitness', icon: 'chart-line' },
-  calendar: { label: 'fitnessScreen.places.calendar', icon: 'calendar-month' },
-  performance: { label: 'fitnessScreen.places.performance', icon: 'lightning-bolt' },
-  trends: { label: 'fitnessScreen.places.trends', icon: 'trending-up' },
-} as const satisfies Record<
-  FitnessPlace,
-  { label: string; icon: keyof typeof MaterialCommunityIcons.glyphMap }
->;
+/** Each page's tab label. */
+const PLACE_LABELS = {
+  fitness: 'fitnessScreen.places.fitness',
+  calendar: 'fitnessScreen.places.calendar',
+  performance: 'fitnessScreen.places.performance',
+  trends: 'fitnessScreen.places.trends',
+} as const satisfies Record<FitnessPlace, string>;
 
 type PageReveal = ReturnType<typeof useRevealChart<FitnessChart, FitnessAnchor>>;
 
@@ -124,7 +117,7 @@ function FitnessScreenContent() {
 
   const { isDark } = useTheme();
   const scrollEndInset = useScrollEndInset({ insetTaken: true });
-  const shared = createSharedStyles(isDark);
+  const pinnedStyles = themedStyles(makePinnedRow, isDark);
   // A card that summarised a window links here with it, so the screen opens on
   // that window rather than on its own default, mounted or not. A metric
   // names a chart as well, which `useRevealChart` takes and clears below, and
@@ -159,9 +152,8 @@ function FitnessScreenContent() {
 
   const { primarySport, isLoaded: sportLoaded, adoptLibrarySport } = useSportPreference();
 
-  // The calendar page's selected day and whether a drag over its grid is running, which holds the
-  // page still as a chart scrub does.
-  const [calendarDay, setCalendarDay] = useState<string | null>(null);
+  // Whether a drag over the calendar grid is running, which holds the page still as a chart scrub
+  // does.
   const [calendarScrubbing, setCalendarScrubbing] = useState(false);
 
   // Sport mode state - defaults to primary sport, can be toggled
@@ -257,6 +249,7 @@ function FitnessScreenContent() {
     isError,
     error,
     refetch,
+    hasNewBestEfforts,
   } = useFitnessScreenData({ timeRange, sportMode, place });
 
   // Until the athlete picks a sport, it follows what the library is mostly
@@ -303,35 +296,27 @@ function FitnessScreenContent() {
       />
     ) : null;
 
-  // The title is the native header's. Its trailing items are the best-efforts link and, while a
-  // background fetch runs outside a pull-to-refresh, a spinner beside it.
+  // The title is the native header's. Its trailing items are the overflow menu, the best-efforts
+  // link and, while a background fetch runs outside a pull-to-refresh, a spinner beside them.
   const fetchingInBackground = isFetching && !isRefreshing;
   const headerOptions = useMemo(
     () => ({
       headerRight: () => (
         <UiStack row gap="sm">
           {fetchingInBackground ? <Spinner label={t('common.loading')} /> : null}
-          <Button
-            testID="fitness-edit-layout"
-            label={t('layout.editTitle')}
-            variant="ghost"
-            size="sm"
-            onPress={editLayout}
-            icon="view-dashboard-edit-outline"
-          />
-          <BestEffortsHeaderButton period={timeRange} />
+          <FitnessHeaderMenu onEditLayout={editLayout} />
+          <BestEffortsHeaderButton period={timeRange} isNew={hasNewBestEfforts} />
         </UiStack>
       ),
     }),
-    [fetchingInBackground, timeRange, t, editLayout]
+    [fetchingInBackground, timeRange, hasNewBestEfforts, t, editLayout]
   );
 
   const tabs = useMemo<SwipeableTab[]>(
     () =>
       FITNESS_PLACES.map((key) => ({
         key,
-        label: t(PLACE_TABS[key].label),
-        icon: PLACE_TABS[key].icon,
+        label: t(PLACE_LABELS[key]),
       })),
     [t]
   );
@@ -343,8 +328,8 @@ function FitnessScreenContent() {
       <ScreenSafeAreaView>
         <Stack.Screen options={headerOptions} />
         <View style={styles.skeletonContainer}>
-          <ChartSkeleton height={180} />
-          <ChartSkeleton height={120} />
+          <ChartSkeleton height={chartHeight.detail} />
+          <ChartSkeleton height={chartHeight.glance} />
         </View>
       </ScreenSafeAreaView>
     );
@@ -371,7 +356,10 @@ function FitnessScreenContent() {
       contentContainerStyle={[
         readableColumn,
         styles.scrollContent,
-        { paddingBottom: layout.screenPadding + scrollEndInset },
+        {
+          paddingTop: header ? 0 : spacing.sm,
+          paddingBottom: layout.screenPadding + scrollEndInset,
+        },
       ]}
       showsVerticalScrollIndicator={false}
       scrollEnabled={!(scrubs && chartInteracting) && !(key === 'calendar' && calendarScrubbing)}
@@ -382,7 +370,7 @@ function FitnessScreenContent() {
         <View
           testID="fitness-pinned-header"
           onLayout={reveals[key].onHeaderLayout}
-          style={shared.pinnedRow}
+          style={pinnedStyles.pinnedRow}
         >
           {header}
         </View>
@@ -414,10 +402,7 @@ function FitnessScreenContent() {
 
   // Let the header paint before mounting the chart canvas, then mount the
   // cards below the chart and their canvases on the frames that follow.
-  const fitnessCards: Record<
-    'chart' | 'wellness' | 'definitions',
-    (stage: number) => React.ReactNode
-  > = {
+  const fitnessCards: Record<'chart' | 'wellness', (stage: number) => React.ReactNode> = {
     chart: (stage) => (
       <View key="chart" onLayout={(event) => anchorOn('chart', event)}>
         {stage >= CHART_STAGE ? (
@@ -425,6 +410,7 @@ function FitnessScreenContent() {
           // failed wellness read is named in this card and leaves them standing.
           <FitnessChartCard
             wellness={wellness ?? NO_WELLNESS}
+            timeRange={timeRange}
             wellnessCoverage={wellnessCoverage}
             loadDots={loadDots}
             countedImports={countedImports}
@@ -438,6 +424,8 @@ function FitnessScreenContent() {
             readError={isError ? error : undefined}
             onRetry={retryWellness}
             held={wellnessHeld}
+            fitnessDays={fitnessDays}
+            fatigueDays={fatigueDays}
           />
         ) : (
           <View style={styles.chartPlaceholder}>
@@ -468,14 +456,6 @@ function FitnessScreenContent() {
             onRetry={retryWellness}
           />
         </View>
-      ) : null,
-    definitions: (stage) =>
-      stage >= BELOW_FOLD_STAGE ? (
-        <FitnessDefinitionsCard
-          key="definitions"
-          fitnessDays={fitnessDays}
-          fatigueDays={fatigueDays}
-        />
       ) : null,
   };
   // Let the header paint before mounting the chart canvas, then mount the
@@ -519,15 +499,9 @@ function FitnessScreenContent() {
           style={styles.frame}
         >
           <Card variant="flat">
-            <CalendarDayReadout
-              date={calendarDay}
-              firstDay={formatLocalDate(training.windows.heatmap.first)}
-              lastDay={formatLocalDate(training.windows.heatmap.last)}
-            />
             <ActivityHeatmap
               training={training}
               drawn={stage >= CALENDAR_STAGE}
-              onDaySelect={setCalendarDay}
               onScrubbingChange={setCalendarScrubbing}
             />
           </Card>
@@ -537,7 +511,7 @@ function FitnessScreenContent() {
         stage >= YEAR_STAGE ? (
           <View key="season" style={styles.frame}>
             <Card variant="flat">
-              <SeasonComparison training={training} height={180} />
+              <SeasonComparison training={training} height={chartHeight.detail} />
             </Card>
           </View>
         ) : null,
@@ -628,14 +602,25 @@ function FitnessScreenContent() {
   );
 }
 
+// The row a scroll pins at its top: the page's own background to its bottom edge, so nothing
+// scrolling under it shows through the gap below its controls. The space above the controls sits
+// on the row, not the scroll content, which scrolls out of view once the row sticks to the top of
+// the viewport.
+const makePinnedRow = (palette: Palette) => ({
+  pinnedRow: {
+    backgroundColor: palette.surfacePage,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
+    gap: spacing.md,
+  },
+});
+
 const styles = StyleSheet.create({
-  // Note: container and loadingContainer use shared styles
   scrollView: {
     flex: 1,
   },
   scrollContent: {
     padding: layout.screenPadding,
-    paddingTop: spacing.sm,
   },
   hiddenBlocks: {
     alignSelf: 'flex-start',
@@ -645,7 +630,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   frame: {
-    marginBottom: spacing.md,
+    marginBottom: spacing.lg,
   },
   chartPlaceholderBody: {
     height: 500,

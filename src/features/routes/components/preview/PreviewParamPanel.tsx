@@ -85,18 +85,18 @@ export function PreviewParamPanel({
   const release = (key: keyof PreviewParams) => (value: number) =>
     settle({ ...params, [key]: value });
 
-  const open = (key: DetectionParamKey, label: string) => async () => {
+  const open = (key: DetectionParamKey, name: string) => async () => {
     if (disabled) return;
     const unit = editorUnitOf(key, isMetric);
     const initial = toEditorText(params[key], unit);
     const input: ParamEditorSheetInput = {
       kind: 'param',
       key,
-      label,
+      name,
       initial,
       unit,
     };
-    const result = await openSheet<ParamEditorSheetInput, number>('sheets/param-editor', input);
+    const result = await openSheet('sheets/param-editor', input);
     if (result.kind === 'selected' && result.value !== params[key]) {
       settle({ ...params, [key]: result.value });
     }
@@ -105,7 +105,7 @@ export function PreviewParamPanel({
   const active = presetOf(params);
 
   const distance = (key: DetectionParamKey) => formatDistance(params[key], isMetric);
-  const row = (key: DetectionParamKey, label: string, valueText: string) => (
+  const row = (key: DetectionParamKey, label: string, name: string, valueText: string) => (
     <ParamRow
       paramKey={key}
       label={label}
@@ -113,38 +113,43 @@ export function PreviewParamPanel({
       value={params[key]}
       onChange={set(key)}
       onRelease={release(key)}
-      onEdit={open(key, label)}
+      onEdit={open(key, name)}
       isDark={isDark}
       disabled={disabled}
     />
   );
 
   return (
-    <Card variant="outline" padding="none" style={styles.card}>
+    <Card variant="tinted" padding="none" style={styles.card}>
       <ScrollView contentContainerStyle={styles.cardContent} testID="preview-param-panel">
         {row(
           'proximityThreshold',
           t('settings.sectionProximity', { distance: distance('proximityThreshold') }),
+          t('settings.sectionProximityName'),
           distance('proximityThreshold')
         )}
         {row(
           'minSectionLength',
           t('settings.sectionMinLength', { distance: distance('minSectionLength') }),
+          t('settings.sectionMinLengthName'),
           distance('minSectionLength')
         )}
         {row(
           'maxSectionLength',
           t('settings.sectionMaxLength', { distance: distance('maxSectionLength') }),
+          t('settings.sectionMaxLengthName'),
           distance('maxSectionLength')
         )}
         {row(
           'minActivities',
           t('settings.sectionMinActivities', { count: params.minActivities }),
+          t('settings.sectionMinActivitiesName'),
           String(params.minActivities)
         )}
         {row(
           'divergenceThreshold',
           t('settings.sectionSameTraffic', { value: formatDecimal(params.divergenceThreshold, 2) }),
+          t('settings.sectionSameTrafficName'),
           formatDecimal(params.divergenceThreshold, 2)
         )}
 

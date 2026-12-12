@@ -5,7 +5,8 @@ import type { ExtendedBodyPart } from 'react-native-body-highlighter';
 import { bodyDiagram, colors } from '@/theme';
 import { useTheme } from '@/shared/app';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
-import { BODY_BOX, bodyPairPicture, type BodyGender } from '../lib/bodyDiagramPicture';
+import { bodyPairPicture, type BodyGender } from '../lib/bodyDiagramPicture';
+import { BODY_BOX } from '../lib/bodyScale';
 
 interface StrengthCardBodiesProps {
   testID?: string;

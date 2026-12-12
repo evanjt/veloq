@@ -15,7 +15,10 @@
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { fixtures } from '@/data/demo/fixtures';
+import { fixtures } from '@/shared/demo/activity';
+
+// js-yaml ships no types, so the test declares the one function it reads.
+const { loadAll } = require('js-yaml') as { loadAll: (source: string) => unknown[] };
 
 const MAESTRO_DIR = path.resolve(__dirname, '../../../.maestro');
 
@@ -37,12 +40,9 @@ const KNOWN_PACKS = new Set([
   'pack-recording-long',
 ]);
 
-// Flows no suite may pick up, so they carry no tier tag: one signs in to a real
-// library, one needs a runner to hand it a sealed export and its recovery key.
-const UNTIERED_FLOWS = new Set([
-  'first-sync-section-growth.yaml',
-  'backup-import-recovery-key.yaml',
-]);
+// Flows no suite may pick up, so they carry no tier tag: this one signs in to a real
+// library.
+const UNTIERED_FLOWS = new Set(['first-sync-section-growth.yaml']);
 
 const flowFiles = fs
   .readdirSync(MAESTRO_DIR)
@@ -103,6 +103,13 @@ describe('maestro flow tags', () => {
       return;
     }
     expect(tierTags(file)).toHaveLength(1);
+  });
+
+  // A `name:` override retitles the JUnit testcase, so a failure no longer maps back to its file.
+  it.each(everyFlowFile)('%s keeps its file name as the testcase name', (file) => {
+    const docs = loadAll(readFlow(file));
+    const header = docs.length > 1 ? docs[0] : {};
+    expect(header).not.toHaveProperty('name');
   });
 
   it.each(flowFiles)('%s pack tagging matches its tier', (file) => {

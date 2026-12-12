@@ -19,11 +19,10 @@
 //
 // Usage: node scripts/lint-tls-verifier-hold.mjs [--root <dir>]
 
-import { resolve } from 'node:path';
-
 import { load } from 'js-yaml';
 
 import { trackedText } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const LOCK = 'modules/veloqrs/rust/Cargo.lock';
 const DEPENDABOT = '.github/dependabot.yml';
@@ -31,9 +30,7 @@ const VERIFIER = 'rustls-platform-verifier';
 const HELD = 'reqwest';
 const HELD_UPDATE = 'version-update:semver-minor';
 
-const argv = process.argv.slice(2);
-const rootFlag = argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 
 const failures = [];
 

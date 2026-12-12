@@ -29,16 +29,26 @@ import { FEED, queryValue, replaceRoute, withQuery, write } from '../router';
 import { useQueries, useRead } from '../useRead';
 import { useState } from 'react';
 import { ReadNotice } from '../shell/StatePanes';
-import { Card, EmptyState, LinkButton } from '../ui';
+import { Card, EmptyState, LinkButton, PageHeader } from '../ui';
+import { SavedViews } from '../ViewsControl';
 import { ExerciseComparePage } from './ExerciseComparePage';
 import { SectionComparePage } from './SectionComparePage';
 import type { PageProps } from './types';
 
 export function ComparePage(props: PageProps) {
   const kind = queryValue(props.route, 'kind');
-  if (kind === 'sections') return <SectionComparePage {...props} />;
-  if (kind === 'exercises') return <ExerciseComparePage {...props} />;
-  return <ActivityComparePage {...props} />;
+  return (
+    <>
+      <PageHeader views={<SavedViews route={props.route} />} />
+      {kind === 'sections' ? (
+        <SectionComparePage {...props} />
+      ) : kind === 'exercises' ? (
+        <ExerciseComparePage {...props} />
+      ) : (
+        <ActivityComparePage {...props} />
+      )}
+    </>
+  );
 }
 
 /** The legend's detail: the pass time and what the lanes lack, joined; nothing when neither. */

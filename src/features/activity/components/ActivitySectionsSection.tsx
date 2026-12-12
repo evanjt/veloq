@@ -23,18 +23,27 @@ import {
   sectionSwipeKind,
 } from '@/features/routes';
 import { EmptyState, useBottomClearance, type AccessibleAction } from '@/shared/ui';
+import { ChartKey } from '@/shared/charts';
 import {
   groupSectionEncounters,
+  hiddenListHeight,
+  sectionFocusViewPosition,
   sectionGroupIndex,
   type SectionEncounterGroup,
 } from '@/features/activity/lib/groupSectionEncounters';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { useRowPress } from '@/shared/app/rowFocus';
+import { useSheetWindow } from '@/shared/app/TopSafeAreaContext';
 import { spacing } from '@/theme';
 import { debug } from '@/shared/debug/debug';
 import type { SectionScrubHandlers } from '@/features/activity/lib/sectionScrubGesture';
 import { confirmAction, inform } from '@/shared/ui/dialog';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
+import { Txt } from '@/shared/ui/Txt';
+import {
+  sectionsSummaryParts,
+  type SectionsSummaryCounts,
+} from '@/features/activity/lib/sectionsSummaryParts';
 
 const log = debug.create('ActivitySectionsSection');
 
@@ -43,6 +52,8 @@ interface ActivitySectionsSectionProps {
   /** The activity's sport. Lap units follow it, not the section's label. */
   sportType?: string;
   encounters: SectionEncounter[];
+  /** The summary line's counts, from the activity's detail read. Absent draws no line. */
+  summaryCounts?: SectionsSummaryCounts | null;
   /** Section changes whose ledger rows name this activity */
   ledgerChanges?: readonly ActivityLedgerChange[] | undefined;
   isDark: boolean;
@@ -63,6 +74,7 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
   activityId,
   sportType,
   encounters,
+  summaryCounts = null,
   ledgerChanges = NO_LEDGER_CHANGES,
   isDark,
   isMetric,
@@ -77,6 +89,11 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
   const pageScroll = usePagerPageScrollProps();
   const openDetail = useOpenDetail();
   const bottomClearance = useBottomClearance();
+  const sheetWindow = useSheetWindow();
+  // The part of the list below the sheet's visible part at the stop it rests at, read when a
+  // marker tap scrolls. It pads the list's foot so a card near the end can still reach the
+  // visible part.
+  const [hiddenBelow, setHiddenBelow] = useState(0);
   const { selection, press: pressRow } = useRowPress();
   // A scrub marks its row while it lasts, and the section a tap holds otherwise.
   const markedSectionId =
@@ -308,22 +325,46 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
   const focusFrameRef = useRef<number | null>(null);
   const focusRetriesRef = useRef(0);
 
-  const scrollToGroup = useCallback((index: number) => {
-    flatListRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+  // The list is laid out at the sheet's full height, and its top part shows at the stop the sheet
+  // rests at. The card is centred in that visible part, read from the list's window position,
+  // which is refreshed as a focus starts and so is current by the frame the scroll runs in.
+  const refreshListTop = useCallback(() => {
+    listContainerRef.current?.measureInWindow?.((_x: number, y: number) => {
+      listTopYRef.current = y;
+    });
   }, []);
+
+  const scrollToGroup = useCallback(
+    (index: number) => {
+      const listHeight = listHeightRef.current;
+      const visibleHeight = sheetWindow.height - listTopYRef.current - sheetWindow.bottomInset;
+      setHiddenBelow(hiddenListHeight(listHeight, visibleHeight));
+      flatListRef.current?.scrollToIndex({
+        index,
+        viewPosition: sectionFocusViewPosition({
+          listHeight,
+          visibleHeight,
+          rowHeight: rowHeightsRef.current[index] ?? rowHeightRef.current,
+        }),
+        animated: true,
+      });
+    },
+    [sheetWindow.height, sheetWindow.bottomInset]
+  );
 
   useEffect(() => {
     if (!focusSectionId) return;
     const index = sectionGroupIndex(groups, focusSectionId);
     if (index === null) return;
     focusRetriesRef.current = 0;
+    refreshListTop();
     if (focusFrameRef.current != null) cancelAnimationFrame(focusFrameRef.current);
     focusFrameRef.current = requestAnimationFrame(() => {
       focusFrameRef.current = null;
       scrollToGroup(index);
       onFocusHandled?.();
     });
-  }, [focusSectionId, groups, onFocusHandled, scrollToGroup]);
+  }, [focusSectionId, groups, onFocusHandled, refreshListTop, scrollToGroup]);
 
   useEffect(
     () => () => {
@@ -492,6 +533,51 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
     );
   }, [t]);
 
+  // One caption line of what the activity's sections came to, then the reticle that marks this
+  // activity on each row's sparkline, keyed once above the rows.
+  const summaryLine = useMemo(() => {
+    const parts = summaryCounts ? sectionsSummaryParts(summaryCounts) : [];
+    return parts
+      .map((part) => {
+        switch (part.kind) {
+          case 'total':
+            return t('sections.summaryTotal', { count: part.n });
+          case 'prs':
+            return t('sections.summaryPrs', { count: part.n });
+          case 'faster':
+            return t('sections.summaryFaster', { count: part.n });
+          default:
+            return t('sections.summarySlower', { count: part.n });
+        }
+      })
+      .join(' · ');
+  }, [summaryCounts, t]);
+
+  const renderSectionsListHeader = useCallback(() => {
+    if (groups.length === 0) return null;
+    return (
+      <View style={styles.listKey}>
+        {summaryLine ? (
+          <Txt role="caption" tone="secondary" testID="sections-tab-summary">
+            {summaryLine}
+          </Txt>
+        ) : null}
+        <ChartKey
+          isDark={isDark}
+          testID="sections-tab-key"
+          entries={[
+            {
+              kind: 'mark',
+              mark: 'reticle',
+              label: t('sections.legendThisActivity'),
+              testID: 'sections-tab-key-this-activity',
+            },
+          ]}
+        />
+      </View>
+    );
+  }, [groups.length, isDark, summaryLine, t]);
+
   // Render footer for section list
   const renderSectionsListFooter = useCallback(() => {
     return (
@@ -516,10 +602,11 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
         keyExtractor={keyExtractor}
         renderItem={renderEncounterItem}
         ListEmptyComponent={renderSectionsListEmpty}
+        ListHeaderComponent={renderSectionsListHeader}
         ListFooterComponent={renderSectionsListFooter}
         contentContainerStyle={[
           groups.length === 0 ? styles.tabScrollContentEmpty : styles.tabScrollContent,
-          { paddingBottom: spacing.xl + bottomClearance },
+          { paddingBottom: spacing.xl + bottomClearance + hiddenBelow },
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -549,5 +636,9 @@ const styles = StyleSheet.create({
   },
   tabScrollContentEmpty: {
     flexGrow: 1,
+  },
+  listKey: {
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.xs,
   },
 });

@@ -21,14 +21,17 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { settleRatchet } from './lib/baselineRatchet.mjs';
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const flag = (name) => {
   const i = process.argv.indexOf(name);
   return i === -1 ? undefined : process.argv[i + 1];
 };
-const ROOT = resolve(flag('--root') ?? join(HERE, '..'));
-const BASELINE_FILE = resolve(flag('--baseline') ?? join(HERE, 'engine-date-reads-baseline.json'));
+const ROOT = guardRoot(import.meta.url);
+const BASELINE_FILE = resolve(
+  flag('--baseline') ?? join(HERE, 'baselines', 'engine-date-reads-baseline.json')
+);
 
 // Connect cannot import the app's modules, so its own `web/connect/format.ts` writes every
 // Connect day, through formatters pinned to UTC.

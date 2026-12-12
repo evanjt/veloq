@@ -6,7 +6,7 @@
  * the init bumps, so an effect keyed on it runs again the moment the engine
  * opens, in place of the 200 ms poll each of them used to carry.
  */
-import { useEngineStatus } from '@/features/routes/stores/EngineStatusStore';
+import { useEngineStatus } from './engineStatus';
 
 import { isEngineReady } from './engine';
 

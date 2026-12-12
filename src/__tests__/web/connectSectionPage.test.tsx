@@ -47,6 +47,13 @@ jest.mock('@mantine/notifications', () => ({
   ...require('../__shared__/connectNotificationsStandIn'),
 }));
 
+// A toast leaves the screen when its lifetime ends, so a run starved of CPU for that long would
+// find none; these tests read the toast, and its lifetime is covered in behaviour.test.tsx.
+jest.mock('../../../web/connect/ui/behaviour', () => ({
+  ...jest.requireActual('../../../web/connect/ui/behaviour'),
+  toastLifetime: () => 2 ** 31 - 1,
+}));
+
 jest.mock('../../../web/connect/download', () => ({ saveText: jest.fn(), saveBytes: jest.fn() }));
 
 const SCRIPT = demoScript({ browserFingerprint: 'a', phoneProof: 'b', phoneFingerprint: 'c' });
@@ -1915,6 +1922,22 @@ describe('the names view of the sections page', () => {
     );
     expect(options).toHaveLength(0);
     expect(phone.callsOf('sections.names')).toHaveLength(0);
+    await unmount(root);
+  });
+
+  it('keeps only the view switch in its header: no filter, sort, show menu or New section, which act on the sections list', async () => {
+    const { phone } = demoPhone();
+    const root = await mount(phone.wrap(<SectionsPage route={namesRoute} />));
+    const radios = root.root.findAll(
+      (node) => node.props.role === 'radio' && nodeText(node) === 'connectPage.sections.names'
+    );
+    expect(radios).toHaveLength(1);
+    const labelled = (label: string) =>
+      root.root.findAll((node) => node.props.label === label).length;
+    expect(labelled('connectPage.filter.sections')).toBe(0);
+    expect(labelled('connectPage.routes.sort')).toBe(0);
+    expect(labelled('connectPage.routes.show')).toBe(0);
+    expect(buttons(root, 'connectPage.sections.newSection')).toHaveLength(0);
     await unmount(root);
   });
 });

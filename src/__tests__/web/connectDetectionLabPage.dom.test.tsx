@@ -140,8 +140,8 @@ describe('the detection lab page', () => {
       lng: 7.35,
       config: {
         proximityThreshold: 50,
-        minSectionLength: 200,
-        maxSectionLength: 5_000,
+        minSectionLength: 300,
+        maxSectionLength: 3_000,
         minActivities: 4,
         divergenceThreshold: 30,
       },
@@ -170,8 +170,8 @@ describe('the detection lab page', () => {
         method: 'detection.setSectionConfig',
         params: {
           proximityThreshold: 50,
-          minSectionLength: 200,
-          maxSectionLength: 5_000,
+          minSectionLength: 300,
+          maxSectionLength: 3_000,
           minActivities: 2,
           divergenceThreshold: 30,
         },
@@ -198,7 +198,7 @@ describe('the detection lab page', () => {
   it('says the phone is busy and keeps what it drew when the start is refused', async () => {
     const phone = await open(
       '#/detection',
-      demoPhone({ 'detection.previewStart': { outcome: 'busy', retryAtMs: null } })
+      demoPhone({ 'detection.previewStart': { outcome: 'busy', retryAtMs: null, hold: null } })
     );
     await release('minActivities');
     expect(labAsks(phone)).toEqual(['detection.previewStart']);
@@ -213,16 +213,16 @@ describe('the detection lab page', () => {
   it('asks one grouping run per released grouping control, and writes no setting', async () => {
     const phone = await open('#/detection?mode=grouping');
     expect(phone.callsOf('detection.groupingPreview').map((call) => call.params)).toEqual([
-      { strictness: { minMatchPct: 80, endpointThreshold: 50 } },
+      { strictness: { minMatchPct: 75, endpointThreshold: 200 } },
     ]);
     await release('endpointThreshold');
     expect(phone.callsOf('detection.groupingPreview').map((call) => call.params)).toEqual([
-      { strictness: { minMatchPct: 80, endpointThreshold: 50 } },
-      { strictness: { minMatchPct: 80, endpointThreshold: 60 } },
+      { strictness: { minMatchPct: 75, endpointThreshold: 200 } },
+      { strictness: { minMatchPct: 75, endpointThreshold: 210 } },
     ]);
     expect(labAsks(phone)).toEqual([]);
     expect(settingWrites(phone)).toEqual([]);
-    expect(location.hash).toBe('#/detection?mode=grouping&endpointThreshold=60');
+    expect(location.hash).toBe('#/detection?mode=grouping&endpointThreshold=210');
   });
 
   it('asks before leaving with values that differ from the saved ones', async () => {
@@ -249,7 +249,7 @@ describe('the detection lab page', () => {
   it('keeps Keep disabled until a preview of the values under trial is drawn', async () => {
     await open(
       '#/detection?minActivities=2',
-      demoPhone({ 'detection.previewStart': { outcome: 'busy', retryAtMs: null } })
+      demoPhone({ 'detection.previewStart': { outcome: 'busy', retryAtMs: null, hold: null } })
     );
     expect((document.querySelector('#detection-lab-keep') as HTMLButtonElement).disabled).toBe(
       true
@@ -266,11 +266,27 @@ describe('the detection lab page', () => {
   it('draws the held notice above the map, outside the controls', async () => {
     await open(
       '#/detection?minActivities=2',
-      demoPhone({ 'detection.previewStart': { outcome: 'held', retryAtMs: null } })
+      demoPhone({ 'detection.previewStart': { outcome: 'held', retryAtMs: null, hold: null } })
     );
     const held = document.querySelector('[data-notice="held"]')!;
     expect(held.closest('#detection-lab-hold')).not.toBeNull();
     expect(held.closest('#detection-lab-controls')).toBeNull();
+  });
+
+  it('words a held start by the cause the phone names, and generically with none', async () => {
+    await open(
+      '#/detection?minActivities=2',
+      demoPhone({
+        'detection.previewStart': {
+          outcome: 'held',
+          retryAtMs: null,
+          hold: { elevationWaiting: { remaining: 4 } },
+        },
+      })
+    );
+    expect(document.querySelector('[data-notice="held"]')!.textContent).toBe(
+      'sections.detectionHeldElevationWaiting'
+    );
   });
 
   it('draws a running preview as a card over the map with a determinate bar', async () => {
@@ -289,6 +305,9 @@ describe('the detection lab page', () => {
     const card = document.querySelector('#detection-lab-map #detection-lab-progress')!;
     expect(card).not.toBeNull();
     expect(card.querySelector('progress')?.getAttribute('value')).toBe('50');
+    expect(card.querySelector('.lab-progress-counts')?.textContent).toBe(
+      'connectPage.detectionLab.runCounts'
+    );
     expect(document.querySelector('#detection-lab-controls #detection-lab-progress')).toBeNull();
   });
 

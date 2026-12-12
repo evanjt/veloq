@@ -1,4 +1,4 @@
-import { useUploadPermissionStore } from '@/features/recording';
+import { useUploadPermissionStore } from '@/features/recording/light';
 
 /**
  * The one writer of the scope an OAuth grant returned. Only the scope the

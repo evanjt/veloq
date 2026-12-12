@@ -10,7 +10,7 @@
 import fs from 'fs';
 import path from 'path';
 
-import { openableSystemPath } from '@/features/insights/lib/pushPayload';
+import { openableSystemPath } from '@/shared/app/entryRoutes';
 
 const ROOT = path.join(__dirname, '../../..');
 

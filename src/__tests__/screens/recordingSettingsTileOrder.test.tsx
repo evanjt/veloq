@@ -14,7 +14,6 @@ import { act, fireEvent, render, renderHook, waitFor, within } from '@testing-li
 import RecordingDataFieldsScreen from '@/app/recording-data-fields';
 import { answerSheet } from '../__shared__/answerSheet';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
-import type { FieldPickerSheetInput } from '@/app/sheets/field-picker';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
 
 const STORAGE_KEY = 'veloq-recording-preferences';
@@ -30,7 +29,6 @@ jest.mock('expo-router', () => ({
   },
   useLocalSearchParams: () => mockParams,
 }));
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
 jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false, colors: { textSecondary: '#888' } }),
@@ -84,7 +82,7 @@ describe('recording settings tile order', () => {
     const pushed = mockPush.mock.calls.at(-1)[0];
     expect(pushed.pathname).toBe('sheets/field-picker');
     mockParams.request = pushed.params.request;
-    const sheet = await renderHook(() => useSheetRequest<FieldPickerSheetInput, string>());
+    const sheet = await renderHook(() => useSheetRequest<'sheets/field-picker'>());
     expect(sheet.result.current.input).toEqual({ selectedField: 'distance' });
     await sheet.unmount();
   });
@@ -222,7 +220,7 @@ describe('recording settings tile order', () => {
     const view = await render(<RecordingDataFieldsScreen />);
     void fireEvent.press(view.getByTestId('settings-add-gps'));
     mockParams.request = mockPush.mock.calls.at(-1)[0].params.request;
-    const sheet = await renderHook(() => useSheetRequest<FieldPickerSheetInput, string>());
+    const sheet = await renderHook(() => useSheetRequest<'sheets/field-picker'>());
     expect(sheet.result.current.input?.excludedFields).toEqual([
       'pace',
       'distance',
@@ -274,5 +272,18 @@ describe('recording settings tile order', () => {
     expect(view.getByTestId('settings-cap-gps')).toBeTruthy();
     expect(view.getByTestId('settings-add-indoor')).toBeTruthy();
     expect(view.queryByTestId('settings-cap-indoor')).toBeNull();
+  });
+
+  vaultIt('states the instruction once for both modes', async () => {
+    const view = await render(<RecordingDataFieldsScreen />);
+    expect(view.getAllByTestId('data-fields-instruction')).toHaveLength(1);
+    expect(view.getAllByText('recording.tileOrderDescription')).toHaveLength(1);
+  });
+
+  vaultIt('draws the add cell in the grid under the cap', async () => {
+    useRecordingPreferences.setState({ dataFields: { gps: ['speed', 'distance'] } });
+    const view = await render(<RecordingDataFieldsScreen />);
+    expect(view.getByTestId('settings-add-gps')).toBeTruthy();
+    expect(view.getByTestId('settings-tile-gps-1')).toBeTruthy();
   });
 });

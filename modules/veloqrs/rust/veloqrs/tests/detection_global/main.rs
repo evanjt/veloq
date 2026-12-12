@@ -1,3 +1,11 @@
+#[path = "../fixture_support/mod.rs"]
+#[allow(dead_code)]
+mod fixture_support;
+
+#[path = "../observer_support/mod.rs"]
+#[allow(dead_code)]
+mod observer_support;
+
 use std::sync::{Mutex, MutexGuard};
 
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -11,26 +19,18 @@ fn serial_state() -> MutexGuard<'static, ()> {
     guard
 }
 
-#[path = "../detection_applied_event.rs"]
 mod detection_applied_event;
 
-#[path = "../detection_disabled.rs"]
 mod detection_disabled;
 
-#[path = "../detection_seconds_wired.rs"]
 mod detection_seconds_wired;
 
-#[path = "../detection_suspension.rs"]
 mod detection_suspension;
 
-#[path = "../cutover.rs"]
 mod cutover;
 
-#[path = "../cutover_retired_from_v12.rs"]
 mod cutover_retired_from_v12;
 
-#[path = "../cutover_staged_from_v12.rs"]
 mod cutover_staged_from_v12;
 
-#[path = "../detection_last_run.rs"]
 mod detection_last_run;

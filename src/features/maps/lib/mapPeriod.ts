@@ -18,9 +18,15 @@ export const PERIOD_OPTIONS: { id: MapPeriod; labelKey: string }[] = [
   ...periodOptions<Extract<MapPeriod, Period>>(['6m', '3m', '1m', '7d']),
 ];
 
-/** The label the period button and its list read, the span named in full. */
+/**
+ * The label the period button and its list read, the span named in full. `all`
+ * reads "All time", since beside the sport chips a bare "All" reads as every
+ * sport.
+ */
 export function periodSelectLabelKey(period: MapPeriod): string {
-  return period === 'year' ? 'maps.periodThisYear' : PERIOD_LABEL_KEYS.long[period];
+  if (period === 'year') return 'maps.periodThisYear';
+  if (period === 'all') return 'maps.periodAllTime';
+  return PERIOD_LABEL_KEYS.long[period];
 }
 
 /**

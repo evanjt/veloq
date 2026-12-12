@@ -4,6 +4,7 @@
 import { fitnessChoices, fitnessQuery } from '../dashboard';
 import { useFitness } from '../fitnessReads';
 import { useInsights, usePlannedEvents } from '../insightsReads';
+import { SavedViews } from '../ViewsControl';
 import { go, queryValue, withQuery } from '../router';
 import { FitnessPane } from './FitnessPane';
 import { InsightsPane } from './InsightsPane';
@@ -17,6 +18,7 @@ export function FitnessPage({ route }: PageProps) {
       panels={panels}
       choices={choices}
       onChoose={(next) => go(fitnessQuery(route, next))}
+      views={<SavedViews route={route} />}
     />
   );
 }
@@ -33,6 +35,7 @@ export function InsightsPage({ route }: PageProps) {
       openCard={queryValue(route, 'card')}
       onOpenCard={(id) => go(withQuery(route, { card: id }))}
       planned={events}
+      views={<SavedViews route={route} />}
     />
   );
 }

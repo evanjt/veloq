@@ -15,9 +15,9 @@ import {
   useMutatedPreviewTracks,
   useStoredPreviewTracks,
 } from '@/features/activity/hooks/useMapPreviewCoordinates';
-import { queryKeys } from '@/shared/query/queryKeys';
+import { athleteDataKeys, queryKeys } from '@/shared/query/queryKeys';
 import { onBackupReconnect, onSyncComplete } from '@/features/settings/lib/autobackup';
-import { installBackupKey } from '@/features/settings/lib/backupKey';
+import { installBackupKey } from '@/features/settings/lib/backup/backupKey';
 
 import { SyncState } from 'veloqrs';
 import { useAuthStore } from '@/shared/app/AuthStore';
@@ -92,7 +92,7 @@ export function GlobalDataSync() {
   // Use the route data sync hook to automatically sync GPS data, on every
   // `activities` announcement while signed in. Route matching does not gate it:
   // GPS tracks are needed for the heatmap even when route matching is off.
-  // Section detection is gated separately in useGpsDataFetcher.
+  // Section detection is gated separately in lib/gpsFetch.
   const { progress, activityCount } = useRouteDataSync(isAuthenticated);
 
   // A push handler can have written to the database from another process while
@@ -109,22 +109,13 @@ export function GlobalDataSync() {
   // Invalidate caches when sync completes so data refreshes
   useEffect(() => {
     if (progress.status === 'complete') {
-      queryClient.invalidateQueries({ queryKey: queryKeys.activities.all });
       queryClient.invalidateQueries({
         queryKey: queryKeys.activities.infinite.all,
       });
       queryClient.invalidateQueries({ queryKey: queryKeys.wellness.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.strength.all });
       queryClient.invalidateQueries({ queryKey: queryKeys.profile.athlete });
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.charts.powerCurve.all,
-      });
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.charts.paceCurve.all,
-      });
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.charts.bestEfforts.all,
-      });
+      athleteDataKeys.forEach((queryKey) => queryClient.invalidateQueries({ queryKey }));
       onSyncComplete();
     }
   }, [progress.status, queryClient]);

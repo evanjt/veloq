@@ -8,7 +8,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import type { ExpandRangeResult } from '@/shared/app/SyncDateRangeStore';
-import { clearBoundsCache } from '@/shared/storage/gpsStorage';
+import { clearBoundsCache } from '@/shared/storage/libraryWipe';
 import { getEngine, getRouteDbPath } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { useEngineReady } from '@/shared/native/useEngineReady';

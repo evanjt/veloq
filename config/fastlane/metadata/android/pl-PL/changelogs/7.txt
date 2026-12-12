@@ -1,8 +1,0 @@
-Co nowego w 0.0.7:
-
-- Naprawiono kilka awarii na iOS (przycisk lokalizacji, wykresy pełnoekranowe, tworzenie odcinków)
-- Dodano przełącznik aktywności w widoku mapy regionalnej
-- Nowe opcje map lotniczych/satelitarnych
-- Tworzenie własnych odcinków z legendą mapy
-- Poprawiona stabilność przy zmianie stanów mapy
-- Zmniejszone wymagania punktów GPS do tworzenia odcinków

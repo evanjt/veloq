@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Text } from 'react-native-paper';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -14,24 +13,33 @@ import { queryKeys } from '@/shared/query/queryKeys';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import {
   composeAccessibilityLabel,
-  Card,
   EmptyState,
   ErrorState,
+  InfoButton,
   Row,
   RowGroup,
   ScreenScrollView,
+  SectionTitle,
   Spinner,
+  StatTile,
   Txt,
+  useTextScaleColumns,
 } from '@/shared/ui';
-import { InsightSeriesChart } from '@/features/insights';
-import { colors, darkColors, spacing } from '@/theme';
+import { InsightSeriesChart } from '@/shared/charts';
+import { spacing } from '@/theme';
 
 import { readExerciseDetailData } from '../hooks/useStrengthScreenData';
-import { exerciseTrendSamples } from '../lib/exerciseTrend';
+import {
+  exerciseTrendSamples,
+  oneRepMaxChangeNote,
+  recordCells,
+  sessionRowTitle,
+  type RecordKey,
+} from '../lib/exerciseTrend';
 import { formatBestSet } from '../lib/formatting';
 import { navigateTo } from '@/shared/app/navigation';
 
-type RecordCell = { key: string; label: string; value: string; date: number };
+type RecordView = { key: RecordKey; label: string; value: string; date: number };
 
 function ExerciseDetailScreen() {
   const { category } = useLocalSearchParams<{ category: string }>();
@@ -48,36 +56,38 @@ function ExerciseDetailScreen() {
   const sessions = useMemo(() => data?.sessions ?? [], [data]);
   const trend = useMemo(() => exerciseTrendSamples(sessions), [sessions]);
   const formatEstimate = useCallback((value: number) => formatWeight(value, isMetric), [isMetric]);
+  const changeNote = useMemo(() => {
+    const change = data?.oneRepMaxChange;
+    if (!change) return undefined;
+    return t('strength.oneRepMaxChange', oneRepMaxChangeNote(change, isMetric));
+  }, [data, isMetric, t]);
   const records = data?.records;
-  const recordCells = useMemo(() => {
-    const cells: RecordCell[] = [];
-    if (records?.bestSet) {
-      cells.push({
-        key: 'best-set',
+  const latestEstimate = trend.at(-1)?.value;
+  const recordViews = useMemo<RecordView[]>(() => {
+    if (!records) return [];
+    const texts: Record<RecordKey, { label: string; value: string } | undefined> = {
+      'best-set': records.bestSet && {
         label: t('strength.bestSet'),
         value: formatBestSet(records.bestSet.bestSet, isMetric, t),
-        date: records.bestSet.date,
-      });
-    }
-    if (records?.oneRepMax) {
-      cells.push({
-        key: 'one-rep-max',
+      },
+      'one-rep-max': records.oneRepMax && {
         label: t('strength.estimatedOneRepMax'),
         value: formatWeight(records.oneRepMax.value, isMetric),
-        date: records.oneRepMax.date,
-      });
-    }
-    if (records?.bestVolume) {
-      cells.push({
-        key: 'best-volume',
+      },
+      'best-volume': records.bestVolume && {
         label: t('strength.bestVolume'),
         value: formatWeight(records.bestVolume.value, isMetric),
-        date: records.bestVolume.date,
-      });
-    }
-    return cells;
-  }, [records, isMetric, t]);
+      },
+    };
+    return recordCells(records, latestEstimate).flatMap((cell) => {
+      const text = texts[cell.key];
+      return text ? [{ ...cell, ...text }] : [];
+    });
+  }, [records, latestEstimate, isMetric, t]);
+  const newestFirst = useMemo(() => [...sessions].reverse(), [sessions]);
   const trendColor = sportMarkColour('WeightTraining', isDark);
+  const recordColumns = useTextScaleColumns(3);
+  const recordShare = recordColumns >= 3 ? '30%' : recordColumns === 2 ? '45%' : '100%';
 
   return (
     <ScreenScrollView contentContainerStyle={styles.content}>
@@ -100,20 +110,18 @@ function ExerciseDetailScreen() {
       ) : null}
       {sessions.length > 0 ? (
         <>
-          {recordCells.length > 0 ? (
+          {recordViews.length > 0 ? (
             <View testID="exercise-records" style={styles.records}>
-              {recordCells.map((cell) => (
-                <View key={cell.key} style={styles.record}>
-                  <Text style={[styles.method, isDark && styles.secondaryDark]}>{cell.label}</Text>
-                  <Txt role="bodySmallBold" testID={`exercise-record-${cell.key}-value`}>
-                    {cell.value}
-                  </Txt>
-                  <Text
-                    testID={`exercise-record-${cell.key}-date`}
-                    style={[styles.method, isDark && styles.secondaryDark]}
-                  >
-                    {formatEpochDayUtc(cell.date)}
-                  </Text>
+              {recordViews.map((cell) => (
+                <View key={cell.key} style={[styles.record, { flexBasis: recordShare }]}>
+                  <StatTile
+                    size="sm"
+                    label={cell.label}
+                    value={cell.value}
+                    caption={formatEpochDayUtc(cell.date)}
+                    testID={`exercise-record-${cell.key}`}
+                    captionTestID={`exercise-record-${cell.key}-date`}
+                  />
                 </View>
               ))}
             </View>
@@ -121,24 +129,25 @@ function ExerciseDetailScreen() {
           <InsightSeriesChart
             samples={trend}
             title={t('strength.estimatedOneRepMax')}
+            titleAccessory={
+              <InfoButton
+                testID="exercise-one-rep-max-info"
+                title={t('strength.estimatedOneRepMax')}
+                message={t('strength.epleyMethod')}
+              />
+            }
             color={trendColor}
             pointColor={trendColor}
             formatValue={formatEstimate}
+            changeNote={changeNote}
             area={false}
           />
-          <Text style={[styles.method, isDark && styles.secondaryDark]}>
-            {t('strength.epleyMethod')}
-          </Text>
-          <Card
-            variant="flat"
-            padding="none"
-            testID="exercise-sessions"
-            title={t('strength.history')}
-          >
+          <View testID="exercise-sessions">
+            <SectionTitle level="group">{t('strength.history')}</SectionTitle>
             <RowGroup inset="edge">
-              {[...sessions].reverse().map((session) => {
-                const title = `${formatEpochDayUtc(session.date)} · ${session.activityName}`;
+              {newestFirst.map((session, i) => {
                 const bestSet = formatBestSet(session.bestSet, isMetric, t);
+                const fullTitle = `${formatEpochDayUtc(session.date)} · ${session.activityName}`;
                 return (
                   <Row
                     key={session.activityId}
@@ -148,18 +157,18 @@ function ExerciseDetailScreen() {
                     behaviour="navigate"
                     onPress={() => navigateTo(`/activity/${session.activityId}`)}
                     accessibilityLabel={composeAccessibilityLabel(
-                      title,
+                      fullTitle,
                       `${t('strength.bestSet')}: ${bestSet}`
                     )}
                   >
                     <Txt role="body" style={styles.sessionTitle}>
-                      {title}
+                      {sessionRowTitle(session, i > 0 ? newestFirst[i - 1] : undefined)}
                     </Txt>
                   </Row>
                 );
               })}
             </RowGroup>
-          </Card>
+          </View>
         </>
       ) : null}
     </ScreenScrollView>
@@ -170,9 +179,7 @@ export default withScreenBoundary(ExerciseDetailScreen, 'ExerciseDetail');
 
 const styles = StyleSheet.create({
   content: { padding: spacing.md, gap: spacing.sm },
-  method: { color: colors.textSecondary },
-  secondaryDark: { color: darkColors.textSecondary },
-  records: { flexDirection: 'row', gap: spacing.md },
-  record: { flex: 1, gap: spacing.xs },
+  records: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  record: { flexGrow: 1 },
   sessionTitle: { flex: 1 },
 });

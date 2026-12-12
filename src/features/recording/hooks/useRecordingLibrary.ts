@@ -12,7 +12,7 @@ import {
 import { readRecordingTrack } from '@/features/recording/lib/storage/recordingTrack';
 import { uploadRecordingNow } from '@/features/recording/lib/upload/intervalsUploads';
 import { useEngineOpening, useEngineReady } from '@/shared/native/useEngineReady';
-import type { RecordingLibraryEntry } from '@/types';
+import type { RecordingLibraryEntry } from '../types';
 
 export interface UseRecordingLibrary {
   entries: RecordingLibraryEntry[];

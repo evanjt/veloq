@@ -12,7 +12,7 @@ import os from 'os';
 import path from 'path';
 
 const projectRoot = path.join(__dirname, '../../..');
-const check = path.join(projectRoot, 'scripts/store-capture-build-check.sh');
+const check = path.join(projectRoot, 'scripts/store/store-capture-build-check.sh');
 const APP = (
   require('../../../scripts/lib/app-identity.js') as { IDENTITIES: { dev: { appId: string } } }
 ).IDENTITIES.dev.appId;

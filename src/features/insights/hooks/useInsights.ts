@@ -59,6 +59,8 @@ export function useInsights(): {
   retry: () => void;
   /** The newest form reading out of the same bundle, null without wellness */
   form: TodayForm | null;
+  /** Sections holding a record set this week, by sport, counted by the engine */
+  recentPrCounts: Record<string, number>;
   hasNewInsights: boolean;
   markAsSeen: () => void;
   /**
@@ -115,6 +117,7 @@ export function useInsights(): {
   const [retryTrigger, setRetryTrigger] = useState(0);
   const retry = useCallback(() => setRetryTrigger((n) => n + 1), []);
   const [form, setForm] = useState<TodayForm | null>(null);
+  const [recentPrCounts, setRecentPrCounts] = useState<Record<string, number>>({});
   const [hrvWithheldSince, setHrvWithheldSince] = useState<string | null>(null);
   const isMountedRef = useRef(true);
 
@@ -168,6 +171,9 @@ export function useInsights(): {
                   asPercent: data.form.formAsPercent,
                 }
               : null
+          );
+          setRecentPrCounts(
+            Object.fromEntries((data.recentPrCounts ?? []).map((c) => [c.sportType, c.count]))
           );
           setHrvWithheldSince(data.hrvWithheldSince ?? null);
         }
@@ -240,6 +246,7 @@ export function useInsights(): {
     failed,
     retry,
     form,
+    recentPrCounts,
     hasNewInsights,
     markAsSeen,
     hrvWithheldSince,

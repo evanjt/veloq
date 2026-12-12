@@ -1,3 +1,4 @@
+// Mock split: the router differs at load from the variants _layout.test.tsx already switches between
 /**
  * Scenario: the app is open and system links arrive one after another, each to
  * a tab, a stack screen over the tabs, or the root, as a widget, a notification

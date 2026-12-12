@@ -12,7 +12,7 @@ import {
 import { GestureDetector } from 'react-native-gesture-handler';
 import { useTranslation } from 'react-i18next';
 import { useTheme, useMetricSystem } from '@/shared/app';
-import { chartStreamColour, chartStyles, opacity, spacing, stroke, typography } from '@/theme';
+import { chartStreamColour, chartStyles, opacity, spacing, typography } from '@/theme';
 import {
   chartLaneName,
   type ChartConfig,
@@ -48,7 +48,9 @@ import {
 } from '@/shared/charts';
 import {
   buildChartData,
+  bandUnderScrub,
   computeIntervalBands,
+  shadedBands,
   formatScrubValue,
   laneReadout,
   laneStack,
@@ -479,6 +481,21 @@ function StreamLane({
               />
             )}
           </ChartCanvas>
+          {average != null ? (
+            <ChartLabel
+              testID={`activity-lane-${lane.id}-average-label`}
+              style={[
+                styles.averageLabel,
+                {
+                  bottom:
+                    PLOT_INSET +
+                    ((average - bottom) / (top - bottom)) * (plotHeight - 2 * PLOT_INSET),
+                },
+              ]}
+            >
+              {`${t(READOUT_MARK_KEYS.average.shown)} ${atRest.value}`}
+            </ChartLabel>
+          ) : null}
         </View>
       </View>
     </View>
@@ -505,27 +522,26 @@ function LaneMarks({ lane, frame, isDark, average, bands, scrubbed, colours }: L
       : chartStreamColour(lane.config.stream, isDark);
   const value = scrubbed?.[lane.id];
   const x = scrubbed?.x;
+  const scrubbedBand = bandUnderScrub(bands, x);
 
   return (
     <>
-      {/* Each interval's band behind the stream, its colour along its top edge */}
-      {bands.map((band, i) => {
+      {/* Each work interval's band behind the stream; recovery is left unshaded */}
+      {shadedBands(bands).map((band, i) => {
         const colour = resolveBandColour(band.bandColour, isDark);
         if (colour == null) return null;
         const x1 = xFor(band.startX);
         const width = Math.max(1, xFor(band.endX) - x1);
         return (
-          <React.Fragment key={`band-${i}`}>
-            <Rect
-              x={x1}
-              y={0}
-              width={width}
-              height={frame.height}
-              color={colour}
-              opacity={opacity.tint3}
-            />
-            <Rect x={x1} y={0} width={width} height={stroke.two} color={colour} />
-          </React.Fragment>
+          <Rect
+            key={`band-${i}`}
+            x={x1}
+            y={0}
+            width={width}
+            height={frame.height}
+            color={colour}
+            opacity={opacity.tint1}
+          />
         );
       })}
 
@@ -591,25 +607,24 @@ function LaneMarks({ lane, frame, isDark, average, bands, scrubbed, colours }: L
         </SkiaLine>
       ) : null}
 
-      {/* Each WORK interval's own average, on the lane that draws that stream */}
-      {lane.id === 'power' || lane.id === 'heartrate'
-        ? bands.map((band, i) => {
-            const bandAverage = band.averages[lane.id as 'power' | 'heartrate'];
-            const colour = resolveBandColour(band.bandColour, isDark);
+      {/* The scrubbed work interval's own average, on the lane that draws that stream */}
+      {scrubbedBand && (lane.id === 'power' || lane.id === 'heartrate')
+        ? (() => {
+            const bandAverage = scrubbedBand.averages[lane.id as 'power' | 'heartrate'];
+            const colour = resolveBandColour(scrubbedBand.bandColour, isDark);
             if (bandAverage == null || colour == null) return null;
             const y = yFor(bandAverage);
             return (
               <SkiaLine
-                key={`band-average-${i}`}
-                p1={vec(xFor(band.startX), y)}
-                p2={vec(xFor(band.endX), y)}
+                p1={vec(xFor(scrubbedBand.startX), y)}
+                p2={vec(xFor(scrubbedBand.endX), y)}
                 color={colour}
                 strokeWidth={chartStroke.series}
               >
                 <DashPathEffect intervals={REFERENCE_DASH} />
               </SkiaLine>
             );
-          })
+          })()
         : null}
 
       <ScrubDot
@@ -711,6 +726,10 @@ const styles = StyleSheet.create({
   },
   plot: {
     flex: 1,
+  },
+  averageLabel: {
+    position: 'absolute',
+    right: PLOT_INSET,
   },
   xAxis: {
     paddingLeft: GUTTER,

@@ -612,6 +612,7 @@ fn a_checkpoint_row_carries_its_kind_and_measure_and_no_words() {
                 activity: _,
                 pace_metric_text: _,
                 pace_imperial_text: _,
+                is_new: _,
             } = effort;
             (*kind, *checkpoint)
         })
@@ -1175,4 +1176,181 @@ fn climbing_in_a_past_period_is_the_climbs_inside_it() {
         Some("inside")
     );
     assert_eq!(climbing(&past, "Run").owed, 0);
+}
+
+/// Scenario: a sync stores curves, the athlete opens the Best Efforts page,
+/// and a later sync stores a better figure.
+///
+/// Expected behaviour: the engine judges after each sync, a visit marks what
+/// is new in the reads that follow, and a second visit marks nothing.
+mod seen {
+    use super::*;
+    use crate::persistence::ride_sources;
+    use crate::persistence::settings::settings_keys::BEST_EFFORTS_SEEN;
+
+    const VISIT_1: i64 = NOW + 100;
+    const VISIT_2: i64 = NOW + 200;
+
+    fn five_minutes(watts: u32, holder: &str) -> String {
+        format!(r#"{{"list":[{{"secs":[301],"values":[{watts}],"activity_id":["{holder}"]}}]}}"#)
+    }
+
+    fn store_power(engine: &PersistentEngine, periods: &[i64], watts: u32, holder: &str) {
+        for &days in periods {
+            engine
+                .set_curve_body(
+                    CurveKind::Power,
+                    "Ride",
+                    days,
+                    false,
+                    &five_minutes(watts, holder),
+                )
+                .unwrap();
+        }
+    }
+
+    fn judge(engine: &PersistentEngine) {
+        engine.refresh_best_efforts_seen(clock_at(NOW)).unwrap();
+    }
+
+    fn has_new(engine: &PersistentEngine) -> bool {
+        crate::persistence::fitness::bests_seen::read(&engine.db).has_fresh()
+    }
+
+    fn marked(data: &FfiBestEffortsData) -> Vec<f64> {
+        sport(data, "Ride")
+            .efforts
+            .iter()
+            .filter(|e| e.is_new)
+            .map(|e| e.checkpoint)
+            .collect()
+    }
+
+    #[test]
+    fn a_first_sync_absorbs_every_best_and_none_is_new() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        store_power(&engine, &[SEASON, ALL_TIME], 300, "p4");
+        judge(&engine);
+        assert!(!has_new(&engine));
+        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+        let data = read(&engine, SEASON);
+        assert!(marked(&data).is_empty());
+        assert!(data.new_periods.is_empty());
+    }
+
+    #[test]
+    fn a_better_figure_is_marked_in_every_period_holding_it_after_a_visit() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        store_power(&engine, &[SEASON, ALL_TIME], 300, "p4");
+        judge(&engine);
+        store_power(&engine, &[SEASON, ALL_TIME], 310, "p9");
+        judge(&engine);
+        assert!(has_new(&engine));
+        // Judged, not yet shown.
+        assert!(marked(&read(&engine, SEASON)).is_empty());
+
+        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+        assert!(!has_new(&engine));
+        let season = read(&engine, SEASON);
+        assert_eq!(marked(&season), vec![300.0]);
+        assert_eq!(season.new_periods, vec![90.0, 0.0]);
+        assert_eq!(marked(&read(&engine, ALL_TIME)), vec![300.0]);
+        assert!(marked(&read(&engine, 30)).is_empty());
+
+        engine.begin_best_efforts_visit(VISIT_2).unwrap();
+        let again = read(&engine, SEASON);
+        assert!(marked(&again).is_empty());
+        assert!(again.new_periods.is_empty());
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn an_equal_figure_from_a_re_stored_body_is_not_new() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        store_power(&engine, &[SEASON], 300, "p4");
+        judge(&engine);
+        store_power(&engine, &[SEASON], 300, "p4");
+        judge(&engine);
+        assert!(!has_new(&engine));
+    }
+
+    #[test]
+    fn a_lower_figure_is_new_only_when_its_holder_reached_the_device_after_the_visit() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        store_power(&engine, &[SEASON], 300, "p4");
+        judge(&engine);
+        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+
+        ride_sources::record(&engine.db, "early", "intervals", "early", VISIT_1 - 10).unwrap();
+        store_power(&engine, &[SEASON], 290, "early");
+        judge(&engine);
+        assert!(!has_new(&engine));
+
+        ride_sources::record(&engine.db, "late", "intervals", "late", VISIT_1 + 10).unwrap();
+        store_power(&engine, &[SEASON], 290, "late");
+        judge(&engine);
+        assert!(has_new(&engine));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_period_stored_for_the_first_time_is_absorbed() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        store_power(&engine, &[SEASON], 300, "p4");
+        judge(&engine);
+        store_power(&engine, &[SEASON, ALL_TIME], 300, "p4");
+        judge(&engine);
+        assert!(!has_new(&engine));
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_lower_pace_time_is_new_and_a_higher_one_is_not() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        let body = |time: u32| {
+            format!(r#"{{"list":[{{"distance":[5000],"values":[{time}],"activity_id":["r1"]}}]}}"#)
+        };
+        engine
+            .set_curve_body(CurveKind::Pace, "Run", SEASON, false, &body(1500))
+            .unwrap();
+        judge(&engine);
+        engine
+            .set_curve_body(CurveKind::Pace, "Run", SEASON, false, &body(1510))
+            .unwrap();
+        judge(&engine);
+        assert!(!has_new(&engine));
+        engine
+            .set_curve_body(CurveKind::Pace, "Run", SEASON, false, &body(1490))
+            .unwrap();
+        judge(&engine);
+        assert!(has_new(&engine));
+    }
+
+    fn engine_with_seen_row() -> PersistentEngine {
+        let engine = PersistentEngine::in_memory().unwrap();
+        store_power(&engine, &[SEASON], 300, "p4");
+        judge(&engine);
+        assert!(engine.get_setting(BEST_EFFORTS_SEEN).unwrap().is_some());
+        engine
+    }
+
+    #[test]
+    fn clear_removes_the_row() {
+        let mut engine = engine_with_seen_row();
+        engine.clear().unwrap();
+        assert!(engine.get_setting(BEST_EFFORTS_SEEN).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_record_backup_does_not_carry_the_row_and_a_restore_leaves_none() {
+        let engine = engine_with_seen_row();
+        let payload =
+            crate::persistence::record_backup::collect_record_payload(&engine.db).unwrap();
+        let json = serde_json::to_string(&payload).unwrap();
+        assert!(!json.contains(BEST_EFFORTS_SEEN));
+
+        let mut target = engine_with_seen_row();
+        target.restore_record_json(&json).unwrap();
+        assert!(target.get_setting(BEST_EFFORTS_SEEN).unwrap().is_none());
+    }
 }

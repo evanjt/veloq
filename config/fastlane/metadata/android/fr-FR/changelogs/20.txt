@@ -1,5 +1,0 @@
-v0.3.1
-
-• Soutenez le projet avec des pourboires depuis l'écran d'accueil ou les paramètres
-• Moteur natif mis à jour (UniFFI 0.31)
-• Mises à jour des dépendances pour la stabilité et les performances

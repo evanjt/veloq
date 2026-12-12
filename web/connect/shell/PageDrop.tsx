@@ -16,6 +16,22 @@ type Transfer = Parameters<typeof readDropped>[0] & { types?: ArrayLike<string> 
 export const carriesFiles = (transfer: { types?: ArrayLike<string> } | null | undefined) =>
   Array.from(transfer?.types ?? []).includes('Files');
 
+type DragItem = { kind?: string; webkitGetAsEntry?: () => { isDirectory: boolean } | null };
+
+/** How many files and folders a drag carries, read from its items, which name them before any drop. */
+export function dragCounts(transfer: { items?: ArrayLike<DragItem> } | null | undefined): {
+  files: number;
+  folders: number;
+} {
+  const counts = { files: 0, folders: 0 };
+  for (const item of Array.from(transfer?.items ?? [])) {
+    if (item.kind !== 'file') continue;
+    if (item.webkitGetAsEntry?.()?.isDirectory) counts.folders += 1;
+    else counts.files += 1;
+  }
+  return counts;
+}
+
 /** Queues the files of a drop on the page and opens the import centre on them. */
 export async function takePageDrop(
   transfer: Transfer,
@@ -29,6 +45,7 @@ export async function takePageDrop(
 export function PageDrop({ enabled }: { enabled: boolean }) {
   const { t } = useTranslation();
   const [over, setOver] = useState(false);
+  const [counts, setCounts] = useState({ files: 0, folders: 0 });
   useEffect(() => {
     if (!enabled) return undefined;
     // Entering a child fires before leaving its parent, so the layer shows while any is entered.
@@ -36,6 +53,7 @@ export function PageDrop({ enabled }: { enabled: boolean }) {
     const enter = (event: DragEvent) => {
       if (!carriesFiles(event.dataTransfer)) return;
       depth += 1;
+      setCounts(dragCounts(event.dataTransfer));
       setOver(true);
     };
     const leave = (event: DragEvent) => {
@@ -69,7 +87,16 @@ export function PageDrop({ enabled }: { enabled: boolean }) {
   }, [enabled]);
   return over ? (
     <div id="page-drop" className="page-drop" aria-hidden="true">
-      <p>{t('connectPage.import.dropAnywhere')}</p>
+      <div className="page-drop-card">
+        <h2>{t('connectPage.import.dropTitle')}</h2>
+        <p id="page-drop-counts">
+          {t('connectPage.import.dropFiles', { count: counts.files })}
+          {counts.folders > 0
+            ? `, ${t('connectPage.import.dropFolders', { count: counts.folders })}`
+            : null}
+        </p>
+        <p>{t('connectPage.import.dropNothingSent')}</p>
+      </div>
     </div>
   ) : null;
 }

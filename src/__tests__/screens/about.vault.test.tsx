@@ -1,6 +1,6 @@
 import React from 'react';
 import { Image } from 'react-native';
-import { render, fireEvent } from '@testing-library/react-native';
+import { act, render, fireEvent } from '@testing-library/react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import AboutScreen from '@/app/about';
 import { DataAttribution } from '@/features/settings';
@@ -142,6 +142,26 @@ describe('the About version line', () => {
 
     await fireEvent.press(version);
     expect(queryByTestId('settings-debug-switch')).toBeTruthy();
+  });
+
+  it('unlocks when each tap follows the last by a UI-driver gap of 4.4 seconds', async () => {
+    jest.useFakeTimers();
+    try {
+      useDebugStore.setState({ unlocked: false, enabled: false });
+      mockExpoConfig.extra = {};
+      const { getByRole, queryByTestId } = await render(<AboutScreen />);
+      const version = getByRole('button', { name: /0\.9\.3/ });
+
+      for (let i = 0; i < 5; i++) {
+        await fireEvent.press(version);
+        await act(async () => {
+          jest.advanceTimersByTime(4400);
+        });
+      }
+      expect(queryByTestId('settings-debug-switch')).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('is the version alone when the build carries no stamp', async () => {

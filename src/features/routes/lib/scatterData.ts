@@ -14,6 +14,7 @@
 import type { FfiTrendBandPoint } from 'veloqrs';
 import type { PerformanceDataPoint } from '@/types';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
+import { calendarTicks, type CalendarTick } from '@/shared/charts/axisLabels';
 
 /** A performance point as rendered on the chart - base record plus its normalised X. */
 export type ScatterChartPoint = PerformanceDataPoint & { x: number };
@@ -199,4 +200,26 @@ export function pickRequestedAttempt(
   );
   const pool = inDirection.length > 0 ? inDirection : own;
   return pool.find((point) => point.isBest) ?? pool[0];
+}
+
+/** The edge margin `splitAndPositionChartData` keeps on each side of the 0-1 x range. */
+const EDGE_INSET = 0.02;
+
+/**
+ * Calendar ticks for the time axis under `points`, each with the x it falls at
+ * on the same 0-1 scale the points use. Empty for fewer than two points or a
+ * single instant, and ticks only where a month or week start lies inside the
+ * span.
+ */
+export function scatterTimeTicks(
+  points: readonly ScatterChartPoint[],
+  max: number
+): (CalendarTick & { x: number })[] {
+  const first = points.at(0)?.date.getTime();
+  const last = points.at(-1)?.date.getTime();
+  if (first === undefined || last === undefined || last <= first) return [];
+  return calendarTicks(first, last, max).map((tick) => ({
+    ...tick,
+    x: EDGE_INSET + ((tick.value - first) / (last - first)) * (1 - 2 * EDGE_INSET),
+  }));
 }

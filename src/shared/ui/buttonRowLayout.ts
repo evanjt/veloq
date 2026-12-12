@@ -4,13 +4,14 @@
  * A row of `flex: 1` buttons divides its width without asking what each label needs, and a label
  * narrower than its longest word is broken inside the word by both platforms' text layout. A
  * label wraps only at spaces, so side by side is right only when every button's share holds its
- * longest word plus the button's own padding and glyph. Otherwise the buttons stack full width.
+ * longest word plus the button's own padding and glyph. Otherwise three or more buttons wrap at
+ * their own widths, provided each fits the full width, and anything else stacks full width.
  *
  * The decision is a pure function of measured widths. The widths already carry the system text
  * size, since they are measured from drawn text.
  */
 
-type ButtonRowLayout = 'row' | 'stack';
+type ButtonRowLayout = 'row' | 'wrap' | 'stack';
 
 /** The words of a label; a label breaks only at spaces, so each word must fit a line alone. */
 export function labelWords(label: string): string[] {
@@ -40,7 +41,9 @@ export function buttonRowLayout({
 }: ButtonRowMeasures): ButtonRowLayout {
   const count = wordWidths.length;
   if (count < 2 || width <= 0 || wordWidths.some((w) => w <= 0)) return 'row';
-  const share = (width - gap * (count - 1)) / count;
-  const fits = wordWidths.every((word, i) => word + (chromeWidths[i] ?? 0) <= share);
-  return fits ? 'row' : 'stack';
+  const holds = (available: number) =>
+    wordWidths.every((word, i) => word + (chromeWidths[i] ?? 0) <= available);
+  if (holds((width - gap * (count - 1)) / count)) return 'row';
+  if (count >= 3 && holds(width)) return 'wrap';
+  return 'stack';
 }

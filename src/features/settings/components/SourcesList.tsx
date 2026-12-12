@@ -12,6 +12,8 @@ import { setLoginEntrySection } from '@/shared/app/loginEntrySection';
 import { navigateTo } from '@/shared/app/navigation';
 import { useOAuthLogin } from '@/features/auth';
 import {
+  APPLE_HEALTH_AVAILABLE,
+  HEALTH_CONNECT_AVAILABLE,
   connectAppleHealth,
   disableAppleWellness,
   enableAppleWellness,
@@ -36,13 +38,18 @@ const KIND_IDS: Record<FfiSourceKind, LibrarySourceKind> = {
   [FfiSourceKind.AppleHealth]: 'appleHealth',
 };
 
-const ADDABLE: FfiSourceKind[] = [
-  FfiSourceKind.Intervals,
-  FfiSourceKind.Garmin,
-  FfiSourceKind.Files,
-  FfiSourceKind.HealthConnect,
-  FfiSourceKind.AppleHealth,
-];
+// Health Connect is offered only while the build offers it: without its read permissions Android
+// refuses the request, so the source cannot be connected. Apple Health is offered only while the
+// build holds it in its availability constant.
+function addableKinds(): FfiSourceKind[] {
+  return [
+    FfiSourceKind.Intervals,
+    FfiSourceKind.Garmin,
+    FfiSourceKind.Files,
+    ...(HEALTH_CONNECT_AVAILABLE ? [FfiSourceKind.HealthConnect] : []),
+    ...(APPLE_HEALTH_AVAILABLE ? [FfiSourceKind.AppleHealth] : []),
+  ];
+}
 
 function kindName(t: TFunction, kind: FfiSourceKind): string {
   switch (kind) {
@@ -152,7 +159,7 @@ export function SourcesList() {
   }, [exitFilesMode]);
 
   const connected = sources.filter((s) => s.enabled);
-  const missing = ADDABLE.filter(
+  const missing = addableKinds().filter(
     (kind) =>
       !connected.some((s) => s.kind === kind) &&
       (kind !== FfiSourceKind.HealthConnect || Platform.OS === 'android') &&
@@ -170,7 +177,7 @@ export function SourcesList() {
         />
       ) : null}
       {sources.length > 0 ? (
-        <SettingsCard spaceAbove="md">
+        <SettingsCard>
           {sources.map((source, index) => {
             const id = KIND_IDS[source.kind];
             const scheme =
@@ -213,7 +220,9 @@ export function SourcesList() {
                       {source.lastError}
                     </Text>
                   ) : null}
-                  {source.enabled && source.kind === FfiSourceKind.AppleHealth ? (
+                  {source.enabled &&
+                  source.kind === FfiSourceKind.AppleHealth &&
+                  APPLE_HEALTH_AVAILABLE ? (
                     <SwitchRow
                       title={t('sources.wellnessTitle')}
                       description={t('sources.wellnessDescription')}
@@ -261,7 +270,7 @@ export function SourcesList() {
         </SettingsCard>
       ) : null}
       {missing.length > 0 ? (
-        <SettingsCard spaceAbove="md">
+        <SettingsCard>
           {missing.map((kind, index) => (
             <View key={kind}>
               {index > 0 ? <RowDivider /> : null}

@@ -1,11 +1,12 @@
 //! Pace text for the speeds a section read carries, written once here so the
 //! front end prints the engine's text and works none out.
 
-use crate::widget_snapshot::sport_pace_text;
+use crate::sport::is_swimming;
+use crate::widget_snapshot::{pace_unit_metres, reads_as_pace, sport_pace_text};
 use crate::{
     CalendarDirectionBest, CalendarSummary, DirectionStats, FfiAttemptHistogram, FfiFocusRange,
-    FfiPaceText, FfiSectionChartPoint, FfiSectionPerformanceData, FfiSectionPerformanceResult,
-    SectionPerformanceRecord,
+    FfiPaceText, FfiPaceTick, FfiSectionChartPoint, FfiSectionPerformanceData,
+    FfiSectionPerformanceResult, SectionPerformanceRecord,
 };
 
 /// A speed as text for a sport read as a pace, `None` for any other sport.
@@ -72,11 +73,55 @@ fn stamp_performances(performances: &mut FfiSectionPerformanceResult, sport: &st
     stamp_stats(&mut performances.reverse_stats, sport);
 }
 
+/// Pace steps, in seconds, a tick may be spaced at, smallest first.
+const PACE_TICK_STEPS: [f64; 8] = [5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0];
+
+/// Most ticks an axis carries.
+const MAX_PACE_TICKS: u32 = 5;
+
+/// Marks at round pace values between the speeds `low` and `high`, fastest
+/// first: multiples of the smallest step that leaves at most five of them, in
+/// seconds per kilometre or mile, or per 100 m or 100 yd for a swim. Empty for
+/// a sport read as a speed, and when fewer than two fall inside.
+pub(crate) fn round_pace_ticks(
+    low: f64,
+    high: f64,
+    sport: &str,
+    is_metric: bool,
+) -> Vec<FfiPaceTick> {
+    if !reads_as_pace(sport) || !(low.is_finite() && high.is_finite() && low > 0.0 && high > low) {
+        return Vec::new();
+    }
+    let unit_metres = pace_unit_metres(is_swimming(sport), is_metric);
+    let fast = unit_metres / high;
+    let slow = unit_metres / low;
+    PACE_TICK_STEPS
+        .iter()
+        .map(|&step| {
+            let first = (fast / step).ceil() as u32;
+            let last = (slow / step).floor() as u32;
+            (step, first, last)
+        })
+        .find(|&(_, first, last)| last >= first && last - first < MAX_PACE_TICKS)
+        .map(|(step, first, last)| {
+            (first..=last)
+                .filter_map(|n| {
+                    let speed = unit_metres / (f64::from(n) * step);
+                    text_of(speed, sport).map(|pace| FfiPaceTick { speed, pace })
+                })
+                .collect::<Vec<_>>()
+        })
+        .filter(|ticks| ticks.len() >= 2)
+        .unwrap_or_default()
+}
+
 fn stamp_focus(focus: &mut Option<FfiFocusRange>, sport: &str) {
     if let Some(range) = focus {
         range.low_pace = text_of(range.low, sport);
         range.mid_pace = text_of((range.low + range.high) / 2.0, sport);
         range.high_pace = text_of(range.high, sport);
+        range.pace_ticks_metric = round_pace_ticks(range.low, range.high, sport, true);
+        range.pace_ticks_imperial = round_pace_ticks(range.low, range.high, sport, false);
     }
 }
 

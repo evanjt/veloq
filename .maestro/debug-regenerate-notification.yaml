@@ -1,5 +1,4 @@
 appId: ${APP_ID}
-name: Debug regenerate notification
 tags:
   - tier5
 # Debug mode reposts an activity's notification from the engine's own text, so the

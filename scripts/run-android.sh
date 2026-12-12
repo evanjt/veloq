@@ -59,24 +59,12 @@ if [ "$mode" = metro ]; then
   VELOQRS_RUST_PROFILE=${VELOQRS_RUST_PROFILE:-release-dev}
   export VELOQRS_RUST_PROFILE
   scripts/with-android-build-lock.sh sh -ec '
-    node scripts/prepare-native.mjs --platform android
-    JAVA_HOME=$(node scripts/check-toolchain.mjs --platform android --print-java-home)
-    export JAVA_HOME
-    node scripts/sync-android-widgets.mjs
-    node scripts/check-native-tree.mjs
-    npm run bundle:android
-    (cd android && ./gradlew assembleDebug -PreactNativeArchitectures="$VELOQ_BUILD_ABI")
+    scripts/android-gradle.sh --before "npm run bundle:android" assembleDebug -PreactNativeArchitectures="$VELOQ_BUILD_ABI"
     node scripts/build-record.js write debug
   '
 else
   scripts/with-android-build-lock.sh sh -ec '
-    node scripts/prepare-native.mjs --platform android
-    JAVA_HOME=$(node scripts/check-toolchain.mjs --platform android --print-java-home)
-    export JAVA_HOME
-    node scripts/sync-android-widgets.mjs
-    node scripts/check-native-tree.mjs
-    node scripts/build-record.js snapshot android release
-    (cd android && ./gradlew assembleRelease -PreactNativeArchitectures="$VELOQ_BUILD_ABI" $VELOQ_RELEASE_PROPERTIES)
+    scripts/android-gradle.sh --before "node scripts/build-record.js snapshot android release" assembleRelease -PreactNativeArchitectures="$VELOQ_BUILD_ABI" $VELOQ_RELEASE_PROPERTIES
     node scripts/build-record.js write release
   '
 fi

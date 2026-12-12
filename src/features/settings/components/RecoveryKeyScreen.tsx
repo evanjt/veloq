@@ -4,7 +4,7 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import * as Clipboard from 'expo-clipboard';
 
-import { Button, Card, SectionTitle, Spinner, TextField } from '@/shared/ui';
+import { Button, Card, Row, RowGroup, SectionTitle, Spinner, TextField, Txt } from '@/shared/ui';
 import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
 import { colors, darkColors, spacing, typography } from '@/theme';
@@ -13,16 +13,28 @@ import {
   backupKey,
   pickConfirmGroups,
   type RecoveryStatus,
-} from '@/features/settings/lib/backupKey';
+} from '@/features/settings/lib/backup/backupKey';
 import { RECOVERY_KEY_USERNAME, savePasswordCredential } from '@/shared/native/passwordManager';
-import { shareFile, shareText } from '@/features/settings/lib/shareFile';
+import { shareFile, shareText } from '@/shared/native/shareFile';
 import { isAutoBackupEnabled, performBackup } from '@/features/settings/lib/autobackup';
+import { useConfirmChangeRecoveryKey } from './RecoveryKeyRow';
 
 type Phase =
   | { kind: 'unlocking' }
   | { kind: 'locked' }
   | { kind: 'showing'; groups: string[] }
   | { kind: 'confirming'; groups: string[]; asked: number[] };
+
+/**
+ * The key's groups on two lines, the first holding the rounded-up half: seven
+ * groups read as four then three, eight as four then four, and none gives no
+ * line.
+ */
+export function keyLines(groups: string[]): string[][] {
+  if (groups.length === 0) return [];
+  const first = Math.ceil(groups.length / 2);
+  return [groups.slice(0, first), groups.slice(first)].filter((line) => line.length > 0);
+}
 
 /**
  * The recovery key behind the device lock: the key in groups, Copy, Save to
@@ -40,6 +52,7 @@ export function RecoveryKeyScreen() {
   const [copied, setCopied] = useState(false);
   const saveAnchor = useRef<ViewInstance>(null);
   const fileAnchor = useRef<ViewInstance>(null);
+  const confirmChange = useConfirmChangeRecoveryKey();
 
   // Each unlock asks the device lock again: a refusal leaves Unlock to retry.
   const [attempt, setAttempt] = useState(0);
@@ -213,33 +226,48 @@ export function RecoveryKeyScreen() {
           accessibilityLabel={phase.groups.join(', ')}
           style={[styles.key, { color: primary }]}
         >
-          {keyText}
+          {keyLines(phase.groups)
+            .map((line) => line.join(' '))
+            .join('\n')}
         </Text>
       </Card>
-      <View style={styles.actions}>
-        <Button
-          testID="recovery-key-copy"
-          label={copied ? t('backup.recoveryKeyCopied') : t('backup.recoveryKeyCopy')}
-          variant="secondary"
-          onPress={() => void copy()}
-        />
-        <View ref={saveAnchor} collapsable={false}>
-          <Button
+      <Card variant="flat" padding="none">
+        <RowGroup>
+          <Row
+            testID="recovery-key-copy"
+            icon="content-copy"
+            behaviour="act"
+            onPress={() => void copy()}
+            accessibilityLabel={
+              copied ? t('backup.recoveryKeyCopied') : t('backup.recoveryKeyCopy')
+            }
+          >
+            <Txt role="body">
+              {copied ? t('backup.recoveryKeyCopied') : t('backup.recoveryKeyCopy')}
+            </Txt>
+          </Row>
+          <Row
+            ref={saveAnchor}
             testID="recovery-key-password-manager"
-            label={t('backup.recoveryKeySavePasswordManager')}
-            variant="secondary"
+            icon="lock-outline"
+            behaviour="act"
             onPress={() => void saveToPasswordManager()}
-          />
-        </View>
-        <View ref={fileAnchor} collapsable={false}>
-          <Button
+            accessibilityLabel={t('backup.recoveryKeySavePasswordManager')}
+          >
+            <Txt role="body">{t('backup.recoveryKeySavePasswordManager')}</Txt>
+          </Row>
+          <Row
+            ref={fileAnchor}
             testID="recovery-key-file"
-            label={t('backup.recoveryKeySaveFile')}
-            variant="secondary"
+            icon="file-export-outline"
+            behaviour="act"
             onPress={() => void saveAsFile()}
-          />
-        </View>
-      </View>
+            accessibilityLabel={t('backup.recoveryKeySaveFile')}
+          >
+            <Txt role="body">{t('backup.recoveryKeySaveFile')}</Txt>
+          </Row>
+        </RowGroup>
+      </Card>
       <View style={styles.actions}>
         <Button
           testID="recovery-key-saved"
@@ -254,6 +282,12 @@ export function RecoveryKeyScreen() {
               asked: pickConfirmGroups(phase.groups.length, Math.random),
             });
           }}
+        />
+        <Button
+          testID="recovery-key-change"
+          label={t('backup.recoveryKeyChange')}
+          variant="ghost"
+          onPress={confirmChange}
         />
       </View>
     </View>

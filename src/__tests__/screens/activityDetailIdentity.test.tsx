@@ -40,8 +40,6 @@ import type { PreComputedOverlays } from '@/features/activity/hooks/useSectionOv
 import type { SectionEncounter } from 'veloqrs';
 import { encodeTrack } from '../__shared__/trackBytes';
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
-
 const mockWindow = { width: 360, height: 640, scale: 3, fontScale: 1 };
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   ...jest.requireActual('react-native/Libraries/Utilities/useWindowDimensions'),
@@ -276,13 +274,13 @@ jest.mock('@/features/activity/components/ActivityChartsSection', () => {
   const { View } = require('react-native');
   return {
     ActivityChartsSection: (props: {
-      leading?: React.ReactNode;
+      trailing?: React.ReactNode;
       onPointSelect: (index: number | null) => void;
       transitionSettled: boolean;
     }) => {
       capturedOnPointSelect = props.onPointSelect;
       capturedTransitionSettled = props.transitionSettled;
-      return <View testID="activity-charts-page">{props.leading}</View>;
+      return <View testID="activity-charts-page">{props.trailing}</View>;
     },
   };
 });
@@ -462,7 +460,7 @@ describe('activity detail screen', () => {
     await act(async () => {});
 
     const routesTab = capturedTabs.current.find((tab) => tab.key === 'routes');
-    expect(Object.keys(routesTab ?? {}).sort()).toStrictEqual(['icon', 'key', 'label']);
+    expect(Object.keys(routesTab ?? {}).sort()).toStrictEqual(['key', 'label']);
     expect(capturedRoutesProps.routeImprovementSeconds).toBe(65);
   });
 
@@ -473,7 +471,7 @@ describe('activity detail screen', () => {
     await act(async () => {});
 
     const routesTab = capturedTabs.current.find((tab) => tab.key === 'routes');
-    expect(Object.keys(routesTab ?? {}).sort()).toStrictEqual(['icon', 'key', 'label']);
+    expect(Object.keys(routesTab ?? {}).sort()).toStrictEqual(['key', 'label']);
     expect(capturedRoutesProps.routeImprovementSeconds).toBeNull();
     expect(capturedRoutesProps.routeGapSeconds).toBe(95);
   });
@@ -590,7 +588,7 @@ describe('activity detail screen', () => {
     expect(captureKeys).toEqual(['sec-65|same', 'sec-65|reverse']);
   });
 
-  it('counts the Sections tab by section, so a both-ways crossing is one', async () => {
+  it('shows the engine count of Sections tab cards, a both-ways crossing being one', async () => {
     mockDetail.encounters = [
       {
         sectionId: 'sec-65',
@@ -647,6 +645,7 @@ describe('activity detail screen', () => {
         historyDates: [],
       },
     ];
+    mockDetail.sectionCardCount = 2;
 
     await render(<ActivityDetailScreen />);
     await act(async () => {});

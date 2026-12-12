@@ -105,7 +105,7 @@ export default function SyncLabel({
 }
 
 /** A size as the locale writes it, in the largest of kilobytes and megabytes it reaches. */
-export function sizeText(bytes: number, locale: string): string {
+function sizeText(bytes: number, locale: string): string {
   const mega = bytes >= 1_000_000;
   return new Intl.NumberFormat(locale, {
     style: 'unit',

@@ -14,7 +14,8 @@ import {
   attachEngineActivity,
   listRecordings,
 } from '@/features/recording/lib/storage/recordingLibrary';
-import type { Activity, RecordingLibraryEntry } from '@/types';
+import type { RecordingLibraryEntry } from '../../types';
+import type { Activity } from '@/types';
 
 const log = debug.create('Recording');
 

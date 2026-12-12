@@ -1,8 +1,9 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useSheetOpener } from '@/shared/app/sheetRequest';
+import { useChartCardSlot } from '@/shared/ui/chartCardSlot';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import { accessibleActions } from '@/shared/ui/accessibleActions';
 import { heldRenderProps } from '@/shared/ui/HeldRender';
@@ -11,6 +12,7 @@ import { useScreenReaderEnabled } from '@/shared/ui/useScreenReaderEnabled';
 import { chartStyles, spacing } from '@/theme';
 
 import type { ChartTable } from './chartSummary';
+import { showDataPlacement } from './showDataPlacement';
 
 /**
  * A chart's spoken summary and table, built on demand. Both cost a formatted label per plotted
@@ -23,7 +25,7 @@ export interface ChartReadingSource {
   read: () => { summary: string; table: ChartTable | null };
 }
 
-export interface ChartSurfaceProps {
+interface ChartSurfaceProps {
   /** The sentence a screen reader speaks for the plot, from `chartSummary`. */
   summary?: string;
   /** The rows behind the plot. With none, the plot offers no Show data. */
@@ -52,10 +54,45 @@ function useShowData(
   const openSheet = useSheetOpener();
   const showData = useCallback(() => {
     const rows = reading ? reading.read().table : table;
-    if (rows) void openSheet<ChartTable, never>('sheets/chart-data', rows);
+    if (rows) void openSheet('sheets/chart-data', rows);
   }, [openSheet, table, reading]);
   const hasRows = reading ? reading.hasRows : table != null && table.rows.length > 0;
   return hasRows ? showData : null;
+}
+
+/**
+ * Where the visible Show data link goes. In a card with a free header accessory the chart offers
+ * the link to the card, which draws it in the header.
+ */
+function useShowDataPlacement(
+  visible: boolean,
+  showData: (() => void) | null,
+  testID: string | undefined
+) {
+  const { t } = useTranslation();
+  const slot = useChartCardSlot();
+  const placement = showDataPlacement({
+    inCard: slot != null,
+    accessoryTaken: slot?.accessoryTaken ?? false,
+    visible,
+  });
+  const latest = useRef(showData);
+  useEffect(() => {
+    latest.current = showData;
+  }, [showData]);
+  const offer = slot?.offer;
+  const label = t('charts.showData');
+  const inHeader = placement === 'header';
+  useEffect(() => {
+    if (!inHeader || !offer) return undefined;
+    offer({
+      label,
+      onPress: () => latest.current?.(),
+      testID: testID ? `${testID}-show-data` : undefined,
+    });
+    return () => offer(null);
+  }, [inHeader, offer, label, testID]);
+  return { placement, inCard: slot != null };
 }
 
 /**
@@ -84,6 +121,11 @@ export function ChartSurface({
     [reading, screenReader, summary]
   );
   const heldProps = heldRenderProps(held);
+  const { placement, inCard } = useShowDataPlacement(
+    showData != null && showDataButton,
+    showData,
+    testID
+  );
 
   return (
     <>
@@ -100,8 +142,8 @@ export function ChartSurface({
       >
         {children}
       </View>
-      {showDataButton ? (
-        <ChartShowDataButton table={table} reading={reading} testID={testID} />
+      {placement === 'inline' ? (
+        <ChartShowDataButton table={table} reading={reading} testID={testID} flush={inCard} />
       ) : null}
     </>
   );
@@ -115,11 +157,14 @@ export function ChartShowDataButton({
   table,
   reading,
   testID,
+  flush = false,
 }: {
   table?: ChartTable | null | undefined;
   reading?: ChartReadingSource | undefined;
   /** The plot's own test id, which the button carries with `-show-data` after it. */
   testID?: string | undefined;
+  /** No margin above the link, where the card around it already spaces it. */
+  flush?: boolean;
 }) {
   const { t } = useTranslation();
   const showData = useShowData(table, reading);
@@ -130,7 +175,7 @@ export function ChartShowDataButton({
       onPress={showData}
       size="caption"
       accessibilityRole="button"
-      style={styles.showData}
+      style={flush ? styles.showData : [styles.showData, styles.showDataBelowPlot]}
       {...(testID ? { testID: `${testID}-show-data` } : {})}
     />
   );
@@ -142,6 +187,8 @@ const styles = StyleSheet.create({
   },
   showData: {
     alignSelf: 'flex-end',
+  },
+  showDataBelowPlot: {
     marginTop: spacing.xs,
   },
 });

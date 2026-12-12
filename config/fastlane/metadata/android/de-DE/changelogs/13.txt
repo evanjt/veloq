@@ -1,8 +1,0 @@
-v0.1.3 (13. Feb. 2026)
-
-• Berechnung des Abschnittstempos korrigiert – zeigt jetzt genaues Tempo für jeden Versuch
-• Verbesserte Interaktion mit der Abschnittsliste – gedrückt halten zum Hervorheben von Abschnitten
-• Doppelte Einträge in Leistungshistorie-Diagrammen behoben
-• Koordinatenfehler beim Scrubben durch die Abschnittsliste behoben
-
-Full details: https://github.com/evanjt/veloq/releases/tag/v0.1.3

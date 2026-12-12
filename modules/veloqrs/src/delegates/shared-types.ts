@@ -8,12 +8,6 @@
  * with existing consumers.
  */
 
-export type {
-  FfiActivityIndicator,
-  FfiActivityRouteHighlight,
-  FfiMergeCandidate,
-} from '../generated/veloqrs';
-
 /** Pre-computed daily activity intensity from Rust heatmap cache. */
 export type { FfiHeatmapDay as HeatmapDay } from '../generated/veloqrs';
 

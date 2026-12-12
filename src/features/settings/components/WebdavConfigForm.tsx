@@ -15,7 +15,7 @@ import {
 } from '@/features/settings/lib/autobackup';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { NextcloudQrScanner } from './NextcloudQrScanner';
-import { InfoButton } from './InfoButton';
+import { InfoButton } from '@/shared/ui/InfoButton';
 import { webdavTestMessage } from '../lib/autobackup/webdavTestMessage';
 import { isPlainHttp } from '../lib/autobackup/webdavConfig';
 import type { NextcloudLogin } from '../lib/autobackup/nextcloudLogin';

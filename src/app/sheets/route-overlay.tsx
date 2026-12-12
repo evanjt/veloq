@@ -8,13 +8,12 @@ import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { formatDistance, formatDuration } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format/number';
-import { ABSENT, absentLabel } from '@/shared/format/absent';
 // The light entry keeps the routes map components out of the recording module
 // graph.
 import { useRouteGroups } from '@/features/routes/light';
-import { useRecordingStore, type NearbyRouteView } from '@/features/recording';
-import { colors, darkColors, iconSize, spacing, typography, themePalette } from '@/theme';
-import type { ActivityType } from '@/types';
+import { useRecordingStore } from '@/features/recording';
+import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
+import type { RouteOverlaySheetInput } from '@/features/recording';
 import { engineErrorKey } from '@/shared/native/engineError';
 import { EmptyState, Row, SheetHeader, sheetScrollProps } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
@@ -28,12 +27,7 @@ import { NameText } from '@/shared/ui/NameText';
  * so far.
  */
 
-export interface RouteOverlaySheetInput {
-  activityType: ActivityType;
-  selectedRouteId: string | null;
-  /** The routes near the current fix, nearest first, listed above the rest */
-  nearby?: NearbyRouteView[];
-}
+export type { RouteOverlaySheetInput };
 
 type ListEntry =
   | { kind: 'header'; key: string; title: string }
@@ -44,9 +38,8 @@ const NO_OVERLAPS: Record<string, number> = {};
 function RouteOverlaySheetContent() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const palette = themePalette(isDark);
   const isMetric = useMetricSystem();
-  const { input, resolve } = useSheetRequest<RouteOverlaySheetInput, string | null>();
+  const { input, resolve } = useSheetRequest<'sheets/route-overlay'>();
   const selectedRouteId = input?.selectedRouteId ?? null;
   const {
     groups,
@@ -141,7 +134,6 @@ function RouteOverlaySheetContent() {
   }, [groups, nearby, distanceBucket, overlaps, isMetric, t]);
 
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
-  const accentText = isDark ? darkColors.actionLink : colors.actionLink;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
@@ -159,14 +151,8 @@ function RouteOverlaySheetContent() {
         testID="route-overlay-none"
         onPress={() => resolve(null)}
       >
-        <Icon
-          name="close-circle-outline"
-          size={iconSize.md}
-          color={selectedRouteId == null ? palette.actionPrimary : textSecondary}
-        />
-        <Text
-          style={[styles.rowTitle, { color: selectedRouteId == null ? accentText : textPrimary }]}
-        >
+        <Icon name="close-circle-outline" size={iconSize.md} color={textSecondary} />
+        <Text style={[styles.rowTitle, { color: textPrimary }]}>
           {t('recording.routeOverlay.none', 'No route')}
         </Text>
       </Row>
@@ -207,37 +193,28 @@ function RouteOverlaySheetContent() {
             // Only a measured overlap is a figure; before the first measurement, after a
             // failed one, or for a route the measurement left out, there is none to print.
             const overlap = overlaps[item.id];
-            const meta = [
-              ...item.meta,
+            const overlapText =
               overlap != null && Number.isFinite(overlap)
                 ? t('sections.overlapPercent', { percent: formatPercent(overlap) })
-                : ABSENT,
-            ].join(' · ');
+                : undefined;
+            const meta = item.meta.join(' · ');
             return (
               <Row
                 behaviour="select"
                 selected={isSelected}
-                accessibilityLabel={`${item.name}, ${absentLabel(meta, t)}`}
+                accessibilityLabel={[item.name, ...item.meta, overlapText]
+                  .filter((part) => part !== undefined && part !== '')
+                  .join(', ')}
                 testID={`route-overlay-option-${item.id}`}
+                value={overlapText}
+                valueTestID={`route-overlay-overlap-${item.id}`}
                 onPress={() => resolve(item.id)}
               >
-                <Icon
-                  name="map-marker-path"
-                  size={iconSize.md}
-                  color={isSelected ? palette.actionPrimary : textSecondary}
-                />
                 <View style={styles.rowBody}>
-                  <NameText
-                    style={[styles.rowTitle, { color: isSelected ? accentText : textPrimary }]}
-                  >
-                    {item.name}
-                  </NameText>
-                  <Text
-                    style={[styles.rowMeta, { color: textSecondary }]}
-                    accessibilityLabel={absentLabel(meta, t)}
-                  >
-                    {meta}
-                  </Text>
+                  <NameText style={[styles.rowTitle, { color: textPrimary }]}>{item.name}</NameText>
+                  {meta !== '' ? (
+                    <Text style={[styles.rowMeta, { color: textSecondary }]}>{meta}</Text>
+                  ) : null}
                 </View>
               </Row>
             );

@@ -1,24 +1,17 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import { View, ScrollView, StyleSheet } from 'react-native';
+import { View, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text } from 'react-native-paper';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Stack } from 'expo-router';
 import type { ExtendedBodyPart } from 'react-native-body-highlighter';
 import { useTranslation } from 'react-i18next';
 import type { ActivityRecord, FfiExerciseSet } from 'veloqrs';
 
 import { useMetricSystem } from '@/shared/app';
-import { formatDateTime, formatDuration } from '@/shared/format/format';
+import { formatDuration } from '@/shared/format/format';
 import {
   bodyDiagram,
-  colors,
-  colorWithOpacity,
   iconSize,
-  ink,
   layers,
   layout,
-  mapTextShadow,
-  opacity,
   spacing,
   themedStyles,
   type Palette,
@@ -26,16 +19,23 @@ import {
   sizes,
 } from '@/theme';
 
-import { useMuscleGroups } from '../hooks/useExerciseSets';
+import { useExerciseSets, useMuscleGroups } from '../hooks/useExerciseSets';
+import {
+  STRENGTH_HERO_SCALE,
+  STRENGTH_HERO_TITLE_ROW,
+  strengthHeroLayout,
+} from '../lib/strengthHeroLayout';
 import { useMuscleDetail } from '../hooks/useMuscleDetail';
 import { formatWeightRounded } from '@/shared/format/weight';
+import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { BodyPairWithLoupe } from './BodyPairWithLoupe';
 import { IconButton, Stack as UiStack, Txt, textTone, useHeroHeaderBottom } from '@/shared/ui';
 import { ChartKey } from '@/shared/charts';
 import { Icon } from '@/shared/ui/Icon';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { ErrorState } from '@/shared/ui/ErrorState';
-import { NameText } from '@/shared/ui/NameText';
+import { NAME_LINES, NameText } from '@/shared/ui/NameText';
+import { useLargeText } from '@/shared/ui/useLargeText';
 
 interface MuscleGroupViewProps {
   activityId: string;
@@ -67,7 +67,16 @@ export function MuscleGroupView({
   const styles = themedStyles(makeStyles, isDark);
   const roleColours = muscleRoleColours(isDark);
   const headerBottom = useHeroHeaderBottom();
+  const largeText = useLargeText();
   const isMetric = useMetricSystem();
+  const { height: windowHeight } = useWindowDimensions();
+  const heroLayout = strengthHeroLayout({
+    windowHeight,
+    headerBottom,
+    scale: STRENGTH_HERO_SCALE,
+  });
+  const openSheet = useSheetOpener();
+  const { session } = useExerciseSets(activityId, activity.sportType ?? '');
   const {
     data: muscleGroups,
     error: muscleGroupsError,
@@ -105,24 +114,36 @@ export function MuscleGroupView({
     [muscleGroups]
   );
 
+  const titleStats = [
+    formatDuration(activity.movingTime),
+    session.activeSetCount > 0
+      ? t('activity.muscle.setCount', { count: session.activeSetCount })
+      : null,
+    session.totalVolumeKg > 0 ? formatWeightRounded(session.totalVolumeKg, isMetric) : null,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(' · ');
+
   const gender = athleteSex === 'F' ? 'female' : 'male';
+  const openSourceInfo = () => {
+    void openSheet('sheets/exercise-source-info', {
+      hasSex: athleteSex === 'M' || athleteSex === 'F',
+      bodyType: t(athleteSex === 'F' ? 'strength.female' : 'strength.male'),
+    });
+  };
   const hasInteractiveData = (exerciseSets ?? []).length > 0 && tappableSlugs.size > 0;
 
   return (
     <View style={styles.hero}>
-      <Stack.Screen
-        options={{ headerTintColor: isDark ? colors.textOnFill : colors.textPrimary }}
-      />
-
       {/* Body diagrams with unified loupe + center column */}
       <View
         testID="muscle-hero-body"
         style={[
           styles.bodyContainer,
           {
-            paddingTop: headerBottom,
-            // The info block grows with the text size, so the figures clear it at any size.
-            paddingBottom: Math.max(MUSCLE_VIEW_BOTTOM_PADDING, infoHeight + spacing.sm),
+            paddingTop: heroLayout.topPadding,
+            // The title row grows with the text size, so the figures clear it at any size.
+            paddingBottom: Math.max(STRENGTH_HERO_TITLE_ROW, infoHeight),
           },
         ]}
       >
@@ -130,7 +151,7 @@ export function MuscleGroupView({
           data={bodyData}
           selectedSlug={selectedMuscle}
           gender={gender}
-          maxScale={0.65}
+          maxScale={STRENGTH_HERO_SCALE}
           colors={roleColours.body}
           onMuscleTap={hasInteractiveData ? handleMuscleTap : undefined}
           onMuscleScrub={hasInteractiveData ? handleMuscleScrub : undefined}
@@ -144,21 +165,34 @@ export function MuscleGroupView({
           centerWidth={CENTER_COLUMN_WIDTH}
           centerContent={
             <View style={styles.centerColumn}>
-              <ChartKey
-                isDark={isDark}
-                entries={[
-                  {
-                    kind: 'dot',
-                    color: roleColours.primary,
-                    label: t('activityDetail.primary'),
-                  },
-                  {
-                    kind: 'dot',
-                    color: roleColours.secondary,
-                    label: t('activityDetail.secondary'),
-                  },
-                ]}
-              />
+              <UiStack row gap="xs">
+                <ChartKey
+                  isDark={isDark}
+                  entries={[
+                    {
+                      kind: 'dot',
+                      color: roleColours.primary,
+                      label: t('activityDetail.primary'),
+                    },
+                    {
+                      kind: 'dot',
+                      color: roleColours.secondary,
+                      label: t('activityDetail.secondary'),
+                    },
+                  ]}
+                />
+                <IconButton
+                  testID="muscle-data-info"
+                  accessibilityLabel={t('strength.muscleDataInfo')}
+                  onPress={openSourceInfo}
+                >
+                  <Icon
+                    name="information-outline"
+                    size={iconSize.md}
+                    color={textTone('secondary', isDark)}
+                  />
+                </IconButton>
+              </UiStack>
 
               {muscleGroupsError ? (
                 <ErrorState
@@ -235,48 +269,32 @@ export function MuscleGroupView({
                     ))}
                   </ScrollView>
                 </>
-              ) : hasInteractiveData ? (
-                <Text style={styles.hintText}>
-                  {t('activityDetail.tapMuscle', 'Tap for details')}
-                </Text>
               ) : null}
             </View>
           }
         />
       </View>
 
-      {/* Bottom gradient + activity info overlay */}
-      <LinearGradient
-        colors={[
-          'transparent',
-          colorWithOpacity(ink.black, isDark ? opacity.pressed : opacity.tint3),
-        ]}
-        style={styles.gradient}
-        pointerEvents="none"
-      />
+      {/* Title row under the figures */}
       <View
         testID="muscle-hero-info"
-        style={styles.infoOverlay}
+        style={[styles.infoOverlay, largeText && styles.infoOverlayStacked]}
         pointerEvents="none"
         onLayout={(event) => setInfoHeight(event.nativeEvent.layout.height)}
       >
         <NameText
           accessibilityRole="header"
-          style={[styles.activityName, !isDark && styles.activityNameLight]}
+          numberOfLines={largeText ? NAME_LINES : 1}
+          style={[styles.activityName, styles.titleName]}
         >
           {activity.name}
         </NameText>
-        <View style={styles.metaRow}>
-          <Text style={[styles.activityDate, !isDark && styles.activityDateLight]}>
-            {activity.startDateLocal ? formatDateTime(activity.startDateLocal) : null}
-          </Text>
-          <Text
-            accessibilityLabel={`${t('activity.duration')}: ${formatDuration(activity.movingTime)}`}
-            style={[styles.durationStat, !isDark && styles.durationStatLight]}
-          >
-            {formatDuration(activity.movingTime)}
-          </Text>
-        </View>
+        <Text
+          accessibilityLabel={`${t('activity.duration')}: ${formatDuration(activity.movingTime)}`}
+          style={styles.titleStat}
+        >
+          {titleStats}
+        </Text>
       </View>
     </View>
   );
@@ -284,8 +302,6 @@ export function MuscleGroupView({
 
 /** The legend between the two figures. */
 const CENTER_COLUMN_WIDTH = 120;
-
-const MUSCLE_VIEW_BOTTOM_PADDING = spacing.xl + spacing.lg;
 
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
@@ -303,11 +319,6 @@ const makeStyles = (palette: Palette) =>
       gap: spacing.xs,
       paddingHorizontal: spacing.xs,
       paddingTop: spacing.xl,
-    },
-    hintText: {
-      ...typography.caption,
-      color: palette.textSecondary,
-      marginTop: spacing.xs,
     },
     detailDot: {
       width: sizes.dot,
@@ -344,54 +355,32 @@ const makeStyles = (palette: Palette) =>
       color: palette.textSecondary,
       paddingLeft: spacing.sm,
     },
-    gradient: {
-      position: 'absolute',
-      left: 0,
-      right: 0,
-      bottom: 0,
-      height: 100,
-    },
     infoOverlay: {
       position: 'absolute',
       left: spacing.md,
       right: spacing.md,
-      bottom: spacing.md,
+      bottom: 0,
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
       zIndex: layers.raised,
+    },
+    // Past the dense cap the stats sit under the name, which keeps the full width.
+    infoOverlayStacked: {
+      flexDirection: 'column',
+      alignItems: 'flex-start',
     },
     activityName: {
       ...typography.statsValue,
-      color: colors.textOnFill,
-      textShadowColor: colorWithOpacity(ink.black, opacity.pressed),
-      ...mapTextShadow,
+      color: palette.textPrimary,
     },
-    activityNameLight: {
-      color: colors.textPrimary,
-      textShadowColor: 'transparent',
-    },
-    metaRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: spacing.sm,
-      marginTop: spacing.xs,
-    },
-    activityDate: {
-      ...typography.bodyCompact,
-      color: colors.textOnFill,
+    titleName: {
       flexShrink: 1,
     },
-    activityDateLight: {
-      color: palette.textSecondary,
-    },
-    durationStat: {
+    titleStat: {
       ...typography.bodyCompactBold,
-      color: colors.textOnFill,
-      textShadowColor: colorWithOpacity(ink.black, opacity.disabled),
-      ...mapTextShadow,
+      color: palette.textSecondary,
       flexShrink: 0,
-    },
-    durationStatLight: {
-      color: colors.textPrimary,
-      textShadowColor: 'transparent',
     },
   });

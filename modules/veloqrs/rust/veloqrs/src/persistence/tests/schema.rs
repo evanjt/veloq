@@ -1,47 +1,63 @@
 use super::*;
 
+/// Scenario: days whose total moving time sits on and either side of each
+/// bracket bound, one made of two sessions.
+///
+/// Expected behaviour: a day's level is the bracket of its total, a bound
+/// itself belonging to the lower level, and the row carries the total.
 #[test]
-fn test_heatmap_rebuild_migration_matches_the_live_writer_at_every_boundary() {
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn test_heatmap_level_brackets_the_days_total_at_every_bound() {
     let mut conn = Connection::open_in_memory().unwrap();
     let scripts = PersistentEngine::migration_scripts();
-    Migrations::new(scripts[..41].iter().copied().map(M::up).collect())
+    Migrations::new(scripts.iter().copied().map(M::up).collect())
         .to_latest(&mut conn)
         .unwrap();
-    let durations = [
-        0, 1, 3_599, 3_600, 3_601, 5_399, 5_400, 5_401, 7_199, 7_200, 7_201,
+    let days: [(&[i64], i64); 10] = [
+        (&[0], 0),
+        (&[1], 1),
+        (&[2_700], 1),
+        (&[1_350, 1_351], 2),
+        (&[5_400], 2),
+        (&[5_401], 3),
+        (&[9_000], 3),
+        (&[4_500, 4_501], 4),
+        (&[9_001], 4),
+        (&[30_000], 4),
     ];
-    for (i, duration) in durations.iter().enumerate() {
-        conn.execute(
-            "INSERT INTO activity_metrics
-             (activity_id, name, date, distance, moving_time, elapsed_time,
-              elevation_gain, sport_type)
-             VALUES (?1, 'Ride', ?2, 1000, ?3, ?3, 0, 'Ride')",
-            params![
-                format!("a{i}"),
-                1_704_067_200_i64 + i as i64 * 86_400,
-                duration
-            ],
-        )
-        .unwrap();
+    for (day, (sessions, _)) in days.iter().enumerate() {
+        for (n, moving) in sessions.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO activity_metrics
+                 (activity_id, name, date, distance, moving_time, elapsed_time,
+                  elevation_gain, sport_type)
+                 VALUES (?1, 'Ride', ?2, 1000, ?3, ?3, 0, 'Ride')",
+                params![
+                    format!("d{day}s{n}"),
+                    1_704_067_200_i64 + day as i64 * 86_400 + n as i64 * 3_600,
+                    moving
+                ],
+            )
+            .unwrap();
+        }
     }
-    let read = |conn: &Connection| -> Vec<(String, i64, i64, i64)> {
-        conn.prepare(
-            "SELECT date, intensity, max_duration, activity_count
-             FROM activity_heatmap ORDER BY date",
-        )
-        .unwrap()
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect()
-    };
 
     recompute_all_heatmap(&conn).unwrap();
-    let live = read(&conn);
-    assert_eq!(live.len(), durations.len());
 
-    conn.execute_batch(scripts[41]).unwrap();
-    assert_eq!(read(&conn), live);
+    let rows: Vec<(i64, i64, i64)> = conn
+        .prepare(
+            "SELECT intensity, total_duration, activity_count FROM activity_heatmap ORDER BY date",
+        )
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let expected: Vec<(i64, i64, i64)> = days
+        .iter()
+        .map(|(sessions, level)| (*level, sessions.iter().sum(), sessions.len() as i64))
+        .collect();
+    assert_eq!(rows, expected);
 }
 
 fn legacy_row(conn: &Connection, id: &str, lat: f64, flags: &str) {

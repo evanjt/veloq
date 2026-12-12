@@ -1,4 +1,17 @@
-export * from './gpsStorage';
+export {
+  clearBoundsCache,
+  clearAuthOnly,
+  wipeEngineLibrary,
+  wipeLibrary,
+  clearAccountData,
+  clearDemoData,
+} from './libraryWipe';
+export {
+  estimateRoutesDatabaseSize,
+  getAthleteFilesSize,
+  getAppStorageSize,
+  getBucketedStorageSize,
+} from './librarySize';
 export { PLATFORM_RECORD_FILE, platformRecordUri } from './platformRecord';
 export { getSetting, setSetting, removeSetting } from './settingsStorage';
 export { migrateSettingsToSqlite, PREFERENCE_KEYS } from './migrateSettingsToSqlite';

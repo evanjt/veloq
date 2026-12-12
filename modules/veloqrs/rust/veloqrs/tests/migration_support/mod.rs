@@ -195,6 +195,22 @@ pub fn user_version(conn: &Connection) -> u32 {
         .expect("read user_version") as u32
 }
 
+/// Replay a released library's dump into `conn`, stamped as already counted
+/// under the current pass rule. A library whose stamp is behind is recounted
+/// on a thread of its own as it opens, which rewrites the section junction and
+/// empties the ranking inputs the fixture has no time streams to refill, and
+/// a test that compares the library's rows, values or change marks with what it
+/// held would read either side of that rewrite depending on the thread's pace.
+/// The recount has its own tests in `pass_rule_recount`.
+pub fn replay_library(conn: &Connection, dump: &str) {
+    conn.execute_batch(dump).expect("replay the library dump");
+    conn.execute(
+        "INSERT OR REPLACE INTO schema_info (key, value) VALUES ('pass_rule_version', '1000')",
+        [],
+    )
+    .expect("stamp the pass rule as counted");
+}
+
 /// Row count for a table, or None when the table does not exist. Migration
 /// tests use it to assert data survived rather than that the schema landed.
 pub fn row_count(conn: &Connection, table: &str) -> Option<i64> {

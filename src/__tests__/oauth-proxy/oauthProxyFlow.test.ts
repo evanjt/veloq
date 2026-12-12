@@ -1,0 +1,626 @@
+import {
+  codeChallengeFor,
+  isValidVerifier,
+  verifierMatches,
+  newOpaqueToken,
+} from '../../../oauth-proxy/src/pkce';
+import * as secrets from '../../../oauth-proxy/src/secrets';
+import { secretsMatch } from '../../../oauth-proxy/src/secrets';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { stateKey, dedupeKey } from '../../../oauth-proxy/src/keys';
+
+const worker = require('../../../oauth-proxy/src/worker').default as {
+  fetch: (request: Request, env: unknown) => Promise<Response>;
+};
+
+const VERIFIER = 'v'.repeat(43);
+
+const STATE = 's'.repeat(32);
+
+const TOKEN = {
+  token_type: 'Bearer',
+  access_token: 'secret-bearer-token',
+  scope: 'ACTIVITY:READ',
+  athlete: { id: 'i42', name: 'Test Athlete' },
+};
+
+const BASE = 'https://auth.veloq.fit';
+
+const originalFetch = global.fetch;
+
+function memoryKv() {
+  const entries = new Map<string, string>();
+  return {
+    entries,
+    get: jest.fn(async (key: string) => entries.get(key) ?? null),
+    put: jest.fn(async (key: string, value: string) => {
+      entries.set(key, value);
+    }),
+    delete: jest.fn(async (key: string) => {
+      entries.delete(key);
+    }),
+  };
+}
+
+function makeEnv() {
+  return {
+    INTERVALS_CLIENT_ID: 'client',
+    INTERVALS_CLIENT_SECRET: 'client-secret',
+    WEBHOOK_SECRET: 'webhook-secret-value',
+    OAUTH_STATES: memoryKv(),
+    DEVICE_TOKENS: memoryKv(),
+  };
+}
+
+const post = (path: string, body: unknown) =>
+  new Request(`${BASE}${path}`, { method: 'POST', body: JSON.stringify(body) });
+
+async function registerState(env: ReturnType<typeof makeEnv>, state = STATE, challenge?: string) {
+  const response = await worker.fetch(
+    post('/oauth/state', { state, code_challenge: challenge }),
+    env
+  );
+  expect(response.status).toBe(200);
+}
+
+async function callback(env: ReturnType<typeof makeEnv>, state = STATE): Promise<URLSearchParams> {
+  global.fetch = jest
+    .fn()
+    .mockResolvedValue(new Response(JSON.stringify(TOKEN), { status: 200 })) as typeof fetch;
+  const response = await worker.fetch(
+    new Request(`${BASE}/oauth/callback?code=ic-code&state=${state}`),
+    env
+  );
+  const html = await response.text();
+  const link = /veloq:\/\/oauth\/callback\?([^"<]+)/.exec(html);
+  expect(link).not.toBeNull();
+  return new URLSearchParams(link![1].replace(/&amp;/g, '&'));
+}
+
+const redeem = (env: ReturnType<typeof makeEnv>, code: string, verifier: string) => {
+  if (!jest.isMockFunction(global.fetch)) {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify(TOKEN), { status: 200 })) as typeof fetch;
+  }
+  return worker.fetch(post('/oauth/token', { code, code_verifier: verifier }), env);
+};
+
+async function signedInCode(env: ReturnType<typeof makeEnv>): Promise<string> {
+  await registerState(env, STATE, await codeChallengeFor(VERIFIER));
+  const params = await callback(env);
+  return params.get('code')!;
+}
+
+const SECRET = 'a-long-random-webhook-secret-0123456789';
+
+describe('oauthProxyFlow', () => {
+  afterAll(() => {
+    jest.restoreAllMocks();
+  });
+
+  /**
+   * Scenario: sign-in goes through the proxy worker. The app registers a state
+   * and a PKCE challenge, intervals.icu redirects back with a code, the worker
+   * parks that code under a one-time code, and the app redeems it with the
+   * verifier, which is when the worker exchanges it for the token. The webhook route is public and guarded by a shared secret.
+   *
+   * Expected behaviour: the redirect carries a code and never the token; a code
+   * is spent by its first use; a refusal never says which half was wrong; no
+   * client-supplied state can name another kind of key; the webhook refuses a
+   * wrong secret.
+   */
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.restoreAllMocks();
+  });
+
+  describe('the redirect back to the app', () => {
+    it('carries a one-time code and not the access token when a challenge was registered', async () => {
+      const env = makeEnv();
+      await registerState(env, STATE, await codeChallengeFor(VERIFIER));
+
+      const params = await callback(env);
+
+      expect(params.get('code')).toBeTruthy();
+      expect(params.get('state')).toBe(STATE);
+      expect(params.has('access_token')).toBe(false);
+      expect([...params.values()].join(' ')).not.toContain(TOKEN.access_token);
+    });
+
+    it('carries the token only for a build that registered no challenge', async () => {
+      const env = makeEnv();
+      await registerState(env);
+
+      const params = await callback(env);
+
+      expect(params.get('access_token')).toBe(TOKEN.access_token);
+      expect(params.has('code')).toBe(false);
+    });
+  });
+
+  describe('what the worker holds between the callback and the redemption', () => {
+    it("is intervals.icu's code and never the token, and makes no upstream call", async () => {
+      const env = makeEnv();
+      await registerState(env, STATE, await codeChallengeFor(VERIFIER));
+
+      await callback(env);
+
+      expect(global.fetch).not.toHaveBeenCalled();
+      const held = [...env.OAUTH_STATES.entries.values()].join(' ');
+      expect(held).not.toContain(TOKEN.access_token);
+      expect(held).not.toContain(TOKEN.athlete.name);
+      expect(held).toContain('ic-code');
+    });
+  });
+
+  describe('redeeming the code', () => {
+    it("exchanges intervals.icu's code once, only after the verifier matched", async () => {
+      const env = makeEnv();
+      const code = await signedInCode(env);
+      global.fetch = jest
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify(TOKEN), { status: 200 })) as typeof fetch;
+
+      expect((await redeem(env, code, VERIFIER)).status).toBe(200);
+
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      const [url, init] = (global.fetch as jest.Mock).mock.calls[0];
+      expect(url).toBe('https://intervals.icu/api/oauth/token');
+      expect(new URLSearchParams(init.body).get('code')).toBe('ic-code');
+    });
+
+    it('makes no upstream call for a wrong verifier', async () => {
+      const env = makeEnv();
+      const code = await signedInCode(env);
+      global.fetch = jest.fn() as typeof fetch;
+
+      expect((await redeem(env, code, 'w'.repeat(43))).status).toBe(400);
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the request rejects', () => jest.fn().mockRejectedValue(new Error('down'))],
+      [
+        'the answer is not ok',
+        () => jest.fn().mockResolvedValue(new Response('nope', { status: 500 })),
+      ],
+      [
+        'the body is not JSON',
+        () => jest.fn().mockResolvedValue(new Response('<html>', { status: 200 })),
+      ],
+      [
+        'the athlete id is missing',
+        () =>
+          jest
+            .fn()
+            .mockResolvedValue(
+              new Response(JSON.stringify({ access_token: 'leaky-token' }), { status: 200 })
+            ),
+      ],
+    ])('answers 502 without a token and spends the code when %s', async (_case, upstream) => {
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      const env = makeEnv();
+      const code = await signedInCode(env);
+      global.fetch = upstream() as typeof fetch;
+
+      const failed = await redeem(env, code, VERIFIER);
+
+      expect(failed.status).toBe(502);
+      expect(failed.headers.get('Cache-Control')).toBe('no-store');
+      const text = await failed.text();
+      expect(text).not.toContain('leaky-token');
+      expect(JSON.parse(text)).toEqual({ error: 'token_exchange_failed' });
+      expect((await redeem(env, code, VERIFIER)).status).toBe(400);
+    });
+
+    it('hands the token back to the holder of the verifier, uncached', async () => {
+      const env = makeEnv();
+      const code = await signedInCode(env);
+
+      const response = await redeem(env, code, VERIFIER);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
+      expect(await response.json()).toMatchObject({
+        success: true,
+        access_token: TOKEN.access_token,
+        athlete_id: 'i42',
+      });
+    });
+
+    it('works once', async () => {
+      const env = makeEnv();
+      const code = await signedInCode(env);
+
+      expect((await redeem(env, code, VERIFIER)).status).toBe(200);
+      expect((await redeem(env, code, VERIFIER)).status).toBe(400);
+    });
+
+    it('spends the code on a wrong verifier, so a guess cannot be retried', async () => {
+      const env = makeEnv();
+      const code = await signedInCode(env);
+
+      expect((await redeem(env, code, 'w'.repeat(43))).status).toBe(400);
+      expect((await redeem(env, code, VERIFIER)).status).toBe(400);
+    });
+
+    it('answers a wrong verifier, an unknown code and a malformed request without a token', async () => {
+      const env = makeEnv();
+      const code = await signedInCode(env);
+
+      const wrongVerifier = await redeem(env, code, 'w'.repeat(43));
+      const unknownCode = await redeem(env, 'no-such-code', VERIFIER);
+      const badVerifier = await redeem(env, 'no-such-code', 'short');
+
+      for (const refusal of [wrongVerifier, unknownCode, badVerifier]) {
+        expect(refusal.status).toBe(400);
+        expect(refusal.headers.get('Cache-Control')).toBe('no-store');
+        expect(JSON.stringify(await refusal.clone().json())).not.toContain(TOKEN.access_token);
+      }
+      expect(await wrongVerifier.json()).toEqual(await unknownCode.json());
+    });
+
+    it('refuses a body that is not JSON', async () => {
+      const response = await worker.fetch(
+        new Request(`${BASE}/oauth/token`, { method: 'POST', body: 'not json' }),
+        makeEnv()
+      );
+      expect(response.status).toBe(400);
+    });
+  });
+
+  describe('the rate limit', () => {
+    const failingRateCounter = (env: ReturnType<typeof makeEnv>, op: 'get' | 'put') => {
+      const kv = env.OAUTH_STATES;
+      const refuseRate = (key: string) => {
+        if (key.startsWith('rate:')) throw new Error('429 Too Many Requests: one write per second');
+      };
+      if (op === 'get') {
+        kv.get.mockImplementation(async (key) => {
+          refuseRate(key);
+          return kv.entries.get(key) ?? null;
+        });
+      } else {
+        kv.put.mockImplementation(async (key, value) => {
+          refuseRate(key);
+          kv.entries.set(key, value);
+        });
+      }
+    };
+
+    it.each(['get', 'put'] as const)(
+      'lets a valid redemption through when the counter %s rejects',
+      async (op) => {
+        jest.spyOn(console, 'error').mockImplementation(() => undefined);
+        const env = makeEnv();
+        const code = await signedInCode(env);
+        failingRateCounter(env, op);
+
+        const response = await redeem(env, code, VERIFIER);
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ access_token: TOKEN.access_token });
+      }
+    );
+
+    it.each(['get', 'put'] as const)(
+      'registers a state when the counter %s rejects',
+      async (op) => {
+        jest.spyOn(console, 'error').mockImplementation(() => undefined);
+        const env = makeEnv();
+        failingRateCounter(env, op);
+
+        const response = await worker.fetch(post('/oauth/state', { state: STATE }), env);
+
+        expect(response.status).toBe(200);
+        expect(env.OAUTH_STATES.entries.get(`state:${STATE}`)).toBe('valid');
+      }
+    );
+
+    it('keeps a separate budget for redemption, so registering states cannot spend it', async () => {
+      const env = makeEnv();
+      const code = await signedInCode(env);
+      for (let i = 1; i < 10; i++) await registerState(env, `${'r'.repeat(31)}${i}`);
+
+      const eleventh = await worker.fetch(post('/oauth/state', { state: 'q'.repeat(32) }), env);
+      const redemption = await redeem(env, code, VERIFIER);
+
+      expect(eleventh.status).toBe(429);
+      expect(redemption.status).toBe(200);
+    });
+
+    it('refuses the eleventh redemption in a window', async () => {
+      const env = makeEnv();
+      for (let i = 0; i < 10; i++) await redeem(env, `unknown-${i}`, VERIFIER);
+
+      expect((await redeem(env, 'unknown-10', VERIFIER)).status).toBe(429);
+    });
+  });
+
+  describe('the keys one namespace holds', () => {
+    it('gives every key a prefix naming its kind, whatever state the client chooses', async () => {
+      const env = makeEnv();
+      const hostile = ['rate:1.2.3.4', 'dedup:i1:ACTIVITY_UPLOADED:9', 'exchange:xyz'].map(
+        (prefix) => `${prefix}${'z'.repeat(32)}`
+      );
+
+      for (const state of hostile) await registerState(env, state);
+
+      const keys = [...env.OAUTH_STATES.entries.keys()].filter((k) => !k.startsWith('rate:'));
+      expect(keys).toHaveLength(hostile.length);
+      for (const key of keys) expect(key).toMatch(/^state:/);
+      for (const state of hostile) expect(env.OAUTH_STATES.entries.has(state)).toBe(false);
+    });
+
+    it('cannot be used to read a parked exchange as a state', async () => {
+      const env = makeEnv();
+      const code = await signedInCode(env);
+
+      const params = await callback(env, `exchange:${code}`);
+
+      expect(params.get('error')).toBe('invalid_state');
+    });
+  });
+
+  describe('a malformed token response', () => {
+    it('is logged by its shape, never by its contents', async () => {
+      const env = makeEnv();
+      await registerState(env);
+      const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      global.fetch = jest
+        .fn()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ access_token: 'leaky-token' }), { status: 200 })
+        ) as typeof fetch;
+
+      await worker.fetch(new Request(`${BASE}/oauth/callback?code=c&state=${STATE}`), env);
+
+      expect(JSON.stringify(logged.mock.calls)).not.toContain('leaky-token');
+    });
+  });
+
+  describe('the webhook', () => {
+    const webhook = (env: ReturnType<typeof makeEnv>, secret: unknown) =>
+      worker.fetch(post('/webhook/intervals', { secret, events: [] }), env);
+
+    it('accepts its shared secret', async () => {
+      expect((await webhook(makeEnv(), 'webhook-secret-value')).status).toBe(200);
+    });
+
+    it.each([
+      ['a wrong secret of the same length', 'webhook-secret-valuX'],
+      ['a secret sharing only its opening', 'webhook-'],
+      ['an empty string', ''],
+      ['no secret', undefined],
+      ['a non-string', { length: 20 }],
+    ])('refuses %s', async (_case, secret) => {
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      expect((await webhook(makeEnv(), secret)).status).toBe(401);
+    });
+
+    it('decides through the constant-time comparison, whose verdict it obeys', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      const compare = jest.spyOn(secrets, 'secretsMatch').mockResolvedValue(false);
+
+      const refused = await webhook(makeEnv(), 'webhook-secret-value');
+
+      expect(compare).toHaveBeenCalledWith('webhook-secret-value', 'webhook-secret-value');
+      expect(refused.status).toBe(401);
+    });
+  });
+
+  describe('oauth code exchange', () => {
+    // Scenario: sign-in redirected back to the app as
+    // `veloq://oauth/callback?access_token=...`. Android's `singleTask` launch mode
+    // hands that URL to any installed app that registers the `veloq` scheme, so a
+    // second app on the device read the intervals.icu bearer token on every
+    // sign-in.
+    //
+    // Expected behaviour: the redirect carries a one-time code and nothing else
+    // worth having, and the code is redeemed over HTTPS by whoever can produce the
+    // verifier its challenge was made from. A stolen code is useless on its own.
+
+    const VERIFIER = 'a'.repeat(43);
+
+    describe('the code challenge', () => {
+      vaultIt('is the base64url SHA-256 of the verifier, with no padding', async () => {
+        const challenge = await codeChallengeFor(VERIFIER);
+        expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+        expect(challenge).not.toContain('=');
+      });
+
+      it('is the value RFC 7636 gives for its own worked example', async () => {
+        await expect(codeChallengeFor('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk')).resolves.toBe(
+          'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
+        );
+      });
+
+      vaultIt('is the same for the same verifier and different for another', async () => {
+        const [a, b, c] = await Promise.all([
+          codeChallengeFor(VERIFIER),
+          codeChallengeFor(VERIFIER),
+          codeChallengeFor('b'.repeat(43)),
+        ]);
+        expect(a).toBe(b);
+        expect(a).not.toBe(c);
+      });
+    });
+
+    describe('redeeming a code', () => {
+      it('accepts the verifier the challenge was made from', async () => {
+        await expect(verifierMatches(VERIFIER, await codeChallengeFor(VERIFIER))).resolves.toBe(
+          true
+        );
+      });
+
+      it('refuses any other verifier, which is what a stolen code is left with', async () => {
+        await expect(
+          verifierMatches('b'.repeat(43), await codeChallengeFor(VERIFIER))
+        ).resolves.toBe(false);
+      });
+
+      vaultIt('refuses a verifier shorter or longer than RFC 7636 allows', () => {
+        expect(isValidVerifier('a'.repeat(42))).toBe(false);
+        expect(isValidVerifier('a'.repeat(43))).toBe(true);
+        expect(isValidVerifier('a'.repeat(128))).toBe(true);
+        expect(isValidVerifier('a'.repeat(129))).toBe(false);
+      });
+
+      vaultIt('refuses a verifier carrying characters outside the unreserved set', () => {
+        expect(isValidVerifier(`${'a'.repeat(42)}+`)).toBe(false);
+        expect(isValidVerifier(`${'a'.repeat(42)}/`)).toBe(false);
+        expect(isValidVerifier(`${'a'.repeat(39)}-._~`)).toBe(true);
+      });
+
+      it('refuses what is not a string, which an absent field parses to', async () => {
+        const challenge = await codeChallengeFor(VERIFIER);
+        await expect(verifierMatches(undefined, challenge)).resolves.toBe(false);
+        await expect(verifierMatches(null, challenge)).resolves.toBe(false);
+        await expect(verifierMatches({ length: 43 }, challenge)).resolves.toBe(false);
+      });
+
+      it('refuses an absent or empty challenge rather than hashing against one', async () => {
+        await expect(verifierMatches(VERIFIER, undefined)).resolves.toBe(false);
+        await expect(verifierMatches(VERIFIER, '')).resolves.toBe(false);
+      });
+    });
+
+    describe('the one-time code', () => {
+      vaultIt('is base64url and long enough that nothing guesses it', () => {
+        expect(newOpaqueToken()).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      });
+
+      vaultIt('is a different value every time', () => {
+        const seen = new Set(Array.from({ length: 50 }, () => newOpaqueToken()));
+        expect(seen.size).toBe(50);
+      });
+    });
+  });
+});
+
+describe('oauthProxyKeys', () => {
+  describe('oauth state key namespace', () => {
+    // Scenario: one KV namespace holds three kinds of key. The rate limiter writes
+    // `rate:<ip>`, the webhook dedupe writes `dedup:<athlete>:<type>:<id>` and the
+    // PKCE exchange writes `exchange:<code>`, but the OAuth `state` was stored
+    // under the raw client-supplied string. A client choosing its own state can
+    // therefore write or read either of the other two.
+    //
+    // Expected behaviour: every key in the namespace carries a prefix that says
+    // what it is, the state included, so no client-supplied value can name
+    // another kind of key.
+
+    describe('the OAuth state key', () => {
+      it('carries a prefix of its own', () => {
+        expect(stateKey('abc')).toBe('state:abc');
+      });
+
+      it('cannot be made to name a rate-limit, dedupe or exchange key', () => {
+        expect(stateKey('rate:1.2.3.4')).toBe('state:rate:1.2.3.4');
+        expect(stateKey('dedup:i1:ACTIVITY:9')).toBe('state:dedup:i1:ACTIVITY:9');
+        expect(stateKey('exchange:xyz')).toBe('state:exchange:xyz');
+      });
+    });
+
+    describe('the app manifest', () => {
+      const appJson = JSON.parse(readFileSync(resolve(__dirname, '../../../app.json'), 'utf8')) as {
+        expo: Record<string, unknown>;
+      };
+
+      /// expo-camera's plugin defaults `recordAudioAndroid` to true, and with no
+      /// entry in app.json a prebuild wrote RECORD_AUDIO into the manifest. The
+      /// only camera use is the QR scanner, which records nothing.
+      vaultIt('turns off the camera plugin audio permission', () => {
+        const plugins = appJson.expo.plugins as (string | [string, Record<string, unknown>])[];
+        const camera = plugins.find((p) => Array.isArray(p) && p[0] === 'expo-camera');
+        expect(camera).toBeDefined();
+        expect((camera as [string, Record<string, unknown>])[1]).toEqual({
+          recordAudioAndroid: false,
+        });
+      });
+
+      /// Passkeys are out of the app, so it claims no domain. An Associated Domains
+      /// entry needs a matching entitlement in every provisioning profile, and the
+      /// iOS release signing check refuses a profile that lacks one.
+      vaultIt('declares no associated domain', () => {
+        expect((appJson.expo.ios as Record<string, unknown>).associatedDomains).toBeUndefined();
+      });
+    });
+  });
+
+  describe('webhook dedupe timestamp', () => {
+    // Scenario: wellness, fitness and sport-settings events carry no activity, so
+    // a key built from athlete, type and activity alone is the same for every such
+    // event in the dedupe window. A weight entry at 07:00 and an HRV entry at
+    // 07:03 then read as one event delivered twice, and the second sends no push.
+    //
+    // Expected behaviour: the event timestamp is part of the key, so two distinct
+    // events differ while a re-delivery of one event still matches itself.
+
+    describe('the webhook dedupe key', () => {
+      it('separates two events of one type with no activity', () => {
+        const weight = dedupeKey('i123', 'WELLNESS_UPDATED', undefined, '2026-10-10T07:00:00Z');
+        const hrv = dedupeKey('i123', 'WELLNESS_UPDATED', undefined, '2026-10-10T07:03:00Z');
+        expect(weight).not.toBe(hrv);
+      });
+
+      it('separates two analyses of one activity', () => {
+        const first = dedupeKey('i123', 'ACTIVITY_ANALYZED', '9001', '2026-10-10T07:00:00Z');
+        const second = dedupeKey('i123', 'ACTIVITY_ANALYZED', '9001', '2026-10-10T07:02:00Z');
+        expect(first).not.toBe(second);
+      });
+
+      it('matches a re-delivery of the same event', () => {
+        const delivered = dedupeKey('i123', 'ACTIVITY_UPLOADED', '9001', '2026-10-10T07:00:00Z');
+        const redelivered = dedupeKey('i123', 'ACTIVITY_UPLOADED', '9001', '2026-10-10T07:00:00Z');
+        expect(redelivered).toBe(delivered);
+      });
+
+      vaultIt('stays stable when the event has no timestamp', () => {
+        const once = dedupeKey('i123', 'FITNESS_UPDATED', undefined, undefined);
+        const twice = dedupeKey('i123', 'FITNESS_UPDATED', undefined, undefined);
+        expect(once).toBe(twice);
+        expect(once).toBe('dedup:i123:FITNESS_UPDATED:none:none');
+      });
+    });
+  });
+});
+
+/**
+ * Scenario: the webhook endpoint is a public route and it compared the shared
+ * secret with `!==`, which returns as soon as two characters differ. How long
+ * the comparison takes then says how much of a guess was right.
+ *
+ * Expected behaviour: the comparison takes the same path whatever the input,
+ * and refuses anything that is not a matching string. A timing measurement is
+ * not the test here: it would measure the machine rather than the code.
+ */
+
+describe('comparing the webhook secret', () => {
+  it('accepts the secret itself', async () => {
+    await expect(secretsMatch(SECRET, SECRET)).resolves.toBe(true);
+  });
+
+  it('refuses a wrong secret of the same length', async () => {
+    const wrong = `${SECRET.slice(0, -1)}X`;
+    expect(wrong).toHaveLength(SECRET.length);
+    await expect(secretsMatch(wrong, SECRET)).resolves.toBe(false);
+  });
+
+  vaultIt('refuses a wrong secret that shares its opening', async () => {
+    await expect(secretsMatch(SECRET.slice(0, 10), SECRET)).resolves.toBe(false);
+  });
+
+  it('refuses an empty string, which an absent field parses to', async () => {
+    await expect(secretsMatch('', SECRET)).resolves.toBe(false);
+  });
+
+  it('refuses what is not a string at all', async () => {
+    await expect(secretsMatch(undefined, SECRET)).resolves.toBe(false);
+    await expect(secretsMatch(null, SECRET)).resolves.toBe(false);
+    await expect(secretsMatch({ length: 38 }, SECRET)).resolves.toBe(false);
+  });
+});

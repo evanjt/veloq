@@ -1,1 +1,0 @@
-FTP-weergave gecorrigeerd: gebruikt nu huidige sportinstellingen. Seizoensvergelijking balkenvolgorde gecorrigeerd (vorig links, huidig rechts). Zwemtempo als min/100m. Herontworpen sectie-trimmer met precisieschuif, stapknoppen en haptische feedback. Kaart vergroot tijdens bewerken. Dubbele clusternummers en kaartstabiliteit verbeterd.

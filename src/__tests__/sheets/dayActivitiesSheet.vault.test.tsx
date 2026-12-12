@@ -9,7 +9,8 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
-import DayActivitiesSheet, { type DayActivitiesInput } from '@/app/sheets/day-activities';
+import DayActivitiesSheet from '@/app/sheets/day-activities';
+import type { DayActivitiesInput } from '@/features/activity';
 import { rootScreenLayout } from '@/shared/ui/rootScreenLayout';
 import { openSheet } from '@/shared/app/sheetRequest';
 import { sheetScrollPlacement } from '../__shared__/sheetScrollPlacement';
@@ -98,7 +99,7 @@ const SAME_NAMES: DayActivitiesInput = {
 const EMOJI = /\p{Extended_Pictographic}/u;
 
 async function open(input: DayActivitiesInput = INPUT) {
-  const result = openSheet<DayActivitiesInput, string>('sheets/day-activities', input);
+  const result = openSheet('sheets/day-activities', input);
   mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
   await render(
     rootScreenLayout({ route: { name: 'sheets/day-activities' }, children: <DayActivitiesSheet /> })
@@ -124,10 +125,17 @@ describe('day activities sheet', () => {
     expect(mockBack).toHaveBeenCalledTimes(1);
   });
 
-  it('shows a load only for an activity that has one', async () => {
+  it('shows a load only for an activity that has one, in its own value', async () => {
     await open();
-    expect(screen.getByTestId('day-activity-a1')).toHaveTextContent(/Training load 80/);
-    expect(screen.getByTestId('day-activity-a2')).not.toHaveTextContent(/Training load/);
+    expect(screen.getByTestId('day-activity-load-a1')).toHaveTextContent(/^80$/);
+    expect(screen.queryByTestId('day-activity-load-a2')).toBeNull();
+  });
+
+  it('keeps the load out of the caption, which holds the time, duration and distance', async () => {
+    await open();
+    expect(screen.getByTestId('day-activity-a1')).not.toHaveTextContent(/Training load/);
+    expect(screen.getByTestId('day-activity-a1')).toHaveTextContent(/7:05/);
+    expect(screen.getByTestId('day-activity-a1')).toHaveTextContent(/1:00:00/);
   });
 
   it('marks each sport with its icon and never with an emoji', async () => {

@@ -175,24 +175,16 @@ jobs:
       # One toolchain across the three Rust jobs, the one
       # rust-toolchain.toml at the repository root names, so the caches share
       # content. A Jest test fails when a pin here drifts from that file.
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@fb523f40495206854c36b250850817ae0f83e3d1 # 1.99.0
-
       # Every leg restores the one cache. Only leg 1 saves it on main, so the
       # three legs do not write the same key in a race.
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Setup Rust
+        uses: ./.github/actions/setup-rust-host
         with:
-          workspaces: modules/veloqrs/rust
-          key: test
-          # Pull requests read main's cache and write none, so they cannot evict it.
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.partition == 1 }}
-          cache-on-failure: true
-
-      - name: Install nextest
-        uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
-        with:
-          tool: nextest
+          cache-key: test
+          # The Vault workflow restores this cache under the same key, so the key carries no job id.
+          add-job-id-key: false
+          save-if: ${{ matrix.partition == 1 }}
+          nextest: true
 
       # veloqrs only. tracematch runs its own suite, the GeoLife corpus and
       # the synthetic lane in its own CI on the pinned sha, so repeating them
@@ -226,6 +218,8 @@ jobs:
       # no partition above runs them. `vault` adds the digest known answers. The
       # engine's own tests drive the Rust example client against the phone's side.
       # `discover` browses for a test responder on the loopback interface.
+      # veloq-unseal compiles the engine's seal sources under its own cfg, so an
+      # edit there that breaks that build is seen here rather than on a release tag.
       - name: Run link crate and example client tests
         if: matrix.partition == 1
         working-directory: modules/veloqrs/rust
@@ -233,6 +227,34 @@ jobs:
           cargo test -p veloq-link --features client,discover,vault
           cargo test -p veloq-link-example
           cargo test -p veloq-cli --features vault
+          cargo test -p veloq-unseal
+
+      # The Go and Node example clients have unit suites of their own: the
+      # protocol, the held reads and the endpoints. Node reads its major from
+      # .nvmrc and imports only its own modules, so it installs nothing.
+      - name: Set up Go
+        if: matrix.partition == 1
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: modules/veloqrs/rust/veloqrs/examples/link/go/go.mod
+          cache: false
+
+      - name: Run Go link example client tests
+        if: matrix.partition == 1
+        working-directory: modules/veloqrs/rust/veloqrs/examples/link/go
+        run: go test ./...
+
+      - name: Set up Node
+        if: matrix.partition == 1
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Run Node link example client tests
+        if: matrix.partition == 1
+        working-directory: modules/veloqrs/rust/veloqrs/examples/link/node
+        run: node --test
 
       # The import crate is what a computer scans a collection with, so it has to
       # build and pass with no engine behind it. `cargo test -p` builds only the
@@ -289,29 +311,21 @@ jobs:
       # Pinned to rust-toolchain.toml at the repository root, which is the
       # release the tree is formatted with. Bump both with a fresh `cargo fmt`.
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@fb523f40495206854c36b250850817ae0f83e3d1 # 1.99.0
+        uses: ./.github/actions/setup-rust-host
         with:
           components: rustfmt, clippy
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: modules/veloqrs/rust
-          key: lint
-          # Pull requests read main's cache and write none, so they cannot evict it.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
+          cache-key: lint
 
       - name: Check formatting
         working-directory: modules/veloqrs/rust
-        run: cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-example -p veloq-cli -p veloq-python --check
+        run: cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-example -p veloq-cli -p veloq-python -p veloq-unseal --check
 
       # Every target and feature, so a test, bench or example is linted too.
       # This is also the bench type-check: clippy over all targets compiles
       # every bench without linking it, which `cargo check --benches` did.
       - name: Clippy
         working-directory: modules/veloqrs/rust
-        run: cargo clippy -p veloqrs -p veloq-link -p veloq-import -p veloq-link-example -p veloq-cli -p veloq-python --all-targets --all-features -- -D warnings
+        run: cargo clippy -p veloqrs -p veloq-link -p veloq-import -p veloq-link-example -p veloq-cli -p veloq-python -p veloq-unseal --all-targets --all-features -- -D warnings
 
   # Every check that needs only node_modules, behind one install. They were four
   # jobs across two workflows, each paying its own checkout and npm ci, and one
@@ -336,7 +350,7 @@ jobs:
 
       - name: Type check
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: npx tsc -b
+        run: npm run typecheck
 
       - name: Lint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -394,16 +408,9 @@ jobs:
         uses: ./.github/actions/npm-ci
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@fb523f40495206854c36b250850817ae0f83e3d1 # 1.99.0
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        uses: ./.github/actions/setup-rust-host
         with:
-          workspaces: modules/veloqrs/rust
-          key: verify-bindings
-          # Pull requests read main's cache and write none, so they cannot evict it.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
+          cache-key: verify-bindings
 
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y clang-format
@@ -414,8 +421,10 @@ jobs:
         working-directory: oauth-proxy
         run: npm ci
 
+      # The format check is JS Checks' step: every change to a path it reads runs that job, so the
+      # guards run here alone.
       - name: Run guard scripts and verify bindings
-        run: npm run audit
+        run: node scripts/run-guards.mjs --set all
         env:
           GUARD_WORKERS: 2
 

@@ -1,0 +1,17 @@
+# The onFlowComplete step of a flow that signs the session out. When the flow
+# ends on the login screen, enters demo mode again and waits for home.
+
+appId: ${APP_ID}
+---
+- runFlow:
+    when:
+      visible:
+        id: "login-screen"
+    commands:
+      - tapOn:
+          id: "login-demo-button"
+      - extendedWaitUntil:
+          visible:
+            id: "home-screen"
+          timeout: 15000
+          optional: true

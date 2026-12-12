@@ -1,6 +1,7 @@
 export { BodyPairWithLoupe } from './components/BodyPairWithLoupe';
 export { ExercisePicker, type ExercisePickerSheetInput } from './components/ExercisePicker';
 export { ExerciseTable } from './components/ExerciseTable';
+export { ExerciseSourceInfo, type ExerciseSourceInfoInput } from './components/ExerciseSourceInfo';
 export { MuscleGroupView } from './components/MuscleGroupView';
 export { StrengthActivityCard, type StrengthCardData } from './components/StrengthActivityCard';
 export { StrengthCardBodies } from './components/StrengthCardBodies';
@@ -18,7 +19,6 @@ export {
   useStrengthScreenData,
   useStrengthTabState,
 } from './hooks/useStrengthScreenData';
-export { generateStrengthInsights } from './hooks/strengthInsights';
 export { STRENGTH_PERIODS, strengthPeriodOf } from './periods';
 
 export { BODY_INTRINSIC_W } from './lib/bodyScale';

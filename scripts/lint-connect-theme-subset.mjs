@@ -7,13 +7,11 @@
 // `--root <dir>` points the check at another tree, for the guard's own test.
 
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { trackedText } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const i = process.argv.indexOf('--root');
-const ROOT = i === -1 ? join(HERE, '..') : resolve(process.argv[i + 1]);
+const ROOT = guardRoot(import.meta.url);
 const SUBSET = 'web/connect/theme.ts';
 const NATIVE = /^(react-native($|\/)|react-native-paper|react-native-reanimated|expo($|-|\/))/;
 const IMPORT = /^\s*(import|export)\s+(?!type\b)[^;]*?from\s+'([^']+)'|^\s*import\s+'([^']+)'/gms;

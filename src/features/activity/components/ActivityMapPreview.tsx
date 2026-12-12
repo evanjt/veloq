@@ -21,7 +21,7 @@ import {
   type TerrainSnapshotWebViewRef,
 } from '@/features/maps';
 import { elevatedGround } from '@/shared/ui/elevatedGround';
-import { StaticCompassArrow, Spinner } from '@/shared/ui';
+import { StaticCompassArrow, Spinner, useLargeText } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { useIsOnline } from '@/shared/app/NetworkContext';
 import { useReconnect } from '@/shared/app/useRetryTriggers';
@@ -31,7 +31,11 @@ import { isWithinPreviewRange, onPreviewRangeChange } from '../lib/previewRange'
 import { mapPreviewState, tracksOwed } from '../lib/mapPreviewState';
 import { useTheme } from '@/shared/app';
 import { colorWithOpacity, iconSize, layout, opacity, spacing } from '@/theme';
-import { CARD_FIT_INSET, CARD_FOOTER_CLEARANCE } from '@/features/activity/lib/cardLayout';
+import {
+  CARD_FIT_INSET,
+  CARD_FIT_INSET_CLEAR,
+  CARD_FOOTER_CLEARANCE,
+} from '@/features/activity/lib/cardLayout';
 import type { FeedCard } from '@/types';
 import { toActivityType } from '@/types';
 import { terrain3DModeFor } from '../lib/terrain3DModeFor';
@@ -65,6 +69,8 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
   // Read focus locally so a tab switch re-renders only this leaf preview, not the
   // whole ActivityCard. The snapshot effect below defers requests when unfocused.
   const screenFocused = useIsFocused();
+  // The large-text card draws its header and stats outside the map.
+  const fitInset = useLargeText() ? CARD_FIT_INSET_CLEAR : CARD_FIT_INSET;
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const { getStyleForActivity, getTerrain3DMode, hasActivityOverride, getActivityCamera } =
@@ -251,7 +257,7 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
       activityId: activity.id,
       coordinates: lngLatCoords,
       camera: snapshotCamera,
-      fitInset: CARD_FIT_INSET,
+      fitInset,
       cameraPinned,
       mapStyle,
       flat: flat || !downgraded,
@@ -278,6 +284,7 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
     inRange,
     brokenImages,
     reconnects,
+    fitInset,
   ]);
 
   if (__DEV__ && mapPreviewStart && index < 3) {

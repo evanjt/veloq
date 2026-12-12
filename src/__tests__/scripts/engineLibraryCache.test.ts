@@ -182,6 +182,37 @@ it('builds again when a file only a build script can read changes', () => {
   expect(bindings(second).toString()).toContain(path.join(second, 'rust'));
 });
 
+vaultIt('takes a corpus file out of the key, so a changed corpus file is a cache hit', () => {
+  const first = tree('first');
+  const second = tree('second');
+  for (const root of [first, second]) {
+    fs.mkdirSync(path.join(root, 'rust/tracematch/geolife'), { recursive: true });
+  }
+  fs.writeFileSync(path.join(first, 'rust/tracematch/geolife/track.plt'), 'corpus a\n');
+  fs.writeFileSync(path.join(second, 'rust/tracematch/geolife/track.plt'), 'corpus b\n');
+  expect(generate(first).status).toBe(0);
+
+  expect(generate(second).status).toBe(0);
+
+  expect(buildCount()).toBe(1);
+  expect(bindings(second).equals(bindings(first))).toBe(true);
+});
+
+it('still builds when a file in the tracematch crate changes', () => {
+  const first = tree('first');
+  const second = tree('second');
+  for (const root of [first, second]) {
+    fs.mkdirSync(path.join(root, 'rust/tracematch/src'), { recursive: true });
+  }
+  fs.writeFileSync(path.join(first, 'rust/tracematch/src/lib.rs'), 'pub fn track() {}\n');
+  fs.writeFileSync(path.join(second, 'rust/tracematch/src/lib.rs'), 'pub fn track() { run() }\n');
+  expect(generate(first).status).toBe(0);
+
+  expect(generate(second).status).toBe(0);
+
+  expect(buildCount()).toBe(2);
+});
+
 vaultIt(
   'builds once for trees that miss together, and the rest take that build',
   async () => {

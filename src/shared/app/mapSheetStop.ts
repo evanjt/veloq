@@ -71,7 +71,7 @@ export function mapSheetStopName(stop: number): 'peek' | 'half' | 'full' {
  * `next` is the handle tap, which steps up and wraps Full to Peek. `up` and `down` are a
  * slider's increment and decrement, which stop at either end.
  */
-export type StopDirection = 'next' | 'up' | 'down';
+type StopDirection = 'next' | 'up' | 'down';
 
 export function nextStop(stop: number, direction: StopDirection): number {
   if (direction === 'next') return stop >= MAP_SHEET_FULL_STOP ? MAP_SHEET_PEEK_STOP : stop + 1;
@@ -79,13 +79,13 @@ export function nextStop(stop: number, direction: StopDirection): number {
   return Math.max(stop - 1, MAP_SHEET_PEEK_STOP);
 }
 
-export interface MapSheetStopState {
+interface MapSheetStopState {
   stop: number;
   /** The stop a tool found on entry, which leaving it restores, or null outside a tool. */
   toolReturn: number | null;
 }
 
-export type MapSheetStopAction =
+type MapSheetStopAction =
   | { type: 'detent'; index: number; isStable: boolean }
   | { type: 'requested'; stop: number }
   | { type: 'toolEntered' }
@@ -123,7 +123,7 @@ export function mapSheetStopReducer(
 }
 
 /** Presents the sheet again resting at `stop`, or puts it away for a tool given null. */
-export type MapSheetPresenter = (stop: number | null) => void;
+type MapSheetPresenter = (stop: number | null) => void;
 
 interface MapSheetStops {
   sheets: Record<string, MapSheetStopState>;
@@ -188,7 +188,7 @@ export function requestSheetStop(key: string, stop: number): void {
 }
 
 /** The ways to move a sheet and report it, none of which subscribes to the stop. */
-export interface MapSheetStopActions {
+interface MapSheetStopActions {
   /** The sheet's `onSheetDetentChanged`, taking the stop it settled at. */
   onDetentChanged(event: { index: number; isStable: boolean }): void;
   /** Moves the sheet to a stop, and does nothing when it already rests there. */
@@ -205,7 +205,7 @@ export interface MapSheetStopActions {
   leaveTool(): void;
 }
 
-export interface MapSheetStop extends MapSheetStopActions {
+interface MapSheetStop extends MapSheetStopActions {
   /** The stop the sheet rests at. */
   stop: number;
   /** Whether a tool runs on the map, with the sheet put away. */

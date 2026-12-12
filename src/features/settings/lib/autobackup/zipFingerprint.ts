@@ -6,6 +6,8 @@
 import * as Crypto from 'expo-crypto';
 import { File } from 'expo-file-system';
 
+import { toHex } from '@/shared/format/hex';
+
 export interface ZipFingerprint {
   sha256: string;
   size: number;
@@ -14,6 +16,6 @@ export interface ZipFingerprint {
 export async function zipFingerprint(uri: string): Promise<ZipFingerprint> {
   const bytes = await new File(uri).bytes();
   const digest = new Uint8Array(await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, bytes));
-  const sha256 = Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+  const sha256 = toHex(digest);
   return { sha256, size: bytes.length };
 }

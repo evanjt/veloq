@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
@@ -6,8 +6,20 @@ import type { SharedValue } from 'react-native-reanimated';
 
 import { useTheme } from '@/shared/app';
 import { useSource } from '@/shared/app/source/useSource';
-import { spacing, opacity, stroke, typography, themedStyles, type Palette } from '@/theme';
+import { PERIOD_LABEL_KEYS } from '@/shared/app/period';
+import type { TimeRange } from '@/shared/app/timeRange';
+import {
+  chartHeight,
+  spacing,
+  opacity,
+  stroke,
+  typography,
+  themedStyles,
+  type Palette,
+} from '@/theme';
 import { ChartCard } from '@/shared/ui/ChartCard';
+import { InfoButton } from '@/shared/ui/InfoButton';
+import { useChartColors } from '@/shared/charts';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { HeldRender } from '@/shared/ui/HeldRender';
 import type { DayLoad, RangeCoverage } from 'veloqrs';
@@ -15,9 +27,12 @@ import type { DayActivity } from '@/features/activity/light';
 import type { WellnessData } from '@/types';
 import { FitnessChart, FormZoneChart, ActivityDotsChart } from '..';
 import type { EftpChange } from '../../lib/eftpChanges';
+import { fitnessExplanation } from '../../lib/fitnessExplanation';
 
 interface FitnessChartCardProps {
   wellness: WellnessData[];
+  /** The range the charts draw, named in the Show data sheet. */
+  timeRange: TimeRange;
   /** Whether wellness was downloaded for the range drawn. */
   wellnessCoverage: RangeCoverage;
   /** Every activity of the longest span, oldest first. */
@@ -38,6 +53,9 @@ interface FitnessChartCardProps {
   onRetry?: () => void;
   /** The wellness drawn is the previous range's, kept on screen while the new range is read. */
   held?: boolean;
+  /** The fitness and fatigue days in effect today, null when the read gave none. */
+  fitnessDays?: number | null;
+  fatigueDays?: number | null;
 }
 
 export const FitnessChartCard = React.memo(function FitnessChartCard({
@@ -55,10 +73,29 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
   readError,
   onRetry,
   held = false,
+  fitnessDays = null,
+  fatigueDays = null,
+  timeRange,
 }: FitnessChartCardProps) {
   const { t } = useTranslation();
+  const periodLabel = t(PERIOD_LABEL_KEYS.short[timeRange]);
   const { isDark } = useTheme();
-  const fromGarmin = useSource()?.id === 'garmin';
+  const source = useSource();
+  const fromGarmin = source?.id === 'garmin';
+  const chartColors = useChartColors();
+  const about = (
+    <InfoButton
+      testID="fitness-about-button"
+      title={t('fitnessScreen.understandingMetrics')}
+      explanation={fitnessExplanation(t, {
+        fitnessDays,
+        fatigueDays,
+        sourceId: source?.id ?? null,
+        links: source?.links ?? null,
+        colors: chartColors,
+      })}
+    />
+  );
   const provenanceStyle = themedStyles(makeProvenanceStyle, isDark).provenance;
   const importsLine = [
     countedImports > 0 ? t('fitnessScreen.importsCounted', { count: countedImports }) : null,
@@ -66,17 +103,15 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
   ]
     .filter((clause) => clause != null)
     .join(' ');
-  // The plots stack on one date axis, so each leaves the widest value-axis gutter's width on its left.
-  const [gutterWidth, setGutterWidth] = useState(0);
-  const onAxisWidth = useCallback(
-    (width: number) => setGutterWidth((prev) => Math.max(prev, Math.ceil(width))),
-    []
-  );
 
   if (readError != null && onRetry) {
     return (
       <View style={styles.chartFrame}>
-        <ChartCard blockId="fitness-chart" title={t('fitnessScreen.fitnessAndFatigue')}>
+        <ChartCard
+          blockId="fitness-chart"
+          title={t('fitnessScreen.fitnessAndFatigue')}
+          accessory={about}
+        >
           <ErrorState
             variant="inline"
             error={readError}
@@ -90,7 +125,11 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
 
   return (
     <View style={styles.chartFrame}>
-      <ChartCard blockId="fitness-chart" title={t('fitnessScreen.fitnessAndFatigue')}>
+      <ChartCard
+        blockId="fitness-chart"
+        title={t('fitnessScreen.fitnessAndFatigue')}
+        accessory={about}
+      >
         {fromGarmin ? (
           <Text testID="fitness-provenance" style={provenanceStyle}>
             {t('fitnessScreen.provenanceGarmin')}
@@ -105,14 +144,13 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
           data={wellness}
           coverage={wellnessCoverage}
           markers={eftpChanges}
-          height={220}
+          plotHeight={chartHeight.trend}
           selectedDate={selectedDate}
           sharedSelectedIdx={sharedSelectedIdx}
           onDateSelect={onDateSelect}
           onInteractionChange={onInteractionChange}
           held={held}
-          axisMinWidth={gutterWidth}
-          onAxisWidth={onAxisWidth}
+          periodLabel={periodLabel}
         />
 
         <View
@@ -124,12 +162,12 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
               data={wellness}
               activities={loadDots}
               dailyLoads={dailyLoads}
-              height={32}
-              gutterWidth={gutterWidth}
+              height={chartHeight.strip}
               selectedDate={selectedDate}
               sharedSelectedIdx={sharedSelectedIdx}
               onDateSelect={onDateSelect}
               onInteractionChange={onInteractionChange}
+              periodLabel={periodLabel}
             />
           </HeldRender>
         </View>
@@ -140,14 +178,13 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
         >
           <FormZoneChart
             data={wellness}
-            height={140}
+            height={chartHeight.glance}
             selectedDate={selectedDate}
             sharedSelectedIdx={sharedSelectedIdx}
             onDateSelect={onDateSelect}
             onInteractionChange={onInteractionChange}
             held={held}
-            axisMinWidth={gutterWidth}
-            onAxisWidth={onAxisWidth}
+            periodLabel={periodLabel}
           />
         </View>
       </ChartCard>

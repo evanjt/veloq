@@ -32,7 +32,7 @@ const DAY_SECONDS = 86_400;
 export const hasPowerZones = (sport: ScopeSport): boolean => sport === 'Ride';
 
 /** The sport family the feed filters a scope sport by. */
-export const FAMILY_OF: Record<ScopeSport, SportFamily> = {
+const FAMILY_OF: Record<ScopeSport, SportFamily> = {
   Ride: 'ride',
   Run: 'run',
   Swim: 'water',
@@ -83,7 +83,7 @@ export function zonesAsk(choices: ZonesChoices, now: Date): Ask {
 
 /** The last second of the bucket that starts at `startTs`, held inside the series' window. */
 function bucketEnd(choices: ZonesChoices, window: Ask, startTs: number): number {
-  const start = new Date(startTs * 1000);
+  const start = new Date(startTs * 1000); // true-instant: wall-clock digits stored as UTC, read through getUTC fields
   const next =
     choices.bucket === 'week'
       ? startTs + 7 * DAY_SECONDS

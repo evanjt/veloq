@@ -22,63 +22,45 @@
 export {
   ActivityCard,
   ActivityCardContextMenu,
-  ActivityChartsSection,
-  ActivityRoutesSection,
   ActivityZonesCard,
   ActivityDetailLoading,
-  ActivityDetailReadFailed,
-  ActivitySectionsSection,
   SkylineBar,
   StatDetailSheet,
 } from './components';
 export type { StatDetail } from './components';
 
-export { fixtures } from '@/shared/demo/activity/activities';
-export type { ApiWellness } from '@/shared/demo/activity/types';
-
 export {
-  useActivity,
   useActivityBoundsCache,
-  useActivityIntervals,
   useActivitySectionHighlights,
-  useActivityStreams,
-  useActivityDetailStreams,
-  useDetailCoordinates,
   useFeedSearch,
   useInfiniteActivities,
-  useSectionOverlays,
 } from './hooks';
-export { useActivityDetailData } from './hooks/useActivityDetailData';
 
 export type { ChartConfig, ChartTypeId } from './lib/chartConfig';
-export { FEED_GROUPS } from './lib/feedActivityGroups';
 export {
   activityEditForm,
   activityEditOf,
   isActivityEdited,
-  openActivityEditSheet,
+  saveActivityEdit,
 } from './lib/activityEdit';
-export type { ActivityEditForm, ActivityEditSheetInput } from './lib/activityEdit';
-export { feedRangeForPreset, sameFeedRange } from './lib/feedRange';
-export type { FeedRange, FeedRangePreset } from './lib/feedRange';
+export type { ActivityEditSheetInput } from './lib/activityEdit';
+export type { FeedRange } from './lib/feedRange';
 export { useRangeActivities } from './hooks/useActivities';
-export { FeedFilterChips } from './components/FeedFilterChips';
 export { FeedRemoteSearch } from './components/FeedRemoteSearch';
 export { shouldOfferRemoteSearch } from './lib/remoteSearch';
 export { FeedFilterPanel, useFeedFilterChips } from './components/FeedFilterPanel';
 export { useFeedFilterBounds } from './hooks/useFeedFilterBounds';
+export { useLibraryLabels, refreshLibraryLabels } from './hooks/useLibraryLabels';
 export { storableTimeStreams } from '@/shared/demo/activity/streams';
-export { isFeedFiltered, isFeedSearch } from './lib/feedFilter';
+export { isFeedFiltered, isFeedSearch, toggleFeedLabel } from './lib/feedFilter';
 export type { NumericRange } from './lib/feedFilter';
-export { CARD_MARGIN, SECONDARY_ROW_SLOP } from './lib/cardLayout';
+export { CARD_HEIGHT, CARD_MARGIN, SECONDARY_ROW_SLOP } from './lib/cardLayout';
 export {
   activityEnergyAndWeatherLabels,
   activitySecondaryStatLabels,
 } from './lib/activityCardA11yLabel';
 export type { FeedGroup } from './lib/feedActivityGroups';
-export { groupSectionEncounters, sectionRowLabels } from './lib/groupSectionEncounters';
 export type { DecouplingSource } from './lib/decoupling';
-export type { SectionEncounterGroup } from './lib/groupSectionEncounters';
 export { setVisibleRange } from './lib/previewRange';
 export { createScrollHold } from './lib/feedScrollHold';
 export { activityExportAvailability } from './lib/activityExportAvailability';
@@ -89,3 +71,6 @@ export { loadActivityDetailScreenContent } from './loadActivityDetailScreenConte
 export type { ActivityDetailScreenContentProps } from './components/ActivityDetailScreenContent';
 export { activityLaneLabels } from './lib/activityLayout';
 export { CHART_CONFIGS } from './lib/chartConfig';
+export { applyActivityLabels, labelSheetModel } from './lib/activityLabels';
+export type { ActivityLabelsSheetInput } from './lib/activityLabels';
+export type { DayActivitiesInput } from './lib/dayActivitiesSheet';

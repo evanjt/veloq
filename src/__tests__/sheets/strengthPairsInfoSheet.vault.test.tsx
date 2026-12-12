@@ -50,14 +50,23 @@ describe('the strength pairs info sheet', () => {
     expect(screen.queryByTestId('strength-pairs-info-sheet')).toBeNull();
   });
 
-  it('lists every pair and both threshold lines', async () => {
+  it('lists every pair and a table of the three bands', async () => {
     await render(<StrengthPairsInfoSheet />);
     const sheet = within(screen.getByTestId('strength-pairs-info-sheet'));
     expect(sheet.getByText(i18n.t('strength.pairsInfoTitle'))).toBeTruthy();
     for (const { label } of listBalancePairNames(i18n.t.bind(i18n) as never)) {
       expect(sheet.getByText(`• ${label}`)).toBeTruthy();
     }
-    expect(sheet.getByText(i18n.t('strength.pairsInfoThresholds'))).toBeTruthy();
+    const bands = within(sheet.getByTestId('strength-pairs-bands'));
+    expect(bands.getAllByTestId('strength-pairs-band-row')).toHaveLength(3);
+    const labels = [
+      'insights.strengthBalance.bandLow',
+      'insights.strengthBalance.bandMiddle',
+      'insights.strengthBalance.bandHigh',
+    ] as const;
+    for (const label of labels) {
+      expect(bands.getByText(i18n.t(label))).toBeTruthy();
+    }
     expect(sheet.getByText(i18n.t('strength.pairsInfoMinSignal'))).toBeTruthy();
   });
 

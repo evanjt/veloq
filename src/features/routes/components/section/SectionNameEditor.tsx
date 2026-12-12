@@ -39,8 +39,13 @@ export function SectionNameEditor({
   const label = t('sections.sectionNamePlaceholder');
 
   const handleStart = useCallback(() => {
-    void openRenameSheet({ label, initial: startText, save: onSaveName });
-  }, [label, onSaveName, startText]);
+    void openRenameSheet({
+      title: t('sections.renameTitle'),
+      label,
+      initial: startText,
+      save: onSaveName,
+    });
+  }, [label, onSaveName, startText, t]);
 
   return (
     <HeroNameRow

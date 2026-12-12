@@ -75,6 +75,7 @@ function running(config = TRIAL): RunState {
     generation: state.generation,
     outcome: 'started',
     retryAtMs: null,
+    hold: null,
   }).state;
 }
 
@@ -109,7 +110,12 @@ describe('the detection lab run', () => {
       progress: { state: 'running', phase: 'detecting', completed: 3, total: 12, percent: 25 },
     });
     expect(asks(polled.effects)).toEqual(['progress']);
-    expect(polled.state.progress).toEqual({ phase: 'detecting', percent: 25 });
+    expect(polled.state.progress).toEqual({
+      phase: 'detecting',
+      percent: 25,
+      completed: 3,
+      total: 12,
+    });
     state = polled.state;
     const complete = labStep(state, {
       type: 'progress',
@@ -138,7 +144,13 @@ describe('the detection lab run', () => {
         progress: { state: 'cancelled', phase: '', completed: 0, total: 0, percent: 0 },
       },
       { type: 'taken' as const, generation: superseded, payload: PAYLOAD },
-      { type: 'started' as const, generation: superseded, outcome: 'busy', retryAtMs: null },
+      {
+        type: 'started' as const,
+        generation: superseded,
+        outcome: 'busy',
+        retryAtMs: null,
+        hold: null,
+      },
       { type: 'lost' as const, generation: superseded },
     ]) {
       const step = labStep(state, event);
@@ -161,11 +173,17 @@ describe('the detection lab run', () => {
       generation: released.state.generation,
       outcome: 'busy',
       retryAtMs: null,
+      hold: null,
     });
     expect(busy.effects).toEqual([]);
     expect(busy.state.inFlight).toBe(false);
     expect(busy.state.drawn).toEqual({ kind: 'preview', payload: PAYLOAD });
-    expect(busy.state.notice).toEqual({ kind: 'refused', outcome: 'busy', retryAtMs: null });
+    expect(busy.state.notice).toEqual({
+      kind: 'refused',
+      outcome: 'busy',
+      retryAtMs: null,
+      hold: null,
+    });
   });
 
   it('names a hold with the time it lifts, and a run that failed or was lost', () => {
@@ -176,13 +194,15 @@ describe('the detection lab run', () => {
         generation: released.generation,
         outcome: 'held',
         retryAtMs: 1_000,
+        hold: 'cutover',
       }).state.notice
-    ).toEqual({ kind: 'refused', outcome: 'held', retryAtMs: 1_000 });
+    ).toEqual({ kind: 'refused', outcome: 'held', retryAtMs: 1_000, hold: 'cutover' });
     const started = labStep(released, {
       type: 'started',
       generation: released.generation,
       outcome: 'started',
       retryAtMs: null,
+      hold: null,
     }).state;
     const failed = labStep(started, {
       type: 'progress',
@@ -198,7 +218,12 @@ describe('the detection lab run', () => {
 
   vaultIt('says no activity covers the area when the live catalogue answers none', () => {
     const { state } = labStep(INITIAL_RUN, { type: 'current', sections: null });
-    expect(state.notice).toEqual({ kind: 'refused', outcome: 'notOwed', retryAtMs: null });
+    expect(state.notice).toEqual({
+      kind: 'refused',
+      outcome: 'notOwed',
+      retryAtMs: null,
+      hold: null,
+    });
     expect(state.drawn).toBeNull();
   });
 

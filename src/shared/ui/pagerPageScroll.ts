@@ -13,7 +13,7 @@
  * it in the tree, so only the card on show scrolls nested.
  *
  * The sheet looks for that view again as each touch starts, since a page or card change lays out
- * the content and never the sheet (`scripts/patch-screens-sheet-scroll.js`).
+ * the content and never the sheet (`scripts/patches/screens-sheet-scroll.js`).
  */
 import { createContext, useContext } from 'react';
 

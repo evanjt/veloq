@@ -14,6 +14,7 @@ import {
   routeDbDirectory,
   type RouteDbFileSystem,
 } from '@/shared/storage/routeDbLocation';
+import { plainPath } from './plainPath';
 
 let _module: typeof import('veloqrs') | null = null;
 let _loadAttempted = false;
@@ -60,7 +61,7 @@ let routeDbDir: string | null = null;
 function documentsDirectory(): string | null {
   const docDir = FileSystem.documentDirectory;
   if (!docDir) return null;
-  return docDir.startsWith('file://') ? docDir.slice(7) : docDir;
+  return plainPath(docDir);
 }
 
 /**

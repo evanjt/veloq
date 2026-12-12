@@ -708,7 +708,7 @@ pub fn strength_highlight_pooled(
     activity_id: &str,
 ) -> Option<Highlight> {
     let sets = crate::persistence::strength::pooled::exercise_sets(conn, activity_id).ok()?;
-    let muscles: Vec<String> = crate::fit::aggregate_muscle_groups(&sets)
+    let muscles: Vec<String> = crate::strength::muscles::aggregate_muscle_groups(&sets)
         .into_iter()
         .filter(|m| m.intensity == 2)
         .map(|m| m.slug)

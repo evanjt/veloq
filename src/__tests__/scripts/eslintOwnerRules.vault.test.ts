@@ -111,19 +111,19 @@ const refused: [string, string, string, string][] = [
   [
     'an expo-sharing import',
     "import * as Sharing from 'expo-sharing';",
-    'src/features/settings/lib/shareFile.ts',
+    'src/shared/native/shareFile.ts',
     'shareFile.ts',
   ],
   [
     'Share.share',
     "import { Share } from 'react-native';\nShare.share({ message: 'x' });",
-    'src/features/settings/lib/shareFile.ts',
+    'src/shared/native/shareFile.ts',
     'shareFile.ts',
   ],
   [
     'Share.share through a namespace',
     "import * as RN from 'react-native';\nRN.Share.share({ message: 'x' });",
-    'src/features/settings/lib/shareFile.ts',
+    'src/shared/native/shareFile.ts',
     'shareFile.ts',
   ],
   [
@@ -181,6 +181,12 @@ const refused: [string, string, string, string][] = [
     'TextField',
   ],
   ['an italic style', "export const s = { fontStyle: 'italic' };", '', 'Italic'],
+  [
+    'a sheet input type from its route',
+    "import type { SmoothingSheetInput } from '@/app/sheets/smoothing';",
+    '',
+    'its route under src/app',
+  ],
 ];
 
 describe('the owner bans in the ESLint config', () => {

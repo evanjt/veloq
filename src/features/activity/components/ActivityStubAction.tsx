@@ -37,7 +37,7 @@ function UpdateLine({ activityId }: { activityId: string }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const { busy, notice, swap } = useGarminSwap(activityId, FfiSwapState.Available);
-  const { askToSwap, isUpgrading } = useAskGarminSwap(swap);
+  const { askToSwap, isUpgrading, upgradeError } = useAskGarminSwap(swap);
   const palette = isDark ? darkColors : colors;
 
   return (
@@ -52,6 +52,9 @@ function UpdateLine({ activityId }: { activityId: string }) {
       <Badge tone="neutral" size="sm" isDark={isDark} text={t('activity.garminSwap.badge')} />
       {notice ? (
         <Text style={[typography.caption, { color: palette.textSecondary }]}>{t(notice.key)}</Text>
+      ) : null}
+      {upgradeError ? (
+        <Text style={[typography.caption, { color: palette.errorText }]}>{upgradeError}</Text>
       ) : null}
     </View>
   );

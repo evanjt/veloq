@@ -55,6 +55,8 @@ export interface ContextMenuAction {
   checked?: boolean | undefined;
   /** Removes or deletes something: drawn in the error text, and placed last by the caller. */
   destructive?: boolean | undefined;
+  /** Drawn and read, not pressable: an action that already holds. */
+  disabled?: boolean | undefined;
 }
 
 interface ContextMenuGroup {
@@ -71,6 +73,8 @@ export type ContextMenuEntry = ContextMenuAction | ContextMenuGroup;
 /** A row of the anchored popup, which draws no system symbol and may draw no glyph. */
 export type MenuPopupAction = Omit<ContextMenuAction, 'icon' | 'systemIcon'> & {
   icon?: SlotGlyph | undefined;
+  /** The row's test id, for a test or an automation driver to name it. */
+  testID?: string | undefined;
 };
 
 type MenuPopupEntry = MenuPopupAction | { key: string; label: string; items: MenuPopupAction[] };
@@ -190,9 +194,14 @@ function MenuRow({
   const glyphColor = item.destructive ? destructiveColor : mutedColor;
   return (
     <PressTarget
+      testID={item.testID}
       accessibilityRole="menuitem"
       accessibilityLabel={item.label}
-      accessibilityState={checkable ? { checked: !!item.checked } : undefined}
+      disabled={item.disabled === true}
+      accessibilityState={{
+        ...(checkable && { checked: !!item.checked }),
+        ...(item.disabled === true && { disabled: true }),
+      }}
       onPress={() => {
         // A choice stays open so its new state is seen, an action leaves.
         if (!checkable || closeOnSelect) onDismiss();

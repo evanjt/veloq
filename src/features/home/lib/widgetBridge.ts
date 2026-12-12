@@ -6,7 +6,7 @@
  * Android, and the recent sports on a long press of the app icon on both. `requireOptionalNativeModule` returns null where it is absent, on web and
  * in tests, and every entry point here then does nothing.
  */
-import { requireOptionalNativeModule } from 'expo-modules-core';
+import { requireOptionalNativeModule } from 'expo';
 
 import { i18n } from '@/i18n';
 import { formAsPercent } from '@/shared/app/FormPreferenceStore';

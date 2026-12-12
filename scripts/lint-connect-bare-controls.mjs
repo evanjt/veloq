@@ -15,14 +15,14 @@ import { writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { treeView, trackedText } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const args = process.argv.slice(2);
-const rootAt = args.indexOf('--root');
-const root = rootAt === -1 ? process.cwd() : args[rootAt + 1];
+const root = guardRoot(import.meta.url);
 const write = args.includes('--write');
 const SOURCE = 'web/connect';
 const KIT = 'web/connect/ui/';
-const BASELINE = 'scripts/connect-bare-controls-baseline.json';
+const BASELINE = 'scripts/baselines/connect-bare-controls-baseline.json';
 const CONTROL = /<(button|select|input)[\s>/]/g;
 
 export function count(source) {

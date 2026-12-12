@@ -12,6 +12,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { PeriodsPage } from '../../../web/connect/pages/Periods';
 import { parse } from '../../../web/connect/router';
 import type { Session, Snapshot } from '../../../web/connect/session';
+import { listShortcuts } from '../../../web/connect/shortcuts';
 import { fakePhone } from '../__shared__/connectPhone';
 import { demoResults } from '../__shared__/connectDemoLibrary';
 
@@ -60,7 +61,14 @@ const handler = (method: string) => {
   throw new Error(`unexpected read ${method}`);
 };
 
+type Listener = (event: KeyboardEvent) => void;
+let keyListeners: Listener[] = [];
+let stored: string | null = null;
+const mounted: ReactTestRenderer[] = [];
+
 beforeEach(() => {
+  keyListeners = [];
+  stored = null;
   const location = { assign: () => undefined, hash: '#/periods' };
   (globalThis as { location?: unknown }).location = location;
   (globalThis as { window?: unknown }).window = {
@@ -69,16 +77,49 @@ beforeEach(() => {
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   };
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: () => stored,
+    setItem: (_key: string, value: string) => {
+      stored = value;
+    },
+  };
   (globalThis as { document?: unknown }).document = {
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
+    addEventListener: (type: string, listener: Listener) => {
+      if (type === 'keydown') keyListeners.push(listener);
+    },
+    removeEventListener: (type: string, listener: Listener) => {
+      if (type === 'keydown') keyListeners = keyListeners.filter((kept) => kept !== listener);
+    },
   };
 });
 afterEach(() => {
+  for (const root of mounted.splice(0)) act(() => root.unmount());
   delete (globalThis as { location?: unknown }).location;
   delete (globalThis as { window?: unknown }).window;
   delete (globalThis as { document?: unknown }).document;
+  delete (globalThis as { localStorage?: unknown }).localStorage;
 });
+
+/** Presses a key on the document, as the page's listener hears it. */
+function press(key: string) {
+  const state = { defaultPrevented: false };
+  const event = {
+    key,
+    target: {},
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    get defaultPrevented() {
+      return state.defaultPrevented;
+    },
+    preventDefault: () => {
+      state.defaultPrevented = true;
+    },
+  } as unknown as KeyboardEvent;
+  act(() => {
+    for (const listener of [...keyListeners]) listener(event);
+  });
+}
 
 async function settle() {
   for (let at = 0; at < 8; at += 1) {
@@ -104,6 +145,7 @@ async function mount(hash = '#/periods?from=2026-03-01&to=2026-03-31') {
     );
   });
   await settle();
+  mounted.push(root);
   return { root, stand };
 }
 
@@ -113,6 +155,11 @@ const row = (root: ReactTestRenderer, scope: string, metric: string) =>
   root.root.findByProps({ 'data-scope': scope }).findByProps({ 'data-metric': metric });
 const cells = (node: ReactTestInstance) =>
   node.findAll((n) => n.type === 'td').map((cell) => textOf(cell));
+const menuOpen = (root: ReactTestRenderer, range: 'a' | 'b') =>
+  root.root
+    .findByProps({ 'data-range': range })
+    .findAll((n) => n.props['aria-haspopup'] === 'menu')[0]?.props['aria-expanded'];
+const shortcutKeys = () => listShortcuts().map((shortcut) => shortcut.keys.join(' '));
 
 describe('Periods page', () => {
   it('asks for the March window and the 31 days before it', async () => {
@@ -156,5 +203,34 @@ describe('Periods page', () => {
     const { root, stand } = await mount('#/periods?range=allTime');
     expect(stand.callsOf('fitness.periods')).toHaveLength(0);
     expect(textOf(root.root)).toContain('connectPage.periods.noSecond');
+  });
+
+  it('does not open the B menu on the b key while A is all time', async () => {
+    const { root } = await mount('#/periods?range=allTime');
+    press('b');
+    expect(menuOpen(root, 'b')).toBe(false);
+  });
+
+  it('lists the a, b and x keys in the key sheet', async () => {
+    answer = periods();
+    await mount();
+    expect(shortcutKeys()).toEqual(expect.arrayContaining(['a', 'b', 'x']));
+  });
+
+  it('lists none of the page keys in the key sheet with single-key shortcuts off', async () => {
+    answer = periods();
+    stored = 'off';
+    await mount();
+    expect(shortcutKeys()).not.toContain('a');
+    expect(shortcutKeys()).not.toContain('b');
+    expect(shortcutKeys()).not.toContain('x');
+  });
+
+  it('opens no menu on a key with single-key shortcuts off', async () => {
+    answer = periods();
+    stored = 'off';
+    const { root } = await mount();
+    press('a');
+    expect(menuOpen(root, 'a')).toBe(false);
   });
 });

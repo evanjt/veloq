@@ -1,6 +1,6 @@
 import { paceUnitLabel, swimPaceUnitLabel, formatDecimal } from '@/shared/format';
 import type { BestEffort as BestEffortValue, ClimbBest } from '@/features/stats';
-import { M_TO_FT, formatDurationHuman } from '@/shared/format/format';
+import { M_TO_FT, formatDurationHuman, formatDurationOrNull } from '@/shared/format/format';
 import { FfiBestEffortKind, type BestEffort } from 'veloqrs';
 import type { TFunction } from 'i18next';
 import type { PrimarySport } from '../stores/SportPreferenceStore';
@@ -48,6 +48,69 @@ export function formatEffortValue(
     return `${text}${sport === 'Running' ? paceUnitLabel(isMetric) : swimPaceUnitLabel(isMetric)}`;
   }
   return ABSENT;
+}
+
+/**
+ * The lead value and the line under it for one effort. Cycling leads with
+ * power over watts per kilogram; a running or swimming distance leads with
+ * its finish time over the engine's pace.
+ */
+export function bestEffortDisplay(
+  effort: Pick<
+    BestEffortValue,
+    'value' | 'time' | 'wattsPerKg' | 'paceMetricText' | 'paceImperialText'
+  >,
+  sport: PrimarySport,
+  wattsUnit: string,
+  wattsPerKgUnit: string,
+  isMetric: boolean
+): { lead: string; secondary: string | null } {
+  if (sport === 'Cycling') {
+    const perKg =
+      effort.wattsPerKg !== null
+        ? `${formatDecimal(effort.wattsPerKg, 2)} ${wattsPerKgUnit}`
+        : null;
+    return { lead: formatEffortValue(effort, sport, wattsUnit, isMetric), secondary: perKg };
+  }
+  const pace = formatEffortValue(effort, sport, wattsUnit, isMetric);
+  return {
+    lead: formatDurationOrNull(effort.time) ?? ABSENT,
+    secondary: pace === ABSENT ? null : pace,
+  };
+}
+
+/** The fields a best effort's row reads, as the Best Efforts card holds them. */
+type BestEffortRowSource = Pick<BestEffortValue, 'label' | 'value' | 'activityId' | 'activity'>;
+
+/** One card's bests as the card draws them. */
+interface BestEffortRowsRead<T> {
+  /** The efforts with a value, in the order the read gave them. */
+  rows: T[];
+  /** The labels of the efforts with no value, in the same order. */
+  missingLabels: string[];
+  /** The valued rows whose activity the device does not hold. */
+  notDownloaded: number;
+}
+
+/**
+ * Splits one card's efforts into what it draws: the valued ones as rows, the
+ * labels of the empty ones for a single line, and a count of the valued rows
+ * whose activity is not on the device. A row takes its activity only when both
+ * the activity and its id are present, so the count uses the same test.
+ */
+export function bestEffortRows<T extends BestEffortRowSource>(efforts: T[]): BestEffortRowsRead<T> {
+  const rows: T[] = [];
+  const missingLabels: string[] = [];
+  let notDownloaded = 0;
+  for (const effort of efforts) {
+    if (effort.value === null) {
+      missingLabels.push(effort.label);
+      continue;
+    }
+    rows.push(effort);
+    if (!(effort.activity && effort.activityId)) notDownloaded += 1;
+  }
+  return { rows, missingLabels, notDownloaded };
 }
 
 /** Windows from this length up are read as climbing rate, shorter ones as vertical power. */

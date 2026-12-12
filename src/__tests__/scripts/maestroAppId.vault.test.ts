@@ -78,7 +78,10 @@ describe('the flow guard on application ids', () => {
     });
 
   it('passes flows and helpers that take the id from APP_ID', () => {
-    expect(guard({ 'a.yaml': PARAMETERISED, 'helpers/b.yaml': PARAMETERISED }).status).toBe(0);
+    const calls = [...PARAMETERISED.split('\n').slice(0, 5), '- runFlow: helpers/b.yaml', ''].join(
+      '\n'
+    );
+    expect(guard({ 'a.yaml': calls, 'helpers/b.yaml': PARAMETERISED }).status).toBe(0);
   });
 
   it('names a flow that fixes the development id, and a helper that fixes the production one', () => {

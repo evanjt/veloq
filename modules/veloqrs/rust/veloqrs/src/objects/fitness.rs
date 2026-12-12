@@ -203,6 +203,17 @@ impl FitnessManager {
         })
     }
 
+    /// Begin a visit to the Best Efforts page. The bests that are new since the
+    /// last visit are marked in the reads that follow, and the next visit
+    /// finds none marked. One row write.
+    fn begin_best_efforts_visit(&self) -> Result<(), VeloqError> {
+        let now = crate::widget_snapshot::Clock::now().now_seconds;
+        with_engine(|e| {
+            e.begin_best_efforts_visit(now)
+                .map_err(|err| VeloqError::database(format!("{}", err)))
+        })?
+    }
+
     /// Sync a batch of wellness rows from the intervals.icu API into SQLite.
     /// Idempotent on `date`; call whenever the TS wellness query refreshes.
     fn upsert_wellness(

@@ -1,3 +1,4 @@
+// Mock split: veloqrs, expo-router, @expo/vector-icons and @/theme differ at load from the ten module variants chartShowData.test.tsx already switches between
 /**
  * Scenario: the iOS form sheet sizes a scroll view only when it is the first view of the sheet's
  * content, and the root stack puts every sheet route inside a shared frame.
@@ -42,7 +43,7 @@ const table: ChartTable = {
 
 it('keeps its scroll view first inside the sheet frame on iOS', async () => {
   expect(Platform.OS).toBe('ios');
-  void openSheet<ChartTable, never>('sheets/chart-data', table);
+  void openSheet('sheets/chart-data', table);
   mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
   await render(
     rootScreenLayout({ route: { name: 'sheets/chart-data' }, children: <ChartDataSheet /> })
@@ -53,7 +54,7 @@ it('keeps its scroll view first inside the sheet frame on iOS', async () => {
 });
 
 it("lists a series' notes under its rows", async () => {
-  void openSheet<ChartTable, never>('sheets/chart-data', {
+  void openSheet('sheets/chart-data', {
     ...table,
     notes: ["D' 180 m", 'R² 0.9800'],
   });
@@ -65,4 +66,14 @@ it("lists a series' notes under its rows", async () => {
     "D' 180 m",
     'R² 0.9800',
   ]);
+});
+
+it('names the period under the title when the table carries one', async () => {
+  void openSheet('sheets/chart-data', { ...table, subtitle: 'Last 7 days' });
+  mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
+  await render(
+    rootScreenLayout({ route: { name: 'sheets/chart-data' }, children: <ChartDataSheet /> })
+  );
+  expect(screen.getByText('Weekly hours')).toBeTruthy();
+  expect(screen.getByText('Last 7 days')).toBeTruthy();
 });

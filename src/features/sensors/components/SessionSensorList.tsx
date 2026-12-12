@@ -8,7 +8,7 @@ import { Button, SignalStatus, type SignalLevel } from '@/shared/ui';
 import { Stack } from '@/shared/ui/Stack';
 import { formatPercent } from '@/shared/format';
 import { spacing } from '@/theme';
-import { useRecordingStore } from '@/features/recording';
+import { useRecordingStore } from '@/features/recording/light';
 
 import { useSensorStore } from '../store';
 import { FORMAT_SAMPLE } from '../lib/sensorDisplay';
@@ -36,37 +36,50 @@ const STATE_SIGNAL: Record<SessionSensorState, { level: SignalLevel; icon: IconN
   off: { level: 'idle', icon: 'bluetooth-off' },
 };
 
-/**
- * The paired sensors before a ride: one row each with its kind, link state,
- * live value, battery and signal, and a way to disconnect it for this session,
- * with a link to sensor setup, where a pairing is forgotten. With none paired
- * it is a single button to add one.
- */
-export function SessionSensorList() {
-  const { t } = useTranslation();
+function useSessionRows() {
   const knownSensors = useSensorStore((s) => s.knownSensors);
   const connections = useSensorStore((s) => s.connections);
   const activeSources = useSensorStore((s) => s.activeSources);
   const suppliedKinds = useSensorStore((s) => s.suppliedKinds);
   const latestSensor = useRecordingStore((s) => s.latestSensor);
 
-  const rows = useMemo(
+  return useMemo(
     () =>
       sessionSensorRows({ knownSensors, connections, activeSources, suppliedKinds, latestSensor }),
     [knownSensors, connections, activeSources, suppliedKinds, latestSensor]
   );
-  if (rows.length === 0) {
-    return (
-      <Button
-        testID="entry-sensor-add"
-        label={t('sensors.addSensor')}
-        variant="secondary"
-        size="sm"
-        icon="bluetooth"
-        onPress={() => navigateTo('/sensor-settings')}
-      />
-    );
-  }
+}
+
+/**
+ * A compact way into sensor setup, drawn only while no sensor is paired. With
+ * one paired, `SessionSensorList` is the way in.
+ */
+export function AddSensorChip({ testID }: { testID: string }) {
+  const { t } = useTranslation();
+  const rows = useSessionRows();
+  if (rows.length > 0) return null;
+  return (
+    <Button
+      testID={testID}
+      label={t('sensors.addSensor')}
+      variant="secondary"
+      size="sm"
+      icon="bluetooth"
+      onPress={() => navigateTo('/sensor-settings')}
+    />
+  );
+}
+
+/**
+ * The paired sensors before a ride: one row each with its kind, link state,
+ * live value, battery and signal, and a way to disconnect it for this session,
+ * with a link to sensor setup, where a pairing is forgotten. With none paired
+ * it draws nothing; `AddSensorChip` is the way in then.
+ */
+export function SessionSensorList() {
+  const { t } = useTranslation();
+  const rows = useSessionRows();
+  if (rows.length === 0) return null;
 
   const readableName = (row: SessionSensorRow) =>
     isUnnamed(row.sensor)

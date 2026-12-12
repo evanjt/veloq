@@ -488,6 +488,11 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_activitymanager_get_feed_label_totals(
+    uniffiSelf: bigint,
+    query: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_activitymanager_get_given_up_tracks(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -527,6 +532,10 @@ interface NativeModuleInterface {
     activityId: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
+  ubrn_uniffi_veloqrs_fn_method_activitymanager_library_labels(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_activitymanager_provisional_id(
     uniffiSelf: bigint,
     recordingId: Uint8Array,
@@ -548,6 +557,17 @@ interface NativeModuleInterface {
     recordId: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
+  ubrn_uniffi_veloqrs_fn_method_activitymanager_remove_label(
+    uniffiSelf: bigint,
+    label: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_activitymanager_rename_label(
+    uniffiSelf: bigint,
+    from: Uint8Array,
+    to: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_activitymanager_replace_calendar_events(
     uniffiSelf: bigint,
     oldestTs: number,
@@ -567,6 +587,13 @@ interface NativeModuleInterface {
     edit: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
+  ubrn_uniffi_veloqrs_fn_method_activitymanager_set_activity_labels(
+    uniffiSelf: bigint,
+    activityIds: Uint8Array,
+    add: Uint8Array,
+    remove: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_activitymanager_set_curve_body(
     uniffiSelf: bigint,
     kind: Uint8Array,
@@ -823,6 +850,10 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_fn_constructor_fitnessmanager_new(
     uniffi_out_err: UniffiRustCallStatus,
   ): bigint;
+  ubrn_uniffi_veloqrs_fn_method_fitnessmanager_begin_best_efforts_visit(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
   ubrn_uniffi_veloqrs_fn_method_fitnessmanager_compose_widget_snapshot(
     uniffiSelf: bigint,
     ctx: Uint8Array,
@@ -1298,12 +1329,6 @@ interface NativeModuleInterface {
     highlightActivityId: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
-  ubrn_uniffi_veloqrs_fn_method_routemanager_get_guide_payload(
-    uniffiSelf: bigint,
-    kind: Uint8Array,
-    id: Uint8Array,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_routemanager_get_nearby_places(
     uniffiSelf: bigint,
     latitude: number,
@@ -1772,6 +1797,10 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_summary_card_supporting_max(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): number;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_thresholds_screen_data(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -2226,6 +2255,8 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_fn_method_veloqengine_mark_pack_carried(
     uniffiSelf: bigint,
     name: Uint8Array,
+    took: Uint8Array,
+    missed: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
   ubrn_uniffi_veloqrs_fn_method_veloqengine_packs_owed_repair(
@@ -2378,6 +2409,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_detail_data(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_feed_cards(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_feed_filter_bounds(): number;
+  ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_feed_label_totals(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_given_up_tracks(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_gps_fetch_candidates(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_gps_track(): number;
@@ -2386,13 +2418,17 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_missing_time_streams(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_preview_track(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_has(): number;
+  ubrn_uniffi_veloqrs_checksum_method_activitymanager_library_labels(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_provisional_id(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_pulled_ride_entry(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_remove(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_remove_health_session(): number;
+  ubrn_uniffi_veloqrs_checksum_method_activitymanager_remove_label(): number;
+  ubrn_uniffi_veloqrs_checksum_method_activitymanager_rename_label(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_replace_calendar_events(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_save_provisional(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_set_activity_edit(): number;
+  ubrn_uniffi_veloqrs_checksum_method_activitymanager_set_activity_labels(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_set_curve_body(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_set_interval_body(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_set_time_streams(): number;
@@ -2450,6 +2486,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_engineobserver_request_budget_changed(): number;
   ubrn_uniffi_veloqrs_checksum_method_engineobserver_remote_wrote(): number;
   ubrn_uniffi_veloqrs_checksum_constructor_fitnessmanager_new(): number;
+  ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_begin_best_efforts_visit(): number;
   ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_compose_widget_snapshot(): number;
   ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_get_activity_intervals(): number;
   ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_get_best_efforts_data(): number;
@@ -2541,7 +2578,6 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_routemanager_follow(): number;
   ubrn_uniffi_veloqrs_checksum_method_routemanager_get_detail_data(): number;
   ubrn_uniffi_veloqrs_checksum_method_routemanager_get_detail_performance(): number;
-  ubrn_uniffi_veloqrs_checksum_method_routemanager_get_guide_payload(): number;
   ubrn_uniffi_veloqrs_checksum_method_routemanager_get_nearby_places(): number;
   ubrn_uniffi_veloqrs_checksum_method_routemanager_get_performances(): number;
   ubrn_uniffi_veloqrs_checksum_method_routemanager_get_representative_route(): number;
@@ -2630,6 +2666,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_threshold_override(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_zones(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_summary_card_choice(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_summary_card_supporting_max(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_thresholds_screen_data(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_wellness_source(): number;
   ubrn_uniffi_veloqrs_checksum_constructor_strengthmanager_new(): number;

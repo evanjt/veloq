@@ -1,10 +1,56 @@
 import type { ApiActivity } from './types';
-import { getDemoReferenceDate, formatLocalISOString } from '@/data/demo/random';
+import { getDemoReferenceDate, formatLocalISOString } from '@/shared/demo/random';
 import { addLocalDays } from '@/shared/time/localDay';
+import { hrZoneTimes } from './heartRate';
+import { demoRoutes } from '@/shared/demo/routes/routes';
 
 /** Past the default six-month range, which is 180 days. */
 const OLD_RECORD_DAYS_AGO = 200;
 const OLD_RECORD_MOVING_TIME = 9000;
+
+/** The share a recomputed speed may differ from the stated one before the time moves instead. */
+const SPEED_TOLERANCE = 0.25;
+
+/**
+ * An activity states the length of the track it draws. Its moving time stays
+ * when that gives a speed near the stated one, so a fixture that depends on its
+ * time keeps it; otherwise the speed stays and the time follows the distance.
+ */
+function fitToRoute<T extends ApiActivity & { _routeId: string | null }>(activity: T): T {
+  const route = demoRoutes.find((r) => r.id === activity._routeId);
+  if (!route || route.distance <= 0 || activity.moving_time <= 0) return activity;
+  const stated = activity.average_speed;
+  const speed = route.distance / activity.moving_time;
+  if (!stated || Math.abs(speed / stated - 1) <= SPEED_TOLERANCE) {
+    return { ...activity, distance: route.distance, average_speed: speed };
+  }
+  const movingTime = Math.round(route.distance / stated);
+  return {
+    ...activity,
+    distance: route.distance,
+    moving_time: movingTime,
+    elapsed_time: Math.round((activity.elapsed_time * movingTime) / activity.moving_time),
+    average_speed: route.distance / movingTime,
+  };
+}
+
+/**
+ * The engine reads an activity's zone times from its body, and the demo stores
+ * no heart rate stream for it, so an activity with heart rate carries the times
+ * its stream implies.
+ */
+function withHrZoneTimes<T extends ApiActivity>(activity: T): T {
+  if (!activity.average_heartrate || !activity.stream_types?.includes('heartrate')) return activity;
+  if (!activity.icu_hr_zones?.length) return activity;
+  return {
+    ...activity,
+    icu_hr_zone_times: hrZoneTimes(
+      activity.icu_hr_zones,
+      activity.average_heartrate,
+      activity.moving_time
+    ),
+  };
+}
 
 // Permanent demo-test-N ids so e2e flows can target activities regardless of reference date.
 export function generateStableTestActivities(): (ApiActivity & { _routeId: string | null })[] {
@@ -529,7 +575,10 @@ export function generateStableTestActivities(): (ApiActivity & { _routeId: strin
     },
   ];
 
-  return [...stableActivities, ...weeklyStrengthSessions(referenceDate)];
+  return [
+    ...stableActivities.map(fitToRoute).map(withHrZoneTimes),
+    ...weeklyStrengthSessions(referenceDate),
+  ];
 }
 
 /**

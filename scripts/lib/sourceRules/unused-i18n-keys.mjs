@@ -1,0 +1,248 @@
+import { TESTS } from './shared.mjs';
+
+const REFERENCE_LOCALE = 'src/i18n/locales/en-GB.json';
+
+// Every `t(`prefix.${...}`)` in the app whose appended segment the sweep cannot
+// see. A prefix is only listed when the runtime can append a value that is not
+// a closed set: an activity type, a sport, a ledger kind. Where the set is
+// closed, the exact keys go in DYNAMIC_KEYS instead, so a stale one still
+// fails. Widening a prefix to cover a whole subtree is what let 72 orphans sit
+// under `settings.` unseen.
+const DYNAMIC_PREFIXES = [
+  'activityTypes.',
+  'formZones.',
+  'insights.hrvTrend.',
+  'insights.sectionChanged.',
+  'recording.autoName.',
+  'recording.fields.',
+  'recording.gpsModes.',
+  'recording.library.status.',
+  'recording.rpeLabels.',
+  // The catalogue's label keys, listed from the root bundle by exerciseLabels.ts.
+  'exerciseLabels.',
+  'sectionHistory.kind_',
+  'sensors.kinds.',
+  'sensors.status.',
+];
+
+// Closed sets, built at runtime from a value the sweep cannot see but whose
+// members are enumerable from the source.
+const DYNAMIC_KEYS = [
+  // `strength.picker.equipment.${slug}` in ExercisePicker.tsx, over the equipment kinds.
+  'strength.picker.equipment.barbell',
+  'strength.picker.equipment.dumbbell',
+  'strength.picker.equipment.kettlebell',
+  'strength.picker.equipment.cable',
+  'strength.picker.equipment.machine',
+  'strength.picker.equipment.band',
+  'strength.picker.equipment.bodyweight',
+  'strength.picker.equipment.other',
+  // `strength.picker.regions.${region}` in ExercisePicker.tsx, over the body regions.
+  'strength.picker.regions.arms',
+  'strength.picker.regions.shoulders',
+  'strength.picker.regions.chest',
+  'strength.picker.regions.back',
+  'strength.picker.regions.core',
+  'strength.picker.regions.legs',
+  // `sensors.silent.${kind}` in SessionSensorList.tsx, over the sensor kinds.
+  'sensors.silent.heartRate',
+  'sensors.silent.power',
+  'sensors.silent.cadence',
+  'sensors.silent.runningCadence',
+  // `sectionHistory.headline_${direction}_${part}` in sectionChangeCopy.ts, longer or shorter at start, end or both.
+  'sectionHistory.headline_longer_start',
+  'sectionHistory.headline_longer_end',
+  'sectionHistory.headline_longer_both',
+  'sectionHistory.headline_shorter_start',
+  'sectionHistory.headline_shorter_end',
+  'sectionHistory.headline_shorter_both',
+  // `sectionHistory.reason_${reason.kind}_${part}` in sectionChangeCopy.ts, over REASON_KINDS.
+  'sectionHistory.reason_usage_change_start',
+  'sectionHistory.reason_usage_change_end',
+  'sectionHistory.reason_usage_change_both',
+  'sectionHistory.reason_fork_start',
+  'sectionHistory.reason_fork_end',
+  'sectionHistory.reason_fork_both',
+  'sectionHistory.reason_traffic_cliff_start',
+  'sectionHistory.reason_traffic_cliff_end',
+  'sectionHistory.reason_traffic_cliff_both',
+  'sectionHistory.reason_terminus_start',
+  'sectionHistory.reason_terminus_end',
+  'sectionHistory.reason_terminus_both',
+  'sectionHistory.reason_low_support_start',
+  'sectionHistory.reason_low_support_end',
+  'sectionHistory.reason_low_support_both',
+  'sectionHistory.reason_trim_start',
+  'sectionHistory.reason_trim_end',
+  'sectionHistory.reason_trim_both',
+  'sectionHistory.reason_seam_clip_start',
+  'sectionHistory.reason_seam_clip_end',
+  'sectionHistory.reason_seam_clip_both',
+  'sectionHistory.reason_pass_end_start',
+  'sectionHistory.reason_pass_end_end',
+  'sectionHistory.reason_pass_end_both',
+  // `navigation.${item.key}` in BottomTabBar.tsx, over MENU_ITEMS.
+  'navigation.feed',
+  'navigation.fitness',
+  'navigation.map',
+  'navigation.insights',
+  'navigation.health',
+  'navigation.settingsTab',
+  // `settings.${themePreference}` in settings.tsx.
+  'settings.light',
+  'settings.dark',
+  'settings.system',
+  // `settings.${mapPreferences.defaultStyle}` and `settings.terrain3D${mode}`,
+  // both in settings.tsx.
+  'settings.satellite',
+  'settings.terrain3DOff',
+  'settings.terrain3DAlways',
+  // `connectPage.recordings.next.${status}` in web/connect/pages/Recording.tsx, over the upload statuses.
+  'connectPage.recordings.next.localOnly',
+  'connectPage.recordings.next.pending',
+  'connectPage.recordings.next.uploading',
+  'connectPage.recordings.next.uploaded',
+  'connectPage.recordings.next.failed',
+  'connectPage.recordings.next.permissionBlocked',
+  // `connectPage.sections.range_${entry.id}` in SectionDetailPage.tsx, over RANGES.
+  'connectPage.sections.range_90d',
+  'connectPage.sections.range_1y',
+  'connectPage.sections.range_all',
+  // `maps.keyBy.${colour.stream}` in web/connect/map/ActivityMap.tsx, over TrackColour's streams.
+  'maps.keyBy.power',
+  'maps.keyBy.heartrate',
+  'maps.keyBy.speed',
+  'maps.keyBy.grade',
+  // `connectPage.sections.${row.direction}` in SectionDetailPage.tsx, over Direction.
+  'connectPage.sections.forward',
+  'connectPage.sections.reverse',
+  // `connectPage.insights.category.${group.category}` in InsightsPane.tsx, over InsightCategory.
+  'connectPage.insights.category.section_pr',
+  'connectPage.insights.category.section_trend',
+  'connectPage.insights.category.route',
+  'connectPage.insights.category.stale_pr',
+  'connectPage.insights.category.fitness_milestone',
+  'connectPage.insights.category.period_comparison',
+  'connectPage.insights.category.strength_progression',
+  'connectPage.insights.category.strength_balance',
+  'connectPage.insights.category.hrv_trend',
+  'connectPage.insights.category.efficiency_trend',
+  'connectPage.insights.category.section_changed',
+  // `connectPage.calendar.category.${event.category}` in Calendar.tsx, over FfiPlannedCategory.
+  'connectPage.calendar.category.workout',
+  'connectPage.calendar.category.race',
+  'connectPage.calendar.category.note',
+  'connectPage.calendar.category.target',
+  'connectPage.calendar.category.season',
+  'connectPage.calendar.category.other',
+  // `label()` in DetailPanels.tsx prefixes these literals, and takes the three directions.
+  'connectPage.panels.years',
+  'connectPage.panels.year',
+  'connectPage.panels.passes',
+  'connectPage.panels.activities',
+  'connectPage.panels.bestTime',
+  'connectPage.panels.record',
+  'connectPage.panels.splits',
+  'connectPage.panels.splitRange',
+  'connectPage.panels.median',
+  'connectPage.panels.spread',
+  'connectPage.panels.movesWith',
+  'connectPage.panels.variable',
+  'connectPage.panels.correlation',
+  'connectPage.panels.pairs',
+  'connectPage.panels.efficiency',
+  'connectPage.panels.improving',
+  'connectPage.panels.flat',
+  'connectPage.panels.worsening',
+  'connectPage.panels.hrChange',
+  'connectPage.panels.efforts',
+  'connectPage.panels.experimental',
+  // `connectPage.volume.bucket.${value}` in web/connect/pages/Volume.tsx, over BUCKETS in web/connect/volume.ts.
+  'connectPage.volume.bucket.week',
+  'connectPage.volume.bucket.month',
+  'connectPage.volume.bucket.year',
+  // `connectPage.volume.view.${value}` in web/connect/pages/Volume.tsx, over VIEWS in web/connect/volume.ts.
+  'connectPage.volume.view.bars',
+  'connectPage.volume.view.cumulative',
+  // `connectPage.libraryStatus.columns.${name}` in web/connect/settingsParts.tsx, over its column list.
+  'connectPage.libraryStatus.columns.job',
+  'connectPage.libraryStatus.columns.finished',
+  'connectPage.libraryStatus.columns.outcome',
+  'connectPage.libraryStatus.columns.handled',
+  'connectPage.libraryStatus.columns.added',
+  'connectPage.libraryStatus.columns.changed',
+  'connectPage.libraryStatus.columns.retired',
+  'connectPage.libraryStatus.columns.failed',
+  // `connectPage.families.${family}` in web/connect/pages/RoutesPage.tsx, over ROUTE_FAMILIES in web/connect/routesList.ts.
+  'connectPage.families.swim',
+  // `activityDetail.zones.${kind}` in src/features/activity/components/ActivityChartsSection.tsx.
+  'activityDetail.zones.previewHeartRate',
+  'activityDetail.zones.previewPower',
+  // `recording.fieldGroups.${group.key}` in src/app/sheets/field-picker.tsx, over DATA_FIELD_GROUPS in src/features/recording/lib/dataFields.ts.
+  'recording.fieldGroups.speedAndPace',
+  'recording.fieldGroups.body',
+  'recording.fieldGroups.power',
+  'recording.fieldGroups.distanceAndClimbing',
+  'recording.fieldGroups.timeAndLaps',
+];
+
+// Read from libraryStatus.ts, so a new step, job, outcome or hold is added once.
+const LIBRARY_STATUS_SOURCE = 'web/connect/libraryStatus.ts';
+const LIBRARY_STATUS_SETS = { step: 'STEPS', job: 'JOBS', outcome: 'OUTCOMES', hold: 'HOLDS' };
+
+function libraryStatusKeys(sources) {
+  const text = sources.get(LIBRARY_STATUS_SOURCE) ?? '';
+  return Object.entries(LIBRARY_STATUS_SETS).flatMap(([group, name]) => {
+    const body = new RegExp(`const ${name} = new Set\\(\\[([^\\]]*)\\]`).exec(text)?.[1] ?? '';
+    return [...body.matchAll(/'([^']+)'/g)].map(
+      ([, id]) => `connectPage.libraryStatus.${group}.${id}`
+    );
+  });
+}
+
+const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
+
+function leafKeys(obj, prefix = '') {
+  const keys = [];
+  for (const [key, value] of Object.entries(obj)) {
+    const full = prefix ? `${prefix}.${key}` : key;
+    if (value && typeof value === 'object' && !Array.isArray(value))
+      keys.push(...leafKeys(value, full));
+    else keys.push(full);
+  }
+  return keys;
+}
+
+// Every key in the reference locale is reached, by its full dotted path in
+// the source or by a template prefix built at runtime from a last segment the
+// sweep cannot see. The connect page reads the same bundles from
+// `web/connect/`, so its source counts too. A new orphan fails here, in all
+// locales at once.
+export default {
+  catches: 'a locale key with no reader, left in all locales after the feature that used it went',
+  pathspec: ['src', 'web/connect'],
+  check(sources) {
+    const reference = sources.get(REFERENCE_LOCALE);
+    if (reference === undefined) return [`${REFERENCE_LOCALE}  is not tracked`];
+    const tokens = new Set();
+    for (const [file, text] of sources) {
+      // The prebuild plugins read keys by full path too, for the text the
+      // native targets compile in.
+      const reader = /\.tsx?$/.test(file) || /^src\/plugins\/[^/]+\.js$/.test(file);
+      if (!reader || TESTS.test(file)) continue;
+      if (file.startsWith('src/i18n/locales/') || file === 'src/i18n/types.ts') continue;
+      for (const token of text.match(/[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+/g) ?? []) tokens.add(token);
+    }
+    const closed = [...DYNAMIC_KEYS, ...libraryStatusKeys(sources)];
+    const reached = (key) =>
+      tokens.has(key) ||
+      closed.includes(key) ||
+      DYNAMIC_PREFIXES.some((prefix) => key.startsWith(prefix));
+    return leafKeys(JSON.parse(reference)).filter((key) => {
+      if (reached(key)) return false;
+      const base = key.replace(PLURAL_SUFFIX, '');
+      return base === key || !reached(base);
+    });
+  },
+  fix: 'delete the key from every locale, or list its prefix or exact keys in scripts/lib/sourceRules/unused-i18n-keys.mjs when the runtime builds it',
+};

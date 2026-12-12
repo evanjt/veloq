@@ -1,5 +1,6 @@
 import { isPaceSport, measuresPower } from '@/shared/activity/activityUtils';
-import type { ActivityType, DataFieldType, RecordingMode } from '@/types';
+import type { DataFieldType, RecordingMode } from '../types';
+import type { ActivityType } from '@/types';
 
 import { getRecordingMode } from './recordingModes';
 
@@ -20,6 +21,37 @@ export const ALL_DATA_FIELDS: DataFieldType[] = [
   'lapTime',
   'lapDistance',
 ];
+
+type DataFieldGroupKey = 'speedAndPace' | 'body' | 'power' | 'distanceAndClimbing' | 'timeAndLaps';
+
+interface DataFieldGroup {
+  key: DataFieldGroupKey;
+  fields: readonly DataFieldType[];
+}
+
+/**
+ * The field picker's groups, in the order it lists them. Each field belongs to
+ * exactly one group, and the groups together hold every field in
+ * `ALL_DATA_FIELDS`.
+ */
+const DATA_FIELD_GROUPS: readonly DataFieldGroup[] = [
+  { key: 'speedAndPace', fields: ['speed', 'avgSpeed', 'pace', 'avgPace'] },
+  { key: 'body', fields: ['heartrate', 'cadence', 'calories'] },
+  { key: 'power', fields: ['power'] },
+  { key: 'distanceAndClimbing', fields: ['distance', 'elevation', 'elevationGain'] },
+  { key: 'timeAndLaps', fields: ['movingTime', 'lapTime', 'lapDistance'] },
+];
+
+/**
+ * The given fields sorted into `DATA_FIELD_GROUPS`, each group keeping the order
+ * its fields were given in. A group with no field given is left out.
+ */
+export function groupDataFields(fields: readonly DataFieldType[]): DataFieldGroup[] {
+  return DATA_FIELD_GROUPS.flatMap((group) => {
+    const members = fields.filter((field) => group.fields.includes(field));
+    return members.length > 0 ? [{ key: group.key, fields: members }] : [];
+  });
+}
 
 /**
  * The most tiles a mode shows. Tiles are half width, so an even cap fills whole

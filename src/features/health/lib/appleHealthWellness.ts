@@ -16,32 +16,15 @@
  */
 
 import { epochDayKeyUtc } from '@/shared/format/format';
+import type {
+  AppleReading,
+  AppleSleepInterval,
+  AppleWellnessRead,
+} from '@/shared/native/appleHealthTypes';
+
+export type { AppleWellnessRead };
 
 const APPLE_HRV_METHOD = 'sdnn';
-
-/** One reading, with the offset of the zone it was taken in. */
-interface AppleReading {
-  unix: number;
-  value: number;
-  utcOffsetSecs: number;
-}
-
-/** One interval of the asleep stages (core, deep, REM or unspecified). */
-interface AppleSleepInterval {
-  startUnix: number;
-  endUnix: number;
-  utcOffsetSecs: number;
-}
-
-export interface AppleWellnessRead {
-  /** Beats per minute. */
-  restingHr: AppleReading[];
-  /** Milliseconds. */
-  sdnn: AppleReading[];
-  /** Kilograms. */
-  bodyMass: AppleReading[];
-  sleep: AppleSleepInterval[];
-}
 
 export interface AppleWellnessPlatform {
   /** Whether the athlete granted the wellness types; false asks for nothing. */

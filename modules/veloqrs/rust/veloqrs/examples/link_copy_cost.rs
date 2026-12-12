@@ -13,7 +13,7 @@
 //! diagnostic binary and asserts nothing. No id, name or coordinate is printed.
 //!
 //!     VELOQ_ACTIVITIES=/path/activities.json VELOQ_STREAMS=/dir/of/bodies \
-//!       cargo run --release -p veloqrs --example link_copy_cost -- --week 7
+//!       cargo run --release -p veloqrs --features measure --example link_copy_cost -- --week 7
 //!
 //! `--take N` keeps the newest N activities, for a quick run.
 

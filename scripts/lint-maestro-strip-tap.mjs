@@ -6,18 +6,16 @@
 // tab never opens. The sections link opens the tab with no tap, so a flow that
 // needs the tab follows `veloq://insights?tab=sections` through its helper.
 
-import { resolve } from 'node:path';
 import { loadAll } from 'js-yaml';
 
 import { indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const INSIGHTS_HELPERS = ['helpers/navigate-to-routes.yaml', 'helpers/navigate-to-sections.yaml'];
 const OPEN_LINK = 'helpers/open-link.yaml';
 const INSIGHTS_LINK = /^veloq:\/\/insights\?tab=(routes|sections)$/;
 
-const argv = process.argv.slice(2);
-const rootFlag = argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 
 const flows = indexedSources(root, ['.maestro/*.yaml']);
 refuseEmptyListing(flows, 'lint-maestro-strip-tap');

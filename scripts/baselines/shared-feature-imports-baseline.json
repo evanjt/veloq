@@ -1,0 +1,22 @@
+{
+  "src/shared/app/AuthStore.ts": 17,
+  "src/shared/app/GlobalDataSync.tsx": 8,
+  "src/shared/app/appBackground.ts": 3,
+  "src/shared/app/expansionLock.ts": 1,
+  "src/shared/app/fitnessEntry.ts": 1,
+  "src/shared/app/launch.ts": 12,
+  "src/shared/app/sheetRequest.ts": 20,
+  "src/shared/app/useAthlete.ts": 1,
+  "src/shared/app/useNearbyRouteOverlay.ts": 1,
+  "src/shared/gallery/demoFixtures.ts": 3,
+  "src/shared/gallery/featureEntries.tsx": 14,
+  "src/shared/native/syncRefresh.ts": 1,
+  "src/shared/native/useEngineSync.ts": 2,
+  "src/shared/native/usePulledRideNotification.ts": 2,
+  "src/shared/native/useSyncRefreshNotice.ts": 1,
+  "src/shared/storage/librarySize.ts": 4,
+  "src/shared/storage/libraryWipe.ts": 18,
+  "src/shared/ui/GlobalErrorBoundary.tsx": 1,
+  "src/shared/ui/Shimmer.tsx": 1,
+  "src/shared/ui/TrackFetchPill.tsx": 2
+}

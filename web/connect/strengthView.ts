@@ -5,20 +5,10 @@
 
 import type { TFunction } from 'i18next';
 
-import { windowOf, type Period } from './period';
 import type { Methods } from './schema';
 import type { OrderValue } from './tableOrder';
 
 type Screen = Methods['strength.screen']['result'];
-
-/**
- * The strength read's ask for a period: the engine ends the window tonight of the day it is
- * given, so a period that ended before today is asked as of its last day.
- */
-export function strengthAsk(period: Period | null, today: Date, nowWallSeconds: number) {
-  const { days, endTs } = windowOf(period, today);
-  return { nowWallSeconds: endTs ?? nowWallSeconds, periodDays: days };
-}
 
 export type ExerciseRow = {
   category: number;
@@ -138,7 +128,7 @@ export function splitText(t: TFunction, split: { primary: number; secondary: num
 type Session = Methods['strength.exercise']['result']['sessions'][number];
 
 /** The exercise sessions table's sortable columns. */
-export const SESSION_COLUMNS = ['date', 'best', 'max'] as const;
+export const SESSION_COLUMNS = ['date', 'best', 'max', 'volume', 'sets'] as const;
 export type SessionColumn = (typeof SESSION_COLUMNS)[number];
 
 /** Newest first, the order the engine lists them in. */
@@ -149,4 +139,12 @@ export const sessionFirstDescending = (_column: string) => true;
 
 /** What a session holds in a sortable column: its best set is ordered by weight. */
 export const sessionValue = (row: Session, column: SessionColumn): OrderValue =>
-  column === 'date' ? row.date : column === 'best' ? row.bestSet.weight : row.estimatedOneRepMax;
+  column === 'date'
+    ? row.date
+    : column === 'best'
+      ? row.bestSet.weight
+      : column === 'max'
+        ? row.estimatedOneRepMax
+        : column === 'volume'
+          ? row.volume
+          : row.setCount;

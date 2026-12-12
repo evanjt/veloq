@@ -43,11 +43,13 @@ const DENSE_SURFACES = [
   'src/features/activity/components/ActivityStreams.tsx',
   'src/features/activity/components/SectionInlinePlot.tsx',
   'src/features/activity/lib/sectionInlineRowLayout.ts',
+  'src/features/routes/components/CatalogueListHeader.tsx',
   'src/features/recording/components/DataFieldGrid.tsx',
   'src/features/recording/components/TimerHeader.tsx',
   'src/features/recording/components/UnlockTrack.tsx',
   'src/shared/charts/ChartLabel.tsx',
   'src/shared/charts/CurveChart.tsx',
+  'src/features/fitness/components/FitnessChart.tsx',
   'src/features/fitness/components/FormZoneChart.tsx',
   'src/features/routes/components/section/AttemptHistogramChart.tsx',
   'src/features/routes/components/section/SectionDeltaSummaryChart.tsx',
@@ -63,8 +65,6 @@ const DENSE_SURFACES = [
   'src/features/maps/components/timeline/TimelineSlider.tsx',
   'src/features/maps/components/regional/ClusterCountOverlay.tsx',
   'src/features/strength/components/ExerciseTable.tsx',
-  'src/features/activity/components/IntervalsTable.tsx',
-  'src/features/home/components/SummaryCardSparkline.tsx',
   'src/features/home/components/SummaryCardHRVSparkline.tsx',
   'src/shared/charts/Sparkline.tsx',
   'src/features/stats/components/PowerCurveChart.tsx',
@@ -75,8 +75,6 @@ const DENSE_SURFACES = [
   'src/shared/ui/SegmentedSwitch.tsx',
 ];
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
-jest.mock('react-native-iap', () => ({ useIAP: () => ({}), ErrorCode: {} }));
 jest.mock('expo-haptics', () => ({
   ...jest.requireActual('expo-haptics'),
   impactAsync: jest.fn(),
@@ -273,7 +271,7 @@ describe('the dense text cap', () => {
     expect((box.top as number) + (box.height as number) / 2).toBe(50);
   });
 
-  it('caps the home sparkline labels', async () => {
+  it("caps the home sparkline's day count", async () => {
     expectAllCapped(
       await render(
         <SummaryCardSparkline
@@ -282,7 +280,6 @@ describe('the dense text cap', () => {
           formZoneData={['greyZone', 'greyZone', 'greyZone', 'greyZone']}
           formTextData={['-5', '-3', '0', '+2']}
           width={300}
-          showLabels
         />
       )
     );

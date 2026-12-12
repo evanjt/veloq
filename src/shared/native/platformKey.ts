@@ -1,5 +1,7 @@
-import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
+
+import { veloqPlatformKey } from './modules';
+import type { VeloqPlatformKeyModule } from './modules';
 
 /**
  * The 32-byte key the operating system keeps for the athlete's sealed backup,
@@ -22,22 +24,9 @@ export interface PlatformKeyStore {
   remove(keyId: string): Promise<void>;
 }
 
-interface VeloqPlatformKeyModule {
-  platformKeyAvailable(): Promise<boolean>;
-  readPlatformKey(keyId: string): Promise<string | null>;
-  writePlatformKey(keyId: string, valueHex: string): Promise<boolean>;
-  deletePlatformKey(keyId: string): Promise<void>;
-}
-
 function nativeModule(): VeloqPlatformKeyModule | null {
   if (Platform.OS !== 'android' && Platform.OS !== 'ios') return null;
-  const mod = requireOptionalNativeModule<Partial<VeloqPlatformKeyModule>>('VeloqBackupExclusion');
-  return mod?.platformKeyAvailable &&
-    mod.readPlatformKey &&
-    mod.writePlatformKey &&
-    mod.deletePlatformKey
-    ? (mod as VeloqPlatformKeyModule)
-    : null;
+  return veloqPlatformKey();
 }
 
 /** The store this build carries, or null when its native side lacks it. */

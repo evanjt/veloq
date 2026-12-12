@@ -55,6 +55,10 @@ export const PAGES: Record<PageKey, PageChunk> = {
     () => import('./Strength').then((m) => ({ default: m.StrengthPage })),
     'strength'
   ),
+  exercises: pageChunk(
+    () => import('./Exercises').then((m) => ({ default: m.ExercisesPage })),
+    'strength'
+  ),
   exercise: pageChunk(
     () => import('./Exercise').then((m) => ({ default: m.ExercisePage })),
     'strength'
@@ -91,7 +95,7 @@ export const PAGES: Record<PageKey, PageChunk> = {
 };
 
 /** The sidebar's pages in its order, then the pages it does not list. */
-export function preloadOrder(): PageKey[] {
+function preloadOrder(): PageKey[] {
   const listed: PageKey[] = NAV.flatMap((group) => group.entries.map((entry) => entry.key));
   const rest = (Object.keys(PAGES) as PageKey[]).filter((key) => !listed.includes(key));
   return [...listed, ...rest];

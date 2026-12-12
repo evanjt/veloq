@@ -1,8 +1,0 @@
-Novità nella versione 0.0.7:
-
-- Corretti diversi crash su iOS (pulsante posizione, grafici a schermo intero, creazione sezioni)
-- Aggiunto interruttore attività nella vista mappa regionale
-- Nuove opzioni mappa aerea/satellitare
-- Creazione sezioni personalizzate con legenda mappa
-- Migliorata la stabilità nel cambio stati della mappa
-- Ridotti i requisiti di punti GPS per la creazione sezioni

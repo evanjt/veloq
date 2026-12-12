@@ -5,15 +5,18 @@
 
 appId: ${APP_ID}
 ---
-# The return pill is the only handle on someone else's session: the live route
-# is `/recording/<type>` and this flow does not know the type.
+# The return pill is the handle on a session another flow left running when the
+# app is on a feed. A flow that died on the live screen leaves that screen up,
+# locked, with no pill drawn, so the steps below also run from there.
 - runFlow:
-    when:
-      visible:
-        id: "recording-return-pill"
     commands:
-      - tapOn:
-          id: "recording-return-pill"
+      - runFlow:
+          when:
+            visible:
+              id: "recording-return-pill"
+          commands:
+            - tapOn:
+                id: "recording-return-pill"
 
       # The lock re-engages on every entry to the live screen.
       - runFlow:
@@ -30,12 +33,11 @@ appId: ${APP_ID}
           commands:
             - tapOn:
                 id: "control-pause"
-
-      - extendedWaitUntil:
-          visible:
-            id: "control-stop"
-          timeout: 5000
-          optional: true
+            - extendedWaitUntil:
+                visible:
+                  id: "control-stop"
+                timeout: 5000
+                optional: true
 
       - runFlow:
           when:
@@ -44,12 +46,11 @@ appId: ${APP_ID}
           commands:
             - tapOn:
                 id: "control-stop"
-
-      - extendedWaitUntil:
-          visible:
-            id: "review-screen"
-          timeout: 10000
-          optional: true
+            - extendedWaitUntil:
+                visible:
+                  id: "review-screen"
+                timeout: 10000
+                optional: true
 
 # Also the landing place of a flow that died on the review screen. The screen
 # and not its discard button is the cue, since the button sits below the fold

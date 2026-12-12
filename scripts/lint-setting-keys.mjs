@@ -8,20 +8,20 @@
 //
 // `--root` points the lint at another tree, so the rule itself can be tested.
 
-import { join, dirname, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative, sep } from 'node:path';
 import ts from 'typescript';
 import { treeView } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const rootArg = process.argv.indexOf('--root');
-const ROOT =
-  rootArg === -1
-    ? join(dirname(fileURLToPath(import.meta.url)), '..')
-    : resolve(process.argv[rootArg + 1]);
+const ROOT = guardRoot(import.meta.url);
 const MIGRATION = 'src/shared/storage/migrateSettingsToSqlite.ts';
 
 // Keys the engine owns and never held in AsyncStorage, so there is nothing to migrate.
 const ENGINE_ONLY_KEYS = new Map([
+  [
+    '__import_folder',
+    'Device-local folder grant for the next import: a grant on one phone means nothing on another, so it is kept out of the record zip',
+  ],
   ['veloq-garmin-feed', 'Device-only Garmin connector choice, never carried by a backup'],
   ['veloq-garmin-auto-swap', 'Device-only Garmin connector choice, never carried by a backup'],
   ['veloq-garmin-upload', 'Device-only Garmin connector choice, never carried by a backup'],

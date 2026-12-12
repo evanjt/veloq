@@ -11,7 +11,9 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseDocument } from 'yaml';
+
+// js-yaml ships no types, so the test declares the one function it reads.
+const { load } = require('js-yaml') as { load: (source: string) => unknown };
 
 const MAESTRO_DIR = path.resolve(__dirname, '../../../.maestro');
 const UNLOCK_HELPER = 'helpers/unlock-recording.yaml';
@@ -30,7 +32,7 @@ function commandsOf(file: string): unknown {
   const body = fs.readFileSync(path.join(MAESTRO_DIR, file), 'utf8');
   if (!/^---$/m.test(body)) return [];
   const steps = body.split(/^---$/m).slice(1).join('---');
-  return parseDocument(steps).toJS() ?? [];
+  return load(steps) ?? [];
 }
 
 /** Every `{command: value}` pair in a flow, at any depth. */

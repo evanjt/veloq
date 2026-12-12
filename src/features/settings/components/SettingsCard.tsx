@@ -1,7 +1,7 @@
 /**
  * The card a settings list sits in: `Card` with no padding so its rows run to the edge, inset from
- * the screen by the screen padding. `Card` carries no margin, so the inset and the gap above the
- * card live on this wrapper.
+ * the screen by the screen padding. `Card` carries no margin, so the inset and the 16 dp gap to
+ * the next card live on this wrapper.
  */
 
 import React from 'react';
@@ -15,23 +15,15 @@ interface SettingsCardProps {
   padding?: CardPadding;
   /** Space between the card's children. */
   gap?: number;
-  /** Space above the card, for a card with no title over it. */
-  spaceAbove?: 'md' | 'lg';
   children?: React.ReactNode;
 }
 
-export function SettingsCard({
-  testID,
-  padding = 'none',
-  gap,
-  spaceAbove,
-  children,
-}: SettingsCardProps) {
+export function SettingsCard({ testID, padding = 'none', gap, children }: SettingsCardProps) {
   return (
     <View
       style={{
         marginHorizontal: layout.screenPadding,
-        ...(spaceAbove && { marginTop: spacing[spaceAbove] }),
+        marginBottom: spacing.md,
       }}
     >
       <Card

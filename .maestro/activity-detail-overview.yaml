@@ -38,7 +38,10 @@ tags:
 
 # 3D toggle (optional, crashes on emulator with WebGL)
 - tapOn:
-    id: "map-toggle-3d"
+    id: "activity-map-layers"
+    optional: true
+- tapOn:
+    id: "activity-map-3d-toggle"
     optional: true
 
 - takeScreenshot: "screenshots/activity-map-3d-attempt"

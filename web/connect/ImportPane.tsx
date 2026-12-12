@@ -20,7 +20,6 @@ import {
   READABLE_ACCEPT,
   importableFrom,
   isLoneTrack,
-  isReadableName,
   pickedEntries,
   readDropped,
   sendSize,
@@ -38,6 +37,7 @@ import {
   DEFAULT_RESULT_SORT,
   RESULT_FILTERS,
   failuresText,
+  outcomeCounts,
   nextResultSort,
   noRoomFree,
   resultRows,
@@ -53,12 +53,9 @@ import { useSportName } from './names';
 import { write } from './router';
 import type { ImportPreview, Upload } from './session';
 import { uploadTextKey } from './trayRows';
-import { Button, FilePicker, SegmentedControl } from './ui';
+import { Badge, Button, FilePicker, SegmentedControl, type BadgeTone } from './ui';
 
 const TRANSFER_PHASES: readonly Upload['phase'][] = ['hashing', 'sending', 'waiting'];
-
-/** Whether a file name ends in one of the types the pane takes, however it got there. */
-export const isAcceptedFile = isReadableName;
 
 const STOPPABLE_PHASES: readonly Upload['phase'][] = [
   'hashing',
@@ -79,6 +76,9 @@ const PREVIEW_CLASSES = [
   ['unreadable', 'connectPage.import.classUnreadable'],
 ] as const satisfies readonly (readonly [keyof ImportPreview['totals'], ParseKeys])[];
 
+/** The linked devices, where a browser's rights are given again. */
+const DEVICES_HREF = '#/settings/linked-devices';
+
 const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
 /** The queued files listed by name; the rest are counted under the list. */
@@ -97,6 +97,12 @@ const FILTER_KEY = {
   failed: 'connectPage.import.outcomeFailed',
 } as const satisfies Record<ResultFilter, ParseKeys>;
 
+const OUTCOME_TONE = {
+  stored: 'good',
+  duplicate: 'warning',
+  failed: 'bad',
+} as const satisfies Record<ImportOutcome, BadgeTone>;
+
 /** Why the queue cannot be sent as it stands, or null when it can. */
 type Refusal = 'refusedType' | 'loneTrack' | 'tooLarge';
 
@@ -105,6 +111,13 @@ const REFUSAL_KEY = {
   loneTrack: 'connectPage.import.loneTrack',
   tooLarge: 'connectPage.import.tooLarge',
 } as const satisfies Record<Refusal, ParseKeys>;
+
+const KIND_ROWS: readonly (readonly [ParseKeys, ParseKeys])[] = [
+  ['connectPage.import.kindFiles', 'connectPage.import.kindFilesDetail'],
+  ['connectPage.import.kindFolders', 'connectPage.import.kindFoldersDetail'],
+  ['connectPage.import.kindArchives', 'connectPage.import.kindArchivesDetail'],
+  ['connectPage.import.kindExports', 'connectPage.import.kindExportsDetail'],
+];
 
 export function ImportPane({
   upload,
@@ -163,24 +176,49 @@ export function ImportPane({
     return (
       <section id="import">
         <h2>{t('connectPage.import.title')}</h2>
-        <p id="import-no-right" className="notice" role="status">
-          {t('connectPage.import.noRight')}
+        <div id="import-no-right" className="notice" role="status">
+          <h3>{t('connectPage.import.noRightTitle')}</h3>
+          <p>{t('connectPage.import.noRight')}</p>
+          <p className="note">{t('connectPage.import.noRightWhere')}</p>
+          <a id="import-open-devices" href={DEVICES_HREF}>
+            {t('connectPage.import.openDevices')}
+          </a>
+        </div>
+        <p id="import-no-right-drop" className="note">
+          {t('connectPage.import.noRightDrop')}
         </p>
-        <p className="note">{t('connectPage.import.noRightWhere')}</p>
+        <FilePicker
+          id="import-file"
+          label={t('connectPage.import.choose')}
+          accept={READABLE_ACCEPT}
+          multiple
+          disabled
+          onPickMany={() => undefined}
+        />
       </section>
     );
   }
   return (
     <section id="import" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
-      <h2>{t('connectPage.import.title')}</h2>
-      <p className="note">{t('connectPage.import.note')}</p>
-      <ul id="import-kinds" className="note">
-        <li>{t('connectPage.import.merges')}</li>
-        <li>{t('connectPage.import.sealed')}</li>
-      </ul>
+      <p id="import-drop" className="import-drop">
+        {t('connectPage.import.dropPanel')}
+      </p>
+      <table id="import-kinds">
+        <caption>{t('connectPage.import.kindsTitle')}</caption>
+        <tbody>
+          {KIND_ROWS.map(([what, detail]) => (
+            <tr key={what}>
+              <th scope="row">{t(what)}</th>
+              <td>{t(detail)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="note">{t('connectPage.import.sealed')}</p>
       <FilePicker
         id="import-file"
         label={t('connectPage.import.choose')}
+        variant="primary"
         accept={READABLE_ACCEPT}
         multiple
         onPickMany={(files) => add(pickedEntries(files))}
@@ -207,6 +245,7 @@ export function ImportPane({
           entries={queue.entries}
           blocked={running || refusal === 'loneTrack'}
           onStart={() => void start()}
+          onAdd={add}
         />
       ) : null}
       {upload ? (
@@ -274,48 +313,78 @@ function QueueList({
   entries,
   blocked,
   onStart,
+  onAdd,
 }: {
   entries: readonly DroppedEntry[];
   blocked: boolean;
   onStart: () => void;
+  onAdd: (entries: DroppedEntry[]) => void;
 }) {
   const { t } = useTranslation();
   const listed = entries.slice(0, QUEUE_LISTED);
   return (
     <div id="import-queue">
-      <p id="import-queue-size">
-        {t('connectPage.import.queued', {
-          count: entries.length,
-          size: megabytes(sendSize(entries)),
-        })}
-      </p>
-      <ul id="import-queue-files">
-        {listed.map((entry) => (
-          <li key={entry.path}>
-            <span>{entry.path}</span> <span>{megabytes(entry.file.size)} MB</span>{' '}
-            <Button
-              className="import-remove"
-              data-path={entry.path}
-              variant="ghost"
-              size="sm"
-              onClick={() => setImportQueue(queueRemoved(importQueue(), entry.path))}
-            >
-              {t('connectPage.import.remove')}
-            </Button>
-          </li>
-        ))}
-      </ul>
+      <div id="import-queue-actions">
+        <p id="import-queue-size">
+          {t('connectPage.import.queued', {
+            count: entries.length,
+            size: megabytes(sendSize(entries)),
+          })}
+        </p>
+        <Button
+          id="import-remove-all"
+          variant="secondary"
+          onClick={() => setImportQueue(EMPTY_QUEUE)}
+        >
+          {t('connectPage.import.removeAll')}
+        </Button>
+        <FilePicker
+          id="import-add-more"
+          label={t('connectPage.import.addMore')}
+          accept={READABLE_ACCEPT}
+          multiple
+          onPickMany={(files) => onAdd(pickedEntries(files))}
+        />
+        <Button id="import-start" variant="primary" disabled={blocked} onClick={onStart}>
+          {t('connectPage.import.start')}
+        </Button>
+      </div>
+      <aside id="import-before-start">
+        <h3>{t('connectPage.import.beforeStartTitle')}</h3>
+        <p>{t('connectPage.import.beforeStartBody')}</p>
+      </aside>
+      <table id="import-queue-table">
+        <thead>
+          <tr>
+            <th scope="col">{t('connectPage.import.columnFile')}</th>
+            <th scope="col">{t('connectPage.import.columnSize')}</th>
+            <td />
+          </tr>
+        </thead>
+        <tbody id="import-queue-files">
+          {listed.map((entry) => (
+            <tr key={entry.path}>
+              <td>{entry.path}</td>
+              <td>{`${megabytes(entry.file.size)} MB`}</td>
+              <td>
+                <Button
+                  className="import-remove"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setImportQueue(queueRemoved(importQueue(), entry.path))}
+                >
+                  {t('connectPage.import.remove')}
+                </Button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
       {entries.length > listed.length ? (
         <p className="note">
           {t('connectPage.import.queuedMore', { count: entries.length - listed.length })}
         </p>
       ) : null}
-      <Button id="import-start" variant="primary" disabled={blocked} onClick={onStart}>
-        {t('connectPage.import.start')}
-      </Button>
-      <Button id="import-clear" variant="secondary" onClick={() => setImportQueue(EMPTY_QUEUE)}>
-        {t('connectPage.import.clear')}
-      </Button>
     </div>
   );
 }
@@ -336,6 +405,7 @@ function ResultTable({ job }: { job: NonNullable<Upload['job']> }) {
   const [sort, setSort] = useState<ResultSort>(DEFAULT_RESULT_SORT);
   const rows = resultRows(job);
   if (rows.length === 0) return null;
+  const counts = outcomeCounts(rows);
   const shown = sortedRows(rowsShown(rows, filter), sort);
   return (
     <div id="import-result">
@@ -356,7 +426,10 @@ function ResultTable({ job }: { job: NonNullable<Upload['job']> }) {
         label={t('connectPage.import.filterLabel')}
         hideLabel
         value={filter}
-        options={RESULT_FILTERS.map((value) => ({ value, label: t(FILTER_KEY[value]) }))}
+        options={RESULT_FILTERS.map((value) => ({
+          value,
+          label: `${t(FILTER_KEY[value])} ${counts[value]}`,
+        }))}
         onChange={setFilter}
       />
       {job.failures.length > 0 ? (
@@ -365,8 +438,21 @@ function ResultTable({ job }: { job: NonNullable<Upload['job']> }) {
           variant="secondary"
           onClick={() => void globalThis.navigator?.clipboard?.writeText(failuresText(job))}
         >
-          {t('connectPage.import.copyFailures')}
+          {t('connectPage.import.copyFailures', { count: job.failures.length })}
         </Button>
+      ) : null}
+      {job.failures.length > 0 ? (
+        <aside id="import-failed-panel">
+          <h3>{t('connectPage.import.outcomeFailed')}</h3>
+          <ul>
+            {job.failures.map((failure) => (
+              <li key={failure.name}>
+                <span className="import-failed-name">{failure.name}</span>
+                <span className="import-failed-why">{failure.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </aside>
       ) : null}
       <table id="import-result-table">
         <thead>
@@ -429,7 +515,8 @@ function ResultLine({ row }: { row: ResultRow }) {
         <td />
         <td />
         <td>
-          {t(OUTCOME_KEY.failed)}: <span className="import-reason">{row.reason}</span>
+          <Badge tone={OUTCOME_TONE.failed}>{t(OUTCOME_KEY.failed)}</Badge>{' '}
+          <span className="import-reason">{row.reason}</span>
         </td>
       </tr>
     );
@@ -443,7 +530,9 @@ function ResultLine({ row }: { row: ResultRow }) {
       </td>
       <td>{dayText(row.date)}</td>
       <td>{sportName(row.sportType)}</td>
-      <td>{t(OUTCOME_KEY[row.outcome])}</td>
+      <td>
+        <Badge tone={OUTCOME_TONE[row.outcome]}>{t(OUTCOME_KEY[row.outcome])}</Badge>
+      </td>
     </tr>
   );
 }

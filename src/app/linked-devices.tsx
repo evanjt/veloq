@@ -1,8 +1,8 @@
 import React, { useEffect } from 'react';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
+import { settingsStyles } from '@/features/settings/components/settingsStyles';
 import { goBack } from '@/shared/app/navigation';
-import { spacing } from '@/theme';
 import { ExperimentalOnly, LinkedDevices } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
@@ -12,7 +12,7 @@ function LinkedDevicesScreenContent() {
   return (
     <ExperimentalOnly feature="remoteLink" fallback={<LeaveLinkedDevices />}>
       <ScreenSafeAreaView testID="linked-devices-screen">
-        <ScreenScrollView contentContainerStyle={{ paddingBottom: spacing.xl }}>
+        <ScreenScrollView contentContainerStyle={settingsStyles.scrollContent}>
           <LinkedDevices inviteCode={typeof code === 'string' ? code : undefined} />
         </ScreenScrollView>
       </ScreenSafeAreaView>

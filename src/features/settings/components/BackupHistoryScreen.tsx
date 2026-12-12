@@ -8,7 +8,7 @@ import { Icon } from '@/shared/ui/Icon';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize, spacing } from '@/theme';
 import { inform } from '@/shared/ui/dialog';
-import { describeBackupFailure } from '@/features/settings/lib/backupFailure';
+import { describeBackupFailure } from '@/features/settings/lib/backup/backupFailure';
 import { useImportDatabaseBackup } from '@/features/settings/hooks/exportIndex';
 import {
   folderBackend,
@@ -32,9 +32,9 @@ import {
   listRestorePoints,
   type RestorePointCandidate,
   type RestorePointGroup,
-} from '@/features/settings/lib/restorePoints';
-import { restoreBackendEntry } from '@/features/settings/lib/restoreBackendEntry';
-import { showRestoreNotice } from '@/features/settings/lib/restoreNotice';
+} from '@/features/settings/lib/backup/restorePoints';
+import { restoreBackendEntry } from '@/features/settings/lib/backup/restoreBackendEntry';
+import { showRestoreNotice } from '@/features/settings/lib/backup/restoreNotice';
 import { BackupEntryRow } from './BackupEntryRow';
 
 /**

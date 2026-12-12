@@ -1,6 +1,7 @@
+import type { RoutePath } from '@/shared/app/navigation';
 import type { ComponentType } from 'react';
 import { fitnessTarget } from '@/shared/app/fitnessEntry';
-import { SETUP_SLIDES, type SetupSlide } from '../../lib/tourOffer';
+import { SETUP_SLIDES, type SetupSlide } from '../../lib/tour/tourOffer';
 import type { ExperimentalSurface } from '../../lib/experimental';
 import { ROUTES_LIST_ROUTE, SECTIONS_LIST_ROUTE } from '../../lib/insightsListRoutes';
 
@@ -24,7 +25,7 @@ interface SlideContent extends ExperimentalSurface {
  */
 interface ShowMe {
   /** Route to navigate to when "Show Me" is tapped. */
-  showMeRoute: string;
+  showMeRoute: RoutePath;
   /** i18n key for the tip shown on the TourReturnPill after navigating. */
   showMeTip: string;
   /**
@@ -249,11 +250,6 @@ const TUTORIAL_SLIDES: WhatsNewSlideDefinition[] = [
   ROUTES,
   BACKUP,
 ];
-
-/** The slides the first-run tour and the settings App Tour show. */
-export function getTutorialSlides(): WhatsNewSlideDefinition[] {
-  return TUTORIAL_SLIDES;
-}
 
 /** The setup slides the first-run tour carries and `shown` lets it show, in the order it shows them. */
 export function getTutorialSetupSlides(

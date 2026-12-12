@@ -54,7 +54,7 @@ function tileHtml(tile: SheetTile): string {
 
 const STYLE = `body { font: 14px system-ui, sans-serif; margin: 1rem; }
 .row { display: flex; flex-wrap: wrap; gap: 1rem; }
-figure { margin: 0; width: 24rem; }
+figure { margin: 0; width: 24rem; max-width: 100%; }
 img { width: 100%; border: 1px solid #8884; }
 figcaption { font-size: 12px; overflow-wrap: anywhere; }
 .error { white-space: pre-wrap; border: 1px solid #c33; padding: 0.5rem; }
@@ -110,6 +110,7 @@ function showAnnotated(on) {
       : '';
   return `<!doctype html>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(options.title)}</title>
 <style>
 ${STYLE}

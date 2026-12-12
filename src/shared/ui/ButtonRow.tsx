@@ -1,12 +1,14 @@
 /**
- * Equal actions side by side, or stacked when they cannot sit side by side without cutting a word.
+ * Equal actions side by side, wrapped at their own widths, or stacked when they cannot sit without
+ * cutting a word.
  *
  * A row of `flex: 1` buttons divides the width three ways without asking what each label needs.
  * A button's label wraps at spaces and the button grows, which is right, but a word wider than the
  * button's room is broken inside the word. So this measures the words of every label as the button
  * draws them, at the current text size, and sits the buttons in a row only when each share holds
- * the widest word of its label with the button's padding and glyph. Otherwise the buttons stack at
- * full width. Set equal actions through this, never as `flex: 1` siblings.
+ * the widest word of its label with the button's padding and glyph. Otherwise three or more
+ * buttons wrap onto further lines at their own widths, and the rest stack at full width. Set equal
+ * actions through this, never as `flex: 1` siblings.
  */
 
 import React, { useState } from 'react';
@@ -16,7 +18,7 @@ import { Button, buttonChromeWidth, buttonLabelType, type ButtonProps } from '@/
 import { buttonRowLayout, labelWords } from '@/shared/ui/buttonRowLayout';
 import { spacing } from '@/theme';
 
-export interface ButtonRowProps {
+interface ButtonRowProps {
   actions: readonly ButtonProps[];
   testID?: string;
 }
@@ -34,16 +36,18 @@ export function ButtonRow({ actions, testID }: ButtonRowProps) {
       action.icon !== undefined || action.expanded !== undefined
     )
   );
-  const stacked = buttonRowLayout({ width, gap: spacing.sm, wordWidths, chromeWidths }) === 'stack';
+  const layout = buttonRowLayout({ width, gap: spacing.sm, wordWidths, chromeWidths });
+  const containerStyle = { row: styles.row, wrap: styles.wrap, stack: styles.stack }[layout];
+  const actionStyle = { row: styles.share, wrap: undefined, stack: styles.full }[layout];
 
   return (
     <View
       testID={testID}
       onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
-      style={stacked ? styles.stack : styles.row}
+      style={containerStyle}
     >
       {actions.map((action, i) => (
-        <Button key={i} {...action} style={[action.style, stacked ? styles.full : styles.share]} />
+        <Button key={i} {...action} style={[action.style, actionStyle]} />
       ))}
       <View
         style={styles.probe}
@@ -76,6 +80,11 @@ export function ButtonRow({ actions, testID }: ButtonRowProps) {
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  wrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
   },
   stack: {

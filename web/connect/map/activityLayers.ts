@@ -7,7 +7,7 @@ import type { MapSurfaceSpec } from '@/features/maps/lib/htmlBuilders/mapSurface
 import {
   activityMapSpecs,
   type ActivityLayerInput,
-} from '@/features/maps/components/activityMapLayerSpecs';
+} from '@/features/maps/lib/activityMapLayerSpecs';
 import { EMPTY_FEATURE_COLLECTION } from '@/features/maps/lib/coordinates';
 import {
   buildBandedLineStops,
@@ -358,16 +358,9 @@ export function splitOverlay(text: string): Overlay {
   return { sections: numbered(of('section')), portions: of('portion'), markers: of('pr') };
 }
 
-/** The ids of the sections the overlay draws, in the order it draws them. */
-export function overlaySectionIds(overlay: Overlay): string[] {
-  return overlay.sections.features.map((feature) => String(feature.properties?.id));
-}
-
 /** Where a track's source reads from: the revision is the detail read's stamp. */
 export const trackUrl = (id: string, revision: number | string) =>
   `veloq://geo/track/${encodeURIComponent(id)}?v=${revision}`;
-
-export const overlayUrl = (id: string) => `veloq://geo/activity-overlay/${encodeURIComponent(id)}`;
 
 export type ActivityMapInput = {
   base: PageBase;

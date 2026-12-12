@@ -73,7 +73,7 @@ it('accepts the shared formatters, tests and debug screens', () => {
     'src/shared/format/clay.ts': 'export const f = (v: number) => v.toFixed(1);\n',
     'src/__tests__/kiln.test.ts': 'expect((1.25).toFixed(1)).toBe("1.3");\n',
     'src/features/kiln/KilnDebugPanel.tsx': 'const text = `${temp.toFixed(0)} C`;\n',
-    'src/app/debug.tsx': 'const heap = (bytes / 1024).toFixed(1);\n',
+    'src/features/settings/components/DebugScreen.tsx': 'const heap = (bytes / 1024).toFixed(1);\n',
   });
 
   expect(runGuard(root).status).toBe(0);

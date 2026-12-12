@@ -18,6 +18,25 @@ import { useRead } from './useRead';
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+/**
+ * Each saved view as a palette entry that opens its address, whatever page is on view. The shell
+ * mounts it once, so the entries do not depend on a page drawing the control.
+ */
+export function SavedViewsPalette() {
+  const { t } = useTranslation();
+  const list = useRead('views.list', { unused: null });
+  const views: readonly SavedView[] =
+    list.error?.kind === 'unsupported' ? [] : (list.data?.views ?? []);
+  usePageActionsRegistered(
+    views.map((view) => ({
+      id: `view-${view.id}`,
+      label: t('connectPage.views.paletteEntry', { name: view.name }),
+      run: () => openAddress(view.address),
+    }))
+  );
+  return null;
+}
+
 export function SavedViews({ route }: { route: Route }) {
   const { t } = useTranslation();
   const list = useRead('views.list', { unused: null });
@@ -67,16 +86,7 @@ export function SavedViews({ route }: { route: Route }) {
   }, [usable, t]);
 
   usePageActionsRegistered(
-    usable
-      ? [
-          { id: 'views-save', label: t('connectPage.views.save'), run: showSave },
-          ...views.map((view) => ({
-            id: `view-${view.id}`,
-            label: t('connectPage.views.paletteEntry', { name: view.name }),
-            run: () => openView(view),
-          })),
-        ]
-      : []
+    usable ? [{ id: 'views-save', label: t('connectPage.views.save'), run: showSave }] : []
   );
 
   if (!usable) return null;
@@ -240,6 +250,11 @@ function ManageDialog(props: {
       { previous: { method: 'views.reorder', params: { ids } } }
     );
   };
+  const [dragged, setDragged] = useState<string | null>(null);
+  const drop = (target: string) => {
+    if (dragged !== null && !off) move(dragged, ids.indexOf(target) - ids.indexOf(dragged));
+    setDragged(null);
+  };
   return (
     <Dialog
       open
@@ -251,7 +266,20 @@ function ManageDialog(props: {
       {views.length === 0 ? <p>{t('connectPage.views.empty')}</p> : null}
       <ul data-kit="views-manage">
         {views.map((view, at) => (
-          <li key={view.id}>
+          <li
+            key={view.id}
+            draggable={!off}
+            data-dragging={dragged === view.id ? '' : undefined}
+            onDragStart={() => setDragged(view.id)}
+            onDragEnd={() => setDragged(null)}
+            onDragOver={(event) => {
+              if (dragged !== null) event.preventDefault();
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              drop(view.id);
+            }}
+          >
             <RenameRow
               view={view}
               disabled={off}

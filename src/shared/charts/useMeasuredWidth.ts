@@ -11,7 +11,7 @@
 import { useCallback, useState } from 'react';
 import type { LayoutChangeEvent } from 'react-native';
 
-export interface MeasuredWidth {
+interface MeasuredWidth {
   width: number;
   onLayout: (event: LayoutChangeEvent) => void;
 }

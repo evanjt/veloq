@@ -21,6 +21,9 @@ import type { SettingsReads } from './settingsReads';
 import { ReadNotice } from './shell/StatePanes';
 import { SOURCE_IDS, SOURCE_NAMES } from './sources';
 import { useRead } from './useRead';
+import { Card, LinkButton } from './ui';
+import { Alert } from './ui/Alert';
+import { StatStrip, StatTile } from './ui/StatTile';
 
 /** The facts that have a value, each a form row: its label, then the value beside it. */
 export function Facts({
@@ -309,11 +312,11 @@ export function Profile({ reads }: { reads: Readonly<SettingsReads> }) {
 
 /** The phone's own name for each backup destination, as the phone's settings write it. */
 const DESTINATION_NAMES: Record<string, ParseKeys> = {
-  device: 'backup.statusDevice',
-  webdav: 'backup.backendWebdav',
-  folder: 'backup.carrierFolder',
-  googleDrive: 'backup.carrierGoogleDrive',
-  icloud: 'backup.carrierIcloud',
+  device: 'backupDestinations.device',
+  webdav: 'backupDestinations.webdav',
+  folder: 'backupDestinations.folder',
+  googleDrive: 'backupDestinations.googleDrive',
+  icloud: 'backupDestinations.icloud',
 };
 
 /** The latest moment any backup took, from the library or a destination; nothing before the first. */
@@ -333,8 +336,12 @@ export function BackupStatus({ reads }: { reads: Readonly<SettingsReads> }) {
   // A destination the phone names nothing for is shown by its id.
   const destinationName = (id: string) => (DESTINATION_NAMES[id] ? t(DESTINATION_NAMES[id]) : id);
   const state = latest === null ? 'never' : (screen?.monthsPending ?? 0) > 0 ? 'behind' : 'current';
-  return (
-    <section id="settings-backup">
+  // Each destination carries the library's state: a run in flight, months still to back up, or neither.
+  const heldState =
+    screen?.recordBackupRun != null ? 'running' : state === 'behind' ? 'behind' : 'current';
+  const holding = Boolean(screen?.sealed && (screen?.ridesTotal ?? 0) > 0);
+  const content = (
+    <>
       {screen ? (
         <>
           <p id="settings-backup-state" data-state={state}>
@@ -360,38 +367,107 @@ export function BackupStatus({ reads }: { reads: Readonly<SettingsReads> }) {
           {screen.recordBackupRun !== null ? (
             <p id="settings-backup-running">{t('connectPage.settings.backupBoard.running')}</p>
           ) : null}
-          {screen.destinations.length > 0 ? (
-            <ul id="settings-backup-destinations">
-              {screen.destinations.map((destination) => (
-                <li key={destination.id} id={`backup-destination-${destination.id}`}>
-                  {t('connectPage.settings.backupBoard.destinationAt', {
-                    destination: destinationName(destination.id),
-                    time: localDateTime(destination.lastAt),
-                  })}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {screen.notRestored > 0 ? (
-            <p id="settings-backup-left-out">
-              {t('connectPage.settings.backupBoard.historyLeft', { count: screen.notRestored })}
-            </p>
-          ) : null}
-          {screen.namesNotRestored > 0 ? (
-            <p id="settings-backup-names-left-out">
-              {t('connectPage.settings.backupBoard.namesLeft', {
-                count: screen.namesNotRestored,
+          {screen.sealed && screen.ridesTotal > 0 ? (
+            <progress
+              id="settings-backup-coverage"
+              value={screen.ridesBackedUp}
+              max={screen.ridesTotal}
+              aria-label={t('connectPage.settings.backupBoard.activitiesBackedUp', {
+                backedUp: screen.ridesBackedUp,
+                total: screen.ridesTotal,
               })}
-            </p>
+            />
+          ) : null}
+          {screen.destinations.length > 0 ? (
+            <table id="settings-backup-destinations" className="settings-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t('connectPage.settings.backupBoard.columns.destination')}</th>
+                  <th scope="col">{t('connectPage.settings.backupBoard.columns.lastBackup')}</th>
+                  {holding ? (
+                    <th scope="col">{t('connectPage.settings.backupBoard.columns.activities')}</th>
+                  ) : null}
+                  <th scope="col">{t('connectPage.settings.backupBoard.columns.held')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {screen.destinations.map((destination) => (
+                  <tr key={destination.id} id={`backup-destination-${destination.id}`}>
+                    <th scope="row">{destinationName(destination.id)}</th>
+                    <td>{localDateTime(destination.lastAt)}</td>
+                    {holding ? (
+                      <td>
+                        {t('connectPage.settings.backupBoard.destinationHolding', {
+                          backedUp: destination.ridesBackedUp,
+                          total: screen.ridesTotal,
+                        })}
+                      </td>
+                    ) : null}
+                    <td>
+                      <span className="backup-held" data-held data-state={heldState}>
+                        {heldState === 'running'
+                          ? t('connectPage.settings.backupBoard.held.running')
+                          : heldState === 'behind'
+                            ? t('connectPage.settings.backupBoard.held.behind', {
+                                count: screen.monthsPending,
+                              })
+                            : t('connectPage.settings.backupBoard.held.current')}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null}
+          {screen.notRestored > 0 || screen.namesNotRestored > 0 ? (
+            <>
+              <Alert tone="warning" id="settings-backup-left-out-banner">
+                {t('connectPage.settings.backupBoard.restoreLeftOutBanner')}
+              </Alert>
+              <StatStrip
+                id="settings-backup-left-out"
+                label={t('connectPage.settings.backupBoard.restoreLeftOutLabel')}
+              >
+                {screen.notRestored > 0 ? (
+                  <StatTile
+                    label={t('connectPage.settings.backupBoard.historyTile')}
+                    value={groupedNumber(screen.notRestored)}
+                  />
+                ) : null}
+                {screen.namesNotRestored > 0 ? (
+                  <StatTile
+                    label={t('connectPage.settings.backupBoard.namesTile')}
+                    value={groupedNumber(screen.namesNotRestored)}
+                  />
+                ) : null}
+              </StatStrip>
+            </>
           ) : null}
         </>
       ) : null}
       <p>{t('connectPage.settings.backupBoard.startOnPhone')}</p>
       <p>
-        <a id="library-backup-export" href={EXPORT_HREF}>
-          {t('connectPage.settings.saveLibraryLink')}
-        </a>
+        {state === 'never' ? (
+          <LinkButton id="library-backup-export" variant="primary" href={EXPORT_HREF}>
+            {t('connectPage.settings.saveLibraryLink')}
+          </LinkButton>
+        ) : (
+          <a id="library-backup-export" href={EXPORT_HREF}>
+            {t('connectPage.settings.saveLibraryLink')}
+          </a>
+        )}
       </p>
+    </>
+  );
+  return (
+    <section id="settings-backup">
+      {state === 'never' ? (
+        <Card as="article" id="settings-backup-never">
+          {content}
+        </Card>
+      ) : (
+        content
+      )}
     </section>
   );
 }

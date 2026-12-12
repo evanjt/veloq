@@ -41,7 +41,8 @@ export type ColumnKey =
   | 'temperature'
   | 'elapsed'
   | 'effort'
-  | 'feel';
+  | 'feel'
+  | 'labels';
 
 type Value = string | number | null | undefined;
 
@@ -105,6 +106,13 @@ export const COLUMNS: FeedColumn[] = [
   figure('elapsed', 'connectPage.builder.figures.elapsedTime', (r) => r.elapsedTime),
   figure('effort', 'connectPage.builder.figures.effort', (r) => r.effort),
   figure('feel', 'connectPage.builder.figures.feel', (r) => r.feel),
+  {
+    key: 'labels',
+    label: 'connectPage.columns.labels',
+    numeric: false,
+    value: (r) => (r.labels ?? []).join(', '),
+    shownFromRem: null,
+  },
 ];
 
 /**
@@ -177,6 +185,8 @@ export type FeedQuery = {
   maxMovingTime: number | null;
   /** The shown columns in order, or null when the address names none and the browser's choice stands. */
   columns: ColumnKey[] | null;
+  /** What the rows are grouped by; null for the flat table. */
+  groupBy: 'label' | null;
   /** The stored-figure, sport, device and flag filters the builder holds. */
   filters: FeedFilters;
 };
@@ -187,6 +197,7 @@ export const NO_FILTERS: FeedFilters = {
   sports: [],
   devices: [],
   flags: [],
+  labels: [],
   importRun: null,
 };
 
@@ -216,11 +227,16 @@ export const FEED_FLAGS: readonly FeedFlag[] = [
   'hasTrack',
   'hiddenFromHeatmap',
   'needsAttention',
+  'labelled',
 ];
 
 /** Whether a filter list holds nothing. */
 export const noFilters = (filters: FeedFilters): boolean =>
-  filters.figures.length + filters.sports.length + filters.devices.length + filters.flags.length ===
+  filters.figures.length +
+    filters.sports.length +
+    filters.devices.length +
+    filters.flags.length +
+    filters.labels.length ===
     0 && filters.importRun === null;
 
 /** A figure bound in the address: empty or not a finite number reads as unset. */
@@ -241,6 +257,8 @@ function writeFilters(filters: FeedFilters): [string, string][] {
     query.push(['sports', filters.sports.map(encodeURIComponent).join(',')]);
   if (filters.devices.length)
     query.push(['devices', filters.devices.map(encodeURIComponent).join(',')]);
+  if (filters.labels.length)
+    query.push(['labels', filters.labels.map(encodeURIComponent).join(',')]);
   if (filters.flags.length)
     query.push(['flags', filters.flags.map((f) => `${f.flag}:${f.wanted ? 1 : 0}`).join(',')]);
   if (filters.importRun !== null) query.push(['importRun', String(filters.importRun)]);
@@ -288,6 +306,7 @@ function readFilters(get: (key: string) => string | null): FeedFilters {
     sports: readNames(get('sports')),
     devices: readNames(get('devices')),
     flags,
+    labels: readNames(get('labels')),
     importRun: get('importRun') !== null && Number.isSafeInteger(run) && run > 0 ? run : null,
   };
 }
@@ -343,6 +362,7 @@ export function feedQuery(
   }
   if (state.columns && !sameColumns(state.columns, defaults))
     query.push(['columns', state.columns.join(',')]);
+  if (state.groupBy === 'label') query.push(['group', 'label']);
   query.push(...writeFilters(state.filters));
   return query;
 }
@@ -380,22 +400,7 @@ export function readFeedQuery(route: Route): FeedQuery {
     minMovingTime: readBound(get('minMovingTime')),
     maxMovingTime: readBound(get('maxMovingTime')),
     columns: readColumns(get('columns')),
+    groupBy: get('group') === 'label' ? 'label' : null,
     filters: readFilters(get),
   };
-}
-
-/**
- * The id selected after a step through the loaded rows. It stops at either
- * end; with nothing selected, or a row no longer loaded, it lands on the first.
- */
-export function selectionAfter(
-  ids: readonly string[],
-  current: string | null,
-  step: 'next' | 'previous'
-): string | null {
-  if (ids.length === 0) return null;
-  const at = current === null ? -1 : ids.indexOf(current);
-  if (at < 0) return ids[0] ?? null;
-  const to = Math.min(ids.length - 1, Math.max(0, at + (step === 'next' ? 1 : -1)));
-  return ids[to] ?? null;
 }

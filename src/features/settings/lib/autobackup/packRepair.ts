@@ -14,8 +14,9 @@ import type { FfiSeal } from 'veloqrs';
 
 import { debug } from '@/shared/debug/debug';
 import { errorMessage } from '@/shared/format/errorMessage';
-import { deviceStagedFiles, pathOf, type StagedFiles } from '../packRestore';
+import { deviceStagedFiles, type StagedFiles } from '../backup/packRestore';
 import type { BackupBackend } from './backends/types';
+import { plainPath } from '@/shared/native/plainPath';
 
 const log = debug.create('PackRepair');
 
@@ -50,14 +51,14 @@ export async function repairFromCarrierPacks(
     try {
       for (const carrier of carriers) {
         try {
-          await carrier.fetchObject(name, pathOf(uri));
+          await carrier.fetchObject(name, plainPath(uri));
         } catch (error) {
           log.warn(`Fetching ${name} from ${carrier.id} failed:`, errorMessage(error));
           continue;
         }
         if (!stillCurrent()) break;
         try {
-          restored += await engine.repairFromPack(pathOf(uri), seal);
+          restored += await engine.repairFromPack(plainPath(uri), seal);
           break;
         } catch (error) {
           log.warn(`${name} from ${carrier.id} was refused:`, errorMessage(error));

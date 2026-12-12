@@ -15,5 +15,10 @@ appId: ${APP_ID}
 - runFlow: nav/detail-screens.yaml
 - runFlow: nav/recording.yaml
 - runFlow: nav/recording-types.yaml
+- runFlow: nav/recording-review.yaml
+- runFlow: nav/recording-type-strength-live.yaml
+- runFlow: nav/recording-type-ride-plan.yaml
+- runFlow: nav/recording-type-virtualride.yaml
+- runFlow: nav/recordings-list.yaml
 - runFlow: nav/section-laps.yaml
 - runFlow: nav/login.yaml

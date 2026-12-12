@@ -15,13 +15,8 @@
 // all resolve inside this checkout, with `veloqrs` resolving to this
 // checkout's own module, and otherwise names what escapes and the command
 // that gives the tree an installation of its own. It also refuses an
-// installation the screens sheet width patch never reached, because that app draws
-// every sheet across the full width of a tablet, and one the screens sheet hide patch
-// never reached, because that app lets a drag dismiss a sheet that is meant to stay
-// on screen, one the router route match patch never reached, because in that app a
-// second detail screen of one kind opens inside the first without its sheet, and one
-// the nitro JSI install patch never reached, because that app aborts at every iOS
-// launch.
+// installation that lacks an install patch the registry in `scripts/patches/` marks as checked,
+// naming what a build without it would do.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
@@ -33,24 +28,11 @@ import { SYNC as SYNC_WIDGETS, hasWidgetTree, widgetDrift } from './lib/androidW
 
 export const SETUP = 'npm run setup:native';
 
-const PATCH_SCREENS = 'node scripts/patch-screens-sheet-width.js';
-const { applyPatch: patchScreens } = createRequire(import.meta.url)(
-  './patch-screens-sheet-width.js'
-);
-const PATCH_SCREENS_HIDE = 'node scripts/patch-screens-sheet-hide.js';
-const { applyPatch: patchScreensHide } = createRequire(import.meta.url)(
-  './patch-screens-sheet-hide.js'
-);
-const PATCH_SCREENS_SCROLL = 'node scripts/patch-screens-sheet-scroll.js';
-const { applyPatch: patchScreensScroll } = createRequire(import.meta.url)(
-  './patch-screens-sheet-scroll.js'
-);
-const PATCH_ROUTER = 'node scripts/patch-expo-router-route-match.js';
-const { applyPatch: patchRouter } = createRequire(import.meta.url)(
-  './patch-expo-router-route-match.js'
-);
-const PATCH_NITRO = 'node scripts/patch-nitro-jsi-install.js';
-const { applyPatch: patchNitro } = createRequire(import.meta.url)('./patch-nitro-jsi-install.js');
+const patchRegistry = (() => {
+  const at = process.argv.indexOf('--patch-registry');
+  const file = at === -1 ? './patches/registry.js' : resolve(process.argv[at + 1]);
+  return createRequire(import.meta.url)(file);
+})();
 
 /** The router app root: expo-router reads `src/app` when the directory exists. */
 const APP_ROOT = join('src', 'app');
@@ -188,55 +170,15 @@ export function requireNativeTree(root) {
     report(root, found);
     process.exit(1);
   }
-  const screens = patchProblem(root, 'react-native-screens', patchScreens);
-  if (screens !== null) {
-    console.error('The installed react-native-screens does not carry the sheet width patch.');
-    console.error(`  ${screens}`);
-    console.error('A build here would draw every sheet across the full width of a tablet.');
+  for (const patch of patchRegistry) {
+    if (!patch.checked) continue;
+    const problem = patchProblem(root, patch.package, patch.applyPatch);
+    if (problem === null) continue;
+    console.error(`The installed ${patch.package} lacks the ${patch.id} patch.`);
+    console.error(`  ${problem}`);
+    console.error(patch.consequence);
     console.error('Patch it, then build again:');
-    console.error(`  ${PATCH_SCREENS}`);
-    process.exit(1);
-  }
-  const hide = patchProblem(root, 'react-native-screens', patchScreensHide);
-  if (hide !== null) {
-    console.error('The installed react-native-screens does not carry the sheet hide patch.');
-    console.error(`  ${hide}`);
-    console.error('A build here would let a drag dismiss a sheet that is meant to stay on screen.');
-    console.error('Patch it, then build again:');
-    console.error(`  ${PATCH_SCREENS_HIDE}`);
-    process.exit(1);
-  }
-  const scroll = patchProblem(root, 'react-native-screens', patchScreensScroll);
-  if (scroll !== null) {
-    console.error('The installed react-native-screens does not carry the sheet scroll patch.');
-    console.error(`  ${scroll}`);
-    console.error(
-      'A build here would leave a card pushed into a sheet unable to scroll on Android.'
-    );
-    console.error('Patch it, then build again:');
-    console.error(`  ${PATCH_SCREENS_SCROLL}`);
-    process.exit(1);
-  }
-  const router = patchProblem(root, 'expo-router', patchRouter);
-  if (router !== null) {
-    console.error('The installed expo-router does not carry the route match patch.');
-    console.error(`  ${router}`);
-    console.error(
-      'A build here would open a second detail screen of one kind inside the first, without its sheet.'
-    );
-    console.error('Patch it, then build again:');
-    console.error(`  ${PATCH_ROUTER}`);
-    process.exit(1);
-  }
-  const nitro = patchProblem(root, 'react-native-nitro-modules', patchNitro);
-  if (nitro !== null) {
-    console.error('The installed react-native-nitro-modules does not carry the JSI install patch.');
-    console.error(`  ${nitro}`);
-    console.error(
-      'A build here would abort at every iOS launch, its JSI bindings never installed.'
-    );
-    console.error('Patch it, then build again:');
-    console.error(`  ${PATCH_NITRO}`);
+    console.error(`  node scripts/patches/${patch.script}`);
     process.exit(1);
   }
 }

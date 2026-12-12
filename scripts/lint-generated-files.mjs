@@ -26,6 +26,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { gitFreeEnv } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 // Paths whose generated output a build makes locally, with the reason. These
 // are prefixes, and each one is output no clone should carry.
@@ -92,8 +93,7 @@ function git(root, args) {
 }
 
 function main() {
-  const rootFlag = process.argv.indexOf('--root');
-  const root = rootFlag === -1 ? process.cwd() : process.argv[rootFlag + 1];
+  const root = guardRoot(import.meta.url);
 
   const tracked = new Set(git(root, ['ls-files']).split('\n').filter(Boolean));
 

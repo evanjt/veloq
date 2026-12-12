@@ -1,5 +1,5 @@
 import type { MapFeatureHit } from '../components/MapSurface';
-import { SECTIONS_LINE_LAYER_ID } from '../components/regional/regionalMapLayerSpecs';
+import { SECTIONS_LINE_LAYER_ID } from './regionalMapLayerSpecs';
 
 /** Distinct section ids in the order returned by the map surface. */
 export function sectionIdsAtTap(hits: readonly MapFeatureHit[]): string[] {

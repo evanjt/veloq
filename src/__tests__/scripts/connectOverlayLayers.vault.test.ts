@@ -21,6 +21,8 @@ import {
   overlayDots,
   positionAt,
   stretchOf,
+  footprintLine,
+  withFootprint,
 } from '../../../web/connect/map/overlayLayers';
 
 const LINE: [number, number][] = [
@@ -117,5 +119,26 @@ describe('the chosen passes side by side', () => {
         ]
     );
     expect(offsets).toEqual([-1.5, 1.5]);
+  });
+});
+
+describe("a name's footprint on the sections map", () => {
+  const dormant = sectionDetailSpec('light', 'section-1', null, []);
+  const line: GeoJSON.FeatureCollection = {
+    type: 'FeatureCollection',
+    features: [
+      { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: LINE } },
+    ],
+  };
+
+  it('draws the footprint as a line of its own above every other layer', () => {
+    const drawn = withFootprint(dormant, 'light', line);
+    expect(drawn.layers[drawn.layers.length - 1]!.id).toBe('name-footprint-core');
+    expect(drawn.sources['name-footprint']).toBeDefined();
+    expect(Object.keys(dormant.sources)).not.toContain('name-footprint');
+  });
+
+  it('draws nothing for no footprint', () => {
+    expect(withFootprint(dormant, 'light', footprintLine(null))).toBe(dormant);
   });
 });

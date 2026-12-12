@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { queryKeys } from '@/shared/query/queryKeys';
+import { athleteDataKeys } from '@/shared/query/queryKeys';
 import { useSyncRefreshNotice } from '@/shared/native/useSyncRefreshNotice';
 
 type Refetcher = () => Promise<unknown>;
@@ -8,10 +8,9 @@ type Refetcher = () => Promise<unknown>;
 /**
  * Orchestrates pull-to-refresh across every query the Fitness screen depends on.
  *
- * Re-fetches wellness (via the passed refetcher), invalidates activity,
- * power-curve, pace-curve and best-effort caches in parallel, and reads
- * the screen read again, which holds the calendar, the weekly totals and the
- * year comparison.
+ * Re-fetches wellness (via the passed refetcher), invalidates the shared
+ * athlete-data queries in parallel, and reads the screen read again, which
+ * holds the calendar, the weekly totals and the year comparison.
  */
 export function useFitnessRefresh(refetchWellness: Refetcher, rereadScreen: () => void) {
   const queryClient = useQueryClient();
@@ -25,10 +24,7 @@ export function useFitnessRefresh(refetchWellness: Refetcher, rereadScreen: () =
     try {
       await Promise.all([
         refetchWellness(),
-        queryClient.invalidateQueries({ queryKey: queryKeys.activities.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.charts.powerCurve.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.charts.paceCurve.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.charts.bestEfforts.all }),
+        ...athleteDataKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       ]);
     } finally {
       // A rejected refetch is offline, not broken. Leaving the spinner on has

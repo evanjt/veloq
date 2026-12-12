@@ -6,9 +6,11 @@
 import React from 'react';
 import { ScrollView, type ScrollViewProps } from 'react-native';
 
+import { useHeroScrollProps } from './heroScroll';
 import { usePagerPageScrollProps } from './pagerPageScroll';
 
 export function PageScrollView(props: ScrollViewProps) {
   const pageScroll = usePagerPageScrollProps();
-  return <ScrollView {...props} {...pageScroll} />;
+  const heroScroll = useHeroScrollProps();
+  return <ScrollView {...props} {...pageScroll} {...heroScroll} />;
 }

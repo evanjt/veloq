@@ -1,0 +1,888 @@
+//! The editing half of a live strength session: the edit commands, the rules that
+//! apply them to a [`StrengthSession`] and the position the session settles on.
+//!
+//! Nothing here reads or writes the database. `persistence::strength_live`
+//! stores the session after each change.
+//!
+//! A live session is a [`StrengthSession`] of kind `live`, stored by
+//! `persistence::strength_sessions` and written back after every change, so a
+//! killed app resumes at the set it was on. Screens and the linked browser
+//! call [`PersistentEngine::edit_live_strength_session`] with a [`LiveEdit`]
+//! and draw the session it answers with; they keep none of it.
+//!
+//! The rules live on [`StrengthSession`] as plain methods that touch no
+//! database, so each is tested alone:
+//!
+//! - A change to a set's reps, weight or duration carries down through the
+//!   sets directly below that held the same value. It stops at the first set
+//!   that differs and at a done set, never moves a set above it and never
+//!   moves a done set.
+//! - A session that has not begun (`started_at` empty) is being prepared, and
+//!   its edits change the planned values with the values. Once it has begun
+//!   the planned values stay as they were set.
+//! - Any set may be done next. After a set is done the position moves to the
+//!   next set still to do: the next member of its group, else the next set of
+//!   its exercise, else the next exercise, wrapping to the first one left.
+
+use std::fmt;
+
+use crate::persistence::exercise_usage::LastTime;
+use crate::persistence::strength_sessions::{
+    SessionExercise, SessionGroup, SessionKind, SessionRest, SessionSet, StrengthSession,
+};
+use crate::strength::catalogue::{self, Equipment};
+use crate::strength::weight::{WeightUnit, step_sizes, step_weight_kg};
+
+/// Why a live-session call did nothing.
+#[derive(Debug, PartialEq)]
+pub enum LiveError {
+    /// No session is live.
+    NoLiveSession,
+    /// A session is already live, and there is one at a time.
+    LiveSessionExists,
+    /// The exercise index names no exercise of the session.
+    NoSuchExercise(u32),
+    /// The set index names no set of the exercise.
+    NoSuchSet {
+        exercise: u32,
+        set: u32,
+    },
+    /// The session to start from does not exist, or is the live one.
+    NoSuchSource(String),
+    Sql(String),
+}
+
+impl fmt::Display for LiveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LiveError::NoLiveSession => write!(f, "no strength session is live"),
+            LiveError::LiveSessionExists => write!(f, "a strength session is already live"),
+            LiveError::NoSuchExercise(exercise) => write!(f, "no exercise {exercise}"),
+            LiveError::NoSuchSet { exercise, set } => {
+                write!(f, "no set {set} of exercise {exercise}")
+            }
+            LiveError::NoSuchSource(id) => write!(f, "no session {id} to start from"),
+            LiveError::Sql(message) => write!(f, "{message}"),
+        }
+    }
+}
+
+impl std::error::Error for LiveError {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartFrom {
+    /// No exercises.
+    Blank,
+    /// A finished session or a saved workout, copied with its sets as planned
+    /// values and nothing done. The source is not changed.
+    Session(String),
+    /// A strength activity in the library, whatever recorded it. A phone
+    /// recording that kept its session starts from that session, with its
+    /// groups and rests; any other starts from its working sets, each run of
+    /// sets of one exercise an exercise.
+    Activity(String),
+    /// The lines of a planned workout. Each line that reads as an exercise
+    /// becomes one with its planned sets, a rest line becomes the rest after
+    /// the exercise before it, and every other line is kept as a session note.
+    Plan(Vec<String>),
+}
+
+/// One change to the live session. The phone and the browser both make these.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LiveEdit {
+    /// Start the session: from here, edits leave the planned values alone.
+    Begin,
+    /// Append an exercise, its sets filled from the last time it was done.
+    AddExercise {
+        category: u16,
+        name: Option<u16>,
+    },
+    RemoveExercise {
+        exercise: u32,
+    },
+    MoveExercise {
+        from: u32,
+        to: u32,
+    },
+    /// Group `exercise` with `onto`, placing it beside it.
+    Group {
+        exercise: u32,
+        onto: u32,
+    },
+    Ungroup {
+        exercise: u32,
+    },
+    ExerciseRest {
+        exercise: u32,
+        secs: Option<u32>,
+    },
+    GroupRest {
+        group_no: u32,
+        secs: Option<u32>,
+    },
+    /// A copy of the set `after`, below it; of the last set when `after` is empty.
+    AddSet {
+        exercise: u32,
+        after: Option<u32>,
+    },
+    RemoveSet {
+        exercise: u32,
+        set: u32,
+    },
+    /// One tap of a stepper: reps up or down by one, never below one.
+    StepReps {
+        exercise: u32,
+        set: u32,
+        direction: i32,
+    },
+    /// One tap of a stepper: weight up or down by the exercise's equipment
+    /// step, never below zero.
+    StepWeight {
+        exercise: u32,
+        set: u32,
+        direction: i32,
+        /// The athlete's unit: the step is taken in it.
+        unit: WeightUnit,
+    },
+    /// One tap of a stepper: duration up or down by five seconds, never below
+    /// five.
+    StepDuration {
+        exercise: u32,
+        set: u32,
+        direction: i32,
+    },
+    SetReps {
+        exercise: u32,
+        set: u32,
+        value: Option<u32>,
+    },
+    SetWeight {
+        exercise: u32,
+        set: u32,
+        value: Option<f64>,
+    },
+    SetDuration {
+        exercise: u32,
+        set: u32,
+        value: Option<f64>,
+    },
+    SetSide {
+        exercise: u32,
+        set: u32,
+        side: Option<String>,
+    },
+    SetWarmUp {
+        exercise: u32,
+        set: u32,
+        warm_up: bool,
+    },
+    SelectSet {
+        exercise: u32,
+        set: u32,
+    },
+    CompleteSet {
+        exercise: u32,
+        set: u32,
+    },
+    ReopenSet {
+        exercise: u32,
+        set: u32,
+    },
+    StartRest,
+    EndRest,
+}
+
+/// The live session after an edit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveOutcome {
+    pub session: StrengthSession,
+    /// For an exercise added with sets from an earlier session, the whole days
+    /// since that session.
+    pub prefilled_days_ago: Option<u32>,
+}
+
+/// The categories the profile uses for a set with no named exercise.
+pub(crate) const UNNAMED_CATEGORIES: [u16; 2] = [65534, 65535];
+
+fn same_reps(a: &Option<u32>, b: &Option<u32>) -> bool {
+    a == b
+}
+
+fn same_measure(a: &Option<f64>, b: &Option<f64>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => (a - b).abs() < 1e-9,
+        _ => false,
+    }
+}
+
+/// A group left with one member or none ends: its member is ungrouped and its
+/// rest entry dropped. The one rule a live edit and a saved draft share.
+fn dissolve_group_if_alone(
+    exercises: &mut [SessionExercise],
+    groups: &mut Vec<SessionGroup>,
+    group: u32,
+) {
+    let members = exercises
+        .iter()
+        .filter(|e| e.group_no == Some(group))
+        .count();
+    if members <= 1 {
+        for exercise in exercises.iter_mut() {
+            if exercise.group_no == Some(group) {
+                exercise.group_no = None;
+            }
+        }
+        groups.retain(|g| g.group_no != group);
+    }
+}
+
+/// Settle a built workout's groups by the rule a live edit keeps: a group of
+/// one ends, a group's members sit together where its first member is, and a
+/// group keeps only the rest it was given while some exercise belongs to it.
+pub(crate) fn settle_groups(
+    mut exercises: Vec<SessionExercise>,
+    mut groups: Vec<SessionGroup>,
+) -> (Vec<SessionExercise>, Vec<SessionGroup>) {
+    let mut numbers: Vec<u32> = Vec::new();
+    for no in exercises.iter().filter_map(|e| e.group_no) {
+        if !numbers.contains(&no) {
+            numbers.push(no);
+        }
+    }
+    for no in &numbers {
+        dissolve_group_if_alone(&mut exercises, &mut groups, *no);
+    }
+    let mut ordered: Vec<SessionExercise> = Vec::with_capacity(exercises.len());
+    let mut taken = vec![false; exercises.len()];
+    for at in 0..exercises.len() {
+        if taken[at] {
+            continue;
+        }
+        let group = exercises[at].group_no;
+        for (other, held) in taken.iter_mut().enumerate().skip(at) {
+            if !*held && (other == at || (group.is_some() && exercises[other].group_no == group)) {
+                *held = true;
+                ordered.push(exercises[other].clone());
+            }
+        }
+    }
+    let mut kept: Vec<SessionGroup> = Vec::new();
+    for exercise in &ordered {
+        let Some(group_no) = exercise.group_no else {
+            continue;
+        };
+        if kept.iter().any(|g| g.group_no == group_no) {
+            continue;
+        }
+        let rest_secs = groups
+            .iter()
+            .find(|g| g.group_no == group_no)
+            .and_then(|g| g.rest_secs);
+        kept.push(SessionGroup {
+            group_no,
+            rest_secs,
+        });
+    }
+    (ordered, kept)
+}
+
+impl StrengthSession {
+    fn exercise_mut(&mut self, exercise: u32) -> Result<&mut SessionExercise, LiveError> {
+        self.exercises
+            .get_mut(exercise as usize)
+            .ok_or(LiveError::NoSuchExercise(exercise))
+    }
+
+    fn check_set(&self, exercise: u32, set: u32) -> Result<(), LiveError> {
+        let found = self
+            .exercises
+            .get(exercise as usize)
+            .ok_or(LiveError::NoSuchExercise(exercise))?;
+        if (set as usize) < found.sets.len() {
+            Ok(())
+        } else {
+            Err(LiveError::NoSuchSet { exercise, set })
+        }
+    }
+
+    pub(crate) fn preparing(&self) -> bool {
+        self.started_at.is_none()
+    }
+
+    fn first_undone(&self, exercise: usize, from: usize) -> Option<(u32, u32)> {
+        let sets = &self.exercises.get(exercise)?.sets;
+        (from..sets.len())
+            .find(|&i| !sets[i].done)
+            .map(|i| (exercise as u32, i as u32))
+    }
+
+    /// The first set still to do, in the order the exercises sit.
+    fn earliest_undone(&self) -> Option<(u32, u32)> {
+        (0..self.exercises.len()).find_map(|e| self.first_undone(e, 0))
+    }
+
+    fn put_position(&mut self, position: Option<(u32, u32)>) {
+        self.current_exercise = position.map(|p| p.0);
+        self.current_set = position.map(|p| p.1);
+    }
+
+    /// Keep the position on a set that exists: if it names none, move it to
+    /// the first set still to do.
+    pub(crate) fn settle_position(&mut self) {
+        let valid = self
+            .current_exercise
+            .zip(self.current_set)
+            .is_some_and(|(e, s)| self.check_set(e, s).is_ok());
+        if !valid {
+            let first = self.earliest_undone();
+            self.put_position(first);
+        }
+    }
+
+    /// The set to go to once `(exercise, set)` is done.
+    fn position_after(&self, exercise: u32, set: u32) -> Option<(u32, u32)> {
+        let here = exercise as usize;
+        let count = self.exercises.len();
+        if let Some(group) = self.exercises[here].group_no {
+            let members: Vec<usize> = (0..count)
+                .filter(|&e| self.exercises[e].group_no == Some(group))
+                .collect();
+            let order = members
+                .iter()
+                .filter(|&&e| e > here)
+                .chain(members.iter().filter(|&&e| e < here))
+                .chain(members.iter().filter(|&&e| e == here));
+            if let Some(found) = order.into_iter().find_map(|&e| self.first_undone(e, 0)) {
+                return Some(found);
+            }
+        }
+        self.first_undone(here, set as usize + 1)
+            .or_else(|| (here + 1..count).find_map(|e| self.first_undone(e, 0)))
+            .or_else(|| self.earliest_undone())
+    }
+
+    fn flow_down<T: Copy>(
+        &mut self,
+        exercise: u32,
+        set: u32,
+        value: Option<T>,
+        value_of: fn(&mut SessionSet) -> &mut Option<T>,
+        plan_of: fn(&mut SessionSet) -> &mut Option<T>,
+        same: fn(&Option<T>, &Option<T>) -> bool,
+    ) -> Result<(), LiveError> {
+        self.check_set(exercise, set)?;
+        let preparing = self.preparing();
+        let sets = &mut self.exercises[exercise as usize].sets;
+        let old = *value_of(&mut sets[set as usize]);
+        for (offset, row) in sets[set as usize..].iter_mut().enumerate() {
+            if offset > 0 && (row.done || !same(value_of(row), &old)) {
+                break;
+            }
+            *value_of(row) = value;
+            if preparing {
+                *plan_of(row) = value;
+            }
+        }
+        Ok(())
+    }
+
+    /// Change a set's reps, carrying the change down the sets that held the
+    /// same value.
+    pub fn set_reps(
+        &mut self,
+        exercise: u32,
+        set: u32,
+        value: Option<u32>,
+    ) -> Result<(), LiveError> {
+        self.flow_down(
+            exercise,
+            set,
+            value,
+            |s| &mut s.reps,
+            |s| &mut s.planned_reps,
+            same_reps,
+        )
+    }
+
+    /// Change a set's weight in kilograms, carrying the change down.
+    pub fn set_weight(
+        &mut self,
+        exercise: u32,
+        set: u32,
+        value: Option<f64>,
+    ) -> Result<(), LiveError> {
+        self.flow_down(
+            exercise,
+            set,
+            value,
+            |s| &mut s.weight_kg,
+            |s| &mut s.planned_weight_kg,
+            same_measure,
+        )
+    }
+
+    /// Change a set's duration in seconds, carrying the change down.
+    pub fn set_duration(
+        &mut self,
+        exercise: u32,
+        set: u32,
+        value: Option<f64>,
+    ) -> Result<(), LiveError> {
+        self.flow_down(
+            exercise,
+            set,
+            value,
+            |s| &mut s.duration_secs,
+            |s| &mut s.planned_duration_secs,
+            same_measure,
+        )
+    }
+
+    /// One stepper tap on a set's reps, carried down like any change.
+    pub fn step_reps(&mut self, exercise: u32, set: u32, direction: i32) -> Result<(), LiveError> {
+        self.check_set(exercise, set)?;
+        let current = self.exercises[exercise as usize].sets[set as usize].reps;
+        let step = step_sizes(Equipment::Other, WeightUnit::Kilogram).reps;
+        let next = (i64::from(current.unwrap_or(0))
+            + i64::from(step) * i64::from(direction.signum()))
+        .max(1);
+        self.set_reps(exercise, set, Some(next as u32))
+    }
+
+    /// One stepper tap on a set's weight, by the step its exercise's
+    /// equipment takes in the athlete's `unit`, carried down like any change.
+    pub fn step_weight(
+        &mut self,
+        exercise: u32,
+        set: u32,
+        direction: i32,
+        unit: WeightUnit,
+    ) -> Result<(), LiveError> {
+        self.check_set(exercise, set)?;
+        let found = &self.exercises[exercise as usize];
+        let equipment = found
+            .exercise_name
+            .and_then(|name| catalogue::lookup(found.exercise_category, name))
+            .map_or(Equipment::Other, |entry| entry.equipment);
+        let current = found.sets[set as usize].weight_kg.unwrap_or(0.0);
+        let next = step_weight_kg(current, equipment, unit, direction);
+        self.set_weight(exercise, set, Some(next))
+    }
+
+    /// One stepper tap on a set's duration, carried down like any change.
+    pub fn step_duration(
+        &mut self,
+        exercise: u32,
+        set: u32,
+        direction: i32,
+    ) -> Result<(), LiveError> {
+        self.check_set(exercise, set)?;
+        let current = self.exercises[exercise as usize].sets[set as usize]
+            .duration_secs
+            .unwrap_or(0.0);
+        let step = f64::from(step_sizes(Equipment::Other, WeightUnit::Kilogram).duration_secs);
+        let next = (current + step * f64::from(direction.signum())).max(step);
+        self.set_duration(exercise, set, Some(next))
+    }
+
+    pub fn set_side(
+        &mut self,
+        exercise: u32,
+        set: u32,
+        side: Option<String>,
+    ) -> Result<(), LiveError> {
+        self.check_set(exercise, set)?;
+        self.exercises[exercise as usize].sets[set as usize].side = side;
+        Ok(())
+    }
+
+    pub fn set_warm_up(&mut self, exercise: u32, set: u32, warm_up: bool) -> Result<(), LiveError> {
+        self.check_set(exercise, set)?;
+        self.exercises[exercise as usize].sets[set as usize].warm_up = warm_up;
+        Ok(())
+    }
+
+    /// Add a set below `after`, a copy of it that is not done; with no `after`,
+    /// a copy of the exercise's last set, or an empty set when it has none.
+    pub fn add_set(&mut self, exercise: u32, after: Option<u32>) -> Result<(), LiveError> {
+        let count = self.exercise_mut(exercise)?.sets.len();
+        let index = match after {
+            Some(index) => {
+                self.check_set(exercise, index)?;
+                index as usize + 1
+            }
+            None => count,
+        };
+        let mut added = match index.checked_sub(1) {
+            Some(source) => self.exercises[exercise as usize].sets[source].clone(),
+            None => SessionSet::default(),
+        };
+        added.done = false;
+        added.done_at = None;
+        self.exercises[exercise as usize].sets.insert(index, added);
+        if self.current_exercise == Some(exercise)
+            && let Some(current) = self.current_set
+            && current as usize >= index
+        {
+            self.current_set = Some(current + 1);
+        }
+        self.settle_position();
+        Ok(())
+    }
+
+    pub fn remove_set(&mut self, exercise: u32, set: u32) -> Result<(), LiveError> {
+        self.check_set(exercise, set)?;
+        self.exercises[exercise as usize].sets.remove(set as usize);
+        if self.current_exercise == Some(exercise)
+            && let Some(current) = self.current_set
+            && current > set
+        {
+            self.current_set = Some(current - 1);
+        }
+        self.settle_position();
+        Ok(())
+    }
+
+    /// Append an exercise and give back its index.
+    pub fn insert_exercise(&mut self, exercise: SessionExercise) -> u32 {
+        self.exercises.push(exercise);
+        self.settle_position();
+        (self.exercises.len() - 1) as u32
+    }
+
+    pub fn remove_exercise(&mut self, exercise: u32) -> Result<(), LiveError> {
+        self.exercise_mut(exercise)?;
+        let removed = self.exercises.remove(exercise as usize);
+        if let Some(group) = removed.group_no {
+            self.dissolve_group_if_alone(group);
+        }
+        match self.current_exercise {
+            Some(current) if current == exercise => self.put_position(None),
+            Some(current) if current > exercise => self.current_exercise = Some(current - 1),
+            _ => {}
+        }
+        self.settle_position();
+        Ok(())
+    }
+
+    /// Move an exercise so it ends at index `to`, the position following it.
+    pub fn move_exercise(&mut self, from: u32, to: u32) -> Result<(), LiveError> {
+        self.exercise_mut(from)?;
+        self.exercise_mut(to)?;
+        let moved = self.exercises.remove(from as usize);
+        self.exercises.insert(to as usize, moved);
+        if let Some(current) = self.current_exercise {
+            self.current_exercise = Some(if current == from {
+                to
+            } else if from < to && current > from && current <= to {
+                current - 1
+            } else if to < from && current >= to && current < from {
+                current + 1
+            } else {
+                current
+            });
+        }
+        Ok(())
+    }
+
+    fn dissolve_group_if_alone(&mut self, group: u32) {
+        dissolve_group_if_alone(&mut self.exercises, &mut self.groups, group);
+    }
+
+    /// Put `exercise` in the group of `onto`, making one if `onto` has none,
+    /// and move it to sit right after that group's other members.
+    pub fn group_exercises(&mut self, exercise: u32, onto: u32) -> Result<(), LiveError> {
+        self.exercise_mut(exercise)?;
+        self.exercise_mut(onto)?;
+        if exercise == onto {
+            return Ok(());
+        }
+        let previous = self.exercises[exercise as usize].group_no;
+        let group = match self.exercises[onto as usize].group_no {
+            Some(group) => group,
+            None => {
+                let used = self
+                    .exercises
+                    .iter()
+                    .filter_map(|e| e.group_no)
+                    .chain(self.groups.iter().map(|g| g.group_no))
+                    .max()
+                    .unwrap_or(0);
+                self.exercises[onto as usize].group_no = Some(used + 1);
+                used + 1
+            }
+        };
+        self.exercises[exercise as usize].group_no = Some(group);
+        if let Some(previous) = previous
+            && previous != group
+        {
+            self.dissolve_group_if_alone(previous);
+        }
+        let last_other = self
+            .exercises
+            .iter()
+            .enumerate()
+            .filter(|&(i, e)| i != exercise as usize && e.group_no == Some(group))
+            .map(|(i, _)| i)
+            .max()
+            .expect("the target is a member");
+        let to = if (exercise as usize) < last_other {
+            last_other
+        } else {
+            last_other + 1
+        };
+        self.move_exercise(exercise, to as u32)
+    }
+
+    /// Take an exercise out of its group; a group left with one member ends.
+    pub fn ungroup(&mut self, exercise: u32) -> Result<(), LiveError> {
+        let group = self.exercise_mut(exercise)?.group_no.take();
+        if let Some(group) = group {
+            self.dissolve_group_if_alone(group);
+        }
+        Ok(())
+    }
+
+    pub fn set_exercise_rest(&mut self, exercise: u32, secs: Option<u32>) -> Result<(), LiveError> {
+        self.exercise_mut(exercise)?.rest_secs = secs;
+        Ok(())
+    }
+
+    pub fn set_group_rest(&mut self, group_no: u32, secs: Option<u32>) -> Result<(), LiveError> {
+        match self.groups.iter_mut().find(|g| g.group_no == group_no) {
+            Some(group) => group.rest_secs = secs,
+            None => {
+                self.groups.push(SessionGroup {
+                    group_no,
+                    rest_secs: secs,
+                });
+                self.groups.sort_by_key(|g| g.group_no);
+            }
+        }
+        Ok(())
+    }
+
+    /// The rest planned after a set of this exercise: its group's when it is in
+    /// one that has a rest, else its own.
+    pub fn rest_secs_after(&self, exercise: u32) -> Option<u32> {
+        let found = self.exercises.get(exercise as usize)?;
+        found
+            .group_no
+            .and_then(|no| self.groups.iter().find(|g| g.group_no == no))
+            .and_then(|g| g.rest_secs)
+            .or(found.rest_secs)
+    }
+
+    /// Point the position at a set, to do it next.
+    pub fn select_set(&mut self, exercise: u32, set: u32) -> Result<(), LiveError> {
+        self.check_set(exercise, set)?;
+        self.put_position(Some((exercise, set)));
+        Ok(())
+    }
+
+    /// Mark a set done at `now`. A rest in progress ends, and a session still
+    /// being prepared begins.
+    pub fn complete_set(&mut self, exercise: u32, set: u32, now: i64) -> Result<(), LiveError> {
+        self.check_set(exercise, set)?;
+        self.end_rest(now);
+        self.started_at.get_or_insert(now);
+        let row = &mut self.exercises[exercise as usize].sets[set as usize];
+        row.done = true;
+        row.done_at = Some(now);
+        let next = self.position_after(exercise, set);
+        self.put_position(next);
+        Ok(())
+    }
+
+    /// Make a done set not done and the one to do next.
+    pub fn reopen_set(&mut self, exercise: u32, set: u32) -> Result<(), LiveError> {
+        self.check_set(exercise, set)?;
+        let row = &mut self.exercises[exercise as usize].sets[set as usize];
+        row.done = false;
+        row.done_at = None;
+        self.put_position(Some((exercise, set)));
+        Ok(())
+    }
+
+    /// Begin a rest at `now`; one already running keeps its start.
+    pub fn start_rest(&mut self, now: i64) {
+        self.rest_started_at.get_or_insert(now);
+    }
+
+    /// End the rest in progress at `now` and record it.
+    pub fn end_rest(&mut self, now: i64) {
+        if let Some(start) = self.rest_started_at.take() {
+            self.rests.push(SessionRest {
+                started_at: Some(start),
+                duration_secs: Some((now - start).max(0) as f64),
+            });
+        }
+    }
+
+    /// End the session at `now` as a finished one for the ride stored under
+    /// `activity_key`, closing the rest in progress.
+    pub fn finish(&mut self, activity_key: &str, now: i64) {
+        self.end_rest(now);
+        self.kind = SessionKind::Finished;
+        self.started_at.get_or_insert(now);
+        self.ended_at = Some(now);
+        self.last_used_at = Some(now);
+        self.activity_key = Some(activity_key.to_string());
+        self.put_position(None);
+    }
+
+    /// Start the session at `now` if it has not begun.
+    pub fn begin(&mut self, now: i64) {
+        self.started_at.get_or_insert(now);
+    }
+
+    pub(crate) fn apply(&mut self, edit: &LiveEdit, now: i64) -> Result<(), LiveError> {
+        match edit {
+            LiveEdit::Begin => self.begin(now),
+            LiveEdit::AddExercise { category, name } => {
+                self.insert_exercise(SessionExercise {
+                    exercise_category: *category,
+                    exercise_name: *name,
+                    ..SessionExercise::default()
+                });
+            }
+            LiveEdit::RemoveExercise { exercise } => self.remove_exercise(*exercise)?,
+            LiveEdit::MoveExercise { from, to } => self.move_exercise(*from, *to)?,
+            LiveEdit::Group { exercise, onto } => self.group_exercises(*exercise, *onto)?,
+            LiveEdit::Ungroup { exercise } => self.ungroup(*exercise)?,
+            LiveEdit::ExerciseRest { exercise, secs } => {
+                self.set_exercise_rest(*exercise, *secs)?
+            }
+            LiveEdit::GroupRest { group_no, secs } => self.set_group_rest(*group_no, *secs)?,
+            LiveEdit::AddSet { exercise, after } => self.add_set(*exercise, *after)?,
+            LiveEdit::RemoveSet { exercise, set } => self.remove_set(*exercise, *set)?,
+            LiveEdit::StepReps {
+                exercise,
+                set,
+                direction,
+            } => self.step_reps(*exercise, *set, *direction)?,
+            LiveEdit::StepWeight {
+                exercise,
+                set,
+                direction,
+                unit,
+            } => self.step_weight(*exercise, *set, *direction, *unit)?,
+            LiveEdit::StepDuration {
+                exercise,
+                set,
+                direction,
+            } => self.step_duration(*exercise, *set, *direction)?,
+            LiveEdit::SetReps {
+                exercise,
+                set,
+                value,
+            } => self.set_reps(*exercise, *set, *value)?,
+            LiveEdit::SetWeight {
+                exercise,
+                set,
+                value,
+            } => {
+                self.set_weight(*exercise, *set, *value)?;
+            }
+            LiveEdit::SetDuration {
+                exercise,
+                set,
+                value,
+            } => {
+                self.set_duration(*exercise, *set, *value)?;
+            }
+            LiveEdit::SetSide {
+                exercise,
+                set,
+                side,
+            } => {
+                self.set_side(*exercise, *set, side.clone())?;
+            }
+            LiveEdit::SetWarmUp {
+                exercise,
+                set,
+                warm_up,
+            } => {
+                self.set_warm_up(*exercise, *set, *warm_up)?;
+            }
+            LiveEdit::SelectSet { exercise, set } => self.select_set(*exercise, *set)?,
+            LiveEdit::CompleteSet { exercise, set } => self.complete_set(*exercise, *set, now)?,
+            LiveEdit::ReopenSet { exercise, set } => self.reopen_set(*exercise, *set)?,
+            LiveEdit::StartRest => self.start_rest(now),
+            LiveEdit::EndRest => self.end_rest(now),
+        }
+        Ok(())
+    }
+}
+
+/// The sets of an exercise added from an earlier session, as planned sets when
+/// the session is still being prepared.
+pub(crate) fn prefilled_sets(last: &LastTime, preparing: bool) -> Vec<SessionSet> {
+    last.sets
+        .iter()
+        .map(|set| SessionSet {
+            reps: set.reps,
+            weight_kg: set.weight_kg,
+            duration_secs: set.duration_secs,
+            planned_reps: set.reps.filter(|_| preparing),
+            planned_weight_kg: set.weight_kg.filter(|_| preparing),
+            planned_duration_secs: set.duration_secs.filter(|_| preparing),
+            ..SessionSet::default()
+        })
+        .collect()
+}
+
+/// A copy of a session to start from: every set as a planned set, none done,
+/// and nothing of the recording it came from.
+pub(crate) fn prepared_from(source: &StrengthSession, id: String, now: i64) -> StrengthSession {
+    let exercises = source
+        .exercises
+        .iter()
+        .map(|exercise| SessionExercise {
+            sets: exercise
+                .sets
+                .iter()
+                .map(|set| {
+                    let reps = set.reps.or(set.planned_reps);
+                    let weight = set.weight_kg.or(set.planned_weight_kg);
+                    let duration = set.duration_secs.or(set.planned_duration_secs);
+                    SessionSet {
+                        reps,
+                        weight_kg: weight,
+                        duration_secs: duration,
+                        side: set.side.clone(),
+                        warm_up: set.warm_up,
+                        planned_reps: reps,
+                        planned_weight_kg: weight,
+                        planned_duration_secs: duration,
+                        done: false,
+                        done_at: None,
+                    }
+                })
+                .collect(),
+            ..exercise.clone()
+        })
+        .collect();
+    let mut session = StrengthSession {
+        id,
+        kind: SessionKind::Live,
+        name: None,
+        activity_key: None,
+        intervals_id: None,
+        started_at: None,
+        ended_at: None,
+        last_used_at: None,
+        created_at: now,
+        exercises,
+        groups: source.groups.clone(),
+        rests: Vec::new(),
+        current_exercise: None,
+        current_set: None,
+        rest_started_at: None,
+        heart_rate: Vec::new(),
+        notes: Vec::new(),
+    };
+    session.settle_position();
+    session
+}

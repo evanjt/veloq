@@ -24,7 +24,9 @@ import {
 } from "../format";
 import { useSportName } from "../names";
 import {
+  feedLabelTotalsAsk,
   feedTotalsAsk,
+  groupFilter,
   type FeedFigure,
   type FeedFilter,
   type FeedFilters,
@@ -32,6 +34,7 @@ import {
   type SportFamily,
 } from "../link";
 import { totalsByColumn, type FigureTotal } from "../feedTotals";
+import { labelGroups, useGroupRows } from "../feedGroups";
 import { sportMark } from "../preview";
 import { go, queryValue, replaceRoute, type Route } from "../router";
 import {
@@ -90,6 +93,7 @@ import {
   Skeleton,
   useToast,
   type Column,
+  type RowGroup,
   PageHeader,
   PreviewFrame,
 } from "../ui";
@@ -217,6 +221,9 @@ function Library(props: {
   // Before any row is pointed at, the newest activity is the one previewed.
   const card =
     props.cards.find((row) => row.id === props.shownId) ?? props.cards[0];
+  // A grouped table lists rows the flat list may not hold, so the row pointed at is previewed as is.
+  const previewed =
+    props.query.groupBy === "label" && props.shownId ? props.shownId : card?.id;
   // Until the first page answers, a count or chip would read as a zero the phone never gave.
   const answered = props.first.data !== undefined;
   // A new filter's rows are on their way: the table, and the field in its toolbar, stay mounted
@@ -277,7 +284,9 @@ function Library(props: {
               selected={selected}
               onSelect={setSelected}
             />
-            {props.more ? <MoreButton onMore={props.onMore} /> : null}
+            {props.more && props.query.groupBy !== "label" ? (
+              <MoreButton onMore={props.onMore} />
+            ) : null}
           </>
         ) : props.first.error ? (
           <ReadNotice
@@ -308,9 +317,9 @@ function Library(props: {
                 .map((row) => row.name)}
             />
           </>
-        ) : card ? (
+        ) : previewed ? (
           <>
-            <Preview kind="activity" id={card.id} />
+            <Preview kind="activity" id={previewed} />
           </>
         ) : null}
       </PreviewFrame>
@@ -400,6 +409,8 @@ function FilterRow({
 }) {
   const { t } = useTranslation();
   const bounds = useRead("feed.filterBounds", { unused: null }).data;
+  const library = useRead("labels.list", { unused: null }).data;
+  const noLabels = library !== undefined && library.labels.length === 0;
   const perDistanceUnit = metresOfDistance(1);
   const unit = distanceUnit();
   const [draft, setDraft] = useFilterDraft(query.search, (search) =>
@@ -518,6 +529,16 @@ function FilterRow({
         </div>
         <FilterBuilder query={query} bounds={bounds} />
       </Popover>
+      <Button
+        size="sm"
+        aria-pressed={query.groupBy === "label"}
+        disabledReason={noLabels ? t("connectPage.table.groupNoLabels") : undefined}
+        onClick={() =>
+          goFeed({ ...query, groupBy: query.groupBy === "label" ? null : "label" })
+        }
+      >
+        {t("connectPage.table.groupByLabel")}
+      </Button>
       <ActiveFilters query={query} />
     </div>
   );
@@ -549,6 +570,7 @@ const FLAG_LABELS: Record<FeedFlag, ParseKeys> = {
   hasTrack: "connectPage.builder.flags.hasTrack",
   hiddenFromHeatmap: "connectPage.builder.flags.hiddenFromHeatmap",
   needsAttention: "connectPage.builder.flags.needsAttention",
+  labelled: "connectPage.builder.flags.labelled",
 };
 
 /** The field the builder is adding: a figure, the sport, the device or a flag. */
@@ -556,7 +578,8 @@ type Field =
   | { kind: "figure"; figure: FeedFigure }
   | { kind: "flag"; flag: FeedFlag }
   | { kind: "sports" }
-  | { kind: "devices" };
+  | { kind: "devices" }
+  | { kind: "labels" };
 
 const fieldValue = (field: Field | null): string =>
   field === null
@@ -568,7 +591,8 @@ const fieldValue = (field: Field | null): string =>
         : field.kind;
 
 function readField(value: string): Field | null {
-  if (value === "sports" || value === "devices") return { kind: value };
+  if (value === "sports" || value === "devices" || value === "labels")
+    return { kind: value };
   const [kind, name] = value.split(":");
   const figure = FEED_FIGURES.find((f) => f === name);
   if (kind === "figure" && figure) return { kind: "figure", figure };
@@ -623,6 +647,7 @@ function FilterBuilder({
     })),
     { value: "sports", label: t("connectPage.builder.sport") },
     { value: "devices", label: t("connectPage.builder.device") },
+    { value: "labels", label: t("connectPage.builder.label") },
     ...FEED_FLAGS.map((f) => ({
       value: fieldValue({ kind: "flag", flag: f }),
       label: t(FLAG_LABELS[f]),
@@ -645,13 +670,19 @@ function FilterBuilder({
           onChange={set}
         />
       ) : null}
-      {field?.kind === "sports" || field?.kind === "devices" ? (
+      {field?.kind === "sports" ||
+      field?.kind === "devices" ||
+      field?.kind === "labels" ? (
         <ValuePicker
           key={field.kind}
           kind={field.kind}
           filters={filters}
           facets={
-            (field.kind === "sports" ? bounds?.sports : bounds?.devices) ?? []
+            (field.kind === "sports"
+              ? bounds?.sports
+              : field.kind === "devices"
+                ? bounds?.devices
+                : bounds?.labels) ?? []
           }
           onChange={set}
         />
@@ -730,13 +761,16 @@ function FigureBounds({
   );
 }
 
+/** The option that picks no label, which no label can spell: a control character. */
+const NO_LABEL = "\u0000none";
+
 function ValuePicker({
   kind,
   filters,
   facets,
   onChange,
 }: {
-  kind: "sports" | "devices";
+  kind: "sports" | "devices" | "labels";
   filters: FeedFilters;
   facets: readonly { value: string; count: number }[];
   onChange: (next: FeedFilters) => void;
@@ -746,7 +780,13 @@ function ValuePicker({
   const label = t(
     kind === "sports"
       ? "connectPage.builder.sport"
-      : "connectPage.builder.device",
+      : kind === "devices"
+        ? "connectPage.builder.device"
+        : "connectPage.builder.label",
+  );
+  // A label is also narrowed to none: the label flag, not wanted.
+  const unlabelled = filters.flags.some(
+    (f) => f.flag === "labelled" && !f.wanted,
   );
   return (
     <Select
@@ -754,6 +794,9 @@ function ValuePicker({
       value=""
       options={[
         { value: "", label: t("connectPage.builder.choose") },
+        ...(kind === "labels" && !unlabelled
+          ? [{ value: NO_LABEL, label: t("connectPage.builder.noLabel") }]
+          : []),
         ...facets
           .filter((facet) => !held.includes(facet.value))
           .map((facet) => ({
@@ -762,7 +805,15 @@ function ValuePicker({
           })),
       ]}
       onChange={(value) => {
-        if (value !== "" && !held.includes(value))
+        if (value === NO_LABEL) {
+          onChange({
+            ...filters,
+            flags: [
+              ...filters.flags.filter((f) => f.flag !== "labelled"),
+              { flag: "labelled", wanted: false },
+            ],
+          });
+        } else if (value !== "" && !held.includes(value))
           onChange({ ...filters, [kind]: [...held, value] });
       }}
     />
@@ -808,6 +859,12 @@ function ActiveFilters({ query }: { query: FeedQuery }) {
           ...filters,
           devices: filters.devices.filter((v) => v !== value),
         }),
+    })),
+    ...filters.labels.map((value) => ({
+      key: `label:${value}`,
+      text: value,
+      remove: () =>
+        set({ ...filters, labels: filters.labels.filter((v) => v !== value) }),
     })),
     ...filters.flags.map((f) => ({
       key: `flag:${f.flag}`,
@@ -967,6 +1024,18 @@ function TotalFigure({
   );
 }
 
+type Figures = ReturnType<typeof totalsByColumn>;
+
+/** The cells a totals row or a group head shows under the figure columns. */
+function totalCells(figures: Partial<Figures> | undefined) {
+  return {
+    distance: <TotalFigure figure={figures?.distance} text={(sum) => km(sum)} />,
+    time: <TotalFigure figure={figures?.time} text={(sum) => clock(sum)} />,
+    climb: <TotalFigure figure={figures?.climb} text={(sum) => `${Math.round(sum)} m`} />,
+    load: <TotalFigure figure={figures?.load} text={(sum) => String(Math.round(sum))} />,
+  };
+}
+
 /** The window's width, followed as it is resized. */
 function useWindowWidth(): number {
   const [width, setWidth] = useState(window.innerWidth);
@@ -979,7 +1048,7 @@ function useWindowWidth(): number {
 }
 
 function FeedTable({
-  rows,
+  rows: listed,
   matched,
   filter,
   highlights,
@@ -1011,17 +1080,48 @@ function FeedTable({
   const bulk = useActivityBulkActions<Card>({
     idOf: (card) => card.id,
     nameOf: (card) => card.name,
+    labelsOf: (card) => card.labels ?? [],
   });
   const queries = useQueries();
   const toast = useToast();
   // Every match is selected, so the foot reads the filter, not the rows named.
   const [wideAll, setWideAll] = useState(false);
+  const asked = query.groupBy === "label";
+  const labelTotals = useRead(
+    "feed.labelTotals",
+    asked ? feedLabelTotalsAsk(filter) : null,
+  ).data;
+  const heads = useMemo(() => labelGroups(labelTotals), [labelTotals]);
+  // With no activity labelled under the filter there is nothing to group by: the flat table shows.
+  const grouped = asked && (labelTotals === undefined || heads.length > 0);
+  const [openKeys, setOpenKeys] = useState<string[]>([]);
+  const openHeads = useMemo(
+    () => heads.filter((head) => openKeys.includes(head.key)),
+    [heads, openKeys],
+  );
+  const groupRows = useGroupRows(filter, grouped ? openHeads : []);
+  // The activities the selection reaches: the rows listed, and a group's whole match once its head
+  // has selected it. An activity under two heads is one row.
+  const [collected, setCollected] = useState<Card[]>([]);
+  const [picked, setPicked] = useState<Record<string, string[]>>({});
   const chosen = new Set(selected);
+  const rows = useMemo(() => {
+    if (!grouped) return listed;
+    const seen = new Map<string, Card>();
+    for (const card of [...openHeads.flatMap((head) => groupRows.rows[head.key] ?? []), ...collected])
+      if (!seen.has(card.id)) seen.set(card.id, card);
+    return [...seen.values()];
+  }, [grouped, listed, openHeads, groupRows.rows, collected]);
   const named = rows.filter((row) => chosen.has(row.id)).map((row) => row.id);
   const scoped = named.length > 0 && !wideAll ? named : null;
-  // Not held across asks: the figures and the foot's label must describe the same rows.
-  const totals = useRead("feed.totals", feedTotalsAsk(filter, scoped)).data;
-  const figures = totals === undefined ? undefined : totalsByColumn(totals);
+  // Not held across asks: the figures and the foot's label must describe the same rows. A grouped
+  // table's foot is the match's own total from the answer that gave the heads.
+  const totals = useRead(
+    "feed.totals",
+    grouped && scoped === null ? null : feedTotalsAsk(filter, scoped),
+  ).data;
+  const footTotals = grouped && scoped === null ? labelTotals?.total : totals;
+  const figures = footTotals === undefined ? undefined : totalsByColumn(footTotals);
   const filterKey = JSON.stringify(filter);
   const collect = async () => {
     try {
@@ -1096,6 +1196,63 @@ function FeedTable({
     [query.columns, onShown],
   );
   const hiddenByWidth = defaultHiddenColumns(useWindowWidth(), rootFontPx());
+  const applySelection = (ids: string[]) => {
+    onSelect(ids);
+    const held = compareSet(ids).map((entry) => entry.id);
+    goFeed(
+      held.length >= 2
+        ? { ...query, ids: held, id: query.id ?? held[0] ?? null }
+        : { ...query, ids: [], id: query.id },
+    );
+  };
+  // A head ticks its group's whole match, listed or not, and ticks again to let it go.
+  const selectGroup = async (key: string) => {
+    const head = heads.find((entry) => entry.key === key);
+    if (!head) return;
+    const now = new Set(selected);
+    const held = picked[key] ?? [];
+    if (held.length > 0 && held.every((id) => now.has(id))) {
+      const drop = new Set(held);
+      setPicked((previous) => ({ ...previous, [key]: [] }));
+      applySelection(selected.filter((id) => !drop.has(id)));
+      return;
+    }
+    try {
+      const cards = await collectMatching(queries, groupFilter(filter, head.label));
+      const ids = cards.map((card) => card.id);
+      setCollected((previous) => [...previous, ...cards.filter((card) => !previous.some((p) => p.id === card.id))]);
+      setPicked((previous) => ({ ...previous, [key]: ids }));
+      applySelection([...new Set([...selected, ...ids])]);
+    } catch {
+      toast(t("connectPage.table.matchingFailed"));
+    }
+  };
+  const groupsProp = grouped
+    ? {
+        heads: heads.map(
+          (head): RowGroup<Card> => ({
+            key: head.key,
+            name: head.label ?? t("connectPage.table.unlabelled"),
+            label: head.label ?? t("connectPage.table.unlabelled"),
+            count: head.totals.count,
+            totals: totalCells(totalsByColumn(head.totals)),
+            open: openKeys.includes(head.key),
+            rows: groupRows.rows[head.key] ?? [],
+            selected:
+              (picked[head.key] ?? []).length > 0 &&
+              (picked[head.key] ?? []).every((id) => chosen.has(id)),
+          }),
+        ),
+        onToggle: (key: string, open: boolean) =>
+          setOpenKeys((previous) =>
+            open ? [...previous.filter((k) => k !== key), key] : previous.filter((k) => k !== key),
+          ),
+        onSelect: (key: string) => void selectGroup(key),
+        selectLabel: (name: string) => t("connectPage.table.selectGroup", { name }),
+        toggleLabel: (name: string, open: boolean) =>
+          t(open ? "connectPage.table.closeGroup" : "connectPage.table.openGroup", { name }),
+      }
+    : undefined;
   const columns: Column<Card>[] = COLUMNS.map((column) => ({
     key: column.key,
     defaultHidden: hiddenByWidth.includes(column.key),
@@ -1163,22 +1320,25 @@ function FeedTable({
               ? undefined
               : t("connectPage.library.count", { count: matched })
         }
-        totals={{
-          distance: <TotalFigure figure={figures?.distance} text={(sum) => km(sum)} />,
-          time: <TotalFigure figure={figures?.time} text={(sum) => clock(sum)} />,
-          climb: (
-            <TotalFigure figure={figures?.climb} text={(sum) => `${Math.round(sum)} m`} />
-          ),
-          load: (
-            <TotalFigure figure={figures?.load} text={(sum) => String(Math.round(sum))} />
-          ),
-        }}
+        totals={totalCells(figures)}
         dense
         rowAction="preview"
         selectable
         bulkActions={bulkActions}
-        matching={{ count: matched, scope: filterKey, collect, onWide: setWideAll }}
-        rowActions={() => []}
+        {...(grouped
+          ? {}
+          : {
+              matching: { count: matched, scope: filterKey, collect, onWide: setWideAll },
+            })}
+        {...(groupsProp ? { groups: groupsProp } : {})}
+        rowActions={(card) => [
+          {
+            id: "edit",
+            label: t("connectPage.activity.edit"),
+            onSelect: () =>
+              go({ screen: "activity", id: card.id, query: [["edit", "1"]] }),
+          },
+        ]}
         rowName={(card) => card.name}
         href={(card) => `#/activity/${encodeURIComponent(card.id)}`}
         columns={columns}
@@ -1209,17 +1369,9 @@ function FeedTable({
             query: feedQuery({ ...query, id: card.id, ids: [] }),
           })
         }
-        onSelectionChange={(chosen) => {
-          const ids = chosen.map((card) => card.id);
-          onSelect(ids);
-          const held = compareSet(ids).map((entry) => entry.id);
-          goFeed(
-            held.length >= 2
-              ? { ...query, ids: held, id: query.id ?? held[0] ?? null }
-              : { ...query, ids: [], id: query.id },
-          );
-        }}
+        onSelectionChange={(chosen) => applySelection(chosen.map((card) => card.id))}
       />
+      {grouped && groupRows.more ? <MoreButton onMore={groupRows.loadMore} /> : null}
     </div>
   );
 }

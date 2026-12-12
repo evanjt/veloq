@@ -27,7 +27,7 @@ export type LocaleEnv = {
 };
 
 /** The storage key the athlete's choice is kept under. */
-export const LANGUAGE_KEY = 'connect.language';
+const LANGUAGE_KEY = 'connect.language';
 
 /** Every locale the app ships, each by its own name. */
 export const LANGUAGE_NAMES: Readonly<Record<SupportedLocale, string>> = {

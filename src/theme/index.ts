@@ -2,7 +2,13 @@ import { MD3LightTheme, MD3DarkTheme, configureFonts } from 'react-native-paper'
 
 import { md3DarkScheme, md3LightScheme } from './md3Scheme';
 import { faceWeight, typeface } from './typography';
-export type { VerdictRung, InsightTone, ChartStream, SportFamilyName } from './colors';
+export type {
+  VerdictRung,
+  InsightTone,
+  ChartStream,
+  SportFamilyName,
+  StorageLabelKey,
+} from './colors';
 
 export {
   colors,
@@ -18,6 +24,7 @@ export {
   divergingRamp,
   directionPair,
   sportFamilyColours,
+  storagePalette,
   mapLayerColors,
   chartStreamColors,
   chartStreamColour,
@@ -55,6 +62,7 @@ export {
   type VectorMapPalette,
   type SatelliteMapPalette,
 } from './palette';
+export { chartHeight } from './chartConstants';
 export { spacing, controlHeight, sizes, MIN_TAP_TARGET } from './spacing';
 export { layout, SHEET_CORNER_RADIUS } from './layout';
 export { surface, type SurfaceLevel, type SurfaceStyle } from './surface';
@@ -83,7 +91,6 @@ export {
 } from './shadows';
 export {
   chartStyles,
-  PERFORMANCE_BELOW_PLOT_HEIGHT,
   PERFORMANCE_PLACEHOLDER_HEIGHT,
   PERFORMANCE_PLOT_HEIGHT,
 } from './chartStyles';

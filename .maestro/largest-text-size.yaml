@@ -4,17 +4,10 @@
 # it breaks: every other flow runs at the device default.
 #
 # The system text size is not Maestro's to set, so set it before each pass and
-# put it back after. Android takes two passes, the largest font size and then
-# the largest display size on top of it:
-#
-#   adb shell settings put system font_scale 2.0
-#   ANDROID_SERIAL=<id> scripts/with-maestro.sh test .maestro/largest-text-size.yaml
-#   adb shell wm density <the largest display size step>
-#   ANDROID_SERIAL=<id> scripts/with-maestro.sh test .maestro/largest-text-size.yaml
-#   adb shell wm density reset
-#   adb shell settings put system font_scale 1.0
-#
-# iOS takes the largest accessibility size on the simulator:
+# put it back after. On Android, scripts/largest-text-size-android.sh takes two
+# passes, the largest font size and then the largest display size on top of it,
+# and puts both back. iOS takes the largest accessibility size on the simulator,
+# by hand for now:
 #
 #   xcrun simctl ui <udid> content_size accessibility-extra-extra-extra-large
 #   maestro --device <udid> test .maestro/largest-text-size.yaml

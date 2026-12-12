@@ -21,7 +21,6 @@ import { MapSheetHostContext, type MapSheetHostValue } from '@/shared/app/MapShe
 
 const mockStackScreen = jest.fn();
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useLocalSearchParams: () => ({ id: 'act-9' }),

@@ -1,9 +1,13 @@
 import { create } from 'zustand';
 
-import { setRecentRecordingTypes, setRecordedRecordingTypes } from '@/shared/recording';
-import { DEFAULT_AUTO_PAUSE_KMH } from '@/shared/recording/sportCategoryDetector';
+import {
+  setRecentRecordingTypes,
+  setRecordedRecordingTypes,
+} from '@/features/recording/lib/lastRecordingType';
+import { DEFAULT_AUTO_PAUSE_KMH } from '@/features/recording/lib/sportCategoryDetector';
 import { getSetting, setSetting } from '@/shared/storage';
-import type { ActivityType, DataFieldType } from '@/types';
+import type { DataFieldType } from '../types';
+import type { ActivityType } from '@/types';
 
 import { capFields, chosenLayouts, fieldsForMode, placeFieldInSlot } from '../lib/dataFields';
 import { parseRecordingType } from '../lib/recordingModes';
@@ -42,6 +46,8 @@ interface RecordingPreferencesState {
   autoPauseThresholds: Record<string, number>;
   /** The layouts the athlete chose, by mode. A mode absent here shows its sport's default. */
   dataFields: Record<string, DataFieldType[]>;
+  /** Whether the athlete collapsed the live map, by mode. A mode absent here shows it expanded. */
+  mapCollapsed: Record<string, boolean>;
   /** Upload recordings to intervals.icu automatically on save. Off = save locally, upload manually from the library. */
   autoUploadEnabled: boolean;
   gpsAccuracyMode: GpsAccuracyMode;
@@ -70,6 +76,7 @@ interface RecordingPreferencesState {
     field: DataFieldType,
     sport?: ActivityType | null
   ) => void;
+  setMapCollapsed: (mode: string, collapsed: boolean) => void;
   setAutoUpload: (enabled: boolean) => void;
   setGpsAccuracyMode: (mode: GpsAccuracyMode) => void;
   setAccuracyRejectThreshold: (metres: number) => void;
@@ -89,6 +96,16 @@ function knownSports(stored: unknown): ActivityType[] {
   });
 }
 
+/** The collapse choices in a stored value, keeping only boolean entries. */
+function collapsedModes(stored: unknown): Record<string, boolean> {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
+  return Object.fromEntries(
+    Object.entries(stored).filter(
+      (entry): entry is [string, boolean] => typeof entry[1] === 'boolean'
+    )
+  );
+}
+
 export const useRecordingPreferences = create<RecordingPreferencesState>((set) => ({
   recentActivityTypes: [],
   recordedActivityTypes: [],
@@ -97,6 +114,7 @@ export const useRecordingPreferences = create<RecordingPreferencesState>((set) =
   autoPauseEnabled: true,
   autoPauseThresholds: { ...DEFAULT_AUTO_PAUSE_THRESHOLDS },
   dataFields: {},
+  mapCollapsed: {},
   autoUploadEnabled: true,
   gpsAccuracyMode: 'high',
   accuracyRejectThreshold: DEFAULT_ACCURACY_REJECT_THRESHOLD_M,
@@ -135,6 +153,7 @@ export const useRecordingPreferences = create<RecordingPreferencesState>((set) =
             !Array.isArray(parsed.dataFields)
               ? chosenLayouts(parsed.dataFields)
               : {},
+          mapCollapsed: collapsedModes(parsed.mapCollapsed),
           autoUploadEnabled:
             typeof parsed.autoUploadEnabled === 'boolean' ? parsed.autoUploadEnabled : true,
           gpsAccuracyMode:
@@ -240,6 +259,15 @@ export const useRecordingPreferences = create<RecordingPreferencesState>((set) =
     });
   },
 
+  setMapCollapsed: (mode, collapsed) => {
+    set((state) => {
+      if ((state.mapCollapsed[mode] ?? false) === collapsed) return state;
+      const updated = { ...state.mapCollapsed, [mode]: collapsed };
+      persistPreferences({ ...state, mapCollapsed: updated });
+      return { mapCollapsed: updated };
+    });
+  },
+
   setAutoUpload: (enabled) => {
     set((state) => {
       persistPreferences({ ...state, autoUploadEnabled: enabled });
@@ -305,6 +333,7 @@ async function persistPreferences(state: Partial<RecordingPreferencesState>): Pr
       autoPauseEnabled: state.autoPauseEnabled,
       autoPauseThresholds: state.autoPauseThresholds,
       dataFields: state.dataFields,
+      mapCollapsed: state.mapCollapsed,
       autoUploadEnabled: state.autoUploadEnabled,
       gpsAccuracyMode: state.gpsAccuracyMode,
       accuracyRejectThreshold: state.accuracyRejectThreshold,

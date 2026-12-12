@@ -1,13 +1,11 @@
-import { addLocalDays } from '@/shared/time/localDay';
+import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
 import {
   getDemoReferenceDate,
-  formatDateId,
   formatLocalISOString,
   generateActivityId,
-  createDateSeededRandom,
-  createActivitySeededRandom,
+  createSeededRandom,
   getTimeOfDay,
-} from '@/data/demo/random';
+} from '@/shared/demo/random';
 import { getTrainingDay } from '@/shared/demo/fitness/periodization';
 
 import type { ApiActivity, ApiWellness, ApiAthlete } from './types';
@@ -449,11 +447,7 @@ function generateActivities(): ApiActivity[] {
       stream_types: getStreamTypes(template.type, template.route),
       _routeId: template.route,
     };
-    a.skyline_chart_bytes = generateSkylineBytes(
-      zoneTimes,
-      hrZoneSecs,
-      createActivitySeededRandom(id)
-    );
+    a.skyline_chart_bytes = generateSkylineBytes(zoneTimes, hrZoneSecs, createSeededRandom(id));
     activities.push(a);
     lastRoute = template.route;
   }
@@ -462,8 +456,8 @@ function generateActivities(): ApiActivity[] {
   // starts later than the moment demo mode is opened.
   for (let daysAgo = 365; daysAgo >= 1; daysAgo--) {
     const date = addLocalDays(referenceDate, -daysAgo);
-    const dateStr = formatDateId(date);
-    const dayRandom = createDateSeededRandom(dateStr + '-activity');
+    const dateStr = formatLocalDate(date);
+    const dayRandom = createSeededRandom(dateStr + '-activity');
     const dayOfWeek = date.getDay();
 
     const ctx = getTrainingDay(daysAgo, dateStr);
@@ -557,7 +551,7 @@ function generateActivities(): ApiActivity[] {
     const da = 14 + Math.floor((i / 20) * 351);
     stressDaysAgo.push(da);
     const d = addLocalDays(referenceDate, -da);
-    const ds = formatDateId(d);
+    const ds = formatLocalDate(d);
     const c = getTrainingDay(da, ds);
     const ratio = c.ftpWatts / 250;
     stressTimes.push(Math.round(stressTemplate.time / (ratio * Math.min(c.formFactor, 1.05))));
@@ -568,7 +562,7 @@ function generateActivities(): ApiActivity[] {
   for (let i = 0; i < 20; i++) {
     const date = addLocalDays(referenceDate, -stressDaysAgo[i]);
     date.setHours(6, 30, 0, 0);
-    const dateStr = formatDateId(date);
+    const dateStr = formatLocalDate(date);
     const ctx = getTrainingDay(stressDaysAgo[i], dateStr);
     const movingTime = i === 0 ? stressTimes[0] : Math.max(stressTimes[0] + 1, stressTimes[i]);
     const fitnessRatio = ctx.ftpWatts / 250;
@@ -629,8 +623,8 @@ function generateWellness(): ApiWellness[] {
 
   for (let daysAgo = 365; daysAgo >= 0; daysAgo--) {
     const date = addLocalDays(referenceDate, -daysAgo);
-    const dateStr = formatDateId(date);
-    const rng = createDateSeededRandom(dateStr + '-wellness-fixture');
+    const dateStr = formatLocalDate(date);
+    const rng = createSeededRandom(dateStr + '-wellness-fixture');
     const ctx = getTrainingDay(daysAgo, dateStr);
 
     const isRest = rng() < ctx.restDayProbability;

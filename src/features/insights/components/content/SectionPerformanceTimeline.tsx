@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { formatDuration, safeGetTime } from '@/shared/format/format';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
-import { opacity, ink, colorWithOpacity, themePalette } from '@/theme';
+import { opacity, ink, colorWithOpacity, themePalette, chartHeight } from '@/theme';
 import { ChartCard, ComponentErrorBoundary } from '@/shared/ui';
 import type { SectionPerformanceRecord } from '@/features/routes';
 import {
@@ -12,9 +12,9 @@ import {
   plottedDirection,
   type DirectionBests,
 } from '@/features/insights/lib/directionBests';
-import { InsightSeriesChart } from '../InsightSeriesChart';
+import { InsightSeriesChart } from '@/shared/charts';
 
-const CHART_HEIGHT = 200;
+const CHART_HEIGHT = chartHeight.trend;
 
 interface SectionPerformanceTimelineProps {
   records: SectionPerformanceRecord[];

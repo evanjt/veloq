@@ -1,4 +1,0 @@
-v0.3.5
-
-• Naprawiono przyciski napiwków, które nie pojawiały się w niektórych konfiguracjach
-• Poprawiono niezawodność ładowania zakupów w aplikacji

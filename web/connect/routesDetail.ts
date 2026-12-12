@@ -16,9 +16,6 @@ export type RouteAttempts = Methods['route.attempts']['result'];
 export type Histogram = Methods['route.attempts']['result']['histograms']['forward'];
 export type Curves = NonNullable<Performance['curves']>;
 
-/** Days of history the performance chart opens over. */
-export const RANGE_DAYS = 365;
-
 /** The ask of `route.performance` and `section.performance`. */
 export function performanceAsk(id: string, timeRangeDays: number) {
   return { id, timeRangeDays, sportFilter: null, timeRangeEnd: null, highlightActivityId: null };
@@ -57,38 +54,6 @@ export function routeReads(
     { method: 'route.performance', args: asks.performance },
     { method: 'route.attempts', args: asks.attempts },
   ];
-}
-
-export type PlotPoint = { id: string; name: string; x: number; y: number; best: boolean };
-
-/**
- * The performance chart's points in a `width` by `height` plot: date across,
- * speed up. A point with no finite speed is skipped. With one date or one speed
- * the points sit mid-plot rather than on an edge.
- */
-export function chartPointsOf(
-  points: readonly Pick<
-    ChartPoint,
-    'activityId' | 'activityName' | 'activityDate' | 'speed' | 'isBest'
-  >[],
-  width: number,
-  height: number
-): PlotPoint[] {
-  const drawn = points.filter((p) => Number.isFinite(p.speed) && Number.isFinite(p.activityDate));
-  if (drawn.length === 0) return [];
-  const dates = drawn.map((p) => p.activityDate);
-  const speeds = drawn.map((p) => p.speed);
-  const [d0, d1] = [Math.min(...dates), Math.max(...dates)];
-  const [s0, s1] = [Math.min(...speeds), Math.max(...speeds)];
-  const place = (value: number, low: number, high: number, extent: number) =>
-    high === low ? extent / 2 : ((value - low) / (high - low)) * extent;
-  return drawn.map((p) => ({
-    id: p.activityId,
-    name: p.activityName,
-    x: place(p.activityDate, d0, d1, width),
-    y: height - place(p.speed, s0, s1, height),
-    best: p.isBest,
-  }));
 }
 
 export type Attempt = {

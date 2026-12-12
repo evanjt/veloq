@@ -12,7 +12,7 @@ import { navigateTo } from '@/shared/app/navigation';
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 
 import { ExperimentalOnly } from './ExperimentalOnly';
-import type { GarminOffer } from '../lib/garminOffer';
+import type { GarminOffer } from '../lib/garmin/garminOffer';
 
 interface Props {
   offer: GarminOffer | null;

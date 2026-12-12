@@ -11,16 +11,10 @@
 //
 // Usage: node scripts/lint-link-serialize.mjs [--root <repo>]
 
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 import { treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const rootFlag = process.argv.indexOf('--root');
-const ROOT =
-  rootFlag === -1
-    ? resolve(dirname(fileURLToPath(import.meta.url)), '..')
-    : resolve(process.argv[rootFlag + 1]);
+const ROOT = guardRoot(import.meta.url);
 const SOURCES = 'modules/veloqrs/rust/veloqrs/src';
 
 const BYTE_FIELD = /^\s*(?:pub(?:\([a-z]+\))? )?\w+:\s*(?:Option<Vec<u8>>|Vec<u8>),\s*$/;

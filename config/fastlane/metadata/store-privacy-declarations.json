@@ -1,5 +1,5 @@
 {
-  "$comment": "The App Store Connect App Privacy answers and the Play Console Data safety answers. The consoles are set from this file: change a console answer and this file in the same change. scripts/store-privacy-declarations.ts checks it against app.json and across the two stores.",
+  "$comment": "The App Store Connect App Privacy answers and the Play Console Data safety answers. The consoles are set from this file: change a console answer and this file in the same change. scripts/store/store-privacy-declarations.ts checks it against app.json and across the two stores.",
   "serverHeld": [
     {
       "id": "athleteId",
@@ -68,6 +68,12 @@
         "backgroundMode:fetch"
       ],
       "note": "Keep a recording running, give haptic feedback and refresh the widgets from data already on the device."
+    },
+    {
+      "carriers": [
+        "backgroundMode:processing"
+      ],
+      "note": "Keep an import running when the app leaves the front. It reads and writes the library on the device, and a storage service it reads a backup from is listed with its own entry."
     },
     {
       "carriers": [
@@ -194,22 +200,6 @@
         ],
         "reason": "athletesOwnAccount",
         "note": "Heart rate, power and cadence from paired sensors are uploaded only to the athlete's own intervals.icu account."
-      },
-      {
-        "what": "Health Connect imports",
-        "carriers": [
-          "backgroundMode:processing",
-          "plugin:react-native-health-connect",
-          "permission:health.READ_DISTANCE",
-          "permission:health.READ_ELEVATION_GAINED",
-          "permission:health.READ_EXERCISE",
-          "permission:health.READ_EXERCISE_ROUTES",
-          "permission:health.READ_HEART_RATE",
-          "permission:health.READ_POWER",
-          "permission:health.READ_SPEED"
-        ],
-        "reason": "onDevice",
-        "note": "Exercise sessions are read from the platform health store and imported into the library on the device. Nothing leaves it."
       }
     ]
   },
@@ -355,22 +345,6 @@
         "carriers": [],
         "reason": "athletesOwnAccount",
         "note": "On Android, at the athlete's request after a Google sign-in, the backup goes to a hidden app folder in the athlete's own Google Drive under the drive.appdata scope. It reaches no server of ours and holds no credentials, activities or streams."
-      },
-      {
-        "what": "Health Connect imports",
-        "carriers": [
-          "backgroundMode:processing",
-          "plugin:react-native-health-connect",
-          "permission:health.READ_DISTANCE",
-          "permission:health.READ_ELEVATION_GAINED",
-          "permission:health.READ_EXERCISE",
-          "permission:health.READ_EXERCISE_ROUTES",
-          "permission:health.READ_HEART_RATE",
-          "permission:health.READ_POWER",
-          "permission:health.READ_SPEED"
-        ],
-        "reason": "onDevice",
-        "note": "Exercise sessions are read from the platform health store and imported into the library on the device. Nothing leaves it."
       }
     ]
   }

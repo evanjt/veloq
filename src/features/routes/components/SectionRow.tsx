@@ -23,7 +23,7 @@ interface SectionRowProps {
   /** Whether this section is disabled/hidden */
   isDisabled?: boolean | undefined;
   /** Distance from user's current location in meters */
-  distanceFromUser?: number | undefined;
+  distanceFromUser?: number | null | undefined;
   onPress?: ((id: string) => void) | undefined;
   /** What a swipe over the row does, offered to a screen reader on the row itself. */
   actions?: readonly AccessibleAction[] | undefined;
@@ -61,7 +61,7 @@ export const SectionRow = memo(function SectionRow({
   const elevationText = elevation ? formatElevation(elevation.metres, isMetric) : null;
   const proximityText =
     distanceFromUser != null && Number.isFinite(distanceFromUser)
-      ? formatDistance(distanceFromUser, isMetric)
+      ? t('sections.distanceAway', { distance: formatDistance(distanceFromUser, isMetric) })
       : null;
   const countLabel = t('sections.traversalsCount', { count: section.visitCount });
   // The trend badge is drawn only for a non-zero trend, so only that is spoken,

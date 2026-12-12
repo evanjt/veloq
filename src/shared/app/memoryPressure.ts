@@ -6,7 +6,7 @@
  * subsystem registers what it can rebuild, with the level from which losing it is
  * worth the rebuild.
  */
-import { requireOptionalNativeModule } from 'expo-modules-core';
+import { requireOptionalNativeModule } from 'expo';
 import { AppState, Platform } from 'react-native';
 
 import { debug } from '@/shared/debug/debug';

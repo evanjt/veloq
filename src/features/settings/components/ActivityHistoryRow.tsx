@@ -10,17 +10,15 @@ import { ActivitySyncRow } from './ActivitySyncRow';
 import { NavRow } from '@/shared/ui';
 
 /**
- * The Settings entry for the activity history: the window held and its activity count, opening
- * the history sheet, with the running sync's row beneath it.
+ * The Settings entry for the activity history: the window held, opening the history sheet, with
+ * the running sync's row beneath it.
  */
 export function ActivityHistoryRow() {
   const { t } = useTranslation();
   const oldest = useSyncDateRange((s) => s.oldest);
-  const { cacheStats } = useActivityBoundsCache();
-  const subtitle = useMemo(
-    () => activityHistorySummary(oldest, new Date(), cacheStats.totalActivities, t),
-    [oldest, cacheStats.totalActivities, t]
-  );
+  // Still called: its effect reads the engine's stats on this screen, which the row no longer draws.
+  useActivityBoundsCache();
+  const subtitle = useMemo(() => activityHistorySummary(oldest, new Date(), t), [oldest, t]);
 
   return (
     <>

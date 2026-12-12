@@ -21,6 +21,11 @@ import {
   filterSheetPadding,
   filterSheetMaxHeight,
   filterSheetStops,
+  SHEET_FOOT_PADDING_TOP,
+  SHEET_FOOT_SLOP,
+  SHEET_HANDLE_HEIGHT,
+  SHEET_HANDLE_ROW_HEIGHT,
+  SHEET_HANDLE_ROW_PADDING,
   getPeriodStart,
   MapEmptyState,
   mapDistanceBandOf,
@@ -36,7 +41,7 @@ import {
   useEngineMapActivities,
   useHeatmapPreference,
 } from '@/features/maps';
-import { resolveFocusActivityId } from '@/features/maps';
+import { mapStatusLine, resolveFocusActivityId } from '@/features/maps';
 import { useRoutePreview, useSectionPreview } from '@/features/routes/light';
 import { useActivityPreview } from '@/features/activity/light';
 import {
@@ -45,9 +50,9 @@ import {
   useBottomClearance,
   Shimmer,
   Button,
-  PressTarget,
   SelectButton,
   TextLink,
+  PressTarget,
 } from '@/shared/ui';
 import { Stack } from '@/shared/ui/Stack';
 import { useFootCover } from '@/shared/ui/bottomPills';
@@ -171,6 +176,8 @@ function MapScreenContent() {
   const [resultsOpen, setResultsOpen] = useState(false);
   // The filter sheet opens lowered, the sport chips and the period alone over the map.
   const [sheetExpanded, setSheetExpanded] = useState(false);
+  // The causes and the range under the count line, open after a tap on it.
+  const [statusOpen, setStatusOpen] = useState(false);
 
   // Lowered the sheet shows the handle, the rows under it and the foot line, raised it adds the
   // rows below the first ones. Nothing is placed before the lowered rows are measured.
@@ -270,28 +277,17 @@ function MapScreenContent() {
     return `${formatMonthYear(oldestSyncedDate)} – ${formatMonthYear(newestSyncedDate)}`;
   }, [oldestSyncedDate, newestSyncedDate]);
 
-  // The line under the sport chips and the period, which also names the map for a screen reader.
-  // It names why the rest of the window is not drawn, each cause only when it holds an activity.
-  const activitySummary = [
-    t('mapScreen.activitySummary', {
-      count: totalCount,
+  // The count line on the sheet's foot, with the causes it names behind a tap. The whole sentence
+  // is what a screen reader reads for the map.
+  const mapStatus = mapStatusLine(
+    {
+      totalCount,
       mapped: displayActivities.length,
-      defaultValue: '{{count}} activities · {{mapped}} on the map',
-    }),
-    unmapped.withoutGps > 0 &&
-      t('mapScreen.unmappedWithoutGps', {
-        count: unmapped.withoutGps,
-        defaultValue: '{{count}} without GPS',
-      }),
-    unmapped.downloading > 0 &&
-      t('mapScreen.unmappedDownloading', {
-        count: unmapped.downloading,
-        defaultValue: '{{count}} downloading',
-      }),
-    dateRangeLabel,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+      unmapped,
+      dateRange: dateRangeLabel,
+    },
+    t
+  );
 
   // The engine counts chips before sport and distance filters, so they stay put.
   const categorySorted = useMemo(() => {
@@ -445,7 +441,7 @@ function MapScreenContent() {
                 selectSectionId={sectionsEnabled ? selectSectionId : undefined}
                 keyCategories={keyCategories}
                 bottomClearance={settledHeight}
-                mapLabel={activitySummary}
+                mapLabel={mapStatus.sentence}
               />
             </ComponentErrorBoundary>
           )
@@ -539,6 +535,7 @@ function MapScreenContent() {
                   />
                   <SelectButton
                     testID="map-period-select"
+                    size="compact"
                     style={styles.periodSelect}
                     accessibilityLabel={t('settings.dateRange')}
                     options={PERIOD_OPTIONS.map(({ id }) => ({
@@ -612,9 +609,25 @@ function MapScreenContent() {
             style={styles.sheetDetail}
             onLayout={(event) => setDetailHeight(event.nativeEvent.layout.height)}
           >
-            <Txt role="caption" tone="secondary">
-              {activitySummary}
-            </Txt>
+            <PressTarget
+              testID="map-status-line"
+              accessibilityRole="button"
+              accessibilityLabel={mapStatus.sentence}
+              accessibilityState={{ expanded: statusOpen }}
+              disabled={mapStatus.detail.length === 0}
+              hitSlop={SHEET_FOOT_SLOP}
+              onPress={() => setStatusOpen((open) => !open)}
+              style={styles.statusLine}
+            >
+              <Txt role="caption" tone="secondary">
+                {mapStatus.line}
+              </Txt>
+              {statusOpen && mapStatus.detail.length > 0 ? (
+                <Txt testID="map-status-detail" role="caption" tone="secondary">
+                  {mapStatus.detail.join(' · ')}
+                </Txt>
+              ) : null}
+            </PressTarget>
             <TextLink
               label={t('mapScreen.expandRange', 'Expand range')}
               size="caption"
@@ -627,9 +640,9 @@ function MapScreenContent() {
   );
 }
 
-const HANDLE_HEIGHT = spacing.xs;
-const HANDLE_ROW_PADDING = spacing.sm;
-const HANDLE_ROW_HEIGHT = HANDLE_HEIGHT + 2 * HANDLE_ROW_PADDING;
+const HANDLE_HEIGHT = SHEET_HANDLE_HEIGHT;
+const HANDLE_ROW_PADDING = SHEET_HANDLE_ROW_PADDING;
+const HANDLE_ROW_HEIGHT = SHEET_HANDLE_ROW_HEIGHT;
 // The handle's target reaches the floor mostly upward, over the sheet's edge,
 // and only a little downward, where the filter chips start.
 const HANDLE_SLOP = {
@@ -692,7 +705,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: SHEET_CORNER_RADIUS,
     borderTopRightRadius: SHEET_CORNER_RADIUS,
     paddingHorizontal: spacing.md,
-    paddingBottom: spacing.md,
+    paddingBottom: spacing.sm,
     // The sheet clips to its height, so rising reveals the rows under those already showing.
     overflow: 'hidden',
   },
@@ -751,7 +764,11 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     alignItems: 'center',
     columnGap: spacing.sm,
-    paddingTop: spacing.xs,
+    paddingTop: SHEET_FOOT_PADDING_TOP,
+  },
+  statusLine: {
+    justifyContent: 'center',
+    flexShrink: 1,
   },
 });
 

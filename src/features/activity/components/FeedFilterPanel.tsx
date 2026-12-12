@@ -36,7 +36,6 @@ import {
   numericRangeFor,
   type FeedFilter,
   type FeedFilterChip,
-  type FeedFilterChipKind,
   type MeasureBounds,
   type NumericRange,
 } from '../lib/feedFilter';
@@ -47,7 +46,8 @@ import {
   type FeedRange,
   type FeedRangePreset,
 } from '../lib/feedRange';
-import { FeedFilterChips, FeedRangePresets } from './FeedFilterChips';
+import { FeedFilterChips, FeedLabelChips, FeedRangePresets } from './FeedFilterChips';
+import type { FfiLibraryLabel } from 'veloqrs';
 
 /** What the engine reports of the library, any part of which an empty library lacks. */
 interface FeedFilterSpan {
@@ -70,6 +70,9 @@ interface FeedFilterPanelProps {
   onDistance: (range: NumericRange | null) => void;
   onDuration: (range: NumericRange | null) => void;
   onToggleGroup: (group: FeedGroup) => void;
+  /** The library's labels with how many activities carry each, the most used first. */
+  libraryLabels?: readonly FfiLibraryLabel[] | undefined;
+  onToggleLabel: (label: string) => void;
   onClearName: () => void;
 }
 
@@ -168,6 +171,8 @@ export function FeedFilterPanel({
   onDistance,
   onDuration,
   onToggleGroup,
+  libraryLabels,
+  onToggleLabel,
   onClearName,
 }: FeedFilterPanelProps) {
   const { t } = useTranslation();
@@ -237,9 +242,10 @@ export function FeedFilterPanel({
       else if (chip.kind === 'distance') onDistance(null);
       else if (chip.kind === 'duration') onDuration(null);
       else if (chip.kind === 'sport' && chip.group) onToggleGroup(chip.group);
+      else if (chip.kind === 'label' && chip.value !== undefined) onToggleLabel(chip.value);
       else onClearName();
     },
-    [onRange, onDistance, onDuration, onToggleGroup, onClearName]
+    [onRange, onDistance, onDuration, onToggleGroup, onToggleLabel, onClearName]
   );
 
   const surface = isDark ? darkColors.surface : colors.surface;
@@ -262,7 +268,7 @@ export function FeedFilterPanel({
         >
           {chips.map((chip) => (
             <RemovableChip
-              key={`${chip.kind}-${chip.group ?? ''}`}
+              key={`${chip.kind}-${chip.group ?? chip.value ?? ''}`}
               chip={chip}
               onOpen={onExpand}
               onClear={clearChip}
@@ -317,6 +323,9 @@ export function FeedFilterPanel({
         />
       ) : null}
       <FeedFilterChips selected={filter.groups} onSelect={onToggleGroup} />
+      {libraryLabels && libraryLabels.length > 0 ? (
+        <FeedLabelChips labels={libraryLabels} selected={filter.labels} onToggle={onToggleLabel} />
+      ) : null}
       {chips.length > 0 ? (
         <Text testID="home-filter-count" style={[styles.count, { color: quiet }]}>
           {t('feed.activitiesCount', { count: matchedCount })}
@@ -333,13 +342,15 @@ interface RemovableChipProps {
   clearLabel: string;
 }
 
-const chipTestID = (kind: FeedFilterChipKind, group?: FeedGroup) =>
-  `home-filter-chip-${kind}${group ? `-${group.toLowerCase()}` : ''}`;
+const chipTestID = (chip: FeedFilterChip) =>
+  `home-filter-chip-${chip.kind}${chip.group ? `-${chip.group.toLowerCase()}` : ''}${
+    chip.value !== undefined ? `-${chip.value.toLowerCase()}` : ''
+  }`;
 
 /** A chip naming one filter: a tap reopens its bar and the cross beside it clears it. */
 function RemovableChip({ chip, onOpen, onClear, clearLabel }: RemovableChipProps) {
   const { isDark } = useTheme();
-  const testID = chipTestID(chip.kind, chip.group);
+  const testID = chipTestID(chip);
   return (
     <Stack row>
       <ToggleButton testID={testID} label={chip.label} selected onPress={onOpen} />

@@ -6,7 +6,7 @@
 // them means reading each one, so the flag comes on by directory.
 //
 // So this is a ratchet, the shape `lint-rgba-literals.mjs` uses, counted by
-// directory rather than by file. `scripts/unchecked-index-baseline.json` holds
+// directory rather than by file. `scripts/baselines/unchecked-index-baseline.json` holds
 // the errors each directory still carries under the flag. A directory above its
 // baseline fails, a directory the baseline never listed fails, and a directory
 // the tree has already beaten fails with the command to write it back, so a fix
@@ -33,6 +33,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIndexAccessError } from './lib/uncheckedIndexErrors.mjs';
 import { settleRatchet } from './lib/baselineRatchet.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const flagValue = (name, fallback) => {
@@ -40,8 +41,11 @@ const flagValue = (name, fallback) => {
   return i === -1 ? fallback : resolve(process.argv[i + 1]);
 };
 
-const ROOT = flagValue('--root', join(HERE, '..'));
-const BASELINE_FILE = flagValue('--baseline', join(HERE, 'unchecked-index-baseline.json'));
+const ROOT = guardRoot(import.meta.url);
+const BASELINE_FILE = flagValue(
+  '--baseline',
+  join(HERE, 'baselines', 'unchecked-index-baseline.json')
+);
 const WRITE = process.argv.includes('--write');
 
 const EXEMPT = [
@@ -154,6 +158,6 @@ process.exit(
     over,
     under,
     line: ([dir, n, allowed]) => `  ${dir}  ${n}, baseline ${allowed}`,
-    writeCommand: 'npm run lint:unchecked-index -- --write',
+    writeCommand: 'npm run guard -- lint:unchecked-index --write',
   })
 );

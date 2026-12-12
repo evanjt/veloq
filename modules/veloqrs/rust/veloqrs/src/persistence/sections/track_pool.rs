@@ -2,7 +2,9 @@
 
 use crate::GpsPoint;
 use crate::persistence::codec::TrackRead;
-use crate::persistence::sql::question_marks;
+use crate::persistence::sql::{
+    ChunkedReadError, FailedChunk, TrackChunkEvent, question_marks, read_track_chunks,
+};
 use rusqlite::Connection;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -62,75 +64,68 @@ pub(crate) fn load_tracks_chunked(
     let mut readable: usize = 0;
     let mut loaded: HashMap<String, Vec<GpsPoint>> = HashMap::with_capacity(ids.len());
 
-    for chunk in ids.chunks(CHUNK_SIZE) {
-        if cancel.load(Ordering::SeqCst) {
-            return Err(TrackLoadError::Cancelled);
-        }
-        let placeholders: String = question_marks(chunk.len());
-        let sql = format!(
-            "SELECT activity_id, track_data FROM gps_tracks WHERE activity_id IN ({})",
-            placeholders
-        );
-        match conn.prepare(&sql) {
-            Ok(mut stmt) => {
-                let params_slice: Vec<&dyn rusqlite::ToSql> =
-                    chunk.iter().map(|id| id as &dyn rusqlite::ToSql).collect();
-                let rows = stmt.query_map(params_slice.as_slice(), |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)))
-                });
-                let iter = match rows {
-                    Ok(iter) => iter,
-                    Err(e) => {
-                        log::warn!("veloqrs: [TrackPool] Batch query failed: {e}");
-                        return Err(TrackLoadError::ReadFailed);
-                    }
-                };
-                for row in iter {
-                    let (id, blob) = match row {
-                        Ok((id, Ok(blob))) => (id, blob),
-                        // A conversion failure belongs to one row, so it is
-                        // named and judged by the corrupt-pool gate.
-                        Ok((
-                            id,
-                            Err(
-                                e @ (rusqlite::Error::InvalidColumnType(..)
-                                | rusqlite::Error::FromSqlConversionFailure(..)),
-                            ),
-                        )) => {
-                            corrupt.push(CorruptTrack {
-                                activity_id: id,
-                                reason: e.to_string(),
-                            });
-                            continue;
-                        }
-                        // Anything else is the database failing, which a
-                        // retry may clear, so the run aborts.
-                        Ok((_, Err(e))) | Err(e) => {
-                            log::warn!("veloqrs: [TrackPool] Track row read failed: {e}");
-                            return Err(TrackLoadError::ReadFailed);
-                        }
-                    };
-                    match TrackRead::of_row(conn, &id, &blob) {
-                        TrackRead::Present(track) => {
-                            readable += 1;
-                            loaded.insert(id, track);
-                        }
-                        TrackRead::Missing => {}
-                        TrackRead::Corrupt(reason) => corrupt.push(CorruptTrack {
-                            activity_id: id,
-                            reason,
-                        }),
-                    }
+    let read = read_track_chunks(
+        conn,
+        ids,
+        CHUNK_SIZE,
+        FailedChunk::Abort,
+        "TrackPool",
+        || {
+            if cancel.load(Ordering::SeqCst) {
+                Err(TrackLoadError::Cancelled)
+            } else {
+                Ok(())
+            }
+        },
+        |event| {
+            let TrackChunkEvent::Row {
+                activity_id: id,
+                blob,
+            } = event
+            else {
+                return Ok(());
+            };
+            let blob = match blob {
+                Ok(blob) => blob,
+                // A conversion failure belongs to one row, so it is named and
+                // judged by the corrupt-pool gate.
+                Err(
+                    e @ (rusqlite::Error::InvalidColumnType(..)
+                    | rusqlite::Error::FromSqlConversionFailure(..)),
+                ) => {
+                    corrupt.push(CorruptTrack {
+                        activity_id: id,
+                        reason: e.to_string(),
+                    });
+                    return Ok(());
                 }
+                // Anything else is the database failing, which a retry may
+                // clear, so the run aborts.
+                Err(e) => {
+                    log::warn!("veloqrs: [TrackPool] Track row read failed: {e}");
+                    return Err(TrackLoadError::ReadFailed);
+                }
+            };
+            match TrackRead::of_row(conn, &id, &blob) {
+                TrackRead::Present(track) => {
+                    readable += 1;
+                    loaded.insert(id, track);
+                }
+                TrackRead::Missing => {}
+                TrackRead::Corrupt(reason) => corrupt.push(CorruptTrack {
+                    activity_id: id,
+                    reason,
+                }),
             }
-            Err(e) => {
-                log::warn!(
-                    "veloqrs: [TrackPool] Batch prepare failed for chunk of {}: {:?}",
-                    chunk.len(),
-                    e
-                );
-                return Err(TrackLoadError::ReadFailed);
-            }
+            Ok(())
+        },
+    );
+    match read {
+        Ok(_) => {}
+        Err(ChunkedReadError::Refused(e)) => return Err(e),
+        Err(ChunkedReadError::Database(e)) => {
+            log::warn!("veloqrs: [TrackPool] Batch read failed: {e}");
+            return Err(TrackLoadError::ReadFailed);
         }
     }
 

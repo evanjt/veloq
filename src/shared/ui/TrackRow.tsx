@@ -6,7 +6,7 @@
  * could drift apart a style at a time. This is the one row: the track preview
  * or a placeholder glyph on the same ground, the name with whatever marks it,
  * the meta line in the caption role, the distance from the athlete as a tag
- * only when it is known, and the count badge before the chevron. Its skeleton
+ * only when it is known, and the count in secondary ink before the chevron. Its skeleton
  * stands in the same containers.
  */
 
@@ -17,23 +17,20 @@ import { Text } from 'react-native-paper';
 import { useTheme } from '@/shared/app';
 import { iconSize, layout, themePalette } from '@/theme';
 
-import { Badge } from './Badge';
-import { Card } from './Card';
 import { SlotIcon, type SlotGlyph } from '@/shared/activity/SportIcon';
 import { Icon, type IconName } from './Icon';
+import { PressTarget } from './PressTarget';
+import { accessibleActions } from './accessibleActions';
 import { NameText } from './NameText';
 import { Shimmer, SkeletonLine } from './Shimmer';
-import { Stack, stackStyle } from './Stack';
+import { Stack } from './Stack';
 import { TrackPreview, type NormalisedPoint } from './TrackPreview';
 import type { AccessibleAction } from './accessibleActions';
 import { ROW_PREVIEW_HEIGHT, ROW_PREVIEW_WIDTH, rowContainers } from './trackRowLayout';
 
-/** The card a track row stands in: its preview, its text and its count side by side. */
-const ROW_CARD = stackStyle({ row: true });
-
 interface TrackRowCount {
   value: number;
-  /** The count in words, which the badge is read as. */
+  /** The count in words, which the count is read as. */
   label: string;
   icon: IconName;
   testID?: string;
@@ -61,7 +58,7 @@ interface TrackRowProps {
   actions?: readonly AccessibleAction[] | undefined;
   /** Names the row's outer container. */
   testID?: string;
-  /** Names the pressable card. */
+  /** Names the pressable row. */
   pressTestID?: string;
 }
 
@@ -86,15 +83,13 @@ export function TrackRow({
 
   return (
     <View style={rowContainers.wrapper} {...(testID ? { testID } : {})}>
-      <Card
-        variant="flat"
-        padding="sm"
-        style={ROW_CARD}
+      <PressTarget
+        style={rowContainers.row}
         {...(pressTestID ? { testID: pressTestID } : {})}
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
-        actions={actions}
+        {...accessibleActions(actions)}
       >
         <View style={rowContainers.previewBox} pointerEvents="none">
           {points.length > 1 ? (
@@ -130,22 +125,26 @@ export function TrackRow({
           </View>
         </View>
 
-        <Stack row gap="xxs">
-          <Badge
-            tone="count"
-            icon={count.icon}
-            text={count.value}
-            label={count.label}
-            isDark={isDark}
+        <Stack row gap="xxs" style={rowContainers.countCell}>
+          <Stack
+            row
+            gap="xxs"
+            accessible
+            accessibilityLabel={count.label}
             {...(count.testID ? { testID: count.testID } : {})}
-          />
+          >
+            <Icon name={count.icon} size={iconSize.xs} color={palette.textSecondary} />
+            <Text style={[rowContainers.count, { color: palette.textSecondary }]}>
+              {count.value}
+            </Text>
+          </Stack>
           <Icon
             name={chevron === 'right' ? 'chevron-right' : 'chevron-down'}
             size={iconSize.sm}
             color={palette.iconSecondary}
           />
         </Stack>
-      </Card>
+      </PressTarget>
     </View>
   );
 }
@@ -188,7 +187,7 @@ export function TrackMetaTag({
 export function TrackRowSkeleton() {
   return (
     <View testID="row-skeleton" style={rowContainers.wrapper}>
-      <Card variant="flat" padding="sm" style={ROW_CARD}>
+      <View style={rowContainers.row}>
         <View testID="row-skeleton-preview" style={rowContainers.previewBox}>
           <Shimmer
             width={ROW_PREVIEW_WIDTH}
@@ -204,7 +203,7 @@ export function TrackRowSkeleton() {
             <SkeletonLine text={rowContainers.metaText} width="40%" />
           </View>
         </View>
-      </Card>
+      </View>
     </View>
   );
 }

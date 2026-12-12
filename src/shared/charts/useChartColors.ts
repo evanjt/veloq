@@ -9,7 +9,7 @@ import { useMemo } from 'react';
 import { chartStreamColour, colors, colourTokens, darkColors } from '@/theme';
 import { useResolvedColorScheme } from '@/shared/app/ThemeProvider';
 
-export interface ChartColorScheme {
+interface ChartColorScheme {
   // Fitness metrics, one hue each on every surface
   fitness: string;
   fatigue: string;

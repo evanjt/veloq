@@ -16,7 +16,7 @@ import { TREND_DEADBAND, TREND_POLARITY } from '@/shared/format/trend';
 import { readRustTrendMetrics } from '@/../scripts/lib/trendTable';
 
 const REPO = path.resolve(__dirname, '../../..');
-const RUST = path.join(REPO, 'modules/veloqrs/rust/veloqrs/src/trend_table.rs');
+const RUST = path.join(REPO, 'modules/veloqrs/rust/veloqrs/src/stats/trend_table.rs');
 
 describe('the trend table is read out of Rust', () => {
   vaultIt('parses every metric, its deadband and which way is better', () => {

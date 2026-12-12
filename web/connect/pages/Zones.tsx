@@ -141,7 +141,7 @@ function Body({
   const share = choices.mode === 'share';
   const categories = series.buckets.map((bucket) =>
     choices.bucket === 'month'
-      ? new Date(bucket.startTs * 1000).toLocaleDateString(i18n.language, {
+      ? new Date(bucket.startTs * 1000).toLocaleDateString(i18n.language, { // true-instant: wall-clock digits stored as UTC, read in UTC
           month: 'short',
           year: 'numeric',
           timeZone: 'UTC',

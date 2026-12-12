@@ -1,17 +1,28 @@
 // Pulls a gallery capture run off an emulator or a listed test handset into a captioned contact
 // sheet.
 //
-//   npm run gallery [-- --entries a,b] [--out dir] [--annotate]
+//   npm run gallery [-- --entries a,b] [--out dir] [--annotate] [--publish]
 //
 // It opens `veloq://dev-gallery?capture=1` in the development build, polls the run's manifest for
 // `done`, copies the run folder out through `run-as` and writes `<out>/<run>/index.html`.
-// Nothing leaves the machine.
+// Nothing leaves the machine unless `--publish` is given: it replaces the served latest folder
+// (VELOQ_GALLERY_PUBLISH_TO) with the run and prints the address (VELOQ_GALLERY_PUBLISH_URL). A
+// published run is not written under `--out`, and once it is served the device's copies of it,
+// and of every earlier run, are removed.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { resolveDevice } from './lib/galleryDevice';
+import {
+  inspectTarget,
+  publishFlagRefusal,
+  publishPlan,
+  publishRun,
+  runsToRemove,
+  type PublishPlan,
+} from './lib/galleryPublish';
 import { gallerySheet, type GalleryManifest } from './lib/gallerySheet';
 
 const POLL_MS = 5_000;
@@ -90,7 +101,35 @@ function main(): void {
   }
   const entries = argument('--entries')?.split(',');
   const annotate = process.argv.includes('--annotate');
-  const out = resolve(argument('--out') ?? 'gallery');
+  const outArgument = argument('--out');
+  const publish = process.argv.includes('--publish');
+  const flagRefusal = publishFlagRefusal(publish, outArgument);
+  if (flagRefusal) {
+    console.error(`gallery: ${flagRefusal}`);
+    process.exit(1);
+  }
+  const out = resolve(outArgument ?? 'gallery');
+  // The served folder is read once, before the capture, and that reading decides the replacement.
+  let plan: PublishPlan | null = null;
+  if (publish) {
+    try {
+      plan = publishPlan(
+        true,
+        {
+          VELOQ_GALLERY_PUBLISH_TO: process.env.VELOQ_GALLERY_PUBLISH_TO,
+          VELOQ_GALLERY_PUBLISH_URL: process.env.VELOQ_GALLERY_PUBLISH_URL,
+        },
+        inspectTarget
+      );
+    } catch (error) {
+      console.error(`gallery: could not read the served folder: ${(error as Error).message}`);
+      process.exit(1);
+    }
+    if (plan && 'refusal' in plan) {
+      console.error(`gallery: ${plan.refusal}`);
+      process.exit(1);
+    }
+  }
 
   const before = new Set(
     runAs(serial, id, 'ls files/gallery 2>/dev/null || true').toString().split('\n')
@@ -130,16 +169,34 @@ function main(): void {
     process.exit(1);
   }
 
+  const finished = manifest;
+  const writeRun = (dir: string): void => {
+    for (const record of finished.records) {
+      if (record.error) continue;
+      for (const file of [record.file, record.annotatedFile]) {
+        if (!file) continue;
+        writeFileSync(resolve(dir, file), runAs(serial, id, `cat files/gallery/${run}/${file}`));
+      }
+    }
+    writeFileSync(resolve(dir, 'index.html'), gallerySheet(finished, entries));
+  };
+
+  if (plan && 'target' in plan) {
+    try {
+      publishRun(plan.target, writeRun);
+    } catch (error) {
+      console.error(`gallery: could not publish the run: ${(error as Error).message}`);
+      process.exit(1);
+    }
+    const remove = runsToRemove([...before], run).map((name) => `files/gallery/${name}`);
+    if (remove.length > 0) runAs(serial, id, `rm -rf ${remove.join(' ')}`);
+    console.log(`published ${plan.target.url}`);
+    return;
+  }
+
   const dir = resolve(out, run);
   mkdirSync(dir, { recursive: true });
-  for (const record of manifest.records) {
-    if (record.error) continue;
-    for (const file of [record.file, record.annotatedFile]) {
-      if (!file) continue;
-      writeFileSync(resolve(dir, file), runAs(serial, id, `cat files/gallery/${run}/${file}`));
-    }
-  }
-  writeFileSync(resolve(dir, 'index.html'), gallerySheet(manifest, entries));
+  writeRun(dir);
   console.log(`wrote ${resolve(dir, 'index.html')}`);
 }
 

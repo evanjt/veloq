@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import { FfiSourceKind, settings } from 'veloqrs';
 
+import { HEALTH_CONNECT_AVAILABLE } from './healthConnectAvailable';
 import { readHealthConnect } from './healthConnectRead';
 
 let running: Promise<void> | null = null;
@@ -19,12 +20,15 @@ function healthConnectEnabled(): boolean {
 
 /**
  * The Health Connect read an app open and a pull run. It reads on Android while
- * the source row is connected, and nothing otherwise. A read still running
- * answers the next ask, so a pull during the open read adds no second one, and
- * a failed read is left for the next open or pull.
+ * the source is offered by the build and its row is connected, and nothing
+ * otherwise. A read still running answers the next ask, so a pull during the
+ * open read adds no second one, and a failed read is left for the next open or
+ * pull.
  */
 export function pullHealthConnect(): Promise<void> {
-  if (Platform.OS !== 'android' || !healthConnectEnabled()) return Promise.resolve();
+  if (Platform.OS !== 'android' || !HEALTH_CONNECT_AVAILABLE || !healthConnectEnabled()) {
+    return Promise.resolve();
+  }
   if (running) return running;
   const read = readHealthConnect()
     // empty-on-error: a failed read is left for the next open or pull

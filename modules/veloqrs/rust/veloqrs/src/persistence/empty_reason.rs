@@ -97,6 +97,10 @@ fn running_detect() -> Option<(String, u32)> {
 /// the cutover waits behind it, and a pause answers ahead of a pass because
 /// the pause is what the athlete has to lift. A pause with nothing left to
 /// download holds nothing up.
+pub(crate) fn current_hold(conn: &Connection) -> Option<FfiDetectionHold> {
+    detection_hold(conn)
+}
+
 fn detection_hold(conn: &Connection) -> Option<FfiDetectionHold> {
     use crate::net::elevation_backfill as backfill;
     let elevation_running =

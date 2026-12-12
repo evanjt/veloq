@@ -7,7 +7,7 @@ import { finishStrengthRecording } from '@/features/recording/lib/storage/record
 import { uploadRecordingNow } from '@/features/recording/lib/upload/intervalsUploads';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
-import type { RecordingLibraryEntry } from '@/types';
+import type { RecordingLibraryEntry } from '../types';
 
 /** Why a finished session stays on the device instead of going to intervals.icu. */
 type KeptReason = 'sourceCannotUpload' | 'noUploadScope' | 'autoUploadOff';

@@ -15,6 +15,7 @@ import {
   callOf,
   invalidatesOf,
   undoOf,
+  WRITE_POLICY,
   type Edit,
 } from '../../../web/connect/routesEdits';
 
@@ -79,6 +80,11 @@ const EDITS: [Edit, string, object][] = [
     { kind: 'revertSets', activityId: 's1', setOrders: [3] },
     'strength.revertSets',
     { activityId: 's1', setOrders: [3] },
+  ],
+  [
+    { kind: 'activityEdit', activityId: 'a1', edit: { name: 'Gravel loop' }, was: {} },
+    'activity.setEdit',
+    { activityId: 'a1', edit: { name: 'Gravel loop' } },
   ],
 ];
 
@@ -338,6 +344,11 @@ describe('undoOf', () => {
       { kind: 'setReference', id: 'r1', activityId: 'a1', was: 'a2' },
     ],
     [
+      { kind: 'activityEdit', activityId: 'a1', edit: { name: 'Gravel loop' }, was: { rpe: 4 } },
+      'connectPage.undo.activityEdited',
+      { kind: 'activityEdit', activityId: 'a1', edit: { rpe: 4 }, was: { name: 'Gravel loop' } },
+    ],
+    [
       { kind: 'resetReference', id: 'r1', was: 'a1' },
       'connectPage.undo.reference',
       { kind: 'setReference', id: 'r1', activityId: 'a1', was: null },
@@ -420,5 +431,140 @@ describe('invalidatesOf', () => {
     const options = calls[0][2] as { invalidates: string[]; undo?: unknown };
     expect(options.undo).toBeUndefined();
     expect(options.invalidates).toContain('activity.exerciseSets');
+  });
+});
+
+describe('label edits', () => {
+  const sent = async (edit: Edit) => {
+    const calls: [string, unknown, unknown][] = [];
+    await applyEdit(async (method, params, options) => {
+      calls.push([method, params, options]);
+      return { ok: true };
+    }, edit);
+    return calls[0] as [
+      string,
+      object,
+      { notice: string; invalidates: string[]; undo: (p: unknown, r: unknown) => unknown },
+    ];
+  };
+
+  it.each<[Edit, string, object]>([
+    [
+      { kind: 'labels', activityIds: ['a1', 'a2'], add: ['gravel'], remove: ['road'] },
+      'activity.setLabels',
+      { activityIds: ['a1', 'a2'], add: ['gravel'], remove: ['road'] },
+    ],
+    [
+      { kind: 'renameLabel', from: 'gravel', to: 'dirt', merges: false },
+      'labels.rename',
+      { from: 'gravel', to: 'dirt' },
+    ],
+    [{ kind: 'removeLabel', label: 'gravel' }, 'labels.remove', { label: 'gravel' }],
+  ])('sends %j as %s', (edit, method, params) => {
+    expect(callOf(edit)).toEqual({ method, params });
+  });
+
+  it('names the reads a label change asks again', () => {
+    for (const edit of [
+      { kind: 'labels', activityIds: ['a1'], add: ['x'], remove: [] },
+      { kind: 'renameLabel', from: 'x', to: 'y', merges: false },
+      { kind: 'removeLabel', label: 'x' },
+    ] satisfies Edit[]) {
+      const named = invalidatesOf(edit) as string[];
+      expect(named).toEqual(
+        expect.arrayContaining(['labels.list', 'activity.detail', 'feed.labelTotals'])
+      );
+    }
+  });
+
+  it('takes an added label back from the activities that gained it, not the ones that held it', async () => {
+    const [method, , options] = await sent({
+      kind: 'labels',
+      activityIds: ['a1', 'a2', 'a3'],
+      add: ['gravel'],
+      remove: [],
+    });
+    expect(method).toBe('activity.setLabels');
+    expect(options.notice).toBe('connectPage.undo.labelled');
+    const result = { changes: [{ label: 'Gravel', added: true, activityIds: ['a1', 'a3'] }] };
+    expect(options.undo({}, result)).toEqual({
+      method: 'activity.setLabels',
+      params: { activityIds: ['a1', 'a3'], add: [], remove: ['Gravel'] },
+    });
+  });
+
+  it('puts a removed label back on the activities that lost it, with the spelling the library holds', async () => {
+    const [, , options] = await sent({
+      kind: 'labels',
+      activityIds: ['a1', 'a2'],
+      add: [],
+      remove: ['gravel'],
+    });
+    const result = { changes: [{ label: 'Gravel', added: false, activityIds: ['a2'] }] };
+    expect(options.undo({}, result)).toEqual({
+      method: 'activity.setLabels',
+      params: { activityIds: ['a2'], add: ['Gravel'], remove: [] },
+    });
+  });
+
+  it('sends one undo write per distinct set of activities, merging labels that changed the same ones', async () => {
+    const [, , options] = await sent({
+      kind: 'labels',
+      activityIds: ['a1', 'a2'],
+      add: ['x', 'y', 'z'],
+      remove: [],
+    });
+    const result = {
+      changes: [
+        { label: 'x', added: true, activityIds: ['a1', 'a2'] },
+        { label: 'y', added: true, activityIds: ['a1'] },
+        { label: 'z', added: true, activityIds: ['a2', 'a1'] },
+      ],
+    };
+    expect(options.undo({}, result)).toEqual([
+      {
+        method: 'activity.setLabels',
+        params: { activityIds: ['a1', 'a2'], add: [], remove: ['x', 'z'] },
+      },
+      { method: 'activity.setLabels', params: { activityIds: ['a1'], add: [], remove: ['y'] } },
+    ]);
+  });
+
+  it('offers no undo when the write changed nothing', async () => {
+    const [, , options] = await sent({
+      kind: 'labels',
+      activityIds: ['a1'],
+      add: ['x'],
+      remove: [],
+    });
+    expect(options.undo({}, { changes: [] })).toBeNull();
+  });
+
+  it('renames back when nothing was merged, and offers no undo for a merge', async () => {
+    const plain = await sent({ kind: 'renameLabel', from: 'a', to: 'b', merges: false });
+    expect(plain[2].notice).toBe('connectPage.undo.labelRenamed');
+    expect(plain[2].undo({}, { activityIds: ['a1'] })).toEqual({
+      method: 'labels.rename',
+      params: { from: 'b', to: 'a' },
+    });
+    const merged = await sent({ kind: 'renameLabel', from: 'a', to: 'b', merges: true });
+    expect(merged[2].undo).toBeUndefined();
+  });
+
+  it('puts a removed label back on the activities the answer named', async () => {
+    const [, , options] = await sent({ kind: 'removeLabel', label: 'gravel' });
+    expect(options.notice).toBe('connectPage.undo.labelRemoved');
+    expect(options.undo({}, { activityIds: ['a1', 'a4'] })).toEqual({
+      method: 'activity.setLabels',
+      params: { activityIds: ['a1', 'a4'], add: ['gravel'], remove: [] },
+    });
+    expect(options.undo({}, { activityIds: [] })).toBeNull();
+  });
+
+  it('lists every label write in the policy table', () => {
+    for (const name of ['activity.setLabels', 'labels.rename', 'labels.remove']) {
+      expect(Object.keys(WRITE_POLICY)).toContain(name);
+    }
+    expect(methods.methods.filter((m) => m.name.includes('abel') && m.write)).toHaveLength(3);
   });
 });

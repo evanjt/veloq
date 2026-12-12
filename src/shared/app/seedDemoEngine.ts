@@ -17,7 +17,7 @@ import { present } from 'veloqrs/src/delegates/optional';
 import type { Activity, WellnessData } from '@/types';
 import { PACE_SNAPSHOT_WINDOW_DAYS, TIME_RANGES } from '@/shared/app/constants';
 import { PERIOD_DAYS } from '@/shared/app/period';
-import { addLocalDays } from '@/shared/time/localDay';
+import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
 import { startDateLocalToEpochSeconds } from '@/shared/time/startDate';
 
 /**
@@ -54,7 +54,7 @@ export function demoLibrary(): DemoLibrary {
   // Deferred require, matching fetchDemoGps: the fixtures are ~400KB and a
   // live-mode session must never pay for them.
   const { fixtures, getWellness } =
-    require('@/data/demo/fixtures') as typeof import('@/data/demo/fixtures');
+    require('@/shared/demo/activity') as typeof import('@/shared/demo/activity');
   const curves =
     require('@/shared/demo/fitness/curves') as typeof import('@/shared/demo/fitness/curves');
 
@@ -127,7 +127,8 @@ export function seedDemoEngine(): void {
         settings.setSetting('oldest_activity_date', library.oldestActivity);
     }
 
-    const { fixtures } = require('@/data/demo/fixtures') as typeof import('@/data/demo/fixtures');
+    const { fixtures } =
+      require('@/shared/demo/activity') as typeof import('@/shared/demo/activity');
     seedActivityBodies(fixtures.activities as unknown as Activity[]);
     seedCurves(curves);
     seedCalendarEvents();
@@ -142,7 +143,7 @@ export function seedDemoEngine(): void {
  *  read. Without these the detail screen would be blank in demo only. */
 function seedActivityBodies(fixtureActivities: Activity[]): void {
   const { getActivityIntervals } =
-    require('@/data/demo/fixtures') as typeof import('@/data/demo/fixtures');
+    require('@/shared/demo/activity') as typeof import('@/shared/demo/activity');
 
   // Streams are deliberately not seeded. The engine's stream store is a
   // bounded LRU far smaller than the fixture set, so seeding every activity
@@ -186,15 +187,15 @@ function seedCurves(curves: DemoCurves): void {
   // keyed by its end date, and the pace trend compares the latest with an
   // earlier one. The earlier curve goes in first so the current one is what the
   // window then holds.
-  const { formatDateId, getDemoReferenceDate } =
-    require('@/data/demo/random') as typeof import('@/data/demo/random');
+  const { getDemoReferenceDate } =
+    require('@/shared/demo/random') as typeof import('@/shared/demo/random');
   activities.setCurveBody(
     'pace',
     'Run',
     PACE_SNAPSHOT_WINDOW_DAYS,
     false,
     paceBody(
-      formatDateId(addLocalDays(getDemoReferenceDate(), -DEMO_PREVIOUS_PACE_DAYS_BACK)),
+      formatLocalDate(addLocalDays(getDemoReferenceDate(), -DEMO_PREVIOUS_PACE_DAYS_BACK)),
       (curves.demoPaceCurve.criticalSpeed ?? 0) - DEMO_PACE_GAIN_MS
     )
   );
@@ -216,7 +217,7 @@ function seedCurves(curves: DemoCurves): void {
  *  read them (today, tomorrow, and the record screen's single day). */
 function seedCalendarEvents(): void {
   const { getDemoCalendarEvents } =
-    require('@/data/demo/calendarEvents') as typeof import('@/data/demo/calendarEvents');
+    require('@/shared/demo/calendarEvents') as typeof import('@/shared/demo/calendarEvents');
 
   const events = getDemoCalendarEvents();
   if (events.length === 0) return;

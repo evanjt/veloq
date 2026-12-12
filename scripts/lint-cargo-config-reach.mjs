@@ -21,32 +21,17 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
+import { guardRoot } from './lib/guardArgs.mjs';
+import { gitFreeEnv } from './lib/indexedSources.mjs';
 
 const KEYS = ['build.jobs', 'env.TRACEMATCH_CORPUS'];
 
 // The pre-commit hook exports GIT_DIR and GIT_COMMON_DIR, and those win over
 // `cwd`, so a guard pointed at a fixture would find the real repository.
-const GIT_ENV = (() => {
-  const env = { ...process.env };
-  for (const key of [
-    'GIT_DIR',
-    'GIT_INDEX_FILE',
-    'GIT_WORK_TREE',
-    'GIT_OBJECT_DIRECTORY',
-    'GIT_COMMON_DIR',
-    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
-    'GIT_PREFIX',
-    'GIT_CEILING_DIRECTORIES',
-  ]) {
-    delete env[key];
-  }
-  return env;
-})();
+const GIT_ENV = gitFreeEnv();
 
-const argv = process.argv.slice(2);
-const rootFlag = argv.indexOf('--root');
-const root = rootFlag === -1 ? process.cwd() : resolve(argv[rootFlag + 1]);
+const root = guardRoot(import.meta.url);
 
 // Where cargo is invoked from for this crate, and the tree whose ancestors
 // therefore decide what it reads.

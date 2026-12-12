@@ -45,6 +45,7 @@ import { tableFileName } from '../ui/tableCsv';
 import { filterCount, matchesFilter, readFilterText, withFilterText } from '../ui/filterText';
 import { useFilterDraft } from '../useFilterDraft';
 import { useRead } from '../useRead';
+import { SavedViews } from '../ViewsControl';
 import type { PageProps } from './types';
 
 type Screen = Methods['strength.screen']['result'];
@@ -356,6 +357,7 @@ function StrengthPane({
   return (
     <section id="strength">
       <PageHeader
+        views={<SavedViews route={route} />}
         start={
           <div className="strength-scope">
             <PeriodPicker
@@ -367,6 +369,14 @@ function StrengthPane({
                 {names(muscle)}
               </Chip>
             )}
+            <LinkButton
+              id="strength-all-exercises"
+              variant="ghost"
+              size="sm"
+              href={write({ screen: 'exercises', id: null, query: [] })}
+            >
+              {t('connectPage.strength.allExercises')}
+            </LinkButton>
           </div>
         }
         primary={

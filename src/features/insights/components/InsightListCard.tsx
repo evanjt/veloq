@@ -1,27 +1,31 @@
 import React, { useCallback } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { Text } from 'react-native-paper';
 import { useTheme } from '@/shared/app';
 import {
   colors,
   darkColors,
   iconSize,
-  insightToneColor,
   layout,
   spacing,
   typography,
   themePalette,
   sizes,
+  verdictColor,
 } from '@/theme';
-import { Card } from '@/shared/ui/Card';
 import { Row } from '@/shared/ui/Row';
 import { Badge } from '@/shared/ui/Badge';
-import { FitText } from '@/shared/ui/FitText';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import type { Insight } from '@/types';
 import { InsightRowTrend, rowTrendHistory } from './InsightRowTrend';
-import { drawsRowTrend, insightCategoryIcon, insightGraphicColour } from '../lib/insightCategory';
-import { Icon, type IconName } from '@/shared/ui/Icon';
+import {
+  drawsRowTrend,
+  insightGraphicColour,
+  insightRowIcon,
+  insightRowToneKey,
+} from '../lib/insightCategory';
+import { Icon } from '@/shared/ui/Icon';
 
 interface InsightListCardProps {
   insight: Insight;
@@ -29,15 +33,18 @@ interface InsightListCardProps {
 }
 
 /**
- * Every row is this tall, whatever it holds. The whole row is the target, so it
- * is the platform's tap-target minimum, which also holds the sentence's one line.
+ * Every row is at least this tall, whatever it holds. The whole row is the
+ * target, so it is the platform's tap-target minimum. A two-line sentence of
+ * `bodyCompact` (36 dp) fits inside it, so a row never grows for its sentence;
+ * only a larger system text size grows it.
  */
 const ROW_HEIGHT = layout.minTapTarget;
 
 /**
- * One insight in the list, as one row: the category icon, the sentence on one
- * line, the experimental badge and the new dot, a small trend for the types
- * whose shape answers the card, the insight's glyph and the chevron. The whole
+ * One insight in the list, as one row: its one icon, the category's in the
+ * colour of its tone or the trophy for a record, the sentence at most two
+ * lines at one type size, the experimental badge and the new dot, a small
+ * trend for the types whose shape answers the card, and the chevron. The whole
  * row opens the sheet, which holds the full history labelled.
  */
 export const InsightListCard = React.memo(function InsightListCard({
@@ -50,68 +57,64 @@ export const InsightListCard = React.memo(function InsightListCard({
   const trend = drawsRowTrend(insight.category)
     ? rowTrendHistory(insight.supportingData?.history)
     : null;
+  const mark = insightRowIcon(insight.category, insight.iconTone);
+  const toneKey = insightRowToneKey(insight.iconTone);
 
   const handlePress = useCallback(() => onPress(insight), [onPress, insight]);
 
   return (
-    <Card variant="raised" padding="none">
-      <Row
-        behaviour="navigate"
-        dense
-        inset="none"
-        onPress={handlePress}
-        accessibilityLabel={composeAccessibilityLabel(
-          insight.line,
-          insight.isNew && t('a11y.isNew'),
-          insight.experimental && t('common.experimental')
-        )}
-        testID={`insight-card-${insight.id}`}
-      >
-        <View testID="insight-row" style={styles.row}>
-          <Icon
-            testID="insight-category-icon"
-            name={insightCategoryIcon(insight.category)}
-            size={iconSize.sm}
-            color={palette.iconSecondary}
-          />
-          <View style={styles.lineRow}>
-            {/* The sentence carries figures, so it shrinks to fit its one line before it is cut. */}
-            <FitText
-              testID="insight-line"
-              ellipsizeMode="tail"
-              style={[styles.line, isDark && styles.lineDark]}
-            >
-              {insight.line}
-            </FitText>
-            {insight.experimental ? (
-              <Badge
-                testID="insight-experimental"
-                tone="neutral"
-                size="sm"
-                text={t('common.experimental')}
-                isDark={isDark}
-              />
-            ) : null}
-            {insight.isNew ? (
-              <View style={[styles.newDot, { backgroundColor: palette.actionPrimary }]} />
-            ) : null}
-          </View>
-          {trend ? (
-            <InsightRowTrend
-              history={trend}
-              color={insightGraphicColour(insight.category, isDark)}
+    <Row
+      behaviour="navigate"
+      dense
+      inset="none"
+      onPress={handlePress}
+      accessibilityLabel={composeAccessibilityLabel(
+        insight.line,
+        toneKey ? t(toneKey) : null,
+        insight.isNew && t('a11y.isNew'),
+        insight.experimental && t('common.experimental')
+      )}
+      testID={`insight-card-${insight.id}`}
+    >
+      <View testID="insight-row" style={styles.row}>
+        <Icon
+          testID="insight-category-icon"
+          name={mark.icon}
+          size={iconSize.sm}
+          color={verdictColor(mark.rung, isDark)}
+        />
+        <View style={styles.lineRow}>
+          {/* The sentence keeps one type size and wraps to a second line; a third is cut. */}
+          <Text
+            testID="insight-line"
+            numberOfLines={2}
+            ellipsizeMode="tail"
+            style={[styles.line, isDark && styles.lineDark]}
+          >
+            {insight.line}
+          </Text>
+          {insight.experimental ? (
+            <Badge
+              testID="insight-experimental"
+              tone="neutral"
+              size="sm"
+              text={t('common.experimental')}
               isDark={isDark}
             />
           ) : null}
-          <Icon
-            testID="insight-trend-glyph"
-            name={insight.icon as IconName}
-            size={iconSize.sm}
-            color={insightToneColor(insight.iconTone, isDark)}
-          />
+          {insight.isNew ? (
+            <View style={[styles.newDot, { backgroundColor: palette.actionPrimary }]} />
+          ) : null}
         </View>
-      </Row>
-    </Card>
+        {trend ? (
+          <InsightRowTrend
+            history={trend}
+            color={insightGraphicColour(insight.category, isDark)}
+            isDark={isDark}
+          />
+        ) : null}
+      </View>
+    </Row>
   );
 });
 

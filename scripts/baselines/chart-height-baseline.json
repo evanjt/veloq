@@ -1,0 +1,10 @@
+{
+  "sites": {
+    "src/features/home/components/SummaryCardSparkline.tsx": 1,
+    "src/features/routes/components/section/SectionEfficiencyCard.tsx": 1
+  },
+  "reasons": {
+    "src/features/home/components/SummaryCardSparkline.tsx": "the summary sparkline is 44 dp by design and stays",
+    "src/features/routes/components/section/SectionEfficiencyCard.tsx": "outside the chart-height review, so its 56 dp is not yet assigned a job"
+  }
+}

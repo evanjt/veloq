@@ -1,5 +1,0 @@
-v0.1.4 (Feb 16, 2026)
-
-• Probleem verholpen waarbij de statistiekenkaart 0 toonde totdat het GPS-bestand was gedownload – de weekoverzichtskaart verschijnt nu direct na het synchroniseren van activiteiten
-
-Full details: https://github.com/evanjt/veloq/releases/tag/v0.1.4

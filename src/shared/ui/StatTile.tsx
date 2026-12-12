@@ -72,6 +72,8 @@ export interface StatTileProps {
   keyColor?: string | undefined;
   keyTestID?: string | undefined;
   captionTestID?: string | undefined;
+  /** Clips the caption to this many lines, so a long one never grows the tile. */
+  captionLines?: number | undefined;
   /**
    * With `onPress`, `switch` makes the tile a toggle that speaks `checked`, and a tile
    * that is off is drawn dimmed with its label struck through.
@@ -93,11 +95,19 @@ export interface StatTileProps {
 }
 
 const VALUE_ROLE: Record<StatTileSize, TextRole> = {
-  sm: 'pillValue',
+  sm: 'metricValue',
   md: 'statsValue',
   lg: 'statsValueLarge',
   hero: 'headlineNumber',
 };
+
+/**
+ * The type role a tile's value is drawn in at a size. A reader that sizes a box
+ * or a skeleton for a tile takes its figure from here, so the size is set once.
+ */
+export function statValueRole(size: StatTileSize): TextRole {
+  return VALUE_ROLE[size];
+}
 
 /** The stat role's figure variant switched off, every other attribute kept. */
 const PROPORTIONAL_FIGURES: TextStyle = { fontVariant: [] };
@@ -131,6 +141,7 @@ export function StatTile({
   keyColor,
   keyTestID,
   captionTestID,
+  captionLines,
   pressRole = 'button',
   checked,
   hitSlop,
@@ -143,7 +154,6 @@ export function StatTile({
 }: StatTileProps) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
-  const isAction = onPress !== undefined && !disabled;
   const centred = align === 'center';
   const ended = align === 'end';
   const printedValue = printedStatValue(value, unit);
@@ -187,8 +197,8 @@ export function StatTile({
   const labelText = (
     <Txt
       dense
-      role="statsLabel"
-      tone={isAction && pressRole === 'button' ? 'accent' : 'secondary'}
+      role="label"
+      tone="secondary"
       style={[
         layout === 'stacked' && keyColor === undefined && styles.stackedLabel,
         layout === 'row' && styles.rowLabel,
@@ -232,6 +242,7 @@ export function StatTile({
           role="caption"
           tone="secondary"
           testID={captionTestID}
+          numberOfLines={captionLines}
           style={[styles.captionGap, centred && styles.centredText, ended && styles.endedText]}
         >
           {caption}

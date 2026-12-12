@@ -9,13 +9,12 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import RecoveryKeySheet from '@/app/sheets/recovery-key';
-import { askRecoveryKey } from '@/features/settings/lib/recoveryKeySheet';
+import { askRecoveryKey } from '@/features/settings/lib/backup/recoveryKeySheet';
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
 let mockParams: { request?: string } = {};
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),

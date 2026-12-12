@@ -7,9 +7,6 @@
  */
 export {
   DataRangeFooter,
-  DateRangeSummary,
-  DebugInfoPanel,
-  DebugWarningBanner,
   GroupingParamPanel,
   GroupingPreviewMap,
   type GroupingRoute,
@@ -24,6 +21,8 @@ export {
   RetiredRowList,
   type RetiredLayerProps,
   DetailMapHost,
+  DetectionPreviewScreen,
+  RouteGroupingPreviewScreen,
   SectionMapView,
   RoutePerformanceSection,
   RoutesList,
@@ -82,6 +81,7 @@ export {
   isPastTestedRange,
   parseParamInput,
 } from './lib/detectionParams';
+export { saveMatchStrictness, saveSectionConfig } from './lib/detectionWrites';
 export {
   GROUPING_PARAM_RANGES,
   isPastGroupingRange,
@@ -127,7 +127,6 @@ export {
 export { ledgerDate } from './lib/sectionLedger';
 export { changeCopy } from './lib/sectionChangeCopy';
 export { loadTrackFetchNotice } from './lib/trackFetchNotice';
-export { useEngineStatus } from './stores/EngineStatusStore';
 export {
   adoptStoredDetectionSwitch,
   initialiseRouteSettings,

@@ -37,7 +37,7 @@ export const THRESHOLDS_SCREEN = 'thresholds-settings';
 export const LINK_SCREEN = 'link-settings';
 
 /** The screen whose choices write through `settings.set`. */
-export const DISPLAY_SCREEN = 'display-settings';
+const DISPLAY_SCREEN = 'display-settings';
 
 /** The section that holds the choices this browser keeps for itself. */
 export const THIS_BROWSER_SCREEN = 'this-browser';

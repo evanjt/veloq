@@ -39,7 +39,7 @@ export function useInsights(): InsightsRead {
 }
 
 /** How many days ahead the planned events list reaches. */
-export const PLANNED_DAYS = 14;
+const PLANNED_DAYS = 14;
 
 /** The planned events of the coming fortnight, asked for the day the page is on. */
 export function usePlannedEvents(): { events: PlannedEvent[] | undefined } {

@@ -14,9 +14,9 @@ import { Icon } from '@/shared/ui/Icon';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 
 const UNLOCK_TAPS = 5;
-const UNLOCK_WINDOW_MS = 2000;
+const UNLOCK_WINDOW_MS = 6000;
 
-/** Five taps on the version row unlock the developer rows, each within two seconds of the last. */
+/** Five taps on the version row unlock the developer rows, each within six seconds of the last. */
 function useVersionUnlockTap(): () => void {
   const debugUnlocked = useDebugStore((s) => s.unlocked);
   const tapCount = useRef(0);

@@ -12,15 +12,15 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { FfiUnderPointKind } from 'veloqrs';
 
-import UnderPointSheet, { type UnderPointInput } from '@/app/sheets/under-point';
+import UnderPointSheet, { underPointGroupCaption } from '@/app/sheets/under-point';
+import type { UnderPointInput } from '@/features/maps';
 import { openSheet } from '@/shared/app/sheetRequest';
-import { initialiseI18n } from '@/i18n';
+import { i18n, initialiseI18n } from '@/i18n';
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
 let mockParams: { request?: string } = {};
 
-jest.mock('veloqrs', () => require('../__shared__/veloqrsStub').withOverrides());
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: {
@@ -110,7 +110,7 @@ async function open(overrides: Partial<UnderPointInput> = {}) {
     onGroup,
     ...overrides,
   };
-  const result = openSheet<UnderPointInput, string>('sheets/under-point', input);
+  const result = openSheet('sheets/under-point', input);
   mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
   await render(<UnderPointSheet />);
   return { result, onGroup };
@@ -431,5 +431,47 @@ describe('under-point sheet kind filter', () => {
     await fireEvent.press(screen.getByTestId('under-point-filter-all'));
     expect(groupIds()).toHaveLength(3);
     expect(activityIds()).toEqual(['under-point-activity-a', 'under-point-activity-b']);
+  });
+});
+
+describe('under-point group caption', () => {
+  const route = (overrides: Partial<UnderPointInput['groups'][number]>) =>
+    ({
+      kind: FfiUnderPointKind.Route,
+      id: 'loop',
+      name: 'Lake loop',
+      count: 60,
+      sportTypes: ['Ride'],
+      distanceM: 12_000,
+      passes: 60,
+      activities: [],
+      ...overrides,
+    }) as UnderPointInput['groups'][number];
+
+  it('leaves the under-the-tap count out when it equals the passes', () => {
+    const caption = underPointGroupCaption(route({ count: 60, passes: 60 }), i18n.t, true);
+    expect(caption.join(' · ')).toContain('60 activities');
+    expect(caption.join(' · ')).not.toContain('under the tap');
+  });
+
+  it('adds the under-the-tap count when it differs from the passes', () => {
+    const caption = underPointGroupCaption(route({ count: 12, passes: 60 }), i18n.t, true);
+    expect(caption).toContain('12 under the tap');
+  });
+
+  it('gives a group in no route its count, since it has no passes to repeat', () => {
+    const caption = underPointGroupCaption(
+      {
+        kind: FfiUnderPointKind.NoRoute,
+        count: 3,
+        sportTypes: [],
+        distanceM: 0,
+        passes: 0,
+        activities: [],
+      },
+      i18n.t,
+      true
+    );
+    expect(caption).toEqual(['3 under the tap']);
   });
 });

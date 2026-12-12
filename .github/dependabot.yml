@@ -77,6 +77,15 @@ updates:
       oauth-proxy-patch:
         update-types: ["patch"]
 
+  - package-ecosystem: "npm"
+    directory: "/modules/veloqrs/rust/veloqrs/examples/link/node"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    groups:
+      link-node-patch:
+        update-types: ["patch"]
+
   - package-ecosystem: "cargo"
     directory: "/modules/veloqrs/rust"
     schedule:
@@ -124,6 +133,11 @@ updates:
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 3
+    ignore:
+      # 0.13 drops the `rustls-tls` feature the probe builds with.
+      # scripts/lint-tls-verifier-hold.mjs holds this ignore in place.
+      - dependency-name: "reqwest"
+        update-types: ["version-update:semver-minor"]
     groups:
       probe-cargo-patch:
         update-types: ["patch"]
@@ -138,7 +152,9 @@ updates:
         update-types: ["patch"]
 
   - package-ecosystem: "github-actions"
-    directory: "/"
+    # The workflows, and each composite action, which pins its own third-party
+    # actions and is read only from its own directory.
+    directories: ["/", "/.github/actions/*"]
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 3

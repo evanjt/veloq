@@ -19,15 +19,10 @@
 //
 // `--root` points the lint at another tree, so the rule itself can be tested.
 
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
+import { guardRoot } from './lib/guardArgs.mjs';
 
-const rootArg = process.argv.indexOf('--root');
-const ROOT =
-  rootArg === -1
-    ? join(dirname(fileURLToPath(import.meta.url)), '..')
-    : resolve(process.argv[rootArg + 1]);
+const ROOT = guardRoot(import.meta.url);
 
 const LOCALES = /^src\/i18n\/locales\/en(-[A-Za-z]+)?\.json$/;
 
@@ -43,6 +38,10 @@ const PROPER_PHRASES = [
   'Health Connect',
   'Apple Health',
   "Garmin's",
+  // Screens and a button the copy points at, named as the interface names them.
+  'Open Devices',
+  'Open in Activities',
+  'press Start',
 ];
 const PROPER_WORDS = new Set([
   'American',
@@ -93,7 +92,7 @@ const TITLE_WORD = /^[A-Z][a-z]/;
 
 function titleCaseWords(value) {
   if (SENTENCE_END.test(value.trim())) return [];
-  let text = value.replace(/\{\{[^}]*\}\}/g, 'x');
+  let text = value.replace(/\{\{[^}]*\}\}/g, '0');
   for (const phrase of PROPER_PHRASES) text = text.split(phrase).join('x');
   const words = text.trim().split(/\s+/);
   const found = [];

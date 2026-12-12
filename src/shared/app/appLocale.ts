@@ -3,7 +3,7 @@
  * system's App languages page or by the app, and applies it to every native string the app draws.
  * Elsewhere there is none to read or write, and each call answers null or does nothing.
  */
-import { requireOptionalNativeModule } from 'expo-modules-core';
+import { requireOptionalNativeModule } from 'expo';
 
 interface VeloqLocaleModule {
   /** The per-app language as a BCP 47 list, '' when the app follows the phone; null below API 33. */

@@ -1279,7 +1279,15 @@ pub(crate) fn refresh(conn: &Connection, now: i64) -> SqlResult<()> {
         return Ok(());
     }
     rebuild_library_curves(conn, now)?;
-    rebuild_daily_eftp(conn, &added)
+    rebuild_daily_eftp(conn, &added)?;
+    let local = Clock::now();
+    super::bests_seen::refresh(
+        conn,
+        Clock {
+            now_seconds: now,
+            now_wall_seconds: now + (local.now_wall_seconds - local.now_seconds),
+        },
+    )
 }
 
 #[cfg(test)]

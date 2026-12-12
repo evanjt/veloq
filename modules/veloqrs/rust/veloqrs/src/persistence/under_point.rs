@@ -10,8 +10,11 @@
 //! decoded, tested and dropped before the next row is read, so what is held
 //! decoded at once is one track and never a chunk of them.
 
-use crate::persistence::sql::question_marks;
+use crate::persistence::sql::{
+    FailedChunk, IN_LIST_CHUNK, TrackChunkEvent, question_marks, read_track_chunks,
+};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::convert::Infallible;
 
 use rstar::AABB;
 use rusqlite::Connection;
@@ -48,7 +51,7 @@ use crate::persistence::nearby_routes;
 
 /// Rows per `IN (...)` statement, under SQLite's default limit of 999 bound
 /// parameters.
-const CHUNK: usize = 500;
+const CHUNK: usize = IN_LIST_CHUNK;
 
 /// One activity whose track passes under the tap.
 #[derive(Debug, Clone)]
@@ -170,53 +173,42 @@ pub(super) fn query(
         .collect();
 
     let mut hits = Vec::new();
-    for chunk in candidates.chunks(CHUNK) {
-        let marks = question_marks(chunk.len());
-        let sql = format!(
-            "SELECT activity_id, track_data FROM gps_tracks WHERE activity_id IN ({marks})"
-        );
-        let mut stmt = match conn.prepare(&sql) {
-            Ok(stmt) => stmt,
-            Err(e) => {
-                log::warn!("[under_point] prepare failed: {e}");
-                continue;
-            }
-        };
-        let rows = stmt.query_map(rusqlite::params_from_iter(chunk.iter()), |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
-        });
-        let rows = match rows {
-            Ok(rows) => rows,
-            Err(e) => {
-                log::warn!("[under_point] query failed: {e}");
-                continue;
-            }
-        };
-        for row in rows {
-            let Ok((activity_id, blob)) = row else {
-                continue;
+    let read = read_track_chunks(
+        conn,
+        &candidates,
+        CHUNK,
+        FailedChunk::Skip,
+        "under_point",
+        || Ok::<(), Infallible>(()),
+        |event| {
+            let TrackChunkEvent::Row { activity_id, blob } = event else {
+                return Ok(());
+            };
+            let Ok(blob) = blob else {
+                return Ok(());
             };
             let track = match TrackRead::of_row(conn, &activity_id, &blob) {
                 TrackRead::Present(track) => track,
-                TrackRead::Missing => continue,
+                TrackRead::Missing => return Ok(()),
                 TrackRead::Corrupt(reason) => {
                     log::warn!(
                         "[under_point] activity {activity_id}: corrupt stored points, {reason}"
                     );
-                    continue;
+                    return Ok(());
                 }
             };
             #[cfg(test)]
             crate::tiles::work::held_decoded(track.len());
-            let Some(nearest_m) = nearest_within(&track, &tap, &reach, buffer) else {
-                continue;
-            };
-            hits.push(Hit {
-                activity_id,
-                nearest_m,
-            });
-        }
-    }
+            if let Some(nearest_m) = nearest_within(&track, &tap, &reach, buffer) {
+                hits.push(Hit {
+                    activity_id,
+                    nearest_m,
+                });
+            }
+            Ok(())
+        },
+    );
+    debug_assert!(read.is_ok(), "a skipped read reports nothing");
     hits
 }
 

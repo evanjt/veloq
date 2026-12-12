@@ -10,17 +10,17 @@ import { panelsOf, yearPeriod, type Performance } from '../routesDetail';
 import type { Direction } from '../sectionDetail';
 import type { Period } from '../period';
 import { useRead } from '../useRead';
-import { Badge } from '../ui';
+import { Badge, Button } from '../ui';
 
 /** Label keys per correlation variable token; a token with none is written as it is. */
-const VARIABLE_LABELS: Record<string, string> = {
-  ctl: 'fitnessScreen.ctl',
-  atl: 'fitnessScreen.atl',
-  hrv: 'metrics.hrv',
-  resting_hr: 'wellness.restingHR',
-  weight: 'metrics.weight',
-  sleep_secs: 'wellness.sleep',
-  sleep_score: 'wellness.sleepScore',
+export const VARIABLE_LABELS: Record<string, string> = {
+  ctl: 'connectPage.fitness.ctl',
+  atl: 'connectPage.fitness.atl',
+  hrv: 'connectPage.fitness.hrv',
+  resting_hr: 'connectPage.fitness.restingHr',
+  weight: 'connectPage.fitness.weight',
+  sleep_secs: 'connectPage.fitness.sleep',
+  sleep_score: 'connectPage.fitness.sleepScore',
 };
 
 export function DetailPanels({
@@ -54,13 +54,9 @@ export function DetailPanels({
             {panels.years.map((row) => (
               <tr key={row.year}>
                 <th scope="row">
-                  <button
-                    type="button"
-                    className="link-button"
-                    onClick={() => onYear(yearPeriod(row.year))}
-                  >
+                  <Button variant="ghost" size="sm" onClick={() => onYear(yearPeriod(row.year))}>
                     {row.year}
-                  </button>
+                  </Button>
                 </th>
                 <td data-numeric>{row.traversals}</td>
                 <td data-numeric>{row.activities}</td>

@@ -17,7 +17,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { StyleSheet, View, type LayoutChangeEvent, type TextLayoutEvent } from 'react-native';
 import { useTheme } from '@/shared/app';
 import { useMapSheetCreditStore } from '@/shared/app/mapSheetCredit';
 import {
@@ -45,11 +45,26 @@ const BAR_LINE_HEIGHT = typography.caption.lineHeight;
  */
 export const ATTRIBUTION_CLEARANCE = BAR_PADDING_VERTICAL * 2 + BAR_LINE_HEIGHT;
 
+type AttributionBarSpan = 'hug' | 'span';
+
+/**
+ * Whether the bar hugs the map's bottom-right corner or spans the map's width. A credit hugs
+ * when its single line, with the horizontal padding on both sides, fits the map. A credit that
+ * wraps has no single-line width and is passed as `Infinity`, so it spans.
+ */
+export function attributionBarSpan(
+  textWidth: number,
+  mapWidth: number,
+  padding: number
+): AttributionBarSpan {
+  return textWidth + padding * 2 <= mapWidth ? 'hug' : 'span';
+}
+
 export interface AttributionOverlayRef {
   setAttribution: (text: string) => void;
 }
 
-export interface AttributionOverlayProps {
+interface AttributionOverlayProps {
   initialAttribution: string;
   /** Measured bar height, reported whenever the wrap changes. */
   onClearanceChange?: ((clearance: number) => void) | undefined;
@@ -74,6 +89,8 @@ export const AttributionOverlay = memo(
       // The bar is chrome, so it follows the app theme rather than the base drawn under it.
       const { isDark } = useTheme();
       const [attribution, setAttribution] = useState(initialAttribution);
+      const [textWidth, setTextWidth] = useState<number | undefined>(undefined);
+      const [mapWidth, setMapWidth] = useState<number | undefined>(undefined);
       const reportedRef = useRef<number | null>(null);
 
       useImperativeHandle(ref, () => ({
@@ -89,6 +106,23 @@ export const AttributionOverlay = memo(
         },
         [onClearanceChange]
       );
+
+      const handleMapLayout = useCallback((event: LayoutChangeEvent) => {
+        setMapWidth(event.nativeEvent.layout.width);
+      }, []);
+
+      // One line reports its own width; a wrapped credit is wider than the map, so it spans.
+      const handleTextLayout = useCallback((event: TextLayoutEvent) => {
+        const [only] = event.nativeEvent.lines;
+        setTextWidth(event.nativeEvent.lines.length === 1 && only ? only.width : Infinity);
+      }, []);
+
+      // A sheet's edge keeps its insets, so the credit spans between them whatever the line.
+      const spans =
+        edgeRadius > 0 ||
+        textWidth === undefined ||
+        mapWidth === undefined ||
+        attributionBarSpan(textWidth, mapWidth, spacing.sm) === 'span';
 
       const inSheet = !!sheetKey && bottomInset > 0;
       useEffect(() => {
@@ -107,40 +141,51 @@ export const AttributionOverlay = memo(
       if (!attribution) return null;
 
       return (
-        <View
-          testID="map-attribution"
-          style={[
-            attributionStyles.attribution,
-            bottomInset > 0 && { bottom: bottomInset },
-            edgeRadius > 0 && { left: edgeRadius, right: edgeRadius },
-          ]}
-          pointerEvents="none"
-        >
+        <>
+          {/* Zero-height and full width, so its layout is the map's width for the span decision. */}
           <View
-            testID="map-attribution-bar"
+            testID="map-attribution-width"
+            style={attributionStyles.widthSensor}
+            pointerEvents="none"
+            onLayout={handleMapLayout}
+          />
+          <View
+            testID="map-attribution"
             style={[
-              attributionStyles.attributionBar,
-              edgeRadius > 0 && attributionStyles.attributionBarOnEdge,
-              {
-                backgroundColor: colorWithOpacity(
-                  (isDark ? darkColors : colors).surfaceRaised,
-                  opacity.pressed
-                ),
-              },
+              attributionStyles.attribution,
+              spans ? attributionStyles.attributionSpan : attributionStyles.attributionHug,
+              bottomInset > 0 && { bottom: bottomInset },
+              edgeRadius > 0 && { left: edgeRadius, right: edgeRadius },
             ]}
-            onLayout={handleLayout}
+            pointerEvents="none"
           >
-            <Txt
-              dense
-              role="micro"
-              tone="secondary"
-              testID="map-attribution-text"
-              style={attributionStyles.attributionText}
+            <View
+              testID="map-attribution-bar"
+              style={[
+                attributionStyles.attributionBar,
+                edgeRadius > 0 && attributionStyles.attributionBarOnEdge,
+                {
+                  backgroundColor: colorWithOpacity(
+                    (isDark ? darkColors : colors).surfaceRaised,
+                    opacity.pressed
+                  ),
+                },
+              ]}
+              onLayout={handleLayout}
             >
-              {attribution}
-            </Txt>
+              <Txt
+                dense
+                role="micro"
+                tone="secondary"
+                testID="map-attribution-text"
+                style={attributionStyles.attributionText}
+                onTextLayout={handleTextLayout}
+              >
+                {attribution}
+              </Txt>
+            </View>
           </View>
-        </View>
+        </>
       );
     }
   )
@@ -149,15 +194,30 @@ export const AttributionOverlay = memo(
 AttributionOverlay.displayName = 'AttributionOverlay';
 
 const attributionStyles = StyleSheet.create({
-  attribution: {
-    // Spanning the map gives the credit the whole width, so the long satellite
-    // credit fits one line at phone width rather than wrapping in a corner. It
-    // is a licence condition, so past one line it wraps, never truncates.
+  widthSensor: {
     position: 'absolute',
     left: 0,
     right: 0,
+    top: 0,
+    height: 0,
+  },
+  attribution: {
+    position: 'absolute',
     bottom: 0,
     zIndex: layers.mapOverlay,
+  },
+  // A credit whose line does not fit the map spans it, so the long satellite
+  // credit fits one line at phone width. It is a licence condition, so past one
+  // line it wraps, never truncates.
+  attributionSpan: {
+    left: 0,
+    right: 0,
+  },
+  // A credit that fits one line sits in the bottom-right corner, sized to its text
+  // and never wider than the map.
+  attributionHug: {
+    right: 0,
+    maxWidth: '100%',
   },
   attributionBar: {
     paddingHorizontal: spacing.sm,

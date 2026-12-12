@@ -1,36 +1,34 @@
 import React from 'react';
-import type { StyleProp, ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { ToggleButtonRow } from '@/shared/ui/Button';
+import { SegmentedSwitch } from '@/shared/ui/SegmentedSwitch';
 
 export type ChartXAxisMode = 'distance' | 'time';
 
 interface ChartXAxisSwitchProps {
   value: ChartXAxisMode;
   onValueChange: (mode: ChartXAxisMode) => void;
-  style?: StyleProp<ViewStyle>;
 }
 
 /**
- * The activity chart's axis choice, Distance or Time, in the chart header.
- * Each option is named by the axis it plots against and carries the selected
- * state, so the control reads as a choice rather than as a value.
+ * The activity chart's axis choice, Distance or Time, on the chart's control row
+ * beside the stream chips. It is a segmented track sized to its two words, so it
+ * sits beside the chips rather than above them.
  */
 export const ChartXAxisSwitch = React.memo(function ChartXAxisSwitch({
   value,
   onValueChange,
-  style,
 }: ChartXAxisSwitchProps) {
   const { t } = useTranslation();
   return (
-    <ToggleButtonRow
-      options={[
-        { value: 'distance', label: t('activity.xAxis.distance'), testID: 'chart-x-axis-distance' },
-        { value: 'time', label: t('activity.xAxis.time'), testID: 'chart-x-axis-time' },
-      ]}
+    <SegmentedSwitch<ChartXAxisMode>
+      testID="chart-x-axis"
+      fit="hug"
       value={value}
-      onValueChange={onValueChange}
-      {...(style !== undefined && { style })}
+      onChange={onValueChange}
+      options={[
+        { value: 'distance', label: t('activity.xAxis.distance') },
+        { value: 'time', label: t('activity.xAxis.time') },
+      ]}
     />
   );
 });

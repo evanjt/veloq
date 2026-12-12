@@ -9,7 +9,8 @@ import React, { useEffect } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { ExcludedAttemptsLink } from './ExcludedAttemptsLink';
-import { PerformanceControlsRow } from './PerformanceControlsRow';
+import { PerformanceControlsRow, PerformanceViewSelect } from './PerformanceControlsRow';
+import { availablePlots } from '@/features/routes/lib/performancePanel';
 import { PerformanceChartPanel, type ShowAttemptRequest } from './PerformanceChartPanel';
 import { SectionStreamsNotice } from './SectionStreamsNotice';
 import { SportSelectButton, type SportTypeOption } from '../SportSelectButton';
@@ -31,8 +32,7 @@ import type { SectionDeltaLine } from '@/features/routes/lib/deltaLayout';
 import type { ChartDirection } from '@/features/routes/lib/scatterData';
 import type { RoutePoint, PerformanceDataPoint } from '@/types';
 import { toActivityType } from '@/types';
-import { InfoButton } from '@/features/settings';
-import { EmptyState, ErrorState, SelectButton, Shimmer } from '@/shared/ui';
+import { EmptyState, ErrorState, InfoButton, SelectButton, Shimmer } from '@/shared/ui';
 import { attemptBasis, readsPace } from '@/features/routes/lib/attemptBasis';
 import { FLOW_EXPAND, completeFlowAfterFrame, markFlow } from '@/shared/debug/flowTiming';
 import type { UseSectionTimeStreamSyncResult } from '@/features/routes/hooks/useSectionPerformances';
@@ -122,6 +122,9 @@ export interface SectionPerformanceSectionProps {
   onSelectSport?: ((sport: string) => void) | undefined;
 }
 
+// The menu is disabled when no attempts are in the range, so it never picks.
+const keepView = () => undefined;
+
 export function SectionPerformanceSection({
   subject = 'section',
   isDark,
@@ -168,28 +171,37 @@ export function SectionPerformanceSection({
   const basis = attemptBasis(toActivityType(sportType), isRoute);
   const orientedMethod =
     basis === 'time' || readsPace(basis) ? t('sections.methodFasterAtTop', { method }) : method;
-  const methodLine = chartData.some((d) => d.estimated === true)
+  const estimatedMethod = chartData.some((d) => d.estimated === true)
     ? t('sections.methodEstimated', { method: orientedMethod })
     : orientedMethod;
+  const drawsTrend = Object.values(trendCurves).some((curve) => (curve?.length ?? 0) >= 2);
+  const methodLine = drawsTrend
+    ? t('sections.methodWithTrend', {
+        method: estimatedMethod,
+        trend: t('sections.legendTrendMethod'),
+      })
+    : estimatedMethod;
 
   useEffect(() => {
     completeFlowAfterFrame(FLOW_EXPAND);
   }, [sectionTimeRange, chartData]);
 
   const sportMenu =
-    sportOptions && sportOptions.length > 0 && onSelectSport ? (
+    sportOptions && sportOptions.length > 1 && onSelectSport ? (
       <SportSelectButton
         options={sportOptions}
         selectedType={sportType}
         onSelect={onSelectSport}
         style={styles.sport}
         subject={subject}
+        size="compact"
       />
     ) : null;
   const rangeMenu = (
     <>
       <SelectButton
         testID="section-time-range"
+        size="compact"
         style={styles.timeRange}
         accessibilityLabel={t('settings.dateRange')}
         options={SECTION_TIME_RANGES.map((r) => ({
@@ -217,7 +229,19 @@ export function SectionPerformanceSection({
 
   return (
     <View style={styles.chartSection}>
-      {hasEfforts ? null : <PerformanceControlsRow sport={sportMenu} range={rangeMenu} />}
+      {hasEfforts ? null : (
+        <PerformanceControlsRow
+          sport={sportMenu}
+          view={
+            <PerformanceViewSelect
+              available={availablePlots({ histogram: false, curves: false })}
+              value="scatter"
+              onChange={keepView}
+            />
+          }
+          range={rangeMenu}
+        />
+      )}
       {hasEfforts ? null : notice}
       {hasEfforts ? (
         <PerformanceChartPanel
@@ -258,7 +282,10 @@ export function SectionPerformanceSection({
         />
       ) : streams?.status === 'loading' ? (
         <View testID="section-performance-pending" style={styles.inset}>
-          <Shimmer height={PERFORMANCE_PLACEHOLDER_HEIGHT} />
+          <Shimmer
+            testID="section-performance-pending-shimmer"
+            height={PERFORMANCE_PLACEHOLDER_HEIGHT}
+          />
         </View>
       ) : streams?.status === 'failed' ? (
         <ErrorState

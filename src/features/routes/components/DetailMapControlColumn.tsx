@@ -1,6 +1,7 @@
 /**
- * The round buttons down the right edge of a detail map: style, layers, 3D, compass and location,
- * then full screen where the map opens it. The section and the route map both draw this column,
+ * The round buttons down the right edge of a detail map: layers, then full screen where the map
+ * opens it, then the compass while the camera is rotated or tilted. Style and 3D are rows of the
+ * layers menu. The section and the route map both draw this column,
  * so the buttons, their order and the layout that sizes the column are written once.
  */
 import React from 'react';
@@ -8,25 +9,21 @@ import { Animated, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import {
-  LOCATE_GLYPH,
   MAP_CONTROL_GAP,
   MapControlButton,
   MapLayersButton,
-  getStyleIcon,
   mapControlColumnLayout,
-  type MapStyleType,
+  mapControlSet,
 } from '@/features/maps';
 
 import { layers as layerZ, layout } from '@/theme';
 
-/** Which optional buttons the column holds. Style, compass and location are always drawn. */
+/** Which optional buttons the column holds. The layers button is always drawn. */
 interface DetailMapControlFlags {
-  /** The layers button, drawn when the map has a layer to toggle. */
-  layers: boolean;
-  /** The 3D toggle, drawn when the map has a line to tilt over. */
-  threeD: boolean;
   /** The full-screen button, drawn when the map opens full screen from here. */
   fullscreen: boolean;
+  /** The compass, drawn only while the camera is off north-up flat. */
+  compassShown: boolean;
 }
 
 /**
@@ -38,7 +35,11 @@ export function detailMapControlLayout(
   mapHeight: number,
   top: number
 ) {
-  const count = 3 + Number(flags.layers) + Number(flags.threeD) + Number(flags.fullscreen);
+  const count = mapControlSet('detail', {
+    bearing: flags.compassShown ? 90 : 0,
+    pitch: 0,
+    fullscreen: flags.fullscreen,
+  }).length;
   return mapControlColumnLayout(count, mapHeight, top);
 }
 
@@ -49,20 +50,12 @@ interface DetailMapControlColumnProps extends DetailMapControlFlags {
   top: number;
   maxHeight: number;
   width: number;
-  /** The style a tap on the style button draws, which its glyph names. */
-  nextStyle: MapStyleType;
-  onToggleStyle: () => void;
   /** Whether the layers menu is open, and the button that opens and closes it. */
   layersOpen?: boolean | undefined;
-  onToggleLayers?: (() => void) | undefined;
-  is3D?: boolean | undefined;
-  onToggle3D?: (() => void) | undefined;
+  onToggleLayers: () => void;
   /** The rotation the compass shows, which the map keeps in step with its bearing. */
   bearing: Animated.Value;
   onResetOrientation: () => void;
-  locationLoading: boolean;
-  locationActive: boolean;
-  onGetLocation: () => void;
   onOpenFullscreen?: (() => void) | undefined;
 }
 
@@ -71,86 +64,63 @@ export function DetailMapControlColumn({
   top,
   maxHeight,
   width,
-  layers,
-  threeD,
   fullscreen,
-  nextStyle,
-  onToggleStyle,
+  compassShown,
   layersOpen = false,
   onToggleLayers,
-  is3D = false,
-  onToggle3D,
   bearing,
   onResetOrientation,
-  locationLoading,
-  locationActive,
-  onGetLocation,
   onOpenFullscreen,
 }: DetailMapControlColumnProps) {
   const { t } = useTranslation();
+  const buttons = mapControlSet('detail', {
+    compassShown,
+    fullscreen: fullscreen && !!onOpenFullscreen,
+  });
   return (
     <View testID={`${testIDPrefix}-controls`} style={[styles.column, { top, maxHeight, width }]}>
-      <MapControlButton
-        testID={`${testIDPrefix}-style-toggle`}
-        accessibilityLabel={t('maps.toggleStyle')}
-        onPress={onToggleStyle}
-      >
-        <MapControlButton.Glyph name={getStyleIcon(nextStyle)} />
-      </MapControlButton>
-
-      {layers && onToggleLayers ? (
-        <MapLayersButton
-          testID={`${testIDPrefix}-layers`}
-          open={layersOpen}
-          onPress={onToggleLayers}
-        />
-      ) : null}
-
-      {threeD && onToggle3D ? (
-        <MapControlButton
-          testID={`${testIDPrefix}-3d-toggle`}
-          accessibilityLabel={t(is3D ? 'maps.disable3D' : 'maps.enable3D')}
-          selected={is3D}
-          onPress={onToggle3D}
-        >
-          <MapControlButton.Glyph name="terrain" />
-        </MapControlButton>
-      ) : null}
-
-      <MapControlButton
-        testID={`${testIDPrefix}-compass`}
-        accessibilityLabel={t('maps.resetOrientation')}
-        onPress={onResetOrientation}
-      >
-        <MapControlButton.Compass rotation={bearing} />
-      </MapControlButton>
-
-      <MapControlButton
-        accessibilityLabel={t('maps.goToLocation')}
-        accessibilityState={{ busy: locationLoading }}
-        selected={locationActive}
-        onPress={onGetLocation}
-        disabled={locationLoading}
-      >
-        {locationLoading ? (
-          <MapControlButton.Spinner />
-        ) : (
-          <MapControlButton.Glyph name={LOCATE_GLYPH} />
-        )}
-      </MapControlButton>
-
-      {fullscreen && onOpenFullscreen ? (
-        <MapControlButton
-          testID={`${testIDPrefix}-fullscreen`}
-          accessibilityLabel={t('maps.openFullscreen')}
-          onPress={onOpenFullscreen}
-        >
-          <MapControlButton.Glyph name="fullscreen" />
-        </MapControlButton>
-      ) : null}
+      {buttons.map((button) => {
+        switch (button) {
+          case 'layers':
+            return (
+              <MapLayersButton
+                key={button}
+                testID={`${testIDPrefix}-layers`}
+                open={layersOpen}
+                onPress={onToggleLayers}
+              />
+            );
+          case 'fullscreen':
+            return (
+              <MapControlButton
+                key={button}
+                testID={`${testIDPrefix}-fullscreen`}
+                accessibilityLabel={t('maps.openFullscreen')}
+                onPress={onOpenFullscreen ?? noop}
+              >
+                <MapControlButton.Glyph name="fullscreen" />
+              </MapControlButton>
+            );
+          case 'compass':
+            return (
+              <MapControlButton
+                key={button}
+                testID={`${testIDPrefix}-compass`}
+                accessibilityLabel={t('maps.resetOrientation')}
+                onPress={onResetOrientation}
+              >
+                <MapControlButton.Compass rotation={bearing} />
+              </MapControlButton>
+            );
+          default:
+            return null;
+        }
+      })}
     </View>
   );
 }
+
+const noop = () => undefined;
 
 const styles = StyleSheet.create({
   column: {

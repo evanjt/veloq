@@ -83,6 +83,17 @@ describe('lint-sync-writes-stamped', () => {
     expect(runGuard(source).status).toBe(0);
   });
 
+  vaultIt('fails a write that follows a test module near the head of the file', () => {
+    const source =
+      '#[cfg(test)]\nmod tests {\n    fn seed() {}\n}\n\n' +
+      'async fn pass(install: u64) {\n' +
+      '    with_persistent_engine_blocking(move |engine| engine.upsert_rows(rows)).await;\n' +
+      '}\n';
+    const result = runGuard(source);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(`${SYNC}:7`);
+  });
+
   it('fails when the sync service is missing rather than passing over nothing', () => {
     expect(runGuard(null).status).toBe(1);
   });
