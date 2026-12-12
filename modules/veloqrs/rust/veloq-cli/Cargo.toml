@@ -16,7 +16,7 @@ veloq-link = { path = "../veloq-link", features = ["client", "relay", "discover"
 veloq-import = { path = "../veloq-import" }
 # The pairing flow, the kept pairing, the relay client and the terminal QR the
 # example tools already own, so the command repeats none of them.
-veloq-link-example = { path = "../veloq-link-client", features = ["relay"] }
+veloq-link-example = { path = "../veloq-link-client", features = ["relay", "discover"] }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 clap = { version = "4.6", features = ["derive", "env"] }
 serde_json = { workspace = true }

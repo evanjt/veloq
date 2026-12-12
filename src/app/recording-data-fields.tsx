@@ -147,6 +147,7 @@ function RecordingDataFieldsScreenContent() {
                       ];
                       if (cell.kind === 'add') {
                         return (
+                          // press-area: the empty cell of the tile grid, which adds a field
                           <PressTarget
                             key="add"
                             testID={`settings-add-${mode}`}
@@ -164,6 +165,7 @@ function RecordingDataFieldsScreenContent() {
                       const fieldLabel = t(`recording.fields.${cell.field}`);
                       return (
                         <View key={cell.field} style={cellStyle}>
+                          {/* press-area: a tile of the grid, which opens its field choice */}
                           <PressTarget
                             testID={`settings-tile-${mode}-${index}`}
                             accessibilityRole="button"
@@ -182,6 +184,7 @@ function RecordingDataFieldsScreenContent() {
                             </Text>
                           </PressTarget>
                           {canRemove ? (
+                            // press-area: the remove mark in the corner of a tile, sized to the tile and not to a button
                             <PressTarget
                               testID={`settings-tile-remove-${mode}-${index}`}
                               accessibilityRole="button"

@@ -526,23 +526,6 @@
   font-weight: var(--web-type-caption-strong-weight);
 }
 
-/* The head's button holds the weekday and the date, so the gap between them sits on the button
-   and the button has no frame of its own. */
-#calendar-week-days .calendar-week-day-head > [data-kit='title-button'] {
-  display: flex;
-  gap: var(--web-space-xs);
-  border: 0;
-}
-
-/* Today is a filled chip around the weekday and the date, and by `aria-current`, not by colour
-   alone. */
-#calendar-week-days .calendar-week-day[data-today] .calendar-week-day-head > [data-kit='title-button'] {
-  padding: 0 var(--web-space-xxs);
-  border-radius: var(--web-radius-full);
-  background: var(--colour-action-primary);
-  color: var(--colour-text-on-fill);
-}
-
 #calendar-week-days .calendar-item {
   display: flex;
   flex-direction: column;

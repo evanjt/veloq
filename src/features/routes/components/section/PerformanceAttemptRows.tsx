@@ -16,7 +16,7 @@ import { formatAttemptHeadline, type AttemptBasis } from '@/features/routes/lib/
 import { scatterStanding, scatterStandingText } from '@/features/routes/lib/scatterMarks';
 import type { ScatterChartPoint } from '@/features/routes/lib/scatterData';
 import { spacing } from '@/theme';
-import { PressTarget, Txt } from '@/shared/ui';
+import { Row, Txt } from '@/shared/ui';
 import type { ActivityType } from '@/types';
 import type { FfiRecordStep } from 'veloqrs';
 
@@ -73,12 +73,12 @@ export function PerformanceAttemptRows({
         );
         const standing = standingOf(point);
         return (
-          <PressTarget
+          <Row
             key={point.id}
+            behaviour="navigate"
+            inset="none"
             testID={`performance-attempt-row-${point.activityId}`}
-            accessibilityRole="button"
             accessibilityLabel={`${t('sections.attemptOpen')}, ${point.activityName ?? ''}`}
-            style={styles.row}
             onPress={() => openDetail({ kind: 'activity', id: point.activityId })}
           >
             <Txt style={styles.date}>{formatShortDateWithYear(point.date)}</Txt>
@@ -88,7 +88,7 @@ export function PerformanceAttemptRows({
                 {standing}
               </Txt>
             ) : null}
-          </PressTarget>
+          </Row>
         );
       })}
     </View>
@@ -98,12 +98,6 @@ export function PerformanceAttemptRows({
 const styles = StyleSheet.create({
   comparison: {
     marginBottom: spacing.sm,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingVertical: spacing.sm,
   },
   date: {
     flex: 1,

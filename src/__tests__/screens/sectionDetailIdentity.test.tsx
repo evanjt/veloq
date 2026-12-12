@@ -409,6 +409,7 @@ function mockRoutes() {
     SectionDebugPanel: component,
     DetailCardLinks: jest.requireActual('@/features/routes/components/section/DetailCardLinks')
       .DetailCardLinks,
+    DirectionLines: () => null,
     useSectionMergeFlow: () => noop,
     sectionHeroName: jest.requireActual('@/features/routes/components/section/SectionHeader')
       .sectionHeroName,

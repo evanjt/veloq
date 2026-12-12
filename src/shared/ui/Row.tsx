@@ -13,6 +13,7 @@ import {
   typography,
 } from '@/theme';
 import { Icon, type IconName } from './Icon';
+import { accessibleActions, type AccessibleAction } from './accessibleActions';
 import { PressTarget } from './PressTarget';
 
 /** One size for every glyph a row draws at its edges, so rows in a list match. */
@@ -76,6 +77,7 @@ export type RowProps =
       accessibilityValue?: undefined;
       busy?: undefined;
       selected?: undefined;
+      actions?: undefined;
       behaviour?: undefined;
     })
   | (RowBaseProps & {
@@ -91,6 +93,8 @@ export type RowProps =
       busy?: boolean | undefined;
       /** The row is the one chosen among its siblings, announced as selected. */
       selected?: boolean | undefined;
+      /** What a hold or a swipe on the row offers a screen reader, beside its press. */
+      actions?: readonly AccessibleAction[] | undefined;
       behaviour: RowBehaviour;
     });
 
@@ -107,6 +111,7 @@ export function Row({
   behaviour,
   busy,
   selected,
+  actions,
   icon,
   iconTone,
   inset = 'row',
@@ -168,6 +173,7 @@ export function Row({
             }
           : undefined
       }
+      {...accessibleActions(actions)}
       onPress={onPress}
       disabled={disabled}
       style={[

@@ -20,6 +20,8 @@ const SLOP = slopToMinTapTarget(controlHeight.button, controlHeight.button);
 export function HeroBackButton({ ground, tint }: { ground: string; tint: string }) {
   const { t } = useTranslation();
   return (
+    // press-area: the hero back chip. It stays on the platform press target because the screen
+    // headers import this file, and the shared icon button imports the app barrel back.
     <PressTarget
       testID="hero-back"
       accessibilityRole="button"

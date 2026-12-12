@@ -29,8 +29,9 @@ import {
   placeTickLabels,
 } from '@/features/maps/lib/timelineLayout';
 import { formatFullDate, formatMonth, formatYear, getIntlLocale } from '@/shared/format/format';
-import { denseExtent } from '@/shared/ui/DenseText';
-import { Txt } from '@/shared/ui/Txt';
+import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
+import { Txt, textStyle } from '@/shared/ui/Txt';
+import { FitText } from '@/shared/ui/FitText';
 
 interface TimelineSliderProps {
   /** Minimum date (oldest activity) */
@@ -443,15 +444,13 @@ export function TimelineSlider({
         {startLabelDate ? (
           <View style={styles.startLabelRow}>
             <Animated.View style={[styles.startLabel, startHandleStyle]}>
-              <Txt
-                dense
-                role="caption"
-                tone="secondary"
-                numberOfLines={1}
+              <FitText
+                maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+                style={textStyle('caption', 'secondary', isDark)}
                 testID="timeline-slider-start-label"
               >
                 {formatFullDate(startLabelDate)}
-              </Txt>
+              </FitText>
             </Animated.View>
           </View>
         ) : null}

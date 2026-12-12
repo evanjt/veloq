@@ -13,6 +13,10 @@ default = ["relay"]
 # run is in the library without them, so the engine's tests need neither.
 relay = ["dep:tungstenite", "dep:qrcode", "dep:rustls", "veloq-link/relay"]
 
+# Browses the local network for the phone before the relay is used. The engine
+# never builds this.
+discover = ["veloq-link/discover"]
+
 [dependencies]
 veloq-link = { path = "../veloq-link", features = ["client"] }
 serde_json = { workspace = true }

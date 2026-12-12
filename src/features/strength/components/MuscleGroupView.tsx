@@ -282,13 +282,14 @@ export function MuscleGroupView({
         pointerEvents="none"
         onLayout={(event) => setInfoHeight(event.nativeEvent.layout.height)}
       >
-        <NameText
+        <Txt
+          role="statsValue"
           accessibilityRole="header"
           numberOfLines={largeText ? NAME_LINES : 1}
-          style={[styles.activityName, styles.titleName]}
+          style={styles.titleName}
         >
           {activity.name}
-        </NameText>
+        </Txt>
         <Text
           accessibilityLabel={`${t('activity.duration')}: ${formatDuration(activity.movingTime)}`}
           style={styles.titleStat}
@@ -370,10 +371,6 @@ const makeStyles = (palette: Palette) =>
     infoOverlayStacked: {
       flexDirection: 'column',
       alignItems: 'flex-start',
-    },
-    activityName: {
-      ...typography.statsValue,
-      color: palette.textPrimary,
     },
     titleName: {
       flexShrink: 1,

@@ -43,6 +43,18 @@ function memoryKv() {
   };
 }
 
+/** A Rate Limiting binding stub that admits `max` requests per key in one run. */
+function windowLimiter(max: number) {
+  const counts = new Map<string, number>();
+  return {
+    limit: jest.fn(async ({ key }: { key: string }) => {
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      return { success: count <= max };
+    }),
+  };
+}
+
 function makeEnv() {
   return {
     INTERVALS_CLIENT_ID: 'client',
@@ -50,6 +62,10 @@ function makeEnv() {
     WEBHOOK_SECRET: 'webhook-secret-value',
     OAUTH_STATES: memoryKv(),
     DEVICE_TOKENS: memoryKv(),
+    STATE_LIMIT: windowLimiter(10),
+    TOKEN_LIMIT: windowLimiter(10),
+    REGISTER_LIMIT: windowLimiter(10),
+    UNREGISTER_LIMIT: windowLimiter(10),
   };
 }
 
@@ -273,52 +289,49 @@ describe('oauthProxyFlow', () => {
   });
 
   describe('the rate limit', () => {
-    const failingRateCounter = (env: ReturnType<typeof makeEnv>, op: 'get' | 'put') => {
-      const kv = env.OAUTH_STATES;
-      const refuseRate = (key: string) => {
-        if (key.startsWith('rate:')) throw new Error('429 Too Many Requests: one write per second');
-      };
-      if (op === 'get') {
-        kv.get.mockImplementation(async (key) => {
-          refuseRate(key);
-          return kv.entries.get(key) ?? null;
-        });
-      } else {
-        kv.put.mockImplementation(async (key, value) => {
-          refuseRate(key);
-          kv.entries.set(key, value);
-        });
-      }
-    };
+    const failingLimiter = () => ({
+      limit: jest.fn(async (_options: { key: string }): Promise<{ success: boolean }> => {
+        throw new Error('limiter unavailable');
+      }),
+    });
 
-    it.each(['get', 'put'] as const)(
-      'lets a valid redemption through when the counter %s rejects',
-      async (op) => {
-        jest.spyOn(console, 'error').mockImplementation(() => undefined);
-        const env = makeEnv();
-        const code = await signedInCode(env);
-        failingRateCounter(env, op);
+    const refusingLimiter = () => ({
+      limit: jest.fn(async (_options: { key: string }) => ({ success: false })),
+    });
 
-        const response = await redeem(env, code, VERIFIER);
+    it('lets a valid redemption through when the limiter fails', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      const env = makeEnv();
+      const code = await signedInCode(env);
+      env.TOKEN_LIMIT = failingLimiter();
 
-        expect(response.status).toBe(200);
-        expect(await response.json()).toMatchObject({ access_token: TOKEN.access_token });
-      }
-    );
+      const response = await redeem(env, code, VERIFIER);
 
-    it.each(['get', 'put'] as const)(
-      'registers a state when the counter %s rejects',
-      async (op) => {
-        jest.spyOn(console, 'error').mockImplementation(() => undefined);
-        const env = makeEnv();
-        failingRateCounter(env, op);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ access_token: TOKEN.access_token });
+    });
 
-        const response = await worker.fetch(post('/oauth/state', { state: STATE }), env);
+    it('registers a state when the limiter fails', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      const env = makeEnv();
+      env.STATE_LIMIT = failingLimiter();
 
-        expect(response.status).toBe(200);
-        expect(env.OAUTH_STATES.entries.get(`state:${STATE}`)).toBe('valid');
-      }
-    );
+      const response = await worker.fetch(post('/oauth/state', { state: STATE }), env);
+
+      expect(response.status).toBe(200);
+      expect(env.OAUTH_STATES.entries.get(`state:${STATE}`)).toBe('valid');
+    });
+
+    it('refuses a state the limiter rejects, with no counter read or write', async () => {
+      const env = makeEnv();
+      env.STATE_LIMIT = refusingLimiter();
+
+      const response = await worker.fetch(post('/oauth/state', { state: STATE }), env);
+
+      expect(response.status).toBe(429);
+      expect(env.OAUTH_STATES.get).not.toHaveBeenCalled();
+      expect(env.OAUTH_STATES.put).not.toHaveBeenCalled();
+    });
 
     it('keeps a separate budget for redemption, so registering states cannot spend it', async () => {
       const env = makeEnv();
@@ -343,13 +356,13 @@ describe('oauthProxyFlow', () => {
   describe('the keys one namespace holds', () => {
     it('gives every key a prefix naming its kind, whatever state the client chooses', async () => {
       const env = makeEnv();
-      const hostile = ['rate:1.2.3.4', 'dedup:i1:ACTIVITY_UPLOADED:9', 'exchange:xyz'].map(
+      const hostile = ['dedup:i1:ACTIVITY_UPLOADED:9', 'exchange:xyz'].map(
         (prefix) => `${prefix}${'z'.repeat(32)}`
       );
 
       for (const state of hostile) await registerState(env, state);
 
-      const keys = [...env.OAUTH_STATES.entries.keys()].filter((k) => !k.startsWith('rate:'));
+      const keys = [...env.OAUTH_STATES.entries.keys()];
       expect(keys).toHaveLength(hostile.length);
       for (const key of keys) expect(key).toMatch(/^state:/);
       for (const state of hostile) expect(env.OAUTH_STATES.entries.has(state)).toBe(false);

@@ -31,6 +31,10 @@ function env() {
     OAUTH_STATES: unused,
     DEVICE_TOKENS: unused,
     LINK_LIMIT: { limit: async () => ({ success: true }) },
+    STATE_LIMIT: { limit: async () => ({ success: true }) },
+    TOKEN_LIMIT: { limit: async () => ({ success: true }) },
+    REGISTER_LIMIT: { limit: async () => ({ success: true }) },
+    UNREGISTER_LIMIT: { limit: async () => ({ success: true }) },
     ROOMS: {
       idFromName: (name: string) => name,
       get: (id: string) => ({
@@ -316,7 +320,13 @@ describe('authWorkerRoutes', () => {
           const authorization = (init?.headers as { Authorization: string }).Authorization;
           return new Response(JSON.stringify({ id: authorization.slice('Bearer '.length) }));
         }) as typeof fetch;
-        return { DEVICE_TOKENS: tokens, OAUTH_STATES: {} };
+        const allow = { limit: async () => ({ success: true }) };
+        return {
+          DEVICE_TOKENS: tokens,
+          OAUTH_STATES: {},
+          REGISTER_LIMIT: allow,
+          UNREGISTER_LIMIT: allow,
+        };
       }
 
       function deviceRequest(athleteId: string, method: 'POST' | 'DELETE', token = PUSH_TOKEN) {
@@ -1236,13 +1246,19 @@ describe('authWorkerRoutes', () => {
           WEBHOOK_SECRET: 'kiln-secret',
           DEVICE_TOKENS: memoryKv(),
           OAUTH_STATES: memoryKv(),
+          REGISTER_LIMIT: allowing(),
+          UNREGISTER_LIMIT: allowing(),
         };
+      }
+
+      function allowing() {
+        return { limit: jest.fn(async (_options: { key: string }) => ({ success: true })) };
       }
 
       function deviceRequest(
         method: 'POST' | 'DELETE',
         athleteId: string,
-        options: { authorization?: string; platform?: string; ip?: string } = {}
+        options: { authorization?: string; platform?: string; ip?: string; token?: string } = {}
       ) {
         const headers: Record<string, string> = {
           'CF-Connecting-IP': options.ip ?? '203.0.113.9',
@@ -1254,7 +1270,7 @@ describe('authWorkerRoutes', () => {
           headers,
           body: JSON.stringify({
             athleteId,
-            token: TOKEN,
+            token: options.token ?? TOKEN,
             platform: options.platform ?? 'android',
           }),
         });
@@ -1395,6 +1411,79 @@ describe('authWorkerRoutes', () => {
           expect(rows(env, 'i202')).toEqual([
             expect.objectContaining({ token: TOKEN, legacy: false }),
           ]);
+        });
+
+        it.each([
+          ['a verified', verified('i101')],
+          ['a credential-less', {}],
+        ])(
+          'writes nothing for a repeat %s registration inside half its lifetime',
+          async (_, options) => {
+            const env = makeEnv();
+            await worker.fetch(register('i101', options), env);
+            env.DEVICE_TOKENS.put.mockClear();
+            env.DEVICE_TOKENS.delete.mockClear();
+
+            expect((await worker.fetch(register('i101', options), env)).status).toBe(200);
+
+            expect(env.DEVICE_TOKENS.put).not.toHaveBeenCalled();
+            expect(env.DEVICE_TOKENS.delete).not.toHaveBeenCalled();
+          }
+        );
+
+        it('renews a registration once it is past half its lifetime', async () => {
+          const env = makeEnv();
+          const sixteenDaysAgo = new Date(Date.now() - 16 * 24 * 60 * 60 * 1000).toISOString();
+          env.DEVICE_TOKENS.entries.set(
+            'athlete:i101',
+            JSON.stringify([
+              { token: TOKEN, platform: 'android', registeredAt: sixteenDaysAgo, legacy: false },
+            ])
+          );
+          env.DEVICE_TOKENS.entries.set(`token:${TOKEN}`, 'i101');
+
+          expect((await worker.fetch(register('i101', verified('i101')), env)).status).toBe(200);
+
+          expect(env.DEVICE_TOKENS.put).toHaveBeenCalledWith('athlete:i101', expect.any(String), {
+            expirationTtl: 30 * 24 * 60 * 60,
+          });
+          const [renewed] = JSON.parse(env.DEVICE_TOKENS.entries.get('athlete:i101') ?? '[]') as {
+            registeredAt: string;
+          }[];
+          expect(Date.parse(renewed.registeredAt)).toBeGreaterThan(Date.parse(sixteenDaysAgo));
+        });
+
+        it('writes the athlete list and the new token owner for a changed token', async () => {
+          const env = makeEnv();
+          await worker.fetch(register('i101', verified('i101')), env);
+          env.DEVICE_TOKENS.put.mockClear();
+
+          const replacement = 'ExponentPushToken[kiln-tablet]';
+          const response = await worker.fetch(
+            register('i101', { ...verified('i101'), token: replacement }),
+            env
+          );
+
+          expect(response.status).toBe(200);
+          expect(env.DEVICE_TOKENS.put.mock.calls.map(([key]) => key).sort()).toEqual(
+            ['athlete:i101', `token:${replacement}`].sort()
+          );
+        });
+
+        it('refuses a registration its limiter rejects, before any lookup or write', async () => {
+          const env = makeEnv();
+          env.REGISTER_LIMIT = {
+            limit: jest.fn(async (_options: { key: string }) => ({ success: false })),
+          };
+
+          const response = await worker.fetch(register('i101', verified('i101')), env);
+
+          expect(response.status).toBe(429);
+          expect(env.OAUTH_STATES.get).not.toHaveBeenCalled();
+          expect(env.OAUTH_STATES.put).not.toHaveBeenCalled();
+          expect(env.DEVICE_TOKENS.get).not.toHaveBeenCalled();
+          expect(env.DEVICE_TOKENS.put).not.toHaveBeenCalled();
+          expect(intervalsLookups()).toHaveLength(0);
         });
       });
 

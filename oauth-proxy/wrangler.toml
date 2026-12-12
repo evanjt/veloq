@@ -17,7 +17,8 @@ crons = ["*/15 * * * *"]
 # Create via Dashboard: Workers & Pages > KV > Create namespace
 # Then bind here or via Dashboard > Settings > Bindings
 
-# Required: Stores OAuth state parameters (CSRF protection) and rate limit counters
+# Required: Stores OAuth state parameters (CSRF protection), exchange codes and
+# webhook dedupe keys
 [[kv_namespaces]]
 binding = "OAUTH_STATES"
 id = "54c9bae1afed491e8cd0177102800b8d"
@@ -33,6 +34,30 @@ id = "36c0a670f2924225b557104215bcff62"
 name = "LINK_LIMIT"
 namespace_id = "1001"
 simple = { limit = 30, period = 60 }
+
+# One budget per route the worker rate limits, each counted per address a
+# minute. The limiter counts per address and keeps nothing else, and no route
+# writes KV to count. The namespace ids are account-scoped and must not clash
+# with another limiter on the account.
+[[ratelimits]]
+name = "STATE_LIMIT"
+namespace_id = "1002"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "TOKEN_LIMIT"
+namespace_id = "1003"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "REGISTER_LIMIT"
+namespace_id = "1004"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "UNREGISTER_LIMIT"
+namespace_id = "1005"
+simple = { limit = 10, period = 60 }
 
 # One object per link room, holding nothing but the alarm that closes it.
 [[durable_objects.bindings]]

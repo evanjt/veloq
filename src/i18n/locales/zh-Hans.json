@@ -3700,6 +3700,7 @@
     "stunLabel": "STUN 服务器",
     "stunHint": "格式为 主机:端口。留空则使用 Veloq 的服务器。",
     "endpointsSave": "保存地址",
+    "advancedTitle": "高级",
     "none": "无",
     "linkedCount_one": "已关联 {{count}} 台",
     "linkedCount_other": "已关联 {{count}} 台",
@@ -3768,6 +3769,8 @@
     "noConnections": "暂无连接",
     "thisNetwork": "此网络",
     "internet": "互联网",
+    "routeDirect": "此网络内直连",
+    "routeRelay": "通过中继",
     "changesTitle": "更改",
     "kindTool": "电脑工具",
     "clientOn": "{{os}} 上的 {{browser}}",
@@ -4689,7 +4692,18 @@
         "badAddress": "请输入地址和端口，例如 192.0.2.10:29170。",
         "directOnly": "仅直接连接",
         "directOnlyNote": "此页面不会联系 Veloq 的辅助服务器，也无法从其他网络连接手机。",
-        "ownHostNote": "此页面所在的地址与 Veloq 网站不同。浏览器按地址保存关联，因此此页面起初没有关联，需要重新与手机关联。"
+        "ownHostNote": "此页面所在的地址与 Veloq 网站不同。浏览器按地址保存关联，因此此页面起初没有关联，需要重新与手机关联。",
+        "inUse": {
+          "none": "未连接",
+          "direct": "已直接连接到 {{address}}",
+          "directUnknown": "已直接连接",
+          "relay": "已通过辅助服务器连接"
+        },
+        "advanced": "高级",
+        "kept": "为此手机保存的地址，按此顺序尝试。",
+        "keptEmpty": "尚未保存任何地址。",
+        "remove": "移除",
+        "removeAddress": "移除 {{address}}"
       },
       "kept": {
         "browser": "此浏览器",

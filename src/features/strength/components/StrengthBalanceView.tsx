@@ -12,6 +12,8 @@ import { formatSetCount, formatBalanceRatio, type BalanceCopyKey } from '../lib/
 import { Card, IconButton, Stack } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { StrengthBalanceScale } from './StrengthBalanceScale';
+import { FitText } from '@/shared/ui/FitText';
+import { Txt } from '@/shared/ui/Txt';
 
 interface StrengthBalanceViewProps {
   visibleBalancePairs: StrengthBalancePair[];
@@ -58,40 +60,31 @@ export const StrengthBalanceView = React.memo(function StrengthBalanceView({
             ]}
           >
             <Stack row justify="between" align="center" gap="sm">
-              <Text
-                style={[styles.balanceRowTitle, isDark && styles.balanceRowTitleDark]}
-                numberOfLines={1}
-              >
+              <Text style={[styles.balanceRowTitle, isDark && styles.balanceRowTitleDark]}>
                 {pair.label}
               </Text>
-              <Text style={[styles.balanceRatioText, isDark && styles.balanceRatioTextDark]}>
-                {formatBalanceRatio(pair, balanceCopy)}
-              </Text>
+              <Txt role="captionBold">{formatBalanceRatio(pair, balanceCopy)}</Txt>
             </Stack>
 
             <View style={styles.balanceBarRow}>
-              <Text
-                style={[styles.balanceValueText, isDark && styles.balanceValueTextDark]}
-                numberOfLines={1}
-              >
+              <FitText style={[styles.balanceValueText, isDark && styles.balanceValueTextDark]}>
                 {pair.leftLabel} {formatSetCount(pair.leftWeightedSets)}
-              </Text>
+              </FitText>
               <View style={styles.balanceScale}>
                 <StrengthBalanceScale
                   leftWeightedSets={pair.leftWeightedSets}
                   rightWeightedSets={pair.rightWeightedSets}
                 />
               </View>
-              <Text
+              <FitText
                 style={[
                   styles.balanceValueText,
                   styles.balanceValueEnd,
                   isDark && styles.balanceValueTextDark,
                 ]}
-                numberOfLines={1}
               >
                 {pair.rightLabel} {formatSetCount(pair.rightWeightedSets)}
-              </Text>
+              </FitText>
             </View>
           </View>
         ))}
@@ -141,12 +134,5 @@ const styles = StyleSheet.create({
   },
   balanceScale: {
     flex: 1,
-  },
-  balanceRatioText: {
-    ...typography.captionBold,
-    color: colors.textPrimary,
-  },
-  balanceRatioTextDark: {
-    color: darkColors.textPrimary,
   },
 });

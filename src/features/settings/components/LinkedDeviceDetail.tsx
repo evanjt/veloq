@@ -19,6 +19,7 @@ import {
 import { useBackDismiss } from '@/shared/app/useBackDismiss';
 import { Button, SectionTitle, SwitchRow, TextField } from '@/shared/ui';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
+import { linkedDeviceRoute } from '../lib/deviceLink/linkedDeviceRoute';
 import { linkedDeviceState } from '../lib/deviceLink/linkedDeviceState';
 import { ADJUSTABLE_RIGHTS, scopeSentences, scopeWith } from '../lib/deviceLink/linkedDeviceScope';
 import { SettingsCard } from './SettingsCard';
@@ -99,6 +100,7 @@ export function LinkedDeviceDetail({
   const isWatch = device.kind === 'watch';
   const self = describeClient(connections[0]?.client, t);
   const keepsCopy = connections[0]?.client?.keepsCopy;
+  const route = linkedDeviceRoute(connections[0], t);
   const muted = [styles.detail, { color: palette.textSecondary }];
   const [draft, setDraft] = useState<string | null>(null);
   useBackDismiss(draft !== null, () => setDraft(null));
@@ -117,6 +119,11 @@ export function LinkedDeviceDetail({
           {t('remoteLink.linkedOn', { date: formatDateTime(device.createdAt * 1000) })}
         </Text>
         <Text style={muted}>{linkedDeviceState(device, t)}</Text>
+        {route ? (
+          <Text style={muted} testID={`linked-device-route-${device.id}`}>
+            {route}
+          </Text>
+        ) : null}
         {device.expiresAt != null ? (
           <Text style={muted} testID={`linked-device-expires-${device.id}`}>
             {t('remoteLink.linkedUntil', {

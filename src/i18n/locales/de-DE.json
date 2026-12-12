@@ -3700,6 +3700,7 @@
     "stunLabel": "STUN-Server",
     "stunHint": "Als Host:Port. Leer lassen, um den von Veloq zu verwenden.",
     "endpointsSave": "Adressen speichern",
+    "advancedTitle": "Erweitert",
     "none": "Keine",
     "linkedCount_one": "{{count}} verknüpft",
     "linkedCount_other": "{{count}} verknüpft",
@@ -3768,6 +3769,8 @@
     "noConnections": "Noch keine Verbindungen",
     "thisNetwork": "Dieses Netzwerk",
     "internet": "Internet",
+    "routeDirect": "Direkt in diesem Netzwerk",
+    "routeRelay": "Über das Relay",
     "changesTitle": "Änderungen",
     "kindTool": "Computerprogramm",
     "clientOn": "{{browser}} auf {{os}}",
@@ -4689,7 +4692,18 @@
         "badAddress": "Gib eine Adresse und einen Port ein, zum Beispiel 192.0.2.10:29170.",
         "directOnly": "Nur direkt verbinden",
         "directOnlyNote": "Die Seite kontaktiert den Hilfsserver von Veloq nie und erreicht das Telefon nicht aus einem anderen Netzwerk.",
-        "ownHostNote": "Diese Seite wird von einer anderen Adresse als der Veloq-Website ausgeliefert. Ein Browser speichert seine Verknüpfung pro Adresse, daher beginnt diese ohne Verknüpfung und muss erneut mit dem Telefon verknüpft werden."
+        "ownHostNote": "Diese Seite wird von einer anderen Adresse als der Veloq-Website ausgeliefert. Ein Browser speichert seine Verknüpfung pro Adresse, daher beginnt diese ohne Verknüpfung und muss erneut mit dem Telefon verknüpft werden.",
+        "inUse": {
+          "none": "Nicht verbunden",
+          "direct": "Direkt verbunden mit {{address}}",
+          "directUnknown": "Direkt verbunden",
+          "relay": "Über den Hilfsserver verbunden"
+        },
+        "advanced": "Erweitert",
+        "kept": "Für dieses Telefon gespeicherte Adressen, in dieser Reihenfolge versucht.",
+        "keptEmpty": "Noch keine Adresse gespeichert.",
+        "remove": "Entfernen",
+        "removeAddress": "{{address}} entfernen"
       },
       "kept": {
         "browser": "Dieser Browser",

@@ -1,10 +1,11 @@
 /**
  * Scenario: the link pane under settings is opened on the scripted demo phone, with direct
- * connection off as a fresh browser keeps it.
+ * connection on as a fresh browser keeps it.
  *
- * Expected behaviour: the address field and the only-direct switch are disabled while the first
- * switch is off; turning it on enables both; an address that does not parse shows the refusal and
- * one that parses clears it; only-direct goes off again when the first switch does.
+ * Expected behaviour: the pane names the route in use, which is the relay on the demo phone; the
+ * address field and the only-direct switch are disabled while the first switch is off; turning it
+ * off disables both and clears only-direct; an address that does not parse shows the refusal and
+ * one that parses clears it; a kept address the athlete removes leaves the list.
  *
  * Runs with `npm run test:map-pages`, which needs a Chromium.
  */
@@ -25,7 +26,22 @@ const BROWSER = normaliseFingerprint('sha-256', 'AA:11:22:33');
 const PHONE = normaliseFingerprint('sha-256', 'BB:44:55:66');
 const SECRET = new Uint8Array(32).fill(2);
 
-const CONNECTED = `document.querySelector('#status[data-state="connected"]') !== null`;
+/** The connection report of a channel opened at the kept address 192.0.2.10:29170. */
+const DIRECT_REPORT = [
+  { id: 'T', type: 'transport', selectedCandidatePairId: 'P', timestamp: 1_000 },
+  {
+    id: 'P',
+    type: 'candidate-pair',
+    localCandidateId: 'L',
+    remoteCandidateId: 'R',
+    state: 'succeeded',
+    nominated: true,
+  },
+  { id: 'L', type: 'local-candidate', candidateType: 'host', address: '192.0.2.20', port: 52000 },
+  { id: 'R', type: 'remote-candidate', candidateType: 'host', address: '192.0.2.10', port: 29170 },
+];
+
+const CONNECTED =`document.querySelector('#status[data-state="connected"]') !== null`;
 
 const chromium = findChromium();
 
@@ -56,15 +72,19 @@ describeWithChromium('the link pane in settings', () => {
   beforeEach(async () => {
     browser = await launchConnectBrowser(chromium as string, page.dir);
     connect = await browser.open(
-      demoScript({
-        browserFingerprint: BROWSER,
-        phoneFingerprint: PHONE,
-        phoneProof: await proof(SECRET, 'phone', BROWSER, PHONE),
-      })
+      {
+        ...demoScript({
+          browserFingerprint: BROWSER,
+          phoneFingerprint: PHONE,
+          phoneProof: await proof(SECRET, 'phone', BROWSER, PHONE),
+        }),
+        stats: DIRECT_REPORT,
+      }
     );
     await connect.until(CONNECTED, TIMEOUT_MS);
     await connect.evaluate(`location.hash = '#/settings/link-settings'`);
     await connect.until(`document.querySelector('#link-direct') !== null`, TIMEOUT_MS);
+    await connect.evaluate(`document.querySelector('#link-advanced').open = true`);
   }, TIMEOUT_MS);
 
   afterEach(async () => {
@@ -73,18 +93,58 @@ describeWithChromium('the link pane in settings', () => {
   });
 
   it(
-    'leaves the address and only-direct disabled until direct connection is on',
+    'leaves the address and only-direct disabled once direct connection is off',
     async () => {
-      expect(await read('link-direct', 'checked')).toBe(false);
-      expect(await read('link-address', 'disabled')).toBe(true);
-      expect(await read('link-direct-only', 'disabled')).toBe(true);
-      await click('link-direct');
-      await connect.until(`!document.querySelector('#link-address').disabled`, TIMEOUT_MS);
+      expect(await read('link-direct', 'checked')).toBe(true);
+      expect(await read('link-address', 'disabled')).toBe(false);
       expect(await read('link-direct-only', 'disabled')).toBe(false);
       await click('link-direct-only');
       await click('link-direct');
       await connect.until(`document.querySelector('#link-address').disabled`, TIMEOUT_MS);
+      expect(await read('link-direct-only', 'disabled')).toBe(true);
       expect(await read('link-direct-only', 'checked')).toBe(false);
+      await click('link-direct');
+      await connect.until(`!document.querySelector('#link-address').disabled`, TIMEOUT_MS);
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'names the route the link is in use by, and drops a kept address from the list',
+    async () => {
+      expect(await connect.evaluate(`document.querySelector('#link-route').textContent`)).toBe(
+        'Connected through the relay'
+      );
+      await fill('link-address', '192.0.2.10:29170');
+      await connect.evaluate(`document.querySelector('#link-address').blur()`);
+      await connect.until(`document.querySelector('#link-kept li') !== null`, TIMEOUT_MS);
+      expect(await connect.evaluate(`document.querySelector('#link-kept').textContent`)).toContain(
+        '192.0.2.10:29170'
+      );
+      await click('link-forget-0');
+      await connect.until(`document.querySelector('#link-kept-empty') !== null`, TIMEOUT_MS);
+      expect(await connect.evaluate(`document.querySelector('#link-kept') === null`)).toBe(true);
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'names the kept address once the link is reconnected over it, and drops it from the list',
+    async () => {
+      await fill('link-address', '192.0.2.10:29170');
+      await connect.evaluate(`document.querySelector('#link-address').blur()`);
+      await connect.until(`document.querySelector('#link-kept li') !== null`, TIMEOUT_MS);
+      await connect.evaluate(`location.reload()`);
+      await connect.until(
+        `document.querySelector('#link-route')?.textContent === 'Connected directly to 192.0.2.10:29170'`,
+        TIMEOUT_MS
+      );
+      expect(await connect.evaluate(`document.querySelector('#link-kept').textContent`)).toContain(
+        '192.0.2.10:29170'
+      );
+      await connect.evaluate(`document.querySelector('#link-advanced').open = true`);
+      await click('link-forget-0');
+      await connect.until(`document.querySelector('#link-kept-empty') !== null`, TIMEOUT_MS);
     },
     TIMEOUT_MS
   );
@@ -92,7 +152,6 @@ describeWithChromium('the link pane in settings', () => {
   it(
     'refuses an address that does not parse and clears the refusal for one that does',
     async () => {
-      await click('link-direct');
       await connect.until(`!document.querySelector('#link-address').disabled`, TIMEOUT_MS);
       await fill('link-address', 'phone.local');
       await connect.evaluate(`document.querySelector('#link-address').blur()`);

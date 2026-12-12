@@ -3700,6 +3700,7 @@
     "stunLabel": "STUN server",
     "stunHint": "As host:port. Leave blank to use Veloq's.",
     "endpointsSave": "Save addresses",
+    "advancedTitle": "Advanced",
     "none": "None",
     "linkedCount_one": "{{count}} linked",
     "linkedCount_other": "{{count}} linked",
@@ -3768,6 +3769,8 @@
     "noConnections": "No connections yet",
     "thisNetwork": "This network",
     "internet": "Internet",
+    "routeDirect": "Direct on this network",
+    "routeRelay": "Through the relay",
     "changesTitle": "Changes",
     "kindTool": "Computer tool",
     "clientOn": "{{browser}} on {{os}}",
@@ -4689,7 +4692,18 @@
         "badAddress": "Enter an address and port, such as 192.0.2.10:29170.",
         "directOnly": "Only connect directly",
         "directOnlyNote": "This page never contacts Veloq's helper server, and will not reach the phone from another network.",
-        "ownHostNote": "This page is served from a different address than the Veloq site. A browser keeps its link per address, so this one starts unlinked and has to link to the phone again."
+        "ownHostNote": "This page is served from a different address than the Veloq site. A browser keeps its link per address, so this one starts unlinked and has to link to the phone again.",
+        "inUse": {
+          "none": "Not connected",
+          "direct": "Connected directly to {{address}}",
+          "directUnknown": "Connected directly",
+          "relay": "Connected through the relay"
+        },
+        "advanced": "Advanced",
+        "kept": "Addresses kept for this phone, tried in this order.",
+        "keptEmpty": "No address is kept yet.",
+        "remove": "Remove",
+        "removeAddress": "Remove {{address}}"
       },
       "kept": {
         "browser": "This browser",

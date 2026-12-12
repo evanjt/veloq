@@ -3700,6 +3700,7 @@
     "stunLabel": "STUN-server",
     "stunHint": "Som vært:port. Lad feltet stå tomt for at bruge Veloqs.",
     "endpointsSave": "Gem adresser",
+    "advancedTitle": "Avanceret",
     "none": "Ingen",
     "linkedCount_one": "{{count}} tilknyttet",
     "linkedCount_other": "{{count}} tilknyttet",
@@ -3768,6 +3769,8 @@
     "noConnections": "Ingen forbindelser endnu",
     "thisNetwork": "Dette netværk",
     "internet": "Internet",
+    "routeDirect": "Direkte på dette netværk",
+    "routeRelay": "Gennem relæet",
     "changesTitle": "Ændringer",
     "kindTool": "Computerværktøj",
     "clientOn": "{{browser}} på {{os}}",
@@ -4689,7 +4692,18 @@
         "badAddress": "Skriv en adresse og en port, for eksempel 192.0.2.10:29170.",
         "directOnly": "Opret kun direkte forbindelse",
         "directOnlyNote": "Siden kontakter aldrig Veloqs hjælpeserver og når ikke telefonen fra et andet netværk.",
-        "ownHostNote": "Denne side leveres fra en anden adresse end Veloq-webstedet. En browser gemmer sit link pr. adresse, så denne starter uden link og skal knyttes til telefonen igen."
+        "ownHostNote": "Denne side leveres fra en anden adresse end Veloq-webstedet. En browser gemmer sit link pr. adresse, så denne starter uden link og skal knyttes til telefonen igen.",
+        "inUse": {
+          "none": "Ikke forbundet",
+          "direct": "Forbundet direkte til {{address}}",
+          "directUnknown": "Forbundet direkte",
+          "relay": "Forbundet via hjælpeserveren"
+        },
+        "advanced": "Avanceret",
+        "kept": "Adresser gemt for denne telefon, prøvet i denne rækkefølge.",
+        "keptEmpty": "Ingen adresse er gemt endnu.",
+        "remove": "Fjern",
+        "removeAddress": "Fjern {{address}}"
       },
       "kept": {
         "browser": "Denne browser",

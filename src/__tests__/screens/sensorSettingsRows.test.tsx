@@ -6,7 +6,7 @@ import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import type { DiscoveredSensor, KnownSensor } from '@/features/sensors/types';
 import { StyleSheet } from 'react-native';
 import { PaperProvider } from 'react-native-paper';
-import { colors, darkColors } from '@/theme';
+import { colors, darkColors, spacing } from '@/theme';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
 jest.mock('react-i18next', () =>
@@ -326,6 +326,13 @@ describe('sensorSettingsRows', () => {
     expect(
       screen.getAllByTestId(/^(sensors-empty|sensor-scan-button)$/).map((node) => node.props.testID)
     ).toEqual(['sensors-empty', 'sensor-scan-button']);
+  });
+
+  it('sets Scan 4 dp further below the empty block, so its caption sits 16 dp above it', () => {
+    render(<SensorSettingsScreen />);
+
+    const style = StyleSheet.flatten(screen.getByTestId('sensor-scan-button').props.style);
+    expect(style.marginTop).toBe(spacing.xs);
   });
 
   vaultIt('keeps Forget out of the row until its overflow menu opens', async () => {

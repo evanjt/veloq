@@ -22,6 +22,8 @@ struct Phone {
     fingerprint: String,
     linked: Mutex<Vec<String>>,
     connected: AtomicUsize,
+    /// The route each connection came up by.
+    routes: Mutex<Vec<Route>>,
     answered: AtomicUsize,
     ended: Mutex<Vec<Option<DisconnectReason>>>,
 }
@@ -38,6 +40,7 @@ impl Phone {
             cert,
             linked: Mutex::new(Vec::new()),
             connected: AtomicUsize::new(0),
+            routes: Mutex::new(Vec::new()),
             answered: AtomicUsize::new(0),
             ended: Mutex::new(Vec::new()),
         })
@@ -82,8 +85,9 @@ impl Gate for Phone {
         serde_json::json!({ "id": parsed["id"], "result": "read" }).to_string()
     }
 
-    fn connected(&self, _: &str, _: Option<SocketAddr>, _: SocketAddr) {
+    fn connected(&self, _: &str, _: Option<SocketAddr>, _: SocketAddr, route: Route) {
         self.connected.fetch_add(1, Ordering::SeqCst);
+        self.routes.lock().unwrap().push(route);
     }
 
     fn disconnected(&self, _: &str, reason: Option<DisconnectReason>) {
@@ -215,6 +219,7 @@ fn a_linked_client_connects_to_the_open_listener_with_no_offer_and_reads() {
 
     assert_eq!(read(&mut connection).unwrap(), "read");
     assert_eq!(phone.connected.load(Ordering::SeqCst), 1);
+    assert_eq!(*phone.routes.lock().unwrap(), [Route::Direct]);
     assert_eq!(phone.answered.load(Ordering::SeqCst), 1);
     listener.close(DisconnectReason::Disconnected);
 }
@@ -600,6 +605,70 @@ mod engine {
         assert_eq!(direct_address(), None);
     }
 
+    fn set_direct_setting(value: &str) {
+        crate::objects::error::with_engine(|engine| {
+            engine.set_setting("link_direct", value).unwrap();
+        })
+        .unwrap();
+    }
+
+    /// Scenario: a fresh install, the app in front, the setting never written.
+    /// Expected behaviour: with no link and no pairing nothing is bound or
+    /// announced; a pairing opens the listener and the last link going closes it.
+    #[test]
+    fn an_unset_setting_opens_the_listener_only_while_a_link_is_live_or_a_pairing_is_pending() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let client = Identity::generate().unwrap();
+        let (_, ids) = library(&dir, &[]);
+
+        assert_eq!(direct_listen_on(true, loopback), None);
+        assert_eq!(direct_address(), None);
+        assert_eq!(direct_announcement(), None);
+
+        scanned(&client);
+        assert!(direct_listen_on(true, loopback).is_some());
+        assert!(direct_announcement().is_some());
+        crate::remote::service::cancel_pairing();
+        assert_eq!(direct_listen_on(true, loopback), None);
+        assert_eq!(direct_announcement(), None);
+
+        let linked = crate::objects::error::with_engine(|engine| {
+            linked_devices::add(
+                &engine.db,
+                "Laptop",
+                &client.fingerprint(),
+                Some(&SECRET),
+                now(),
+            )
+            .unwrap()
+        })
+        .unwrap();
+        assert!(direct_listen_on(true, loopback).is_some());
+        crate::objects::error::with_engine(|engine| {
+            linked_devices::remove(&engine.db, &linked).unwrap();
+        })
+        .unwrap();
+        assert_eq!(direct_listen_on(true, loopback), None);
+        assert_eq!(direct_address(), None);
+        drop(ids);
+    }
+
+    #[test]
+    fn an_explicit_off_keeps_the_listener_closed_with_a_live_link() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let client = Identity::generate().unwrap();
+        library(&dir, &[&client]);
+        set_direct_setting("0");
+
+        assert_eq!(direct_listen_on(true, loopback), None);
+        assert_eq!(direct_address(), None);
+        set_direct_setting("1");
+        assert!(direct_listen_on(true, loopback).is_some());
+        direct_listen_on(false, loopback);
+    }
+
     #[test]
     fn the_announcement_names_the_open_listeners_port_and_the_phones_tag() {
         let _serial = crate::test_globals::serial_global_state();
@@ -776,8 +845,8 @@ mod engine {
         let dir = tempfile::TempDir::new().unwrap();
         let client = Identity::generate().unwrap();
         let (phone, _) = library(&dir, &[]);
-        let address = direct_listen_on(true, loopback).expect("the listener opens");
         let secret = scanned(&client);
+        let address = direct_listen_on(true, loopback).expect("the listener opens");
 
         let mut connection =
             Connection::direct_pairing(&client, &secret, address, "127.0.0.1".parse().unwrap())
@@ -825,13 +894,13 @@ mod engine {
         let dir = tempfile::TempDir::new().unwrap();
         let client = Identity::generate().unwrap();
         let (phone, _) = library(&dir, &[]);
-        let address = direct_listen_on(true, loopback).expect("the listener opens");
         let key = crate::remote::vectors::pairing_key();
         let presented = key.fingerprint();
         let invitation = veloq_link::client::invite(&client, now(), &["read"]).unwrap();
         let mut text: Value = serde_json::from_str(&invitation.text).unwrap();
         text["dtls"] = encode_secret(&key.to_bytes()).into();
         crate::remote::service::begin_pairing(&text.to_string()).expect("the scan opens a pairing");
+        let address = direct_listen_on(true, loopback).expect("the listener opens");
         let secret = invitation.secret;
 
         let (mut connection, offer) =
@@ -875,8 +944,8 @@ mod engine {
         let dir = tempfile::TempDir::new().unwrap();
         let (cancelled, unscanned) = (Identity::generate().unwrap(), Identity::generate().unwrap());
         library(&dir, &[]);
-        let address = direct_listen_on(true, loopback).expect("the listener opens");
         let secret = scanned(&cancelled);
+        let address = direct_listen_on(true, loopback).expect("the listener opens");
         crate::remote::service::cancel_pairing();
         let never = veloq_link::client::invite(&unscanned, now(), &["read"]).unwrap();
 
@@ -896,7 +965,8 @@ mod engine {
         let _serial = crate::test_globals::serial_global_state();
         let dir = tempfile::TempDir::new().unwrap();
         let client = Identity::generate().unwrap();
-        let (phone, _) = library(&dir, &[]);
+        let live = Identity::generate().unwrap();
+        let (phone, _) = library(&dir, &[&live]);
         crate::objects::error::with_engine(|engine| {
             let lapsed = now() - veloq_link::pairing::LINK_TTL_SECS - 1;
             linked_devices::add(

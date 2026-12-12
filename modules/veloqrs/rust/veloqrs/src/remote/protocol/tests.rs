@@ -2914,6 +2914,7 @@ fn the_connections_answer_the_asking_browsers_own_history_newest_first() {
             "sha-256 AA",
             address,
             None,
+            crate::remote::Route::Relay,
             at,
         )
         .unwrap();
@@ -2924,6 +2925,7 @@ fn the_connections_answer_the_asking_browsers_own_history_newest_first() {
             "sha-256 BB",
             address,
             None,
+            crate::remote::Route::Relay,
             at,
         )
         .unwrap();

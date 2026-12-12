@@ -4042,6 +4042,7 @@
     "stunLabel": "Serwer STUN",
     "stunHint": "W formie host:port. Zostaw puste, aby użyć serwera Veloq.",
     "endpointsSave": "Zapisz adresy",
+    "advancedTitle": "Zaawansowane",
     "none": "Brak",
     "linkedCount_one": "{{count}} połączone",
     "linkedCount_few": "{{count}} połączone",
@@ -4116,6 +4117,8 @@
     "noConnections": "Brak połączeń",
     "thisNetwork": "Ta sieć",
     "internet": "Internet",
+    "routeDirect": "Bezpośrednio w tej sieci",
+    "routeRelay": "Przez przekaźnik",
     "changesTitle": "Zmiany",
     "kindTool": "Narzędzie komputerowe",
     "clientOn": "{{browser}} na {{os}}",
@@ -5059,7 +5062,18 @@
         "badAddress": "Wpisz adres i port, na przykład 192.0.2.10:29170.",
         "directOnly": "Łącz tylko bezpośrednio",
         "directOnlyNote": "Strona nigdy nie kontaktuje się z serwerem pomocniczym Veloq i nie połączy się z telefonem z innej sieci.",
-        "ownHostNote": "Ta strona jest serwowana z innego adresu niż witryna Veloq. Przeglądarka zapamiętuje powiązanie dla każdego adresu, więc ta zaczyna bez powiązania i trzeba ją ponownie powiązać z telefonem."
+        "ownHostNote": "Ta strona jest serwowana z innego adresu niż witryna Veloq. Przeglądarka zapamiętuje powiązanie dla każdego adresu, więc ta zaczyna bez powiązania i trzeba ją ponownie powiązać z telefonem.",
+        "inUse": {
+          "none": "Niepołączono",
+          "direct": "Połączono bezpośrednio z {{address}}",
+          "directUnknown": "Połączono bezpośrednio",
+          "relay": "Połączono przez serwer pomocniczy"
+        },
+        "advanced": "Zaawansowane",
+        "kept": "Adresy zapisane dla tego telefonu, próbowane w tej kolejności.",
+        "keptEmpty": "Nie zapisano jeszcze żadnego adresu.",
+        "remove": "Usuń",
+        "removeAddress": "Usuń {{address}}"
       },
       "kept": {
         "browser": "Ta przeglądarka",

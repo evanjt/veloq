@@ -11,6 +11,7 @@ import { engineErrorMessage } from '@/shared/native/engineError';
 import { useEngineReady } from '@/shared/native/useEngineReady';
 import {
   Button,
+  CollapsibleSection,
   EmptyState,
   Icon,
   PermissionNotice,
@@ -32,6 +33,7 @@ import { colors, darkColors, iconSize, layout, spacing, typography } from '@/the
 import { useDevicePairing } from '../hooks/useDevicePairing';
 import { useLinkAnnouncement } from '../hooks/useLinkAnnouncement';
 import { linkDirectOn, setLinkDirect } from '../lib/deviceLink/linkDirect';
+import { linkedDeviceRoute } from '../lib/deviceLink/linkedDeviceRoute';
 import { linkedDeviceState } from '../lib/deviceLink/linkedDeviceState';
 import { scopeSummary } from '../lib/deviceLink/linkedDeviceScope';
 import { askForWakeNotifications } from '../lib/deviceLink/linkWake';
@@ -86,6 +88,7 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
   const [relay, setRelay] = useState(screen.relay ?? '');
   const [stun, setStun] = useState(screen.stun ?? '');
   const [endpointsRefused, setEndpointsRefused] = useState<string | null>(null);
+  const [advanced, setAdvanced] = useState(false);
 
   const [direct, setDirect] = useState(linkDirectOn);
   const [address, setAddress] = useState<string | null>(() =>
@@ -162,13 +165,6 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
   return (
     <View style={styles.page}>
       <Text style={[styles.intro, { color: palette.textSecondary }]}>{t('remoteLink.intro')}</Text>
-      <SwitchRow
-        title={t('remoteLink.directTitle')}
-        description={t('remoteLink.directDescription')}
-        value={direct}
-        onValueChange={changeDirect}
-        testID="remote-link-direct"
-      />
       {direct && address !== null ? (
         <View style={styles.actions} testID="remote-link-direct-address">
           <Text style={[styles.detail, { color: palette.textSecondary }]}>
@@ -185,40 +181,6 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
           />
         </View>
       ) : null}
-      <View style={styles.actions}>
-        <TextField
-          label={t('remoteLink.relayLabel')}
-          hint={t('remoteLink.relayHint')}
-          value={relay}
-          onChangeText={(text) => {
-            setRelay(text);
-            setEndpointsRefused(null);
-          }}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-          testID="remote-link-relay"
-        />
-        <TextField
-          label={t('remoteLink.stunLabel')}
-          hint={t('remoteLink.stunHint')}
-          error={endpointsRefused}
-          value={stun}
-          onChangeText={(text) => {
-            setStun(text);
-            setEndpointsRefused(null);
-          }}
-          autoCapitalize="none"
-          autoCorrect={false}
-          testID="remote-link-stun"
-        />
-        <Button
-          label={t('remoteLink.endpointsSave')}
-          onPress={saveEndpoints}
-          variant="ghost"
-          testID="remote-link-endpoints-save"
-        />
-      </View>
       {refusedToday > 0 ? (
         <Text
           style={[styles.intro, { color: palette.textSecondary }]}
@@ -246,31 +208,42 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
       {browsers.length > 0 ? (
         <SettingsCard>
           <RowGroup>
-            {browsers.map(({ device }) => (
-              <View key={device.id}>
-                <Row
-                  testID={`linked-device-${device.id}`}
-                  behaviour="navigate"
-                  onPress={() => navigateTo(`/linked-devices/${device.id}`)}
-                  accessibilityLabel={composeAccessibilityLabel(
-                    device.name,
-                    state(device),
-                    scopeSummary(device.scope, t)
-                  )}
-                >
-                  <Icon name="laptop" size={iconSize.lg} color={palette.textSecondary} />
-                  <View style={styles.fill}>
-                    <Text style={[styles.name, { color: palette.textPrimary }]}>{device.name}</Text>
-                    <Text style={[styles.detail, { color: palette.textSecondary }]}>
-                      {state(device)}
-                    </Text>
-                    <Text style={[styles.detail, { color: palette.textSecondary }]}>
-                      {scopeSummary(device.scope, t)}
-                    </Text>
-                  </View>
-                </Row>
-              </View>
-            ))}
+            {browsers.map(({ device, connections }) => {
+              const route = linkedDeviceRoute(connections[0], t);
+              return (
+                <View key={device.id}>
+                  <Row
+                    testID={`linked-device-${device.id}`}
+                    behaviour="navigate"
+                    onPress={() => navigateTo(`/linked-devices/${device.id}`)}
+                    accessibilityLabel={composeAccessibilityLabel(
+                      device.name,
+                      state(device),
+                      route,
+                      scopeSummary(device.scope, t)
+                    )}
+                  >
+                    <Icon name="laptop" size={iconSize.lg} color={palette.textSecondary} />
+                    <View style={styles.fill}>
+                      <Text style={[styles.name, { color: palette.textPrimary }]}>
+                        {device.name}
+                      </Text>
+                      <Text style={[styles.detail, { color: palette.textSecondary }]}>
+                        {state(device)}
+                      </Text>
+                      {route ? (
+                        <Text style={[styles.detail, { color: palette.textSecondary }]}>
+                          {route}
+                        </Text>
+                      ) : null}
+                      <Text style={[styles.detail, { color: palette.textSecondary }]}>
+                        {scopeSummary(device.scope, t)}
+                      </Text>
+                    </View>
+                  </Row>
+                </View>
+              );
+            })}
           </RowGroup>
         </SettingsCard>
       ) : (
@@ -327,6 +300,57 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
         </View>
       )}
 
+      <CollapsibleSection
+        title={t('remoteLink.advancedTitle')}
+        expanded={advanced}
+        onToggle={setAdvanced}
+        testID="remote-link-advanced"
+      >
+        <View style={styles.advanced}>
+          <SwitchRow
+            title={t('remoteLink.directTitle')}
+            description={t('remoteLink.directDescription')}
+            value={direct}
+            onValueChange={changeDirect}
+            testID="remote-link-direct"
+          />
+          <View style={styles.actions}>
+            <TextField
+              label={t('remoteLink.relayLabel')}
+              hint={t('remoteLink.relayHint')}
+              value={relay}
+              onChangeText={(text) => {
+                setRelay(text);
+                setEndpointsRefused(null);
+              }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              testID="remote-link-relay"
+            />
+            <TextField
+              label={t('remoteLink.stunLabel')}
+              hint={t('remoteLink.stunHint')}
+              error={endpointsRefused}
+              value={stun}
+              onChangeText={(text) => {
+                setStun(text);
+                setEndpointsRefused(null);
+              }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              testID="remote-link-stun"
+            />
+            <Button
+              label={t('remoteLink.endpointsSave')}
+              onPress={saveEndpoints}
+              variant="ghost"
+              testID="remote-link-endpoints-save"
+            />
+          </View>
+        </View>
+      </CollapsibleSection>
+
       <FullWindowModal
         visible={pairing.phase === 'scanning'}
         animationType="slide"
@@ -371,5 +395,8 @@ const styles = StyleSheet.create({
   actions: {
     gap: spacing.sm,
     paddingHorizontal: layout.screenPadding,
+  },
+  advanced: {
+    gap: spacing.md,
   },
 });

@@ -16,7 +16,7 @@ use veloq_link::client::Error;
 use veloq_link::endpoints::Endpoints;
 use veloq_link::pairing::{direct_credentials, room_for};
 use veloq_link::request::Farewell;
-use veloq_link_example::flow::{Settings, pair, read_library, reconnect};
+use veloq_link_example::flow::{Settings, pair, read_library, reconnect, reconnect_kept};
 use veloq_link_example::relay::Relay;
 use veloq_link_example::saved::Saved;
 
@@ -132,7 +132,7 @@ impl Gate for Phone {
         .to_string()
     }
 
-    fn connected(&self, _: &str, _: Option<SocketAddr>, _: SocketAddr) {}
+    fn connected(&self, _: &str, _: Option<SocketAddr>, _: SocketAddr, _: Route) {}
     fn disconnected(&self, _: &str, _: Option<DisconnectReason>) {}
     fn changed(&self) -> Option<u64> {
         None
@@ -233,6 +233,7 @@ fn settings() -> Settings {
         name: "Example client".into(),
         version: "test".into(),
         phone_address: None,
+        discover_wait: Duration::ZERO,
         direct_only: false,
         direct_wait: Duration::from_secs(3),
         endpoints: Endpoints::default(),
@@ -350,7 +351,7 @@ fn a_client_holding_the_listeners_address_reconnects_with_a_relay_that_fails_and
         .drain(..)
         .for_each(|p| p.stop(DisconnectReason::Disconnected));
     let listener = listener_for(&phone, &relay, &saved);
-    saved.phone_address = Some(listener.address());
+    saved.phone_addresses = vec![listener.address()];
     let mut down = Down { calls: 0 };
 
     let (mut connection, hello) =
@@ -451,7 +452,7 @@ fn direct_only_with_no_listener_open_fails_naming_the_address_and_never_calls_th
         .for_each(|p| p.stop(DisconnectReason::Disconnected));
     let silent = std::net::UdpSocket::bind(loopback().to_string() + ":0").unwrap();
     let address = silent.local_addr().unwrap();
-    saved.phone_address = Some(address);
+    saved.phone_addresses = vec![address];
     let mut down = Down { calls: 0 };
     let only = Settings {
         direct_only: true,
@@ -478,21 +479,21 @@ fn the_address_a_hello_names_is_kept_in_the_pairing() {
     let (mut saved, connection, hello) =
         pair(&mut relay, &settings(), now_utc(), |qr| phone.scan(qr)).expect("the client pairs");
     assert_eq!(hello.direct, Some(address));
-    assert_eq!(saved.phone_address, Some(address));
+    assert_eq!(saved.phone_addresses, [address]);
     drop(connection);
 
     let other: SocketAddr = "192.0.2.20:29171".parse().unwrap();
     let mut named = hello.clone();
     named.direct = Some(other);
     assert!(saved.keep(&named));
-    assert_eq!(saved.phone_address, Some(other));
+    assert_eq!(saved.phone_addresses, [other, address]);
     assert!(!saved.keep(&named));
     named.direct = None;
     assert!(
         !saved.keep(&named),
         "a hello naming none keeps what was kept"
     );
-    assert_eq!(saved.phone_address, Some(other));
+    assert_eq!(saved.phone_addresses, [other, address]);
 }
 
 #[test]
@@ -504,7 +505,7 @@ fn a_kept_address_that_no_longer_answers_falls_back_to_the_relay() {
         .drain(..)
         .for_each(|p| p.stop(DisconnectReason::Disconnected));
     let silent = std::net::UdpSocket::bind(loopback().to_string() + ":0").unwrap();
-    saved.phone_address = Some(silent.local_addr().unwrap());
+    saved.phone_addresses = vec![silent.local_addr().unwrap()];
 
     let (_, hello) = reconnect(&mut relay, &settings(), &saved).expect("the relay answers");
 
@@ -526,7 +527,7 @@ fn the_configured_phone_address_overrides_the_kept_one() {
         .for_each(|p| p.stop(DisconnectReason::Disconnected));
     let listener = listener_for(&phone, &relay, &saved);
     let silent = std::net::UdpSocket::bind(loopback().to_string() + ":0").unwrap();
-    saved.phone_address = Some(silent.local_addr().unwrap());
+    saved.phone_addresses = vec![silent.local_addr().unwrap()];
     let set = Settings {
         phone_address: Some(listener.address()),
         direct_only: true,
@@ -539,6 +540,136 @@ fn the_configured_phone_address_overrides_the_kept_one() {
     assert!(hello.methods.iter().any(|name| name == "feed.page"));
     assert_eq!(down.calls, 0);
     listener.close(DisconnectReason::Disconnected);
+}
+
+fn announced(fingerprint: &str, address: SocketAddr) -> veloq_link::discovery::Phone {
+    veloq_link::discovery::Phone {
+        addresses: vec![address.ip()],
+        port: address.port(),
+        protocol: crate::remote::protocol::PROTOCOL_VERSION,
+        fingerprint: veloq_link::discovery::fingerprint_tag(fingerprint),
+    }
+}
+
+fn looking() -> Settings {
+    Settings {
+        direct_wait: Duration::from_millis(300),
+        discover_wait: Duration::from_secs(1),
+        ..settings()
+    }
+}
+
+/// Scenario: the kept address is dead and the phone announces itself on the
+/// network under the pinned fingerprint.
+/// Expected behaviour: the connection opens at the announced address with no
+/// relay call, and that address is kept first, ahead of the dead one.
+#[test]
+fn a_dead_kept_address_and_a_phone_found_by_browse_connect_with_no_relay_call() {
+    let (phone, mut relay, mut saved) = paired();
+    relay
+        .peers
+        .drain(..)
+        .for_each(|p| p.stop(DisconnectReason::Disconnected));
+    let listener = listener_for(&phone, &relay, &saved);
+    let silent = std::net::UdpSocket::bind(loopback().to_string() + ":0").unwrap();
+    let dead = silent.local_addr().unwrap();
+    saved.phone_addresses = vec![dead];
+    let mut down = Down { calls: 0 };
+    let found = announced(&saved.phone, listener.address());
+
+    let (_, hello) = reconnect_kept(&mut down, &looking(), &mut saved, &mut |_| {
+        vec![found.clone()]
+    })
+    .expect("the announced phone answers");
+
+    assert_eq!(down.calls, 0);
+    assert!(hello.methods.iter().any(|name| name == "feed.page"));
+    assert_eq!(saved.phone_addresses, [listener.address(), dead]);
+    listener.close(DisconnectReason::Disconnected);
+}
+
+/// Scenario: browse finds a phone whose tag is not the pinned fingerprint's.
+/// Expected behaviour: it is never dialled, and the relay is called once.
+#[test]
+fn a_phone_found_by_browse_under_another_fingerprint_is_never_dialled() {
+    let (_phone, mut relay, mut saved) = paired();
+    relay
+        .peers
+        .drain(..)
+        .for_each(|p| p.stop(DisconnectReason::Disconnected));
+    let stranger = std::net::UdpSocket::bind(loopback().to_string() + ":0").unwrap();
+    stranger.set_nonblocking(true).unwrap();
+    let found = announced("sha-256 00:11", stranger.local_addr().unwrap());
+    let mut down = Down { calls: 0 };
+
+    let failure = reconnect_kept(&mut down, &looking(), &mut saved, &mut |_| {
+        vec![found.clone()]
+    })
+    .err()
+    .expect("only the relay is left, and it is down");
+
+    assert_eq!(failure, Error::TimedOut);
+    assert_eq!(down.calls, 1);
+    let mut buffer = [0_u8; 64];
+    let heard = stranger.recv_from(&mut buffer).err().map(|e| e.kind());
+    assert_eq!(heard, Some(std::io::ErrorKind::WouldBlock));
+}
+
+#[test]
+fn with_every_local_address_dead_the_relay_is_called_once_and_direct_only_never_calls_it() {
+    let (_phone, mut relay, mut saved) = paired();
+    relay
+        .peers
+        .drain(..)
+        .for_each(|p| p.stop(DisconnectReason::Disconnected));
+    let silent = std::net::UdpSocket::bind(loopback().to_string() + ":0").unwrap();
+    saved.phone_addresses = vec![silent.local_addr().unwrap()];
+    let mut down = Down { calls: 0 };
+
+    let _ = reconnect_kept(&mut down, &looking(), &mut saved, &mut |_| Vec::new());
+    assert_eq!(down.calls, 1);
+
+    let only = Settings {
+        direct_only: true,
+        ..looking()
+    };
+    let _ = reconnect_kept(&mut down, &only, &mut saved, &mut |_| Vec::new());
+    assert_eq!(down.calls, 1);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn kept_addresses_are_newest_first_capped_at_five_and_an_old_pairing_file_still_reads() {
+    let (_phone, _relay, mut saved) = paired();
+    let addresses: Vec<SocketAddr> = (1..=7)
+        .map(|n| format!("192.0.2.{n}:29170").parse().unwrap())
+        .collect();
+    for address in &addresses {
+        assert!(saved.remember(*address));
+    }
+    assert!(!saved.remember(addresses[6]));
+    let newest_first: Vec<SocketAddr> = addresses.iter().rev().take(5).copied().collect();
+    assert_eq!(saved.phone_addresses, newest_first);
+    assert!(saved.remember(addresses[4]));
+    assert_eq!(saved.phone_addresses[0], addresses[4]);
+    assert_eq!(saved.phone_addresses.len(), 5);
+
+    let dir = std::env::temp_dir().join(format!("veloq-saved-{}", std::process::id()));
+    let path = dir.join("pairing.json");
+    saved.save(&path).unwrap();
+    let again = Saved::load(&path).unwrap().unwrap();
+    assert_eq!(again.phone_addresses, saved.phone_addresses);
+
+    let mut old: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("phoneAddresses");
+    old["phoneAddress"] = json!("198.51.100.4:29170");
+    std::fs::write(&path, old.to_string()).unwrap();
+    let upgraded = Saved::load(&path).unwrap().unwrap();
+    assert_eq!(
+        upgraded.phone_addresses,
+        ["198.51.100.4:29170".parse::<SocketAddr>().unwrap()]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

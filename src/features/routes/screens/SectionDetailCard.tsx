@@ -16,6 +16,7 @@ import { FLOW_SECTION_OPEN, completeFlowAfterFrame } from '@/shared/debug/flowTi
 import { DetailFallback } from '../components';
 import {
   DetailCardLinks,
+  DirectionLines,
   SectionContentArea,
   SectionDebugPanel,
   SectionHeader,
@@ -472,10 +473,6 @@ function SectionDetailCardContent({
           scopeRange={sectionTimeRange}
           firstDate={firstActivityDate}
           lastDate={lastActivityDate}
-          forwardLine={performance?.forwardLine}
-          reverseLine={performance?.reverseLine}
-          basis={attemptBasis(effectiveSportType, false)}
-          onShowRecord={showRecordRide}
           chips={chips}
           partlyExcluded={partlyExcluded}
           customName={customName}
@@ -551,6 +548,12 @@ function SectionDetailCardContent({
           onMergePress={startMerge}
           above={cardLinks(above)}
         >
+          <DirectionLines
+            forwardLine={performance?.forwardLine}
+            reverseLine={performance?.reverseLine}
+            basis={attemptBasis(effectiveSportType, false)}
+            onShowRecord={showRecordRide}
+          />
           {cardLinks(below)}
           {hidden > 0 && editLayout ? (
             <Button

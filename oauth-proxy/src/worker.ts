@@ -16,15 +16,17 @@
  * Environment:
  * - INTERVALS_CLIENT_ID: OAuth client ID
  * - INTERVALS_CLIENT_SECRET: OAuth client secret
- * - OAUTH_STATES: KV namespace for CSRF state validation and rate limiting
+ * - OAUTH_STATES: KV namespace for CSRF state, exchange codes and webhook dedupe
  * - DEVICE_TOKENS: KV namespace for push token storage
  * - WEBHOOK_SECRET: Shared secret from intervals.icu webhook config
+ * - STATE_LIMIT, TOKEN_LIMIT, REGISTER_LIMIT, UNREGISTER_LIMIT: the per-address
+ *   limit of each route that is rate limited
  * - ROOMS, WAKES, LINK_LIMIT: the link routes' rooms, wake records and
  *   per-address limit
  */
 
 import { secretsMatch } from "./secrets";
-import { dedupeKey, exchangeKey, type RateRoute, rateKey, stateKey } from "./keys";
+import { dedupeKey, exchangeKey, stateKey } from "./keys";
 import { authoriseDevice, type DeviceAuth, intervalsAthleteResolver } from "./deviceAuth";
 import { isValidVerifier, newOpaqueToken, verifierMatches } from "./pkce";
 import { buildPushMessages, pushDataFor } from "./pushMessages";
@@ -44,6 +46,7 @@ import { webhookShapeLine } from "./webhookShape";
 import { errorName, reportFault, reportWebhookShape } from "./faults";
 import { capTokenRows } from "./tokenCap";
 import { handleLink, LINK_PREFIX, type LinkEnv } from "./link/worker";
+import { admitsAddress } from "./link/room";
 
 export { LinkRoom, LinkWake } from "./link/worker";
 
@@ -52,6 +55,11 @@ interface Env extends LinkEnv {
   INTERVALS_CLIENT_SECRET: string;
   OAUTH_STATES: KVNamespace;
   DEVICE_TOKENS: KVNamespace;
+  /** One budget per route, so a push route never spends what a sign-in needs. */
+  STATE_LIMIT: RateLimit;
+  TOKEN_LIMIT: RateLimit;
+  REGISTER_LIMIT: RateLimit;
+  UNREGISTER_LIMIT: RateLimit;
   WEBHOOK_SECRET?: string;
   /** Athlete whose deliveries are described in the log, unset between captures. */
   WEBHOOK_SHAPE_ATHLETE?: string;
@@ -138,8 +146,11 @@ async function clearTokenOwner(env: Env, athleteId: string, token: string): Prom
   }
 }
 
-/** Rate limiting configuration */
-const RATE_LIMIT_MAX_REQUESTS = 10;
+/**
+ * The window a route's limit counts over, for `Retry-After`. The budget itself
+ * is the `period` and `limit` of the route's binding in `wrangler.toml`, which
+ * is 60 seconds there too.
+ */
 const RATE_LIMIT_WINDOW_SECONDS = 60;
 
 interface IntervalsTokenResponse {
@@ -242,36 +253,24 @@ export default {
 };
 
 /**
- * Check the rate limit for the client address on one route.
- * Returns true if the request should be allowed, false if rate limited.
+ * Check the rate limit for the client address on one route, through that
+ * route's Rate Limiting binding. Returns true if the request should be allowed,
+ * false if rate limited. The binding keeps its counter outside KV, so a
+ * limited route costs no storage write.
  *
- * The count is read and written back without a transaction, so it is
- * approximate, and KV refuses a second write to one key inside a second. A
- * failing counter allows the request: refusing a valid sign-in because the
+ * A failing limiter allows the request: refusing a valid sign-in because the
  * limiter could not count it costs more than one uncounted request.
  */
-async function checkRateLimit(
-  route: RateRoute,
-  request: Request,
-  env: Env
-): Promise<boolean> {
+async function checkRateLimit(limiter: RateLimit, request: Request): Promise<boolean> {
   // Cloudflare sets this on every request; any other address header is the
   // client's own to choose.
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const key = rateKey(route, ip);
+  const address = request.headers.get("CF-Connecting-IP") || "unknown";
   try {
-    const current = await env.OAUTH_STATES.get(key);
-    const count = current ? parseInt(current, 10) : 0;
-    if (count >= RATE_LIMIT_MAX_REQUESTS) {
-      return false;
-    }
-    await env.OAUTH_STATES.put(key, String(count + 1), {
-      expirationTtl: RATE_LIMIT_WINDOW_SECONDS,
-    });
+    return await admitsAddress(limiter, address);
   } catch (error) {
-    reportFault({ kind: "upstream_failed", upstream: "kv", name: errorName(error) });
+    reportFault({ kind: "upstream_failed", upstream: "rate_limit", name: errorName(error) });
+    return true;
   }
-  return true;
 }
 
 /**
@@ -283,7 +282,7 @@ async function handleRegisterState(
   env: Env
 ): Promise<Response> {
   try {
-    const allowed = await checkRateLimit("state", request, env);
+    const allowed = await checkRateLimit(env.STATE_LIMIT, request);
     if (!allowed) {
       return new Response(
         JSON.stringify({ error: "Too many requests. Please try again later." }),
@@ -479,7 +478,7 @@ function challengeFromStoredState(storedState: string): string | null {
  * out, so a code works once whatever happens next.
  */
 async function handleTokenExchange(request: Request, env: Env): Promise<Response> {
-  if (!(await checkRateLimit("token", request, env))) {
+  if (!(await checkRateLimit(env.TOKEN_LIMIT, request))) {
     return new Response(JSON.stringify({ error: "Too many requests" }), {
       status: 429,
       headers: {
@@ -662,6 +661,13 @@ function redirectToAppWithError(error: string): Response {
 const DEVICE_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 /**
+ * A stored registration is renewed once it is this far through its lifetime.
+ * Until then an identical registration writes nothing, and the list and owner
+ * key still outlive it, since both were written no earlier than the row.
+ */
+const DEVICE_TOKEN_RENEW_AFTER_MS = (DEVICE_TOKEN_TTL_SECONDS * 1000) / 2;
+
+/**
  * Soft cap on tokens stored per athlete. A real user has at most a handful
  * of devices (phone, tablet, maybe a watch companion). Anything beyond this
  * is almost certainly token rotation noise from dev/release reinstalls. The
@@ -720,7 +726,7 @@ async function handleDeviceRegister(
 ): Promise<Response> {
   // Spent before the credential is forwarded to intervals.icu, so no address
   // can make the proxy send lookups at any volume.
-  if (!(await checkRateLimit("device-register", request, env))) {
+  if (!(await checkRateLimit(env.REGISTER_LIMIT, request))) {
     return deviceRateLimited();
   }
   try {
@@ -764,10 +770,24 @@ async function handleDeviceRegister(
     }
 
     const key = `athlete:${body.athleteId}`;
-    const tokens = liveRows(
-      await env.DEVICE_TOKENS.get(key, "json") as DeviceToken[] | null,
-      Date.now()
-    );
+    const storedRows = await env.DEVICE_TOKENS.get(key, "json") as DeviceToken[] | null;
+    const tokens = liveRows(storedRows, Date.now());
+
+    // A registration that matches the stored row in token, platform, owner and
+    // credential changes nothing, so it writes nothing until the row is due for
+    // renewal. A daily re-registration is then a read and no write. A stored
+    // list holding a lapsed row is not unchanged: the write prunes it.
+    const stored = tokens.find((t) => t.token === body.token);
+    if (
+      stored &&
+      (storedRows?.length ?? 0) === tokens.length &&
+      previousAthlete === body.athleteId &&
+      stored.platform === body.platform &&
+      isLegacy(stored) === legacy &&
+      Date.now() - Date.parse(stored.registeredAt) < DEVICE_TOKEN_RENEW_AFTER_MS
+    ) {
+      return jsonResponse({ success: true });
+    }
 
     // Update existing token or add new one
     const idx = tokens.findIndex((t) => t.token === body.token);
@@ -824,7 +844,7 @@ async function handleDeviceUnregister(
 ): Promise<Response> {
   // Its own budget, so registrations that spent theirs still let the
   // unregister at sign-out through.
-  if (!(await checkRateLimit("device-unregister", request, env))) {
+  if (!(await checkRateLimit(env.UNREGISTER_LIMIT, request))) {
     return deviceRateLimited();
   }
   try {

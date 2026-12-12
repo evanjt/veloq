@@ -503,8 +503,9 @@ static TABLES: &[Table] = &[
     t(
         "linked_connections",
         Identity,
-        "when each linked browser connected, from which address and what it said it is, the last \
-         50 per browser; it goes with its browser, a sign-out and a backup never carries it",
+        "when each linked browser connected, from which address, by which route and what it said it \
+         is, the last 50 per browser; it goes with its browser, a sign-out and a backup never \
+         carries it",
     ).feeds_none(),
     t(
         "linked_watches",

@@ -15,11 +15,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use super::DisconnectReason;
 use super::asks::{Conn, Pool, Reply};
 use super::protocol::Answer;
 use super::protocol::{self, Incoming};
 use super::stun::{self, Stun};
+use super::{DisconnectReason, Route};
 use str0m::change::{SdpAnswer, SdpOffer};
 use str0m::channel::ChannelId;
 use str0m::config::DtlsCert;
@@ -269,9 +269,15 @@ pub trait Gate: Send + Sync + 'static {
         Answer::Text(self.answer(presented, local, request))
     }
     /// A pinned peer's connection came up. `from` is the address the peer's
-    /// packets arrive from, when one has arrived, and `local` the phone's own
-    /// socket address.
-    fn connected(&self, fingerprint: &str, from: Option<SocketAddr>, local: SocketAddr);
+    /// packets arrive from, when one has arrived, `local` the phone's own
+    /// socket address, and `route` how the connection was set up.
+    fn connected(
+        &self,
+        fingerprint: &str,
+        from: Option<SocketAddr>,
+        local: SocketAddr,
+        route: Route,
+    );
     /// A pinned peer's connection ended. `reason` is why the phone ended it,
     /// none when the peer left or the connection failed.
     fn disconnected(&self, fingerprint: &str, reason: Option<DisconnectReason>);
@@ -470,6 +476,7 @@ fn accept_polling(
         setup,
         first: None,
         own: None,
+        route: Route::Relay,
     };
     let served = spawn(rtc, socket, wake, terms)?;
     Ok((answer, served))
@@ -498,6 +505,8 @@ pub(super) struct Terms {
     /// another: the pairing proofs bind the phone's own, whatever the
     /// handshake showed. None reads it from the connection.
     pub own: Option<String>,
+    /// How the connection was set up, which the history keeps.
+    pub route: Route,
 }
 
 /// Serve `rtc` over `transport` on a thread of its own.
@@ -514,6 +523,7 @@ pub(super) fn spawn<T: Transport>(
         setup,
         first,
         own,
+        route,
     } = terms;
     let local_fingerprint = own.unwrap_or_else(|| local_fingerprint(&mut rtc));
     let pool = Pool::shared().map_err(|error| Refusal::Network(error.to_string()))?;
@@ -539,6 +549,7 @@ pub(super) fn spawn<T: Transport>(
                 setup,
                 &came_up,
                 first,
+                route,
             )
         })
         .map_err(|error| Refusal::Network(error.to_string()))?;
@@ -587,6 +598,7 @@ fn serve<T: Transport>(
     setup: Duration,
     up: &AtomicBool,
     first: Option<SocketAddr>,
+    route: Route,
 ) {
     let begun = Instant::now();
     let mut admitted: Option<Admitted> = None;
@@ -634,7 +646,7 @@ fn serve<T: Transport>(
                     &gate,
                     pool,
                     fingerprint,
-                    (last_source, local),
+                    (last_source, local, route),
                     &mut admitted,
                     &mut outbox,
                 ) {
@@ -774,7 +786,7 @@ fn on_event(
     gate: &Arc<dyn Gate>,
     pool: &Pool,
     local: &str,
-    link: (Option<SocketAddr>, SocketAddr),
+    link: (Option<SocketAddr>, SocketAddr, Route),
     admitted: &mut Option<Admitted>,
     outbox: &mut Outbox,
 ) -> bool {
@@ -790,7 +802,7 @@ fn on_event(
                 });
             match presented {
                 Some(fingerprint) if gate.is_pinned(&fingerprint) => {
-                    gate.connected(&fingerprint, link.0, link.1);
+                    gate.connected(&fingerprint, link.0, link.1, link.2);
                     let (asks, replies) = Conn::new(Arc::clone(gate), &fingerprint, local);
                     *admitted = Some(Admitted {
                         fingerprint,

@@ -128,7 +128,7 @@ function DetectionSettingsScreenContent() {
               )}
             >
               <View style={styles.rescanText}>
-                <Txt numberOfLines={1}>{rescanTitle}</Txt>
+                <Txt>{rescanTitle}</Txt>
 
                 {/* The result stays until the next rescan replaces it, never on a timer. */}
                 {rescanResult ? (

@@ -23,7 +23,9 @@ use veloq_link::driver::{Away, Driver, Options, Progress};
 use veloq_link::endpoints::Endpoints;
 use veloq_link::request::{MIN_PROTOCOL_VERSION, PROTOCOL_VERSION};
 use veloq_link::stun::Stun;
-use veloq_link_example::flow::{Reconnect, Settings, pair_asking, pair_by_code, reconnect};
+use veloq_link_example::flow::{
+    Reconnect, Settings, browse, pair_asking, pair_by_code, reconnect_kept,
+};
 use veloq_link_example::saved::Saved;
 use veloq_link_example::ws::WsRelay;
 
@@ -152,6 +154,7 @@ fn settings(reach: &Reach, kept: Option<SocketAddr>) -> Result<Settings, String>
         phone_address: reach.address,
         direct_only: reach.direct_only,
         direct_wait: veloq_link_example::flow::DIRECT_WAIT,
+        discover_wait: veloq_link_example::flow::DISCOVER_WAIT,
         endpoints,
     })
 }
@@ -401,7 +404,12 @@ fn open(
     let mut shown: Option<PyErr> = None;
     let opened = py.detach(|| -> Result<Opened, String> {
         let saved = Saved::load(&state)?;
-        let settings = settings(&reach, saved.as_ref().and_then(|saved| saved.phone_address))?;
+        let settings = settings(
+            &reach,
+            saved
+                .as_ref()
+                .and_then(|saved| saved.phone_addresses.first().copied()),
+        )?;
         let mut relay = WsRelay {
             base: settings.endpoints.relay_base().into(),
         };
@@ -412,9 +420,11 @@ fn open(
         };
         match saved {
             Some(mut saved) => {
+                let before = saved.phone_addresses.clone();
                 let (connection, hello) =
-                    reconnect(&mut relay, &settings, &saved).map_err(|e| e.to_string())?;
-                if saved.keep(&hello) {
+                    reconnect_kept(&mut relay, &settings, &mut saved, &mut browse)
+                        .map_err(|e| e.to_string())?;
+                if saved.phone_addresses != before {
                     saved.save(&state)?;
                 }
                 Ok(Opened {

@@ -11,6 +11,7 @@ import { useTheme } from '@/shared/app';
 import { markedRowStyle } from './Card';
 import { PressTarget } from './PressTarget';
 import { colors, darkColors, layout, spacing, typography, stroke } from '@/theme';
+import { Stack } from '@/shared/ui/Stack';
 
 /** A cell's text with a colour dot ahead of it; the dot is drawn only and the text is what is read. */
 interface DataTableDotCell {
@@ -146,12 +147,12 @@ export function DataTable({
         );
       }
       return (
-        <View key={i} style={[styles.dotCell, weight(i)]}>
+        <Stack key={i} row gap="xs" style={weight(i)}>
           <Dot color={cell.dot} testID={`${row.key}-dot`} />
           <FitText maxFontSizeMultiplier={DENSE_TEXT_SCALE} style={[style, styles.dotText]}>
             {cell.text}
           </FitText>
-        </View>
+        </Stack>
       );
     });
 
@@ -231,11 +232,6 @@ const styles = StyleSheet.create({
     ...typography.bodySmall,
     flex: 1,
     fontVariant: ['tabular-nums'],
-  },
-  dotCell: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
   // The text fills what the dot leaves, so it shrinks inside its own box.
   dotText: {

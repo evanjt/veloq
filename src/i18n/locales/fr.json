@@ -3806,6 +3806,7 @@
     "stunLabel": "Serveur STUN",
     "stunHint": "Sous la forme hôte:port. Laissez vide pour utiliser celui de Veloq.",
     "endpointsSave": "Enregistrer les adresses",
+    "advancedTitle": "Avancé",
     "none": "Aucun",
     "linkedCount_one": "{{count}} associé",
     "linkedCount_other": "{{count}} associés",
@@ -3874,6 +3875,8 @@
     "noConnections": "Aucune connexion pour l'instant",
     "thisNetwork": "Ce réseau",
     "internet": "Internet",
+    "routeDirect": "En direct sur ce réseau",
+    "routeRelay": "Par le relais",
     "changesTitle": "Modifications",
     "kindTool": "Outil informatique",
     "clientOn": "{{browser}} sur {{os}}",
@@ -4795,7 +4798,18 @@
         "badAddress": "Saisissez une adresse et un port, par exemple 192.0.2.10:29170.",
         "directOnly": "Se connecter uniquement en direct",
         "directOnlyNote": "La page ne contacte jamais le serveur d'assistance de Veloq et ne joindra pas le téléphone depuis un autre réseau.",
-        "ownHostNote": "Cette page est servie depuis une autre adresse que le site Veloq. Un navigateur conserve son association par adresse, donc celle-ci démarre sans association et doit être associée de nouveau au téléphone."
+        "ownHostNote": "Cette page est servie depuis une autre adresse que le site Veloq. Un navigateur conserve son association par adresse, donc celle-ci démarre sans association et doit être associée de nouveau au téléphone.",
+        "inUse": {
+          "none": "Non connecté",
+          "direct": "Connecté directement à {{address}}",
+          "directUnknown": "Connecté directement",
+          "relay": "Connecté via le serveur d'assistance"
+        },
+        "advanced": "Avancé",
+        "kept": "Adresses conservées pour ce téléphone, essayées dans cet ordre.",
+        "keptEmpty": "Aucune adresse n'est encore conservée.",
+        "remove": "Retirer",
+        "removeAddress": "Retirer {{address}}"
       },
       "kept": {
         "browser": "Ce navigateur",

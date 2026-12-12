@@ -71,7 +71,12 @@ describe('registering past the cap', () => {
 
   it('keeps all ten verified tokens against a credential-less registration', async () => {
     global.fetch = (async () => new Response('{}')) as unknown as typeof fetch;
-    const env = { WEBHOOK_SECRET: 's', DEVICE_TOKENS: memoryKv(), OAUTH_STATES: memoryKv() };
+    const env = {
+      WEBHOOK_SECRET: 's',
+      DEVICE_TOKENS: memoryKv(),
+      OAUTH_STATES: memoryKv(),
+      REGISTER_LIMIT: { limit: async () => ({ success: true }) },
+    };
     const stored = Array.from({ length: 10 }, (_, i) => ({
       token: `ExponentPushToken[v${i}]`,
       platform: 'android',

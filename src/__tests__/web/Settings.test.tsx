@@ -45,6 +45,7 @@ const connection = (startedAt: number, endReason: string | null, thisNetwork: bo
   remoteAddress: '192.0.2.7',
   thisNetwork,
   country: thisNetwork ? null : 'CH',
+  route: thisNetwork ? 'direct' : 'relay',
   client: null,
 });
 

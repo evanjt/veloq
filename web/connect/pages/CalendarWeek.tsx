@@ -433,6 +433,8 @@ function DayColumn({
     >
       <h3 className="calendar-week-day-head">
         <TitleButton
+          inline
+          marked={today}
           data-day-heading={date}
           tabIndex={focused ? 0 : -1}
           onFocus={() => onFocusDay(date)}

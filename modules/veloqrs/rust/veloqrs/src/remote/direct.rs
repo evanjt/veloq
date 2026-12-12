@@ -31,6 +31,7 @@ use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Input, Rtc, RtcConfig};
 
 use super::DisconnectReason;
+use super::Route;
 use super::pairing::{DIRECT_PORT, DirectCredentials};
 use super::peer::{Gate, Peer, Received, Terms, Transport, Wake};
 
@@ -194,6 +195,7 @@ impl Shared {
                 .presented
                 .is_some()
                 .then(|| super::pairing::fingerprint_of(&self.cert.certificate)),
+            route: Route::Direct,
         };
         let Ok(peer) = super::peer::spawn(rtc, transport, Wake::Queue(packets.clone()), terms)
         else {

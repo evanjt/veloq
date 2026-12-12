@@ -122,8 +122,9 @@ describe('the shared components follow the web library', () => {
     )?.[1] ?? '';
   const controls = read('web/connect/ui/controls.css');
   const rule = (selector: string) =>
-    new RegExp(`${selector.replace(/[[\]().*']/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(controls)?.[1] ??
-    '';
+    new RegExp(`(?:^|\\n)${selector.replace(/[[\]().*']/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(
+      controls
+    )?.[1] ?? '';
 
   it('pads a small button from space.sm-plus and a standard one from space.md', () => {
     expect(style(<Button size="sm">Go</Button>)).toContain(

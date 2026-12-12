@@ -21,6 +21,8 @@ struct TestGate {
     /// removed while its connection comes up.
     allow_checks: Option<AtomicUsize>,
     connected: AtomicUsize,
+    /// The route each connection came up by.
+    routes: Mutex<Vec<Route>>,
     disconnected: AtomicUsize,
     /// Calls of `answer` that returned.
     answered: AtomicUsize,
@@ -36,6 +38,7 @@ impl TestGate {
             pinned: Mutex::new(fingerprint.into_iter().map(String::from).collect()),
             allow_checks: None,
             connected: AtomicUsize::new(0),
+            routes: Mutex::new(Vec::new()),
             disconnected: AtomicUsize::new(0),
             answered: AtomicUsize::new(0),
             stamp: AtomicU64::new(1),
@@ -60,8 +63,15 @@ impl Gate for TestGate {
         self.answered.fetch_add(1, Ordering::SeqCst);
         reply
     }
-    fn connected(&self, _fingerprint: &str, _from: Option<SocketAddr>, _local: SocketAddr) {
+    fn connected(
+        &self,
+        _fingerprint: &str,
+        _from: Option<SocketAddr>,
+        _local: SocketAddr,
+        route: Route,
+    ) {
         self.connected.fetch_add(1, Ordering::SeqCst);
+        self.routes.lock().unwrap().push(route);
     }
     fn disconnected(&self, _fingerprint: &str, _reason: Option<DisconnectReason>) {
         self.disconnected.fetch_add(1, Ordering::SeqCst);
@@ -339,6 +349,7 @@ fn a_pinned_browser_gets_an_answer_over_the_channel() {
     assert!(opened);
     assert_eq!(joined(&replies)[&0], format!("answered {ASK}"));
     assert_eq!(gate.connected.load(Ordering::SeqCst), 1);
+    assert_eq!(*gate.routes.lock().unwrap(), [Route::Relay]);
 
     peer.stop(DisconnectReason::Disconnected);
     assert_eq!(gate.disconnected.load(Ordering::SeqCst), 1);
@@ -595,6 +606,7 @@ fn a_device_removed_while_it_connects_gets_no_byte() {
         pinned: Mutex::new(vec![browser.fingerprint.clone()]),
         allow_checks: Some(AtomicUsize::new(1)),
         connected: AtomicUsize::new(0),
+        routes: Mutex::new(Vec::new()),
         disconnected: AtomicUsize::new(0),
         answered: AtomicUsize::new(0),
         stamp: AtomicU64::new(1),

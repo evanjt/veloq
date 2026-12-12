@@ -94,7 +94,18 @@ export function SupportSection() {
             }}
           />
 
-          {offersTip ? (
+          {offersTip && !isAvailable && !purchaseSuccess ? (
+            <ActionLinkRow
+              testID="support-sponsor-button"
+              icon="wrench-outline"
+              label={t('support.tipTitle')}
+              onPress={() => {
+                if (sponsorUrl) void openExternal(sponsorUrl);
+              }}
+            />
+          ) : null}
+
+          {offersTip && (isAvailable || purchaseSuccess) ? (
             // The tip title and its choices are one block, so the divider falls between blocks.
             <View style={styles.tipBlock}>
               <Row>
@@ -103,25 +114,15 @@ export function SupportSection() {
                   {purchaseSuccess ? t('support.thankYou') : t('support.tipTitle')}
                 </Text>
               </Row>
-              {!purchaseSuccess &&
-                (isAvailable ? (
-                  <View testID="support-tip-buttons" style={styles.tipContent}>
-                    <TipButtons
-                      products={products}
-                      isPurchasing={isPurchasing}
-                      onTip={(id) => purchase(id)}
-                    />
-                  </View>
-                ) : (
-                  <ActionLinkRow
-                    testID="support-sponsor-button"
-                    icon="github"
-                    label={t('support.sponsorGitHub')}
-                    onPress={() => {
-                      if (sponsorUrl) void openExternal(sponsorUrl);
-                    }}
+              {!purchaseSuccess ? (
+                <View testID="support-tip-buttons" style={styles.tipContent}>
+                  <TipButtons
+                    products={products}
+                    isPurchasing={isPurchasing}
+                    onTip={(id) => purchase(id)}
                   />
-                ))}
+                </View>
+              ) : null}
             </View>
           ) : null}
 

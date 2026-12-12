@@ -101,6 +101,7 @@ export const MapPopup = memo(function MapPopup({
       <Card variant="floating" elevation="modal" padding="compact">
         <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
           <View style={styles.body}>
+            {/* press-area: the popup body, which opens the details of what it names */}
             <PressTarget
               testID={viewDetails?.testID}
               onPress={viewDetails?.onPress}
@@ -111,7 +112,7 @@ export const MapPopup = memo(function MapPopup({
               hitSlop={PRESS_SLOP}
               style={styles.press}
             >
-              <View style={styles.content}>
+              <Stack row>
                 <View testID="map-popup-title-block" style={styles.info}>
                   <View style={styles.titleLine}>
                     {/* The shape of NameText, on react-native's Text so the focus ref reaches the native node. */}
@@ -157,7 +158,7 @@ export const MapPopup = memo(function MapPopup({
                     <Icon name="chevron-right" size={iconSize.md} color={ink} />
                   </View>
                 ) : null}
-              </View>
+              </Stack>
             </PressTarget>
             <View testID="map-popup-header" style={styles.actions}>
               {zoom ? (
@@ -199,10 +200,6 @@ const styles = StyleSheet.create({
   },
   press: {
     minHeight: controlHeight.button,
-  },
-  content: {
-    flexDirection: 'row',
-    alignItems: 'center',
   },
   info: {
     flex: 1,

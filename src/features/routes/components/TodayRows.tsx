@@ -10,19 +10,8 @@ import type { TodayForm } from '@/types';
 import { formatDuration, formatLoad, isolateNumeric } from '@/shared/format/format';
 import { SportIcon } from '@/shared/activity/SportIcon';
 import { WorkoutStepBar } from '@/shared/ui/WorkoutStepBar';
-import {
-  themePalette,
-  colors,
-  darkColors,
-  iconSize,
-  layout,
-  opacity,
-  spacing,
-  typography,
-  stroke,
-} from '@/theme';
-import { PressTarget, Dot, Stack, Txt } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
+import { colors, darkColors, iconSize, opacity, spacing, typography, stroke } from '@/theme';
+import { Dot, Row, Stack, Txt } from '@/shared/ui';
 import { navigateTo } from '@/shared/app/navigation';
 import { Card } from '@/shared/ui/Card';
 import { RowDivider } from '@/shared/ui/RowGroup';
@@ -182,25 +171,23 @@ const SectionPrRow = React.memo(function SectionPrRow({
   isDark: boolean;
 }) {
   const { t } = useTranslation();
+  const label = t('todayBanner.prCountThisWeek', {
+    count,
+    defaultValue: '{{count}} section PRs this week',
+  });
 
   return (
     <View style={[styles.sectionsContainer, isDark && styles.sectionsContainerDark]}>
-      {/* press-area: a list row */}
-      <PressTarget
-        style={styles.prSummaryRow}
-        onPress={() => navigateTo('/insights?tab=sections')}
-        accessibilityRole="button"
+      <Row
+        behaviour="navigate"
+        inset="none"
+        icon="trophy-outline"
         testID="insights-section-pr-row"
+        onPress={() => navigateTo('/insights?tab=sections')}
+        accessibilityLabel={label}
       >
-        <Icon name="trophy-outline" size={iconSize.sm} color={themePalette(isDark).achievement} />
-        <Text style={[styles.prSummaryText, isDark && styles.prGoldDark]}>
-          {t('todayBanner.prCountThisWeek', {
-            count,
-            defaultValue: '{{count}} section PRs this week',
-          })}
-        </Text>
-        <Icon name="chevron-right" size={iconSize.sm} color={themePalette(isDark).achievement} />
-      </PressTarget>
+        <Text style={[styles.prSummaryText, isDark && styles.prGoldDark]}>{label}</Text>
+      </Row>
     </View>
   );
 });
@@ -244,12 +231,6 @@ const styles = StyleSheet.create({
   },
   sectionsContainerDark: {
     borderTopColor: darkColors.border,
-  },
-  prSummaryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    minHeight: layout.minTapTarget,
   },
   prSummaryText: {
     flex: 1,

@@ -88,10 +88,18 @@ const DIRECT = 'direct';
 const DIRECT_ONLY = 'directOnly';
 /** The key of the athlete's switch for keeping a copy; absent means on. */
 const KEEP_COPY = 'keepCopy';
-const PHONE_ADDRESS = 'phoneAddress';
+/** The address kept before the list, read once into the list and then dropped. */
+const LEGACY_PHONE_ADDRESS = 'phoneAddress';
+const PHONE_ADDRESSES = 'phoneAddresses';
+/** How many phone addresses the page keeps, newest first. */
+const KEPT_ADDRESSES = 5;
 
 /** What the athlete sets for a direct link, as the settings read it. */
 export type LinkSettings = { direct: boolean; directOnly: boolean; address: PhoneAddress | null };
+
+/** Whether two kept addresses name the same address and port. */
+const sameAddress = (a: PhoneAddress, b: PhoneAddress) =>
+  a.address === b.address && a.port === b.port;
 
 /** What the lost-link key holds. */
 type LostLink = { previous: string | null };
@@ -321,6 +329,10 @@ export interface Session {
     directOnly: boolean;
     address: string;
   }) => Promise<'saved' | 'badAddress'>;
+  /** The kept phone addresses, newest first, for the link pane to list. */
+  keptAddresses: () => Promise<PhoneAddress[]>;
+  /** Drop one kept address, so the next start does not try it. */
+  forgetAddress: (address: PhoneAddress) => Promise<void>;
   /** Try the phone now rather than when the wait ends, from waiting, connecting or an update. */
   retry: () => void;
   /** Ask the phone for a notification the athlete sees, from waiting; one request for each call. */
@@ -533,6 +545,8 @@ export function createSession(env: Environment): Session {
   /** The heartbeat of `socket`, running from its open until it leaves the relay room. */
   let heartbeat: HeartbeatWatcher | null = null;
   let peer: RTCPeerConnection | null = null;
+  /** The direct connections dialled together, until one opens. */
+  let candidates: RTCPeerConnection[] = [];
   let channel: RTCDataChannel | null = null;
   let client: Client | null = null;
   let timers: unknown[] = [];
@@ -682,7 +696,8 @@ export function createSession(env: Environment): Session {
         await env.keys.drop(LOST_LINK);
         await env.keys.drop(DIRECT);
         await env.keys.drop(DIRECT_ONLY);
-        await env.keys.drop(PHONE_ADDRESS);
+        await env.keys.drop(PHONE_ADDRESSES);
+        await env.keys.drop(LEGACY_PHONE_ADDRESS);
         break;
       case 'leaveRelay':
         leaveRelay();
@@ -772,13 +787,42 @@ export function createSession(env: Environment): Session {
     return found;
   }
 
+  /** The kept addresses, newest first. A page that kept one under the old key reads it as a list of one. */
+  async function keptAddresses(): Promise<PhoneAddress[]> {
+    const list = await env.keys.read<PhoneAddress[]>(PHONE_ADDRESSES);
+    if (list) return list;
+    const old = await env.keys.read<PhoneAddress>(LEGACY_PHONE_ADDRESS);
+    if (!old) return [];
+    await env.keys.write(PHONE_ADDRESSES, [old]);
+    await env.keys.drop(LEGACY_PHONE_ADDRESS);
+    return [old];
+  }
+
+  /** Put `address` first in the kept list, drop its repeat and keep the newest five. */
+  async function keepAddress(address: PhoneAddress) {
+    const rest = (await keptAddresses()).filter((kept) => !sameAddress(kept, address));
+    await env.keys.write(PHONE_ADDRESSES, [address, ...rest].slice(0, KEPT_ADDRESSES));
+  }
+
   /**
-   * How the page tries the phone now: the kept address when the athlete has
-   * direct connection on and an address is kept, else not at all.
+   * Recompute how the page tries the phone, and replace a code on screen made for the other
+   * route.
+   */
+  async function linkChanged() {
+    directKept = await directMode();
+    const { state } = snapshot;
+    if (state.name === 'inviting' && !!state.invitation.presented !== !!directKept) {
+      dispatch({ type: 'reinvite' });
+    }
+  }
+
+  /**
+   * How the page tries the phone now: the kept addresses unless the athlete
+   * turned direct connection off, and not at all with none kept.
    */
   async function directMode(): Promise<DirectMode | undefined> {
-    if (!(await env.keys.read<boolean>(DIRECT))) return undefined;
-    if (!(await env.keys.read<PhoneAddress>(PHONE_ADDRESS))) return undefined;
+    if ((await env.keys.read<boolean>(DIRECT)) === false) return undefined;
+    if ((await keptAddresses()).length === 0) return undefined;
     return (await env.keys.read<boolean>(DIRECT_ONLY)) ? 'only' : 'first';
   }
 
@@ -952,6 +996,7 @@ export function createSession(env: Environment): Session {
    * browser refuses are all the address failing.
    */
   async function offerDirect() {
+    closeCandidates();
     peer?.close();
     const mine = generation;
     const failed = () => mine === generation && dispatch({ type: 'directFailed' });
@@ -959,36 +1004,87 @@ export function createSession(env: Environment): Session {
     if (state.name !== 'connecting') return;
     const phone = state.phone;
     const kept = await env.keys.read<Uint8Array<ArrayBuffer>>('roomSecret');
-    const address = await env.keys.read<PhoneAddress>(PHONE_ADDRESS);
+    const addresses = await keptAddresses();
     if (mine !== generation) return;
-    if (!kept || !address) {
+    if (!kept || addresses.length === 0) {
       failed();
       return;
     }
-    const made = new env.RTCPeerConnection(directPeerConfiguration(certificate));
-    peer = made;
-    attachChannel(made, mine);
+    let winner: RTCPeerConnection | null = null;
+    let lost = 0;
+    const lose = () => {
+      lost++;
+      if (!winner && lost === addresses.length) failed();
+    };
+    candidates = addresses
+      .map((address) => {
+        const made = new env.RTCPeerConnection(directPeerConfiguration(certificate));
+        const opened = made.createDataChannel('veloq');
+        const own = () => mine === generation && peer === made;
+        const asking = createClient(
+          opened,
+          () => own() && dispatch({ type: 'mismatch' }),
+          () => own() && refresh(),
+          (reason) => own() && dispatch({ type: 'farewell', reason }),
+          () => own() && dispatch({ type: 'stale' })
+        );
+        opened.onopen = () => {
+          if (mine !== generation || winner) return;
+          winner = made;
+          peer = made;
+          channel = opened;
+          client = asking;
+          closeCandidates(made);
+          void keepAddress(address);
+          dispatch({ type: 'open' });
+        };
+        opened.onclose = () => {
+          if (winner === made) own() && dispatch({ type: 'drop' });
+          else if (!winner) lose();
+        };
+        made.onconnectionstatechange = () => {
+          if (mine !== generation || made.connectionState !== 'failed') return;
+          if (winner === made) {
+            dispatch({ type: 'drop', cause: 'unreachable' });
+          } else if (!winner) {
+            lose();
+          }
+        };
+        return { made, address };
+      })
+      .map(({ made, address }) => {
+        void (async () => {
+          try {
+            const local = await made.createOffer();
+            await made.setLocalDescription(local);
+            const credentials = await directCredentials(kept, browserFingerprint, phone);
+            const sdp = directDescription(
+              credentials,
+              phone,
+              address.address,
+              address.port,
+              offerMid(local.sdp ?? '')
+            );
+            await made.setRemoteDescription({ type: 'answer', sdp });
+            if (mine === generation && !winner && made === peer) {
+              dispatch({ type: 'answered', fingerprint: answerFingerprint(sdp) });
+            }
+          } catch {
+            if (!winner) lose();
+          }
+        })();
+        return made;
+      });
+    peer = candidates[0] ?? null;
     later(DIRECT_LIMIT_MS, () => {
-      if (peer === made && snapshot.state.name === 'connecting') failed();
+      if (!winner && snapshot.state.name === 'connecting') failed();
     });
-    try {
-      const local = await made.createOffer();
-      await made.setLocalDescription(local);
-      const credentials = await directCredentials(kept, browserFingerprint, phone);
-      const sdp = directDescription(
-        credentials,
-        phone,
-        address.address,
-        address.port,
-        offerMid(local.sdp ?? '')
-      );
-      await made.setRemoteDescription({ type: 'answer', sdp });
-      if (mine === generation) {
-        dispatch({ type: 'answered', fingerprint: answerFingerprint(sdp) });
-      }
-    } catch {
-      failed();
-    }
+  }
+
+  /** Close every address still being tried, except `keep`. */
+  function closeCandidates(keep?: RTCPeerConnection) {
+    for (const made of candidates) if (made !== keep) made.close();
+    candidates = [];
   }
 
   /**
@@ -1009,7 +1105,7 @@ export function createSession(env: Environment): Session {
       mine === generation &&
       snapshot.state.name === 'inviting' &&
       dispatch({ type: 'directFailed' });
-    const address = await env.keys.read<PhoneAddress>(PHONE_ADDRESS);
+    const [address] = await keptAddresses();
     if (mine !== generation) return;
     if (!address) {
       failed();
@@ -1113,7 +1209,7 @@ export function createSession(env: Environment): Session {
       });
       if (answer && mine === generation) {
         // The address is kept on every connection, so the next start can try it first.
-        if (answer.direct) await env.keys.write(PHONE_ADDRESS, answer.direct);
+        if (answer.direct) await keepAddress(answer.direct);
         dispatch({
           type: 'hello',
           protocol: answer.protocol,
@@ -1170,6 +1266,7 @@ export function createSession(env: Environment): Session {
     timers = [];
     client?.hangUp();
     channel?.close();
+    closeCandidates();
     peer?.close();
     stopHeartbeat();
     socket?.close();
@@ -1244,9 +1341,9 @@ export function createSession(env: Environment): Session {
     },
     async linkSettings() {
       return {
-        direct: (await env.keys.read<boolean>(DIRECT)) === true,
+        direct: (await env.keys.read<boolean>(DIRECT)) !== false,
         directOnly: (await env.keys.read<boolean>(DIRECT_ONLY)) === true,
-        address: (await env.keys.read<PhoneAddress>(PHONE_ADDRESS)) ?? null,
+        address: (await keptAddresses())[0] ?? null,
       };
     },
     async setLinkSettings({ direct, directOnly, address }) {
@@ -1255,14 +1352,17 @@ export function createSession(env: Environment): Session {
       if (typed !== '' && !parsed) return 'badAddress';
       await env.keys.write(DIRECT, direct);
       await env.keys.write(DIRECT_ONLY, direct && directOnly);
-      if (parsed) await env.keys.write(PHONE_ADDRESS, parsed);
-      directKept = await directMode();
-      // A code on screen made for the other route is replaced by one for this.
-      const { state } = snapshot;
-      if (state.name === 'inviting' && !!state.invitation.presented !== !!directKept) {
-        dispatch({ type: 'reinvite' });
-      }
+      if (parsed) await keepAddress(parsed);
+      await linkChanged();
       return 'saved';
+    },
+    keptAddresses,
+    async forgetAddress(address) {
+      await env.keys.write(
+        PHONE_ADDRESSES,
+        (await keptAddresses()).filter((kept) => !sameAddress(kept, address))
+      );
+      await linkChanged();
     },
     wakePhone: () => wake('press'),
     retry: () =>

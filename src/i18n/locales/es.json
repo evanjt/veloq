@@ -3806,6 +3806,7 @@
     "stunLabel": "Servidor STUN",
     "stunHint": "Como host:puerto. Déjalo vacío para usar el de Veloq.",
     "endpointsSave": "Guardar direcciones",
+    "advancedTitle": "Avanzado",
     "none": "Ninguno",
     "linkedCount_one": "{{count}} vinculado",
     "linkedCount_other": "{{count}} vinculados",
@@ -3874,6 +3875,8 @@
     "noConnections": "Aún no hay conexiones",
     "thisNetwork": "Esta red",
     "internet": "Internet",
+    "routeDirect": "Directa en esta red",
+    "routeRelay": "A través del relé",
     "changesTitle": "Cambios",
     "kindTool": "Herramienta de ordenador",
     "clientOn": "{{browser}} en {{os}}",
@@ -4795,7 +4798,18 @@
         "badAddress": "Escribe una dirección y un puerto, por ejemplo 192.0.2.10:29170.",
         "directOnly": "Conectar solo directamente",
         "directOnlyNote": "La página nunca contacta con el servidor auxiliar de Veloq y no llegará al teléfono desde otra red.",
-        "ownHostNote": "Esta página se sirve desde una dirección distinta a la del sitio de Veloq. Un navegador guarda su vínculo por dirección, así que esta empieza sin vincular y debe vincularse de nuevo al teléfono."
+        "ownHostNote": "Esta página se sirve desde una dirección distinta a la del sitio de Veloq. Un navegador guarda su vínculo por dirección, así que esta empieza sin vincular y debe vincularse de nuevo al teléfono.",
+        "inUse": {
+          "none": "Sin conexión",
+          "direct": "Conectado directamente a {{address}}",
+          "directUnknown": "Conectado directamente",
+          "relay": "Conectado a través del servidor auxiliar"
+        },
+        "advanced": "Avanzado",
+        "kept": "Direcciones guardadas para este teléfono, probadas en este orden.",
+        "keptEmpty": "Todavía no hay ninguna dirección guardada.",
+        "remove": "Quitar",
+        "removeAddress": "Quitar {{address}}"
       },
       "kept": {
         "browser": "Este navegador",

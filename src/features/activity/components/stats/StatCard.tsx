@@ -3,16 +3,15 @@
  */
 
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { chartStreamColour, minTapTarget, spacing } from '@/theme';
 import {
-  chartStreamColour,
-  minTapTarget,
-  spacing,
-  stroke,
-  themedStyles,
-  type Palette,
-} from '@/theme';
-import { composeAccessibilityLabel, PressTarget, printedStatValue, StatTile } from '@/shared/ui';
+  composeAccessibilityLabel,
+  Divider,
+  PressTarget,
+  printedStatValue,
+  StatTile,
+} from '@/shared/ui';
 
 import type { StatDetail } from './types';
 
@@ -30,43 +29,43 @@ export const StatCard = React.memo(function StatCard({
   onPress,
   width = '100%',
 }: StatCardProps) {
-  const styles = themedStyles(makeStyles, isDark);
   return (
-    <PressTarget
-      testID="stat-row"
-      accessibilityRole="button"
-      accessibilityLabel={composeAccessibilityLabel(
-        stat.title,
-        printedStatValue(stat.value, stat.unit),
-        stat.context
-      )}
-      onPress={() => onPress(stat)}
-      style={[styles.row, { width }]}
-    >
-      {/* A stream measure carries the dot that keys it to its chart line. */}
-      <StatTile
-        label={stat.title}
-        value={stat.value}
-        unit={stat.unit}
-        layout="row"
-        size="sm"
-        figures="tabular"
-        keyColor={stat.stream ? chartStreamColour(stat.stream, isDark) : undefined}
-        keyTestID={stat.stream ? 'stat-key-dot' : undefined}
-        caption={stat.context}
-        accessible={false}
-      />
-    </PressTarget>
+    <View style={{ width }}>
+      {/* press-area: a stat card that opens its chart */}
+      <PressTarget
+        testID="stat-row"
+        accessibilityRole="button"
+        accessibilityLabel={composeAccessibilityLabel(
+          stat.title,
+          printedStatValue(stat.value, stat.unit),
+          stat.context
+        )}
+        onPress={() => onPress(stat)}
+        style={styles.row}
+      >
+        {/* A stream measure carries the dot that keys it to its chart line. */}
+        <StatTile
+          label={stat.title}
+          value={stat.value}
+          unit={stat.unit}
+          layout="row"
+          size="sm"
+          figures="tabular"
+          keyColor={stat.stream ? chartStreamColour(stat.stream, isDark) : undefined}
+          keyTestID={stat.stream ? 'stat-key-dot' : undefined}
+          caption={stat.context}
+          accessible={false}
+        />
+      </PressTarget>
+      <Divider />
+    </View>
   );
 });
 
-const makeStyles = (palette: Palette) =>
-  StyleSheet.create({
-    row: {
-      minHeight: minTapTarget,
-      justifyContent: 'center',
-      paddingHorizontal: spacing.xs,
-      borderBottomWidth: stroke.hairline,
-      borderBottomColor: palette.border,
-    },
-  });
+const styles = StyleSheet.create({
+  row: {
+    minHeight: minTapTarget,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xs,
+  },
+});

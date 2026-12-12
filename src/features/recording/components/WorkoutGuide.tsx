@@ -13,6 +13,8 @@ import {
   formatTarget,
   type PlanLine,
 } from '@/features/recording/lib/planFollow';
+import { Stack } from '@/shared/ui/Stack';
+import { FitText } from '@/shared/ui/FitText';
 
 interface WorkoutGuideProps {
   isMetric: boolean;
@@ -80,35 +82,33 @@ function WorkoutGuideInner({
           {t('recording.workoutComplete', 'Plan complete')}
         </Text>
       ) : (
-        <View style={styles.row}>
+        <Stack row gap="sm">
           <View style={styles.main}>
             <WorkoutStepBar
               blocks={view.bar}
               height={spacing.md + spacing.xs}
               current={follow.index}
             />
-            <View style={styles.readout}>
+            <Stack row gap="sm" align="baseline">
               {countdown != null && (
                 <Text testID={countdownId} style={[styles.amount, { color: accent }]}>
                   {countdown}
                 </Text>
               )}
-              <Text
+              <FitText
                 testID="workout-current-step"
-                numberOfLines={1}
                 style={[styles.target, { color: textPrimary }]}
               >
                 {line ? line.text || lineSummary(line, isMetric) : ''}
-              </Text>
-            </View>
+              </FitText>
+            </Stack>
             {target !== '' && (
-              <Text
+              <FitText
                 testID="workout-current-target"
-                numberOfLines={1}
                 style={[styles.caption, { color: textSecondary }]}
               >
                 {target}
-              </Text>
+              </FitText>
             )}
           </View>
           <IconButton
@@ -120,7 +120,7 @@ function WorkoutGuideInner({
           >
             <IconButton.Glyph name="skip-next" size={iconSize.md} />
           </IconButton>
-        </View>
+        </Stack>
       )}
     </View>
   );
@@ -135,18 +135,8 @@ const styles = StyleSheet.create({
     maxHeight: STRIP_MAX_HEIGHT,
     overflow: 'hidden',
   },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
   main: {
     flex: 1,
-  },
-  readout: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: spacing.sm,
   },
   caption: {
     ...typography.caption,

@@ -29,10 +29,9 @@ import { scatterStanding, scatterStandingText } from '@/features/routes/lib/scat
 import { iconSize, layout, type Palette, spacing, themedStyles, typography } from '@/theme';
 import type { ActivityType, PerformanceDataPoint } from '@/types';
 import type { FfiRecordStep } from 'veloqrs';
-import { Button, Divider, IconButton, Stack, Txt } from '@/shared/ui';
+import { Button, Divider, IconButton, Row, Stack, Txt } from '@/shared/ui';
 import { accessibleActions } from '@/shared/ui/accessibleActions';
 import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
-import { PressTarget } from '@/shared/ui/PressTarget';
 import { Icon } from '@/shared/ui/Icon';
 import { NameText } from '@/shared/ui/NameText';
 
@@ -160,17 +159,16 @@ export function SelectedAttemptCard({
       onPress: () => onExcludeActivity(activityId),
     });
   }
-  const rowActions = accessibleActions(
-    menu
-      .filter((entry) => entry.disabled !== true)
-      .map((entry) => ({ name: entry.key, label: entry.label, run: entry.onPress }))
-  );
+  const rowActionList = menu
+    .filter((entry) => entry.disabled !== true)
+    .map((entry) => ({ name: entry.key, label: entry.label, run: entry.onPress }));
+  const rowActions = accessibleActions(rowActionList);
   const isCompared = activityId === comparedActivityId;
   const showCompare = onCompare !== undefined && canAct;
   const hasLine = mapCard !== null || showCompare || menu.length > 0;
 
   const summaryRow = (
-    <Stack row align="start" justify="between" gap="sm">
+    <Stack row fill align="start" justify="between" gap="sm">
       <View style={styles.left}>
         <View style={styles.nameRow}>
           {isThisActivity ? (
@@ -201,14 +199,6 @@ export function SelectedAttemptCard({
           </Txt>
         ) : null}
       </View>
-      {canOpen ? (
-        <Icon
-          testID="selected-attempt-chevron"
-          name="chevron-right"
-          size={iconSize.md}
-          color={styles.chevron.color}
-        />
-      ) : null}
     </Stack>
   );
 
@@ -217,17 +207,16 @@ export function SelectedAttemptCard({
       <Divider space="sm" />
       <View testID="selected-attempt-card" style={styles.card}>
         {canOpen ? (
-          <PressTarget
+          <Row
+            behaviour="navigate"
+            inset="none"
             testID="selected-attempt-open"
-            accessible
             accessibilityLabel={`${summary}, ${t('sections.attemptOpen')}`}
-            {...rowActions}
-            accessibilityRole="button"
+            actions={rowActionList}
             onPress={() => openDetail({ kind: 'activity', id: activityId })}
-            style={styles.openRow}
           >
             {summaryRow}
-          </PressTarget>
+          </Row>
         ) : (
           <View
             testID="selected-attempt-open"
@@ -278,7 +267,7 @@ export function SelectedAttemptCard({
                     accessibilityLabel={t('activity.moreActions')}
                     onPress={() => setMenuOpen(true)}
                   >
-                    <Icon name="dots-vertical" size={iconSize.md} color={styles.chevron.color} />
+                    <IconButton.Glyph name="dots-vertical" />
                   </IconButton>
                 </MenuPopup>
               </View>
@@ -323,9 +312,6 @@ const makeStyles = (palette: Palette) =>
     openRow: {
       minHeight: layout.minTapTarget,
       justifyContent: 'center',
-    },
-    chevron: {
-      color: palette.iconSecondary,
     },
     actions: {
       marginTop: spacing.sm,

@@ -169,3 +169,34 @@ def test_a_kept_pairing_reconnects_with_no_code_shown(engine):
             return await phone.feed.page(limit=1)
 
     assert asyncio.run(twice())["cards"] == []
+
+
+def test_a_dead_kept_address_ahead_of_the_live_one_still_connects_with_no_relay(engine):
+    """The kept addresses are dialled together, so a dead one first costs nothing."""
+    import json
+
+    from veloq_link import connect
+    from veloq_link._link import LinkError
+
+    async def pair_then_reconnect():
+        async with await connect(
+            address=engine.address, show=lambda kind, text: engine.command(f"invite {text}")
+        ) as phone:
+            await phone.feed.page(limit=1)
+
+        state = Path(os.environ["VELOQ_LINK_STATE"])
+        kept = json.loads(state.read_text())
+        kept.pop("phoneAddress", None)
+        kept["phoneAddresses"] = ["192.0.2.1:9", engine.address]
+        state.write_text(json.dumps(kept))
+
+        async with await connect(direct_only=True) as phone:
+            page = await phone.feed.page(limit=1)
+        return page, json.loads(state.read_text())["phoneAddresses"]
+
+    try:
+        page, kept = asyncio.run(pair_then_reconnect())
+    except LinkError as error:
+        pytest.fail(f"a live kept address behind a dead one was not reached: {error}")
+    assert page["cards"] == []
+    assert kept[0] == engine.address

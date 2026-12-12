@@ -102,6 +102,7 @@ jest.mock('veloqrs', () =>
           pairingAsk: jest.fn(),
           confirmPairingGranting: jest.fn(),
           cancelPairing: jest.fn(),
+          directAddress: jest.fn(),
         },
       }),
     () =>
@@ -277,6 +278,11 @@ async function askSheet() {
   );
 }
 
+/** Open the collapsed Advanced section, where the tuning controls sit. */
+async function openAdvanced(tree: Pick<Awaited<ReturnType<typeof render>>, 'getByTestId'>) {
+  await act(async () => fireEvent.press(tree.getByTestId('remote-link-advanced')));
+}
+
 async function scan(tree: Awaited<ReturnType<typeof render>>, data: string) {
   await act(async () => fireEvent.press(tree.getByTestId('remote-link-link')));
   const handler = camera.props.onBarcodeScanned;
@@ -420,6 +426,7 @@ describe('LinkedDevices', () => {
       held.relay = 'wss://relay.example.test/rooms/';
       held.stun = '203.0.113.9:3478';
       const tree = await render(<LinkedDevices />);
+      await openAdvanced(tree);
       expect(tree.getByTestId('remote-link-relay').props.value).toBe(
         'wss://relay.example.test/rooms/'
       );
@@ -428,6 +435,7 @@ describe('LinkedDevices', () => {
 
     it('sets the relay and STUN through the engine, a blank one meaning the default', async () => {
       const tree = await render(<LinkedDevices />);
+      await openAdvanced(tree);
       await act(async () =>
         fireEvent.changeText(
           tree.getByTestId('remote-link-relay'),
@@ -447,6 +455,7 @@ describe('LinkedDevices', () => {
         throw { tag: 'ParseError', inner: { msg: 'relay must start with wss://' } };
       });
       const tree = await render(<LinkedDevices />);
+      await openAdvanced(tree);
       await act(async () =>
         fireEvent.changeText(tree.getByTestId('remote-link-relay'), 'ftp://x/')
       );
@@ -513,6 +522,95 @@ describe('LinkedDevices', () => {
       expect(within(rows[1]!).getByText(/remoteLink\.internet/)).toBeTruthy();
       expect(within(rows[1]!).getByText(/203\.0\.113\.9/)).toBeTruthy();
       expect(within(rows[1]!).getByText(/remoteLink\.endReason\.backgrounded/)).toBeTruthy();
+    });
+
+    it('keeps the direct switch and the relay and STUN fields under a collapsed Advanced', async () => {
+      const tree = await render(<LinkedDevices />);
+      expect(tree.queryByTestId('remote-link-direct')).toBeNull();
+      expect(tree.queryByTestId('remote-link-relay')).toBeNull();
+      expect(tree.queryByTestId('remote-link-stun')).toBeNull();
+      expect(tree.getByTestId('remote-link-advanced').props.accessibilityState).toMatchObject({
+        expanded: false,
+      });
+
+      await openAdvanced(tree);
+      expect(tree.getByTestId('remote-link-direct')).toBeTruthy();
+      expect(tree.getByTestId('remote-link-relay')).toBeTruthy();
+      expect(tree.getByTestId('remote-link-stun')).toBeTruthy();
+    });
+
+    it('says how each device last reached the phone and from which address', async () => {
+      held.devices = [LAPTOP, TABLET, IDLE];
+      const lastConnection: Record<string, unknown> = {
+        '7': {
+          deviceId: '7',
+          startedAt: 1_700_000_300,
+          endedAt: undefined,
+          endReason: undefined,
+          remoteAddress: '203.0.113.9',
+          thisNetwork: false,
+          country: undefined,
+          route: 'relay',
+          client: undefined,
+        },
+        '8': {
+          deviceId: '8',
+          startedAt: 1_700_000_200,
+          endedAt: 1_700_000_250,
+          endReason: 'closed',
+          remoteAddress: '198.51.100.20',
+          thisNetwork: true,
+          country: undefined,
+          route: 'direct',
+          client: undefined,
+        },
+      };
+      held.connections = (id) => (lastConnection[id] ? [lastConnection[id]] : []);
+
+      const list = await render(<LinkedDevices />);
+      expect(
+        within(list.getByTestId('linked-device-7')).getByText('remoteLink.routeRelay · 203.0.113.9')
+      ).toBeTruthy();
+      expect(
+        within(list.getByTestId('linked-device-8')).getByText(
+          'remoteLink.routeDirect · 198.51.100.20'
+        )
+      ).toBeTruthy();
+      expect(
+        within(list.getByTestId('linked-device-9')).queryByText(/remoteLink\.route/)
+      ).toBeNull();
+      list.unmount();
+
+      const relayed = await render(<LinkedDeviceScreen id="7" />);
+      expect(relayed.getByTestId('linked-device-route-7').props.children).toBe(
+        'remoteLink.routeRelay · 203.0.113.9'
+      );
+      relayed.unmount();
+      const direct = await render(<LinkedDeviceScreen id="8" />);
+      expect(direct.getByTestId('linked-device-route-8').props.children).toBe(
+        'remoteLink.routeDirect · 198.51.100.20'
+      );
+      direct.unmount();
+      const never = await render(<LinkedDeviceScreen id="9" />);
+      expect(never.queryByTestId('linked-device-route-9')).toBeNull();
+    });
+
+    it('gives only the address for a connection kept before its route was', async () => {
+      held.connections = () => [
+        {
+          deviceId: '7',
+          startedAt: 1_700_000_000,
+          endedAt: 1_700_000_100,
+          endReason: 'closed',
+          remoteAddress: '203.0.113.9',
+          thisNetwork: false,
+          country: undefined,
+          route: undefined,
+          client: undefined,
+        },
+      ];
+      const tree = await render(<LinkedDeviceScreen id="7" />);
+      expect(tree.getByTestId('linked-device-route-7').props.children).toBe('203.0.113.9');
     });
 
     it('states when a link lapses and that a connection renews it, and nothing for a watch', async () => {
@@ -1102,19 +1200,31 @@ describe('LinkedDevicesCopy', () => {
         mockRemote.directAddress.mockReturnValue({ address: '192.0.2.7', port: 49152 });
       });
 
-      vaultIt('is off on a fresh install and shows no address', () => {
-        const { getByTestId, queryByTestId } = render(<LinkedDevices />);
-        expect(getByTestId('remote-link-direct').props.accessibilityState?.checked).toBe(false);
-        expect(queryByTestId('remote-link-direct-address')).toBeNull();
+      vaultIt('is on on a fresh install', async () => {
+        const { getByTestId } = render(<LinkedDevices />);
+        await openAdvanced({ getByTestId });
+        expect(getByTestId('remote-link-direct').props.accessibilityState?.checked).toBe(true);
       });
 
-      vaultIt('keeps the setting, reconciles and shows the bound address when turned on', () => {
-        const { getByTestId, getByText } = render(<LinkedDevices />);
-        fireEvent.press(getByTestId('remote-link-direct'));
-        expect(mockSettings.setSetting).toHaveBeenCalledWith('link_direct', '1');
-        expect(remoteLink.refresh).toHaveBeenCalled();
-        expect(getByText('192.0.2.7:49152')).toBeTruthy();
+      vaultIt('stays off when the athlete turned it off', async () => {
+        mockSettings.getSetting.mockReturnValue('0');
+        const { getByTestId } = render(<LinkedDevices />);
+        await openAdvanced({ getByTestId });
+        expect(getByTestId('remote-link-direct').props.accessibilityState?.checked).toBe(false);
       });
+
+      vaultIt(
+        'keeps the setting, reconciles and shows the bound address when turned on',
+        async () => {
+          mockSettings.getSetting.mockReturnValue('0');
+          const { getByTestId, getByText } = render(<LinkedDevices />);
+          await openAdvanced({ getByTestId });
+          fireEvent.press(getByTestId('remote-link-direct'));
+          expect(mockSettings.setSetting).toHaveBeenCalledWith('link_direct', '1');
+          expect(remoteLink.refresh).toHaveBeenCalled();
+          expect(getByText('192.0.2.7:49152')).toBeTruthy();
+        }
+      );
 
       vaultIt('shows nothing while the listener is closed', () => {
         mockSettings.getSetting.mockReturnValue('1');

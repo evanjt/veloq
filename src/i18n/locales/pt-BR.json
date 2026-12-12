@@ -4480,7 +4480,18 @@
         "badAddress": "Informe um endereço e uma porta, por exemplo 192.0.2.10:29170.",
         "directOnly": "Conectar somente diretamente",
         "directOnlyNote": "A página nunca contata o servidor auxiliar do Veloq e não alcançará o telefone a partir de outra rede.",
-        "ownHostNote": "Esta página é servida de um endereço diferente do site do Veloq. Um navegador guarda seu vínculo por endereço, então esta começa sem vínculo e precisa ser vinculada ao telefone de novo."
+        "ownHostNote": "Esta página é servida de um endereço diferente do site do Veloq. Um navegador guarda seu vínculo por endereço, então esta começa sem vínculo e precisa ser vinculada ao telefone de novo.",
+        "inUse": {
+          "none": "Não conectado",
+          "direct": "Conectado diretamente a {{address}}",
+          "directUnknown": "Conectado diretamente",
+          "relay": "Conectado pelo servidor auxiliar"
+        },
+        "advanced": "Avançado",
+        "kept": "Endereços guardados para este telefone, testados nesta ordem.",
+        "keptEmpty": "Nenhum endereço guardado ainda.",
+        "remove": "Remover",
+        "removeAddress": "Remover {{address}}"
       },
       "kept": {
         "browser": "Este navegador",

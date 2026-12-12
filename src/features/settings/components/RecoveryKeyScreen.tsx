@@ -4,10 +4,11 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import * as Clipboard from 'expo-clipboard';
 
-import { Button, Card, Row, RowGroup, SectionTitle, Spinner, TextField, Txt } from '@/shared/ui';
+import { Button, Row, RowGroup, SectionTitle, Spinner, TextField, Txt } from '@/shared/ui';
 import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { colors, darkColors, layout, spacing, typography } from '@/theme';
+import { SettingsCard } from './SettingsCard';
 import { informShareFailed } from '@/shared/ui/shareFailure';
 import {
   backupKey,
@@ -217,9 +218,9 @@ export function RecoveryKeyScreen() {
   };
 
   return (
-    <View testID="recovery-key-screen" style={styles.screen}>
-      {header}
-      <Card variant="flat">
+    <View testID="recovery-key-screen" style={styles.cardScreen}>
+      <View style={styles.inset}>{header}</View>
+      <SettingsCard padding="md">
         <Text
           testID="recovery-key-groups"
           selectable
@@ -230,8 +231,8 @@ export function RecoveryKeyScreen() {
             .map((line) => line.join(' '))
             .join('\n')}
         </Text>
-      </Card>
-      <Card variant="flat" padding="none">
+      </SettingsCard>
+      <SettingsCard>
         <RowGroup>
           <Row
             testID="recovery-key-copy"
@@ -267,8 +268,8 @@ export function RecoveryKeyScreen() {
             <Txt role="body">{t('backup.recoveryKeySaveFile')}</Txt>
           </Row>
         </RowGroup>
-      </Card>
-      <View style={styles.actions}>
+      </SettingsCard>
+      <View style={[styles.actions, styles.inset]}>
         <Button
           testID="recovery-key-saved"
           label={t('backup.recoveryKeyIveSaved')}
@@ -298,6 +299,13 @@ const styles = StyleSheet.create({
   screen: {
     gap: spacing.md,
     padding: spacing.md,
+  },
+  cardScreen: {
+    paddingTop: spacing.md,
+  },
+  inset: {
+    marginHorizontal: layout.screenPadding,
+    marginBottom: spacing.md,
   },
   intro: { gap: spacing.sm },
   body: { ...typography.body },

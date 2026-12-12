@@ -29,6 +29,7 @@ import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { formatWeightRounded } from '@/shared/format/weight';
 import { FitText } from '@/shared/ui/FitText';
 import { ChartCardSlotProvider, OfferedAction, useOfferedSlot } from '@/shared/ui/chartCardSlot';
+import { Stack } from '@/shared/ui/Stack';
 
 /** The largest scale the figures are drawn at, which sets the card's height. */
 const BODY_MAX_SCALE = 0.6;
@@ -102,12 +103,12 @@ export const StrengthBodyDiagram = React.memo(function StrengthBodyDiagram({
       <Card variant="flat" padding="none">
         <ChartCardSlotProvider value={slot}>
           <View style={styles.body}>
-            <View style={styles.bodyHeaderLive}>
+            <Stack row gap="sm" align="baseline" justify="between">
               <Text style={[styles.bodyTitle, isDark && styles.bodyTitleDark]}>
                 {t('strength.muscleGroupVolume')}
               </Text>
               <OfferedAction action={action} />
-            </View>
+            </Stack>
             {selectedVolume ? (
               // press-area: a row that clears the selected muscle
               <PressTarget
@@ -254,12 +255,6 @@ const styles = StyleSheet.create({
   },
   bodyHeader: {
     alignItems: 'flex-start',
-  },
-  bodyHeaderLive: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
   },
   figuresPlaceholder: {
     marginTop: typography.caption.lineHeight + spacing.xs,

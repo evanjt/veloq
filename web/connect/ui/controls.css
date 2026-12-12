@@ -39,6 +39,21 @@ a:not([data-kit='button']) {
   width: 9rem;
 }
 
+[data-kit='field'][data-inline] {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+[data-kit='field'][data-inline] .mantine-Input-wrapper {
+  width: 4.5rem;
+}
+
+[data-kit='field'][data-inline] .mantine-Input-input {
+  text-align: right;
+}
+
 /* A unit sits inside the field's end, in a strip wide enough for "bpm". */
 [data-kit='field'][data-unit] {
   --input-right-section-width: 3rem;
@@ -101,6 +116,21 @@ a:not([data-kit='button']) {
   outline-offset: var(--focus-offset);
 }
 
+[data-kit='title-button'][data-inline] {
+  display: flex;
+  gap: var(--web-space-xs);
+  border: 0;
+}
+
+/* The mark is a filled chip around the content, and `aria-current` on the page says it too, so it
+   does not rest on colour alone. */
+[data-kit='title-button'][data-marked] {
+  padding: 0 var(--web-space-xxs);
+  border-radius: var(--web-radius-full);
+  background: var(--colour-action-primary);
+  color: var(--colour-text-on-fill);
+}
+
 [data-kit='title-button'][data-stretched]::after {
   content: '';
   position: absolute;
@@ -130,6 +160,11 @@ a:not([data-kit='button']) {
   border-radius: var(--web-radius-md);
   box-shadow: var(--shadow-elevated);
   color: var(--colour-text-primary);
+}
+
+[data-kit='slider'][data-slim] {
+  --slider-size: 0.25rem;
+  --slider-thumb-size: 0.875rem;
 }
 
 [data-kit='range-slider'] {

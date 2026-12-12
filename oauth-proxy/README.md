@@ -25,7 +25,7 @@ Any other path answers `404`. Outside the `/link/` routes, `OPTIONS` answers `40
 
 ## Deploy
 
-Deploy with Wrangler from this directory. `wrangler.toml` declares everything the worker binds: the KV namespaces `OAUTH_STATES` and `DEVICE_TOKENS`, the rate limiter `LINK_LIMIT`, the Durable Object classes `ROOMS` and `WAKES` (created by the `v1` migration), and the cron trigger that reads push receipts. Deploying to the account that owns those namespaces needs only the secrets below.
+Deploy with Wrangler from this directory. `wrangler.toml` declares everything the worker binds: the KV namespaces `OAUTH_STATES` and `DEVICE_TOKENS`, the rate limiters `STATE_LIMIT`, `TOKEN_LIMIT`, `REGISTER_LIMIT`, `UNREGISTER_LIMIT` and `LINK_LIMIT`, the Durable Object classes `ROOMS` and `WAKES` (created by the `v1` migration), and the cron trigger that reads push receipts. Deploying to the account that owns those namespaces needs only the secrets below.
 
 ```bash
 cd oauth-proxy

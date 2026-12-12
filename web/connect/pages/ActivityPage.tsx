@@ -417,6 +417,7 @@ export function ActivityPage(props: {
           maxRem={60}
           stackBelow={1100}
           collapsed={!showMap}
+          spaced
           first={
             <div id="activity-side">
               {showMap && props.queries ? (

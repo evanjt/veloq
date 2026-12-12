@@ -1,8 +1,8 @@
 //! A fake STUN server on loopback answers binding requests.
 
 use super::*;
-use crate::remote::DisconnectReason;
 use crate::remote::peer::{Gate, accept};
+use crate::remote::{DisconnectReason, Route};
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::thread;
@@ -19,7 +19,7 @@ impl Gate for OpenGate {
     fn answer(&self, _presented: &str, _local: &str, _request: &str) -> String {
         String::new()
     }
-    fn connected(&self, _fingerprint: &str, _from: Option<SocketAddr>, _local: SocketAddr) {}
+    fn connected(&self, _: &str, _: Option<SocketAddr>, _: SocketAddr, _: Route) {}
     fn disconnected(&self, _fingerprint: &str, _reason: Option<DisconnectReason>) {}
     fn changed(&self) -> Option<u64> {
         None

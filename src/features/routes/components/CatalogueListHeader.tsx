@@ -16,7 +16,6 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
@@ -162,13 +161,9 @@ export function CatalogueListHeader<S extends string>({
       ? `${formatDateOrDash(span.oldestDate)} - ${formatDateOrDash(span.newestDate)}`
       : null;
   const countText = (
-    <Text
-      testID={ids.countTestID}
-      numberOfLines={1}
-      style={[styles.count, isDark && styles.countDark]}
-    >
+    <Txt role="bodyCompactBold" testID={ids.countTestID}>
       {countLabel}
-    </Text>
+    </Txt>
   );
 
   return (
@@ -191,6 +186,7 @@ export function CatalogueListHeader<S extends string>({
         {spanText === null ? (
           countText
         ) : (
+          // press-area: the count and its date range, which open the range sheet
           <PressTarget
             testID={ids.spanTestID}
             accessibilityRole="button"
@@ -319,12 +315,5 @@ const styles = StyleSheet.create({
   },
   countColumn: {
     flexShrink: 0,
-  },
-  count: {
-    ...typography.bodyCompactBold,
-    color: colors.textPrimary,
-  },
-  countDark: {
-    color: darkColors.textPrimary,
   },
 });

@@ -1,11 +1,10 @@
 /**
  * The top of a section's card in its map sheet, which is what Peek shows: the name, tap to
- * rename, with Accept beside it while the section is offered, the date line, and one line of the
- * distance, the climbing, the grades, the traversals and the best time, then each direction's
- * best and average. The kept state and the lift flag are words beside the date line.
+ * rename, with Accept beside it while the section is offered, and one meta line: the date span,
+ * the distance, the climbing, the grades and the traversals, with the kept state and the lift
+ * flag as words at its end. Each direction's best and average sit under the plot, not here.
  */
 
-import type { SectionDirection } from './DirectionCue';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -16,8 +15,6 @@ import { stackStyle } from '@/shared/ui/Stack';
 import { PressTarget } from '@/shared/ui/PressTarget';
 import { Icon } from '@/shared/ui/Icon';
 import { SectionNameEditor } from './SectionNameEditor';
-import { DirectionLines } from './DirectionLines';
-import type { AttemptBasis } from '@/features/routes/lib/attemptBasis';
 import { type MaterialIconName } from '@/shared/activity/activityUtils';
 import { sectionElevation } from '@/features/routes/lib/sectionElevation';
 import {
@@ -30,7 +27,6 @@ import type { SectionActionChips } from '@/features/routes/lib/sectionActionChip
 import type { NameSaveOutcome } from '@/features/routes/lib/sectionRenameFailure';
 import { iconSize, slopToMinTapTarget, themePalette, typography } from '@/theme';
 import type { FrequentSection } from '@/types';
-import type { FfiDirectionLine } from 'veloqrs';
 import type { Period } from '@/shared/app/period';
 
 /** The separator a Peek line draws between its parts. */
@@ -51,13 +47,6 @@ interface SectionHeaderProps {
   /** The first and the last traversal in the range. */
   firstDate?: Date | null | undefined;
   lastDate?: Date | null | undefined;
-  /** Each direction's best and average, read with the attempts; a line draws once one is read. */
-  forwardLine?: FfiDirectionLine | null | undefined;
-  reverseLine?: FfiDirectionLine | null | undefined;
-  /** What the lines read as, the basis the chart plots on. */
-  basis?: AttemptBasis | undefined;
-  /** Called with the record's activity when a direction's PR is pressed. */
-  onShowRecord?: ((activityId: string, direction: SectionDirection) => void) | undefined;
   /** Which kept state shows, as `sectionActionChips` decides it. */
   chips?: SectionActionChips | undefined;
   /** Some laps of some activity are excluded, not the whole activity. */
@@ -90,10 +79,6 @@ export function SectionHeader({
   scopeRange,
   firstDate = null,
   lastDate = null,
-  forwardLine = null,
-  reverseLine = null,
-  basis = 'time',
-  onShowRecord,
   chips,
   partlyExcluded = false,
   customName,
@@ -148,55 +133,49 @@ export function SectionHeader({
           )
         }
       />
-      {dateLine || statusWords.length > 0 || section.isLift ? (
-        <View style={styles.dateRow}>
-          {dateLine ? (
-            <HeroDateLine testID="section-card-date-line">{dateLine}</HeroDateLine>
-          ) : null}
-          {statusWords.map((word) => (
-            <HeroDateLine key={word.testID} testID={word.testID} fit={false}>
+      <View style={styles.metaRow}>
+        <HeroStatsRow
+          onSurface
+          testID="section-detail-stats"
+          statTestIDs={dateLine ? ['section-card-date-line'] : []}
+          stats={[
+            ...(dateLine ? [{ text: dateLine, label: dateLine }] : []),
+            ...detailPeekStats(peek, t, isMetric),
+            ...sectionGradeStats(section, t),
+          ]}
+        />
+        {statusWords.map((word) => (
+          <HeroDateLine key={word.testID} testID={word.testID} fit={false}>
+            {PEEK_SEPARATOR}
+            {word.text}
+          </HeroDateLine>
+        ))}
+        {section.isLift ? (
+          // press-area: a status badge that clears the lift flag
+          <PressTarget
+            style={LIFT_STATE}
+            testID="section-lift-state"
+            accessibilityRole="button"
+            accessibilityLabel={t('sections.notLift')}
+            onPress={onUnflagLift}
+            disabled={!onUnflagLift}
+            hitSlop={liftStateSlop}
+          >
+            <HeroDateLine fit={false}>
               {PEEK_SEPARATOR}
-              {word.text}
+              {t('sections.liftGround')}
             </HeroDateLine>
-          ))}
-          {section.isLift ? (
-            // press-area: a status badge that clears the lift flag
-            <PressTarget
-              style={LIFT_STATE}
-              testID="section-lift-state"
-              accessibilityRole="button"
-              accessibilityLabel={t('sections.notLift')}
-              onPress={onUnflagLift}
-              disabled={!onUnflagLift}
-              hitSlop={liftStateSlop}
-            >
-              <HeroDateLine fit={false}>
-                {PEEK_SEPARATOR}
-                {t('sections.liftGround')}
-              </HeroDateLine>
-              {onUnflagLift ? (
-                <Icon
-                  name="close"
-                  size={iconSize.sm}
-                  color={palette.textSecondary}
-                  testID="section-lift-unflag"
-                />
-              ) : null}
-            </PressTarget>
-          ) : null}
-        </View>
-      ) : null}
-      <HeroStatsRow
-        onSurface
-        testID="section-detail-stats"
-        stats={[...detailPeekStats(peek, t, isMetric), ...sectionGradeStats(section, t)]}
-      />
-      <DirectionLines
-        forwardLine={forwardLine}
-        reverseLine={reverseLine}
-        basis={basis}
-        onShowRecord={onShowRecord}
-      />
+            {onUnflagLift ? (
+              <Icon
+                name="close"
+                size={iconSize.sm}
+                color={palette.textSecondary}
+                testID="section-lift-unflag"
+              />
+            ) : null}
+          </PressTarget>
+        ) : null}
+      </View>
     </HeroPeek>
   );
 }
@@ -206,9 +185,9 @@ const liftStateSlop = slopToMinTapTarget(LIFT_STATE_HEIGHT);
 const LIFT_STATE = stackStyle({ row: true, gap: 'xs' });
 
 const styles = StyleSheet.create({
-  // The date line and the kept state share one wrapping row, so a flagged or pinned section
-  // costs the peek no line of its own.
-  dateRow: {
+  // The date span, the figures and the kept state share one wrapping row under the name, so a
+  // flagged or pinned section costs the peek no line of its own.
+  metaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',

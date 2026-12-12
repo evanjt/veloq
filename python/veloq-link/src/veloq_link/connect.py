@@ -52,7 +52,9 @@ async def connect(
     `address` is the phone's direct listener as `ADDR:PORT` or `[ADDR]:PORT`, the
     one Veloq shows under Linked devices. A first QR pairing goes there with no
     relay, a reconnect tries it first, and it wins over `VELOQ_LINK_PHONE` and the
-    kept address. `relay` and `stun` name a relay and a STUN server of your own,
+    kept addresses. A reconnect tries the kept addresses together, then browses the
+    local network for the phone with the pinned fingerprint, then uses the relay.
+    Every address that worked is kept, newest first, five at most. `relay` and `stun` name a relay and a STUN server of your own,
     else `VELOQ_RELAY` and `VELOQ_STUN`. With `direct_only`, or
     `VELOQ_LINK_DIRECT_ONLY=1`, the relay is never contacted.
 

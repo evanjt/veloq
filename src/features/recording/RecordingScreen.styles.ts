@@ -1,6 +1,6 @@
 import { StyleSheet } from 'react-native';
 
-import { spacing, layout, typography, sizes, iconSize } from '@/theme';
+import { spacing, layout, typography, sizes } from '@/theme';
 
 export const styles = StyleSheet.create({
   container: {
@@ -17,11 +17,6 @@ export const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-  },
-  timerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
   },
   headerRight: {
     alignItems: 'flex-end',
@@ -77,11 +72,6 @@ export const styles = StyleSheet.create({
     position: 'absolute',
     bottom: spacing.xs,
     alignSelf: 'center',
-    width: iconSize.lg,
-    height: iconSize.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: layout.borderRadiusFull,
   },
   // Manual entry styles
   manualForm: {

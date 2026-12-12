@@ -622,7 +622,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                     {zonesPreview != null ? (
                       <>
                         <ZoneShareBar testID="activity-zones-preview" bands={zonesPreview.bands} />
-                        <Txt role="caption" tone="secondary" numberOfLines={1}>
+                        <Txt role="caption" tone="secondary">
                           {zonesPreview.caption}
                         </Txt>
                       </>

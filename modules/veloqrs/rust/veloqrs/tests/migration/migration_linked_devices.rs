@@ -10,6 +10,7 @@ use std::net::IpAddr;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
 use veloqrs::persistence::linked_devices::{self, CONNECTION_ROWS, Client};
+use veloqrs::remote::Route;
 
 const LAPTOP: &str = "sha-256 AA:BB:CC:01";
 const STRANGER: &str = "sha-256 AA:BB:CC:02";
@@ -185,10 +186,16 @@ fn a_hello_saying_whether_the_browser_keeps_a_copy_is_read_back_on_the_connectio
     let (_dir, conn) = upgraded_release_library();
     let id = linked_devices::add(&conn, "Firefox on Linux", LAPTOP, None, 1).unwrap();
     for (keeps, at) in [(Some(true), 10), (Some(false), 20), (None, 30)] {
-        let row =
-            linked_devices::open_connection(&conn, LAPTOP, home_lan(20), Some(home_lan(5)), at)
-                .unwrap()
-                .expect("a linked device has a row");
+        let row = linked_devices::open_connection(
+            &conn,
+            LAPTOP,
+            home_lan(20),
+            Some(home_lan(5)),
+            Route::Direct,
+            at,
+        )
+        .unwrap()
+        .expect("a linked device has a row");
         let client = Client {
             keeps_copy: keeps,
             ..laptop_description()
@@ -211,13 +218,90 @@ fn every_released_library_keeps_its_rows_and_opens_with_an_empty_history() {
                 .unwrap()
                 .is_empty()
         );
-        let row =
-            linked_devices::open_connection(&conn, LAPTOP, home_lan(20), Some(home_lan(5)), 10)
-                .unwrap();
+        let row = linked_devices::open_connection(
+            &conn,
+            LAPTOP,
+            home_lan(20),
+            Some(home_lan(5)),
+            Route::Direct,
+            10,
+        )
+        .unwrap();
         assert!(row.is_some(), "{}", release.name);
         let read = linked_devices::recent_connections(&conn, &id, 10).unwrap();
         assert_eq!(read[0].country, None, "{}", release.name);
+        assert_eq!(read[0].route.as_deref(), Some("direct"), "{}", release.name);
     }
+}
+
+/// Scenario: a library from before connections kept their route holds a
+/// linked browser with two connections, and is opened by this build.
+///
+/// Expected behaviour: the browser and both connections are kept as they were,
+/// each reading no route, and the next connection reads the route it came by.
+#[test]
+fn connections_from_before_the_route_column_are_kept_and_read_no_route() {
+    let _serial_state = super::serial_state();
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("routes.db");
+    let before = seed_at_version(
+        &path,
+        version_before(include_str!(
+            "../../src/migrations/m20261212_214534_linked_connection_route.sql"
+        )),
+    );
+    before
+        .execute_batch(
+            "INSERT INTO linked_devices (id, fingerprint, name, created_at, last_seen_at, kind, scope)
+             VALUES (1, 'sha-256 AA:BB:CC:01', 'Kite on Plinth', 100, 300, 'browser', 'read');
+             INSERT INTO linked_connections (device_id, started_at, ended_at, end_reason,
+                                             remote_address, this_network, country)
+             VALUES (1, 200, 250, 'closed', '198.51.100.7', 0, 'CH'),
+                    (1, 300, NULL, NULL, '203.0.113.9', 0, NULL);",
+        )
+        .expect("seed rows");
+    drop(before);
+
+    let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("open engine");
+    engine.load().expect("load");
+    drop(engine);
+
+    let conn = Connection::open(&path).expect("reopen");
+    assert_eq!(user_version(&conn), latest_version());
+    let rows = linked_devices::recent_connections(&conn, "1", 10).unwrap();
+    let kept: Vec<(f64, &str, Option<&str>, Option<&str>)> = rows
+        .iter()
+        .map(|row| {
+            (
+                row.started_at,
+                row.remote_address.as_str(),
+                row.country.as_deref(),
+                row.route.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            (300.0, "203.0.113.9", None, None),
+            (200.0, "198.51.100.7", Some("CH"), None),
+        ]
+    );
+    assert_eq!(rows[1].end_reason.as_deref(), Some("closed"));
+
+    linked_devices::open_connection(
+        &conn,
+        LAPTOP,
+        "203.0.113.10".parse::<IpAddr>().unwrap(),
+        None,
+        Route::Relay,
+        400,
+    )
+    .unwrap()
+    .expect("the browser is still linked");
+    let rows = linked_devices::recent_connections(&conn, "1", 10).unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].route.as_deref(), Some("relay"));
 }
 
 #[test]
@@ -227,9 +311,16 @@ fn a_connection_on_the_phones_subnet_is_this_network_with_its_client_and_end_rea
     let (_dir, conn) = upgraded_release_library();
     let id = linked_devices::add(&conn, "Firefox on Linux", LAPTOP, None, 1).unwrap();
 
-    let row = linked_devices::open_connection(&conn, LAPTOP, home_lan(20), Some(home_lan(5)), 100)
-        .unwrap()
-        .expect("a linked device has a row");
+    let row = linked_devices::open_connection(
+        &conn,
+        LAPTOP,
+        home_lan(20),
+        Some(home_lan(5)),
+        Route::Direct,
+        100,
+    )
+    .unwrap()
+    .expect("a linked device has a row");
     linked_devices::set_client(&conn, row, &laptop_description()).unwrap();
 
     let open = linked_devices::recent_connections(&conn, &id, 10).unwrap();
@@ -258,6 +349,7 @@ fn a_connection_from_a_public_address_is_the_internet() {
         LAPTOP,
         "203.0.113.9".parse::<IpAddr>().unwrap(),
         Some(home_lan(5)),
+        Route::Relay,
         100,
     )
     .unwrap();
@@ -276,10 +368,17 @@ fn the_fifty_first_connection_trims_the_oldest_of_that_device_only() {
     let remote = home_lan(20);
     let local = Some(home_lan(5));
 
-    linked_devices::open_connection(&conn, STRANGER, remote, local, 5).unwrap();
+    linked_devices::open_connection(&conn, STRANGER, remote, local, Route::Direct, 5).unwrap();
     for at in 0..=CONNECTION_ROWS {
-        linked_devices::open_connection(&conn, LAPTOP, remote, local, 1_000 + i64::from(at))
-            .unwrap();
+        linked_devices::open_connection(
+            &conn,
+            LAPTOP,
+            remote,
+            local,
+            Route::Direct,
+            1_000 + i64::from(at),
+        )
+        .unwrap();
     }
 
     let rows = linked_devices::recent_connections(&conn, &laptop, 100).unwrap();
@@ -300,7 +399,7 @@ fn removing_a_device_deletes_its_connections() {
     let _serial_state = super::serial_state();
     let (_dir, conn) = upgraded_release_library();
     let id = linked_devices::add(&conn, "Firefox on Linux", LAPTOP, None, 1).unwrap();
-    linked_devices::open_connection(&conn, LAPTOP, home_lan(20), None, 5).unwrap();
+    linked_devices::open_connection(&conn, LAPTOP, home_lan(20), None, Route::Direct, 5).unwrap();
     assert!(linked_devices::remove(&conn, &id).unwrap());
     let left: i64 = conn
         .query_row("SELECT COUNT(*) FROM linked_connections", [], |row| {
@@ -338,7 +437,7 @@ fn rows_a_crash_left_open_end_as_closed_when_the_service_next_starts() {
     let _serial_state = super::serial_state();
     let (_dir, conn) = upgraded_release_library();
     let id = linked_devices::add(&conn, "Firefox on Linux", LAPTOP, None, 1).unwrap();
-    linked_devices::open_connection(&conn, LAPTOP, home_lan(20), None, 5).unwrap();
+    linked_devices::open_connection(&conn, LAPTOP, home_lan(20), None, Route::Direct, 5).unwrap();
     linked_devices::close_open_connections(&conn, 50).unwrap();
     let rows = linked_devices::recent_connections(&conn, &id, 10).unwrap();
     assert_eq!(rows[0].ended_at, Some(50.0));

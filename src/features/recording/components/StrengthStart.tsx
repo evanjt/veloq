@@ -108,9 +108,7 @@ function GroupCard({
         <Text numberOfLines={2} style={[styles.names, { color: palette.textPrimary }]}>
           {names}
         </Text>
-        <Text numberOfLines={1} style={[styles.caption, { color: palette.textSecondary }]}>
-          {caption}
-        </Text>
+        <Text style={[styles.caption, { color: palette.textSecondary }]}>{caption}</Text>
       </View>
     </Row>
   );

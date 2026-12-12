@@ -3,7 +3,7 @@ import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
-import { SheetHeader } from '@/shared/ui';
+import { Divider, SheetHeader } from '@/shared/ui';
 import { colors, darkColors, layout, spacing, stroke, typography } from '@/theme';
 
 import { listBalancePairNames } from '../lib/analysis';
@@ -38,13 +38,15 @@ export function StrengthPairsInfoSheet({ isDark, onClose }: StrengthPairsInfoShe
         </Text>
         <View testID="strength-pairs-bands" style={[styles.bands, isDark && styles.bandsDark]}>
           {BAND_STATUSES.map((status) => (
-            <Text
-              key={status}
-              testID="strength-pairs-band-row"
-              style={[styles.bandRow, isDark && styles.bandRowDark]}
-            >
-              {t(balanceStatusLabelKey(status))}
-            </Text>
+            <React.Fragment key={status}>
+              <Text
+                testID="strength-pairs-band-row"
+                style={[styles.bandRow, isDark && styles.bandRowDark]}
+              >
+                {t(balanceStatusLabelKey(status))}
+              </Text>
+              <Divider />
+            </React.Fragment>
           ))}
         </View>
         <Text style={[styles.note, isDark && styles.noteDark]}>
@@ -99,11 +101,8 @@ const styles = StyleSheet.create({
     ...typography.bodyCompact,
     color: colors.textPrimary,
     paddingVertical: spacing.xxs,
-    borderBottomWidth: stroke.hairline,
-    borderBottomColor: colors.border,
   },
   bandRowDark: {
     color: darkColors.textPrimary,
-    borderBottomColor: darkColors.border,
   },
 });

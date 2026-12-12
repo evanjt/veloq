@@ -26,6 +26,8 @@ export function TextField(
     beside?: boolean;
     /** `figure` takes the width of a whole value of a few digits, in any cell it sits in. */
     width?: 'figure';
+    /** The label and a short right-aligned input on one line, the input at the end. */
+    inline?: boolean;
     /** A unit shown at the end of the input, such as W or bpm. */
     unit?: string | undefined;
     inputRef?: Ref<HTMLInputElement>;
@@ -34,7 +36,7 @@ export function TextField(
     error?: string | null;
   }
 ) {
-  const { label, hideLabel, beside, width, unit, inputRef, onChange, error, ...rest } = props;
+  const { label, hideLabel, beside, inline, width, unit, inputRef, onChange, error, ...rest } = props;
   return (
     <TextInput
       {...(rest as TextInputProps)}
@@ -42,6 +44,7 @@ export function TextField(
       wrapperProps={{
         'data-kit': 'field',
         'data-beside': beside || undefined,
+        'data-inline': inline || undefined,
         'data-width': width,
         'data-unit': unit === undefined ? undefined : '',
       }}
@@ -100,15 +103,21 @@ export function TitleButton(
   props: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className' | 'type'> & {
     children: ReactNode;
     stretched?: boolean;
+    /** Lays its children out on one line, spaced, with no frame. */
+    inline?: boolean;
+    /** Fills the button as a chip, for the one that marks the present. */
+    marked?: boolean;
   }
 ) {
-  const { stretched, ...rest } = props;
+  const { stretched, inline, marked, ...rest } = props;
   return (
     <button
       {...rest}
       type="button"
       data-kit="title-button"
       data-stretched={stretched || undefined}
+      data-inline={inline || undefined}
+      data-marked={marked || undefined}
     />
   );
 }

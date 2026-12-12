@@ -9,7 +9,7 @@ use veloq_link::client::{Connection, Error, Hello, local_address};
 use veloq_link::driver::Connector;
 use veloq_link::endpoints::Endpoints;
 use veloq_link::stun::Stun;
-use veloq_link_example::flow::{Settings, pair_asking, reconnect};
+use veloq_link_example::flow::{Settings, browse, pair_asking, reconnect_kept};
 use veloq_link_example::relay::Relay;
 use veloq_link_example::saved::Saved;
 
@@ -83,15 +83,16 @@ impl Reach {
             phone_address: self.phone,
             direct_only: self.direct_only,
             direct_wait: veloq_link_example::flow::DIRECT_WAIT,
+            discover_wait: veloq_link_example::flow::DISCOVER_WAIT,
             endpoints: endpoints.clone(),
         };
         Ok((settings, endpoints))
     }
 }
 
-/// The paired phone, reached again on every connect: the address the athlete
-/// gave or the pairing kept first, then the relay. A new address the phone
-/// names is written back to the pairing file.
+/// The paired phone, reached again on every connect in the order
+/// `reconnect_kept` owns. Addresses that worked are written back to the
+/// pairing file.
 pub struct Link<R: Relay> {
     relay: R,
     settings: Settings,
@@ -114,8 +115,14 @@ impl<R: Relay> Link<R> {
 
 impl<R: Relay> Connector for Link<R> {
     fn connect(&mut self) -> Result<Connection, Error> {
-        let (connection, hello) = reconnect(&mut self.relay, &self.settings, &self.saved)?;
-        if self.saved.keep(&hello)
+        let before = self.saved.phone_addresses.clone();
+        let (connection, _) = reconnect_kept(
+            &mut self.relay,
+            &self.settings,
+            &mut self.saved,
+            &mut browse,
+        )?;
+        if self.saved.phone_addresses != before
             && let Some(path) = &self.path
         {
             // A pairing that cannot be written again still connects; the next

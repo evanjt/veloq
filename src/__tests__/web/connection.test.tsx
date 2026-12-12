@@ -4,6 +4,7 @@ import {
   waitingKey,
   endpointText,
   factsOf,
+  routeInUse,
   trafficRates,
   trafficWindow,
   type StatRow,
@@ -426,6 +427,39 @@ vaultDescribe('connectPageConnection', () => {
         received: null,
         at: null,
       });
+    });
+  });
+
+  describe('the route the connection is in use by', () => {
+    const connected = (setUp?: 'direct'): State => ({
+      name: 'connected',
+      phone: 'phone-a',
+      attempt: 0,
+      methods: null,
+      version: null,
+      ...(setUp ? { setUp } : {}),
+    });
+
+    it('is the phone at the address the direct connection reached', () => {
+      expect(routeInUse(connected('direct'), factsOf(reportOf(HOST_LOCAL, HOST_REMOTE)))).toEqual({
+        route: 'direct',
+        address: '192.0.2.31:41000',
+      });
+    });
+
+    it('is the relay when the relay set the connection up', () => {
+      expect(routeInUse(connected(), factsOf(reportOf(HOST_LOCAL, HOST_REMOTE)))).toEqual({
+        route: 'relay',
+      });
+    });
+
+    it('is checking while a direct connection has no report yet', () => {
+      expect(routeInUse(connected('direct'), null)).toEqual({ route: 'checking' });
+    });
+
+    it('is none when the link is not connected', () => {
+      const waiting: State = { name: 'waiting', phone: 'phone-a', attempt: 0 };
+      expect(routeInUse(waiting, null)).toEqual({ route: 'none' });
     });
   });
 

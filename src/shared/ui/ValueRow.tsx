@@ -88,7 +88,6 @@ export function ValueRow({
       {column ? (
         <Text
           style={[styles.label, styles.labelMeasure]}
-          numberOfLines={1}
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           onLayout={(event) => column.report(measureId, event.nativeEvent.layout.width)}

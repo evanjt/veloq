@@ -12,7 +12,7 @@
  */
 
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 
 import { layout } from '@/theme';
@@ -166,6 +166,22 @@ describe('chevrons on the settings screens', () => {
       expect(tree.getAllByTestId('row-external', { includeHiddenElements: true })).toHaveLength(4);
     }
   );
+
+  it('draws the Support Veloq row as the sponsor link, with its trailing icon and no row above it', async () => {
+    useAuthStore.setState({ authMethod: 'oauth' });
+    const platform = Platform.OS;
+    Platform.OS = 'android';
+    const tree = await render(<SupportSection />);
+    Platform.OS = platform;
+    const sponsor = tree.getByTestId('support-sponsor-button');
+    expect(sponsor.findAll((node) => node.props.testID === 'row-external').length).toBeGreaterThan(
+      0
+    );
+    expect(tree.getAllByText('support.tipTitle')).toHaveLength(1);
+    expect(
+      sponsor.findAll((node) => node.props.children === 'support.tipTitle').length
+    ).toBeGreaterThan(0);
+  });
 
   vaultIt('draws the shared chevron on the data fields row of the recording hub', async () => {
     expectOnlyRowChevrons(await render(<RecordingSettingsScreen />), 1);

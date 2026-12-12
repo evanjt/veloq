@@ -18620,6 +18620,17 @@
           ],
           "description": "The two-letter country the address was allocated to, none for this\nnetwork, an address in no known range and a row from before the column."
         },
+        "route": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the connection reached the phone: `direct` to the phone's own\naddress, or `relay` when it was set up through the relay. None for a\nrow from before the column."
+        },
         "client": {
           "anyOf": [
             {
@@ -18639,6 +18650,7 @@
         "remoteAddress",
         "thisNetwork",
         "country",
+        "route",
         "client"
       ],
       "additionalProperties": false,

@@ -10,7 +10,7 @@ use veloq_link::endpoints::Endpoints;
 use veloq_link::stun::Stun;
 use veloq_link::window::wall_seconds;
 
-use crate::flow::{Settings, pair, reconnect};
+use crate::flow::{Settings, browse, pair, reconnect_kept};
 use crate::saved::Saved;
 use crate::ws::WsRelay;
 
@@ -149,6 +149,7 @@ pub fn open() -> Result<(Connection, Hello), String> {
         },
         direct_only: std::env::var("VELOQ_LINK_DIRECT_ONLY").is_ok_and(|v| v == "1"),
         direct_wait: crate::flow::DIRECT_WAIT,
+        discover_wait: crate::flow::DISCOVER_WAIT,
         endpoints: endpoints.clone(),
     };
     let mut relay = WsRelay {
@@ -157,8 +158,10 @@ pub fn open() -> Result<(Connection, Hello), String> {
     let shown = |error: Error| error.to_string();
     match Saved::load(&path)? {
         Some(mut saved) => {
-            let (connection, hello) = reconnect(&mut relay, &settings, &saved).map_err(shown)?;
-            if saved.keep(&hello) {
+            let before = saved.phone_addresses.clone();
+            let (connection, hello) =
+                reconnect_kept(&mut relay, &settings, &mut saved, &mut browse).map_err(shown)?;
+            if saved.phone_addresses != before {
                 saved.save(&path)?;
             }
             Ok((connection, hello))

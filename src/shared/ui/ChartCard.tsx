@@ -13,13 +13,13 @@
  */
 
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
 import { MapSheetCardCloseSpace } from '@/shared/app/MapSheetCards';
-import { spacing } from '@/theme';
 import { Card, type CardLayoutStyle, type CardVariant } from './Card';
 import { CardHeader, type CardHeaderProps } from './CardHeader';
 import { ChartCardSlotProvider, type ChartCardAction, type ChartCardSlot } from './chartCardSlot';
+import { Stack } from './Stack';
 import { StatTile, type StatTileProps } from './StatTile';
 import { TextLink } from './TextLink';
 
@@ -83,10 +83,10 @@ export function ChartCard({
       />
     ) : undefined);
   const headerAccessory = leadsSheet ? (
-    <View style={styles.trailing}>
+    <Stack row gap="sm">
       {trailing}
       <MapSheetCardCloseSpace />
-    </View>
+    </Stack>
   ) : (
     trailing
   );
@@ -130,11 +130,3 @@ export function ChartCard({
     </Card>
   );
 }
-
-const styles = StyleSheet.create({
-  trailing: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-});

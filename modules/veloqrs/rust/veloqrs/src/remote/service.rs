@@ -249,7 +249,13 @@ impl Gate for EngineGate {
         super::protocol::Answer::Text(self.answer(presented, local, request))
     }
 
-    fn connected(&self, fingerprint: &str, from: Option<SocketAddr>, local: SocketAddr) {
+    fn connected(
+        &self,
+        fingerprint: &str,
+        from: Option<SocketAddr>,
+        local: SocketAddr,
+        route: super::Route,
+    ) {
         let now = now();
         let _ = settings_conn::with_settings_conn(|conn| {
             linked_devices::touch(conn, fingerprint, now)?;
@@ -262,6 +268,7 @@ impl Gate for EngineGate {
                     fingerprint,
                     from.ip(),
                     (!local.ip().is_unspecified()).then_some(local.ip()),
+                    route,
                     now,
                 )?
             {
@@ -1040,6 +1047,34 @@ pub fn direct_listen(open: bool) -> Option<SocketAddr> {
     direct_listen_on(open, local_address)
 }
 
+/// The setting that switches the direct listener, and the value that turns it
+/// off. Unset reads as on, so an athlete who never chose has it.
+const DIRECT_SETTING: &str = "link_direct";
+const DIRECT_OFF: &str = "0";
+
+/// Whether the direct listener has a reason to be open: the setting is not
+/// off, and a link is live or a pairing is pending. Read from the library on
+/// each call, so a link added or lapsed and a pairing started or ended change
+/// the answer at the next call.
+fn direct_wanted() -> bool {
+    let off = read_pool::with_read_conn(|conn| {
+        crate::persistence::settings::setting_from(conn, DIRECT_SETTING)
+    })
+    .and_then(Result::ok)
+    .flatten()
+    .is_some_and(|value| value == DIRECT_OFF);
+    if off {
+        return false;
+    }
+    let Ok(cert) = certificate() else {
+        return false;
+    };
+    let links = EngineLinks {
+        phone: pairing::fingerprint_of(&cert.certificate),
+    };
+    !links.live().is_empty()
+}
+
 /// [`direct_listen`] with the address to bind given.
 pub fn direct_listen_on(
     open: bool,
@@ -1047,7 +1082,7 @@ pub fn direct_listen_on(
 ) -> Option<SocketAddr> {
     let _calls = DIRECT_CALLS.lock_recover();
     let in_front = IN_FRONT.load(Ordering::Acquire);
-    let wanted = if open && in_front {
+    let wanted = if open && in_front && direct_wanted() {
         address().ok()
     } else {
         None
@@ -1065,6 +1100,8 @@ pub fn direct_listen_on(
         DisconnectReason::SwitchedOff
     } else if !in_front {
         DisconnectReason::Background
+    } else if !direct_wanted() {
+        DisconnectReason::SwitchedOff
     } else {
         DisconnectReason::Disconnected
     });

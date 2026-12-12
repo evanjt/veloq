@@ -33,6 +33,8 @@ export function SplitPane(props: {
   fill?: boolean;
   stackBelow?: 900 | 1100;
   collapsed?: boolean;
+  /** Keeps a gap between the panes and lets a pane's content overflow its box. */
+  spaced?: boolean;
 }) {
   const { storageKey } = props;
   const defaultWidth = props.defaultRem * DEFAULT_ROOT_PX;
@@ -59,6 +61,7 @@ export function SplitPane(props: {
       data-fill={props.fill || undefined}
       data-stack={props.stackBelow}
       data-collapsed={props.collapsed || undefined}
+      data-spaced={props.spaced || undefined}
       style={{ gridTemplateColumns: props.collapsed ? 'minmax(0, 1fr)' : `${remLength(width)} auto 1fr` }}
     >
       <div data-kit="split-pane">{props.first}</div>

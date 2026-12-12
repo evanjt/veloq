@@ -10,7 +10,6 @@ import {
   darkColors,
   iconSize,
   layout,
-  MIN_TAP_TARGET,
   spacing,
   slopToMinTapTarget,
   stroke,
@@ -31,6 +30,7 @@ import {
   ErrorState,
   IconButton,
   PressTarget,
+  Row,
   Shimmer,
   SkeletonGroup,
   Txt,
@@ -412,36 +412,35 @@ function ExerciseHeading({
   }
 
   return (
-    <View style={styles.heading}>
-      {/* press-area: the heading row opens the exercise's history */}
-      <PressTarget
-        testID={`exercise-history-${groupIdx}`}
-        accessibilityRole="button"
-        accessibilityLabel={t('strength.openExerciseHistory', { exercise: name })}
-        onPress={onOpenHistory}
-        style={styles.headingRow}
-      >
-        <Text style={[styles.exerciseName, isDark && styles.textDark]}>{name}</Text>
-        <Icon name="chevron-right" size={iconSize.md} color={ink} />
-      </PressTarget>
-      {entries.length > 0 ? (
-        <MenuPopup
-          title={name}
-          entries={entries}
-          visible={open}
-          closeOnSelect
-          onDismiss={() => setOpen(false)}
-        >
-          <IconButton
-            testID={`exercise-overflow-${groupIdx}`}
-            accessibilityLabel={t('strength.exerciseActions')}
-            onPress={() => setOpen(true)}
+    <Row
+      behaviour="navigate"
+      inset="none"
+      dense
+      testID={`exercise-history-${groupIdx}`}
+      accessibilityLabel={t('strength.openExerciseHistory', { exercise: name })}
+      onPress={onOpenHistory}
+      accessory={
+        entries.length > 0 ? (
+          <MenuPopup
+            title={name}
+            entries={entries}
+            visible={open}
+            closeOnSelect
+            onDismiss={() => setOpen(false)}
           >
-            <Icon name="dots-vertical" size={iconSize.md} color={ink} />
-          </IconButton>
-        </MenuPopup>
-      ) : null}
-    </View>
+            <IconButton
+              testID={`exercise-overflow-${groupIdx}`}
+              accessibilityLabel={t('strength.exerciseActions')}
+              onPress={() => setOpen(true)}
+            >
+              <Icon name="dots-vertical" size={iconSize.md} color={ink} />
+            </IconButton>
+          </MenuPopup>
+        ) : undefined
+      }
+    >
+      <Text style={[styles.exerciseName, isDark && styles.textDark]}>{name}</Text>
+    </Row>
   );
 }
 
@@ -454,14 +453,6 @@ const REPS_COLUMN_EMS = 2.75;
 const TIME_COLUMN_EMS = 3.3;
 
 const styles = StyleSheet.create({
-  heading: { flexDirection: 'row', alignItems: 'center' },
-  headingRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: MIN_TAP_TARGET.android,
-  },
   selectionBar: {
     flexDirection: 'row',
     alignItems: 'center',

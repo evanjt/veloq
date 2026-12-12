@@ -609,6 +609,7 @@ function MapScreenContent() {
             style={styles.sheetDetail}
             onLayout={(event) => setDetailHeight(event.nativeEvent.layout.height)}
           >
+            {/* press-area: the status line, a caption that opens its detail beneath it */}
             <PressTarget
               testID="map-status-line"
               accessibilityRole="button"

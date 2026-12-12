@@ -3700,6 +3700,7 @@
     "stunLabel": "STUN-server",
     "stunHint": "Als host:poort. Laat leeg om die van Veloq te gebruiken.",
     "endpointsSave": "Adressen opslaan",
+    "advancedTitle": "Geavanceerd",
     "none": "Geen",
     "linkedCount_one": "{{count}} gekoppeld",
     "linkedCount_other": "{{count}} gekoppeld",
@@ -3768,6 +3769,8 @@
     "noConnections": "Nog geen verbindingen",
     "thisNetwork": "Dit netwerk",
     "internet": "Internet",
+    "routeDirect": "Direct op dit netwerk",
+    "routeRelay": "Via de relay",
     "changesTitle": "Wijzigingen",
     "kindTool": "Computerprogramma",
     "clientOn": "{{browser}} op {{os}}",
@@ -4689,7 +4692,18 @@
         "badAddress": "Vul een adres en een poort in, bijvoorbeeld 192.0.2.10:29170.",
         "directOnly": "Alleen direct verbinden",
         "directOnlyNote": "De pagina neemt nooit contact op met de hulpserver van Veloq en bereikt de telefoon niet vanaf een ander netwerk.",
-        "ownHostNote": "Deze pagina wordt geserveerd vanaf een ander adres dan de Veloq-site. Een browser bewaart zijn koppeling per adres, dus deze begint zonder koppeling en moet opnieuw met de telefoon worden gekoppeld."
+        "ownHostNote": "Deze pagina wordt geserveerd vanaf een ander adres dan de Veloq-site. Een browser bewaart zijn koppeling per adres, dus deze begint zonder koppeling en moet opnieuw met de telefoon worden gekoppeld.",
+        "inUse": {
+          "none": "Niet verbonden",
+          "direct": "Direct verbonden met {{address}}",
+          "directUnknown": "Direct verbonden",
+          "relay": "Verbonden via de hulpserver"
+        },
+        "advanced": "Geavanceerd",
+        "kept": "Adressen die voor deze telefoon bewaard zijn, in deze volgorde geprobeerd.",
+        "keptEmpty": "Er is nog geen adres bewaard.",
+        "remove": "Verwijderen",
+        "removeAddress": "{{address}} verwijderen"
       },
       "kept": {
         "browser": "Deze browser",

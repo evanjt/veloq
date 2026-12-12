@@ -1229,7 +1229,7 @@ const CONTRACTS: Contract[] = [
   }),
   {
     agree: 'the privacy page does not claim the proxy holds nothing about the athlete',
-    a: { file: 'oauth-proxy/src/worker.ts', has: 'rateKey(' },
+    a: { file: 'oauth-proxy/src/worker.ts', has: 'admitsAddress(limiter, address)' },
     b: {
       file: 'docs/privacy/index.html',
       lacks:

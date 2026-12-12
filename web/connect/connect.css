@@ -67,3 +67,30 @@ html[data-text-size='smaller'] {
 html[data-text-size='larger'] {
   --text-scale: 1.125;
 }
+
+/* The link pane's Advanced section: a closed disclosure whose addresses are rows with a remove
+   action at the end of each. */
+.link-advanced > summary {
+  cursor: pointer;
+  color: var(--colour-text-secondary);
+  font-size: var(--web-type-small-size);
+  line-height: var(--web-type-small-line);
+}
+
+.link-kept {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link-kept li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--web-space-sm);
+  min-height: var(--web-size-row);
+  font-size: var(--web-type-small-size);
+}

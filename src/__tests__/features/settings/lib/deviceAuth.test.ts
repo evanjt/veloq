@@ -274,12 +274,31 @@ describe('the device routes rate-limit each address before the lookup', () => {
     };
   }
 
+  /** Counts each address against a fixed budget, as a Rate Limiting binding does per window. */
+  function budgetLimiter() {
+    const counts = new Map<string, number>();
+    return {
+      limit: async ({ key }: { key: string }) => {
+        const used = (counts.get(key) ?? 0) + 1;
+        counts.set(key, used);
+        return { success: used <= BUDGET };
+      },
+    };
+  }
+
   let lookups: jest.Mock;
 
   function makeEnv() {
     lookups = jest.fn(async () => new Response(JSON.stringify({ id: OWN })));
     global.fetch = lookups as unknown as typeof fetch;
-    return { DEVICE_TOKENS: memoryKv(), OAUTH_STATES: memoryKv() };
+    return {
+      DEVICE_TOKENS: memoryKv(),
+      OAUTH_STATES: memoryKv(),
+      STATE_LIMIT: budgetLimiter(),
+      TOKEN_LIMIT: budgetLimiter(),
+      REGISTER_LIMIT: budgetLimiter(),
+      UNREGISTER_LIMIT: budgetLimiter(),
+    };
   }
 
   function deviceRequest(method: 'POST' | 'DELETE', ip = '203.0.113.7') {

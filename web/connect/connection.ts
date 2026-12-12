@@ -184,6 +184,24 @@ export function endpointText(endpoint: Endpoint | null): string | null {
   return endpoint.port === null ? host : `${host}:${endpoint.port}`;
 }
 
+/**
+ * The route the open connection is in use by: the phone at the address the direct connection
+ * reached, the relay, a direct connection whose report is still being read, or none while the
+ * link is not connected.
+ */
+export type RouteInUse =
+  | { route: 'none' }
+  | { route: 'checking' }
+  | { route: 'direct'; address: string | null }
+  | { route: 'relay' };
+
+export function routeInUse(state: State, facts: Facts | null): RouteInUse {
+  if (state.name !== 'connected') return { route: 'none' };
+  if (state.setUp !== 'direct') return { route: 'relay' };
+  if (facts === null) return { route: 'checking' };
+  return { route: 'direct', address: endpointText(facts.remote) };
+}
+
 /** A byte counter pair at one moment of the report's clock. */
 export type Traffic = { at: number; sent: number; received: number };
 

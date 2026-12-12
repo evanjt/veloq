@@ -3806,6 +3806,7 @@
     "stunLabel": "Servidor STUN",
     "stunHint": "Como host:porta. Deixe em branco para usar o do Veloq.",
     "endpointsSave": "Guardar endereços",
+    "advancedTitle": "Avançado",
     "none": "Nenhum",
     "linkedCount_one": "{{count}} associado",
     "linkedCount_other": "{{count}} associados",
@@ -3874,6 +3875,8 @@
     "noConnections": "Ainda sem ligações",
     "thisNetwork": "Esta rede",
     "internet": "Internet",
+    "routeDirect": "Direta nesta rede",
+    "routeRelay": "Através do relay",
     "changesTitle": "Alterações",
     "kindTool": "Ferramenta de computador",
     "clientOn": "{{browser}} em {{os}}",
@@ -4795,7 +4798,18 @@
         "badAddress": "Indique um endereço e uma porta, por exemplo 192.0.2.10:29170.",
         "directOnly": "Ligar apenas diretamente",
         "directOnlyNote": "A página nunca contacta o servidor auxiliar do Veloq e não chegará ao telemóvel a partir de outra rede.",
-        "ownHostNote": "Esta página é servida a partir de um endereço diferente do site do Veloq. Um navegador guarda a sua associação por endereço, por isso esta começa sem associação e tem de ser associada de novo ao telemóvel."
+        "ownHostNote": "Esta página é servida a partir de um endereço diferente do site do Veloq. Um navegador guarda a sua associação por endereço, por isso esta começa sem associação e tem de ser associada de novo ao telemóvel.",
+        "inUse": {
+          "none": "Não ligado",
+          "direct": "Ligado diretamente a {{address}}",
+          "directUnknown": "Ligado diretamente",
+          "relay": "Ligado através do servidor auxiliar"
+        },
+        "advanced": "Avançado",
+        "kept": "Endereços guardados para este telemóvel, testados por esta ordem.",
+        "keptEmpty": "Ainda não há nenhum endereço guardado.",
+        "remove": "Remover",
+        "removeAddress": "Remover {{address}}"
       },
       "kept": {
         "browser": "Este navegador",

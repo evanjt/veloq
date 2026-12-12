@@ -3700,6 +3700,7 @@
     "stunLabel": "STUN サーバー",
     "stunHint": "ホスト:ポートの形式。空欄のままにすると Veloq のものを使います。",
     "endpointsSave": "アドレスを保存",
+    "advancedTitle": "詳細設定",
     "none": "なし",
     "linkedCount_one": "{{count}}台をリンク済み",
     "linkedCount_other": "{{count}}台をリンク済み",
@@ -3768,6 +3769,8 @@
     "noConnections": "接続はまだありません",
     "thisNetwork": "このネットワーク",
     "internet": "インターネット",
+    "routeDirect": "このネットワークで直接",
+    "routeRelay": "リレー経由",
     "changesTitle": "変更",
     "kindTool": "コンピューターツール",
     "clientOn": "{{os}}の{{browser}}",
@@ -4689,7 +4692,18 @@
         "badAddress": "アドレスとポートを入力してください。例: 192.0.2.10:29170",
         "directOnly": "直接接続のみ",
         "directOnlyNote": "このページは Veloq の補助サーバーに接続せず、別のネットワークからは電話に届きません。",
-        "ownHostNote": "このページは Veloq のサイトとは別のアドレスから配信されています。ブラウザはリンクをアドレスごとに保存するため、このページはリンクのない状態で始まり、電話と再度リンクする必要があります。"
+        "ownHostNote": "このページは Veloq のサイトとは別のアドレスから配信されています。ブラウザはリンクをアドレスごとに保存するため、このページはリンクのない状態で始まり、電話と再度リンクする必要があります。",
+        "inUse": {
+          "none": "未接続",
+          "direct": "{{address}} へ直接接続中",
+          "directUnknown": "直接接続中",
+          "relay": "補助サーバー経由で接続中"
+        },
+        "advanced": "詳細設定",
+        "kept": "この電話のために保存されたアドレス（この順に試します）。",
+        "keptEmpty": "保存されたアドレスはまだありません。",
+        "remove": "削除",
+        "removeAddress": "{{address}} を削除"
       },
       "kept": {
         "browser": "このブラウザ",

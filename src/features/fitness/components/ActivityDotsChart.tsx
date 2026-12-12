@@ -245,12 +245,7 @@ export const ActivityDotsChart = React.memo(function ActivityDotsChart({
             }}
           />
         ) : (
-          <Text
-            testID="fitness-strip-chip"
-            numberOfLines={1}
-            ellipsizeMode="tail"
-            style={[styles.chipText, { color: mutedTextColor }]}
-          >
+          <Text testID="fitness-strip-chip" style={[styles.chipText, { color: mutedTextColor }]}>
             {chipText}
           </Text>
         )}

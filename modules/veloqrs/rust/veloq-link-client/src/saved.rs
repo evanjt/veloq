@@ -9,15 +9,20 @@ use veloq_link::client::{Hello, Identity};
 use veloq_link::pairing::{SECRET_BYTES, decode_unpadded, encode_secret};
 
 /// A paired client.
+#[derive(Clone)]
 pub struct Saved {
     pub identity: Identity,
     pub secret: [u8; SECRET_BYTES],
     /// The phone's certificate fingerprint, which a reconnect checks.
     pub phone: String,
-    /// Where the phone's direct listener last said it was open, which a
-    /// reconnect tries before the relay.
-    pub phone_address: Option<SocketAddr>,
+    /// Where the phone's direct listener answered, newest first and at most
+    /// [`KEPT_ADDRESSES`], which a reconnect tries before it browses or uses
+    /// the relay.
+    pub phone_addresses: Vec<SocketAddr>,
 }
+
+/// How many addresses a pairing keeps.
+pub const KEPT_ADDRESSES: usize = 5;
 
 impl Saved {
     /// Read the file, or none when there is not one yet.
@@ -41,26 +46,26 @@ impl Saved {
                 .try_into()
                 .map_err(|_| "the secret is not 32 bytes".to_string())?,
             phone: field("phone")?.to_owned(),
-            phone_address: value["phoneAddress"]
-                .as_str()
-                .map(|text| {
-                    text.parse()
-                        .map_err(|_| format!("{} holds an unreadable phoneAddress", path.display()))
-                })
-                .transpose()?,
+            phone_addresses: kept_addresses(&value, path)?,
         }))
     }
 
-    /// Keep the address a hello names, when it names one that differs from the
-    /// kept one. True when the pairing changed and is worth writing again.
+    /// Keep the address a hello names. True when the pairing changed and is
+    /// worth writing again.
     pub fn keep(&mut self, hello: &Hello) -> bool {
-        match hello.direct {
-            Some(address) if self.phone_address != Some(address) => {
-                self.phone_address = Some(address);
-                true
-            }
-            _ => false,
+        hello.direct.is_some_and(|address| self.remember(address))
+    }
+
+    /// Put `address` first among the kept ones, dropping the oldest past
+    /// [`KEPT_ADDRESSES`]. False when it was already first.
+    pub fn remember(&mut self, address: SocketAddr) -> bool {
+        if self.phone_addresses.first() == Some(&address) {
+            return false;
         }
+        self.phone_addresses.retain(|kept| *kept != address);
+        self.phone_addresses.insert(0, address);
+        self.phone_addresses.truncate(KEPT_ADDRESSES);
+        true
     }
 
     /// Write the file, readable by its owner alone.
@@ -72,14 +77,34 @@ impl Saved {
             "secret": encode_secret(&self.secret),
             "phone": self.phone,
         });
-        if let Some(address) = self.phone_address {
-            text["phoneAddress"] = json!(address.to_string());
+        if !self.phone_addresses.is_empty() {
+            let kept: Vec<String> = self
+                .phone_addresses
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            text["phoneAddresses"] = json!(kept);
         }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         write_private(path, text.to_string().as_bytes()).map_err(|e| e.to_string())
     }
+}
+
+/// The kept addresses: the list a newer file holds, else the one address an
+/// older file kept.
+fn kept_addresses(value: &Value, path: &Path) -> Result<Vec<SocketAddr>, String> {
+    let unreadable = || format!("{} holds an unreadable phone address", path.display());
+    let texts: Vec<&str> = match value["phoneAddresses"].as_array() {
+        Some(list) => list.iter().filter_map(Value::as_str).collect(),
+        None => value["phoneAddress"].as_str().into_iter().collect(),
+    };
+    texts
+        .into_iter()
+        .take(KEPT_ADDRESSES)
+        .map(|text| text.parse().map_err(|_| unreadable()))
+        .collect()
 }
 
 #[cfg(unix)]

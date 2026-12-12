@@ -2685,7 +2685,7 @@ describe('connectPageLink', () => {
       const stand = standInSession(PHONE);
       stand.kept.set('direct', settings.direct ?? true);
       if (settings.directOnly) stand.kept.set('directOnly', true);
-      stand.kept.set('phoneAddress', ADDRESS);
+      stand.kept.set('phoneAddresses', [ADDRESS]);
       return stand;
     }
 
@@ -2740,6 +2740,101 @@ describe('connectPageLink', () => {
       expect(session.get().state.name).toBe('connected');
     });
 
+    const SECOND = { address: '198.51.100.7', port: 29171 };
+
+    async function descriptionFor(address: { address: string; port: number }) {
+      const credentials = await directCredentials(new Uint8Array(32).fill(9), BROWSER, PHONE);
+      return directDescription(credentials, PHONE, address.address, address.port, '0');
+    }
+
+    it('tries the phone directly by default when an address is kept and direct was never set', async () => {
+      const stand = directSession();
+      stand.kept.delete('direct');
+      await stand.session.start();
+      await settle(() => stand.peers.length === 1 && stand.peers[0].remoteDescription !== null);
+      expect(stand.sockets).toHaveLength(0);
+    });
+
+    it('stays off the direct route once the athlete turned it off', async () => {
+      const { session, sockets, peers } = directSession({ direct: false });
+      await session.start();
+      await settle(() => sockets.length === 1);
+      expect(peers).toHaveLength(0);
+    });
+
+    it('reads a page that kept one address under the old key as a one-entry list', async () => {
+      const stand = standInSession(PHONE);
+      stand.kept.set('phoneAddress', ADDRESS);
+      await stand.session.start();
+      await settle(() => stand.peers.length === 1 && stand.peers[0].remoteDescription !== null);
+      expect(stand.peers[0].remoteDescription?.sdp).toBe(await descriptionFor(ADDRESS));
+      expect((await stand.session.linkSettings()).address).toEqual(ADDRESS);
+      await settle(() => stand.kept.has('phoneAddresses'));
+      expect(stand.kept.get('phoneAddresses')).toEqual([ADDRESS]);
+      expect(stand.kept.has('phoneAddress')).toBe(false);
+    });
+
+    it('dials every kept address together and connects on the first that opens, moving it to the front', async () => {
+      const stand = directSession();
+      stand.kept.set('phoneAddresses', [ADDRESS, SECOND]);
+      await stand.session.start();
+      await settle(() => stand.peers.length === 2 && stand.peers.every((p) => p.remoteDescription));
+      expect(stand.peers.map((p) => p.remoteDescription?.sdp)).toEqual([
+        await descriptionFor(ADDRESS),
+        await descriptionFor(SECOND),
+      ]);
+      stand.peers[1].channel.onopen?.();
+      expect(stand.session.get().state).toMatchObject({ name: 'connected', phone: PHONE });
+      expect(stand.sockets).toHaveLength(0);
+      await settle(() => (stand.kept.get('phoneAddresses') as unknown[])[0] === SECOND);
+      expect(stand.kept.get('phoneAddresses')).toEqual([SECOND, ADDRESS]);
+      stand.clock.advance(DIRECT_LIMIT_MS);
+      expect(stand.session.get().state.name).toBe('connected');
+      expect(stand.sockets).toHaveLength(0);
+    });
+
+    it('joins the relay only when every kept address failed within the limit', async () => {
+      const stand = directSession();
+      stand.kept.set('phoneAddresses', [ADDRESS, SECOND]);
+      await stand.session.start();
+      await settle(() => stand.peers.length === 2 && stand.peers.every((p) => p.remoteDescription));
+      stand.peers[0].channel.onclose?.();
+      expect(stand.sockets).toHaveLength(0);
+      stand.clock.advance(DIRECT_LIMIT_MS);
+      await settle(() => stand.sockets.length === 1);
+      expect(stand.session.get().state).toMatchObject({ name: 'waiting', route: 'direct' });
+    });
+
+    it('keeps at most five addresses, newest first, with no repeat of an address and port', async () => {
+      const stand = directSession();
+      const older = [1, 2, 3, 4, 5].map((n) => ({ address: `203.0.113.${n}`, port: 29170 }));
+      stand.kept.set('phoneAddresses', older);
+      await stand.session.setLinkSettings({
+        direct: true,
+        directOnly: false,
+        address: '203.0.113.3:29170',
+      });
+      expect(stand.kept.get('phoneAddresses')).toEqual([
+        older[2],
+        older[0],
+        older[1],
+        older[3],
+        older[4],
+      ]);
+      await stand.session.setLinkSettings({
+        direct: true,
+        directOnly: false,
+        address: '198.51.100.7:29171',
+      });
+      expect(stand.kept.get('phoneAddresses')).toEqual([
+        SECOND,
+        older[2],
+        older[0],
+        older[1],
+        older[3],
+      ]);
+    });
+
     vaultIt('falls back as a time-out does when the browser refuses the description', async () => {
       const stand = directSession();
       stand.refuseDescriptions();
@@ -2759,7 +2854,7 @@ describe('connectPageLink', () => {
 
     vaultIt('keeps the address a hello answer carries and uses it at the next start', async () => {
       const stand = directSession();
-      stand.kept.set('phoneAddress', { address: '192.0.2.99', port: 1111 });
+      stand.kept.set('phoneAddresses', [{ address: '192.0.2.99', port: 1111 }]);
       await stand.session.start();
       await settle(() => stand.peers.length === 1 && stand.peers[0].remoteDescription !== null);
       const [peer] = stand.peers;
@@ -2780,8 +2875,11 @@ describe('connectPageLink', () => {
           },
         }),
       });
-      await settle(() => stand.kept.get('phoneAddress') === ADDRESS);
-      expect(stand.kept.get('phoneAddress')).toEqual(ADDRESS);
+      await settle(() => (stand.kept.get('phoneAddresses') as unknown[])[0] === ADDRESS);
+      expect(stand.kept.get('phoneAddresses')).toEqual([
+        ADDRESS,
+        { address: '192.0.2.99', port: 1111 },
+      ]);
     });
 
     vaultIt('leaves everything as it was with direct off', async () => {
@@ -2794,7 +2892,7 @@ describe('connectPageLink', () => {
 
     vaultIt('joins the room when direct is on but no address is kept', async () => {
       const stand = directSession();
-      stand.kept.delete('phoneAddress');
+      stand.kept.delete('phoneAddresses');
       await stand.session.start();
       await settle(() => stand.sockets.length === 1);
       expect(stand.peers).toHaveLength(0);
@@ -2809,11 +2907,36 @@ describe('connectPageLink', () => {
       const stand = standInSession(PHONE);
       expect(await stand.session.setLinkSettings(on)).toBe('saved');
       expect(stand.kept.get('direct')).toBe(true);
-      expect(stand.kept.get('phoneAddress')).toEqual(ADDRESS);
+      expect(stand.kept.get('phoneAddresses')).toEqual([ADDRESS]);
       await stand.session.start();
       await settle(() => stand.peers.length === 1 && stand.peers[0].remoteDescription !== null);
       expect(stand.sockets).toHaveLength(0);
       expect(stand.peers[0].config).toMatchObject({ iceServers: [] });
+    });
+
+    it('lists every kept address, and forgetting one keeps the next start from trying it', async () => {
+      const stand = standInSession(PHONE);
+      const SECOND = { address: '198.51.100.7', port: 29171 };
+      stand.kept.set('direct', true);
+      stand.kept.set('phoneAddresses', [ADDRESS, SECOND]);
+      expect(await stand.session.keptAddresses()).toEqual([ADDRESS, SECOND]);
+      await stand.session.forgetAddress(ADDRESS);
+      expect(stand.kept.get('phoneAddresses')).toEqual([SECOND]);
+      await stand.session.start();
+      await settle(() => stand.peers.length === 1 && stand.peers[0].remoteDescription !== null);
+      expect(stand.peers[0].remoteDescription?.sdp).toContain('198.51.100.7 29171 typ host');
+      expect(stand.peers[0].remoteDescription?.sdp).not.toContain('192.0.2.10');
+    });
+
+    it('joins the room at the next start once the last kept address is forgotten', async () => {
+      const stand = standInSession(PHONE);
+      stand.kept.set('direct', true);
+      stand.kept.set('phoneAddresses', [ADDRESS]);
+      await stand.session.forgetAddress(ADDRESS);
+      expect(stand.kept.get('phoneAddresses')).toEqual([]);
+      await stand.session.start();
+      await settle(() => stand.sockets.length === 1);
+      expect(stand.peers).toHaveLength(0);
     });
 
     vaultIt('cannot keep only-direct on while the first switch is off', async () => {
@@ -2850,17 +2973,17 @@ describe('connectPageLink', () => {
         expect(await stand.session.setLinkSettings({ ...on, address: bad })).toBe('badAddress');
       }
       expect(stand.kept.has('direct')).toBe(false);
-      expect(stand.kept.has('phoneAddress')).toBe(false);
+      expect(stand.kept.has('phoneAddresses')).toBe(false);
     });
 
     vaultIt('reads what is kept, and the address as typed text', async () => {
       const stand = standInSession(PHONE);
       expect(await stand.session.linkSettings()).toEqual({
-        direct: false,
+        direct: true,
         directOnly: false,
         address: null,
       });
-      stand.kept.set('phoneAddress', { address: '2001:db8::7', port: 5 });
+      stand.kept.set('phoneAddresses', [{ address: '2001:db8::7', port: 5 }]);
       const read = await stand.session.linkSettings();
       expect(phoneAddressText(read.address!)).toBe('[2001:db8::7]:5');
       expect(parsePhoneAddress('[2001:db8::7]:5')).toEqual({ address: '2001:db8::7', port: 5 });
@@ -2876,7 +2999,7 @@ describe('connectPageLink', () => {
       await settle(() => !stand.kept.has('direct'));
       expect(stand.kept.has('direct')).toBe(false);
       expect(stand.kept.has('directOnly')).toBe(false);
-      expect(stand.kept.has('phoneAddress')).toBe(false);
+      expect(stand.kept.has('phoneAddresses')).toBe(false);
     });
 
     vaultIt('names how a connection was set up', () => {
@@ -2977,7 +3100,7 @@ describe('connectPageLink', () => {
     async function unpairedAtAddress() {
       const stand = standInSession(null, false);
       stand.kept.set('direct', true);
-      stand.kept.set('phoneAddress', ADDRESS);
+      stand.kept.set('phoneAddresses', [ADDRESS]);
       await stand.session.start();
       await settle(() => stand.peers.length === 1 && stand.peers[0].remoteDescription !== null);
       const code = JSON.parse(stand.session.get().code ?? '{}') as {
@@ -3058,7 +3181,8 @@ describe('connectPageLink', () => {
 
     vaultIt('waits in the relay room as before when direct connection is off', async () => {
       const stand = standInSession(null, false);
-      stand.kept.set('phoneAddress', ADDRESS);
+      stand.kept.set('direct', false);
+      stand.kept.set('phoneAddresses', [ADDRESS]);
       await stand.session.start();
       await settle(() => stand.sockets.length === 1);
       expect(stand.peers).toHaveLength(0);

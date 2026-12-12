@@ -4038,7 +4038,18 @@
         "badAddress": "Gib e Adrässe und en Port ii, zum Bispiel 192.0.2.10:29170.",
         "directOnly": "Nur direkt verbinde",
         "directOnlyNote": "D Siite kontaktiert dr Hilfsserver vo Veloq nie und erreicht s Telefon nid us emene andere Netzwärk.",
-        "ownHostNote": "Die Siite wird vo ere andere Adrässe als d Veloq-Website uusgliferet. Ä Browser speicheret sini Verchnüpfig pro Adrässe, drum fangt die ohni Verchnüpfig a und muess nomal mit em Telefon verchnüpft wärde."
+        "ownHostNote": "Die Siite wird vo ere andere Adrässe als d Veloq-Website uusgliferet. Ä Browser speicheret sini Verchnüpfig pro Adrässe, drum fangt die ohni Verchnüpfig a und muess nomal mit em Telefon verchnüpft wärde.",
+        "inUse": {
+          "none": "Nicht verbunden",
+          "direct": "Direkt verbunden mit {{address}}",
+          "directUnknown": "Direkt verbunden",
+          "relay": "Über den Hilfsserver verbunden"
+        },
+        "advanced": "Erweitert",
+        "kept": "Für dieses Telefon gespeicherte Adressen, in dieser Reihenfolge probiert.",
+        "keptEmpty": "Noch keine Adresse gespeichert.",
+        "remove": "Entfernen",
+        "removeAddress": "{{address}} entfernen"
       },
       "kept": {
         "browser": "Dä Browser",

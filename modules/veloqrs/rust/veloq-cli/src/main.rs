@@ -274,7 +274,7 @@ fn phones(global: &Global, listen: Duration) -> Result<ExitCode, String> {
         lines.push(json!({
             "found": false,
             "paired": true,
-            "address": saved.phone_address.map(|a| a.to_string()),
+            "address": saved.phone_addresses.first().map(|a| a.to_string()),
             "protocol": Value::Null,
             "fingerprint": paired_tag,
         }));

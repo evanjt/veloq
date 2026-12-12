@@ -8035,6 +8035,12 @@ export type FfiLinkedConnection = {
    * network, an address in no known range and a row from before the column.
    */
   country: string | null;
+  /**
+   * How the connection reached the phone: `direct` to the phone's own
+   * address, or `relay` when it was set up through the relay. None for a
+   * row from before the column.
+   */
+  route: string | null;
   client: FfiLinkedClient | null;
 };
 

@@ -269,4 +269,24 @@ describe('row glyphs', () => {
     expect(leadingGlyph(tree, 'warn').props.color).toBe(colors.warningText);
     expect(leadingGlyph(tree, 'external').props.color).toBe(colors.actionLink);
   });
+
+  it('hands a pressable row its custom accessibility actions and runs one by name', async () => {
+    const run = jest.fn();
+    const { getByTestId } = await render(
+      <Row
+        behaviour="navigate"
+        onPress={() => {}}
+        accessibilityLabel="Open"
+        testID="row"
+        actions={[{ name: 'exclude', label: 'Exclude', run }]}
+      >
+        <Text>Details</Text>
+      </Row>
+    );
+
+    const row = getByTestId('row');
+    expect(row.props.accessibilityActions).toEqual([{ name: 'exclude', label: 'Exclude' }]);
+    row.props.onAccessibilityAction({ nativeEvent: { actionName: 'exclude' } });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
 });

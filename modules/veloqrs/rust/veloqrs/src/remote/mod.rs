@@ -42,6 +42,28 @@ pub enum DisconnectReason {
     WindowClosed,
 }
 
+/// How a linked device's connection reached the phone: set up through the
+/// relay, or straight to the phone's own address on its network. The data
+/// travels between the two ends either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    /// The browser dialled the address the phone shows while direct
+    /// connection is on.
+    Direct,
+    /// The two ends met in a room on the relay.
+    Relay,
+}
+
+impl Route {
+    /// The word the connection history keeps.
+    pub fn word(self) -> &'static str {
+        match self {
+            Route::Direct => "direct",
+            Route::Relay => "relay",
+        }
+    }
+}
+
 /// Install the crypto the WebRTC stack uses, once per process.
 pub(crate) fn install_crypto() {
     static ONCE: std::sync::Once = std::sync::Once::new();

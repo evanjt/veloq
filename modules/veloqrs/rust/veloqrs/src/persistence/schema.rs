@@ -14,7 +14,7 @@ pub(super) mod template;
 /// pass and read by the post-migration hooks. `PRAGMA user_version` is the
 /// other record, the one `rusqlite_migration` skips on, and it ends one for
 /// one with the migration list.
-pub const SUPPORTED_SCHEMA_VERSION: i32 = 137;
+pub const SUPPORTED_SCHEMA_VERSION: i32 = 138;
 
 /// The migration SQL in application order. The stamp and the list must end
 /// together: a merge of two branches that each add one migration writes the
@@ -157,6 +157,7 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261211_062801_pack_carried.sql"),
     include_str!("../migrations/m20261211_215926_activity_labels.sql"),
     include_str!("../migrations/m20261212_004046_heatmap_daily_total.sql"),
+    include_str!("../migrations/m20261212_214534_linked_connection_route.sql"),
 ];
 
 const _: () = assert!(

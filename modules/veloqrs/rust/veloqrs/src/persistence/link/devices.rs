@@ -9,6 +9,7 @@
 //! connection set. Every read of which links are live goes through [`live!`],
 //! and [`remove_lapsed`] deletes the rest.
 
+use crate::remote::Route;
 use crate::remote::country::country_of;
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, named_params, params};
 use std::net::IpAddr;
@@ -655,6 +656,10 @@ pub struct LinkedConnection {
     /// The two-letter country the address was allocated to, none for this
     /// network, an address in no known range and a row from before the column.
     pub country: Option<String>,
+    /// How the connection reached the phone: `direct` to the phone's own
+    /// address, or `relay` when it was set up through the relay. None for a
+    /// row from before the column.
+    pub route: Option<String>,
     pub client: Option<Client>,
 }
 
@@ -683,17 +688,18 @@ pub fn on_this_network(remote: IpAddr, local: Option<IpAddr>) -> bool {
     }
 }
 
-/// Record that the browser pinned by `fingerprint` connected from `remote`,
-/// and keep only the last [`CONNECTION_ROWS`] rows of that browser. Returns
-/// the row, none when the fingerprint is not linked.
+/// Record that the browser pinned by `fingerprint` connected from `remote` by
+/// `route`, and keep only the last [`CONNECTION_ROWS`] rows of that browser.
+/// Returns the row, none when the fingerprint is not linked.
 pub fn open_connection(
     conn: &Connection,
     fingerprint: &str,
     remote: IpAddr,
     local: Option<IpAddr>,
+    route: Route,
     now: i64,
 ) -> SqlResult<Option<i64>> {
-    open_connection_in(conn, fingerprint, remote, local, now, country_of)
+    open_connection_in(conn, fingerprint, remote, local, route, now, country_of)
 }
 
 /// [`open_connection`] with the country lookup given, so a test can use a
@@ -703,6 +709,7 @@ fn open_connection_in(
     fingerprint: &str,
     remote: IpAddr,
     local: Option<IpAddr>,
+    route: Route,
     now: i64,
     country: impl Fn(IpAddr) -> Option<[u8; 2]>,
 ) -> SqlResult<Option<i64>> {
@@ -721,15 +728,16 @@ fn open_connection_in(
     };
     conn.prepare_cached(
         "INSERT INTO linked_connections
-             (device_id, started_at, remote_address, this_network, country)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+             (device_id, started_at, remote_address, this_network, country, route)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?
     .execute(params![
         device,
         now,
         remote.to_string(),
         this_network,
-        place
+        place,
+        route.word()
     ])?;
     let row = conn.last_insert_rowid();
     conn.prepare_cached(
@@ -794,7 +802,7 @@ pub fn recent_connections(
     conn.prepare_cached(
         "SELECT device_id, started_at, ended_at, end_reason, remote_address, this_network,
                 client_kind, client_browser, client_os, client_tool, client_tool_version, country,
-                client_keeps_copy
+                client_keeps_copy, route
          FROM linked_connections WHERE device_id = ?1 ORDER BY id DESC LIMIT ?2",
     )?
     .query_map(params![device, limit], |row| {
@@ -806,6 +814,7 @@ pub fn recent_connections(
             remote_address: row.get(4)?,
             this_network: row.get(5)?,
             country: row.get(11)?,
+            route: row.get(13)?,
             client: row
                 .get::<_, Option<String>>(6)?
                 .map(|kind| -> SqlResult<Client> {
@@ -946,6 +955,7 @@ mod tests {
         record_write, remove, rename, room_keys, screen,
     };
     use crate::persistence::PersistentEngine;
+    use crate::remote::Route;
     use std::net::IpAddr;
 
     fn ip(text: &str) -> IpAddr {
@@ -1102,9 +1112,25 @@ mod tests {
         let laptop = add(&engine.db, "Laptop", "aa:aa", None, day).expect("link");
         let tablet = add(&engine.db, "Tablet", "bb:bb", None, day + 1).expect("link");
         for at in [day + 10, day + 20] {
-            open_connection(&engine.db, "aa:aa", ip("203.0.113.9"), None, at).expect("open");
+            open_connection(
+                &engine.db,
+                "aa:aa",
+                ip("203.0.113.9"),
+                None,
+                Route::Relay,
+                at,
+            )
+            .expect("open");
         }
-        open_connection(&engine.db, "bb:bb", ip("203.0.113.9"), None, day + 30).expect("open");
+        open_connection(
+            &engine.db,
+            "bb:bb",
+            ip("203.0.113.9"),
+            None,
+            Route::Relay,
+            day + 30,
+        )
+        .expect("open");
         record_write(&engine.db, "aa:aa", "section.rename", "s_a", "A", day + 40).expect("log");
         count_refusal(&engine.db, day + 50).expect("refuse");
         count_refusal(&engine.db, day + 60).expect("refuse");
@@ -1155,7 +1181,15 @@ mod tests {
         let engine = PersistentEngine::in_memory().expect("engine");
         add(&engine.db, "Laptop", "aa:aa", None, 1).expect("link");
         for at in 0..4 {
-            open_connection(&engine.db, "aa:aa", ip("203.0.113.9"), None, 10 + at).expect("open");
+            open_connection(
+                &engine.db,
+                "aa:aa",
+                ip("203.0.113.9"),
+                None,
+                Route::Relay,
+                10 + at,
+            )
+            .expect("open");
         }
         let read = screen(&engine.db, &[], 100, 5, 3).expect("screen");
         assert_eq!(read.browsers[0].connections.len(), 3);
@@ -1179,6 +1213,7 @@ mod tests {
             "aa:aa",
             ip("198.51.100.7"),
             None,
+            Route::Relay,
             10,
             fixture_country,
         )
@@ -1188,6 +1223,7 @@ mod tests {
             "aa:aa",
             ip("203.0.113.9"),
             None,
+            Route::Relay,
             20,
             fixture_country,
         )
@@ -1198,6 +1234,7 @@ mod tests {
             "aa:aa",
             ip("198.51.100.8"),
             Some(ip("198.51.100.2")),
+            Route::Relay,
             30,
             fixture_country,
         )
@@ -1206,6 +1243,44 @@ mod tests {
         let countries: Vec<Option<&str>> = rows.iter().map(|r| r.country.as_deref()).collect();
         assert_eq!(countries, [None, None, Some("CH")]);
         assert!(rows[0].this_network);
+    }
+
+    #[test]
+    fn each_connection_keeps_its_route_and_the_screen_read_serves_the_last_first() {
+        let engine = PersistentEngine::in_memory().expect("engine");
+        add(&engine.db, "Laptop", "aa:aa", None, 1).expect("link");
+        open_connection(
+            &engine.db,
+            "aa:aa",
+            ip("198.51.100.7"),
+            Some(ip("198.51.100.2")),
+            Route::Direct,
+            10,
+        )
+        .expect("open");
+        open_connection(
+            &engine.db,
+            "aa:aa",
+            ip("203.0.113.9"),
+            None,
+            Route::Relay,
+            20,
+        )
+        .expect("open");
+
+        let read = screen(&engine.db, &[], 100, 5, 20).expect("screen");
+        let routes: Vec<(Option<&str>, &str)> = read.browsers[0]
+            .connections
+            .iter()
+            .map(|c| (c.route.as_deref(), c.remote_address.as_str()))
+            .collect();
+        assert_eq!(
+            routes,
+            [
+                (Some("relay"), "203.0.113.9"),
+                (Some("direct"), "198.51.100.7")
+            ]
+        );
     }
 
     #[test]
@@ -1222,6 +1297,7 @@ mod tests {
             .expect("insert");
         let rows = recent_connections(&engine.db, "1", 10).expect("read");
         assert_eq!(rows[0].country, None);
+        assert_eq!(rows[0].route, None);
     }
 
     mod lifetime {
@@ -1469,7 +1545,15 @@ mod tests {
             )
             .unwrap();
             assert_eq!(first.replaced, None);
-            open_connection(&engine.db, FIRST, address(), None, 11).unwrap();
+            open_connection(
+                &engine.db,
+                FIRST,
+                address(),
+                None,
+                crate::remote::Route::Relay,
+                11,
+            )
+            .unwrap();
             record_write(&engine.db, FIRST, "section.rename", "s1", "renamed", 12).unwrap();
             touch(&engine.db, FIRST, 12).unwrap();
 

@@ -21,6 +21,8 @@ export function Slider(props: {
   valueText?: (value: number) => string;
   disabled?: boolean;
   id?: string;
+  /** A thin track and a small thumb, for a slider that sits under a value. */
+  slim?: boolean;
 }) {
   const text = props.valueText;
   const styled = useSheet('slider');
@@ -29,6 +31,7 @@ export function Slider(props: {
     <KitSlider
       id={props.id}
       data-kit="slider"
+      data-slim={props.slim || undefined}
       thumbLabel={props.label}
       min={props.min}
       max={props.max}

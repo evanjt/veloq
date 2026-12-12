@@ -44,6 +44,7 @@ import {
   Txt,
 } from '@/shared/ui';
 import { markedRowStyle } from '@/shared/ui/Card';
+import { Divider } from '@/shared/ui/Divider';
 import { Icon } from '@/shared/ui/Icon';
 import { RankRing } from '@/shared/charts/RankRing';
 import { seriesSummary, type SparklinePoint } from '@/shared/charts';
@@ -428,11 +429,11 @@ export const SectionInlinePlot = memo(
           overshootRight={false}
           friction={2}
         >
+          {/* press-area: a swipeable section card that opens the section */}
           <PressTarget
             style={[
               styles.row,
               { minHeight: sectionRowHeight({ directions: group.encounters.length, fontScale }) },
-              isDark && styles.rowDark,
               isHighlighted && markedRowStyle,
             ]}
             accessibilityRole="button"
@@ -639,6 +640,7 @@ export const SectionInlinePlot = memo(
             })}
           </PressTarget>
         </Swipeable>
+        <Divider />
       </View>
     );
   },
@@ -679,11 +681,6 @@ const styles = StyleSheet.create({
   row: {
     paddingHorizontal: spacing.md,
     paddingVertical: SECTION_ROW_PADDING,
-    borderBottomWidth: stroke.hairline,
-    borderBottomColor: colors.border,
-  },
-  rowDark: {
-    borderBottomColor: darkColors.border,
   },
   // Four of the five palette hues are under 3:1 on the light ground, so the key's edge is what
   // tells it from the row. The edge takes the control boundary tone for each theme.

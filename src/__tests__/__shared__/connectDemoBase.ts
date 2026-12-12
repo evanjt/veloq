@@ -1327,6 +1327,7 @@ export function baseResults() {
           remoteAddress: '192.0.2.42',
           thisNetwork: true,
           country: null,
+          route: 'direct',
           client: {
             kind: 'browser',
             browser: null,
@@ -1344,6 +1345,7 @@ export function baseResults() {
           remoteAddress: '203.0.113.9',
           thisNetwork: false,
           country: 'CH',
+          route: 'relay',
           client: null,
         },
       ],

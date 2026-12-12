@@ -81,10 +81,10 @@ function TimerHeaderInner({
   return (
     <View style={styles.timerHeader}>
       <View>
-        <View testID="recording-timer-row" style={styles.timerRow}>
+        <Stack row gap="xs" testID="recording-timer-row">
           {status === 'idle' && <RecordingCloseButton />}
           <ElapsedTime color={autoPaused ? textSecondary : textPrimary} />
-        </View>
+        </Stack>
         {autoPaused ? (
           <Text
             testID="recording-autopause"

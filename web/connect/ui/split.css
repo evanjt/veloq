@@ -18,6 +18,14 @@
   display: none;
 }
 
+[data-kit='split'][data-spaced] {
+  gap: var(--web-space-md);
+}
+
+[data-kit='split'][data-spaced] > [data-kit='split-pane'] {
+  overflow: visible;
+}
+
 [data-kit='split-pane'] {
   min-width: 0;
   overflow: auto;

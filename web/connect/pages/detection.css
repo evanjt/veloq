@@ -120,27 +120,6 @@
   font-variant-numeric: var(--web-numerals);
 }
 
-/* A value: its label and a short right-aligned number field on one line, the slider under them. */
-.lab-value [data-kit='field'] {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-}
-
-.lab-value [data-kit='field'] .mantine-Input-wrapper {
-  width: 4.5rem;
-}
-
-.lab-value [data-kit='field'] .mantine-Input-input {
-  text-align: right;
-}
-
-.lab-value [data-kit='slider'] {
-  --slider-size: 0.25rem;
-  --slider-thumb-size: 0.875rem;
-}
-
 .lab-value {
   display: flex;
   flex-direction: column;

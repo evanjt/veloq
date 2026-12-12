@@ -434,7 +434,10 @@ function SensorSettingsScreenContent() {
             <>
               <Button
                 testID="sensor-scan-button"
-                style={styles.scanButton}
+                style={[
+                  styles.scanButton,
+                  knownSensors.length === 0 && styles.scanButtonUnderEmpty,
+                ]}
                 onPress={handleScan}
                 label={
                   scanning
@@ -534,6 +537,10 @@ const styles = StyleSheet.create({
   },
   scanButton: {
     marginBottom: spacing.xs,
+  },
+  // The empty block ends 12 dp below its caption; this lifts the gap to the 16 dp rhythm.
+  scanButtonUnderEmpty: {
+    marginTop: spacing.xs,
   },
   purpose: {
     ...typography.caption,

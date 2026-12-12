@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use veloq_link::client::{Connection, Error, Hello, Identity, invite_at, new_code, spelled_code};
+use veloq_link::discovery::Phone;
 use veloq_link::driver::Connector;
 use veloq_link::endpoints::Endpoints;
 use veloq_link::pairing::{
@@ -40,6 +41,9 @@ pub struct Settings {
     /// How long a direct attempt gets to open and say hello before the relay
     /// is tried, [`DIRECT_WAIT`] unless a caller has a reason to differ.
     pub direct_wait: Duration,
+    /// How long a browse for the phone on the local network gets when no kept
+    /// address answers, before the relay is tried. Zero never browses.
+    pub discover_wait: Duration,
     /// The relay and STUN server this client chose, which the invitation carries
     /// to the phone. The caller points its relay and `stun` at the same ones.
     pub endpoints: Endpoints,
@@ -50,6 +54,9 @@ const RECONNECT_WAIT: Duration = Duration::from_secs(20);
 /// How long a direct attempt gets to open and say hello before the relay is
 /// tried.
 pub const DIRECT_WAIT: Duration = Duration::from_secs(3);
+/// How long a browse for the phone gets, [`Settings::discover_wait`] unless a
+/// caller has a reason to differ.
+pub const DISCOVER_WAIT: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(500);
 
 /// Link this computer to the phone, asking only to read. `show` is handed the
@@ -197,36 +204,67 @@ fn prove(
         identity,
         secret,
         phone,
-        phone_address: hello.direct,
+        phone_addresses: hello.direct.into_iter().collect(),
     };
     Ok((saved, connection, hello))
 }
 
-/// Connect to the phone paired earlier, with no QR. An address the athlete set,
-/// else the one the pairing kept, is tried first with no relay. When it does not
-/// open within [`DIRECT_WAIT`] the relay is used, unless `direct_only` is set,
-/// which fails with [`Error::Unreachable`]. A phone that is not in the
-/// foreground does not join its room, so a relayed wait ends in
-/// [`Error::TimedOut`].
+/// Connect to the phone paired earlier, with no QR. See [`reconnect_kept`],
+/// which this runs on a copy of the pairing, so what it learns is not kept.
 pub fn reconnect(
     relay: &mut dyn Relay,
     settings: &Settings,
     saved: &Saved,
 ) -> Result<(Connection, Hello), Error> {
-    match settings.phone_address.or(saved.phone_address) {
-        Some(address) => match reconnect_direct(settings, saved, address) {
-            Ok(opened) => return Ok(opened),
-            Err(_) if settings.direct_only => return Err(Error::Unreachable(address)),
-            Err(_) => {}
-        },
-        None if settings.direct_only => {
-            return Err(Error::Setup(
+    let mut copy = saved.clone();
+    reconnect_kept(relay, settings, &mut copy, &mut browse)
+}
+
+/// Connect to the phone paired earlier, with no QR, and keep every address
+/// that worked in `saved`. This is the one order of attempts:
+///
+/// 1. the address the athlete set, else the kept addresses, all dialled
+///    together with no relay;
+/// 2. when none opens and `discover_wait` is set, `find` browses the local
+///    network and the phones whose tag matches the pinned fingerprint are
+///    dialled the same way, those addresses not already tried;
+/// 3. the relay, unless `direct_only` is set, which fails with
+///    [`Error::Unreachable`] instead.
+///
+/// A found phone is only a candidate address: the pinned certificate and the
+/// derived credentials decide whether the connection opens. A phone that is not
+/// in the foreground does not join its room, so a relayed wait ends in
+/// [`Error::TimedOut`].
+pub fn reconnect_kept(
+    relay: &mut dyn Relay,
+    settings: &Settings,
+    saved: &mut Saved,
+    find: &mut dyn FnMut(Duration) -> Vec<Phone>,
+) -> Result<(Connection, Hello), Error> {
+    let mut tried: Vec<SocketAddr> = match settings.phone_address {
+        Some(address) => vec![address],
+        None => saved.phone_addresses.clone(),
+    };
+    if let Some(opened) = dial_together(settings, saved, &tried) {
+        return Ok(opened);
+    }
+    if settings.phone_address.is_none() && !settings.discover_wait.is_zero() {
+        let mut found = found_addresses(&find(settings.discover_wait), &saved.phone);
+        found.retain(|address| !tried.contains(address));
+        if let Some(opened) = dial_together(settings, saved, &found) {
+            return Ok(opened);
+        }
+        tried.extend(found);
+    }
+    if settings.direct_only {
+        return Err(match tried.first() {
+            Some(address) => Error::Unreachable(*address),
+            None => Error::Setup(
                 "direct connection only, and no phone address is known: set VELOQ_LINK_PHONE \
                  or connect once through the relay"
                     .into(),
-            ));
-        }
-        None => {}
+            ),
+        });
     }
     let room = room_for(&saved.secret, &saved.identity.fingerprint(), &saved.phone);
     let (mut connection, offer) = Connection::offer(&saved.identity, settings.bind, settings.stun)?;
@@ -234,7 +272,67 @@ pub fn reconnect(
     connection.accept_answer(&answer, Some(&saved.phone))?;
     connection.open(CHANNEL_WAIT)?;
     let hello = connection.hello(TOOL, &settings.version, settings.wait)?;
+    saved.keep(&hello);
     Ok((connection, hello))
+}
+
+/// The addresses of the phones among `phones` whose tag is the pinned
+/// `fingerprint`'s, in the order they were announced.
+fn found_addresses(phones: &[Phone], fingerprint: &str) -> Vec<SocketAddr> {
+    phones
+        .iter()
+        .filter(|phone| phone.is(fingerprint))
+        .flat_map(|phone| {
+            phone
+                .addresses
+                .iter()
+                .map(|ip| SocketAddr::new(*ip, phone.port))
+        })
+        .collect()
+}
+
+/// Dial every address at once and take the first that opens and says hello,
+/// kept at the front of `saved`. None when no address answers within
+/// `direct_wait`.
+fn dial_together(
+    settings: &Settings,
+    saved: &mut Saved,
+    addresses: &[SocketAddr],
+) -> Option<(Connection, Hello)> {
+    let (send, receive) = std::sync::mpsc::channel();
+    for address in addresses {
+        let (send, address) = (send.clone(), *address);
+        let (identity, secret, phone) = (saved.identity.clone(), saved.secret, saved.phone.clone());
+        let (bind, wait, version) = (
+            settings.bind,
+            settings.direct_wait,
+            settings.version.clone(),
+        );
+        std::thread::spawn(move || {
+            let opened =
+                reconnect_direct(&identity, &secret, &phone, address, bind, wait, &version);
+            let _ = send.send((address, opened));
+        });
+    }
+    drop(send);
+    let (address, (connection, hello)) = receive
+        .iter()
+        .find_map(|(address, opened)| opened.ok().map(|opened| (address, opened)))?;
+    saved.remember(address);
+    saved.keep(&hello);
+    Some((connection, hello))
+}
+
+/// The phones announcing the link on this network within `wait`, when this
+/// build can browse.
+#[cfg(feature = "discover")]
+pub fn browse(wait: Duration) -> Vec<Phone> {
+    veloq_link::discovery::browse(wait).unwrap_or_default()
+}
+
+#[cfg(not(feature = "discover"))]
+pub fn browse(_: Duration) -> Vec<Phone> {
+    Vec::new()
 }
 
 /// A [`Connector`] that reaches the phone paired earlier by [`reconnect`], so
@@ -253,24 +351,28 @@ impl<R: Relay> Connector for Reconnect<R> {
         if let Some(connection) = self.open.take() {
             return Ok(connection);
         }
-        reconnect(&mut self.relay, &self.settings, &self.saved).map(|(connection, _)| connection)
+        reconnect_kept(
+            &mut self.relay,
+            &self.settings,
+            &mut self.saved,
+            &mut browse,
+        )
+        .map(|(connection, _)| connection)
     }
 }
 
 fn reconnect_direct(
-    settings: &Settings,
-    saved: &Saved,
+    identity: &Identity,
+    secret: &[u8],
+    phone: &str,
     address: SocketAddr,
+    bind: IpAddr,
+    wait: Duration,
+    version: &str,
 ) -> Result<(Connection, Hello), Error> {
-    let mut connection = Connection::direct(
-        &saved.identity,
-        &saved.secret,
-        &saved.phone,
-        address,
-        settings.bind,
-    )?;
-    connection.open(settings.direct_wait)?;
-    let hello = connection.hello(TOOL, &settings.version, settings.direct_wait)?;
+    let mut connection = Connection::direct(identity, secret, phone, address, bind)?;
+    connection.open(wait)?;
+    let hello = connection.hello(TOOL, version, wait)?;
     Ok((connection, hello))
 }
 

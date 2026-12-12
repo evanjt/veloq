@@ -110,5 +110,9 @@
   "src/shared/ui/Stepper.tsx": {
     "sites": 1,
     "reason": "the stepper's value column, so the buttons hold still as the number changes"
+  },
+  "src/features/insights/components/content/SectionTrendContent.tsx": {
+    "sites": 3,
+    "reason": "the time, traversal and change columns of the section trend table, each as wide as its longest figure"
   }
 }

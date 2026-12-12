@@ -335,7 +335,7 @@ function RecordScreenContent() {
       >
         {/* Readiness: the GPS state, the way to add a sensor, the day's plan and the paired sensors */}
         <View testID="record-readiness" style={styles.group}>
-          <View style={styles.readinessRow}>
+          <UiStack row gap="sm">
             <View style={styles.readinessGps}>
               {mode === 'gps' ? (
                 <GpsStatusLine
@@ -350,7 +350,7 @@ function RecordScreenContent() {
               ) : null}
             </View>
             <AddSensorChip testID="record-sensor-chip" />
-          </View>
+          </UiStack>
 
           <ScrollView
             testID="record-panel-scroll"
@@ -359,7 +359,7 @@ function RecordScreenContent() {
           >
             {/* Today's planned workout - only when something is planned */}
             {todayEvents.map((event) => (
-              <View key={event.id} testID={`record-event-${event.id}`} style={styles.eventRow}>
+              <UiStack key={event.id} row gap="sm" testID={`record-event-${event.id}`}>
                 <SportIcon
                   type={toActivityType(event.sport)}
                   size={iconSize.lg}
@@ -367,7 +367,7 @@ function RecordScreenContent() {
                   style={styles.eventIcon}
                 />
                 <View style={styles.eventDetails}>
-                  <View style={styles.eventHeading}>
+                  <UiStack row gap="sm" align="baseline">
                     <NameText style={[styles.eventName, { color: textPrimary }]}>
                       {event.name}
                     </NameText>
@@ -376,7 +376,7 @@ function RecordScreenContent() {
                         {formatDuration(event.movingTime)}
                       </Text>
                     )}
-                  </View>
+                  </UiStack>
                   <WorkoutStepBar blocks={event.bar} height={spacing.md} />
                 </View>
                 <Button
@@ -391,7 +391,7 @@ function RecordScreenContent() {
                     t('recording.startWithPlan')
                   )}
                 />
-              </View>
+              </UiStack>
             ))}
 
             {/* The paired sensors, when there are any */}
@@ -401,7 +401,7 @@ function RecordScreenContent() {
 
         {/* Choice: the sport, recent ones as chips with the full list behind More, and Start */}
         <View testID="record-sport-choice" style={styles.group}>
-          <View style={styles.sportRow}>
+          <UiStack row gap="sm">
             <ScrollView
               testID="record-sport-row"
               horizontal
@@ -432,7 +432,7 @@ function RecordScreenContent() {
               opensMenu
               onPress={chooseFromSheet}
             />
-          </View>
+          </UiStack>
 
           {/* One Start, labelled with what it starts */}
           <Button
@@ -661,34 +661,14 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     gap: spacing.sm,
   },
-  readinessRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
   readinessGps: {
     flex: 1,
-  },
-  sportRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
   },
   eventIcon: {
     marginRight: spacing.sm,
   },
-  eventRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
   eventDetails: {
     flex: 1,
-  },
-  eventHeading: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: spacing.sm,
   },
   eventName: {
     ...typography.bodyBold,

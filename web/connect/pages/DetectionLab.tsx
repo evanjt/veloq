@@ -385,6 +385,7 @@ function TrialField(props: {
         label={label}
         inputMode="decimal"
         width="figure"
+        inline
         value={draft ?? String(shown)}
         onChange={setDraft}
         onBlur={commitText}
@@ -405,6 +406,7 @@ function TrialField(props: {
         min={Math.min(range.min, shown)}
         max={Math.max(range.max, shown)}
         step={range.step}
+        slim
         value={shown}
         onChange={setMoving}
         onChangeEnd={commit}

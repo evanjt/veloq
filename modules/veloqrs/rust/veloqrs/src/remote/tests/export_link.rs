@@ -124,7 +124,7 @@ impl Gate for ExportGate {
         }
     }
 
-    fn connected(&self, _: &str, _: Option<SocketAddr>, _: SocketAddr) {}
+    fn connected(&self, _: &str, _: Option<SocketAddr>, _: SocketAddr, _: Route) {}
     fn disconnected(&self, _: &str, _: Option<DisconnectReason>) {}
     fn changed(&self) -> Option<u64> {
         None

@@ -16,5 +16,5 @@ pyo3 = { version = "0.30", features = ["abi3-py311"] }
 serde_json = { workspace = true }
 veloq-link = { path = "../veloq-link", features = ["client", "discover"] }
 veloq-import = { path = "../veloq-import" }
-veloq-link-example = { path = "../veloq-link-client" }
+veloq-link-example = { path = "../veloq-link-client", features = ["discover"] }
 tempfile = { workspace = true }

@@ -17,7 +17,7 @@ import { minMaxBuckets } from '@/shared/charts/minMaxBuckets';
 import { isolateNumeric, KM_TO_MI, MPS_TO_KPH } from '@/shared/format/format';
 import { paceMinutesFromSpeed, speedFromPaceMinutes } from '@/shared/math/kinematics';
 import { ABSENT } from '@/shared/format/absent';
-import { chartHeight } from '@/theme/chartConstants';
+import { chartHeight } from '@/theme';
 
 /**
  * One input series derived from a chart config + streams. The colour is not

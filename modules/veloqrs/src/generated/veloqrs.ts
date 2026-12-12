@@ -27104,6 +27104,12 @@ export type FfiLinkedConnection = {
    * network, an address in no known range and a row from before the column.
    */
   country?: string;
+  /**
+   * How the connection reached the phone: `direct` to the phone's own
+   * address, or `relay` when it was set up through the relay. None for a
+   * row from before the column.
+   */
+  route?: string;
   client?: FfiLinkedClient;
 };
 
@@ -27136,6 +27142,7 @@ const FfiConverterTypeFfiLinkedConnection = (() => {
         remoteAddress: FfiConverterString.readFromCursor(c),
         thisNetwork: FfiConverterBool.readFromCursor(c),
         country: FfiConverterOptionalString.readFromCursor(c),
+        route: FfiConverterOptionalString.readFromCursor(c),
         client: FfiConverterOptionalTypeFfiLinkedClient.readFromCursor(c),
       };
     }
@@ -27147,6 +27154,7 @@ const FfiConverterTypeFfiLinkedConnection = (() => {
       FfiConverterString.writeIntoCursor(value.remoteAddress, c);
       FfiConverterBool.writeIntoCursor(value.thisNetwork, c);
       FfiConverterOptionalString.writeIntoCursor(value.country, c);
+      FfiConverterOptionalString.writeIntoCursor(value.route, c);
       FfiConverterOptionalTypeFfiLinkedClient.writeIntoCursor(value.client, c);
     }
     allocationSize(value: TypeName): number {
@@ -27158,6 +27166,7 @@ const FfiConverterTypeFfiLinkedConnection = (() => {
         FfiConverterString.allocationSize(value.remoteAddress) +
         FfiConverterBool.allocationSize(value.thisNetwork) +
         FfiConverterOptionalString.allocationSize(value.country) +
+        FfiConverterOptionalString.allocationSize(value.route) +
         FfiConverterOptionalTypeFfiLinkedClient.allocationSize(value.client)
       );
     }

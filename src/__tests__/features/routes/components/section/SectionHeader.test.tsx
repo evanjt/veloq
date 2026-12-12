@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, within, fireEvent } from '@testing-library/react-native';
 import { SectionHeader } from '@/features/routes/components/section/SectionHeader';
+import { DirectionLines } from '@/features/routes/components/section/DirectionLines';
 import type { FrequentSection } from '@/types';
 import { sectionActionChips } from '@/features/routes/lib/sectionActionChips';
 import { i18n, initialiseI18n } from '@/i18n';
@@ -100,16 +101,26 @@ const line = (best: number, avg: number, record: boolean): FfiDirectionLine => (
 
 function header(props: Record<string, unknown>) {
   return render(
-    <SectionHeader
-      section={SECTIONSectionHeaderRealI18n}
-      activityColor="#000000"
-      iconName="bike"
-      activityCount={26}
-      customName={null}
-      onSaveName={jest.fn()}
-      basis="time"
-      {...props}
-    />
+    <>
+      <SectionHeader
+        section={SECTIONSectionHeaderRealI18n}
+        activityColor="#000000"
+        iconName="bike"
+        activityCount={26}
+        customName={null}
+        onSaveName={jest.fn()}
+        firstDate={new Date('2026-01-05T00:00:00Z')}
+        lastDate={new Date('2026-03-09T00:00:00Z')}
+        {...props}
+      />
+      <DirectionLines
+        forwardLine={null}
+        reverseLine={null}
+        basis="time"
+        onShowRecord={undefined}
+        {...props}
+      />
+    </>
   );
 }
 
@@ -253,6 +264,19 @@ describe('SectionHeaderRealI18n', () => {
       );
       expect(getByTestId('section-direction-line-forward-cue')).toBeTruthy();
       expect(getByTestId('section-detail-stats')).not.toHaveTextContent(/6:49|6:58|PR|best/);
+    });
+
+    it('keeps the header to the name and one meta line, with the direction lines apart', async () => {
+      const { getByTestId } = await header({
+        forwardLine: line(409, 432, true),
+        reverseLine: line(418, 450, false),
+      });
+      const peek = within(getByTestId('section-card-peek'));
+
+      expect(peek.queryByTestId('section-direction-lines')).toBeNull();
+      expect(
+        within(getByTestId('section-detail-stats')).getByTestId('section-card-date-line')
+      ).toBeTruthy();
     });
 
     it('names a record outside the range as a press that shows its ride', async () => {
