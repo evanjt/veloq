@@ -119,11 +119,17 @@ tags:
           duration: 600
       - waitForAnimationToEnd:
           timeout: 2000
-      - scrollUntilVisible:
-          element:
-            id: "section-open-export"
-          direction: DOWN
-          timeout: 20000
+      - repeat:
+          times: 8
+          commands:
+            - swipe:
+                start: 50%, 85%
+                end: 50%, 40%
+                duration: 400
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - assertNotVisible:
+          id: "section-detail-stats"
       - takeScreenshot: "screenshots/section-detail-scrolled-to-end"
       - scrollUntilVisible:
           element:
@@ -132,6 +138,4 @@ tags:
           timeout: 20000
       - assertVisible:
           id: "section-card-peek"
-      - assertNotVisible:
-          id: "section-open-export"
       - takeScreenshot: "screenshots/section-detail-scrolled-back"

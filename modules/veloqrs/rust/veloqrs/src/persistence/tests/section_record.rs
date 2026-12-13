@@ -251,3 +251,132 @@ fn a_direction_never_ridden_has_no_line() {
     let none = detail(Vec::new());
     assert!(none.forward_line.is_none() && none.reverse_line.is_none());
 }
+
+fn forward_efforts(times: &[(&str, i64, f64)]) -> crate::FfiSectionPerformanceData {
+    detail(
+        times
+            .iter()
+            .map(|&(activity, age_days, time)| {
+                outing(activity, age_days, vec![lap(activity, 0, time, 1.0)])
+            })
+            .collect(),
+    )
+}
+
+fn rank_of(data: &crate::FfiSectionPerformanceData, activity: &str) -> Option<u32> {
+    data.chart_data
+        .points
+        .iter()
+        .find(|p| p.activity_id == activity)
+        .and_then(|p| p.rank)
+}
+
+fn date_of(data: &crate::FfiSectionPerformanceData, activity: &str) -> f64 {
+    data.chart_data
+        .points
+        .iter()
+        .find(|p| p.activity_id == activity)
+        .map(|p| p.activity_date)
+        .unwrap()
+}
+
+#[test]
+fn six_efforts_rank_by_time_and_state_the_rankers_improvement() {
+    let mut efforts = vec![
+        outing("first", 60, vec![lap("first", 0, 120.0, 1.0)]),
+        outing("second", 50, vec![lap("second", 0, 110.0, 1.0)]),
+        outing("third", 40, vec![lap("third", 0, 100.0, 1.0)]),
+        outing("fourth", 30, vec![lap("fourth", 0, 105.0, 1.0)]),
+        outing("fifth", 20, vec![lap("fifth", 0, 95.0, 1.0)]),
+        outing("sixth", 10, vec![lap("sixth", 0, 100.6, 1.0)]),
+    ];
+    efforts[4].laps[0].avg_hr = Some(162.0);
+    efforts[4].laps[0].avg_power = Some(240.0);
+    let dated: Vec<(i64, f64)> = efforts
+        .iter()
+        .map(|e| (e.activity_date.0, e.laps[0].time))
+        .collect();
+    let data = detail(efforts);
+
+    let best = &data.best_efforts.forward;
+    let order: Vec<(&str, u32)> = best
+        .iter()
+        .map(|e| (e.activity_id.as_str(), e.rank))
+        .collect();
+    assert_eq!(
+        order,
+        vec![
+            ("fifth", 1),
+            ("third", 2),
+            ("sixth", 3),
+            ("fourth", 4),
+            ("second", 5)
+        ]
+    );
+    assert_eq!(best[0].lap_id, "fifth-0");
+    assert_eq!(best[0].time_secs, 95.0);
+    assert_eq!(best[0].avg_hr, Some(162.0));
+    assert_eq!(best[0].avg_power, Some(240.0));
+    assert_eq!(best[1].avg_hr, None);
+    assert_eq!(best[2].time_secs, 100.6);
+    assert_eq!(
+        best.iter().map(|e| e.is_record).collect::<Vec<_>>(),
+        vec![true, false, false, false, false]
+    );
+    assert_eq!(rank_of(&data, "first"), Some(6));
+    assert_eq!(rank_of(&data, "fifth"), Some(1));
+    assert!(data.best_efforts.reverse.is_empty());
+
+    let progress = data.progress.forward.as_ref().expect("forward efforts");
+    let (change, basis) = crate::persistence::sections::ranking::pooled::ranked_improvement(&dated);
+    assert_eq!(progress.effort_count, 6);
+    assert_eq!(progress.improvement_change, change);
+    assert_eq!(progress.improvement_basis, basis);
+    assert_eq!(basis, Some(crate::FfiImprovementBasis::MedianOfThree));
+    assert!((change.unwrap() - (110.0 - 100.6) / 110.0).abs() < 1e-9);
+    assert_eq!(progress.record_falls, 3);
+    assert_eq!(progress.latest_record_fall, Some(date_of(&data, "fifth")));
+    assert_eq!(data.progress.reverse, None);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn equal_times_rank_the_older_effort_first() {
+    let data = forward_efforts(&[
+        ("slow", 30, 120.0),
+        ("older", 20, 100.0),
+        ("newer", 10, 100.0),
+    ]);
+    assert_eq!(rank_of(&data, "older"), Some(1));
+    assert_eq!(rank_of(&data, "newer"), Some(2));
+    assert_eq!(rank_of(&data, "slow"), Some(3));
+    let order: Vec<&str> = data
+        .best_efforts
+        .forward
+        .iter()
+        .map(|e| e.activity_id.as_str())
+        .collect();
+    assert_eq!(order, vec!["older", "newer", "slow"]);
+    // A tie at the top holds no record, so neither is marked and the record
+    // has no progression to have fallen along.
+    assert!(data.best_efforts.forward.iter().all(|e| !e.is_record));
+    let progress = data.progress.forward.as_ref().expect("forward efforts");
+    assert_eq!(
+        progress.improvement_basis,
+        Some(crate::FfiImprovementBasis::FirstToLast)
+    );
+    assert_eq!(progress.record_falls, 0);
+    assert_eq!(progress.latest_record_fall, None);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn two_efforts_carry_no_improvement_rather_than_zero() {
+    let data = forward_efforts(&[("earlier", 20, 110.0), ("later", 10, 100.0)]);
+    let progress = data.progress.forward.as_ref().expect("forward efforts");
+    assert_eq!(progress.effort_count, 2);
+    assert_eq!(progress.improvement_change, None);
+    assert_eq!(progress.improvement_basis, None);
+    assert_eq!(progress.record_falls, 1);
+    assert_eq!(progress.latest_record_fall, Some(date_of(&data, "later")));
+}

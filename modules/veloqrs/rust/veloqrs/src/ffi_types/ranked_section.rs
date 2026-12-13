@@ -180,6 +180,12 @@ pub struct FfiSectionChartPoint {
     /// not cover. Charted and ranked, and the record only when no lap in its
     /// direction was timed on the ground.
     pub estimated: bool,
+    /// Where the attempt places among its direction's counted attempts over
+    /// the range, by time: 1 for the quickest, and equal times rank the older
+    /// attempt first, since it set the mark first. `None` for an attempt that
+    /// is not counted: an excluded one, or one outside a route's distance band.
+    /// Unit: count.
+    pub rank: Option<u32>,
 }
 
 /// Where a scatter point lies against its direction's focus range.

@@ -17,6 +17,7 @@ import { PaperProvider } from 'react-native-paper';
 import type { FfiSectionPerformanceData } from 'veloqrs';
 import { sectionCardInHost } from '../__shared__/sectionCardInHost';
 import { viewOffered } from '../__shared__/performanceViewMenu';
+import { useDebugStore } from '@/features/settings/light';
 
 const SectionDetailScreen = sectionCardInHost();
 
@@ -110,6 +111,8 @@ const CURVES = {
   },
 };
 
+let mockPerformanceExtras: Record<string, unknown> = {};
+
 function performanceRead(
   curves: typeof CURVES | undefined,
   curvesPending: boolean,
@@ -117,6 +120,8 @@ function performanceRead(
 ): FfiSectionPerformanceData {
   return {
     sportType,
+    bestEfforts: { forward: [], reverse: [] },
+    progress: {},
     sportCounts: [
       { sportType: 'Ride', count: 2 },
       { sportType: 'Run', count: 2 },
@@ -139,16 +144,19 @@ function performanceRead(
     correlationFloor: 0,
     curves,
     curvesPending,
+    ...mockPerformanceExtras,
   } as unknown as FfiSectionPerformanceData;
 }
 
 let mockCurves: typeof CURVES | undefined;
 let mockCurvesPending = false;
+let mockLayoutBlocks: { id: string; shown: boolean; anchor: boolean }[] = [];
 
 const mockEngine = {
   subscribe: () => () => {},
   getSectionDetailData: jest.fn(() => ({
     activityCount: 2,
+    blocks: mockLayoutBlocks,
     section: {
       id: SECTION_ID,
       sectionType: 'auto',
@@ -204,6 +212,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockCurves = undefined;
   mockCurvesPending = true;
+  mockPerformanceExtras = {};
+  mockLayoutBlocks = [];
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -266,5 +276,77 @@ describe('section page curves owed', () => {
 
     expect(mockEngine.loadSectionDetailPerformance).not.toHaveBeenCalled();
     expect(viewOffered(screen, 'delta')).toBe(true);
+  });
+});
+
+/** The test ids of a rendered tree, in the order the tree draws them. */
+function testIdsInOrder(node: unknown): string[] {
+  if (node === null || typeof node !== 'object') return [];
+  const { props, children } = node as { props?: { testID?: string }; children?: unknown[] };
+  const own = props?.testID ? [props.testID] : [];
+  return [...own, ...(children ?? []).flatMap(testIdsInOrder)];
+}
+
+describe('section page efficiency card', () => {
+  const EFFORT = {
+    rank: 1,
+    activityId: 'k1',
+    lapId: 'k1',
+    activityName: 'Ride k1',
+    activityDate: NOW - 3 * DAY,
+    timeSecs: 240,
+    speed: LENGTH_M / 240,
+    isRecord: true,
+    estimated: false,
+  };
+
+  const EFFICIENCY = {
+    sectionId: SECTION_ID,
+    sectionName: 'Quarry climb',
+    sportType: 'Ride',
+    points: [
+      { date: NOW - 3 * DAY, paceSecsPerKm: 300, avgHr: 150, hrPaceRatio: 450 },
+      { date: NOW - 2 * DAY, paceSecsPerKm: 300, avgHr: 148, hrPaceRatio: 440 },
+      { date: NOW - DAY, paceSecsPerKm: 300, avgHr: 146, hrPaceRatio: 430 },
+    ],
+    trendSlope: -10,
+    direction: 0,
+    hrChangeBpm: -4,
+    effortCount: 3,
+  };
+
+  beforeEach(() => {
+    mockCurves = CURVES;
+    mockCurvesPending = false;
+    mockLayoutBlocks = [
+      { id: 'performance', shown: true, anchor: true },
+      { id: 'efforts', shown: true, anchor: false },
+      { id: 'efficiency', shown: true, anchor: false },
+      { id: 'calendar', shown: true, anchor: false },
+    ];
+    mockPerformanceExtras = {
+      bestEfforts: { forward: [EFFORT], reverse: [] },
+      efficiencyTrend: EFFICIENCY,
+    };
+  });
+
+  afterEach(() => useDebugStore.setState({ experimentalFeatures: {} }));
+
+  vaultIt('draws the efficiency card under best efforts while its switch is on', async () => {
+    useDebugStore.setState({ experimentalFeatures: { efficiencyTrends: true } });
+    const screen = await openSection();
+
+    const order = testIdsInOrder(screen.toJSON());
+    const efforts = order.indexOf('section-best-efforts');
+    const efficiency = order.indexOf('section-efficiency-card');
+    expect(efforts).toBeGreaterThan(-1);
+    expect(efficiency).toBeGreaterThan(efforts);
+  });
+
+  vaultIt('draws the efficiency card nowhere while its switch is off', async () => {
+    const screen = await openSection();
+
+    expect(screen.getByTestId('section-best-efforts')).toBeTruthy();
+    expect(screen.queryByTestId('section-efficiency-card')).toBeNull();
   });
 });

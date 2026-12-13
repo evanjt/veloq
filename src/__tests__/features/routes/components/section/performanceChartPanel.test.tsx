@@ -224,6 +224,15 @@ describe('PerformanceChartPanel', () => {
     expect(tree.getByTestId('section-chart-direction')).toHaveTextContent('sections.reverse');
   });
 
+  it('holds the direction chip in the controls row, clear of the plot', async () => {
+    const tree = await render(panel());
+
+    const controls = within(tree.getByTestId('performance-controls'));
+    expect(controls.getByTestId('section-chart-direction')).toBeTruthy();
+    const plot = within(tree.getByTestId('performance-plot-region'));
+    expect(plot.queryByTestId('section-chart-direction')).toBeNull();
+  });
+
   vaultIt('draws no direction switch when the engine counts one direction empty', async () => {
     const tree = await render(panel({ reverseStats: { ...REVERSE_STATS, count: 0 } }));
 
@@ -347,6 +356,25 @@ describe('PerformanceChartPanel', () => {
     expect(tree.queryByTestId('scatter-legend')).toBeNull();
     expect(tree.queryAllByText('sections.legendPr')).toHaveLength(1);
     expect(tree.queryAllByText('sections.legendThisActivity')).toHaveLength(1);
+  });
+
+  it('draws the progress caption under the plot for the direction on show, and none without the engine figure', async () => {
+    const progress = {
+      forward: {
+        effortCount: 6,
+        improvementChange: 0.09,
+        improvementBasis: 0,
+        recordFalls: 0,
+      },
+    };
+    const tree = await render(panel({ progress }));
+    expect(tree.getByTestId('performance-progress')).toHaveTextContent(
+      /^sections\.progressMedianFaster:\{"change":"[^"]+"\}$/
+    );
+    await tree.unmount();
+
+    const none = await render(panel());
+    expect(none.queryByTestId('performance-progress')).toBeNull();
   });
 });
 

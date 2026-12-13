@@ -2368,7 +2368,12 @@ fn the_pooled_section_detail_contains_the_traversals() {
     let through_the_pool = pooled::section_detail_data(&engine.db, "auto1");
     assert_eq!(through_the_pool.activity_count, 2);
     assert_eq!(through_the_pool.activity_rows.len(), 2);
-    assert_eq!(through_the_pool.blocks.len(), 5);
+    let block_ids: Vec<&str> = through_the_pool
+        .blocks
+        .iter()
+        .map(|b| b.id.as_str())
+        .collect();
+    assert_eq!(block_ids, ["performance", "efforts", "efficiency"]);
     assert_eq!(
         through_the_pool.section.as_ref().map(|s| s.id.as_str()),
         Some("auto1")

@@ -248,6 +248,8 @@ export interface PerformanceDataPoint {
   recordGapSpeed?: number | undefined;
   /** The speed gap as the engine's pace seconds in both unit systems; absent off a pace sport. */
   recordGapPace?: FfiPaceGap | undefined;
+  /** Place among the direction's counted efforts over the range, 1 for the quickest; absent when not counted. */
+  rank?: number | undefined;
 }
 
 /**

@@ -65,7 +65,9 @@ import type {
   FfiRecordProgressions,
   FfiReferenceSource,
   FfiSectionLapCurves,
+  FfiSectionProgress,
 } from 'veloqrs';
+import { formatEffortProgress } from '@/features/routes/lib/sectionProgress';
 import { AttemptHistogramChart } from './AttemptHistogramChart';
 import { ScatterLegend } from './ScatterLegend';
 import { SectionDeltaChart } from './SectionDeltaChart';
@@ -91,6 +93,8 @@ export interface ShowAttemptRequest {
   activityId: string;
   /** The traversal the record was set in, since one ride can run the section both ways. */
   direction: ChartDirection;
+  /** The lap to select when the ride ran the section more than once; absent takes its best lap. */
+  lapId?: string | undefined;
   nonce: number;
 }
 
@@ -117,6 +121,8 @@ interface PerformanceChartPanelProps extends Omit<
   excludedCount?: number | undefined;
   showExcluded?: boolean | undefined;
   onToggleShowExcluded?: (() => void) | undefined;
+  /** The engine's improvement and record falls per direction over the range. Absent on a route. */
+  progress?: FfiSectionProgress | undefined;
   /** The engine's attempt-time bins per direction. */
   histograms?: FfiAttemptHistograms | undefined;
   /** The engine's lap delta curves. Absent where the screen has none, which offers no delta plot. */
@@ -164,6 +170,7 @@ export function PerformanceChartPanel({
   excludedCount = 0,
   showExcluded = false,
   onToggleShowExcluded,
+  progress,
   ...scatterProps
 }: PerformanceChartPanelProps) {
   const {
@@ -277,6 +284,8 @@ export function PerformanceChartPanel({
   )?.sectionTime;
   const recordTime = (direction === 'reverse' ? bestReverseRecord : bestForwardRecord)?.bestTime;
   const recordHeld = direction === 'reverse' ? bestReverseIsRecord : bestForwardIsRecord;
+  const effortProgress = progress?.[direction];
+  const progressLine = formatEffortProgress(effortProgress, t);
 
   const reference = deltas ? resolveReference(deltas, requestedReference) : undefined;
   const compareChoices = deltas && !typical ? referenceChoices(deltas) : [];
@@ -327,7 +336,12 @@ export function PerformanceChartPanel({
   };
   // The record's lap is the one rung best, so a ride that lapped the section twice selects it.
   const requested = showAttempt
-    ? pickRequestedAttempt(allPoints, showAttempt.activityId, showAttempt.direction)
+    ? pickRequestedAttempt(
+        allPoints,
+        showAttempt.activityId,
+        showAttempt.direction,
+        showAttempt.lapId
+      )
     : undefined;
   // The choice is taken while rendering, as a new read's clearing is, so no frame draws between.
   const [takenNonce, setTakenNonce] = useState<number | null>(null);
@@ -419,6 +433,22 @@ export function PerformanceChartPanel({
           view={
             <PerformanceViewSelect available={available} value={shownPlot} onChange={chooseView} />
           }
+          direction={
+            showsDirection && (forwardStats?.count ?? 0) > 0 && (reverseStats?.count ?? 0) > 0 ? (
+              <Button
+                testID="section-chart-direction"
+                variant="secondary"
+                size="sm"
+                icon="swap-horizontal"
+                label={t(direction === 'reverse' ? 'sections.reverse' : 'sections.forward')}
+                onPress={() => {
+                  setRequestedDirection(direction === 'reverse' ? 'forward' : 'reverse');
+                  setComparedId(null);
+                  clearChoice();
+                }}
+              />
+            ) : null
+          }
           range={rangeMenu}
         />
         {belowControls}
@@ -498,21 +528,6 @@ export function PerformanceChartPanel({
                 />
               </>
             )}
-            {showsDirection && (forwardStats?.count ?? 0) > 0 && (reverseStats?.count ?? 0) > 0 ? (
-              <Button
-                testID="section-chart-direction"
-                variant="secondary"
-                size="sm"
-                icon="swap-horizontal"
-                label={t(direction === 'reverse' ? 'sections.reverse' : 'sections.forward')}
-                style={styles.directionChip}
-                onPress={() => {
-                  setRequestedDirection(direction === 'reverse' ? 'forward' : 'reverse');
-                  setComparedId(null);
-                  clearChoice();
-                }}
-              />
-            ) : null}
           </View>
           <View testID="performance-below-plot">
             {showsScatter && otherCount > 0 ? (
@@ -549,6 +564,11 @@ export function PerformanceChartPanel({
             ) : dataLinks ? (
               <View style={styles.dataLinks}>{dataLinks}</View>
             ) : null}
+            {progressLine ? (
+              <Txt testID="performance-progress" role="caption" tone="secondary">
+                {progressLine}
+              </Txt>
+            ) : null}
           </View>
         </View>
         {attempt ? (
@@ -568,6 +588,7 @@ export function PerformanceChartPanel({
                 deltas && attemptComparable(deltas, attempt.activityId) ? compareAttempt : undefined
               }
               comparedActivityId={compared}
+              rankTotal={effortProgress?.effortCount}
               onExcludeActivity={
                 onExcludeActivity
                   ? (id) => {
@@ -599,12 +620,6 @@ const styles = StyleSheet.create({
   },
   plot: {
     position: 'relative',
-  },
-  // The chip floats in the plot's top-right corner, the same place in every view.
-  directionChip: {
-    position: 'absolute',
-    top: spacing.xs,
-    right: spacing.xs,
   },
   dataLinks: {
     flexDirection: 'row',

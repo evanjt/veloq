@@ -14737,6 +14737,139 @@ const FfiConverterTypeFfiEfficiencyTrend = (() => {
 })();
 
 /**
+ * What an improvement change was measured between.
+ */
+export enum FfiImprovementBasis {
+  /**
+   * Median of the latest three efforts against the median of the three before.
+   */
+  MedianOfThree,
+  /**
+   * The latest effort against the first, with three to five efforts.
+   */
+  FirstToLast,
+}
+
+const FfiConverterTypeFfiImprovementBasis = (() => {
+  type TypeName = FfiImprovementBasis;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiImprovementBasis.MedianOfThree;
+        case 2:
+          return FfiImprovementBasis.FirstToLast;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiImprovementBasis.MedianOfThree:
+          return c.writeI32(1);
+        case FfiImprovementBasis.FirstToLast:
+          return c.writeI32(2);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * How a direction's counted efforts over a read's range have moved.
+ */
+export type FfiEffortProgress = {
+  /**
+   * The counted efforts in this direction over the range, which the ranks
+   * run through.
+   * Unit: count.
+   */
+  effortCount: number;
+  /**
+   * Signed fraction of the earlier time the athlete got faster by: +0.14 is
+   * 14% faster. Absent with fewer than three efforts or a nonpositive
+   * earlier time, never an invented zero. The same figure the section
+   * ranking reads for the same efforts.
+   * Unit: ratio.
+   */
+  improvementChange?: number;
+  /**
+   * What `improvement_change` compares, absent when it is.
+   */
+  improvementBasis?: FfiImprovementBasis;
+  /**
+   * Times the direction's record fell inside the range: each lap that beat
+   * every eligible lap before it, the first lap ever left out, since it beat
+   * nothing.
+   * Unit: count.
+   */
+  recordFalls: number;
+  /**
+   * The date of the latest of those falls, `None` with none.
+   * Unit: epoch_second.
+   */
+  latestRecordFall?: number;
+};
+
+/**
+ * Generated factory for {@link FfiEffortProgress} record objects.
+ */
+export const FfiEffortProgress = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiEffortProgress, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiEffortProgress>,
+  });
+})();
+
+const FfiConverterTypeFfiEffortProgress = (() => {
+  type TypeName = FfiEffortProgress;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        effortCount: FfiConverterUInt32.readFromCursor(c),
+        improvementChange: FfiConverterOptionalFloat64.readFromCursor(c),
+        improvementBasis:
+          FfiConverterOptionalTypeFfiImprovementBasis.readFromCursor(c),
+        recordFalls: FfiConverterUInt32.readFromCursor(c),
+        latestRecordFall: FfiConverterOptionalFloat64.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterUInt32.writeIntoCursor(value.effortCount, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.improvementChange, c);
+      FfiConverterOptionalTypeFfiImprovementBasis.writeIntoCursor(
+        value.improvementBasis,
+        c,
+      );
+      FfiConverterUInt32.writeIntoCursor(value.recordFalls, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.latestRecordFall, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterUInt32.allocationSize(value.effortCount) +
+        FfiConverterOptionalFloat64.allocationSize(value.improvementChange) +
+        FfiConverterOptionalTypeFfiImprovementBasis.allocationSize(
+          value.improvementBasis,
+        ) +
+        FfiConverterUInt32.allocationSize(value.recordFalls) +
+        FfiConverterOptionalFloat64.allocationSize(value.latestRecordFall)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * One activity that moved the athlete's accepted eFTP.
  *
  * The estimate an activity produced is not a change: only a non-zero delta on
@@ -21792,48 +21925,6 @@ const FfiConverterTypeFfiSportPrCount = (() => {
         FfiConverterString.allocationSize(value.sportType) +
         FfiConverterUInt32.allocationSize(value.count)
       );
-    }
-  }
-  return new FFIConverter();
-})();
-
-/**
- * What an improvement change was measured between.
- */
-export enum FfiImprovementBasis {
-  /**
-   * Median of the latest three efforts against the median of the three before.
-   */
-  MedianOfThree,
-  /**
-   * The latest effort against the first, with three to five efforts.
-   */
-  FirstToLast,
-}
-
-const FfiConverterTypeFfiImprovementBasis = (() => {
-  type TypeName = FfiImprovementBasis;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      switch (c.readI32()) {
-        case 1:
-          return FfiImprovementBasis.MedianOfThree;
-        case 2:
-          return FfiImprovementBasis.FirstToLast;
-        default:
-          throw new UniffiInternalError.UnexpectedEnumCase();
-      }
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      switch (value) {
-        case FfiImprovementBasis.MedianOfThree:
-          return c.writeI32(1);
-        case FfiImprovementBasis.FirstToLast:
-          return c.writeI32(2);
-      }
-    }
-    allocationSize(value: TypeName): number {
-      return 4;
     }
   }
   return new FFIConverter();
@@ -49960,6 +50051,187 @@ const FfiConverterTypeFfiSectionActivityRow = (() => {
 })();
 
 /**
+ * One of a direction's quickest counted efforts over a read's range.
+ */
+export type FfiSectionBestEffort = {
+  /**
+   * 1 for the quickest. Equal times rank the older effort first.
+   * Unit: count.
+   */
+  rank: number;
+  activityId: string;
+  lapId: string;
+  activityName: string;
+  /**
+   * Unix seconds.
+   * Unit: epoch_second.
+   */
+  activityDate: number;
+  /**
+   * Unit: second.
+   */
+  timeSecs: number;
+  /**
+   * Unit: metre_per_second.
+   */
+  speed: number;
+  /**
+   * `speed` as pace text, for a sport read as a pace.
+   */
+  paceText?: FfiPaceText;
+  /**
+   * The lap's mean heart rate, `None` when the activity carried no stream.
+   * Unit: beat_per_minute.
+   */
+  avgHr?: number;
+  /**
+   * The lap's mean power, `None` when the activity carried no stream.
+   * Unit: watt.
+   */
+  avgPower?: number;
+  /**
+   * This effort is the lap the direction's record stands on, judged over
+   * every included traversal.
+   */
+  isRecord: boolean;
+  /**
+   * The lap's time was projected to a gate rather than timed on the ground.
+   */
+  estimated: boolean;
+};
+
+/**
+ * Generated factory for {@link FfiSectionBestEffort} record objects.
+ */
+export const FfiSectionBestEffort = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiSectionBestEffort,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiSectionBestEffort>,
+  });
+})();
+
+const FfiConverterTypeFfiSectionBestEffort = (() => {
+  type TypeName = FfiSectionBestEffort;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        rank: FfiConverterUInt32.readFromCursor(c),
+        activityId: FfiConverterString.readFromCursor(c),
+        lapId: FfiConverterString.readFromCursor(c),
+        activityName: FfiConverterString.readFromCursor(c),
+        activityDate: FfiConverterFloat64.readFromCursor(c),
+        timeSecs: FfiConverterFloat64.readFromCursor(c),
+        speed: FfiConverterFloat64.readFromCursor(c),
+        paceText: FfiConverterOptionalTypeFfiPaceText.readFromCursor(c),
+        avgHr: FfiConverterOptionalFloat64.readFromCursor(c),
+        avgPower: FfiConverterOptionalFloat64.readFromCursor(c),
+        isRecord: FfiConverterBool.readFromCursor(c),
+        estimated: FfiConverterBool.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterUInt32.writeIntoCursor(value.rank, c);
+      FfiConverterString.writeIntoCursor(value.activityId, c);
+      FfiConverterString.writeIntoCursor(value.lapId, c);
+      FfiConverterString.writeIntoCursor(value.activityName, c);
+      FfiConverterFloat64.writeIntoCursor(value.activityDate, c);
+      FfiConverterFloat64.writeIntoCursor(value.timeSecs, c);
+      FfiConverterFloat64.writeIntoCursor(value.speed, c);
+      FfiConverterOptionalTypeFfiPaceText.writeIntoCursor(value.paceText, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.avgHr, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.avgPower, c);
+      FfiConverterBool.writeIntoCursor(value.isRecord, c);
+      FfiConverterBool.writeIntoCursor(value.estimated, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterUInt32.allocationSize(value.rank) +
+        FfiConverterString.allocationSize(value.activityId) +
+        FfiConverterString.allocationSize(value.lapId) +
+        FfiConverterString.allocationSize(value.activityName) +
+        FfiConverterFloat64.allocationSize(value.activityDate) +
+        FfiConverterFloat64.allocationSize(value.timeSecs) +
+        FfiConverterFloat64.allocationSize(value.speed) +
+        FfiConverterOptionalTypeFfiPaceText.allocationSize(value.paceText) +
+        FfiConverterOptionalFloat64.allocationSize(value.avgHr) +
+        FfiConverterOptionalFloat64.allocationSize(value.avgPower) +
+        FfiConverterBool.allocationSize(value.isRecord) +
+        FfiConverterBool.allocationSize(value.estimated)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * The quickest counted efforts per direction, at most five each, quickest
+ * first. Empty in a direction with no counted effort in the range.
+ */
+export type FfiSectionBestEfforts = {
+  forward: Array<FfiSectionBestEffort>;
+  reverse: Array<FfiSectionBestEffort>;
+};
+
+/**
+ * Generated factory for {@link FfiSectionBestEfforts} record objects.
+ */
+export const FfiSectionBestEfforts = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiSectionBestEfforts,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiSectionBestEfforts>,
+  });
+})();
+
+const FfiConverterTypeFfiSectionBestEfforts = (() => {
+  type TypeName = FfiSectionBestEfforts;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        forward: FfiConverterSequenceTypeFfiSectionBestEffort.readFromCursor(c),
+        reverse: FfiConverterSequenceTypeFfiSectionBestEffort.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterSequenceTypeFfiSectionBestEffort.writeIntoCursor(
+        value.forward,
+        c,
+      );
+      FfiConverterSequenceTypeFfiSectionBestEffort.writeIntoCursor(
+        value.reverse,
+        c,
+      );
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterSequenceTypeFfiSectionBestEffort.allocationSize(
+          value.forward,
+        ) +
+        FfiConverterSequenceTypeFfiSectionBestEffort.allocationSize(
+          value.reverse,
+        )
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * Where a scatter point lies against its direction's focus range.
  */
 export enum FfiOffScale {
@@ -50101,6 +50373,14 @@ export type FfiSectionChartPoint = {
    * direction was timed on the ground.
    */
   estimated: boolean;
+  /**
+   * Where the attempt places among its direction's counted attempts over
+   * the range, by time: 1 for the quickest, and equal times rank the older
+   * attempt first, since it set the mark first. `None` for an attempt that
+   * is not counted: an excluded one, or one outside a route's distance band.
+   * Unit: count.
+   */
+  rank?: number;
 };
 
 /**
@@ -50144,6 +50424,7 @@ const FfiConverterTypeFfiSectionChartPoint = (() => {
         recordGapSpeed: FfiConverterOptionalFloat64.readFromCursor(c),
         recordGapPace: FfiConverterOptionalTypeFfiPaceGap.readFromCursor(c),
         estimated: FfiConverterBool.readFromCursor(c),
+        rank: FfiConverterOptionalUInt32.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -50168,6 +50449,7 @@ const FfiConverterTypeFfiSectionChartPoint = (() => {
         c,
       );
       FfiConverterBool.writeIntoCursor(value.estimated, c);
+      FfiConverterOptionalUInt32.writeIntoCursor(value.rank, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -50188,7 +50470,8 @@ const FfiConverterTypeFfiSectionChartPoint = (() => {
         FfiConverterOptionalFloat64.allocationSize(value.recordGapSecs) +
         FfiConverterOptionalFloat64.allocationSize(value.recordGapSpeed) +
         FfiConverterOptionalTypeFfiPaceGap.allocationSize(value.recordGapPace) +
-        FfiConverterBool.allocationSize(value.estimated)
+        FfiConverterBool.allocationSize(value.estimated) +
+        FfiConverterOptionalUInt32.allocationSize(value.rank)
       );
     }
   }
@@ -51628,6 +51911,63 @@ const FfiConverterTypeFfiSectionPerformanceResult = (() => {
 })();
 
 /**
+ * The progress per direction, `None` for a direction with no counted effort
+ * in the range.
+ */
+export type FfiSectionProgress = {
+  forward?: FfiEffortProgress;
+  reverse?: FfiEffortProgress;
+};
+
+/**
+ * Generated factory for {@link FfiSectionProgress} record objects.
+ */
+export const FfiSectionProgress = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiSectionProgress, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiSectionProgress>,
+  });
+})();
+
+const FfiConverterTypeFfiSectionProgress = (() => {
+  type TypeName = FfiSectionProgress;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        forward: FfiConverterOptionalTypeFfiEffortProgress.readFromCursor(c),
+        reverse: FfiConverterOptionalTypeFfiEffortProgress.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterOptionalTypeFfiEffortProgress.writeIntoCursor(
+        value.forward,
+        c,
+      );
+      FfiConverterOptionalTypeFfiEffortProgress.writeIntoCursor(
+        value.reverse,
+        c,
+      );
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterOptionalTypeFfiEffortProgress.allocationSize(
+          value.forward,
+        ) +
+        FfiConverterOptionalTypeFfiEffortProgress.allocationSize(value.reverse)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * The section detail reads that need lap times, all for one sport and one
  * range, so no two figures on the screen disagree about which laps count.
  */
@@ -51739,6 +52079,15 @@ export type FfiSectionPerformanceData = {
    * What a map sheet previews of the page: its best and latest attempt.
    */
   preview: FfiPagePreview;
+  /**
+   * Each direction's five quickest counted efforts over the range, quickest
+   * first.
+   */
+  bestEfforts: FfiSectionBestEfforts;
+  /**
+   * Each direction's improvement and record falls over the range.
+   */
+  progress: FfiSectionProgress;
 };
 
 /**
@@ -51794,6 +52143,8 @@ const FfiConverterTypeFfiSectionPerformanceData = (() => {
         forwardLine: FfiConverterOptionalTypeFfiDirectionLine.readFromCursor(c),
         reverseLine: FfiConverterOptionalTypeFfiDirectionLine.readFromCursor(c),
         preview: FfiConverterTypeFfiPagePreview.readFromCursor(c),
+        bestEfforts: FfiConverterTypeFfiSectionBestEfforts.readFromCursor(c),
+        progress: FfiConverterTypeFfiSectionProgress.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -51854,6 +52205,11 @@ const FfiConverterTypeFfiSectionPerformanceData = (() => {
         c,
       );
       FfiConverterTypeFfiPagePreview.writeIntoCursor(value.preview, c);
+      FfiConverterTypeFfiSectionBestEfforts.writeIntoCursor(
+        value.bestEfforts,
+        c,
+      );
+      FfiConverterTypeFfiSectionProgress.writeIntoCursor(value.progress, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -51901,7 +52257,11 @@ const FfiConverterTypeFfiSectionPerformanceData = (() => {
         FfiConverterOptionalTypeFfiDirectionLine.allocationSize(
           value.reverseLine,
         ) +
-        FfiConverterTypeFfiPagePreview.allocationSize(value.preview)
+        FfiConverterTypeFfiPagePreview.allocationSize(value.preview) +
+        FfiConverterTypeFfiSectionBestEfforts.allocationSize(
+          value.bestEfforts,
+        ) +
+        FfiConverterTypeFfiSectionProgress.allocationSize(value.progress)
       );
     }
   }
@@ -75272,6 +75632,11 @@ const FfiConverterSequenceTypeFfiEfficiencyPoint = new FfiConverterArray(
   FfiConverterTypeFfiEfficiencyPoint,
 );
 
+// FfiConverter for FfiImprovementBasis | undefined
+const FfiConverterOptionalTypeFfiImprovementBasis = new FfiConverterOptional(
+  FfiConverterTypeFfiImprovementBasis,
+);
+
 // FfiConverter for Array<FfiSeriesPoint>
 const FfiConverterSequenceTypeFfiSeriesPoint = new FfiConverterArray(
   FfiConverterTypeFfiSeriesPoint,
@@ -75465,11 +75830,6 @@ const FfiConverterSequenceTypeFfiRecentPr = new FfiConverterArray(
 // FfiConverter for Array<FfiSportPrCount>
 const FfiConverterSequenceTypeFfiSportPrCount = new FfiConverterArray(
   FfiConverterTypeFfiSportPrCount,
-);
-
-// FfiConverter for FfiImprovementBasis | undefined
-const FfiConverterOptionalTypeFfiImprovementBasis = new FfiConverterOptional(
-  FfiConverterTypeFfiImprovementBasis,
 );
 
 // FfiConverter for Array<FfiRankedSection>
@@ -76285,6 +76645,11 @@ const FfiConverterOptionalTypeFfiFocusRange = new FfiConverterOptional(
   FfiConverterTypeFfiFocusRange,
 );
 
+// FfiConverter for Array<FfiSectionBestEffort>
+const FfiConverterSequenceTypeFfiSectionBestEffort = new FfiConverterArray(
+  FfiConverterTypeFfiSectionBestEffort,
+);
+
 // FfiConverter for Array<FfiSectionChartPoint>
 const FfiConverterSequenceTypeFfiSectionChartPoint = new FfiConverterArray(
   FfiConverterTypeFfiSectionChartPoint,
@@ -76356,6 +76721,11 @@ const FfiConverterOptionalTypeFfiEfficiencyTrend = new FfiConverterOptional(
 // FfiConverter for FfiDirectionLine | undefined
 const FfiConverterOptionalTypeFfiDirectionLine = new FfiConverterOptional(
   FfiConverterTypeFfiDirectionLine,
+);
+
+// FfiConverter for FfiEffortProgress | undefined
+const FfiConverterOptionalTypeFfiEffortProgress = new FfiConverterOptional(
+  FfiConverterTypeFfiEffortProgress,
 );
 
 // FfiConverter for Array<SectionSummary>
@@ -80134,6 +80504,7 @@ export default Object.freeze({
     FfiConverterTypeFfiDirectionStats,
     FfiConverterTypeFfiEfficiencyPoint,
     FfiConverterTypeFfiEfficiencyTrend,
+    FfiConverterTypeFfiEffortProgress,
     FfiConverterTypeFfiEftpChange,
     FfiConverterTypeFfiEftpWindow,
     FfiConverterTypeFfiExcludedAttempt,
@@ -80622,6 +80993,8 @@ export default Object.freeze({
     FfiConverterTypeFfiSealWrap,
     FfiConverterTypeFfiSection,
     FfiConverterTypeFfiSectionActivityRow,
+    FfiConverterTypeFfiSectionBestEffort,
+    FfiConverterTypeFfiSectionBestEfforts,
     FfiConverterTypeFfiSectionBoundsEdit,
     FfiConverterTypeFfiSectionChange,
     FfiConverterTypeFfiSectionChangeSummary,
@@ -80645,6 +81018,7 @@ export default Object.freeze({
     FfiConverterTypeFfiSectionPerformanceRecord,
     FfiConverterTypeFfiSectionPerformanceResult,
     FfiConverterTypeFfiSectionPortion,
+    FfiConverterTypeFfiSectionProgress,
     FfiConverterTypeFfiSectionRetirement,
     FfiConverterTypeFfiSectionSort,
     FfiConverterTypeFfiSectionSportCount,

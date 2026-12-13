@@ -8,10 +8,8 @@ import type { ParseKeys } from 'i18next';
 export const LAYOUT_BLOCK_LABEL_KEYS = {
   section: {
     performance: 'sections.performanceOverTime',
-    calendar: 'sections.calendarLink',
-    laps: 'sections.laps',
-    history: 'sectionHistory.title',
-    export: 'export.title',
+    efforts: 'sections.bestEfforts',
+    efficiency: 'sections.aerobicEfficiency',
   },
   route: {
     stats: 'routeDetail.heroStats',

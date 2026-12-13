@@ -17,7 +17,7 @@ interface PaddedCamera {
 type SettleCameraAction =
   | { kind: 'none' }
   | { kind: 'refit'; padding: MapEdgeInset }
-  | { kind: 'ease'; padding: MapEdgeInset };
+  | { kind: 'ease'; padding: MapEdgeInset; from: MapEdgeInset };
 
 /**
  * The opening camera of a map that fits a track to the part of the page nothing covers: the inset
@@ -146,8 +146,9 @@ export function terrainOpeningCamera(
 
 /**
  * What a map does when the sheet settles and the inset changes. An unmoved map refits the track to
- * the new visible area. A map the athlete moved keeps the point at the old visible centre at the new
- * one, which is an ease with the new padding and the same centre. An unchanged inset does nothing,
+ * the new visible area. A map the athlete moved keeps the ground the old visible area showed: the
+ * action names that old inset, and the page fits what it framed into the new one, zooming out when
+ * the area shrinks and in when it grows, at the same bearing and pitch. An unchanged inset does nothing,
  * and that is every settle above Half, where the covered height stops growing.
  */
 export function settleCameraAction(input: {
@@ -157,6 +158,6 @@ export function settleCameraAction(input: {
 }): SettleCameraAction {
   if (sameInset(input.previous, input.next)) return { kind: 'none' };
   return input.athleteMoved
-    ? { kind: 'ease', padding: input.next }
+    ? { kind: 'ease', padding: input.next, from: input.previous }
     : { kind: 'refit', padding: input.next };
 }

@@ -2241,6 +2241,42 @@ export type FfiEfficiencyTrend = {
 };
 
 /**
+ * How a direction's counted efforts over a read's range have moved.
+ */
+export type FfiEffortProgress = {
+  /**
+   * The counted efforts in this direction over the range, which the ranks
+   * run through.
+   * Unit: count.
+   */
+  effortCount: number;
+  /**
+   * Signed fraction of the earlier time the athlete got faster by: +0.14 is
+   * 14% faster. Absent with fewer than three efforts or a nonpositive
+   * earlier time, never an invented zero. The same figure the section
+   * ranking reads for the same efforts.
+   * Unit: ratio.
+   */
+  improvementChange: number | null;
+  /**
+   * What `improvement_change` compares, absent when it is.
+   */
+  improvementBasis: FfiImprovementBasis | null;
+  /**
+   * Times the direction's record fell inside the range: each lap that beat
+   * every eligible lap before it, the first lap ever left out, since it beat
+   * nothing.
+   * Unit: count.
+   */
+  recordFalls: number;
+  /**
+   * The date of the latest of those falls, `None` with none.
+   * Unit: epoch_second.
+   */
+  latestRecordFall: number | null;
+};
+
+/**
  * One activity that moved the athlete's accepted eFTP.
  *
  * The estimate an activity produced is not a change: only a non-zero delta on
@@ -10610,6 +10646,65 @@ export type FfiSectionActivityRow = {
 };
 
 /**
+ * One of a direction's quickest counted efforts over a read's range.
+ */
+export type FfiSectionBestEffort = {
+  /**
+   * 1 for the quickest. Equal times rank the older effort first.
+   * Unit: count.
+   */
+  rank: number;
+  activityId: string;
+  lapId: string;
+  activityName: string;
+  /**
+   * Unix seconds.
+   * Unit: epoch_second.
+   */
+  activityDate: number;
+  /**
+   * Unit: second.
+   */
+  timeSecs: number;
+  /**
+   * Unit: metre_per_second.
+   */
+  speed: number;
+  /**
+   * `speed` as pace text, for a sport read as a pace.
+   */
+  paceText: FfiPaceText | null;
+  /**
+   * The lap's mean heart rate, `None` when the activity carried no stream.
+   * Unit: beat_per_minute.
+   */
+  avgHr: number | null;
+  /**
+   * The lap's mean power, `None` when the activity carried no stream.
+   * Unit: watt.
+   */
+  avgPower: number | null;
+  /**
+   * This effort is the lap the direction's record stands on, judged over
+   * every included traversal.
+   */
+  isRecord: boolean;
+  /**
+   * The lap's time was projected to a gate rather than timed on the ground.
+   */
+  estimated: boolean;
+};
+
+/**
+ * The quickest counted efforts per direction, at most five each, quickest
+ * first. Empty in a direction with no counted effort in the range.
+ */
+export type FfiSectionBestEfforts = {
+  forward: FfiSectionBestEffort[];
+  reverse: FfiSectionBestEffort[];
+};
+
+/**
  * A recent change on a live section, for the insights feed.
  */
 export type FfiSectionChange = {
@@ -10809,6 +10904,14 @@ export type FfiSectionChartPoint = {
    * direction was timed on the ground.
    */
   estimated: boolean;
+  /**
+   * Where the attempt places among its direction's counted attempts over
+   * the range, by time: 1 for the quickest, and equal times rank the older
+   * attempt first, since it set the mark first. `None` for an attempt that
+   * is not counted: an excluded one, or one outside a route's distance band.
+   * Unit: count.
+   */
+  rank: number | null;
 };
 
 /**
@@ -11504,6 +11607,15 @@ export type FfiSectionPerformanceData = {
    * What a map sheet previews of the page: its best and latest attempt.
    */
   preview: FfiPagePreview;
+  /**
+   * Each direction's five quickest counted efforts over the range, quickest
+   * first.
+   */
+  bestEfforts: FfiSectionBestEfforts;
+  /**
+   * Each direction's improvement and record falls over the range.
+   */
+  progress: FfiSectionProgress;
 };
 
 /**
@@ -11633,6 +11745,15 @@ export type FfiSectionPortion = {
    */
   distanceMeters: number;
   direction: string;
+};
+
+/**
+ * The progress per direction, `None` for a direction with no counted effort
+ * in the range.
+ */
+export type FfiSectionProgress = {
+  forward: FfiEffortProgress | null;
+  reverse: FfiEffortProgress | null;
 };
 
 /**

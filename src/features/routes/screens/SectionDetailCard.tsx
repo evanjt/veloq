@@ -1,10 +1,10 @@
 /**
  * A section's card in its map sheet: the name, the date line and one line of numbers at Peek,
- * then the performance panel under its sport and range row, the cards and the export below. The map the sheet sits over
- * draws the section, and reads what the card picks (the attempt, the sport on show, the line the
- * delta plot colours, the direction the chart is on) from the host's entry, so a scrub renders the
- * map and not the card. Editing the bounds is a tool on that map, which the card enters and the
- * map runs while the sheet is away.
+ * then the performance panel under its sport and range row and the best efforts beside it. The
+ * map the sheet sits over draws the section, and reads what the card picks (the attempt, the
+ * sport on show, the line the delta plot colours, the direction the chart is on) from the host's
+ * entry, so a scrub renders the map and not the card. Editing the bounds is a tool on that map,
+ * which the card enters and the map runs while the sheet is away.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,10 +15,11 @@ import { logScreenRender } from '@/shared/debug/renderTimer';
 import { FLOW_SECTION_OPEN, completeFlowAfterFrame } from '@/shared/debug/flowTiming';
 import { DetailFallback } from '../components';
 import {
-  DetailCardLinks,
   DirectionLines,
+  SectionBestEfforts,
   SectionContentArea,
   SectionDebugPanel,
+  SectionEfficiencyCard,
   SectionHeader,
   SectionOverflowMenu,
   sectionDetailStyles as styles,
@@ -45,15 +46,18 @@ import { hasPartialExclusion } from '../hooks/useSectionLaps';
 import { isSportOffered, sportCountFor, sportMenuOptions } from '../lib/sectionSport';
 import { rescanRefusalKey } from '../lib/rescanRefusal';
 import { isSectionRetired, portionActivityIds } from '../lib/sectionFacts';
-import { hiddenCount, linkRowsAround } from '../lib/sectionLayout';
+import { blockSide, effortsSide, hiddenCount, visibleSectionBlocks } from '../lib/sectionLayout';
+import { bestEffortRows } from '../lib/sectionBestEfforts';
 import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
 import { sectionActionChips } from '../lib/sectionActionChips';
-import { detailCardWriter } from '../lib/detailCardState';
+import { detailCardWriter, useCardAttempt, useCardShownDirection } from '../lib/detailCardState';
 import { useDebugStore } from '@/features/settings';
+import { useExperimental } from '@/features/settings/light';
 import { useTheme } from '@/shared/app';
 import { openExportSheet } from '@/shared/app/exportSheet';
 import { openLayoutSheet } from '@/shared/app/layoutSheet';
 import { useMapSheetCardAddress, useMapSheetHostHeader } from '@/shared/app/MapSheetHost';
+import { pushHostCard } from '@/shared/app/mapSheetHost';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import {
   MAP_SHEET_HALF_STOP,
@@ -136,6 +140,7 @@ function SectionDetailCardContent({
   } = useSectionDetailData(id, sectionRefreshTick);
 
   const debugEnabled = useDebugStore((s) => s.enabled);
+  const efficiencyOn = useExperimental('efficiencyTrends');
   const { getPageMetrics } = useFFITimer();
 
   // Nearby sections and merge candidates
@@ -232,10 +237,10 @@ function SectionDetailCardContent({
   // the range widens to all time before the chart can select it, and the sheet comes to Half so
   // the attempt's card is on screen.
   const [showAttempt, setShowAttempt] = useState<ShowAttemptRequest | null>(null);
-  const showRecordRide = (activityId: string, direction: ChartDirection) => {
+  const showRecordRide = (activityId: string, direction: ChartDirection, lapId?: string) => {
     const plotted = performance?.chartData.points.some((point) => point.activityId === activityId);
     if (!plotted) setSectionTimeRange('all');
-    setShowAttempt((last) => ({ activityId, direction, nonce: (last?.nonce ?? 0) + 1 }));
+    setShowAttempt((last) => ({ activityId, direction, lapId, nonce: (last?.nonce ?? 0) + 1 }));
     requestStop(MAP_SHEET_HALF_STOP);
   };
   // The open is timed to the frame that draws the visits, which the
@@ -247,6 +252,35 @@ function SectionDetailCardContent({
   const effectiveSportType = performance?.sportType ?? selectedSportType;
   const sportCounts = performance?.sportCounts ?? EMPTY_SPORT_COUNTS;
   const sportOptions = useMemo(() => sportMenuOptions(sportCounts), [sportCounts]);
+  // The best efforts of the direction the chart is on, with the selected effort pinned when it
+  // ranks below them.
+  const cardAttempt = useCardAttempt(hostKey);
+  const shownDirection = useCardShownDirection(hostKey);
+  const bestEffortList = useMemo(() => {
+    const efforts = performance?.bestEfforts;
+    const direction: ChartDirection =
+      shownDirection ?? (efforts && efforts.forward.length === 0 ? 'reverse' : 'forward');
+    const list = efforts?.[direction] ?? [];
+    return {
+      direction,
+      rows: bestEffortRows(
+        list,
+        cardAttempt.activityId === null ? null : { activityId: cardAttempt.activityId },
+        performance?.chartData.points ?? [],
+        direction
+      ),
+      count: performance?.progress[direction]?.effortCount ?? list.length,
+    };
+  }, [performance, shownDirection, cardAttempt.activityId]);
+  const openAllEfforts = useCallback(
+    () =>
+      openDetail({
+        kind: 'section-calendar',
+        id,
+        params: { range: sectionTimeRange, sport: effectiveSportType ?? '' },
+      }),
+    [openDetail, id, sectionTimeRange, effectiveSportType]
+  );
   // The laps, opened at one activity when the athlete came from its attempt.
   const openLaps = useCallback(
     (activityId?: string) =>
@@ -328,9 +362,24 @@ function SectionDetailCardContent({
   );
 
   // The header floats over the map the sheet leaves, named after the section. Its overflow menu
-  // holds the section's actions, Show on map first, then Edit bounds.
+  // holds the section's actions, Show on map first, then Edit bounds, then History and Export.
   const sectionType = section?.sectionType;
-  const layoutBlocks = detail?.blocks;
+  const hasLine = !!section?.polyline?.length;
+  // The header renders outside the card's context, so the history card is pushed to this card's
+  // host by its key, as Show on map is.
+  const openHistory = useCallback(
+    () => pushHostCard(hostKey, { kind: 'section-history', id }),
+    [hostKey, id]
+  );
+  const openExport = useCallback(
+    () => openExportSheet({ subject: 'section', id, sport: effectiveSportType }),
+    [id, effectiveSportType]
+  );
+  const bundleBlocks = detail?.blocks;
+  const layoutBlocks = useMemo(
+    () => bundleBlocks && visibleSectionBlocks(bundleBlocks, efficiencyOn),
+    [bundleBlocks, efficiencyOn]
+  );
   const editLayout = useMemo(() => {
     if (!layoutBlocks) return undefined;
     return () => {
@@ -369,6 +418,9 @@ function SectionDetailCardContent({
           onShowOnMap={showOnMap}
           onOpenInMap={openInMap}
           onEditBounds={startTrim}
+          onOpenHistory={openHistory}
+          historyCount={ledger.history.length}
+          onOpenExport={hasLine ? openExport : undefined}
           onEditLayout={editLayout}
           tint={options.headerTintColor}
           chip={heroChrome({ ground: 'map', scrolledPastHero: false, isDark }).controlGround}
@@ -389,6 +441,10 @@ function SectionDetailCardContent({
     handleRematchActivities,
     showOnMap,
     openInMap,
+    openHistory,
+    openExport,
+    hasLine,
+    ledger.history.length,
     editLayout,
     startTrim,
   ]);
@@ -428,32 +484,32 @@ function SectionDetailCardContent({
     isUserDefined: section.isUserDefined === true,
     pinnedVersion: ledger.pinnedVersion,
   });
-  const { above, below } = linkRowsAround(layoutBlocks ?? []);
-  const hidden = hiddenCount(layoutBlocks ?? []);
-  const cardLinks = (rows: ReturnType<typeof linkRowsAround>['above']) =>
-    rows.length > 0 ? (
-      <DetailCardLinks
-        subject="section"
-        rows={rows}
-        onOpenCalendar={() =>
-          openDetail({
-            kind: 'section-calendar',
-            id,
-            params: { range: sectionTimeRange, sport: effectiveSportType ?? '' },
-          })
+  const effortsPlace = effortsSide(layoutBlocks ?? []);
+  // The efficiency card is listed only while its switch is on, so a side here means it shows.
+  const efficiencySide = blockSide(layoutBlocks ?? [], 'efficiency');
+  const effortsBlock =
+    effortsPlace !== null && bestEffortList.rows.length > 0 ? (
+      <SectionBestEfforts
+        rows={bestEffortList.rows}
+        basis={attemptBasis(effectiveSportType, false)}
+        selectedActivityId={cardAttempt.activityId}
+        effortCount={bestEffortList.count}
+        onSelect={(activityId, lapId) =>
+          showRecordRide(activityId, bestEffortList.direction, lapId)
         }
-        onOpenLaps={
-          lapRecords.some((record) => record.laps.length > 1) ? () => openLaps() : undefined
-        }
-        onOpenHistory={() => openDetail({ kind: 'section-history', id })}
-        historyCount={ledger.history.length}
-        onOpenExport={
-          section.polyline?.length > 0
-            ? () => openExportSheet({ subject: 'section', id, sport: effectiveSportType })
-            : undefined
-        }
+        onOpenAll={openAllEfforts}
       />
     ) : null;
+  // The best efforts, then the efficiency card under them, on the side the layout puts each.
+  const chartSideBlocks = (side: 'above' | 'below') => (
+    <>
+      {effortsPlace === side ? effortsBlock : null}
+      {efficiencySide === side ? (
+        <SectionEfficiencyCard trend={performance?.efficiencyTrend} isDark={isDark} />
+      ) : null}
+    </>
+  );
+  const hidden = hiddenCount(layoutBlocks ?? []);
   return (
     <View testID="section-detail-screen" style={styles.scrollView}>
       <ScrollView
@@ -513,6 +569,7 @@ function SectionDetailCardContent({
             histograms: performance?.histograms ?? NO_HISTOGRAMS,
             scatterFocus: performance?.scatterFocus,
             recordProgression: performance?.recordProgression,
+            progress: performance?.progress,
             curves: performance?.curves,
             onDeltaLineChange: card.setDeltaLine,
             onShownDirectionChange: card.setShownDirection,
@@ -546,7 +603,7 @@ function SectionDetailCardContent({
           mergeCandidates={mergeCandidates}
           onToggleDisable={handleToggleDisable}
           onMergePress={startMerge}
-          above={cardLinks(above)}
+          above={chartSideBlocks('above')}
         >
           <DirectionLines
             forwardLine={performance?.forwardLine}
@@ -554,7 +611,7 @@ function SectionDetailCardContent({
             basis={attemptBasis(effectiveSportType, false)}
             onShowRecord={showRecordRide}
           />
-          {cardLinks(below)}
+          {chartSideBlocks('below')}
           {hidden > 0 && editLayout ? (
             <Button
               testID="section-layout-hidden"

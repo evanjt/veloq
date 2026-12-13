@@ -28,10 +28,8 @@ describe('layoutBlockLabels', () => {
   it('names each block of a section by its page label', () => {
     expect(layoutBlockLabels('section', keyOf)).toEqual({
       performance: 'sections.performanceOverTime',
-      calendar: 'sections.calendarLink',
-      laps: 'sections.laps',
-      history: 'sectionHistory.title',
-      export: 'export.title',
+      efforts: 'sections.bestEfforts',
+      efficiency: 'sections.aerobicEfficiency',
     });
   });
 

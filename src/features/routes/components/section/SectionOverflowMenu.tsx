@@ -21,6 +21,12 @@ interface SectionOverflowMenuProps {
   onOpenInMap?: (() => void) | undefined;
   /** Enters the bounds tool on the map. Absent for a section with no line to edit. */
   onEditBounds?: (() => void) | undefined;
+  /** Opens the section's version history. */
+  onOpenHistory?: (() => void) | undefined;
+  /** How many entries the history holds, named beside its label when above zero. */
+  historyCount?: number | undefined;
+  /** Opens the export sheet. Absent when there is no line to export. */
+  onOpenExport?: (() => void) | undefined;
   /** Opens the editor of the card's blocks. */
   onEditLayout?: (() => void) | undefined;
   /** The header's tint, so the trigger reads on the map and on the opaque header alike. */
@@ -31,9 +37,9 @@ interface SectionOverflowMenuProps {
 
 /**
  * The section page's actions, in the native header's overflow menu: Show on map
- * first, then Open in map, then Edit bounds, then Edit this screen, then rematch, then delete (custom) or remove and restore
- * (detected). The destructive row sits last, and delete asks for confirmation in its
- * handler.
+ * first, then Open in map, then Edit bounds, then History and Export, then Edit this
+ * screen, then rematch, then delete (custom) or remove and restore (detected). The
+ * destructive row sits last, and delete asks for confirmation in its handler.
  */
 export function SectionOverflowMenu({
   sectionType,
@@ -46,6 +52,9 @@ export function SectionOverflowMenu({
   onShowOnMap,
   onOpenInMap,
   onEditBounds,
+  onOpenHistory,
+  historyCount = 0,
+  onOpenExport,
   onEditLayout,
   tint,
   chip = null,
@@ -77,6 +86,25 @@ export function SectionOverflowMenu({
       label: t('sections.editBounds'),
       icon: 'content-cut',
       onPress: onEditBounds,
+    });
+  }
+  if (onOpenHistory) {
+    const history = t('sectionHistory.title');
+    entries.push({
+      key: 'history',
+      label: historyCount > 0 ? `${history} · ${historyCount}` : history,
+      icon: 'history',
+      testID: 'section-open-history',
+      onPress: onOpenHistory,
+    });
+  }
+  if (onOpenExport) {
+    entries.push({
+      key: 'export',
+      label: t('export.title'),
+      ...chromeMenuIcon('share'),
+      testID: 'section-open-export',
+      onPress: onOpenExport,
     });
   }
   if (onEditLayout) {

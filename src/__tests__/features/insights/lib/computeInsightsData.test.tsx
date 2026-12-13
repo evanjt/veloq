@@ -1131,7 +1131,7 @@ describe('computeInsightsData', () => {
           },
         });
         const props = calendarProps();
-        const screen = await render(<CalendarBody {...props} />);
+        const screen = await render(<CalendarBody {...props} subject="route" />);
         expect(screen.getByTestId('section-efficiency-card')).toBeTruthy();
         expect(screen.queryByTestId('section-correlation-card')).toBeNull();
       });
@@ -1158,9 +1158,21 @@ describe('computeInsightsData', () => {
             garminUpdate: true,
           },
         });
-        const screen = await render(<CalendarBody {...props} />);
+        const screen = await render(<CalendarBody {...props} subject="route" />);
         expect(screen.getByTestId('section-efficiency-card')).toBeTruthy();
         expect(screen.getByTestId('section-efficiency-experimental')).toBeTruthy();
+      });
+
+      it('leaves the efficiency card to the section card, not its calendar, with the switch on', async () => {
+        useDebugStore.setState({
+          experimentalFeatures: {
+            efficiencyTrends: true,
+            sectionCorrelations: false,
+            garminUpdate: true,
+          },
+        });
+        const screen = await render(<CalendarBody {...props} subject="section" />);
+        expect(screen.queryByTestId('section-efficiency-card')).toBeNull();
       });
 
       it.each(['section', 'route'] as const)(

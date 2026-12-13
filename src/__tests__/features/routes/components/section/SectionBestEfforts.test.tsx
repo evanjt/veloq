@@ -1,0 +1,132 @@
+/**
+ * Scenario: the section card lists the shown direction's best efforts under the chart.
+ *
+ * Expected behaviour: one row per effort in the order the engine gave, the record row marked,
+ * the selected effort pinned as a sixth row, a tap selecting by lap id, and a final row that
+ * opens every effort.
+ */
+
+import React from 'react';
+import { fireEvent, render } from '@testing-library/react-native';
+import type { FfiSectionBestEffort, FfiSectionChartPoint } from 'veloqrs';
+
+import { i18n, initialiseI18n } from '@/i18n';
+import { SectionBestEfforts } from '@/features/routes/components/section/SectionBestEfforts';
+import { bestEffortRows } from '@/features/routes/lib/sectionBestEfforts';
+
+jest.mock('@/shared/app', () => ({
+  ...jest.requireActual('@/shared/app'),
+  useMetricSystem: () => true,
+}));
+
+beforeAll(async () => {
+  await initialiseI18n('en-AU');
+  await i18n.changeLanguage('en-AU');
+});
+
+const effort = (rank: number, overrides: Partial<FfiSectionBestEffort> = {}) =>
+  ({
+    rank,
+    activityId: `a${rank}`,
+    lapId: `l${rank}`,
+    activityName: `Ride ${rank}`,
+    activityDate: 1_700_000_000 + rank * 86_400,
+    timeSecs: 100 + rank,
+    speed: 10,
+    avgHr: rank === 2 ? 151 : undefined,
+    avgPower: undefined,
+    isRecord: rank === 1,
+    estimated: false,
+    ...overrides,
+  }) as unknown as FfiSectionBestEffort;
+
+const five = [1, 2, 3, 4, 5].map((rank) => effort(rank));
+const sixth = {
+  lapId: 'l6',
+  activityId: 'a6',
+  activityName: 'Ride 6',
+  activityDate: 1_700_000_000,
+  speed: 9,
+  sectionTime: 130,
+  direction: 'same',
+  isBest: false,
+  rank: 6,
+  estimated: false,
+} as unknown as FfiSectionChartPoint;
+
+describe('SectionBestEfforts', () => {
+  it('draws the rows in the engine order, marks the record and ends in All efforts', async () => {
+    const view = await render(
+      <SectionBestEfforts
+        rows={bestEffortRows(five, null, [])}
+        basis="time"
+        selectedActivityId={null}
+        effortCount={42}
+        onSelect={jest.fn()}
+        onOpenAll={jest.fn()}
+      />
+    );
+
+    const ids = view
+      .getAllByTestId(/^section-best-effort-l\d$/)
+      .map((node) => String(node.props.testID));
+    expect(ids).toEqual([1, 2, 3, 4, 5].map((rank) => `section-best-effort-l${rank}`));
+    expect(view.getAllByTestId('section-best-effort-record')).toHaveLength(1);
+    expect(view.getByText('1:41')).toBeTruthy();
+    expect(view.getByText(/151 bpm$/)).toBeTruthy();
+    expect(view.getByText('All efforts (42)')).toBeTruthy();
+  });
+
+  it('pins the selected effort as a sixth row carrying its rank', async () => {
+    const view = await render(
+      <SectionBestEfforts
+        rows={bestEffortRows(five, { activityId: 'a6' }, [sixth])}
+        basis="time"
+        selectedActivityId="a6"
+        effortCount={42}
+        onSelect={jest.fn()}
+        onOpenAll={jest.fn()}
+      />
+    );
+
+    expect(view.getAllByTestId(/^section-best-effort-l\d$/)).toHaveLength(6);
+    expect(view.getByTestId('section-best-effort-l6')).toBeTruthy();
+    expect(view.getByText('6')).toBeTruthy();
+  });
+
+  it('selects an effort by its activity and lap, and opens every effort from the last row', async () => {
+    const onSelect = jest.fn();
+    const onOpenAll = jest.fn();
+    const view = await render(
+      <SectionBestEfforts
+        rows={bestEffortRows(five, null, [])}
+        basis="time"
+        selectedActivityId={null}
+        effortCount={5}
+        onSelect={onSelect}
+        onOpenAll={onOpenAll}
+      />
+    );
+
+    await fireEvent.press(view.getByTestId('section-best-effort-l3'));
+    await fireEvent.press(view.getByTestId('section-best-efforts-all'));
+
+    expect(onSelect).toHaveBeenCalledWith('a3', 'l3');
+    expect(onOpenAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws nothing for a direction with no efforts', async () => {
+    const view = await render(
+      <SectionBestEfforts
+        rows={[]}
+        basis="time"
+        selectedActivityId={null}
+        effortCount={0}
+        onSelect={jest.fn()}
+        onOpenAll={jest.fn()}
+      />
+    );
+
+    expect(view.queryByTestId('section-best-efforts')).toBeNull();
+  });
+});

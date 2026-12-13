@@ -7,7 +7,13 @@
  */
 import type { FfiLayoutBlock } from 'veloqrs';
 
-import { hiddenCount, linkRowsAround } from '@/features/routes/lib/sectionLayout';
+import {
+  blockSide,
+  effortsSide,
+  hiddenCount,
+  linkRowsAround,
+  visibleSectionBlocks,
+} from '@/features/routes/lib/sectionLayout';
 
 const block = (id: string, shown = true, anchor = false): FfiLayoutBlock => ({
   id,
@@ -66,5 +72,54 @@ describe('hiddenCount', () => {
   it('counts the blocks the layout hides', () => {
     expect(hiddenCount([block('a'), block('b', false), block('c', false)])).toBe(2);
     expect(hiddenCount([])).toBe(0);
+  });
+});
+
+describe('effortsSide', () => {
+  it('puts the best efforts after the chart by default', () => {
+    expect(
+      effortsSide([block('performance', true, true), block('efforts'), block('calendar')])
+    ).toBe('below');
+  });
+
+  it('puts them above when ranked before the chart and nowhere when hidden or absent', () => {
+    expect(effortsSide([block('efforts'), block('performance', true, true)])).toBe('above');
+    expect(effortsSide([block('performance', true, true), block('efforts', false)])).toBeNull();
+    expect(effortsSide([block('performance', true, true), block('calendar')])).toBeNull();
+  });
+});
+
+describe('blockSide', () => {
+  it('places the efficiency card beneath the best efforts, on the side the layout gives it', () => {
+    const blocks = [
+      block('performance', true, true),
+      block('efforts'),
+      block('efficiency'),
+      block('calendar'),
+    ];
+
+    expect(blockSide(blocks, 'efficiency')).toBe('below');
+    expect(blockSide([block('efficiency'), block('performance', true, true)], 'efficiency')).toBe(
+      'above'
+    );
+    expect(
+      blockSide([block('performance', true, true), block('efficiency', false)], 'efficiency')
+    ).toBeNull();
+  });
+});
+
+describe('visibleSectionBlocks', () => {
+  const blocks = [block('performance', true, true), block('efforts'), block('efficiency')];
+
+  it('lists the efficiency block only while its switch is on', () => {
+    expect(visibleSectionBlocks(blocks, true).map((b) => b.id)).toEqual([
+      'performance',
+      'efforts',
+      'efficiency',
+    ]);
+    expect(visibleSectionBlocks(blocks, false).map((b) => b.id)).toEqual([
+      'performance',
+      'efforts',
+    ]);
   });
 });

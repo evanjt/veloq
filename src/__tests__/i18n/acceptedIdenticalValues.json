@@ -265,7 +265,8 @@
     "connectPage.panels.median": "Same word in this language.",
     "connectPage.libraryStatus.streamBytes": "Established loanword with the same spelling.",
     "connectPage.libraryStatus.columns.job": "Same word in this language.",
-    "connectPage.volume.measure.distance": "Same word in this language."
+    "connectPage.volume.measure.distance": "Same word in this language.",
+    "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language."
   },
   "de-CH": {
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
@@ -479,7 +480,8 @@
     "connectPage.panels.variable": "Same word in this language.",
     "connectPage.libraryStatus.streamBytes": "Established loanword with the same spelling.",
     "connectPage.libraryStatus.step.wellness": "Same word in this language.",
-    "connectPage.labels.action": "Established loanword with the same spelling."
+    "connectPage.labels.action": "Established loanword with the same spelling.",
+    "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language."
   },
   "de-DE": {
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
@@ -720,7 +722,8 @@
     "connectPage.panels.variable": "Same word in this language.",
     "connectPage.libraryStatus.streamBytes": "Established loanword with the same spelling.",
     "connectPage.libraryStatus.step.wellness": "Same word in this language.",
-    "connectPage.labels.action": "Established loanword with the same spelling."
+    "connectPage.labels.action": "Established loanword with the same spelling.",
+    "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language."
   },
   "es-419": {
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
@@ -861,7 +864,8 @@
     "connectPage.periods.total": "Same word in this language.",
     "connectPage.panels.variable": "Same word in this language.",
     "connectPage.panels.experimental": "Same word in this language.",
-    "connectPage.libraryStatus.total": "Same word in this language."
+    "connectPage.libraryStatus.total": "Same word in this language.",
+    "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language."
   },
   "es-ES": {
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
@@ -1007,7 +1011,8 @@
     "connectPage.periods.total": "Same word in this language.",
     "connectPage.panels.variable": "Same word in this language.",
     "connectPage.panels.experimental": "Same word in this language.",
-    "connectPage.libraryStatus.total": "Same word in this language."
+    "connectPage.libraryStatus.total": "Same word in this language.",
+    "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language."
   },
   "es": {
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
@@ -1145,7 +1150,8 @@
     "connectPage.periods.total": "Same word in this language.",
     "connectPage.panels.variable": "Same word in this language.",
     "connectPage.panels.experimental": "Same word in this language.",
-    "connectPage.libraryStatus.total": "Same word in this language."
+    "connectPage.libraryStatus.total": "Same word in this language.",
+    "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language."
   },
   "fr": {
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
@@ -1447,7 +1453,8 @@
     "connectPage.panels.variable": "Same word in this language.",
     "connectPage.panels.efforts": "Same word in this language.",
     "connectPage.libraryStatus.total": "Same word in this language.",
-    "connectPage.volume.measure.distance": "Same word in this language."
+    "connectPage.volume.measure.distance": "Same word in this language.",
+    "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language."
   },
   "it": {
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
@@ -1681,7 +1688,8 @@
     "connectPage.import.columnSport": "Same word in this language.",
     "connectPage.curves.calendarYear": "Placeholders and punctuation only, no translatable words.",
     "connectPage.panels.record": "Same word in this language.",
-    "connectPage.volume.chartLabel": "Same word in this language."
+    "connectPage.volume.chartLabel": "Same word in this language.",
+    "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language."
   },
   "ja": {
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",
@@ -2207,7 +2215,8 @@
     "connectPage.zones.week": "Same word in this language.",
     "connectPage.volume.bucket.week": "Same word in this language.",
     "connectPage.volume.chartLabel": "Same word in this language.",
-    "connectPage.labels.action": "Established loanword with the same spelling."
+    "connectPage.labels.action": "Established loanword with the same spelling.",
+    "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language."
   },
   "pl": {
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
@@ -2374,7 +2383,8 @@
     "connectPage.import.dropFolders_one": "Same word in this language.",
     "connectPage.import.start": "Same word in this language.",
     "connectPage.import.columnStart": "Same word in this language.",
-    "connectPage.curves.calendarYear": "Placeholders and punctuation only, no translatable words."
+    "connectPage.curves.calendarYear": "Placeholders and punctuation only, no translatable words.",
+    "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language."
   },
   "pt-BR": {
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
@@ -2546,7 +2556,8 @@
     "connectPage.curves.calendarYear": "Placeholders and punctuation only, no translatable words.",
     "connectPage.periods.total": "Same word in this language.",
     "connectPage.panels.experimental": "Same word in this language.",
-    "connectPage.libraryStatus.total": "Same word in this language."
+    "connectPage.libraryStatus.total": "Same word in this language.",
+    "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language."
   },
   "pt": {
     "settings.libraryCounts": "Placeholders joined by commas, the list form this language uses.",
@@ -2717,7 +2728,8 @@
     "connectPage.curves.calendarYear": "Placeholders and punctuation only, no translatable words.",
     "connectPage.periods.total": "Same word in this language.",
     "connectPage.panels.experimental": "Same word in this language.",
-    "connectPage.libraryStatus.total": "Same word in this language."
+    "connectPage.libraryStatus.total": "Same word in this language.",
+    "sections.progressBoth": "Two placeholders joined by a full stop, the same in this language."
   },
   "zh-Hans": {
     "settings.libraryCaption": "Two placeholders joined by a middle dot, the same in this language.",

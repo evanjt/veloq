@@ -1,6 +1,7 @@
 //! Weighted section relevance ranking.
 
 use super::super::PersistentEngine;
+use super::progress::improvement_signal;
 
 /// A ranked section's median has to move by this fraction before the chip
 /// calls it improving or declining. Matches the feed card deadband.
@@ -354,63 +355,6 @@ fn positive(v: f64) -> Option<f64> {
     (v > 0.0).then_some(v)
 }
 
-/// What the improvement term compared, kept beside the clamped score so an
-/// explanation can state the real change.
-pub(crate) struct ImprovementSignal {
-    /// The 0..1 ranking term, 0.5 when nothing was compared.
-    pub score: f64,
-    /// Signed fraction of the earlier time the athlete got faster by, before
-    /// clamping: +0.14 is 14% faster, -1.5 is 150% slower. Absent when fewer
-    /// than three efforts exist or the earlier time is not positive.
-    pub change: Option<f64>,
-    pub basis: Option<crate::FfiImprovementBasis>,
-}
-
-/// Lap times in date order. Six or more compare the median of the latest three
-/// with the median of the three before, three to five compare last with first.
-pub(crate) fn improvement_signal(times: &[f64]) -> ImprovementSignal {
-    let n = times.len();
-    let (earlier, later, basis) = if n >= 6 {
-        let median = |window: &[f64]| {
-            let mut sorted = window.to_vec();
-            sorted.sort_by(|a, b| a.total_cmp(b));
-            sorted[1]
-        };
-        (
-            median(&times[n - 6..n - 3]),
-            median(&times[n - 3..]),
-            crate::FfiImprovementBasis::MedianOfThree,
-        )
-    } else if n >= 3 {
-        (
-            times[0],
-            times[n - 1],
-            crate::FfiImprovementBasis::FirstToLast,
-        )
-    } else {
-        return ImprovementSignal {
-            score: 0.5,
-            change: None,
-            basis: None,
-        };
-    };
-    if earlier > 0.0 {
-        // A positive change is faster, which is improving for a time.
-        let change = (earlier - later) / earlier;
-        ImprovementSignal {
-            score: (change.clamp(-1.0, 1.0) + 1.0) / 2.0,
-            change: Some(change),
-            basis: Some(basis),
-        }
-    } else {
-        ImprovementSignal {
-            score: 0.5,
-            change: None,
-            basis: None,
-        }
-    }
-}
-
 /// Freshness of a section's last traversal, the largest single term in the
 /// relevance score.
 ///
@@ -508,8 +452,9 @@ pub(crate) fn chart_from_window(
             record.map(|(_, record_speed)| record_speed - speed),
         )
     };
-    // One FfiSectionChartPoint per lap traversal.
-    let mut points: Vec<crate::FfiSectionChartPoint> = Vec::new();
+    // One FfiSectionChartPoint per lap traversal, beside its float time, which
+    // the ranks are judged on.
+    let mut timed: Vec<(crate::FfiSectionChartPoint, f64)> = Vec::new();
     for record in &perf.records {
         if record.laps.is_empty() {
             let direction = if record.direction == "reverse" {
@@ -522,26 +467,30 @@ pub(crate) fn chart_from_window(
             }
             let (record_gap_secs, record_gap_speed) =
                 gap(direction, record.best_time, record.best_pace, false);
-            points.push(crate::FfiSectionChartPoint {
-                speed_pace: None,
-                lap_id: record.activity_id.clone(),
-                activity_id: record.activity_id.clone(),
-                activity_name: record.activity_name.clone(),
-                activity_date: record.activity_date.0 as f64,
-                speed: record.best_pace,
-                section_time: record.best_time.round().max(0.0) as u32,
-                section_distance: record.section_distance,
-                direction: direction.to_string(),
-                is_best: false,
-                avg_power: None,
-                outside_distance_band: false,
-                match_percentage: None,
-                off_scale: crate::FfiOffScale::None,
-                record_gap_secs,
-                record_gap_speed,
-                record_gap_pace: None,
-                estimated: false,
-            });
+            timed.push((
+                crate::FfiSectionChartPoint {
+                    speed_pace: None,
+                    lap_id: record.activity_id.clone(),
+                    activity_id: record.activity_id.clone(),
+                    activity_name: record.activity_name.clone(),
+                    activity_date: record.activity_date.0 as f64,
+                    speed: record.best_pace,
+                    section_time: record.best_time.round().max(0.0) as u32,
+                    section_distance: record.section_distance,
+                    direction: direction.to_string(),
+                    is_best: false,
+                    avg_power: None,
+                    outside_distance_band: false,
+                    match_percentage: None,
+                    off_scale: crate::FfiOffScale::None,
+                    record_gap_secs,
+                    record_gap_speed,
+                    record_gap_pace: None,
+                    estimated: false,
+                    rank: None,
+                },
+                record.best_time,
+            ));
         } else {
             for lap in &record.laps {
                 // A `partial` overlap is a fragment of the ground, never a
@@ -569,30 +518,34 @@ pub(crate) fn chart_from_window(
                 }
                 let (record_gap_secs, record_gap_speed) =
                     gap(direction, lap.time, lap.pace, lap.outside_distance_band);
-                points.push(crate::FfiSectionChartPoint {
-                    speed_pace: None,
-                    lap_id: lap.id.clone(),
-                    activity_id: record.activity_id.clone(),
-                    activity_name: record.activity_name.clone(),
-                    activity_date: record.activity_date.0 as f64,
-                    speed: lap.pace,
-                    section_time: lap.time.round().max(0.0) as u32,
-                    section_distance: if lap.distance > 0.0 {
-                        lap.distance
-                    } else {
-                        record.section_distance
+                timed.push((
+                    crate::FfiSectionChartPoint {
+                        speed_pace: None,
+                        lap_id: lap.id.clone(),
+                        activity_id: record.activity_id.clone(),
+                        activity_name: record.activity_name.clone(),
+                        activity_date: record.activity_date.0 as f64,
+                        speed: lap.pace,
+                        section_time: lap.time.round().max(0.0) as u32,
+                        section_distance: if lap.distance > 0.0 {
+                            lap.distance
+                        } else {
+                            record.section_distance
+                        },
+                        direction: direction.to_string(),
+                        is_best: false,
+                        avg_power: lap.avg_power,
+                        outside_distance_band: lap.outside_distance_band,
+                        match_percentage: lap.match_percentage,
+                        off_scale: crate::FfiOffScale::None,
+                        record_gap_secs,
+                        record_gap_speed,
+                        record_gap_pace: None,
+                        estimated: lap.estimated,
+                        rank: None,
                     },
-                    direction: direction.to_string(),
-                    is_best: false,
-                    avg_power: lap.avg_power,
-                    outside_distance_band: lap.outside_distance_band,
-                    match_percentage: lap.match_percentage,
-                    off_scale: crate::FfiOffScale::None,
-                    record_gap_secs,
-                    record_gap_speed,
-                    record_gap_pace: None,
-                    estimated: lap.estimated,
-                });
+                    lap.time,
+                ));
             }
         }
     }
@@ -600,11 +553,14 @@ pub(crate) fn chart_from_window(
     // The record is the section's, so it is judged over every included
     // traversal and only then cut to the range: a range holding no record lap
     // marks nothing.
+    timed
+        .retain(|(p, _)| p.activity_date >= cutoff_ts as f64 && p.activity_date <= until_ts as f64);
+    timed.sort_by(|(a, _), (b, _)| a.activity_date.total_cmp(&b.activity_date));
+    super::progress::stamp_ranks(&mut timed);
+    let mut points: Vec<crate::FfiSectionChartPoint> =
+        timed.into_iter().map(|(point, _)| point).collect();
     stamp_records(&mut points, perf);
-    points.retain(|p| p.activity_date >= cutoff_ts as f64 && p.activity_date <= until_ts as f64);
     let has_reverse_runs = points.iter().any(|p| p.direction == "reverse");
-
-    points.sort_by(|a, b| a.activity_date.total_cmp(&b.activity_date));
 
     let total_activities = {
         let mut ids: std::collections::HashSet<&str> = std::collections::HashSet::new();
@@ -2275,6 +2231,32 @@ pub(crate) mod pooled {
         if count > entry.0 || (count == entry.0 && sport < entry.1) {
             *entry = (count, sport, trend);
         }
+    }
+
+    /// The improvement change and basis the ranking gives one section's
+    /// forward efforts, each a date and a lap time.
+    #[cfg(test)]
+    pub(crate) fn ranked_improvement(
+        efforts: &[(i64, f64)],
+    ) -> (Option<f64>, Option<crate::FfiImprovementBasis>) {
+        let rows = efforts
+            .iter()
+            .enumerate()
+            .map(|(i, &(activity_date, lap_time))| TraversalRow {
+                section_id: "ground".to_string(),
+                section_name: "ground".to_string(),
+                lap_time,
+                activity_date,
+                direction: "same".to_string(),
+                activity_id: format!("outing-{i}"),
+                estimated: false,
+            })
+            .collect();
+        score_traversals(rows, 1, &BTreeMap::new())
+            .first()
+            .map_or((None, None), |ranked| {
+                (ranked.improvement_change, ranked.improvement_basis)
+            })
     }
 
     /// The scoring over traversals already in memory, with no stored inputs:

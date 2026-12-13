@@ -92,10 +92,16 @@ describe('camera padding', () => {
       });
     });
 
-    it('eases a moved map so its centre stays at the visible centre', () => {
+    it('keeps what a moved map showed by naming the frame it showed, both ways', () => {
       expect(settleCameraAction({ previous: covered, next: peek, athleteMoved: true })).toEqual({
         kind: 'ease',
         padding: peek,
+        from: covered,
+      });
+      expect(settleCameraAction({ previous: peek, next: covered, athleteMoved: true })).toEqual({
+        kind: 'ease',
+        padding: covered,
+        from: peek,
       });
     });
 

@@ -27,7 +27,7 @@ describe('useSettleCamera', () => {
     const { settleInset, hook } = setup(true);
     act(() => hook.result.current.markMoved());
     hook.rerender({ inset: raised, isReady: true });
-    expect(settleInset).toHaveBeenCalledWith({ kind: 'ease', padding: raised });
+    expect(settleInset).toHaveBeenCalledWith({ kind: 'ease', padding: raised, from: open });
   });
 
   it('sends the settle a booting surface missed once it is ready', () => {

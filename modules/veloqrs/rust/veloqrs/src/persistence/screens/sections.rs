@@ -116,8 +116,10 @@ where
     let excluded = read(filter.as_deref(), laps::Rows::Excluded);
     let mut excluded_points = chart_from_window(&excluded, cutoff, until).points;
     for point in &mut excluded_points {
-        // An excluded attempt is never a record, nor measured against one.
+        // An excluded attempt is never a record, nor ranked or measured
+        // against one.
         point.is_best = false;
+        point.rank = None;
         point.record_gap_secs = None;
         point.record_gap_speed = None;
     }
@@ -173,6 +175,17 @@ where
         forward: crate::persistence::records::section_record_progression(&all, false),
         reverse: crate::persistence::records::section_record_progression(&all, true),
     };
+    // Over the range's counted efforts, before the scatter leaves any undrawn,
+    // with the record falls read off the whole progression before it is cut
+    // to what the scatter draws.
+    let (best_efforts, progress) = crate::persistence::sections::progress::section_efforts(
+        &chart_data.points,
+        &all,
+        [&record_progression.forward, &record_progression.reverse],
+        sport_type.as_deref(),
+        cutoff,
+        until,
+    );
     for (steps, range) in [
         (
             &mut record_progression.forward,
@@ -222,6 +235,8 @@ where
         forward_line: None,
         reverse_line: None,
         preview,
+        best_efforts,
+        progress,
     };
     crate::persistence::sections::pace_text::stamp_detail(&mut data);
     data.forward_line = crate::persistence::sections::ranking::direction_line(

@@ -1,7 +1,7 @@
 /**
  * The one row of controls above the performance plot, in fixed slots: the
- * sport menu at the start, the view menu after it, the range menu and the info
- * button at the end. A slot a subject cannot fill takes no width, and a
+ * sport menu at the start, the view menu after it, the direction chip, the
+ * range menu and the info button at the end. A slot a subject cannot fill takes no width, and a
  * control that can be drawn is always drawn, disabled when it has nothing to
  * choose, so data changing never adds, removes or resizes a control. The row
  * is never shorter than a compact select, and grows with it at larger font
@@ -23,14 +23,21 @@ import {
 interface PerformanceControlsRowProps {
   sport?: React.ReactNode;
   view?: React.ReactNode;
+  direction?: React.ReactNode;
   range?: React.ReactNode;
 }
 
-export function PerformanceControlsRow({ sport, view, range }: PerformanceControlsRowProps) {
+export function PerformanceControlsRow({
+  sport,
+  view,
+  direction,
+  range,
+}: PerformanceControlsRowProps) {
   return (
     <View testID="performance-controls" style={styles.controls}>
       {sport}
       {view}
+      {direction}
       <View style={styles.spacer} />
       {range}
     </View>

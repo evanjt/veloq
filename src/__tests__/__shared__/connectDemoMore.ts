@@ -788,6 +788,34 @@ function performanceData(
       record = t.time;
     }
   }
+  const ranked = attempts
+    .map((t, at) => ({ t, at }))
+    .sort((x, y) => x.t.time - y.t.time || x.at - y.at)
+    .map(({ t }) => t);
+  const rankOf = new Map(ranked.map((t, at) => [t.a.id, at + 1]));
+  const bestEfforts = ranked.slice(0, 5).map((t, at) => ({
+    rank: at + 1,
+    activityId: t.a.id,
+    lapId: `${t.a.id}-0`,
+    activityName: t.a.name,
+    activityDate: seconds(t.a.start),
+    timeSecs: t.time,
+    speed: distance / t.time,
+    paceText: null,
+    avgHr: t.a.avgHr,
+    avgPower: t.a.avgPower,
+    isRecord: attempts.length > 1 && t.time === fastest,
+    estimated: false,
+  }));
+  const median = (three: number[]) => [...three].sort((x, y) => x - y)[1] as number;
+  const n = times.length;
+  const [earlier, later, basis] =
+    n >= 6
+      ? [median(times.slice(n - 6, n - 3)), median(times.slice(n - 3)), 'medianOfThree' as const]
+      : n >= 3
+        ? [times[0] as number, times[n - 1] as number, 'firstToLast' as const]
+        : [0, 0, null];
+  const falls = progression.slice(1);
   return {
     sportType: sport,
     sportCounts: [{ sportType: sport, count: attempts.length }],
@@ -852,6 +880,7 @@ function performanceData(
         recordGapSpeed: distance / fastest - distance / t.time,
         recordGapPace: null,
         estimated: false,
+        rank: rankOf.get(t.a.id) ?? null,
       })),
       minSpeed: distance / slowest,
       maxSpeed: distance / fastest,
@@ -930,6 +959,20 @@ function performanceData(
       : null,
     reverseLine: null,
     preview: { best: null, latest: null },
+    bestEfforts: { forward: bestEfforts, reverse: [] },
+    progress: {
+      forward:
+        n > 0
+          ? {
+              effortCount: n,
+              improvementChange: basis && earlier > 0 ? (earlier - later) / earlier : null,
+              improvementBasis: basis && earlier > 0 ? basis : null,
+              recordFalls: falls.length,
+              latestRecordFall: falls[falls.length - 1]?.activityDate ?? null,
+            }
+          : null,
+      reverse: null,
+    },
   };
 }
 

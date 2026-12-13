@@ -236,6 +236,7 @@ mod tests {
             record_gap_speed: None,
             record_gap_pace: None,
             estimated: false,
+            rank: None,
         }
     }
 

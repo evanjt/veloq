@@ -7447,6 +7447,65 @@
       "additionalProperties": false,
       "description": "Tracks how heart rate per unit of speed changes over time across matched\nsection efforts. A declining ratio indicates improving aerobic efficiency\n(Coyle et al., J Appl Physiol, 1991; Jones & Carter, Sports Med, 2000)."
     },
+    "FfiEffortProgress": {
+      "type": "object",
+      "properties": {
+        "effortCount": {
+          "type": "number",
+          "description": "The counted efforts in this direction over the range, which the ranks\nrun through.",
+          "unit": "count"
+        },
+        "improvementChange": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Signed fraction of the earlier time the athlete got faster by: +0.14 is\n14% faster. Absent with fewer than three efforts or a nonpositive\nearlier time, never an invented zero. The same figure the section\nranking reads for the same efforts.",
+          "unit": "ratio"
+        },
+        "improvementBasis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiImprovementBasis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What `improvement_change` compares, absent when it is."
+        },
+        "recordFalls": {
+          "type": "number",
+          "description": "Times the direction's record fell inside the range: each lap that beat\nevery eligible lap before it, the first lap ever left out, since it beat\nnothing.",
+          "unit": "count"
+        },
+        "latestRecordFall": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The date of the latest of those falls, `None` with none.",
+          "unit": "epoch_second"
+        }
+      },
+      "required": [
+        "effortCount",
+        "improvementChange",
+        "improvementBasis",
+        "recordFalls",
+        "latestRecordFall"
+      ],
+      "additionalProperties": false,
+      "description": "How a direction's counted efforts over a read's range have moved."
+    },
     "FfiEftpChange": {
       "type": "object",
       "properties": {
@@ -23459,6 +23518,120 @@
       "additionalProperties": false,
       "description": "An activity row in the section detail read."
     },
+    "FfiSectionBestEffort": {
+      "type": "object",
+      "properties": {
+        "rank": {
+          "type": "number",
+          "description": "1 for the quickest. Equal times rank the older effort first.",
+          "unit": "count"
+        },
+        "activityId": {
+          "type": "string"
+        },
+        "lapId": {
+          "type": "string"
+        },
+        "activityName": {
+          "type": "string"
+        },
+        "activityDate": {
+          "type": "number",
+          "description": "Unix seconds.",
+          "unit": "epoch_second"
+        },
+        "timeSecs": {
+          "type": "number",
+          "unit": "second"
+        },
+        "speed": {
+          "type": "number",
+          "unit": "metre_per_second"
+        },
+        "paceText": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiPaceText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`speed` as pace text, for a sport read as a pace."
+        },
+        "avgHr": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The lap's mean heart rate, `None` when the activity carried no stream.",
+          "unit": "beat_per_minute"
+        },
+        "avgPower": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The lap's mean power, `None` when the activity carried no stream.",
+          "unit": "watt"
+        },
+        "isRecord": {
+          "type": "boolean",
+          "description": "This effort is the lap the direction's record stands on, judged over\nevery included traversal."
+        },
+        "estimated": {
+          "type": "boolean",
+          "description": "The lap's time was projected to a gate rather than timed on the ground."
+        }
+      },
+      "required": [
+        "rank",
+        "activityId",
+        "lapId",
+        "activityName",
+        "activityDate",
+        "timeSecs",
+        "speed",
+        "paceText",
+        "avgHr",
+        "avgPower",
+        "isRecord",
+        "estimated"
+      ],
+      "additionalProperties": false,
+      "description": "One of a direction's quickest counted efforts over a read's range."
+    },
+    "FfiSectionBestEfforts": {
+      "type": "object",
+      "properties": {
+        "forward": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiSectionBestEffort"
+          }
+        },
+        "reverse": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiSectionBestEffort"
+          }
+        }
+      },
+      "required": [
+        "forward",
+        "reverse"
+      ],
+      "additionalProperties": false,
+      "description": "The quickest counted efforts per direction, at most five each, quickest\nfirst. Empty in a direction with no counted effort in the range."
+    },
     "FfiSectionChange": {
       "type": "object",
       "properties": {
@@ -23786,6 +23959,18 @@
         "estimated": {
           "type": "boolean",
           "description": "The lap's time was projected to a gate over ground the recording did\nnot cover. Charted and ranked, and the record only when no lap in its\ndirection was timed on the ground."
+        },
+        "rank": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the attempt places among its direction's counted attempts over\nthe range, by time: 1 for the quickest, and equal times rank the older\nattempt first, since it set the mark first. `None` for an attempt that\nis not counted: an excluded one, or one outside a route's distance band.",
+          "unit": "count"
         }
       },
       "required": [
@@ -23806,7 +23991,8 @@
         "recordGapSecs",
         "recordGapSpeed",
         "recordGapPace",
-        "estimated"
+        "estimated",
+        "rank"
       ],
       "additionalProperties": false,
       "description": "One renderable chart point on the section-detail chart. One entry per\nlap traversal (activities with multiple laps expand into multiple points)."
@@ -25172,6 +25358,14 @@
         "preview": {
           "$ref": "#/$defs/FfiPagePreview",
           "description": "What a map sheet previews of the page: its best and latest attempt."
+        },
+        "bestEfforts": {
+          "$ref": "#/$defs/FfiSectionBestEfforts",
+          "description": "Each direction's five quickest counted efforts over the range, quickest\nfirst."
+        },
+        "progress": {
+          "$ref": "#/$defs/FfiSectionProgress",
+          "description": "Each direction's improvement and record falls over the range."
         }
       },
       "required": [
@@ -25195,7 +25389,9 @@
         "recordProgression",
         "forwardLine",
         "reverseLine",
-        "preview"
+        "preview",
+        "bestEfforts",
+        "progress"
       ],
       "additionalProperties": false,
       "description": "The section detail reads that need lap times, all for one sport and one\nrange, so no two figures on the screen disagree about which laps count."
@@ -25432,6 +25628,37 @@
       ],
       "additionalProperties": false,
       "description": "Section portion for FFI"
+    },
+    "FfiSectionProgress": {
+      "type": "object",
+      "properties": {
+        "forward": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiEffortProgress"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reverse": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiEffortProgress"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "forward",
+        "reverse"
+      ],
+      "additionalProperties": false,
+      "description": "The progress per direction, `None` for a direction with no counted effort\nin the range."
     },
     "FfiSectionRetirement": {
       "type": "object",

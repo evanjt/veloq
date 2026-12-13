@@ -210,7 +210,7 @@ export function SectionStatsCards({
     <Card variant="flat" padding="none" testID="section-calendar">
       {/* The rows run to the card's edge, so the title takes the row inset. */}
       <View style={styles.calendarHeader}>
-        <CardHeader title={t('sections.calendarTitle')} testID="section-calendar-header" />
+        <CardHeader title={t('sections.allEfforts')} testID="section-calendar-header" />
       </View>
       <View style={styles.calendarSection}>
         {calendarSummary.years.map((yearData) => {

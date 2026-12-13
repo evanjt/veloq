@@ -73,6 +73,7 @@ export function useSectionChartData({
       recordGapSecs: p.recordGapSecs ?? undefined,
       recordGapSpeed: p.recordGapSpeed ?? undefined,
       recordGapPace: p.recordGapPace ?? undefined,
+      rank: p.rank ?? undefined,
       estimated: p.estimated,
     }));
 

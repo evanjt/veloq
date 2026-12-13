@@ -42,6 +42,7 @@ pub(crate) mod pass_rule;
 #[path = "tests/pass_timing_measure.rs"]
 mod pass_timing_measure;
 pub(crate) mod preview;
+pub(crate) mod progress;
 pub(crate) mod queries;
 pub(crate) mod ranking;
 pub(crate) mod retired_map;

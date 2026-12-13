@@ -1,0 +1,232 @@
+//! How a direction's efforts over a range stand and have moved: each counted
+//! effort's rank by time, the quickest five, the improvement between the
+//! latest efforts and the ones before, and how often the record fell.
+//!
+//! The improvement is computed here once, for the section ranking and the
+//! section read alike, so the two never state different figures for the same
+//! efforts.
+
+use std::collections::HashMap;
+
+use crate::{
+    FfiEffortProgress, FfiRecordStep, FfiSectionBestEffort, FfiSectionBestEfforts,
+    FfiSectionChartPoint, FfiSectionProgress, SectionPerformanceResult,
+};
+
+/// The efforts a direction lists as its best.
+pub(crate) const BEST_EFFORTS: u32 = 5;
+
+/// What the improvement term compared, kept beside the clamped score so an
+/// explanation can state the real change.
+pub(crate) struct ImprovementSignal {
+    /// The 0..1 ranking term, 0.5 when nothing was compared.
+    pub score: f64,
+    /// Signed fraction of the earlier time the athlete got faster by, before
+    /// clamping: +0.14 is 14% faster, -1.5 is 150% slower. Absent when fewer
+    /// than three efforts exist or the earlier time is not positive.
+    pub change: Option<f64>,
+    pub basis: Option<crate::FfiImprovementBasis>,
+}
+
+/// Lap times in date order. Six or more compare the median of the latest three
+/// with the median of the three before, three to five compare last with first.
+pub(crate) fn improvement_signal(times: &[f64]) -> ImprovementSignal {
+    let n = times.len();
+    let (earlier, later, basis) = if n >= 6 {
+        let median = |window: &[f64]| {
+            let mut sorted = window.to_vec();
+            sorted.sort_by(|a, b| a.total_cmp(b));
+            sorted[1]
+        };
+        (
+            median(&times[n - 6..n - 3]),
+            median(&times[n - 3..]),
+            crate::FfiImprovementBasis::MedianOfThree,
+        )
+    } else if n >= 3 {
+        (
+            times[0],
+            times[n - 1],
+            crate::FfiImprovementBasis::FirstToLast,
+        )
+    } else {
+        return ImprovementSignal {
+            score: 0.5,
+            change: None,
+            basis: None,
+        };
+    };
+    if earlier > 0.0 {
+        // A positive change is faster, which is improving for a time.
+        let change = (earlier - later) / earlier;
+        ImprovementSignal {
+            score: (change.clamp(-1.0, 1.0) + 1.0) / 2.0,
+            change: Some(change),
+            basis: Some(basis),
+        }
+    } else {
+        ImprovementSignal {
+            score: 0.5,
+            change: None,
+            basis: None,
+        }
+    }
+}
+
+/// Ranks each counted attempt within its direction by its float time, 1 for
+/// the quickest. Equal times rank the older attempt first, since it set the
+/// mark first, and two laps of one outing keep their order. An attempt outside
+/// a route's distance band, or with no positive time, is not counted and has no
+/// rank. `timed` is in date order, each point beside its float time.
+pub(crate) fn stamp_ranks(timed: &mut [(FfiSectionChartPoint, f64)]) {
+    for reverse in [false, true] {
+        let mut counted: Vec<usize> = timed
+            .iter()
+            .enumerate()
+            .filter(|(_, (point, time))| {
+                (point.direction == "reverse") == reverse && counts(point, *time)
+            })
+            .map(|(index, _)| index)
+            .collect();
+        counted.sort_by(|&a, &b| {
+            timed[a]
+                .1
+                .total_cmp(&timed[b].1)
+                .then_with(|| {
+                    timed[a]
+                        .0
+                        .activity_date
+                        .total_cmp(&timed[b].0.activity_date)
+                })
+                .then_with(|| a.cmp(&b))
+        });
+        for (place, index) in counted.into_iter().enumerate() {
+            timed[index].0.rank = Some(place as u32 + 1);
+        }
+    }
+    for (point, time) in timed.iter_mut() {
+        if !counts(point, *time) {
+            point.rank = None;
+        }
+    }
+}
+
+fn counts(point: &FfiSectionChartPoint, time: f64) -> bool {
+    !point.outside_distance_band && time.is_finite() && time > 0.0
+}
+
+/// Each direction's best efforts and progress over the range the ranked
+/// `points` were cut to. `perf` is the whole included history the points were
+/// read from, which holds each lap's float time and heart rate, and
+/// `progressions` each direction's record progression over it, forward first.
+pub(crate) fn section_efforts(
+    points: &[FfiSectionChartPoint],
+    perf: &SectionPerformanceResult,
+    progressions: [&[FfiRecordStep]; 2],
+    sport: Option<&str>,
+    cutoff: i64,
+    until: i64,
+) -> (FfiSectionBestEfforts, FfiSectionProgress) {
+    let laps: HashMap<(&str, &str), (f64, Option<f64>)> = perf
+        .records
+        .iter()
+        .flat_map(|record| {
+            let whole = record.laps.is_empty().then_some((
+                (record.activity_id.as_str(), record.activity_id.as_str()),
+                (record.best_time, None),
+            ));
+            record
+                .laps
+                .iter()
+                .map(|lap| {
+                    (
+                        (record.activity_id.as_str(), lap.id.as_str()),
+                        (lap.time, lap.avg_hr),
+                    )
+                })
+                .chain(whole)
+        })
+        .collect();
+    let [forward, reverse] = [false, true].map(|reverse| {
+        let ranked: Vec<(&FfiSectionChartPoint, f64, Option<f64>)> = points
+            .iter()
+            .filter(|p| (p.direction == "reverse") == reverse && p.rank.is_some())
+            .filter_map(|p| {
+                laps.get(&(p.activity_id.as_str(), p.lap_id.as_str()))
+                    .map(|&(time, hr)| (p, time, hr))
+            })
+            .collect();
+        let steps = progressions[usize::from(reverse)];
+        (
+            best_efforts(&ranked, sport),
+            progress(&ranked, steps, cutoff, until),
+        )
+    });
+    (
+        FfiSectionBestEfforts {
+            forward: forward.0,
+            reverse: reverse.0,
+        },
+        FfiSectionProgress {
+            forward: forward.1,
+            reverse: reverse.1,
+        },
+    )
+}
+
+fn best_efforts(
+    ranked: &[(&FfiSectionChartPoint, f64, Option<f64>)],
+    sport: Option<&str>,
+) -> Vec<FfiSectionBestEffort> {
+    let mut best: Vec<FfiSectionBestEffort> = ranked
+        .iter()
+        .filter_map(|&(point, time_secs, avg_hr)| {
+            let rank = point.rank.filter(|&rank| rank <= BEST_EFFORTS)?;
+            Some(FfiSectionBestEffort {
+                rank,
+                activity_id: point.activity_id.clone(),
+                lap_id: point.lap_id.clone(),
+                activity_name: point.activity_name.clone(),
+                activity_date: point.activity_date,
+                time_secs,
+                speed: point.speed,
+                pace_text: sport.and_then(|sport| super::pace_text::text_of(point.speed, sport)),
+                avg_hr,
+                avg_power: point.avg_power,
+                is_record: point.is_best,
+                estimated: point.estimated,
+            })
+        })
+        .collect();
+    best.sort_by_key(|effort| effort.rank);
+    best
+}
+
+/// `None` for a direction with no counted effort. The improvement reads the
+/// efforts in date order, as the ranking does; a record fall is a progression
+/// step past the first dated inside the range.
+fn progress(
+    ranked: &[(&FfiSectionChartPoint, f64, Option<f64>)],
+    steps: &[FfiRecordStep],
+    cutoff: i64,
+    until: i64,
+) -> Option<FfiEffortProgress> {
+    if ranked.is_empty() {
+        return None;
+    }
+    let times: Vec<f64> = ranked.iter().map(|&(_, time, _)| time).collect();
+    let improvement = improvement_signal(&times);
+    let falls: Vec<f64> = steps
+        .iter()
+        .filter(|step| step.improvement_secs.is_some())
+        .map(|step| step.activity_date)
+        .filter(|&date| date >= cutoff as f64 && date <= until as f64)
+        .collect();
+    Some(FfiEffortProgress {
+        effort_count: ranked.len() as u32,
+        improvement_change: improvement.change,
+        improvement_basis: improvement.basis,
+        record_falls: falls.len() as u32,
+        latest_record_fall: falls.into_iter().max_by(f64::total_cmp),
+    })
+}

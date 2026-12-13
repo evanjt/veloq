@@ -192,9 +192,12 @@ export function resolveChartDirection(
 export function pickRequestedAttempt(
   points: ScatterChartPoint[],
   activityId: string,
-  direction: ChartDirection
+  direction: ChartDirection,
+  lapId?: string
 ): ScatterChartPoint | undefined {
   const own = points.filter((point) => point.activityId === activityId);
+  const lap = lapId === undefined ? undefined : own.find((point) => point.id === lapId);
+  if (lap) return lap;
   const inDirection = own.filter(
     (point) => (point.direction === 'reverse' ? 'reverse' : 'forward') === direction
   );

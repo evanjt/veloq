@@ -25,6 +25,7 @@ import type {
   FfiAttemptHistograms,
   FfiRecordProgressions,
   FfiScatterFocus,
+  FfiSectionProgress,
   FfiSectionLapCurves,
   FfiSectionTrendCurves,
 } from 'veloqrs';
@@ -78,6 +79,8 @@ export interface SectionPerformanceSectionProps {
   scatterFocus?: FfiScatterFocus | undefined;
   /** The engine's record progression per direction. */
   recordProgression?: FfiRecordProgressions | undefined;
+  /** The engine's improvement and record falls per direction over the range. */
+  progress?: FfiSectionProgress | undefined;
   /** The engine's lap delta curves for the range and sport on screen. */
   curves?: FfiSectionLapCurves | undefined;
   /** Called with the attempt the delta plot emphasises while it is shown, else null. */
@@ -134,6 +137,7 @@ export function SectionPerformanceSection({
   histograms,
   scatterFocus,
   recordProgression,
+  progress,
   curves,
   onDeltaLineChange,
   onShownDirectionChange,
@@ -253,6 +257,7 @@ export function SectionPerformanceSection({
           histograms={histograms}
           scatterFocus={scatterFocus}
           recordProgression={recordProgression}
+          progress={progress}
           curves={curves}
           onDeltaLineChange={onDeltaLineChange}
           onShownDirectionChange={onShownDirectionChange}

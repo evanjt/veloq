@@ -78,6 +78,8 @@ export function CalendarBody({
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const scrollRef = useRef<ScrollViewInstance>(null);
+  // A section's efficiency card sits on its card under Best efforts. A route has no Best efforts
+  // block, so its calendar keeps the card.
   const efficiencyOn = useExperimental('efficiencyTrends');
   const correlationsOn = useExperimental('sectionCorrelations');
   const sportOnShow = performance?.sportType ?? sport;
@@ -116,7 +118,7 @@ export function CalendarBody({
             scrollRef={scrollRef}
           />
         ) : null}
-        {efficiencyOn ? (
+        {efficiencyOn && subject === 'route' ? (
           <SectionEfficiencyCard trend={performance?.efficiencyTrend} isDark={isDark} />
         ) : null}
         {correlationsOn ? (

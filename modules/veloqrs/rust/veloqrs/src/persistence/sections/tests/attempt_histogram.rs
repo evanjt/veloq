@@ -24,6 +24,7 @@ fn point(seconds: u32, direction: &str) -> FfiSectionChartPoint {
         record_gap_speed: None,
         record_gap_pace: None,
         estimated: false,
+        rank: None,
     }
 }
 

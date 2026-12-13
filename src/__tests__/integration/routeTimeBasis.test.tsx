@@ -241,9 +241,9 @@ describe('routeTimeBasis', () => {
     });
     afterEach(() => useDebugStore.setState({ experimentalFeatures: {} }));
 
-    it('draws the efficiency card the read carries only while its switch is on', () => {
+    it('draws the efficiency card on a route calendar only while its switch is on', () => {
       const base = {
-        subject: 'section' as const,
+        subject: 'route' as const,
         performance: {
           calendarSummary: CALENDAR,
           sportCounts: [],
@@ -264,6 +264,31 @@ describe('routeTimeBasis', () => {
       useDebugStore.setState({ experimentalFeatures: { efficiencyTrends: true } });
       const on = render(<CalendarBody {...base} />);
       expect(on.getByTestId('section-efficiency-card')).toBeTruthy();
+    });
+
+    it('leaves the efficiency card to the section card, even while its switch is on', () => {
+      useDebugStore.setState({ experimentalFeatures: { efficiencyTrends: true } });
+      const section = render(
+        <CalendarBody
+          subject="section"
+          performance={
+            {
+              calendarSummary: CALENDAR,
+              sportCounts: [],
+              sportType: 'Run',
+              correlations: [],
+              efficiencyTrend: { sportType: 'Run', points: [], effortCount: 3 },
+            } as never
+          }
+          range="all"
+          sport="Run"
+          recordsSettled
+          days={90}
+          Scroll={({ children }) => <>{children}</>}
+        />
+      );
+
+      expect(section.queryByTestId('section-efficiency-card')).toBeNull();
     });
 
     it('closes on the history span the app holds', () => {

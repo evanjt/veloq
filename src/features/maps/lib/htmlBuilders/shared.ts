@@ -434,6 +434,21 @@ export function visibleInsetScript(): string {
       window._veloqInset = inset;
       window._veloqMoveTo({ padding: inset, center: kept }, duration);
     };
+    // Fits the ground the 'from' frame showed into the 'inset' frame, at the map's bearing and pitch,
+    // so the same view is kept in a smaller or larger visible area.
+    window._veloqKeepVisible = function(from, inset, duration) {
+      var map = window.map;
+      if (!map) return;
+      from = window._veloqNormaliseInset(from);
+      var box = map.getContainer();
+      var corners = window._veloqFlat(function() {
+        return [
+          [from.left, from.top], [box.clientWidth - from.right, from.top],
+          [box.clientWidth - from.right, box.clientHeight - from.bottom], [from.left, box.clientHeight - from.bottom],
+        ].map(function(at) { var p = map.unproject(at); return [p.lng, p.lat]; });
+      });
+      window._veloqFitInset(corners, inset, duration);
+    };
     // The points a fit works from: a pair is a bounds pair and stands for its four corners, a longer
     // list is the route itself, sampled to at most 200 points.
     window._veloqFitPoints = function(points) {
@@ -569,14 +584,14 @@ export function visibleInsetScript(): string {
 
 /** The sheet settled and the inset changed: move a page that is already up to the new frame. */
 export type SettleInsetAction =
-  { kind: 'refit'; padding: MapPadding } | { kind: 'ease'; padding: MapPadding };
+  { kind: 'refit'; padding: MapPadding } | { kind: 'ease'; padding: MapPadding; from: MapPadding };
 
 export function buildSettleInsetScript(action: SettleInsetAction, durationMs: number): string {
   const padding = jsPadding(action.padding, 0);
   const duration = motionDurationExpression(durationMs);
   if (action.kind === 'ease') {
     return `
-    if (window.map && window._veloqSetInset) window._veloqSetInset(${padding}, ${duration});
+    if (window.map && window._veloqKeepVisible) window._veloqKeepVisible(${jsPadding(action.from, 0)}, ${padding}, ${duration});
     true;
   `;
   }

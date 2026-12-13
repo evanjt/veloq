@@ -7,6 +7,8 @@
  * date and direction. On the right the attempt's figure in the basis the chart
  * plots on, with its standing against the record from the engine. The whole
  * summary row opens the attempt, with a chevron, unless it is this activity.
+ * Beneath the name the meta line carries the date, direction, the rank among the
+ * direction's counted efforts when the engine gave one, the time and the power.
  * Under it one line: Show on map and Compare as compact buttons and a menu
  * holding its laps when it lapped the section, Use as reference, and Exclude or
  * Include. The menu's enabled entries are also actions on the row.
@@ -25,6 +27,7 @@ import { formatDuration, formatPower, formatShortDateWithYear } from '@/shared/f
 import { ChartMarkKey } from '@/shared/charts';
 import { formatAttemptHeadline, type AttemptBasis } from '@/features/routes/lib/attemptBasis';
 import { directionColour } from '@/features/routes/lib/directionColour';
+import { formatEffortRank } from '@/features/routes/lib/sectionProgress';
 import { scatterStanding, scatterStandingText } from '@/features/routes/lib/scatterMarks';
 import { iconSize, layout, type Palette, spacing, themedStyles, typography } from '@/theme';
 import type { ActivityType, PerformanceDataPoint } from '@/types';
@@ -57,6 +60,8 @@ interface SelectedAttemptCardProps {
   onCompare?: ((activityId: string) => void) | undefined;
   /** The attempt Ahead or behind is measured against now. */
   comparedActivityId?: string | undefined;
+  /** How many efforts the attempt's direction counts over the range, for its rank ("2nd of 6"). */
+  rankTotal?: number | undefined;
 }
 
 export function SelectedAttemptCard({
@@ -74,6 +79,7 @@ export function SelectedAttemptCard({
   onOpenLaps,
   onCompare,
   comparedActivityId,
+  rankTotal,
 }: SelectedAttemptCardProps) {
   const { t } = useTranslation();
   const openDetail = useOpenDetail();
@@ -111,9 +117,12 @@ export function SelectedAttemptCard({
   const avgPower = attempt.avgPower;
   const power =
     avgPower != null && Number.isFinite(avgPower) && avgPower > 0 ? formatPower(avgPower) : null;
+  const rankText =
+    attempt.rank != null && rankTotal != null ? formatEffortRank(attempt.rank, rankTotal, t) : null;
   const meta = [
     formatShortDateWithYear(attempt.date),
     t(direction === 'reverse' ? 'sections.reverse' : 'sections.forward'),
+    rankText,
     basis !== 'time' && attempt.sectionTime != null ? formatDuration(attempt.sectionTime) : null,
     power,
   ].filter((part): part is string => !!part);

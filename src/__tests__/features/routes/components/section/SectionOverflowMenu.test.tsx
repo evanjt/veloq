@@ -126,6 +126,45 @@ describe('SectionOverflowMenu', () => {
     expect(rows()).not.toContain('sections.showOnMap');
   });
 
+  vaultIt('lists History and Export after Edit bounds, with the history count', async () => {
+    await openMenu({
+      onEditBounds: jest.fn(),
+      onOpenHistory: jest.fn(),
+      historyCount: 3,
+      onOpenExport: jest.fn(),
+    });
+    expect(rows()).toEqual([
+      'sections.editBounds',
+      'sectionHistory.title · 3',
+      'export.title',
+      'sections.rematchActivities',
+      'sections.removeSection',
+    ]);
+  });
+
+  vaultIt('opens the history from its row', async () => {
+    const onOpenHistory = jest.fn();
+    await openMenu({ onOpenHistory });
+    await fireEvent.press(screen.getByRole('menuitem', { name: 'sectionHistory.title' }));
+    expect(onOpenHistory).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt('opens the export from its row, which carries the export test id', async () => {
+    const onOpenExport = jest.fn();
+    await openMenu({ onOpenExport });
+    await fireEvent.press(screen.getByTestId('section-open-export'));
+    expect(onOpenExport).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt('lists no Export for a section with no line, and History without a count', async () => {
+    await openMenu({ onOpenHistory: jest.fn(), onOpenExport: undefined });
+    expect(rows()).toEqual([
+      'sectionHistory.title',
+      'sections.rematchActivities',
+      'sections.removeSection',
+    ]);
+  });
+
   vaultIt('restores a removed section, which is not destructive', async () => {
     await openMenu({ isSectionDisabled: true });
     expect(rows()).toContain('sections.restoreSection');

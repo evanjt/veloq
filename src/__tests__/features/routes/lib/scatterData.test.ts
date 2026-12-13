@@ -113,6 +113,11 @@ describe('pickRequestedAttempt', () => {
     expect(pickRequestedAttempt(lapped, 'a', 'forward')?.id).toBe('a-2');
   });
 
+  it('picks the named lap over the rung best when a lap id is given', () => {
+    const lapped = [point('a-1', 'a', 'forward'), point('a-2', 'a', 'forward', true)];
+    expect(pickRequestedAttempt(lapped, 'a', 'forward', 'a-1')?.id).toBe('a-1');
+  });
+
   it('falls back to the activity in the other direction when that one is not plotted', () => {
     expect(pickRequestedAttempt(points, 'other', 'forward')?.id).toBe('other-r');
   });

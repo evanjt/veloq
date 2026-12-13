@@ -151,6 +151,25 @@ describe('the selected-attempt card facts', () => {
     expect(screen.queryByTestId('selected-attempt-standing')).toBeNull();
   });
 
+  it('shows the rank the engine gave the attempt among its direction, and none when it gave none', async () => {
+    const rankedAs = (rank: number, total: number) =>
+      `sections.rankOf:${JSON.stringify({
+        rank: `sections.rankOrdinal:${JSON.stringify({ count: rank, ordinal: true })}`,
+        total,
+      })}`;
+
+    await card({ attempt: { ...ATTEMPT, rank: 2 }, rankTotal: 6 });
+    expect(summary()).toContain(rankedAs(2, 6));
+    await screen.unmount();
+
+    await card({ attempt: { ...ATTEMPT, rank: 4 }, rankTotal: 6 });
+    expect(summary()).toContain(rankedAs(4, 6));
+    await screen.unmount();
+
+    await card();
+    expect(summary()).not.toContain('sections.rankOf');
+  });
+
   it('shows the rounded mean watts, and none for a lap without power', async () => {
     await card({ attempt: { ...ATTEMPT, avgPower: 245.4 } });
     expect(screen.getByText(/245 W/)).toBeTruthy();

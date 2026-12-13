@@ -18,7 +18,7 @@ use rusqlite::Connection;
 /// A screen whose blocks the athlete arranges.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
-    /// A section's card: the performance chart and the rows that open its pages.
+    /// A section's card: the performance chart and its best efforts.
     Section,
     /// The fitness tab: its cards, spread over its four pages.
     Fitness,
@@ -80,13 +80,12 @@ const ROUTE_BLOCKS: &[BlockSpec] = &[
     block("export"),
 ];
 
-const SECTION_BLOCKS: &[BlockSpec] = &[
-    anchor("performance"),
-    block("calendar"),
-    block("laps"),
-    block("history"),
-    block("export"),
-];
+/// A section's card. `efforts` is the shown direction's five best efforts, ending in the
+/// row that opens every effort. `efficiency` is the aerobic efficiency card, which the app
+/// draws only while its experimental switch is on. The laps, history and export of a section
+/// are opened from its overflow menu and its selected effort, so they are not blocks.
+const SECTION_BLOCKS: &[BlockSpec] =
+    &[anchor("performance"), block("efforts"), block("efficiency")];
 
 /// The fitness tab's cards. The tab draws each page's cards in this order, so an
 /// order chosen here arranges the cards within the page each belongs to.
@@ -301,71 +300,24 @@ impl Purpose {
     }
 }
 
-/// The section card's blocks under `purpose`: each id with whether it shows, in order.
-const fn section_preset(purpose: Purpose) -> &'static [(&'static str, bool)] {
-    match purpose {
-        Purpose::Lean => &[
-            ("performance", true),
-            ("calendar", true),
-            ("laps", true),
-            ("history", true),
-            ("export", true),
-        ],
-        Purpose::Racer => &[
-            ("performance", true),
-            ("history", true),
-            ("laps", true),
-            ("calendar", true),
-            ("export", false),
-        ],
-        Purpose::Endurance => &[
-            ("performance", true),
-            ("calendar", true),
-            ("history", true),
-            ("laps", false),
-            ("export", false),
-        ],
-        Purpose::Commuter => &[
-            ("performance", true),
-            ("history", true),
-            ("calendar", true),
-            ("laps", false),
-            ("export", false),
-        ],
-        Purpose::Strength => &[
-            ("performance", true),
-            ("calendar", true),
-            ("history", true),
-            ("laps", false),
-            ("export", false),
-        ],
-        Purpose::PoolAndTrack => &[
-            ("performance", true),
-            ("laps", true),
-            ("history", true),
-            ("calendar", true),
-            ("export", false),
-        ],
-        Purpose::Data => &[
-            ("performance", true),
-            ("laps", true),
-            ("history", true),
-            ("export", true),
-            ("calendar", true),
-        ],
-    }
-}
+/// The section card's blocks, the same under every purpose: the chart, its best efforts and the
+/// efficiency card, listed after the efforts by default. No purpose changes this card.
+const SECTION_PRESET: &[(&str, bool)] = &[
+    ("performance", true),
+    ("efforts", true),
+    ("efficiency", true),
+];
 
 /// The choices a preset makes for `screen`. Every purpose draws all the fitness
 /// tab's cards in the registry's order, every activity card with no lane
 /// chosen, and every feed card stat.
-pub fn preset_choices(purpose: Purpose, screen: Screen) -> Vec<FfiLayoutChoice> {
+pub fn preset_choices(_purpose: Purpose, screen: Screen) -> Vec<FfiLayoutChoice> {
     let choose = |id: &str, shown: bool| FfiLayoutChoice {
         id: id.to_string(),
         shown,
     };
     match screen {
-        Screen::Section => section_preset(purpose)
+        Screen::Section => SECTION_PRESET
             .iter()
             .map(|&(id, shown)| choose(id, shown))
             .collect(),
@@ -552,35 +504,38 @@ mod tests {
     fn nothing_stored_draws_every_block_in_default_order() {
         let layout = resolve(Screen::Section, None);
 
-        assert_eq!(
-            ids(&layout),
-            ["performance", "calendar", "laps", "history", "export"]
-        );
+        assert_eq!(ids(&layout), ["performance", "efforts", "efficiency"]);
         assert!(layout.iter().all(|b| b.shown));
         assert!(layout[0].anchor && layout[1..].iter().all(|b| !b.anchor));
     }
 
     #[test]
-    fn a_stored_order_and_hidden_block_are_kept() {
-        let stored = encode(
+    fn a_section_layout_naming_the_removed_rows_reads_back_as_the_chart_and_efforts() {
+        let stored = r#"[{"id":"history","shown":true},{"id":"calendar","shown":false},{"id":"performance","shown":true},{"id":"export","shown":true},{"id":"laps","shown":false}]"#;
+
+        let layout = resolve(Screen::Section, Some(stored));
+
+        assert_eq!(ids(&layout), ["performance", "efforts", "efficiency"]);
+        assert!(layout.iter().all(|b| b.shown));
+        let again = encode(
             Screen::Section,
-            &[
-                choice("history", true),
-                choice("performance", true),
-                choice("export", false),
-                choice("calendar", true),
-                choice("laps", true),
-            ],
+            &layout
+                .iter()
+                .map(|b| choice(&b.id, b.shown))
+                .collect::<Vec<_>>(),
         );
+        assert_eq!(resolve(Screen::Section, Some(&again)), layout);
+    }
 
-        let layout = resolve(Screen::Section, Some(&stored));
+    #[test]
+    fn a_stored_efforts_block_keeps_its_place_and_its_hidden_choice() {
+        let stored = r#"[{"id":"efforts","shown":false},{"id":"performance","shown":true}]"#;
 
-        assert_eq!(
-            ids(&layout),
-            ["history", "performance", "export", "calendar", "laps"]
-        );
-        let export = layout.iter().find(|b| b.id == "export").unwrap();
-        assert!(!export.shown);
+        let layout = resolve(Screen::Section, Some(stored));
+
+        assert_eq!(ids(&layout), ["efforts", "performance", "efficiency"]);
+        assert!(!layout[0].shown);
+        assert!(layout[1].shown && layout[1].anchor);
     }
 
     #[test]
@@ -747,37 +702,34 @@ mod tests {
 
     #[test]
     fn an_unknown_id_is_dropped() {
-        let stored = r#"[{"id":"gone","shown":true},{"id":"history","shown":false}]"#;
+        let stored = r#"[{"id":"gone","shown":true},{"id":"laps","shown":false}]"#;
 
         let layout = resolve(Screen::Section, Some(stored));
 
         assert!(!ids(&layout).contains(&"gone"));
-        assert_eq!(layout.len(), 5);
+        assert_eq!(ids(&layout), ["performance", "efforts", "efficiency"]);
     }
 
     #[test]
     fn a_repeated_id_keeps_its_first_place() {
-        let stored = r#"[{"id":"export","shown":false},{"id":"export","shown":true}]"#;
+        let stored = r#"[{"id":"efforts","shown":false},{"id":"efforts","shown":true}]"#;
 
         let layout = resolve(Screen::Section, Some(stored));
 
-        assert_eq!(layout.iter().filter(|b| b.id == "export").count(), 1);
-        assert!(!layout.iter().find(|b| b.id == "export").unwrap().shown);
+        assert_eq!(layout.iter().filter(|b| b.id == "efforts").count(), 1);
+        assert!(!layout.iter().find(|b| b.id == "efforts").unwrap().shown);
     }
 
     #[test]
     fn a_block_the_stored_list_lacks_takes_its_default_place_shown() {
-        // Written by a build that had neither "laps" nor "calendar".
-        let stored = r#"[{"id":"history","shown":true},{"id":"performance","shown":true},{"id":"export","shown":false}]"#;
+        // Written by a build that had no "performance" block: the anchor goes before "efforts",
+        // which ranks after it by default.
+        let stored = r#"[{"id":"efforts","shown":true}]"#;
 
         let layout = resolve(Screen::Section, Some(stored));
 
-        // "calendar" and "laps" rank before "history" by default, so they go before it.
-        assert_eq!(
-            ids(&layout),
-            ["calendar", "laps", "history", "performance", "export"]
-        );
-        assert!(layout.iter().find(|b| b.id == "laps").unwrap().shown);
+        assert_eq!(ids(&layout), ["performance", "efforts", "efficiency"]);
+        assert!(layout[0].shown && layout[0].anchor);
     }
 
     #[test]
@@ -821,10 +773,7 @@ mod tests {
             ids(&resolve(Screen::Section, None))
         );
 
-        let stored = encode(
-            Screen::Section,
-            &[choice("export", true), choice("laps", false)],
-        );
+        let stored = encode(Screen::Section, &[choice("efforts", false)]);
         crate::persistence::settings::set_settings_on(
             &conn,
             &[(Screen::Section.settings_key().to_string(), stored)],
@@ -832,11 +781,8 @@ mod tests {
         .unwrap();
 
         let layout = read(&conn, Screen::Section);
-        assert_eq!(
-            ids(&layout),
-            ["performance", "calendar", "history", "export", "laps"]
-        );
-        assert!(!layout.iter().find(|b| b.id == "laps").unwrap().shown);
+        assert_eq!(ids(&layout), ["performance", "efforts", "efficiency"]);
+        assert!(!layout.iter().find(|b| b.id == "efforts").unwrap().shown);
     }
 
     /// Scenario: the athlete hides the climb from the feed card and puts the
@@ -1041,17 +987,14 @@ mod tests {
                 ))
             )
         );
-        assert_ne!(layout, resolve(Screen::Section, None));
+        assert_eq!(purpose_state(&conn).purpose, Purpose::Data);
     }
 
     #[test]
     fn an_inferred_preset_never_overwrites_a_stored_layout() {
         let conn = library();
         seed(&conn, "VirtualRide", 20, 30_000.0, 3600, false);
-        let stored = encode(
-            Screen::Section,
-            &[choice("history", true), choice("export", false)],
-        );
+        let stored = encode(Screen::Section, &[choice("efforts", false)]);
         crate::persistence::settings::set_settings_on(
             &conn,
             &[(Screen::Section.settings_key().to_string(), stored.clone())],
@@ -1070,7 +1013,7 @@ mod tests {
     fn choosing_a_purpose_lays_out_every_screen_and_clears_custom() {
         let conn = library();
         seed(&conn, "VirtualRide", 20, 30_000.0, 3600, false);
-        let stored = encode(Screen::Section, &[choice("laps", false)]);
+        let stored = encode(Screen::Section, &[choice("efforts", false)]);
         crate::persistence::settings::set_settings_on(
             &conn,
             &[(Screen::Section.settings_key().to_string(), stored)],

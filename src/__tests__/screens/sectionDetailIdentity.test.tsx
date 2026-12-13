@@ -304,10 +304,7 @@ const mockDetail = {
   activityCount: 1,
   blocks: [
     { id: 'performance', shown: true, anchor: true },
-    { id: 'calendar', shown: true, anchor: false },
-    { id: 'laps', shown: true, anchor: false },
-    { id: 'history', shown: true, anchor: false },
-    { id: 'export', shown: true, anchor: false },
+    { id: 'efforts', shown: true, anchor: false },
   ],
 };
 
@@ -635,6 +632,8 @@ describe('sectionDetailIdentity', () => {
         data: {
           sportType: 'Ride',
           sportCounts: [{ sportType: 'Ride', count: 3 }],
+          bestEfforts: { forward: [], reverse: [] },
+          progress: {},
           performances: {},
           chartData: { points: [] },
           excludedPoints: [],
@@ -699,6 +698,8 @@ describe('sectionDetailIdentity', () => {
       data: {
         sportType: 'Ride',
         sportCounts: [{ sportType: 'Ride', count: 3 }],
+        bestEfforts: { forward: [], reverse: [] },
+        progress: {},
         performances: {},
         chartData: { points: [] },
         excludedPoints: [],
@@ -760,8 +761,9 @@ describe('sectionDetailIdentity', () => {
   /**
    * Scenario: the athlete exports a section from its detail page.
    *
-   * Expected behaviour: the card's export row opens the export sheet for the section by its id, so
-   * the engine writes the stored line under the name the section is shown by.
+   * Expected behaviour: the overflow menu's Export entry opens the export sheet for the section by
+   * its id, so the engine writes the stored line under the name the section is shown by, and the
+   * entry is absent for a section with no line.
    */
 
   describe('section detail export', () => {
@@ -779,11 +781,20 @@ describe('sectionDetailIdentity', () => {
       mockSection.polyline = [];
     });
 
-    it('opens the export sheet for the section by its id', async () => {
-      const screen = await render(<SectionDetailScreen />);
+    /** The header's overflow menu element, whose handlers the card hands it. */
+    async function overflowMenuProps() {
+      await render(<SectionDetailScreen />);
       await act(async () => {});
+      const header = (
+        mockScreenOptions.headerRight as () => { props: { onOpenExport?: () => void } }
+      )();
+      return header.props;
+    }
 
-      await fireEvent.press(screen.getByTestId('section-open-export'));
+    it('hands the overflow menu an export that opens the sheet for the section by its id', async () => {
+      const { onOpenExport } = await overflowMenuProps();
+
+      onOpenExport?.();
 
       expect(mockOpenExportSheet).toHaveBeenCalledTimes(1);
       expect(mockOpenExportSheet.mock.calls[0]?.[0]).toMatchObject({
@@ -792,12 +803,10 @@ describe('sectionDetailIdentity', () => {
       });
     });
 
-    it('offers no export when the section has no line', async () => {
+    it('hands the overflow menu no export when the section has no line', async () => {
       mockSection.polyline = [];
-      const screen = await render(<SectionDetailScreen />);
-      await act(async () => {});
 
-      expect(screen.queryByTestId('section-open-export')).toBeNull();
+      expect((await overflowMenuProps()).onOpenExport).toBeUndefined();
     });
   });
 

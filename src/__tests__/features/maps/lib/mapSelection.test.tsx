@@ -517,6 +517,8 @@ const demoRead: FfiSectionPerformanceData = {
   },
   recordProgression: { forward: [], reverse: [] },
   preview: {},
+  bestEfforts: { forward: [], reverse: [] },
+  progress: {},
   forwardLine: {
     bestTimeSecs: best.time,
     bestEstimated: false,
@@ -570,11 +572,20 @@ const activityIds = attempts.map((a) => a.id);
 
 const DEFAULT_BLOCKS = [
   { id: 'performance', shown: true, anchor: true },
-  { id: 'calendar', shown: true, anchor: false },
-  { id: 'laps', shown: true, anchor: false },
-  { id: 'history', shown: true, anchor: false },
-  { id: 'export', shown: true, anchor: false },
+  { id: 'efforts', shown: true, anchor: false },
 ];
+
+const ONE_BEST_EFFORT = {
+  rank: 1,
+  activityId: 'act-best',
+  lapId: 'lap-best',
+  activityName: 'Hill',
+  activityDate: 1_700_000_000,
+  timeSecs: 95,
+  speed: 10,
+  isRecord: true,
+  estimated: false,
+};
 
 const mockEngine = {
   subscribe: () => () => {},
@@ -677,8 +688,6 @@ const SHARED: SharedElement[] = [
     section: 'section-card-date-line',
     route: 'route-card-date-line',
   },
-  { element: 'calendar link', section: 'section-open-calendar', route: 'route-open-calendar' },
-  { element: 'export link', section: 'section-open-export', route: 'route-open-export' },
 ];
 
 interface SectionOnlyElement {
@@ -691,8 +700,6 @@ const SECTION_ONLY: SectionOnlyElement[] = [
   { element: 'lift badge', section: 'section-lift-state' },
   { element: 'disabled banner', section: 'section-disabled-banner' },
   { element: 'merge banner', section: 'section-merge-banner' },
-  { element: 'laps link', section: 'section-open-laps' },
-  { element: 'history link', section: 'section-open-history' },
 ];
 
 async function openPage(page: 'section' | 'route') {
@@ -1069,7 +1076,7 @@ describe('sectionAndRoutePagesShareElements', () => {
       ['route', GROUP_ID, RouteCalendarCard],
     ] as const)(
       'carries the calendar, the experimental cards and the data range on the %s calendar card',
-      async (_page, id, Card) => {
+      async (page, id, Card) => {
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         const view = await render(
           <QueryClientProvider client={client}>
@@ -1080,12 +1087,13 @@ describe('sectionAndRoutePagesShareElements', () => {
 
         for (const testID of [
           'section-calendar',
-          'section-efficiency-card',
           'section-correlation-card',
           'data-range-footer',
         ]) {
           expect(view.getByTestId(testID)).toBeTruthy();
         }
+        // The efficiency card sits on a section's card under its best efforts, and on a route's calendar.
+        expect(view.queryByTestId('section-efficiency-card') !== null).toBe(page === 'route');
       }
     );
 
@@ -1124,54 +1132,63 @@ describe('sectionAndRoutePagesShareElements', () => {
       }
     );
 
-    vaultIt.each(['section', 'route'] as const)(
-      'lists the links under the chart in one group on the %s page',
-      async (page) => {
-        const view = await openPage(page);
-        const labels = [
-          'calendar',
-          ...(page === 'section' ? ['laps', 'history'] : []),
-          'export',
-        ].map((name) => `${page}-open-${name}`);
-        labels.forEach((id) => expect(view.getByTestId(id)).toBeTruthy());
-        expect(view.getAllByTestId('row-divider')).toHaveLength(labels.length - 1);
-      }
-    );
+    vaultIt('lists the route links under the chart in one group', async () => {
+      const view = await openPage('route');
+      const labels = ['route-open-calendar', 'route-open-export'];
+      labels.forEach((id) => expect(view.getByTestId(id)).toBeTruthy());
+      expect(view.getAllByTestId('row-divider')).toHaveLength(labels.length - 1);
+    });
 
-    vaultIt.each([
-      ['section', 'calendar', 'section-calendar'],
-      ['section', 'laps', 'section-laps'],
-      ['section', 'history', 'section-history'],
-      ['route', 'calendar', 'route-calendar'],
-    ] as const)("pushes a card from the %s page's %s link", async (page, name, kind) => {
-      const view = await openPage(page);
+    vaultIt("pushes the route's calendar card from its link", async () => {
+      const view = await openPage('route');
 
-      await fireEvent.press(view.getByTestId(`${page}-open-${name}`));
+      await fireEvent.press(view.getByTestId('route-open-calendar'));
 
       const pushed = Object.values(useMapSheetHosts.getState().hosts).flatMap((host) =>
         host.cards.slice(1)
       );
-      expect(pushed.map((card) => card.kind)).toEqual([kind]);
-      if (name !== 'history') {
-        expect(pushed[0]?.params).toMatchObject({
-          range: expect.any(String),
-          sport: expect.any(String),
-        });
-      }
+      expect(pushed.map((card) => card.kind)).toEqual(['route-calendar']);
+      expect(pushed[0]?.params).toMatchObject({
+        range: expect.any(String),
+        sport: expect.any(String),
+      });
     });
 
-    vaultIt.each(['section', 'route'] as const)(
-      "opens the export sheet from the %s page's export link",
-      async (page) => {
-        const view = await openPage(page);
+    vaultIt("opens the export sheet from the route's export link", async () => {
+      const view = await openPage('route');
 
-        await fireEvent.press(view.getByTestId(`${page}-open-export`));
+      await fireEvent.press(view.getByTestId('route-open-export'));
 
-        expect(router.push).toHaveBeenCalledWith(
-          expect.objectContaining({ pathname: 'sheets/export' })
-        );
-      }
-    );
+      expect(router.push).toHaveBeenCalledWith(
+        expect.objectContaining({ pathname: 'sheets/export' })
+      );
+    });
+
+    vaultIt('opens the export sheet from the section overflow menu', async () => {
+      jest.useFakeTimers();
+      await openSectionWithHeader();
+
+      expect(await menuRows()).toContain('export.title');
+      await fireEvent.press(screen.getByRole('menuitem', { name: 'export.title' }));
+
+      expect(router.push).toHaveBeenCalledWith(
+        expect.objectContaining({ pathname: 'sheets/export' })
+      );
+    });
+
+    vaultIt('pushes the section history card from the overflow menu', async () => {
+      jest.useFakeTimers();
+      await openSectionWithHeader();
+      jest.mocked(router.push).mockClear();
+
+      expect((await menuRows()).some((row) => row.startsWith('sectionHistory.title'))).toBe(true);
+      await fireEvent.press(screen.getByRole('menuitem', { name: /^sectionHistory\.title/ }));
+
+      const pushed = Object.values(useMapSheetHosts.getState().hosts).flatMap((host) =>
+        host.cards.slice(1)
+      );
+      expect(pushed.map((card) => card.kind)).toEqual(['section-history']);
+    });
 
     vaultIt.each(SECTION_ONLY)(
       'finds the $element on the section page alone',
@@ -1278,41 +1295,60 @@ describe('sectionAndRoutePagesShareElements', () => {
   describe("a section card's blocks", () => {
     const drawn = () =>
       screen
-        .getAllByTestId(/^(performance-controls|section-open-[a-z]+)$/)
-        .map((node) => String(node.props.testID).replace('section-open-', ''));
+        .queryAllByTestId(/^(performance-controls|section-best-efforts)$/)
+        .map((node) => String(node.props.testID));
 
     const read = mockEngine.getSectionDetailData.getMockImplementation()!;
-    afterEach(() => mockEngine.getSectionDetailData.mockImplementation(read));
+    const readPerformance = mockEngine.getSectionDetailPerformance.getMockImplementation()!;
+    afterEach(() => {
+      mockEngine.getSectionDetailData.mockImplementation(read);
+      mockEngine.getSectionDetailPerformance.mockImplementation(readPerformance);
+    });
 
     function readBlocks(blocks: typeof DEFAULT_BLOCKS) {
       mockEngine.getSectionDetailData.mockImplementation(() => ({ ...read(), blocks }));
     }
 
-    it('draws the rows after the chart in the layout order the read returns', async () => {
+    function withOneBestEffort() {
+      mockEngine.getSectionDetailPerformance.mockImplementation(() => ({
+        ...readPerformance(),
+        bestEfforts: { forward: [ONE_BEST_EFFORT], reverse: [] },
+      }));
+    }
+
+    it('draws the best efforts below the chart in the default layout', async () => {
+      withOneBestEffort();
       readBlocks(DEFAULT_BLOCKS);
       await openPage('section');
 
-      expect(drawn()).toEqual(['performance-controls', 'calendar', 'laps', 'history', 'export']);
+      expect(drawn()).toEqual(['performance-controls', 'section-best-efforts']);
     });
 
-    it('draws a row ranked before the chart above it, and none the layout hides', async () => {
+    it('draws the best efforts above the chart when the layout ranks them first', async () => {
+      withOneBestEffort();
       readBlocks([
-        { id: 'history', shown: true, anchor: false },
+        { id: 'efforts', shown: true, anchor: false },
         { id: 'performance', shown: true, anchor: true },
-        { id: 'export', shown: false, anchor: false },
-        { id: 'calendar', shown: true, anchor: false },
-        { id: 'laps', shown: true, anchor: false },
       ]);
       await openPage('section');
 
-      expect(drawn()).toEqual(['history', 'performance-controls', 'calendar', 'laps']);
+      expect(drawn()).toEqual(['section-best-efforts', 'performance-controls']);
     });
 
-    it('names the hidden blocks under the rows and opens the editor from there', async () => {
-      readBlocks([...DEFAULT_BLOCKS.slice(0, 4), { id: 'export', shown: false, anchor: false }]);
+    it('draws no best efforts the layout hides, and names the hidden block under the chart', async () => {
+      withOneBestEffort();
+      readBlocks([DEFAULT_BLOCKS[0], { id: 'efforts', shown: false, anchor: false }]);
       await openPage('section');
 
+      expect(drawn()).toEqual(['performance-controls']);
       expect(screen.getByTestId('section-layout-hidden')).toBeTruthy();
+    });
+
+    it('draws no link row under the chart, since the rows live in the menu and the selected effort', async () => {
+      readBlocks(DEFAULT_BLOCKS);
+      await openPage('section');
+
+      expect(screen.queryAllByTestId(/^section-open-/)).toEqual([]);
     });
   });
 
@@ -1386,6 +1422,16 @@ describe('sectionAndRoutePagesShareElements', () => {
       await openSectionWithHeader();
 
       expect(await menuRows()).not.toContain('sections.editBounds');
+    });
+
+    vaultIt('lists no Export in the overflow menu for a section with no line', async () => {
+      mockLineless = true;
+      jest.useFakeTimers();
+      await openSectionWithHeader();
+
+      const rows = await menuRows();
+      expect(rows).not.toContain('export.title');
+      expect(rows.some((row) => row.startsWith('sectionHistory.title'))).toBe(true);
     });
 
     vaultIt('offers Accept inside the Peek while the section is offered', async () => {

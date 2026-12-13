@@ -43,14 +43,19 @@ tags:
 - runFlow:
     file: helpers/sheet-scroll-to.yaml
     env:
-      TARGET: "section-open-laps"
+      TARGET: "selected-attempt-menu"
       DIRECTION: DOWN
 
 - assertNotVisible:
     id: "section-partly-excluded"
 
+# The section opens on the attempt of the ride it was opened from, the lapped
+# run, so the selected attempt's menu offers its laps.
 - tapOn:
-    id: "section-open-laps"
+    id: "selected-attempt-menu"
+
+- tapOn:
+    text: "[0-9]+ laps"
 
 - extendedWaitUntil:
     visible:
@@ -58,7 +63,14 @@ tags:
     timeout: 15000
 
 # The laps open as a card over the section's in the same sheet, read only:
-# Edit at the top offers the excludes.
+# Edit at the top offers the excludes. The sheet keeps the scroll it had on the
+# attempt's card, so the top of the laps card is brought back into view first.
+- runFlow:
+    file: helpers/sheet-scroll-to.yaml
+    env:
+      TARGET: "section-lap-edit"
+      DIRECTION: UP
+
 - tapOn:
     id: "section-lap-edit"
 
@@ -113,16 +125,25 @@ tags:
 - runFlow:
     file: helpers/sheet-scroll-to.yaml
     env:
-      TARGET: "section-open-laps"
+      TARGET: "selected-attempt-menu"
       DIRECTION: DOWN
 
 - tapOn:
-    id: "section-open-laps"
+    id: "selected-attempt-menu"
+
+- tapOn:
+    text: "[0-9]+ laps"
 
 - extendedWaitUntil:
     visible:
       id: "section-lap-list"
     timeout: 15000
+
+- runFlow:
+    file: helpers/sheet-scroll-to.yaml
+    env:
+      TARGET: "section-lap-edit"
+      DIRECTION: UP
 
 - tapOn:
     id: "section-lap-edit"

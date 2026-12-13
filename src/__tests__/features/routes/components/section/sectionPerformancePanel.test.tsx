@@ -380,7 +380,7 @@ describe('sectionPerformancePanel', () => {
   });
 
   describe('the direction chip and the views', () => {
-    vaultIt('holds the direction chip in the plot under every view', async () => {
+    vaultIt('holds the direction chip in one place under every view', async () => {
       const tree = await draw(
         panel({ histograms: HISTOGRAMS, curves: CURVES, highlightedActivityId: 'ride-4' })
       );

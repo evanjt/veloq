@@ -239,6 +239,87 @@ pub struct FfiSectionPerformanceData {
     pub reverse_line: Option<FfiDirectionLine>,
     /// What a map sheet previews of the page: its best and latest attempt.
     pub preview: FfiPagePreview,
+    /// Each direction's five quickest counted efforts over the range, quickest
+    /// first.
+    pub best_efforts: FfiSectionBestEfforts,
+    /// Each direction's improvement and record falls over the range.
+    pub progress: FfiSectionProgress,
+}
+
+/// One of a direction's quickest counted efforts over a read's range.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSectionBestEffort {
+    /// 1 for the quickest. Equal times rank the older effort first.
+    /// Unit: count.
+    pub rank: u32,
+    pub activity_id: String,
+    pub lap_id: String,
+    pub activity_name: String,
+    /// Unix seconds.
+    /// Unit: epoch_second.
+    pub activity_date: f64,
+    /// Unit: second.
+    pub time_secs: f64,
+    /// Unit: metre_per_second.
+    pub speed: f64,
+    /// `speed` as pace text, for a sport read as a pace.
+    pub pace_text: Option<FfiPaceText>,
+    /// The lap's mean heart rate, `None` when the activity carried no stream.
+    /// Unit: beat_per_minute.
+    pub avg_hr: Option<f64>,
+    /// The lap's mean power, `None` when the activity carried no stream.
+    /// Unit: watt.
+    pub avg_power: Option<f64>,
+    /// This effort is the lap the direction's record stands on, judged over
+    /// every included traversal.
+    pub is_record: bool,
+    /// The lap's time was projected to a gate rather than timed on the ground.
+    pub estimated: bool,
+}
+
+/// The quickest counted efforts per direction, at most five each, quickest
+/// first. Empty in a direction with no counted effort in the range.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSectionBestEfforts {
+    pub forward: Vec<FfiSectionBestEffort>,
+    pub reverse: Vec<FfiSectionBestEffort>,
+}
+
+/// How a direction's counted efforts over a read's range have moved.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiEffortProgress {
+    /// The counted efforts in this direction over the range, which the ranks
+    /// run through.
+    /// Unit: count.
+    pub effort_count: u32,
+    /// Signed fraction of the earlier time the athlete got faster by: +0.14 is
+    /// 14% faster. Absent with fewer than three efforts or a nonpositive
+    /// earlier time, never an invented zero. The same figure the section
+    /// ranking reads for the same efforts.
+    /// Unit: ratio.
+    pub improvement_change: Option<f64>,
+    /// What `improvement_change` compares, absent when it is.
+    pub improvement_basis: Option<FfiImprovementBasis>,
+    /// Times the direction's record fell inside the range: each lap that beat
+    /// every eligible lap before it, the first lap ever left out, since it beat
+    /// nothing.
+    /// Unit: count.
+    pub record_falls: u32,
+    /// The date of the latest of those falls, `None` with none.
+    /// Unit: epoch_second.
+    pub latest_record_fall: Option<f64>,
+}
+
+/// The progress per direction, `None` for a direction with no counted effort
+/// in the range.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSectionProgress {
+    pub forward: Option<FfiEffortProgress>,
+    pub reverse: Option<FfiEffortProgress>,
 }
 
 /// Whose attempts a performance read answers: a section's laps, or a route's

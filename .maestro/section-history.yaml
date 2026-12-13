@@ -33,12 +33,9 @@ tags:
     timeout: 10000
 
 # The ledger opens as a card over the section's in the same sheet, from the
-# row below the chart.
-- runFlow:
-    file: helpers/sheet-scroll-to.yaml
-    env:
-      TARGET: "section-open-history"
-      DIRECTION: DOWN
+# header's overflow menu, which holds History and Export.
+- tapOn:
+    id: "section-overflow-menu"
 
 - tapOn:
     id: "section-open-history"
