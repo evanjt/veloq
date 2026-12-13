@@ -4,6 +4,7 @@ import { fireEvent, render, within } from '@testing-library/react-native';
 import { Card, type CardProps } from '@/shared/ui/Card';
 import { initialiseI18n } from '@/i18n';
 import { CardHeader } from '@/shared/ui/CardHeader';
+import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import {
   colors,
   colorWithOpacity,
@@ -451,6 +452,13 @@ describe('Card', () => {
           expect(flat(getByTestId('h-subtitle')).color).toBe(colors.textSecondary);
         }
       );
+
+      vaultIt('caps the title text size at the dense cap, as the figures it heads are', () => {
+        const { getByRole } = render(<CardHeader title="Activity calendar" />);
+        expect(getByRole('header', { name: 'Activity calendar' }).props.maxFontSizeMultiplier).toBe(
+          DENSE_TEXT_SCALE
+        );
+      });
 
       vaultIt('reads title, value and direction as one label', () => {
         const { getByRole, getByTestId } = render(

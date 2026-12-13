@@ -25,12 +25,12 @@
  *   per-address limit
  */
 
-import { secretsMatch } from "./secrets";
-import { dedupeKey, exchangeKey, stateKey } from "./keys";
-import { authoriseDevice, type DeviceAuth, intervalsAthleteResolver } from "./deviceAuth";
-import { isValidVerifier, newOpaqueToken, verifierMatches } from "./pkce";
-import { buildPushMessages, pushDataFor } from "./pushMessages";
-import { sendPush } from "./expoPush";
+import { secretsMatch } from './secrets';
+import { dedupeKey, exchangeKey, stateKey } from './keys';
+import { authoriseDevice, type DeviceAuth, intervalsAthleteResolver } from './deviceAuth';
+import { isValidVerifier, newOpaqueToken, verifierMatches } from './pkce';
+import { buildPushMessages, pushDataFor } from './pushMessages';
+import { sendPush } from './expoPush';
 import {
   type ExpoOutcome,
   isSentPush,
@@ -41,14 +41,14 @@ import {
   RECEIPT_TTL_SECONDS,
   receiptKey,
   type SentPush,
-} from "./pushReceipts";
-import { webhookShapeLine } from "./webhookShape";
-import { errorName, reportFault, reportWebhookShape } from "./faults";
-import { capTokenRows } from "./tokenCap";
-import { handleLink, LINK_PREFIX, type LinkEnv } from "./link/worker";
-import { admitsAddress } from "./link/room";
+} from './pushReceipts';
+import { webhookShapeLine } from './webhookShape';
+import { errorName, reportFault, reportWebhookShape } from './faults';
+import { capTokenRows } from './tokenCap';
+import { handleLink, LINK_PREFIX, type LinkEnv } from './link/worker';
+import { admitsAddress } from './link/room';
 
-export { LinkRoom, LinkWake } from "./link/worker";
+export { LinkRoom, LinkWake } from './link/worker';
 
 interface Env extends LinkEnv {
   INTERVALS_CLIENT_ID: string;
@@ -67,7 +67,7 @@ interface Env extends LinkEnv {
 
 interface DeviceToken {
   token: string;
-  platform: "ios" | "android";
+  platform: 'ios' | 'android';
   registeredAt: string;
   /** Registered with no credential, by a build from before device verification. */
   legacy?: boolean;
@@ -90,8 +90,8 @@ function isLegacy(device: DeviceToken): boolean {
  * present but unreadable is not this: it is refused as a bad credential.
  */
 function carriesNoCredential(request: Request): boolean {
-  const header = request.headers.get("Authorization");
-  return header === null || header.trim() === "";
+  const header = request.headers.get('Authorization');
+  return header === null || header.trim() === '';
 }
 
 /**
@@ -112,19 +112,19 @@ async function findTokenRow(
   token: string
 ): Promise<DeviceToken | null> {
   const rows = liveRows(
-    await env.DEVICE_TOKENS.get(`athlete:${athleteId}`, "json") as DeviceToken[] | null,
+    (await env.DEVICE_TOKENS.get(`athlete:${athleteId}`, 'json')) as DeviceToken[] | null,
     Date.now()
   );
   return rows.find((entry) => entry.token === token) ?? null;
 }
 
 function missingCredential(): Response {
-  return jsonResponse({ error: "Missing credential" }, 401);
+  return jsonResponse({ error: 'Missing credential' }, 401);
 }
 
 async function removeTokenFromAthlete(env: Env, athleteId: string, token: string): Promise<void> {
   const key = `athlete:${athleteId}`;
-  const stored = await env.DEVICE_TOKENS.get(key, "json") as DeviceToken[] | null;
+  const stored = (await env.DEVICE_TOKENS.get(key, 'json')) as DeviceToken[] | null;
   if (!stored) return;
 
   const existing = liveRows(stored, Date.now());
@@ -141,7 +141,7 @@ async function removeTokenFromAthlete(env: Env, athleteId: string, token: string
 
 async function clearTokenOwner(env: Env, athleteId: string, token: string): Promise<void> {
   const key = tokenOwnerKey(token);
-  if (await env.DEVICE_TOKENS.get(key) === athleteId) {
+  if ((await env.DEVICE_TOKENS.get(key)) === athleteId) {
     await env.DEVICE_TOKENS.delete(key);
   }
 }
@@ -163,8 +163,8 @@ interface IntervalsTokenResponse {
   };
 }
 
-const INTERVALS_TOKEN_URL = "https://intervals.icu/api/oauth/token";
-const APP_SCHEME = "veloq";
+const INTERVALS_TOKEN_URL = 'https://intervals.icu/api/oauth/token';
+const APP_SCHEME = 'veloq';
 /** State parameter TTL in seconds (5 minutes - OAuth code expires in 2 min) */
 const STATE_TTL_SECONDS = 300;
 // A code is redeemed by the app the moment the deep link arrives, so the
@@ -185,64 +185,64 @@ export default {
 
     // CORS is not needed - mobile app uses deep links, not browser requests
     // Return 405 for OPTIONS requests since we don't support CORS
-    if (request.method === "OPTIONS") {
-      return new Response("Method Not Allowed", { status: 405 });
+    if (request.method === 'OPTIONS') {
+      return new Response('Method Not Allowed', { status: 405 });
     }
 
     try {
       // Health check
-      if (path === "/health") {
-        return new Response("OK", { status: 200 });
+      if (path === '/health') {
+        return new Response('OK', { status: 200 });
       }
 
       // Builds that named routes and sections from their places ask here for
       // the geocoder to use. The answer is a stop, so they send nothing.
-      if (path === "/geocoder" && request.method === "GET") {
+      if (path === '/geocoder' && request.method === 'GET') {
         return new Response(JSON.stringify({ endpoint: null }), {
           status: 200,
           headers: {
-            "Content-Type": "application/json",
-            "Cache-Control": "public, max-age=86400",
+            'Content-Type': 'application/json',
+            'Cache-Control': 'public, max-age=86400',
           },
         });
       }
 
       // Register OAuth state (app calls this before starting OAuth flow)
-      if (path === "/oauth/state" && request.method === "POST") {
+      if (path === '/oauth/state' && request.method === 'POST') {
         return await handleRegisterState(request, env);
       }
 
       // OAuth callback
-      if (path === "/oauth/callback" && request.method === "GET") {
+      if (path === '/oauth/callback' && request.method === 'GET') {
         return await handleOAuthCallback(url, env);
       }
 
       // Redeem the one-time code the callback redirected with
-      if (path === "/oauth/token" && request.method === "POST") {
+      if (path === '/oauth/token' && request.method === 'POST') {
         return await handleTokenExchange(request, env);
       }
 
       // --- Push notification endpoints (additive, backwards-compatible) ---
 
       // Register device push token
-      if (path === "/devices/register" && request.method === "POST") {
+      if (path === '/devices/register' && request.method === 'POST') {
         return await handleDeviceRegister(request, env);
       }
 
       // Unregister device push token
-      if (path === "/devices/unregister" && request.method === "DELETE") {
+      if (path === '/devices/unregister' && request.method === 'DELETE') {
         return await handleDeviceUnregister(request, env);
       }
 
       // Webhook receiver for intervals.icu events
-      if (path === "/webhook/intervals" && request.method === "POST") {
+      if (path === '/webhook/intervals' && request.method === 'POST') {
         return await handleIntervalsWebhook(request, env, ctx);
       }
 
-      return new Response("Not Found", { status: 404 });
+      return new Response('Not Found', { status: 404 });
     } catch (error) {
-      reportFault({ kind: "worker_error", name: errorName(error) });
-      return new Response("Internal Server Error", { status: 500 });
+      reportFault({ kind: 'worker_error', name: errorName(error) });
+      return new Response('Internal Server Error', { status: 500 });
     }
   },
 
@@ -264,11 +264,11 @@ export default {
 async function checkRateLimit(limiter: RateLimit, request: Request): Promise<boolean> {
   // Cloudflare sets this on every request; any other address header is the
   // client's own to choose.
-  const address = request.headers.get("CF-Connecting-IP") || "unknown";
+  const address = request.headers.get('CF-Connecting-IP') || 'unknown';
   try {
     return await admitsAddress(limiter, address);
   } catch (error) {
-    reportFault({ kind: "upstream_failed", upstream: "rate_limit", name: errorName(error) });
+    reportFault({ kind: 'upstream_failed', upstream: 'rate_limit', name: errorName(error) });
     return true;
   }
 }
@@ -277,23 +277,17 @@ async function checkRateLimit(limiter: RateLimit, request: Request): Promise<boo
  * Register a state parameter for CSRF protection
  * App calls this before starting OAuth flow
  */
-async function handleRegisterState(
-  request: Request,
-  env: Env
-): Promise<Response> {
+async function handleRegisterState(request: Request, env: Env): Promise<Response> {
   try {
     const allowed = await checkRateLimit(env.STATE_LIMIT, request);
     if (!allowed) {
-      return new Response(
-        JSON.stringify({ error: "Too many requests. Please try again later." }),
-        {
-          status: 429,
-          headers: {
-            "Content-Type": "application/json",
-            "Retry-After": String(RATE_LIMIT_WINDOW_SECONDS),
-          },
-        }
-      );
+      return new Response(JSON.stringify({ error: 'Too many requests. Please try again later.' }), {
+        status: 429,
+        headers: {
+          'Content-Type': 'application/json',
+          'Retry-After': String(RATE_LIMIT_WINDOW_SECONDS),
+        },
+      });
     }
     const body = (await request.json()) as {
       state?: string;
@@ -301,14 +295,11 @@ async function handleRegisterState(
     };
     const state = body.state;
 
-    if (!state || typeof state !== "string" || state.length < 32) {
-      return new Response(
-        JSON.stringify({ error: "Invalid state parameter" }),
-        {
-          status: 400,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
+    if (!state || typeof state !== 'string' || state.length < 32) {
+      return new Response(JSON.stringify({ error: 'Invalid state parameter' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
 
     // The challenge arrives here, over HTTPS, before the browser opens. That is
@@ -318,9 +309,9 @@ async function handleRegisterState(
     // redirect, which is the only reason this field is optional.
     const challenge = body.code_challenge;
     const stored =
-      typeof challenge === "string" && challenge.length > 0
+      typeof challenge === 'string' && challenge.length > 0
         ? JSON.stringify({ challenge })
-        : "valid";
+        : 'valid';
 
     await env.OAUTH_STATES.put(stateKey(state), stored, {
       expirationTtl: STATE_TTL_SECONDS,
@@ -329,13 +320,13 @@ async function handleRegisterState(
     return new Response(JSON.stringify({ success: true }), {
       status: 200,
       headers: {
-        "Content-Type": "application/json",
+        'Content-Type': 'application/json',
       },
     });
   } catch {
-    return new Response(JSON.stringify({ error: "Invalid request body" }), {
+    return new Response(JSON.stringify({ error: 'Invalid request body' }), {
       status: 400,
-      headers: { "Content-Type": "application/json" },
+      headers: { 'Content-Type': 'application/json' },
     });
   }
 }
@@ -345,9 +336,9 @@ async function handleRegisterState(
  * Parks intervals.icu's code for the app to redeem, then redirects to it
  */
 async function handleOAuthCallback(url: URL, env: Env): Promise<Response> {
-  const code = url.searchParams.get("code");
-  const state = url.searchParams.get("state");
-  const error = url.searchParams.get("error");
+  const code = url.searchParams.get('code');
+  const state = url.searchParams.get('state');
+  const error = url.searchParams.get('error');
 
   // Handle error from intervals.icu
   if (error) {
@@ -356,13 +347,13 @@ async function handleOAuthCallback(url: URL, env: Env): Promise<Response> {
 
   // Validate code exists
   if (!code) {
-    return redirectToAppWithError("missing_code");
+    return redirectToAppWithError('missing_code');
   }
 
   // Validate state parameter (CSRF protection)
   if (!state) {
-    reportFault({ kind: "oauth_refused", code: "missing_state" });
-    return redirectToAppWithError("missing_state");
+    reportFault({ kind: 'oauth_refused', code: 'missing_state' });
+    return redirectToAppWithError('missing_state');
   }
 
   // A KV error here is answered in the app like any other failure. Thrown
@@ -376,12 +367,12 @@ async function handleOAuthCallback(url: URL, env: Env): Promise<Response> {
       await env.OAUTH_STATES.delete(stateKey(state));
     }
   } catch (error) {
-    reportFault({ kind: "upstream_failed", upstream: "kv", name: errorName(error) });
-    return redirectToAppWithError("server_error");
+    reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(error) });
+    return redirectToAppWithError('server_error');
   }
   if (!storedState) {
-    reportFault({ kind: "oauth_refused", code: "unknown_state" });
-    return redirectToAppWithError("invalid_state");
+    reportFault({ kind: 'oauth_refused', code: 'unknown_state' });
+    return redirectToAppWithError('invalid_state');
   }
 
   const challenge = challengeFromStoredState(storedState);
@@ -391,15 +382,13 @@ async function handleOAuthCallback(url: URL, env: Env): Promise<Response> {
   if (challenge) {
     try {
       const exchangeCode = newOpaqueToken();
-      await env.OAUTH_STATES.put(
-        exchangeKey(exchangeCode),
-        JSON.stringify({ challenge, code }),
-        { expirationTtl: EXCHANGE_CODE_TTL_SECONDS }
-      );
+      await env.OAUTH_STATES.put(exchangeKey(exchangeCode), JSON.stringify({ challenge, code }), {
+        expirationTtl: EXCHANGE_CODE_TTL_SECONDS,
+      });
       return redirectToAppWithCode(exchangeCode, state);
     } catch (error) {
-      reportFault({ kind: "upstream_failed", upstream: "kv", name: errorName(error) });
-      return redirectToAppWithError("server_error");
+      reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(error) });
+      return redirectToAppWithError('server_error');
     }
   }
 
@@ -407,11 +396,11 @@ async function handleOAuthCallback(url: URL, env: Env): Promise<Response> {
   // still gets the token in the URL.
   try {
     const tokenData = await exchangeCodeForToken(code, env);
-    if (!tokenData) return redirectToAppWithError("token_exchange_failed");
+    if (!tokenData) return redirectToAppWithError('token_exchange_failed');
     return redirectToAppWithLegacyToken(tokenData, state);
   } catch (error) {
-    reportFault({ kind: "upstream_failed", upstream: "intervals_token", name: errorName(error) });
-    return redirectToAppWithError("token_exchange_failed");
+    reportFault({ kind: 'upstream_failed', upstream: 'intervals_token', name: errorName(error) });
+    return redirectToAppWithError('token_exchange_failed');
   }
 }
 
@@ -431,21 +420,29 @@ async function exchangeCodeForToken(
   });
 
   const tokenResponse = await fetch(INTERVALS_TOKEN_URL, {
-    method: "POST",
+    method: 'POST',
     headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
+      'Content-Type': 'application/x-www-form-urlencoded',
     },
     body: formData.toString(),
   });
 
   if (!tokenResponse.ok) {
-    reportFault({ kind: "upstream_failed", upstream: "intervals_token", status: tokenResponse.status });
+    reportFault({
+      kind: 'upstream_failed',
+      upstream: 'intervals_token',
+      status: tokenResponse.status,
+    });
     return null;
   }
 
   const tokenData: IntervalsTokenResponse = await tokenResponse.json();
   if (!tokenData.access_token || !tokenData.athlete?.id) {
-    reportFault({ kind: "upstream_failed", upstream: "intervals_token", status: tokenResponse.status });
+    reportFault({
+      kind: 'upstream_failed',
+      upstream: 'intervals_token',
+      status: tokenResponse.status,
+    });
     return null;
   }
   return tokenData;
@@ -456,10 +453,10 @@ async function exchangeCodeForToken(
  * none. Pre-PKCE builds stored the literal "valid".
  */
 function challengeFromStoredState(storedState: string): string | null {
-  if (storedState === "valid") return null;
+  if (storedState === 'valid') return null;
   try {
     const parsed = JSON.parse(storedState) as { challenge?: unknown };
-    return typeof parsed.challenge === "string" && parsed.challenge.length > 0
+    return typeof parsed.challenge === 'string' && parsed.challenge.length > 0
       ? parsed.challenge
       : null;
   } catch {
@@ -479,11 +476,11 @@ function challengeFromStoredState(storedState: string): string | null {
  */
 async function handleTokenExchange(request: Request, env: Env): Promise<Response> {
   if (!(await checkRateLimit(env.TOKEN_LIMIT, request))) {
-    return new Response(JSON.stringify({ error: "Too many requests" }), {
+    return new Response(JSON.stringify({ error: 'Too many requests' }), {
       status: 429,
       headers: {
-        "Content-Type": "application/json",
-        "Retry-After": String(RATE_LIMIT_WINDOW_SECONDS),
+        'Content-Type': 'application/json',
+        'Retry-After': String(RATE_LIMIT_WINDOW_SECONDS),
       },
     });
   }
@@ -492,20 +489,20 @@ async function handleTokenExchange(request: Request, env: Env): Promise<Response
   try {
     body = (await request.json()) as typeof body;
   } catch {
-    return exchangeRefused("invalid_request");
+    return exchangeRefused('invalid_request');
   }
 
   const code = body.code;
-  if (typeof code !== "string" || code.length === 0) {
-    return exchangeRefused("invalid_request");
+  if (typeof code !== 'string' || code.length === 0) {
+    return exchangeRefused('invalid_request');
   }
   if (!isValidVerifier(body.code_verifier)) {
-    return exchangeRefused("invalid_request");
+    return exchangeRefused('invalid_request');
   }
 
   const pending = await env.OAUTH_STATES.get(exchangeKey(code));
   if (!pending) {
-    return exchangeRefused("invalid_grant");
+    return exchangeRefused('invalid_grant');
   }
 
   let parsed: { challenge?: unknown; code?: unknown };
@@ -513,7 +510,7 @@ async function handleTokenExchange(request: Request, env: Env): Promise<Response
     parsed = JSON.parse(pending) as typeof parsed;
   } catch {
     await env.OAUTH_STATES.delete(exchangeKey(code));
-    return exchangeRefused("invalid_grant");
+    return exchangeRefused('invalid_grant');
   }
 
   // Single use, and spent before the answer is known: a wrong verifier must not
@@ -521,28 +518,28 @@ async function handleTokenExchange(request: Request, env: Env): Promise<Response
   await env.OAUTH_STATES.delete(exchangeKey(code));
 
   if (!(await verifierMatches(body.code_verifier, parsed.challenge))) {
-    reportFault({ kind: "oauth_refused", code: "verifier_mismatch" });
-    return exchangeRefused("invalid_grant");
+    reportFault({ kind: 'oauth_refused', code: 'verifier_mismatch' });
+    return exchangeRefused('invalid_grant');
   }
 
   // An entry parked before the token moved to redemption has no code.
-  if (typeof parsed.code !== "string" || parsed.code.length === 0) {
-    return exchangeRefused("invalid_grant");
+  if (typeof parsed.code !== 'string' || parsed.code.length === 0) {
+    return exchangeRefused('invalid_grant');
   }
 
   let token: IntervalsTokenResponse | null;
   try {
     token = await exchangeCodeForToken(parsed.code, env);
   } catch (error) {
-    reportFault({ kind: "upstream_failed", upstream: "intervals_token", name: errorName(error) });
+    reportFault({ kind: 'upstream_failed', upstream: 'intervals_token', name: errorName(error) });
     token = null;
   }
   if (!token) {
-    return new Response(JSON.stringify({ error: "token_exchange_failed" }), {
+    return new Response(JSON.stringify({ error: 'token_exchange_failed' }), {
       status: 502,
       headers: {
-        "Content-Type": "application/json",
-        "Cache-Control": "no-store",
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
       },
     });
   }
@@ -559,9 +556,9 @@ async function handleTokenExchange(request: Request, env: Env): Promise<Response
     {
       status: 200,
       headers: {
-        "Content-Type": "application/json",
+        'Content-Type': 'application/json',
         // A bearer token is never worth holding anywhere on the way back.
-        "Cache-Control": "no-store",
+        'Cache-Control': 'no-store',
       },
     }
   );
@@ -574,7 +571,7 @@ async function handleTokenExchange(request: Request, env: Env): Promise<Response
 function exchangeRefused(error: string): Response {
   return new Response(JSON.stringify({ error }), {
     status: 400,
-    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
   });
 }
 
@@ -603,7 +600,7 @@ function appRedirect(params: URLSearchParams): Response {
 
   return new Response(html, {
     status: 200,
-    headers: { "Content-Type": "text/html; charset=utf-8" },
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
   });
 }
 
@@ -615,9 +612,7 @@ function appRedirect(params: URLSearchParams): Response {
  * the code existed that meant handing over the bearer token on every sign-in.
  */
 function redirectToAppWithCode(code: string, state: string): Response {
-  return appRedirect(
-    new URLSearchParams({ success: "true", code: code, state: state })
-  );
+  return appRedirect(new URLSearchParams({ success: 'true', code: code, state: state }));
 }
 
 /**
@@ -626,12 +621,9 @@ function redirectToAppWithCode(code: string, state: string): Response {
  * defect itself, and it is reachable only for those builds. Delete it once no
  * supported version still asks for it.
  */
-function redirectToAppWithLegacyToken(
-  token: IntervalsTokenResponse,
-  state: string
-): Response {
+function redirectToAppWithLegacyToken(token: IntervalsTokenResponse, state: string): Response {
   const params = new URLSearchParams({
-    success: "true",
+    success: 'true',
     access_token: token.access_token,
     token_type: token.token_type,
     scope: token.scope,
@@ -646,7 +638,7 @@ function redirectToAppWithLegacyToken(
 /** Redirect to the app with the reason the flow did not complete. */
 function redirectToAppWithError(error: string): Response {
   const params = new URLSearchParams({
-    success: "false",
+    success: 'false',
     error: error,
   });
 
@@ -679,12 +671,12 @@ const MAX_TOKENS_PER_ATHLETE = 10;
 
 /** Webhook events we process (others are ignored) */
 const PROCESSED_EVENTS = new Set([
-  "ACTIVITY_UPLOADED",
-  "ACTIVITY_ANALYZED",
-  "ACTIVITY_ACHIEVEMENTS",
-  "FITNESS_UPDATED",
-  "WELLNESS_UPDATED",
-  "SPORT_SETTINGS_UPDATED",
+  'ACTIVITY_UPLOADED',
+  'ACTIVITY_ANALYZED',
+  'ACTIVITY_ACHIEVEMENTS',
+  'FITNESS_UPDATED',
+  'WELLNESS_UPDATED',
+  'SPORT_SETTINGS_UPDATED',
 ]);
 
 /**
@@ -701,10 +693,10 @@ function visibleContentForEvent(
   type: string,
   activityId: string | undefined
 ): { title: string; body: string } | null {
-  if (type === "ACTIVITY_UPLOADED" || type === "ACTIVITY_ANALYZED") {
+  if (type === 'ACTIVITY_UPLOADED' || type === 'ACTIVITY_ANALYZED') {
     return {
-      title: "Activity Recorded",
-      body: activityId ? "New activity received" : "New activity synced",
+      title: 'Activity Recorded',
+      body: activityId ? 'New activity received' : 'New activity synced',
     };
   }
   return null;
@@ -720,10 +712,7 @@ function visibleContentForEvent(
  * flagged legacy, unless a verified row already holds the token, which a
  * credential-less request never displaces.
  */
-async function handleDeviceRegister(
-  request: Request,
-  env: Env
-): Promise<Response> {
+async function handleDeviceRegister(request: Request, env: Env): Promise<Response> {
   // Spent before the credential is forwarded to intervals.icu, so no address
   // can make the proxy send lookups at any volume.
   if (!(await checkRateLimit(env.REGISTER_LIMIT, request))) {
@@ -737,17 +726,17 @@ async function handleDeviceRegister(
     };
 
     if (!body.athleteId || !body.token || !body.platform) {
-      return jsonResponse({ error: "Missing required fields" }, 400);
+      return jsonResponse({ error: 'Missing required fields' }, 400);
     }
 
-    if (body.platform !== "ios" && body.platform !== "android") {
-      return jsonResponse({ error: "Invalid platform" }, 400);
+    if (body.platform !== 'ios' && body.platform !== 'android') {
+      return jsonResponse({ error: 'Invalid platform' }, 400);
     }
 
     const legacy = carriesNoCredential(request);
     if (!legacy) {
       const auth = await authoriseDevice(
-        request.headers.get("Authorization"),
+        request.headers.get('Authorization'),
         body.athleteId,
         intervalsAthleteResolver()
       );
@@ -770,7 +759,7 @@ async function handleDeviceRegister(
     }
 
     const key = `athlete:${body.athleteId}`;
-    const storedRows = await env.DEVICE_TOKENS.get(key, "json") as DeviceToken[] | null;
+    const storedRows = (await env.DEVICE_TOKENS.get(key, 'json')) as DeviceToken[] | null;
     const tokens = liveRows(storedRows, Date.now());
 
     // A registration that matches the stored row in token, platform, owner and
@@ -793,7 +782,7 @@ async function handleDeviceRegister(
     const idx = tokens.findIndex((t) => t.token === body.token);
     const entry: DeviceToken = {
       token: body.token,
-      platform: body.platform as "ios" | "android",
+      platform: body.platform as 'ios' | 'android',
       registeredAt: new Date().toISOString(),
       legacy,
     };
@@ -825,7 +814,7 @@ async function handleDeviceRegister(
 
     return jsonResponse({ success: true });
   } catch {
-    return jsonResponse({ error: "Invalid request" }, 400);
+    return jsonResponse({ error: 'Invalid request' }, 400);
   }
 }
 
@@ -838,10 +827,7 @@ async function handleDeviceRegister(
  * resolve to the athlete the body names. A request with none may remove a
  * legacy row only.
  */
-async function handleDeviceUnregister(
-  request: Request,
-  env: Env
-): Promise<Response> {
+async function handleDeviceUnregister(request: Request, env: Env): Promise<Response> {
   // Its own budget, so registrations that spent theirs still let the
   // unregister at sign-out through.
   if (!(await checkRateLimit(env.UNREGISTER_LIMIT, request))) {
@@ -854,7 +840,7 @@ async function handleDeviceUnregister(
     };
 
     if (!body.athleteId || !body.token) {
-      return jsonResponse({ error: "Missing required fields" }, 400);
+      return jsonResponse({ error: 'Missing required fields' }, 400);
     }
 
     if (carriesNoCredential(request)) {
@@ -862,7 +848,7 @@ async function handleDeviceUnregister(
       if (row && !isLegacy(row)) return missingCredential();
     } else {
       const auth = await authoriseDevice(
-        request.headers.get("Authorization"),
+        request.headers.get('Authorization'),
         body.athleteId,
         intervalsAthleteResolver()
       );
@@ -876,7 +862,7 @@ async function handleDeviceUnregister(
 
     return jsonResponse({ success: true });
   } catch {
-    return jsonResponse({ error: "Invalid request" }, 400);
+    return jsonResponse({ error: 'Invalid request' }, 400);
   }
 }
 
@@ -894,8 +880,8 @@ async function handleIntervalsWebhook(
   ctx?: ExecutionContext
 ): Promise<Response> {
   if (!env.WEBHOOK_SECRET) {
-    reportFault({ kind: "webhook_refused", code: "misconfigured" });
-    return jsonResponse({ error: "Server misconfigured" }, 500);
+    reportFault({ kind: 'webhook_refused', code: 'misconfigured' });
+    return jsonResponse({ error: 'Server misconfigured' }, 500);
   }
 
   try {
@@ -912,8 +898,8 @@ async function handleIntervalsWebhook(
     // Validate shared secret. The route is public, so the comparison must not
     // say how much of a guess was right.
     if (!(await secretsMatch(payload.secret, env.WEBHOOK_SECRET))) {
-      reportFault({ kind: "webhook_refused", code: "bad_secret" });
-      return jsonResponse({ error: "Unauthorized" }, 401);
+      reportFault({ kind: 'webhook_refused', code: 'bad_secret' });
+      return jsonResponse({ error: 'Unauthorized' }, 401);
     }
 
     const shape = webhookShapeLine(payload, new Date().toISOString(), env.WEBHOOK_SHAPE_ATHLETE);
@@ -949,7 +935,7 @@ async function handleIntervalsWebhook(
         if (sent) deliveries.push(sent);
       } catch (err) {
         failed += 1;
-        reportFault({ kind: "worker_error", name: errorName(err) });
+        reportFault({ kind: 'worker_error', name: errorName(err) });
       }
     }
 
@@ -958,12 +944,12 @@ async function handleIntervalsWebhook(
     await settled;
 
     if (failed > 0) {
-      return jsonResponse({ error: "Processing failed" }, 500);
+      return jsonResponse({ error: 'Processing failed' }, 500);
     }
     return jsonResponse({ success: true });
   } catch (err) {
-    reportFault({ kind: "worker_error", name: errorName(err) });
-    return jsonResponse({ error: "Processing failed" }, 500);
+    reportFault({ kind: 'worker_error', name: errorName(err) });
+    return jsonResponse({ error: 'Processing failed' }, 500);
   }
 }
 
@@ -983,17 +969,19 @@ async function startEventPushes(
   // Deduplicate: skip if we already processed this event recently.
   // Bypass with `"skip_dedupe": true` at the top of the webhook body for
   // test iteration (curl loop against the same activity_id).
-  const seen = skipDedupe ? null : dedupeKey(athleteId, event.type, event.activity?.id, event.timestamp);
+  const seen = skipDedupe
+    ? null
+    : dedupeKey(athleteId, event.type, event.activity?.id, event.timestamp);
   if (seen) {
     if (await env.OAUTH_STATES.get(seen)) return null;
-    await env.OAUTH_STATES.put(seen, "1", { expirationTtl: 300 });
+    await env.OAUTH_STATES.put(seen, '1', { expirationTtl: 300 });
   }
 
   // Look up device tokens for this athlete
   const key = `athlete:${athleteId}`;
   let tokens: DeviceToken[] | null;
   try {
-    tokens = await env.DEVICE_TOKENS.get(key, "json") as DeviceToken[] | null;
+    tokens = (await env.DEVICE_TOKENS.get(key, 'json')) as DeviceToken[] | null;
   } catch (err) {
     if (seen) await env.OAUTH_STATES.delete(seen).catch(() => {});
     throw err;
@@ -1019,7 +1007,7 @@ async function startEventPushes(
     )
       .then((alive) => ({ token: device.token, alive }))
       .catch((err) => {
-        reportFault({ kind: "push_failed", path: "webhook", name: errorName(err) });
+        reportFault({ kind: 'push_failed', path: 'webhook', name: errorName(err) });
         // Transient transport error, keep the token (don't prune).
         return { token: device.token, alive: true };
       })
@@ -1033,7 +1021,7 @@ async function startEventPushes(
     const dead = results.filter((r) => !r.alive).map((r) => r.token);
     await pruneDeadTokens(env, athleteId, dead);
   })().catch((err) => {
-    reportFault({ kind: "upstream_failed", upstream: "kv", name: errorName(err) });
+    reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(err) });
   });
 }
 
@@ -1041,7 +1029,7 @@ async function startEventPushes(
 async function pruneDeadTokens(env: Env, athleteId: string, dead: string[]): Promise<void> {
   if (dead.length === 0) return;
   const key = `athlete:${athleteId}`;
-  const latest = await env.DEVICE_TOKENS.get(key, "json") as DeviceToken[] | null;
+  const latest = (await env.DEVICE_TOKENS.get(key, 'json')) as DeviceToken[] | null;
   const surviving = liveRows(latest, Date.now()).filter((t) => !dead.includes(t.token));
   if (surviving.length === 0) {
     await env.DEVICE_TOKENS.delete(key);
@@ -1082,11 +1070,11 @@ async function sendExpoPush(
   let alive = true;
   for (const payload of messages) {
     const sent = await sendPush(payload, {
-      path: "webhook",
+      path: 'webhook',
       platform: device.platform,
       legacy: device.legacy,
     });
-    if (sent.outcome === "unregistered") alive = false;
+    if (sent.outcome === 'unregistered') alive = false;
     if (sent.ticketId) await keepForReceipt(env, sent.ticketId, device);
   }
 
@@ -1100,12 +1088,12 @@ async function sendExpoPush(
  */
 async function keepForReceipt(env: Env, ticketId: string, device: SentPush): Promise<void> {
   try {
-    await env.DEVICE_TOKENS.put(receiptKey(ticketId), "", {
+    await env.DEVICE_TOKENS.put(receiptKey(ticketId), '', {
       expirationTtl: RECEIPT_TTL_SECONDS,
       metadata: device,
     });
   } catch (err) {
-    reportFault({ kind: "upstream_failed", upstream: "kv", name: errorName(err) });
+    reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(err) });
   }
 }
 
@@ -1139,8 +1127,16 @@ async function checkPushReceipts(env: Env): Promise<void> {
     for (const [id, sent] of batch) {
       const receipt = receipts[id];
       if (!receipt) continue;
-      const refusal = pushRefusal("receipt", receipt, sent);
-      if (refusal) reportFault({ kind: "push_refused", path: "webhook", code: refusal.error, stage: refusal.stage, platform: refusal.platform, legacy: refusal.legacy });
+      const refusal = pushRefusal('receipt', receipt, sent);
+      if (refusal)
+        reportFault({
+          kind: 'push_refused',
+          path: 'webhook',
+          code: refusal.error,
+          stage: refusal.stage,
+          platform: refusal.platform,
+          legacy: refusal.legacy,
+        });
       if (isUnregistered(receipt)) {
         dead.set(sent.athleteId, [...(dead.get(sent.athleteId) ?? []), sent.token]);
       }
@@ -1152,7 +1148,7 @@ async function checkPushReceipts(env: Env): Promise<void> {
     try {
       await pruneDeadTokens(env, athleteId, tokens);
     } catch (err) {
-      reportFault({ kind: "upstream_failed", upstream: "kv", name: errorName(err) });
+      reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(err) });
     }
   }
 }
@@ -1160,22 +1156,22 @@ async function checkPushReceipts(env: Env): Promise<void> {
 /** One receipt request, or null when it failed and the ids wait for the next run. */
 async function fetchReceipts(ids: string[]): Promise<Record<string, ExpoOutcome> | null> {
   try {
-    const response = await fetch("https://exp.host/--/api/v2/push/getReceipts", {
-      method: "POST",
+    const response = await fetch('https://exp.host/--/api/v2/push/getReceipts', {
+      method: 'POST',
       headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
       },
       body: JSON.stringify({ ids }),
     });
     if (!response.ok) {
-      reportFault({ kind: "receipt_check_failed", status: response.status });
+      reportFault({ kind: 'receipt_check_failed', status: response.status });
       return null;
     }
     const parsed = (await response.json()) as { data?: Record<string, ExpoOutcome> };
     return parsed.data ?? null;
   } catch (err) {
-    reportFault({ kind: "receipt_check_failed", name: errorName(err) });
+    reportFault({ kind: 'receipt_check_failed', name: errorName(err) });
     return null;
   }
 }
@@ -1185,20 +1181,20 @@ async function fetchReceipts(ids: string[]): Promise<Record<string, ExpoOutcome>
 function deviceAuthRefusal(auth: Exclude<DeviceAuth, { ok: true }>): Response {
   const response = jsonResponse({ error: auth.error }, auth.status);
   if (auth.status === 429 && auth.retryAfter) {
-    response.headers.set("Retry-After", auth.retryAfter);
+    response.headers.set('Retry-After', auth.retryAfter);
   }
   return response;
 }
 
 function deviceRateLimited(): Response {
-  const response = jsonResponse({ error: "Too many requests" }, 429);
-  response.headers.set("Retry-After", String(RATE_LIMIT_WINDOW_SECONDS));
+  const response = jsonResponse({ error: 'Too many requests' }, 429);
+  response.headers.set('Retry-After', String(RATE_LIMIT_WINDOW_SECONDS));
   return response;
 }
 
 function jsonResponse(body: Record<string, unknown>, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: { 'Content-Type': 'application/json' },
   });
 }

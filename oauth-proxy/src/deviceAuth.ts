@@ -24,8 +24,8 @@ export type DeviceAuth =
  */
 export class UpstreamRefusal extends Error {
   constructor(readonly retryAfter: string | null) {
-    super("intervals.icu refused the athlete lookup");
-    this.name = "UpstreamRefusal";
+    super('intervals.icu refused the athlete lookup');
+    this.name = 'UpstreamRefusal';
   }
 }
 
@@ -62,7 +62,7 @@ export async function authoriseDevice(
 ): Promise<DeviceAuth> {
   const credential = credentialHeader(authorizationHeader);
   if (!credential) {
-    return { ok: false, status: 401, error: "Missing credential" };
+    return { ok: false, status: 401, error: 'Missing credential' };
   }
 
   let athleteId: string | null;
@@ -73,25 +73,25 @@ export async function authoriseDevice(
       return {
         ok: false,
         status: 429,
-        error: "intervals.icu asked for a pause",
+        error: 'intervals.icu asked for a pause',
         retryAfter: e.retryAfter,
       };
     }
     athleteId = null;
   }
   if (!athleteId) {
-    return { ok: false, status: 401, error: "Invalid credential" };
+    return { ok: false, status: 401, error: 'Invalid credential' };
   }
 
   if (athleteId !== claimedAthleteId) {
-    return { ok: false, status: 403, error: "Athlete mismatch" };
+    return { ok: false, status: 403, error: 'Athlete mismatch' };
   }
 
   return { ok: true, athleteId };
 }
 
 /** intervals.icu's own answer to "who is this credential". */
-const INTERVALS_SELF_URL = "https://intervals.icu/api/v1/athlete/0";
+const INTERVALS_SELF_URL = 'https://intervals.icu/api/v1/athlete/0';
 
 /**
  * Resolve a credential against intervals.icu.
@@ -105,9 +105,9 @@ export function intervalsAthleteResolver(fetchImpl: typeof fetch = fetch): Athle
     const response = await fetchImpl(INTERVALS_SELF_URL, {
       headers: { Authorization: authorizationHeader },
     });
-    if (response.status === 429) throw new UpstreamRefusal(response.headers.get("Retry-After"));
+    if (response.status === 429) throw new UpstreamRefusal(response.headers.get('Retry-After'));
     if (!response.ok) return null;
     const body = (await response.json()) as { id?: unknown };
-    return typeof body.id === "string" && body.id.length > 0 ? body.id : null;
+    return typeof body.id === 'string' && body.id.length > 0 ? body.id : null;
   };
 }

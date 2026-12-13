@@ -36,6 +36,17 @@ pub fn block_on<F: std::future::Future>(fut: F) -> F::Output {
     ASYNC_RUNTIME.block_on(fut)
 }
 
+/// Run `build` with the shared runtime entered on the calling thread.
+///
+/// An HTTP client may register with the reactor while it is built, which
+/// panics on a plain thread that has no runtime entered. Every client is built
+/// through this, so a thread the engine spawns for itself is safe to build one
+/// on. Sending still goes through [`block_on`].
+pub fn in_context<T>(build: impl FnOnce() -> T) -> T {
+    let _guard = ASYNC_RUNTIME.enter();
+    build()
+}
+
 /// Spawn a future onto the shared runtime without blocking the caller.
 pub fn spawn<F>(fut: F) -> tokio::task::JoinHandle<F::Output>
 where
@@ -50,6 +61,23 @@ mod tests {
     use super::*;
 
     use tokio::sync::{mpsc, oneshot};
+
+    /// A plain thread has no runtime entered, and a client built through
+    /// `in_context` finds the shared one.
+    #[test]
+    fn in_context_enters_the_shared_runtime_on_a_plain_thread() {
+        let (before, inside, after) = std::thread::spawn(|| {
+            let before = tokio::runtime::Handle::try_current().is_ok();
+            let inside = in_context(|| tokio::runtime::Handle::try_current().is_ok());
+            let after = tokio::runtime::Handle::try_current().is_ok();
+            (before, inside, after)
+        })
+        .join()
+        .unwrap();
+        assert!(!before);
+        assert!(inside);
+        assert!(!after);
+    }
 
     /// The service-loop property: a task spawned outside any `block_on` is
     /// still alive and reachable from a later, independent `block_on`. A

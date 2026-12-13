@@ -1,26 +1,26 @@
 import React, { useMemo, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { getISOWeekNumber } from '@/features/fitness';
-import { useTheme, useMetricSystem } from '@/shared/app';
+import { useMetricSystem } from '@/shared/app';
 import { formatPercent } from '@/shared/format';
-import { Text } from 'react-native-paper';
 import type { ParseKeys, TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { colors, darkColors, layout, typography, spacing } from '@/theme';
+import { layout, typography, spacing } from '@/theme';
 import { glyphMove, verdictRung, type TrendMetric } from '@/shared/format/trend';
 import { spokenVerdict } from '@/shared/format/spoken';
 import { RangeCoverage } from 'veloqrs';
 import {
   formatDistance,
   formatFullDate,
-  formatWeekRange,
+  formatShortDate,
   getMonday,
+  getSunday,
   formatDurationHuman,
   formatLoad,
 } from '@/shared/format/format';
 import type {
   PeriodTotals,
   StatMove,
+  SummaryComparison,
   SummaryRange,
   SummaryStat,
   TrainingCardsRead,
@@ -36,7 +36,6 @@ import {
   StatTile,
   type StatTileDelta,
 } from '@/shared/ui';
-import { RangePartlyDownloadedNote } from './RangePartlyDownloadedNote';
 
 type TimeRange = SummaryRange;
 
@@ -70,18 +69,29 @@ const STAT_METRIC: Record<SummaryStat, TrendMetric> = {
 
 const NO_TOTALS: PeriodTotals = { count: 0, duration: 0, distance: 0, tss: 0 };
 
-/** The week is named from the engine's own start of it, not the phone's clock. */
+/**
+ * The title names the period with its dates, and the subtitle sets the comparison beside the
+ * numbers it qualifies. A week reads without its year, the longer ranges with it.
+ */
 function getTimeRangeLabel(
   range: TimeRange,
   t: TFunction,
-  weekStart?: Date
-): { current: string; previous: string } {
+  comparison: SummaryComparison | null
+): { title: string; subtitle: string | undefined } {
   const keys = RANGE_LABEL_KEYS[range];
-  const current =
-    range === 'week' && weekStart
-      ? `${t(keys.current)}: #${getISOWeekNumber(weekStart)} (${formatWeekRange(getMonday(weekStart))})`
-      : t(keys.current);
-  return { current, previous: t(keys.previous) };
+  if (!comparison) return { title: t(keys.current), subtitle: undefined };
+  const format = range === 'week' ? formatShortDate : formatFullDate;
+  const span = (start: Date, end: Date) =>
+    t('stats.calendarRange', { start: format(start), end: format(end) });
+  // A week is named whole, though its totals run to now.
+  const titleSpan =
+    range === 'week'
+      ? span(getMonday(comparison.currentStart), getSunday(comparison.currentStart))
+      : span(comparison.currentStart, comparison.currentEnd);
+  return {
+    title: `${t(keys.current)} · ${titleSpan}`,
+    subtitle: `${t(keys.previous)} (${span(comparison.previousStart, comparison.previousEnd)})`,
+  };
 }
 
 /** The engine's move for one total, stated as it was judged. */
@@ -128,7 +138,6 @@ interface WeeklySummaryProps {
 
 export function WeeklySummary({ training }: WeeklySummaryProps) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
   const isMetric = useMetricSystem();
   const [timeRange, setTimeRange] = useState<TimeRange>('week');
 
@@ -138,37 +147,15 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
   const { data, isPending, error: readError, retry } = training;
   const comparison = data.comparisons?.[timeRange] ?? null;
   const currentStats = comparison?.current ?? NO_TOTALS;
-  const rangeTexts = useMemo(
-    () =>
-      comparison
-        ? {
-            current: t('stats.calendarRange', {
-              start: formatFullDate(comparison.currentStart),
-              end: formatFullDate(comparison.currentEnd),
-            }),
-            previous: t('stats.calendarRange', {
-              start: formatFullDate(comparison.previousStart),
-              end: formatFullDate(comparison.previousEnd),
-            }),
-          }
-        : { current: undefined, previous: undefined },
-    [comparison, t]
-  );
 
-  // Whether each period is on the device, judged by the engine beside the
+  // Whether the period is on the device, judged by the engine beside the
   // moves it withholds for a period it holds only part of.
   const currentNotDownloaded = comparison?.currentCoverage === RangeCoverage.NotFetched;
-  const partlyNotDownloaded =
-    currentNotDownloaded || comparison?.previousCoverage === RangeCoverage.NotFetched;
 
-  const weekStart = comparison?.currentStart;
   const labels = useMemo(
-    () => getTimeRangeLabel(timeRange, t, weekStart),
-    [timeRange, t, weekStart]
+    () => getTimeRangeLabel(timeRange, t, comparison),
+    [timeRange, t, comparison]
   );
-
-  // A week's title carries its dates, so only a calendar window names them beneath.
-  const subtitle = timeRange === 'week' ? undefined : rangeTexts.current;
 
   // The engine read settles in a tick; once it has, the empty-state branch
   // handles a period with nothing in it rather than spinning indefinitely.
@@ -176,7 +163,7 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
 
   const header = (
     <View style={styles.header}>
-      <CardHeader title={labels.current} subtitle={subtitle} testID="weekly-summary-header" />
+      <CardHeader title={labels.title} subtitle={labels.subtitle} testID="weekly-summary-header" />
       <PeriodPicker
         testID="weekly-summary-range"
         value={timeRange}
@@ -244,18 +231,6 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
               </View>
             ))}
           </View>
-
-          {/* Period comparison label */}
-          <Text style={[styles.comparisonLabel, isDark && styles.textDark]}>{labels.previous}</Text>
-          <Text
-            testID="weekly-summary-previous-range"
-            style={[styles.comparisonLabel, isDark && styles.textDark]}
-          >
-            {rangeTexts.previous}
-          </Text>
-          {partlyNotDownloaded ? (
-            <RangePartlyDownloadedNote testID="weekly-summary-partial" style={styles.partialLink} />
-          ) : null}
         </>
       )}
     </View>
@@ -267,9 +242,6 @@ const styles = StyleSheet.create({
   header: {
     marginBottom: spacing.md,
   },
-  textDark: {
-    color: darkColors.textSecondary,
-  },
   statsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -279,14 +251,6 @@ const styles = StyleSheet.create({
     width: '50%',
     paddingHorizontal: spacing.xs,
     marginBottom: spacing.sm,
-  },
-  comparisonLabel: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    marginTop: spacing.xs,
-  },
-  partialLink: {
-    marginTop: spacing.xs,
   },
   statLabelPlaceholder: {
     marginTop: spacing.xxs,

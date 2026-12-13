@@ -17,13 +17,13 @@ const VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]{43,128}$/;
 
 /** Base64url of the SHA-256 of `verifier`: RFC 7636's `S256` challenge method. */
 export async function codeChallengeFor(verifier: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(verifier));
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(verifier));
   return base64UrlEncode(new Uint8Array(digest));
 }
 
 /** Whether `verifier` is a well-formed RFC 7636 verifier. */
 export function isValidVerifier(verifier: unknown): verifier is string {
-  return typeof verifier === "string" && VERIFIER_PATTERN.test(verifier);
+  return typeof verifier === 'string' && VERIFIER_PATTERN.test(verifier);
 }
 
 /**
@@ -31,12 +31,9 @@ export function isValidVerifier(verifier: unknown): verifier is string {
  * is refused before the comparison rather than hashed: the digest of the string
  * "undefined" is a real digest and would match another absent field.
  */
-export async function verifierMatches(
-  verifier: unknown,
-  challenge: unknown
-): Promise<boolean> {
+export async function verifierMatches(verifier: unknown, challenge: unknown): Promise<boolean> {
   if (!isValidVerifier(verifier)) return false;
-  if (typeof challenge !== "string" || challenge.length === 0) return false;
+  if (typeof challenge !== 'string' || challenge.length === 0) return false;
 
   const computed = encoder.encode(await codeChallengeFor(verifier));
   const expected = encoder.encode(challenge);
@@ -58,9 +55,9 @@ export function newOpaqueToken(): string {
 }
 
 function base64UrlEncode(bytes: Uint8Array): string {
-  let binary = "";
+  let binary = '';
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }

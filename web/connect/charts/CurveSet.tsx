@@ -3,12 +3,12 @@
 // and right move the crosshair, up and down move between windows, and Enter or a click on a line
 // picks the activity behind the figure under it.
 
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
-import { polylineSvgPath } from "@/shared/charts/svgPath";
+import { polylineSvgPath } from '@/shared/charts/svgPath';
 
-import { ChartEmpty } from "./ChartEmpty";
-import { ValueGrid, XAxisRow } from "./Axes";
+import { ChartEmpty } from './ChartEmpty';
+import { ValueGrid, XAxisRow } from './Axes';
 import {
   TEXT_PX,
   categoryTicks,
@@ -22,10 +22,10 @@ import {
   valueAxis,
   yOf,
   type AxisUnit,
-} from "./scale";
-import { Readout, Tooltip } from "./Tooltip";
-import { useMeasure, useWidth } from "./useSize";
-import { figuresAt, positionsOf, type Line } from "../curves";
+} from './scale';
+import { Readout, Tooltip } from './Tooltip';
+import { useMeasure, useWidth } from './useSize';
+import { figuresAt, positionsOf, type Line } from '../curves';
 
 export type SetLine = Line & {
   key: string;
@@ -59,19 +59,14 @@ export function CurveSet(props: CurveSetProps) {
   const measure = useMeasure(ref);
   const [at, setAt] = useState<number | null>(null);
   const [active, setActive] = useState(0);
-  const shown = props.lines.filter(
-    (line) => !line.hidden && line.xs.length > 0,
-  );
+  const shown = props.lines.filter((line) => !line.hidden && line.xs.length > 0);
   const xs = positionsOf(shown);
-  const all = shown.flatMap((line) =>
-    line.ys.filter((y) => Number.isFinite(y)),
-  );
+  const all = shown.flatMap((line) => line.ys.filter((y) => Number.isFinite(y)));
   const move = (next: number | null) => {
     setAt(next);
     props.onAt?.(next === null ? null : (xs[next] ?? null));
   };
-  if (xs.length < 2 || all.length === 0)
-    return <ChartEmpty title={props.empty} />;
+  if (xs.length < 2 || all.length === 0) return <ChartEmpty title={props.empty} />;
 
   const axis = valueAxis(all, false, 4, props.yUnit);
   const yTick = tickWriter(props.yUnit, axis.ticks, props.yFormat);
@@ -92,7 +87,7 @@ export function CurveSet(props: CurveSetProps) {
     tickValues.map(xScale.position),
     width,
     measure,
-    box.left,
+    box.left
   );
   const here = at === null ? null : (xs[at] ?? null);
   const figures = here === null ? [] : figuresAt(shown, here);
@@ -104,30 +99,26 @@ export function CurveSet(props: CurveSetProps) {
   const pixelOf = (event: PointerEvent<SVGSVGElement>) =>
     event.clientX - event.currentTarget.getBoundingClientRect().left;
   const onKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
-    const step =
-      event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     if (step !== 0) {
       event.preventDefault();
       const from = at ?? (step > 0 ? -1 : xs.length);
       move(Math.min(xs.length - 1, Math.max(0, from + step)));
-    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
-      const next = current + (event.key === "ArrowDown" ? 1 : -1);
+      const next = current + (event.key === 'ArrowDown' ? 1 : -1);
       setActive(Math.min(shown.length - 1, Math.max(0, next)));
-    } else if (event.key === "Enter" && here !== null) {
+    } else if (event.key === 'Enter' && here !== null) {
       event.preventDefault();
       pickAt(current);
-    } else if (event.key === "Escape") move(null);
+    } else if (event.key === 'Escape') move(null);
   };
   const text =
     here === null
-      ? " "
+      ? ' '
       : `${props.xFormat(here)}: ${shown
-          .map(
-            (line, i) =>
-              `${line.label} ${figures[i] ? props.yFormat(figures[i].y) : "–"}`,
-          )
-          .join(", ")}`;
+          .map((line, i) => `${line.label} ${figures[i] ? props.yFormat(figures[i].y) : '–'}`)
+          .join(', ')}`;
   const tooltip =
     here === null
       ? []
@@ -137,10 +128,7 @@ export function CurveSet(props: CurveSetProps) {
         });
   const cursorX = here === null ? 0 : xScale.position(here);
   return (
-    <figure
-      className="chart curve curve-set"
-      ref={ref}
-    >
+    <figure className="chart curve curve-set" ref={ref}>
       <svg
         width={width}
         height={height}
@@ -153,8 +141,8 @@ export function CurveSet(props: CurveSetProps) {
           move(
             nearestIndex(
               xs.map((x) => xScale.position(x)),
-              pixelOf(event),
-            ),
+              pixelOf(event)
+            )
           )
         }
         onPointerLeave={() => move(null)}
@@ -169,12 +157,7 @@ export function CurveSet(props: CurveSetProps) {
           width={width}
           measure={measure}
         />
-        <XAxisRow
-          ticks={ticks}
-          box={box}
-          title={props.xTitle}
-          measure={measure}
-        />
+        <XAxisRow ticks={ticks} box={box} title={props.xTitle} measure={measure} />
         {shown.map((line, i) => {
           const points = line.xs.flatMap((x, n) => {
             const y = line.ys[n];
@@ -197,13 +180,7 @@ export function CurveSet(props: CurveSetProps) {
         })}
         {here !== null ? (
           <>
-            <line
-              className="crosshair"
-              x1={cursorX}
-              x2={cursorX}
-              y1={box.top}
-              y2={box.bottom}
-            />
+            <line className="crosshair" x1={cursorX} x2={cursorX} y1={box.top} y2={box.bottom} />
             {shown.map((line, i) => {
               const figure = figures[i];
               return figure ? (

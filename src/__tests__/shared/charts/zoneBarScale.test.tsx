@@ -5,6 +5,7 @@ import { ZoneHistogram, type ZoneBand } from '@/shared/charts/ZoneHistogram';
 import { ZoneShareBar } from '@/shared/charts/ZoneShareBar';
 import { ABSENT } from '@/shared/format/absent';
 import { formatPercent } from '@/shared/format';
+import { typography } from '@/theme';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('@/i18n', () =>
@@ -80,6 +81,15 @@ describe('zoneBarScale', () => {
       expect(bar(4).minWidth).toBeGreaterThanOrEqual(2);
       expect(texts).toContain('60s');
       expect(texts).toContain('20s');
+    });
+
+    it('draws the time in each zone at the card title size or larger', async () => {
+      const view = await render(<ZoneHistogram title="Zones" bands={BANDS} />);
+
+      const time = view.getByText('3600s');
+      expect(StyleSheet.flatten(time.props.style).fontSize).toBeGreaterThanOrEqual(
+        typography.cardTitle.fontSize
+      );
     });
 
     it('reads a zone with no time as absent and draws no bar for it', async () => {

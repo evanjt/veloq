@@ -1,11 +1,11 @@
-# Weekly Summary Component Tests
-# Tests the summary card's sparkline tap, then the weekly summary stats and
-# time range toggles on the fitness screen
+# Fitness Calendar Page
+# The weekly summary: its card, every range button, and the values it shows.
+# The summary card's sparkline on the feed opens the fitness tab.
 
 appId: ${APP_ID}
 tags:
   - tier2
-  - pack-home
+  - pack-fitness
 ---
 - runFlow:
     file: helpers/setup-demo-mode.yaml
@@ -32,28 +32,53 @@ tags:
 - tapOn:
     id: "tab-calendar"
 
-# Reveal the weekly summary, then its six months button clear of the tab bar.
 - runFlow:
     file: helpers/reveal.yaml
     env:
       ELEMENT: "weekly-summary"
       LIST: "fitness-page-calendar"
+- takeScreenshot: "screenshots/training-wellness-dashboard-complete"
+
+# Then its range buttons clear of the tab bar
 - runFlow:
     file: helpers/reveal.yaml
     env:
       ELEMENT: "weekly-summary-range-6m"
       LIST: "fitness-page-calendar"
 
+# The six months range is the longest the weekly card offers, where demo data exists
 - tapOn:
     id: "weekly-summary-range-6m"
 
+- waitForAnimationToEnd:
+    timeout: 3000
+
+# A range change may re-render and shift layout
+- runFlow:
+    file: helpers/reveal.yaml
+    env:
+      ELEMENT: "weekly-summary"
+      LIST: "fitness-page-calendar"
+
+# Stats or the empty state, both are valid. The longer timeout is the six months
+# range computing from demo data.
 - extendedWaitUntil:
     visible:
       id: "weekly-summary-count"
-    timeout: 20000
+    timeout: 30000
     optional: true
 
-- takeScreenshot: "screenshots/home-weekly-summary-6m"
+- extendedWaitUntil:
+    visible:
+      id: "weekly-summary-empty"
+    timeout: 5000
+    optional: true
+
+- assertNotVisible:
+    text: "NaN"
+- assertNotVisible:
+    text: "undefined"
+- takeScreenshot: "screenshots/data-values-weekly-summary-complete"
 
 - runFlow:
     when:
@@ -75,40 +100,33 @@ tags:
           timeout: 10000
           optional: true
 
-# Verify values contain actual data (not NaN/empty)
-- assertNotVisible:
-    text: "NaN"
-    optional: true
-
-# Test other time range toggles
-- tapOn:
-    id: "weekly-summary-range-6m"
-- assertVisible:
-    id: "weekly-summary"
-- takeScreenshot: "screenshots/home-weekly-summary-6m"
-
 - tapOn:
     id: "weekly-summary-range-3m"
 - assertVisible:
     id: "weekly-summary"
+- assertNotVisible:
+    text: "NaN"
 - takeScreenshot: "screenshots/home-weekly-summary-3m"
 
 - tapOn:
     id: "weekly-summary-range-month"
 - assertVisible:
     id: "weekly-summary"
+- assertNotVisible:
+    text: "NaN"
 - takeScreenshot: "screenshots/home-weekly-summary-month"
 
 - tapOn:
     id: "weekly-summary-range-week"
 - assertVisible:
     id: "weekly-summary"
+- assertNotVisible:
+    text: "NaN"
 - takeScreenshot: "screenshots/home-weekly-summary-week"
 
-# Navigate back to home to check SummaryCard components.
-# `veloq://` (root) lands on the feed reliably on iOS; on Android it can
-# hang when bouncing through the deep-link handler, wait extra long there
-# and tolerate the failure rather than blocking the whole flow.
+# Back to the feed, to check its summary card. `veloq://` (root) lands on the
+# feed reliably on iOS; on Android it can hang when bouncing through the
+# deep-link handler, so wait long there and tolerate the failure.
 - runFlow:
     file: helpers/open-link.yaml
     env:
@@ -120,9 +138,7 @@ tags:
     timeout: 20000
     optional: true
 
-# Summary-card sub-checks are best-effort, only run them when home-screen
-# actually rendered. The previous run was supposed to land us on home;
-# if the deep-link didn't take, skip rather than fail the whole flow.
+# Best-effort: only when the feed rendered
 - runFlow:
     when:
       visible:
@@ -132,4 +148,4 @@ tags:
           id: "summary-card-sparkline"
       - takeScreenshot: "screenshots/summary-card-features"
 
-- takeScreenshot: "screenshots/weekly-summary-complete"
+- takeScreenshot: "screenshots/fitness-calendar-complete"

@@ -11,7 +11,7 @@
 const encoder = new TextEncoder();
 
 async function digest(value: string): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
 }
 
 /**
@@ -21,7 +21,7 @@ async function digest(value: string): Promise<Uint8Array> {
  * string "undefined".
  */
 export async function secretsMatch(provided: unknown, expected: string): Promise<boolean> {
-  if (typeof provided !== "string" || provided.length === 0) return false;
+  if (typeof provided !== 'string' || provided.length === 0) return false;
 
   const [a, b] = await Promise.all([digest(provided), digest(expected)]);
 

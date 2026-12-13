@@ -3,9 +3,9 @@ const {
   withAppBuildGradle,
   withDangerousMod,
   AndroidConfig,
-} = require("expo/config-plugins");
-const fs = require("fs");
-const path = require("path");
+} = require('expo/config-plugins');
+const fs = require('fs');
+const path = require('path');
 
 /**
  * Injects the home-screen widget into the Android project during prebuild. The native
@@ -25,8 +25,8 @@ const path = require("path");
  * which is why the Kotlin uses a __PKG__ placeholder rather than a hardcoded package.
  */
 
-const { writeAndroidStrings } = require("./nativeStrings");
-const { writeWidgetPreviews } = require("./widgetPreviews");
+const { writeAndroidStrings } = require('./nativeStrings');
+const { writeWidgetPreviews } = require('./widgetPreviews');
 
 // Summary (all sizes, hero chosen when placed, the record button from Medium up),
 // Latest Activity, Insights (kinds chosen when placed) and Strength (the trailing
@@ -35,33 +35,33 @@ const { writeWidgetPreviews } = require("./widgetPreviews");
 // without it would show the application name, so every receiver carries one.
 const RECEIVERS = [
   {
-    name: ".widget.VeloqWidgetProvider",
-    info: "@xml/veloq_widget_info",
-    label: "@string/widget_summary_label",
+    name: '.widget.VeloqWidgetProvider',
+    info: '@xml/veloq_widget_info',
+    label: '@string/widget_summary_label',
     include: true,
   },
   {
-    name: ".widget.VeloqActivityWidgetProvider",
-    info: "@xml/widget_activity_info",
-    label: "@string/widget_activity_label",
+    name: '.widget.VeloqActivityWidgetProvider',
+    info: '@xml/widget_activity_info',
+    label: '@string/widget_activity_label',
     include: true,
   },
   {
-    name: ".widget.VeloqInsightsWidgetProvider",
-    info: "@xml/widget_insights_info",
-    label: "@string/widget_insights_label",
+    name: '.widget.VeloqInsightsWidgetProvider',
+    info: '@xml/widget_insights_info',
+    label: '@string/widget_insights_label',
     include: true,
   },
   {
-    name: ".widget.VeloqStrengthWidgetProvider",
-    info: "@xml/widget_strength_info",
-    label: "@string/widget_strength_label",
+    name: '.widget.VeloqStrengthWidgetProvider',
+    info: '@xml/widget_strength_info',
+    label: '@string/widget_strength_label',
     include: true,
   },
   {
     // Retired: the Summary widget carries the record button. A placed one shows
     // the launcher's can't-load state, and nothing it stored is lost.
-    name: ".widget.VeloqRecordWidgetProvider",
+    name: '.widget.VeloqRecordWidgetProvider',
     include: false,
   },
 ];
@@ -70,11 +70,11 @@ const RECEIVERS = [
 // in is additive, so without this an incremental prebuild keeps a provider info
 // that names a string no longer written, and the resource merge fails.
 const RETIRED_SOURCES = [
-  "res/xml/widget_record_info.xml",
-  "res/layout/widget_record.xml",
-  "res/layout/widget_record_configure.xml",
-  "res/drawable/widget_record_background.xml",
-  "res/values/widget_flags.xml",
+  'res/xml/widget_record_info.xml',
+  'res/layout/widget_record.xml',
+  'res/layout/widget_record_configure.xml',
+  'res/drawable/widget_record_background.xml',
+  'res/values/widget_flags.xml',
 ];
 
 // Resources carry `__PKG__` too, not only the Kotlin: `android:configure` on a
@@ -86,8 +86,8 @@ function copyDir(src, dest, pkg) {
     const to = path.join(dest, entry.name);
     if (entry.isDirectory()) {
       copyDir(from, to, pkg);
-    } else if (entry.name.endsWith(".xml")) {
-      fs.writeFileSync(to, fs.readFileSync(from, "utf8").replace(/__PKG__/g, pkg));
+    } else if (entry.name.endsWith('.xml')) {
+      fs.writeFileSync(to, fs.readFileSync(from, 'utf8').replace(/__PKG__/g, pkg));
     } else {
       fs.copyFileSync(from, to);
     }
@@ -100,19 +100,19 @@ function copyDir(src, dest, pkg) {
 // ones, so the widgets write their own family carrying both. A label's `textStyle="bold"` picks
 // the 700 file rather than a synthetic bold, and `textFontWeight` reaches the 600 one. The files
 // take the names `expo-font` gives them, so the two writers put one copy of each in the APK.
-const WIDGET_FONT_FAMILY = "widget_manrope";
+const WIDGET_FONT_FAMILY = 'widget_manrope';
 const WIDGET_FONTS = [
-  { weight: 400, file: "Manrope-Regular.ttf", resource: "manrope_regular" },
-  { weight: 600, file: "Manrope-SemiBold.ttf", resource: "manrope_semi_bold" },
-  { weight: 700, file: "Manrope-Bold.ttf", resource: "manrope_bold" },
+  { weight: 400, file: 'Manrope-Regular.ttf', resource: 'manrope_regular' },
+  { weight: 600, file: 'Manrope-SemiBold.ttf', resource: 'manrope_semi_bold' },
+  { weight: 700, file: 'Manrope-Bold.ttf', resource: 'manrope_bold' },
 ];
 
 function writeWidgetFonts(projectRoot, resDir) {
-  const fontDir = path.join(resDir, "font");
+  const fontDir = path.join(resDir, 'font');
   fs.mkdirSync(fontDir, { recursive: true });
   for (const { file, resource } of WIDGET_FONTS) {
     fs.copyFileSync(
-      path.join(projectRoot, "assets", "fonts", file),
+      path.join(projectRoot, 'assets', 'fonts', file),
       path.join(fontDir, `${resource}.ttf`)
     );
   }
@@ -124,7 +124,7 @@ function writeWidgetFonts(projectRoot, resDir) {
     app:font="@font/${resource}"
     app:fontStyle="normal"
     app:fontWeight="${weight}" />`
-  ).join("\n");
+  ).join('\n');
   fs.writeFileSync(
     path.join(fontDir, `${WIDGET_FONT_FAMILY}.xml`),
     `<?xml version="1.0" encoding="utf-8"?>
@@ -137,42 +137,42 @@ ${fonts}
 }
 
 function writeWidgetSources(projectRoot, androidRoot, pkg) {
-  const widgetSrc = path.join(projectRoot, "widget", "android");
-  const mainSrc = path.join(androidRoot, "app", "src", "main");
+  const widgetSrc = path.join(projectRoot, 'widget', 'android');
+  const mainSrc = path.join(androidRoot, 'app', 'src', 'main');
 
-      for (const file of RETIRED_SOURCES) fs.rmSync(path.join(mainSrc, file), { force: true });
-      copyDir(path.join(widgetSrc, "res"), path.join(mainSrc, "res"), pkg);
-      writeWidgetFonts(projectRoot, path.join(mainSrc, "res"));
-      writeWidgetPreviews(projectRoot, path.join(mainSrc, "res"));
-      writeAndroidStrings(path.join(mainSrc, "res"));
+  for (const file of RETIRED_SOURCES) fs.rmSync(path.join(mainSrc, file), { force: true });
+  copyDir(path.join(widgetSrc, 'res'), path.join(mainSrc, 'res'), pkg);
+  writeWidgetFonts(projectRoot, path.join(mainSrc, 'res'));
+  writeWidgetPreviews(projectRoot, path.join(mainSrc, 'res'));
+  writeAndroidStrings(path.join(mainSrc, 'res'));
 
-      const javaDest = path.join(mainSrc, "java", pkg.replace(/\./g, "/"), "widget");
-      fs.mkdirSync(javaDest, { recursive: true });
-      const javaSrc = path.join(widgetSrc, "java");
-      const sources = fs.readdirSync(javaSrc);
+  const javaDest = path.join(mainSrc, 'java', pkg.replace(/\./g, '/'), 'widget');
+  fs.mkdirSync(javaDest, { recursive: true });
+  const javaSrc = path.join(widgetSrc, 'java');
+  const sources = fs.readdirSync(javaSrc);
 
-      // This directory holds nothing but the generated widget sources, so a
-      // file no longer in widget/android/java is stale and must go. Copying
-      // alone is additive and would keep compiling deleted Kotlin.
-      const kept = new Set(sources);
-      for (const file of fs.readdirSync(javaDest)) {
-        if (!kept.has(file)) fs.rmSync(path.join(javaDest, file), { force: true });
-      }
+  // This directory holds nothing but the generated widget sources, so a
+  // file no longer in widget/android/java is stale and must go. Copying
+  // alone is additive and would keep compiling deleted Kotlin.
+  const kept = new Set(sources);
+  for (const file of fs.readdirSync(javaDest)) {
+    if (!kept.has(file)) fs.rmSync(path.join(javaDest, file), { force: true });
+  }
 
-      for (const file of sources) {
-        const templated = fs.readFileSync(path.join(javaSrc, file), "utf8").replace(/__PKG__/g, pkg);
-        fs.writeFileSync(path.join(javaDest, file), templated);
-      }
+  for (const file of sources) {
+    const templated = fs.readFileSync(path.join(javaSrc, file), 'utf8').replace(/__PKG__/g, pkg);
+    fs.writeFileSync(path.join(javaDest, file), templated);
+  }
 }
 
 function withWidgetSources(config) {
   return withDangerousMod(config, [
-    "android",
+    'android',
     (cfg) => {
       writeWidgetSources(
         cfg.modRequest.projectRoot,
         cfg.modRequest.platformProjectRoot,
-        cfg.android?.package || "com.veloq.app"
+        cfg.android?.package || 'com.veloq.app'
       );
       return cfg;
     },
@@ -180,61 +180,61 @@ function withWidgetSources(config) {
 }
 
 function applyReceivers(app) {
-    app.receiver = app.receiver || [];
-    for (const { name, include } of RECEIVERS) {
-      if (!include) {
-        app.receiver = app.receiver.filter((r) => r.$?.["android:name"] !== name);
-      }
+  app.receiver = app.receiver || [];
+  for (const { name, include } of RECEIVERS) {
+    if (!include) {
+      app.receiver = app.receiver.filter((r) => r.$?.['android:name'] !== name);
     }
-    for (const { name, info, label, include } of RECEIVERS) {
-      if (!include) continue;
-      const existing = app.receiver.find((r) => r.$?.["android:name"] === name);
-      if (existing) {
-        // An earlier prebuild may have registered it before it had a label.
-        if (label) existing.$["android:label"] = label;
-        continue;
-      }
-      app.receiver.push({
-        $: {
-          "android:name": name,
-          "android:exported": "true",
-          ...(label ? { "android:label": label } : {}),
+  }
+  for (const { name, info, label, include } of RECEIVERS) {
+    if (!include) continue;
+    const existing = app.receiver.find((r) => r.$?.['android:name'] === name);
+    if (existing) {
+      // An earlier prebuild may have registered it before it had a label.
+      if (label) existing.$['android:label'] = label;
+      continue;
+    }
+    app.receiver.push({
+      $: {
+        'android:name': name,
+        'android:exported': 'true',
+        ...(label ? { 'android:label': label } : {}),
+      },
+      'intent-filter': [
+        {
+          action: [{ $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' } }],
         },
-        "intent-filter": [
-          {
-            action: [{ $: { "android:name": "android.appwidget.action.APPWIDGET_UPDATE" } }],
+      ],
+      'meta-data': [
+        {
+          $: {
+            'android:name': 'android.appwidget.provider',
+            'android:resource': info,
           },
-        ],
-        "meta-data": [
-          {
-            $: {
-              "android:name": "android.appwidget.provider",
-              "android:resource": info,
-            },
-          },
-        ],
-      });
-    }
+        },
+      ],
+    });
+  }
 }
 
 // The Quick Settings tile. Replaced rather than kept, so an incremental prebuild
 // cannot keep a stale registration.
-const TILE_SERVICE = ".widget.RecordTileService";
+const TILE_SERVICE = '.widget.RecordTileService';
 
 function applyServices(app) {
   app.service = app.service || [];
-  app.service = app.service.filter((s) => s.$?.["android:name"] !== TILE_SERVICE);
+  app.service = app.service.filter((s) => s.$?.['android:name'] !== TILE_SERVICE);
   app.service.push({
     $: {
-      "android:name": TILE_SERVICE,
-      "android:exported": "true",
-      "android:icon": "@drawable/widget_record_roundel",
-      "android:label": "@string/app_name",
-      "android:permission": "android.permission.BIND_QUICK_SETTINGS_TILE",
+      'android:name': TILE_SERVICE,
+      'android:exported': 'true',
+      'android:icon': '@drawable/widget_record_roundel',
+      'android:label': '@string/app_name',
+      'android:permission': 'android.permission.BIND_QUICK_SETTINGS_TILE',
     },
-    "intent-filter": [
+    'intent-filter': [
       {
-        action: [{ $: { "android:name": "android.service.quicksettings.action.QS_TILE" } }],
+        action: [{ $: { 'android:name': 'android.service.quicksettings.action.QS_TILE' } }],
       },
     ],
   });
@@ -243,29 +243,29 @@ function applyServices(app) {
 // The pickers a placed widget opens. Each is removed before it is added, and the
 // retired Record and Strength pickers are removed alone, so an incremental prebuild
 // cannot keep a stale registration pointing at a class that is no longer compiled.
-const SUMMARY_CONFIGURE_ACTIVITY = ".widget.SummaryWidgetConfigureActivity";
-const INSIGHTS_CONFIGURE_ACTIVITY = ".widget.InsightsWidgetConfigureActivity";
-const STRENGTH_CONFIGURE_ACTIVITY = ".widget.StrengthWidgetConfigureActivity";
-const RECORD_CONFIGURE_ACTIVITY = ".widget.RecordWidgetConfigureActivity";
+const SUMMARY_CONFIGURE_ACTIVITY = '.widget.SummaryWidgetConfigureActivity';
+const INSIGHTS_CONFIGURE_ACTIVITY = '.widget.InsightsWidgetConfigureActivity';
+const STRENGTH_CONFIGURE_ACTIVITY = '.widget.StrengthWidgetConfigureActivity';
+const RECORD_CONFIGURE_ACTIVITY = '.widget.RecordWidgetConfigureActivity';
 
 // One theme for every picker, defined in widget/android/res: Material 3 in the brand colours with
 // no action bar, since the shared picker frame carries its own toolbar. Without it a picker takes
 // the application theme, an AppCompat one with no bar to show its title in.
-const CONFIGURE_THEME = "@style/Theme.Veloq.WidgetConfigure";
+const CONFIGURE_THEME = '@style/Theme.Veloq.WidgetConfigure';
 
 function configureActivity(name) {
   return {
     $: {
-      "android:name": name,
+      'android:name': name,
       // The launcher starts it, so it is reachable from outside the app.
-      "android:exported": "true",
-      "android:excludeFromRecents": "true",
-      "android:label": "@string/app_name",
-      "android:theme": CONFIGURE_THEME,
+      'android:exported': 'true',
+      'android:excludeFromRecents': 'true',
+      'android:label': '@string/app_name',
+      'android:theme': CONFIGURE_THEME,
     },
-    "intent-filter": [
+    'intent-filter': [
       {
-        action: [{ $: { "android:name": "android.appwidget.action.APPWIDGET_CONFIGURE" } }],
+        action: [{ $: { 'android:name': 'android.appwidget.action.APPWIDGET_CONFIGURE' } }],
       },
     ],
   };
@@ -279,7 +279,7 @@ function applyActivities(app) {
     { name: RECORD_CONFIGURE_ACTIVITY, include: false },
   ];
   app.activity = (app.activity || []).filter(
-    (a) => !pickers.some((p) => p.name === a.$?.["android:name"])
+    (a) => !pickers.some((p) => p.name === a.$?.['android:name'])
   );
   for (const { name, include } of pickers) {
     if (include) app.activity.push(configureActivity(name));
@@ -290,12 +290,12 @@ function applyActivities(app) {
 // reaches the app's runtime classpath through other modules' `implementation` dependencies, which
 // do not put it on the app's compile classpath, so the app declares it itself at the version the
 // graph resolves.
-const MATERIAL_DEPENDENCY = "com.google.android.material:material:1.13.0";
+const MATERIAL_DEPENDENCY = 'com.google.android.material:material:1.13.0';
 
 function applyMaterialDependency(contents) {
-  if (contents.includes("com.google.android.material:material:")) return contents;
+  if (contents.includes('com.google.android.material:material:')) return contents;
   if (!/^dependencies\s*\{/m.test(contents)) {
-    throw new Error("with-android-widget: app/build.gradle has no dependencies block");
+    throw new Error('with-android-widget: app/build.gradle has no dependencies block');
   }
   return contents.replace(
     /^dependencies\s*\{/m,

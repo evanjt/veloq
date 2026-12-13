@@ -222,15 +222,29 @@ describe('the container the runner starts', () => {
 
   it('sizes compiler parallelism to the memory cap, so a native build is not killed for memory', () => {
     const args: string[] = lib.dockerArgs(base);
-    expect(args).toEqual(expect.arrayContaining(['-e', 'CARGO_BUILD_JOBS=2']));
-    expect(args).toEqual(expect.arrayContaining(['-e', 'CMAKE_BUILD_PARALLEL_LEVEL=2']));
+    expect(args).toEqual(expect.arrayContaining(['-e', 'CARGO_BUILD_JOBS=1']));
+    expect(args).toEqual(expect.arrayContaining(['-e', 'CMAKE_BUILD_PARALLEL_LEVEL=1']));
   });
 
   it('leaves room in the memory cap for the Gradle JVMs, which the kernel kills first', () => {
     const tight: string[] = lib.dockerArgs({ ...base, limits: { memory: '9g', cpus: '8' } });
     expect(tight).toContain('CARGO_BUILD_JOBS=1');
     const roomy: string[] = lib.dockerArgs({ ...base, limits: { memory: '24g', cpus: '8' } });
-    expect(roomy).toContain('CARGO_BUILD_JOBS=6');
+    expect(roomy).toContain('CARGO_BUILD_JOBS=5');
+  });
+
+  it('keeps the compilers and the JVMs inside a 16g cap while two emulators hold the host', () => {
+    const width = (memory: string) =>
+      Number(
+        lib
+          .dockerArgs({ ...base, limits: { memory, cpus: '8' } })
+          .find((a: string) => a.startsWith('CARGO_BUILD_JOBS='))
+          .split('=')[1]
+      );
+    const gib = 1024 ** 3;
+    // Cargo and CMake each run that many compilers at about 3 GB while the Gradle
+    // daemon (4 GB heap, metaspace) and the Kotlin daemon hold the rest of the cap.
+    expect(width('16g') * 3 * gib + 8 * gib).toBeLessThanOrEqual(16 * gib);
   });
 
   it('never runs more compilers than its CPU cap, and at least one', () => {

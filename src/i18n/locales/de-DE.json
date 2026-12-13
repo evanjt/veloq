@@ -2744,6 +2744,14 @@
     "tracksDownloaded": "{{completed}} von {{total}} Strecken heruntergeladen"
   },
   "time": {
+    "agoMinutes_one": "vor {{count}} Minute",
+    "agoMinutes_other": "vor {{count}} Minuten",
+    "agoHours_one": "vor {{count}} Stunde",
+    "agoHours_other": "vor {{count}} Stunden",
+    "agoDays_one": "vor {{count}} Tag",
+    "agoDays_other": "vor {{count}} Tagen",
+    "agoWeeks_one": "vor {{count}} Woche",
+    "agoWeeks_other": "vor {{count}} Wochen",
     "asOfLastSync": "Stand der letzten Synchronisierung",
     "dayAtTime": "{{day}}, {{time}}",
     "daysCount_one": "{{count}} Tag",

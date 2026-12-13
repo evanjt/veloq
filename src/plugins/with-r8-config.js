@@ -1,9 +1,6 @@
-const {
-  withGradleProperties,
-  withDangerousMod,
-} = require("expo/config-plugins");
-const fs = require("fs");
-const path = require("path");
+const { withGradleProperties, withDangerousMod } = require('expo/config-plugins');
+const fs = require('fs');
+const path = require('path');
 
 /**
  * Expo config plugin that enables R8 code shrinking and configures ProGuard rules.
@@ -58,26 +55,22 @@ function withR8GradleProperties(config) {
     const props = config.modResults;
 
     // Enable R8 minification for release builds
-    const minifyProp = props.find(
-      (p) => p.key === "android.enableMinifyInReleaseBuilds"
-    );
+    const minifyProp = props.find((p) => p.key === 'android.enableMinifyInReleaseBuilds');
     if (!minifyProp) {
       props.push({
-        type: "property",
-        key: "android.enableMinifyInReleaseBuilds",
-        value: "true",
+        type: 'property',
+        key: 'android.enableMinifyInReleaseBuilds',
+        value: 'true',
       });
     }
 
     // Enable resource shrinking for release builds
-    const shrinkProp = props.find(
-      (p) => p.key === "android.enableShrinkResourcesInReleaseBuilds"
-    );
+    const shrinkProp = props.find((p) => p.key === 'android.enableShrinkResourcesInReleaseBuilds');
     if (!shrinkProp) {
       props.push({
-        type: "property",
-        key: "android.enableShrinkResourcesInReleaseBuilds",
-        value: "true",
+        type: 'property',
+        key: 'android.enableShrinkResourcesInReleaseBuilds',
+        value: 'true',
       });
     }
 
@@ -87,19 +80,19 @@ function withR8GradleProperties(config) {
 
 function withProguardRules(config) {
   return withDangerousMod(config, [
-    "android",
+    'android',
     async (config) => {
       const proguardPath = path.join(
         config.modRequest.platformProjectRoot,
-        "app",
-        "proguard-rules.pro"
+        'app',
+        'proguard-rules.pro'
       );
 
       if (fs.existsSync(proguardPath)) {
-        let contents = fs.readFileSync(proguardPath, "utf8");
+        let contents = fs.readFileSync(proguardPath, 'utf8');
 
         // Only add rules if they haven't been added yet
-        if (!contents.includes("# Hermes engine")) {
+        if (!contents.includes('# Hermes engine')) {
           contents = contents + PROGUARD_RULES;
           fs.writeFileSync(proguardPath, contents);
         }

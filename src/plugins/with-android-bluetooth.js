@@ -1,4 +1,4 @@
-const { withAndroidManifest } = require("expo/config-plugins");
+const { withAndroidManifest } = require('expo/config-plugins');
 
 /**
  * Expo config plugin that finishes the Android Bluetooth declarations
@@ -26,52 +26,46 @@ const { withAndroidManifest } = require("expo/config-plugins");
  * react-native-ble-plx in the plugin list to see what that plugin wrote.
  */
 
-const SCAN_PERMISSION = "android.permission.BLUETOOTH_SCAN";
+const SCAN_PERMISSION = 'android.permission.BLUETOOTH_SCAN';
 
-const LEGACY_PERMISSIONS = [
-  "android.permission.BLUETOOTH",
-  "android.permission.BLUETOOTH_ADMIN",
-];
+const LEGACY_PERMISSIONS = ['android.permission.BLUETOOTH', 'android.permission.BLUETOOTH_ADMIN'];
 
 const LOCATION_PERMISSIONS = [
-  "android.permission.ACCESS_FINE_LOCATION",
-  "android.permission.ACCESS_COARSE_LOCATION",
+  'android.permission.ACCESS_FINE_LOCATION',
+  'android.permission.ACCESS_COARSE_LOCATION',
 ];
 
-const OPTIONAL_FEATURES = [
-  "android.hardware.bluetooth",
-  "android.hardware.bluetooth_le",
-];
+const OPTIONAL_FEATURES = ['android.hardware.bluetooth', 'android.hardware.bluetooth_le'];
 
 /** Apply the declarations above to a parsed AndroidManifest, in place. */
 function configureManifest(androidManifest) {
   const manifest = androidManifest.manifest;
 
-  for (const entry of manifest["uses-permission"] ?? []) {
-    if (entry.$["android:name"] === SCAN_PERMISSION) {
-      entry.$["android:usesPermissionFlags"] = "neverForLocation";
+  for (const entry of manifest['uses-permission'] ?? []) {
+    if (entry.$['android:name'] === SCAN_PERMISSION) {
+      entry.$['android:usesPermissionFlags'] = 'neverForLocation';
     }
-    if (LEGACY_PERMISSIONS.includes(entry.$["android:name"])) {
-      entry.$["android:maxSdkVersion"] = "30";
+    if (LEGACY_PERMISSIONS.includes(entry.$['android:name'])) {
+      entry.$['android:maxSdkVersion'] = '30';
     }
   }
 
-  const sdk23 = (manifest["uses-permission-sdk-23"] ?? []).filter(
-    (entry) => !LOCATION_PERMISSIONS.includes(entry.$["android:name"])
+  const sdk23 = (manifest['uses-permission-sdk-23'] ?? []).filter(
+    (entry) => !LOCATION_PERMISSIONS.includes(entry.$['android:name'])
   );
   if (sdk23.length > 0) {
-    manifest["uses-permission-sdk-23"] = sdk23;
+    manifest['uses-permission-sdk-23'] = sdk23;
   } else {
-    delete manifest["uses-permission-sdk-23"];
+    delete manifest['uses-permission-sdk-23'];
   }
 
-  const features = (manifest["uses-feature"] ?? []).filter(
-    (entry) => !OPTIONAL_FEATURES.includes(entry.$["android:name"])
+  const features = (manifest['uses-feature'] ?? []).filter(
+    (entry) => !OPTIONAL_FEATURES.includes(entry.$['android:name'])
   );
   for (const name of OPTIONAL_FEATURES) {
-    features.push({ $: { "android:name": name, "android:required": "false" } });
+    features.push({ $: { 'android:name': name, 'android:required': 'false' } });
   }
-  manifest["uses-feature"] = features;
+  manifest['uses-feature'] = features;
 
   return androidManifest;
 }

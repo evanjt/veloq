@@ -715,7 +715,7 @@ describe('ActivityHeatmap', () => {
           expect(view.queryByText('Not downloaded yet')).toBeNull();
         });
 
-        it('adds a quiet line when part of the drawn range is not downloaded', async () => {
+        it('leaves the partial note to the page', async () => {
           engine.rangeCoverage.mockReturnValueOnce(RangeCoverage.NotFetched);
 
           const view = await render(
@@ -725,7 +725,8 @@ describe('ActivityHeatmap', () => {
             { wrapper }
           );
 
-          await waitFor(() => expect(view.getByTestId('activity-heatmap-partial')).toBeTruthy());
+          await waitFor(() => expect(view.getByTestId('activity-heatmap-days')).toBeTruthy());
+          expect(view.queryByTestId('activity-heatmap-partial')).toBeNull();
         });
 
         it('asks the census about the drawn range', async () => {

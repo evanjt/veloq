@@ -1,5 +1,7 @@
 # Fitness Metrics Tests
-# Tests the fitness chart CTL/ATL values display
+# The fitness page: CTL/ATL values, the time range selector across its ranges
+# with no NaN or undefined values, the form zone and activity dots charts, and
+# the wellness trends chart.
 
 appId: ${APP_ID}
 tags:
@@ -33,6 +35,48 @@ tags:
 
 - takeScreenshot: "screenshots/fitness-metrics-ctl-loaded"
 
+# The range selector, then each range it offers, with the values still real
+- assertVisible:
+    id: "fitness-range"
+- assertNotVisible:
+    text: "undefined"
+- tapOn:
+    id: "fitness-range-6m"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "fitness-ctl"
+    timeout: 5000
+- assertNotVisible:
+    text: "NaN"
+- assertNotVisible:
+    text: "undefined"
+- takeScreenshot: "screenshots/fitness-metrics-range-6m"
+- tapOn:
+    id: "fitness-range-1y"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "fitness-ctl"
+    timeout: 5000
+- assertNotVisible:
+    text: "NaN"
+- assertNotVisible:
+    text: "undefined"
+- takeScreenshot: "screenshots/fitness-metrics-range-1y"
+- tapOn:
+    id: "fitness-range-3m"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "fitness-ctl"
+    timeout: 5000
+- assertNotVisible:
+    text: "NaN"
+- assertNotVisible:
+    text: "undefined"
+- takeScreenshot: "screenshots/fitness-metrics-range-3m"
+
 # Scroll down to form zone chart area
 - swipe:
     start: 50%, 75%
@@ -50,5 +94,22 @@ tags:
     optional: true
 
 - takeScreenshot: "screenshots/fitness-form-zone-and-dots"
+
+# Scroll to the wellness trends chart
+- scrollUntilVisible:
+    element:
+      id: "wellness-trends-chart"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+
+- assertVisible:
+    id: "wellness-trends-chart"
+
+# Verify no NaN in wellness values
+- assertNotVisible:
+    text: "NaN"
+
+- takeScreenshot: "screenshots/fitness-wellness-trends"
 
 - takeScreenshot: "screenshots/fitness-metrics-complete"

@@ -1,9 +1,6 @@
-const {
-  withAndroidManifest,
-  AndroidConfig,
-} = require("expo/config-plugins");
-const fs = require("fs");
-const path = require("path");
+const { withAndroidManifest, AndroidConfig } = require('expo/config-plugins');
+const fs = require('fs');
+const path = require('path');
 
 /**
  * Expo config plugin that turns Android's own backup off for the app.
@@ -21,20 +18,20 @@ const path = require("path");
  */
 
 const DOMAINS = [
-  "root",
-  "file",
-  "database",
-  "sharedpref",
-  "external",
-  "device_root",
-  "device_file",
-  "device_database",
-  "device_sharedpref",
+  'root',
+  'file',
+  'database',
+  'sharedpref',
+  'external',
+  'device_root',
+  'device_file',
+  'device_database',
+  'device_sharedpref',
 ];
 
-const EXCLUDE_ALL = DOMAINS.map(
-  (domain) => `    <exclude domain="${domain}" path="." />`
-).join("\n");
+const EXCLUDE_ALL = DOMAINS.map((domain) => `    <exclude domain="${domain}" path="." />`).join(
+  '\n'
+);
 
 const DATA_EXTRACTION_RULES = `<?xml version="1.0" encoding="utf-8"?>
 <!-- Veloq carries nothing in Android's backup or device transfer -->
@@ -53,39 +50,24 @@ ${EXCLUDE_ALL}
  * backup agent and the Android 11 rules a previous configuration named.
  */
 function configureManifest(mainApplication) {
-  mainApplication.$["android:allowBackup"] = "false";
-  mainApplication.$["android:dataExtractionRules"] =
-    "@xml/veloq_data_extraction_rules";
-  delete mainApplication.$["android:fullBackupContent"];
-  delete mainApplication.$["android:backupAgent"];
-  delete mainApplication.$["android:fullBackupOnly"];
+  mainApplication.$['android:allowBackup'] = 'false';
+  mainApplication.$['android:dataExtractionRules'] = '@xml/veloq_data_extraction_rules';
+  delete mainApplication.$['android:fullBackupContent'];
+  delete mainApplication.$['android:backupAgent'];
+  delete mainApplication.$['android:fullBackupOnly'];
 }
 
 /** Write the rules file into an `res/xml` directory, creating it if needed. */
 function writeRules(resDir) {
   fs.mkdirSync(resDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(resDir, "veloq_data_extraction_rules.xml"),
-    DATA_EXTRACTION_RULES
-  );
+  fs.writeFileSync(path.join(resDir, 'veloq_data_extraction_rules.xml'), DATA_EXTRACTION_RULES);
 }
 
 function withAndroidBackup(config) {
   config = withAndroidManifest(config, async (mod) => {
-    writeRules(
-      path.join(
-        mod.modRequest.platformProjectRoot,
-        "app",
-        "src",
-        "main",
-        "res",
-        "xml"
-      )
-    );
+    writeRules(path.join(mod.modRequest.platformProjectRoot, 'app', 'src', 'main', 'res', 'xml'));
 
-    configureManifest(
-      AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults)
-    );
+    configureManifest(AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults));
 
     return mod;
   });

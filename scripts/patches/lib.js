@@ -13,6 +13,8 @@
 //   hash       the sha256 of the shipped source of `file`
 //   file       the edited file, relative to the package
 //   edits      [shipped, patched] pairs, each applied once
+//   superseded earlier `edits` lists, so a package patched by an earlier revision is read back
+//              to what it ships and brought to the current one
 //   extraFiles files the patch adds, { file, source }
 const fs = require('node:fs');
 const path = require('node:path');
@@ -38,20 +40,27 @@ function definePatch(spec) {
     );
 
   /** The source with the patch taken out, which is what the package ships. */
-  const unpatchSource = (source) =>
-    edits.reduce(
+  const unpatchWith = (list, source) =>
+    list.reduce(
       (text, [shipped, patched]) =>
         text.includes(patched) ? text.replace(patched, shipped) : text,
       source
     );
+  const unpatchSource = (source) =>
+    [...(spec.superseded ?? []), edits].reduce((text, list) => unpatchWith(list, text), source);
 
   function patchSource(source, expectedHash = spec.hash) {
     if (hash(source) === expectedHash) return patchOriginal(source);
     const original = unpatchSource(source);
-    if (hash(original) !== expectedHash || patchOriginal(original) !== source) {
-      throw new Error(changed);
-    }
-    return source;
+    if (hash(original) !== expectedHash) throw new Error(changed);
+    const current = patchOriginal(original);
+    if (current === source) return source;
+    const earlier = (spec.superseded ?? []).some(
+      (list) =>
+        list.reduce((text, [from, to]) => replaceOnce(text, from, to, changed), original) === source
+    );
+    if (!earlier) throw new Error(changed);
+    return current;
   }
 
   function applyPatch(root, check = false, expectedHash = spec.hash) {

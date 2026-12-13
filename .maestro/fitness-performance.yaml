@@ -1,6 +1,5 @@
-# Power Curve Chart Tests
-# Tests the power curve display on fitness screen
-# (Power curves migrated from stats to fitness tab)
+# Fitness Performance Page
+# The power curve, the season curve card and the sport toggles.
 
 appId: ${APP_ID}
 tags:
@@ -13,7 +12,12 @@ tags:
 - runFlow:
     file: helpers/navigate-to-fitness.yaml
 
-# The curves and season bests are on the performance page.
+- extendedWaitUntil:
+    visible:
+      id: "fitness-screen"
+    timeout: 10000
+
+# The curves and the sport toggles are on the performance page.
 - tapOn:
     id: "tab-performance"
 
@@ -29,6 +33,37 @@ tags:
 - tapOn:
     id: "fitness-sport-toggle-Cycling"
 
+# Each sport and back to cycling, the toggles share one row
+- tapOn:
+    id: "fitness-sport-toggle-Running"
+
+- assertVisible:
+    id: "fitness-screen"
+
+- assertNotVisible:
+    text: "NaN"
+    optional: true
+
+- takeScreenshot: "screenshots/fitness-sport-running"
+
+- tapOn:
+    id: "fitness-sport-toggle-Swimming"
+
+- assertVisible:
+    id: "fitness-screen"
+
+- assertNotVisible:
+    text: "NaN"
+    optional: true
+
+- takeScreenshot: "screenshots/fitness-sport-swimming"
+
+- tapOn:
+    id: "fitness-sport-toggle-Cycling"
+
+- assertVisible:
+    id: "fitness-screen"
+
 - scrollUntilVisible:
     element:
       id: "fitness-performance-curve"
@@ -36,6 +71,8 @@ tags:
     timeout: 10000
     speed: 40
     centerElement: true
+
+- takeScreenshot: "screenshots/fitness-performance-header"
 
 # The curve draws a placeholder until its stored body is read, and a scroll
 # that starts before then runs past the chart it is looking for.
@@ -59,4 +96,7 @@ tags:
 - assertVisible:
     id: "power-curve-watts"
 
-- takeScreenshot: "screenshots/power-curve-complete"
+- assertNotVisible:
+    text: "NaN"
+
+- takeScreenshot: "screenshots/fitness-performance-complete"

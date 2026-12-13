@@ -7,12 +7,12 @@
  * and the wake drops its record for a device that is gone.
  */
 
-import { reportFault, errorName, type PushPath } from "./faults";
-import { isUnregistered, pushRefusal, type ExpoOutcome } from "./pushReceipts";
+import { reportFault, errorName, type PushPath } from './faults';
+import { isUnregistered, pushRefusal, type ExpoOutcome } from './pushReceipts';
 
-export const EXPO_SEND_URL = "https://exp.host/--/api/v2/push/send";
+export const EXPO_SEND_URL = 'https://exp.host/--/api/v2/push/send';
 
-export type PushResult = "sent" | "unregistered" | "failed";
+export type PushResult = 'sent' | 'unregistered' | 'failed';
 
 export interface PushContext {
   path: PushPath;
@@ -38,18 +38,18 @@ export async function sendPush(
   let response: Response;
   try {
     response = await fetch(EXPO_SEND_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(message),
     });
   } catch (err) {
-    reportFault({ kind: "push_failed", path: context.path, name: errorName(err) });
-    return { outcome: "failed" };
+    reportFault({ kind: 'push_failed', path: context.path, name: errorName(err) });
+    return { outcome: 'failed' };
   }
 
   if (!response.ok) {
-    reportFault({ kind: "push_failed", path: context.path, status: response.status });
-    return { outcome: "failed" };
+    reportFault({ kind: 'push_failed', path: context.path, status: response.status });
+    return { outcome: 'failed' };
   }
 
   let ticket: ExpoOutcome | undefined;
@@ -59,14 +59,14 @@ export async function sendPush(
     // unreadable body, reported below
   }
   if (!ticket) {
-    reportFault({ kind: "push_failed", path: context.path, status: response.status });
-    return { outcome: "failed" };
+    reportFault({ kind: 'push_failed', path: context.path, status: response.status });
+    return { outcome: 'failed' };
   }
 
-  const refusal = pushRefusal("ticket", ticket, context);
+  const refusal = pushRefusal('ticket', ticket, context);
   if (refusal) {
     reportFault({
-      kind: "push_refused",
+      kind: 'push_refused',
       path: context.path,
       code: refusal.error,
       stage: refusal.stage,
@@ -74,7 +74,7 @@ export async function sendPush(
       legacy: refusal.legacy,
     });
   }
-  if (isUnregistered(ticket)) return { outcome: "unregistered" };
-  if (ticket.status === "ok") return { outcome: "sent", ticketId: ticket.id };
-  return { outcome: "failed" };
+  if (isUnregistered(ticket)) return { outcome: 'unregistered' };
+  if (ticket.status === 'ok') return { outcome: 'sent', ticketId: ticket.id };
+  return { outcome: 'failed' };
 }

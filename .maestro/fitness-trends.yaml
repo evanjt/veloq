@@ -1,5 +1,5 @@
-# Fitness Curves and Zones Test
-# Tests: power/pace curves, zone distribution, season bests, FTP trend, decoupling
+# Fitness Trends Page
+# The zones, the eFTP trend, thresholds and decoupling, drawn as open cards with no press.
 
 appId: ${APP_ID}
 tags:
@@ -17,26 +17,19 @@ tags:
       id: "fitness-screen"
     timeout: 10000
 
-# The curve is on the performance page.
-- tapOn:
-    id: "tab-performance"
-
-# The curve is a plain card, so it is in view without opening anything.
-- scrollUntilVisible:
-    element:
-      id: "fitness-performance-curve"
-    direction: DOWN
-    timeout: 15000
-    speed: 40
-
-- takeScreenshot: "screenshots/fitness-performance-header"
-
-# Zones, the eFTP trend, thresholds and decoupling are on the trends page, as open cards.
-# Their charts are drawn without a press, so the flow scrolls to each card and never taps it.
 - tapOn:
     id: "tab-trends"
+- extendedWaitUntil:
+    visible:
+      id: "fitness-section-zones"
+    timeout: 10000
 
-# Bring the trends section into view
+# The zone charts are in the card body, so the page shows them without a press.
+- assertVisible:
+    id: "zone-bar-2"
+
+- takeScreenshot: "screenshots/fitness-trends-open-zones"
+
 - scrollUntilVisible:
     element:
       id: "fitness-section-trends"
@@ -47,7 +40,6 @@ tags:
 
 - takeScreenshot: "screenshots/fitness-trends-header"
 
-# Scroll to threshold section (FTP trend)
 - scrollUntilVisible:
     element:
       id: "fitness-section-threshold"
@@ -58,7 +50,6 @@ tags:
 
 - takeScreenshot: "screenshots/fitness-threshold-header"
 
-# Scroll to efficiency section (decoupling)
 - scrollUntilVisible:
     element:
       id: "fitness-section-efficiency"
@@ -69,8 +60,7 @@ tags:
 
 - takeScreenshot: "screenshots/fitness-efficiency-header"
 
-# Verify no NaN anywhere
 - assertNotVisible:
     text: "NaN"
 
-- takeScreenshot: "screenshots/fitness-curves-zones-complete"
+- takeScreenshot: "screenshots/fitness-trends-complete"

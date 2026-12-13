@@ -289,6 +289,10 @@ const TILE_IOS = 'modules/veloqrs/ios';
 const TILE_ANDROID = 'modules/veloqrs/android/src/main/java/com/veloq';
 const APP_GROUP = KEYCHAIN_ACCESS_GROUP;
 
+/** A string literal in a TypeScript or JavaScript source, in either quote the formatter may write. */
+const quoted = (value: string): RegExp =>
+  new RegExp(`(["'])${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1`);
+
 // Each native push parser, and how it reads one key of the worker's data.
 const PUSH_PARSERS = [
   { file: `${PUSH}/VeloqPushPayload.swift`, read: (key: string) => `data["${key}"]` },
@@ -386,7 +390,7 @@ const CONTRACTS: Contract[] = [
     ['ACTIVITY_UPLOADED', 'ACTIVITY_ANALYZED'].map((event) => ({
       agree: `${path.basename(parser.file)} enriches ${event}, which the worker sends`,
       a: { file: parser.file, has: `"${event}"` },
-      b: { file: 'oauth-proxy/src/worker.ts', has: `"${event}"` },
+      b: { file: 'oauth-proxy/src/worker.ts', has: quoted(event) },
     }))
   ),
   {
@@ -1650,7 +1654,7 @@ const CONTRACTS: Contract[] = [
   ].map((file) => ({
     agree: `${path.basename(file)} reads the App Group the plugin entitles`,
     a: { file, has: `"${APP_GROUP}"` },
-    b: { file: 'src/plugins/with-app-groups.js', has: `"${APP_GROUP}"` },
+    b: { file: 'src/plugins/with-app-groups.js', has: quoted(APP_GROUP) },
   })),
   {
     agree: 'the widget reads the snapshot file the app module writes',
@@ -2544,7 +2548,7 @@ function engineLayoutBlocks(): Record<string, string[]> {
   return Object.fromEntries(
     [...source.matchAll(/Screen::(\w+) => (\w+_BLOCKS)\b/g)].map(([, variant, constName]) => {
       const body =
-        new RegExp(`const ${constName}: &\\[BlockSpec\\] = &\\[([\\s\\S]*?)\\];`).exec(
+        new RegExp(`const ${constName}: &\\[BlockSpec\\] =\\s*&\\[([\\s\\S]*?)\\];`).exec(
           source
         )?.[1] ?? '';
       const ids = [...body.matchAll(/\b(?:block|anchor)\("(\w+)"\)/g)].map((m) => m[1]);

@@ -59,7 +59,6 @@ import {
   seasonValueText,
   type SeasonMetric,
 } from '@/features/stats/lib/seasonValue';
-import { RangePartlyDownloadedNote } from './RangePartlyDownloadedNote';
 import { BAR_RADIUS } from '@/shared/charts/chartMarks';
 
 interface SeasonComparisonProps {
@@ -599,10 +598,6 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
           </GestureDetector>
         </View>
       </ChartSurface>
-
-      {notDownloaded ? (
-        <RangePartlyDownloadedNote testID="season-comparison-partial" style={styles.partial} />
-      ) : null}
     </View>
   );
 }
@@ -645,8 +640,5 @@ const makeStyles = () =>
     monthLabel: {
       textAlign: 'center',
       flex: 1,
-    },
-    partial: {
-      marginTop: spacing.sm,
     },
   });

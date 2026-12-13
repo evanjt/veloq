@@ -2744,6 +2744,14 @@
     "tracksDownloaded": "已下载 {{total}} 条轨迹中的 {{completed}} 条"
   },
   "time": {
+    "agoMinutes_one": "{{count}}分钟前",
+    "agoMinutes_other": "{{count}}分钟前",
+    "agoHours_one": "{{count}}小时前",
+    "agoHours_other": "{{count}}小时前",
+    "agoDays_one": "{{count}}天前",
+    "agoDays_other": "{{count}}天前",
+    "agoWeeks_one": "{{count}}周前",
+    "agoWeeks_other": "{{count}}周前",
     "asOfLastSync": "数据截至上次同步",
     "dayAtTime": "{{day}} {{time}}",
     "daysCount_one": "{{count}} 天",

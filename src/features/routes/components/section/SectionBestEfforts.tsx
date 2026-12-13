@@ -13,6 +13,7 @@ import { useMetricSystem, useTheme } from '@/shared/app';
 import { formatAttemptHeadline, type AttemptBasis } from '@/features/routes/lib/attemptBasis';
 import type { BestEffortRow } from '@/features/routes/lib/sectionBestEfforts';
 import { formatHeartRate, formatPower, formatShortDateWithYear } from '@/shared/format/format';
+import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 import { Row, Txt } from '@/shared/ui';
 import { RowGroup } from '@/shared/ui/RowGroup';
 import { Icon } from '@/shared/ui/Icon';
@@ -62,7 +63,7 @@ export function SectionBestEfforts({
           ]
             .filter((part) => part !== null)
             .join(' · ');
-          const date = formatShortDateWithYear(new Date(effort.activityDate * 1000));
+          const date = formatShortDateWithYear(wallClockSecondsToLocalDate(effort.activityDate));
           return (
             <Row
               key={effort.lapId}

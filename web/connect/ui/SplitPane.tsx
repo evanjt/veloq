@@ -62,7 +62,9 @@ export function SplitPane(props: {
       data-stack={props.stackBelow}
       data-collapsed={props.collapsed || undefined}
       data-spaced={props.spaced || undefined}
-      style={{ gridTemplateColumns: props.collapsed ? 'minmax(0, 1fr)' : `${remLength(width)} auto 1fr` }}
+      style={{
+        gridTemplateColumns: props.collapsed ? 'minmax(0, 1fr)' : `${remLength(width)} auto 1fr`,
+      }}
     >
       <div data-kit="split-pane">{props.first}</div>
       <div
@@ -80,23 +82,28 @@ export function SplitPane(props: {
           setDrag({ x: event.clientX, width });
         }}
         onPointerMove={(event: PointerEvent) => {
-          if (drag) setWidth(draggedWidth(
-              drag.width,
-              0,
-              fromScreenPx(event.clientX - drag.x, rootFontPx()),
-              minWidth,
-              maxWidth
-            ));
+          if (drag)
+            setWidth(
+              draggedWidth(
+                drag.width,
+                0,
+                fromScreenPx(event.clientX - drag.x, rootFontPx()),
+                minWidth,
+                maxWidth
+              )
+            );
         }}
         onPointerUp={(event: PointerEvent) => {
           if (!drag) return;
-          keep(draggedWidth(
+          keep(
+            draggedWidth(
               drag.width,
               0,
               fromScreenPx(event.clientX - drag.x, rootFontPx()),
               minWidth,
               maxWidth
-            ));
+            )
+          );
           setDrag(null);
         }}
         onDoubleClick={() => {

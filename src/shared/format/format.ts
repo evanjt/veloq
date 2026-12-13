@@ -588,7 +588,8 @@ const WEEK_MS = 7 * DAY_MS;
 
 /**
  * How long before the clock an instant was, in the app language: minutes under an
- * hour, hours under a day, days under two weeks, then weeks. The instant is epoch
+ * hour, hours under a day, days under two weeks, then weeks, from the app's own
+ * strings because Hermes has no `Intl.RelativeTimeFormat`. The instant is epoch
  * seconds, as the engine sends a start, and the clock is epoch milliseconds, passed
  * in so the words do not read the wall clock. An instant after the clock reads as
  * no time ago.
@@ -599,11 +600,10 @@ const WEEK_MS = 7 * DAY_MS;
  */
 export function formatTimeSince(atSeconds: number, nowMs: number): string {
   const age = Math.max(0, nowMs - atSeconds * 1000);
-  const words = new Intl.RelativeTimeFormat(getIntlLocale(), { numeric: 'always' });
-  if (age < HOUR_MS) return words.format(-Math.floor(age / MINUTE_MS), 'minute');
-  if (age < DAY_MS) return words.format(-Math.floor(age / HOUR_MS), 'hour');
-  if (age < 2 * WEEK_MS) return words.format(-Math.floor(age / DAY_MS), 'day');
-  return words.format(-Math.floor(age / WEEK_MS), 'week');
+  if (age < HOUR_MS) return i18n.t('time.agoMinutes', { count: Math.floor(age / MINUTE_MS) });
+  if (age < DAY_MS) return i18n.t('time.agoHours', { count: Math.floor(age / HOUR_MS) });
+  if (age < 2 * WEEK_MS) return i18n.t('time.agoDays', { count: Math.floor(age / DAY_MS) });
+  return i18n.t('time.agoWeeks', { count: Math.floor(age / WEEK_MS) });
 }
 
 /** A clock time in the app language and the system's 12 or 24-hour setting, with no seconds. */

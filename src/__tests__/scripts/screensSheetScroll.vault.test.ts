@@ -102,3 +102,22 @@ it('refuses a source whose hash differs, even with the anchor intact', () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it('brings a layout patched by an earlier revision of the patch to the current one', () => {
+  const earlier = patchSource(shipped).replace(
+    'SheetScrollingChild.refresh(it, fragment.screen, ev.rawX, ev.rawY)',
+    'SheetScrollingChild.refresh(it, fragment.screen)'
+  );
+  const root = fixture(VERSION, earlier);
+  try {
+    expect(unpatchSource(earlier)).toBe(shipped);
+    expect(() => applyPatch(root, true)).toThrow('sheet scroll patch is missing');
+
+    applyPatch(root);
+
+    expect(read(root)).toBe(patchSource(shipped));
+    expect(readFileSync(finderAt(root), 'utf8')).toBe(FINDER_SOURCE);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

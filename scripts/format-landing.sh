@@ -40,8 +40,7 @@ EOF_FILES
 # once more, and a second crash is reported as the gate's failure (exit 75). An ordinary error
 # exit is the build's own.
 run_prettier() {
-  node_modules/.bin/prettier --config config/.prettierrc --ignore-path config/.prettierignore \
-    --write --log-level warn "$@"
+  node_modules/.bin/prettier --write --log-level warn "$@"
 }
 prettier_status=0
 run_prettier "$@" || prettier_status=$?

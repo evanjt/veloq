@@ -13,7 +13,7 @@
  */
 function ensureTargetDependencySections(proj) {
   const objects = proj.hash.project.objects;
-  for (const section of ["PBXTargetDependency", "PBXContainerItemProxy"]) {
+  for (const section of ['PBXTargetDependency', 'PBXContainerItemProxy']) {
     if (!objects[section]) objects[section] = {};
   }
   return proj;

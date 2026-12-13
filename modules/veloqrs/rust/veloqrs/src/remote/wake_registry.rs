@@ -256,11 +256,13 @@ struct HttpRelay {
 
 impl HttpRelay {
     fn new() -> Self {
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(RELAY_TIMEOUT_SECS))
-            .https_only(true)
-            .build()
-            .ok();
+        let client = crate::runtime::in_context(|| {
+            reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(RELAY_TIMEOUT_SECS))
+                .https_only(true)
+                .build()
+                .ok()
+        });
         Self { client }
     }
 

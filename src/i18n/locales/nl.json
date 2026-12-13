@@ -2744,6 +2744,14 @@
     "tracksDownloaded": "{{completed}} van {{total}} tracks gedownload"
   },
   "time": {
+    "agoMinutes_one": "{{count}} minuut geleden",
+    "agoMinutes_other": "{{count}} minuten geleden",
+    "agoHours_one": "{{count}} uur geleden",
+    "agoHours_other": "{{count}} uur geleden",
+    "agoDays_one": "{{count}} dag geleden",
+    "agoDays_other": "{{count}} dagen geleden",
+    "agoWeeks_one": "{{count}} week geleden",
+    "agoWeeks_other": "{{count}} weken geleden",
     "asOfLastSync": "Gegevens van de laatste synchronisatie",
     "dayAtTime": "{{day}}, {{time}}",
     "daysCount_one": "{{count}} dag",

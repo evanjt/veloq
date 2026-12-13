@@ -1,0 +1,18 @@
+# Patterns are matched against paths relative to the repository root, the
+# directory this file sits in. A bare name such as `android/` matches at any
+# depth. A pattern with a slash before its last segment is anchored to the root,
+# so a multi-segment path that should match at any depth needs a leading `**/`,
+# as in `**/src/assets/`.
+
+node_modules/
+android/
+ios/
+.expo/
+rust/
+*.lock
+*.log
+basemap*.generated.ts
+maplibreRenderer.generated.ts
+.tsbuild/
+**/web/connect/qr.ts
+webTokens.generated.ts

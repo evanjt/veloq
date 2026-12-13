@@ -54,7 +54,7 @@ export interface VisibleContent {
 }
 
 /** The channel builds from before device verification create and draw on. */
-const LEGACY_ANDROID_CHANNEL_ID = "veloq-insights";
+const LEGACY_ANDROID_CHANNEL_ID = 'veloq-insights';
 
 export function buildPushMessages(
   token: string,
@@ -63,8 +63,8 @@ export function buildPushMessages(
   platform?: string,
   legacy = false
 ): Record<string, unknown>[] {
-  const channelId = "veloq-activity";
-  const activityId = typeof data.activity_id === "string" ? data.activity_id : null;
+  const channelId = 'veloq-activity';
+  const activityId = typeof data.activity_id === 'string' ? data.activity_id : null;
   const messages: Record<string, unknown>[] = [];
   // The deep-link data rides on the visible push too. Expo forwards it in the
   // notification payload, which the device reads out of
@@ -72,24 +72,24 @@ export function buildPushMessages(
   // opens the app with no context and the athlete lands on Home.
   const tapData = activityId ? { activityId, route: `/activity/${activityId}`, ...data } : data;
 
-  if (visible && platform === "android" && legacy) {
+  if (visible && platform === 'android' && legacy) {
     messages.push({
       to: token,
       title: visible.title,
       body: visible.body,
       data: tapData,
-      priority: "high",
+      priority: 'high',
       channelId: LEGACY_ANDROID_CHANNEL_ID,
     });
   }
 
-  if (visible && platform === "ios") {
+  if (visible && platform === 'ios') {
     messages.push({
       to: token,
       title: visible.title,
       body: visible.body,
       data: tapData,
-      priority: "high",
+      priority: 'high',
       channelId,
       // APNs never invokes a Notification Service Extension without
       // `mutable-content: 1`, and that extension is the only thing iOS wakes
@@ -109,7 +109,7 @@ export function buildPushMessages(
   messages.push({
     to: token,
     data,
-    priority: platform === "ios" ? "normal" : "high",
+    priority: platform === 'ios' ? 'normal' : 'high',
     _contentAvailable: true,
   });
 

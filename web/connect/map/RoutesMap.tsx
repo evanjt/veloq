@@ -243,9 +243,9 @@ export function RoutesMap(props: {
             ? { bounds: brushedBounds }
             : footprintBounds
               ? { bounds: footprintBounds }
-            : fit?.key === key
-              ? { bounds: fit.bounds }
-              : {}
+              : fit?.key === key
+                ? { bounds: fit.bounds }
+                : {}
       }
       queries={queries}
       highlightedIds={lists && lit ? [lit] : []}

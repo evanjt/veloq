@@ -221,7 +221,7 @@ export function SectionsListHeader({
             <Button
               testID="sections-filters"
               variant="secondary"
-              size="sm"
+              size="compact"
               icon="filter-variant"
               expanded={filtersOpen}
               accessibilityLabel={t(filtersOpen ? 'feed.filter.hide' : 'feed.filter.show')}

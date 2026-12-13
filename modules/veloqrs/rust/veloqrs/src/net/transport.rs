@@ -246,6 +246,10 @@ fn shared_client() -> Result<Client, String> {
 }
 
 fn build_client(timeouts: LaneTimeouts) -> Result<Client, String> {
+    crate::runtime::in_context(|| build_client_entered(timeouts))
+}
+
+fn build_client_entered(timeouts: LaneTimeouts) -> Result<Client, String> {
     Client::builder()
         // Sends `Accept-Encoding: gzip` and decodes the body transparently.
         .gzip(true)
@@ -263,6 +267,10 @@ fn build_client(timeouts: LaneTimeouts) -> Result<Client, String> {
 static GARMIN_CLIENT: std::sync::OnceLock<Result<Client, String>> = std::sync::OnceLock::new();
 
 fn build_credential_client(https_only: bool) -> Result<Client, String> {
+    crate::runtime::in_context(|| build_credential_client_entered(https_only))
+}
+
+fn build_credential_client_entered(https_only: bool) -> Result<Client, String> {
     Client::builder()
         .gzip(true)
         .pool_max_idle_per_host(4)

@@ -198,11 +198,7 @@ async function pushOnce(
 }
 
 /** The headers that let the connect page read a wake answer, for its own origin only. */
-function pageHeaders(
-  request: Request,
-  env: LinkEnv,
-  extra: Record<string, string> = {}
-): Headers {
+function pageHeaders(request: Request, env: LinkEnv, extra: Record<string, string> = {}): Headers {
   const headers = new Headers({ Vary: 'Origin', ...extra });
   const origin = request.headers.get('Origin');
   if (origin !== null && wakeOrigins(env.WAKE_ORIGINS).includes(origin)) {

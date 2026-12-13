@@ -36,7 +36,8 @@ export function TextField(
     error?: string | null;
   }
 ) {
-  const { label, hideLabel, beside, inline, width, unit, inputRef, onChange, error, ...rest } = props;
+  const { label, hideLabel, beside, inline, width, unit, inputRef, onChange, error, ...rest } =
+    props;
   return (
     <TextInput
       {...(rest as TextInputProps)}

@@ -44,7 +44,13 @@ export function ValueGrid(props: {
       />
       <g className="grid">
         {axis.ticks.map((tick) => (
-          <line key={tick} x1={box.left} x2={box.right} y1={yOf(tick, axis, box)} y2={yOf(tick, axis, box)} />
+          <line
+            key={tick}
+            x1={box.left}
+            x2={box.right}
+            y1={yOf(tick, axis, box)}
+            y2={yOf(tick, axis, box)}
+          />
         ))}
       </g>
       <g className="axis y-axis">
@@ -54,7 +60,12 @@ export function ValueGrid(props: {
           </text>
         ))}
         {props.title && props.inline ? (
-          <text className="title" x={box.left + INLINE_INSET} y={box.top - LANE_TITLE_RISE} textAnchor="start">
+          <text
+            className="title"
+            x={box.left + INLINE_INSET}
+            y={box.top - LANE_TITLE_RISE}
+            textAnchor="start"
+          >
             {fitText(props.title, box.right - box.left - INLINE_INSET, props.measure)}
           </text>
         ) : props.title ? (

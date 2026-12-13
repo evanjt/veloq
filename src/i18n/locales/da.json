@@ -2744,6 +2744,14 @@
     "tracksDownloaded": "{{completed}} af {{total}} spor hentet"
   },
   "time": {
+    "agoMinutes_one": "{{count}} minut siden",
+    "agoMinutes_other": "{{count}} minutter siden",
+    "agoHours_one": "{{count}} time siden",
+    "agoHours_other": "{{count}} timer siden",
+    "agoDays_one": "{{count}} dag siden",
+    "agoDays_other": "{{count}} dage siden",
+    "agoWeeks_one": "{{count}} uge siden",
+    "agoWeeks_other": "{{count}} uger siden",
     "asOfLastSync": "Data fra seneste synkronisering",
     "dayAtTime": "{{day}}, {{time}}",
     "daysCount_one": "{{count}} dag",

@@ -163,13 +163,16 @@ impl TileFetcher {
                 .no_gzip()
                 .pool_idle_timeout(POOL_IDLE_TIMEOUT)
         };
-        let client = builder()
-            .build()
-            .map_err(|e| format!("tile client: {}", e))?;
-        let http2 = builder()
-            .http2_prior_knowledge()
-            .build()
-            .map_err(|e| format!("tile client: {}", e))?;
+        let (client, http2) = crate::runtime::in_context(|| {
+            let client = builder()
+                .build()
+                .map_err(|e| format!("tile client: {}", e))?;
+            let http2 = builder()
+                .http2_prior_knowledge()
+                .build()
+                .map_err(|e| format!("tile client: {}", e))?;
+            Ok::<_, String>((client, http2))
+        })?;
         Ok(Self {
             client,
             http2,

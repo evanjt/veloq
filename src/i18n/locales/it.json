@@ -2817,6 +2817,14 @@
     "tracksDownloaded": "{{completed}} di {{total}} tracce scaricate"
   },
   "time": {
+    "agoMinutes_one": "{{count}} minuto fa",
+    "agoMinutes_other": "{{count}} minuti fa",
+    "agoHours_one": "{{count}} ora fa",
+    "agoHours_other": "{{count}} ore fa",
+    "agoDays_one": "{{count}} giorno fa",
+    "agoDays_other": "{{count}} giorni fa",
+    "agoWeeks_one": "{{count}} settimana fa",
+    "agoWeeks_other": "{{count}} settimane fa",
     "asOfLastSync": "Dati dell’ultima sincronizzazione",
     "dayAtTime": "{{day}}, {{time}}",
     "daysCount_one": "{{count}} giorno",

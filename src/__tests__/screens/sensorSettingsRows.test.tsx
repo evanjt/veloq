@@ -255,6 +255,8 @@ describe('sensorSettingsRows', () => {
   });
 
   it('shows the value a connected source is sending and its age', () => {
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
     const strap: KnownSensor = { id: 'strap', name: 'Trail Strap', kinds: ['heartRate'] };
     const meter: KnownSensor = { id: 'meter', name: 'Crank meter', kinds: ['power'] };
     useSensorStore.setState({
@@ -267,8 +269,8 @@ describe('sensorSettingsRows', () => {
     });
     useRecordingStore.setState({
       latestSensor: {
-        heartrate: { value: 142.4, at: Date.now() - 3000 },
-        power: { value: 250, at: Date.now() },
+        heartrate: { value: 142.4, at: now - 3000 },
+        power: { value: 250, at: now },
         cadence: null,
         speed: null,
       },
@@ -279,6 +281,7 @@ describe('sensorSettingsRows', () => {
       'sensors.lastSample 142 bpm 3'
     );
     expect(screen.queryByTestId('sensor-live-meter-power')).toBeNull();
+    clock.mockRestore();
   });
 
   it('shows no value for a connected sensor that is not the source of its metric', () => {

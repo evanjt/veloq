@@ -19,6 +19,7 @@ export const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   headerRight: {
+    flexShrink: 1,
     alignItems: 'flex-end',
     gap: spacing.xs,
   },
@@ -37,6 +38,7 @@ export const styles = StyleSheet.create({
     borderRadius: layout.borderRadiusFull,
   },
   statusText: {
+    flexShrink: 1,
     ...typography.captionBold,
   },
   /** Everything above the bottom slot: shrinks, then scrolls, so the slot never leaves the window. */

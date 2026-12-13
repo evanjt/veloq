@@ -350,6 +350,24 @@ describe('format', () => {
         expect(formatTimeSince((NOW_MS - age) / 1000, NOW_MS)).toBe(expected);
       });
 
+      /**
+       * Scenario: Hermes on Android has no `Intl.RelativeTimeFormat`, and constructing it
+       * crashed the best efforts screen.
+       *
+       * Expected behaviour: the words come from the app's own strings, so the platform
+       * constructor is never read.
+       */
+      it('reads five hours without Intl.RelativeTimeFormat', () => {
+        const intl = Intl as unknown as Record<string, unknown>;
+        const original = intl.RelativeTimeFormat;
+        delete intl.RelativeTimeFormat;
+        try {
+          expect(formatTimeSince((NOW_MS - 5 * HOUR) / 1000, NOW_MS)).toBe('5 hours ago');
+        } finally {
+          intl.RelativeTimeFormat = original;
+        }
+      });
+
       vaultIt('reads a start after the clock as no time ago', () => {
         expect(formatTimeSince((NOW_MS + HOUR) / 1000, NOW_MS)).toBe('0 minutes ago');
       });

@@ -6,28 +6,28 @@
 // Keep these free of renderer-specific behaviour. A component test built on
 // them has to stay valid if the implementation changes underneath.
 
-const React = require("react");
-const { View } = require("react-native");
+const React = require('react');
+const { View } = require('react-native');
 const {
   mockViewWithHandle,
   mockSkia,
   viewProps,
-} = require("../src/__tests__/__shared__/nativeViewStandIns");
+} = require('../src/__tests__/__shared__/nativeViewStandIns');
 
 // A glyph renders a Text on device, which takes the accessibility props it is
 // given, so the icon mock keeps them and a test can tell a hidden glyph from a
 // read one.
 const ICON_ACCESSIBILITY_PROPS = [
-  "accessible",
-  "accessibilityElementsHidden",
-  "accessibilityLabel",
-  "accessibilityRole",
-  "importantForAccessibility",
+  'accessible',
+  'accessibilityElementsHidden',
+  'accessibilityLabel',
+  'accessibilityRole',
+  'importantForAccessibility',
 ];
 
 function mockIcon(displayName) {
   const Component = React.forwardRef(function MockIcon(props, ref) {
-    const forwarded = viewProps(props, "icon");
+    const forwarded = viewProps(props, 'icon');
     for (const key of ICON_ACCESSIBILITY_PROPS) {
       if (props[key] !== undefined) forwarded[key] = props[key];
     }
@@ -39,25 +39,25 @@ function mockIcon(displayName) {
 
 // The icon set loads its font through expo-font and expo-asset on mount, and
 // under Jest the asset registry holds no font, so a mounted icon throws.
-jest.mock("@expo/vector-icons", () => {
+jest.mock('@expo/vector-icons', () => {
   const iconSets = [
-    "AntDesign",
-    "Entypo",
-    "EvilIcons",
-    "Feather",
-    "FontAwesome",
-    "FontAwesome5",
-    "FontAwesome6",
-    "Fontisto",
-    "Foundation",
-    "Ionicons",
-    "MaterialCommunityIcons",
-    "MaterialIcons",
-    "Octicons",
-    "SimpleLineIcons",
-    "Zocial",
+    'AntDesign',
+    'Entypo',
+    'EvilIcons',
+    'Feather',
+    'FontAwesome',
+    'FontAwesome5',
+    'FontAwesome6',
+    'Fontisto',
+    'Foundation',
+    'Ionicons',
+    'MaterialCommunityIcons',
+    'MaterialIcons',
+    'Octicons',
+    'SimpleLineIcons',
+    'Zocial',
   ];
-  const exports = { createIconSet: () => mockIcon("Icon") };
+  const exports = { createIconSet: () => mockIcon('Icon') };
   for (const name of iconSets) {
     exports[name] = mockIcon(name);
   }
@@ -65,13 +65,13 @@ jest.mock("@expo/vector-icons", () => {
 });
 
 // The one icon set Paper loads by its own path, for the icons its fields draw.
-jest.mock("@expo/vector-icons/MaterialCommunityIcons", () => ({
+jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => ({
   __esModule: true,
-  default: mockIcon("MaterialCommunityIcons"),
+  default: mockIcon('MaterialCommunityIcons'),
 }));
 
-jest.mock("react-native-webview", () => ({
-  WebView: mockViewWithHandle("WebView", "webview", () => ({
+jest.mock('react-native-webview', () => ({
+  WebView: mockViewWithHandle('WebView', 'webview', () => ({
     injectJavaScript: jest.fn(),
     postMessage: jest.fn(),
     reload: jest.fn(),
@@ -84,7 +84,7 @@ jest.mock("react-native-webview", () => ({
 // shimmer loads the native NitroModules binding and fails to start. The stub
 // reports a store that is not connected, which is what `useDonation` treats as
 // "tipping unavailable".
-jest.mock("react-native-iap", () => ({
+jest.mock('react-native-iap', () => ({
   useIAP: () => ({
     connected: false,
     products: [],
@@ -92,8 +92,7 @@ jest.mock("react-native-iap", () => ({
     requestPurchase: jest.fn().mockResolvedValue(undefined),
     finishTransaction: jest.fn().mockResolvedValue(undefined),
   }),
-  ErrorCode: { UserCancelled: "user-cancelled" },
+  ErrorCode: { UserCancelled: 'user-cancelled' },
 }));
 
-jest.mock("@shopify/react-native-skia", () => mockSkia());
-
+jest.mock('@shopify/react-native-skia', () => mockSkia());

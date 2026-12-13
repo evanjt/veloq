@@ -3,26 +3,16 @@
 // compares the ones selected. The range, sports, sort, selection and comparison live in the hash.
 // The week and wellness figures are the Fitness page's, so none sits above the list.
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ParseKeys } from "i18next";
-import { useTranslation } from "react-i18next";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ParseKeys } from 'i18next';
+import { useTranslation } from 'react-i18next';
 
-import { rootFontPx } from "../ui/rootSize";
-import { CompareSummary } from "../CompareSummary";
-import { EXPORT_HREF, IMPORT_EXPORT_HREF } from "../library";
-import {
-  compareOverflow,
-  compareSet,
-} from "../compare";
-import {
-  clock,
-  dayTextOf,
-  distanceUnit,
-  km,
-  kmh,
-  metresOfDistance,
-} from "../format";
-import { useSportName } from "../names";
+import { rootFontPx } from '../ui/rootSize';
+import { CompareSummary } from '../CompareSummary';
+import { EXPORT_HREF, IMPORT_EXPORT_HREF } from '../library';
+import { compareOverflow, compareSet } from '../compare';
+import { clock, dayTextOf, distanceUnit, km, kmh, metresOfDistance } from '../format';
+import { useSportName } from '../names';
 import {
   feedLabelTotalsAsk,
   feedTotalsAsk,
@@ -32,36 +22,30 @@ import {
   type FeedFilters,
   type FeedFlag,
   type SportFamily,
-} from "../link";
-import { totalsByColumn, type FigureTotal } from "../feedTotals";
-import { labelGroups, useGroupRows } from "../feedGroups";
-import { sportMark } from "../preview";
-import { go, queryValue, replaceRoute, type Route } from "../router";
-import {
-  collectMatching,
-  useDetails,
-  useFeed,
-  type Card,
-  type Detail,
-} from "../feedReads";
-import { Preview } from "../ObjectPreview";
-import { SavedViews } from "../ViewsControl";
-import { boundsOf } from "../period";
-import { ReadNotice } from "../shell/StatePanes";
-import { useQueries, useRead, type Read } from "../useRead";
-import { useFetchAgain } from "../useFetchAgain";
-import { attentionOf, needsAttention, stillNeeding } from "../feedAttention";
-import { openAddress, usePageActionsRegistered } from "../paletteActions";
-import { useRoving } from "../ui/roving";
+} from '../link';
+import { totalsByColumn, type FigureTotal } from '../feedTotals';
+import { labelGroups, useGroupRows } from '../feedGroups';
+import { sportMark } from '../preview';
+import { go, queryValue, replaceRoute, type Route } from '../router';
+import { collectMatching, useDetails, useFeed, type Card, type Detail } from '../feedReads';
+import { Preview } from '../ObjectPreview';
+import { SavedViews } from '../ViewsControl';
+import { boundsOf } from '../period';
+import { ReadNotice } from '../shell/StatePanes';
+import { useQueries, useRead, type Read } from '../useRead';
+import { useFetchAgain } from '../useFetchAgain';
+import { attentionOf, needsAttention, stillNeeding } from '../feedAttention';
+import { openAddress, usePageActionsRegistered } from '../paletteActions';
+import { useRoving } from '../ui/roving';
 import {
   selectionEntries,
   selectionKeyAction,
   selectionPaletteActions,
   selectionShortcuts,
-} from "../selectionActions";
-import { inField } from "../router";
-import { readShortcutsOn, registerShortcuts } from "../shortcuts";
-import { useActivityBulkActions } from "../useActivityBulkActions";
+} from '../selectionActions';
+import { inField } from '../router';
+import { readShortcutsOn, registerShortcuts } from '../shortcuts';
+import { useActivityBulkActions } from '../useActivityBulkActions';
 import {
   COLUMNS,
   defaultHiddenColumns,
@@ -79,7 +63,7 @@ import {
   nextFeedSort,
   type ColumnKey,
   type FeedQuery,
-} from "../table";
+} from '../table';
 import {
   Badge,
   Button,
@@ -96,22 +80,22 @@ import {
   type RowGroup,
   PageHeader,
   PreviewFrame,
-} from "../ui";
-import { PeriodPicker } from "../ui/PeriodPicker";
-import { useTableLabels } from "../tableLabels";
-import { filterCount } from "../ui/filterText";
-import { tableFileName } from "../ui/tableCsv";
-import { useFilterDraft, useLastAnswered } from "../useFilterDraft";
-import type { PageProps } from "./types";
+} from '../ui';
+import { PeriodPicker } from '../ui/PeriodPicker';
+import { useTableLabels } from '../tableLabels';
+import { filterCount } from '../ui/filterText';
+import { tableFileName } from '../ui/tableCsv';
+import { useFilterDraft, useLastAnswered } from '../useFilterDraft';
+import type { PageProps } from './types';
 
 const FAMILIES: [family: SportFamily, label: ParseKeys][] = [
-  ["ride", "connectPage.families.ride"],
-  ["run", "connectPage.families.run"],
-  ["winter", "connectPage.families.winter"],
-  ["water", "connectPage.families.water"],
-  ["foot", "connectPage.families.foot"],
-  ["strength", "connectPage.families.strength"],
-  ["other", "connectPage.families.other"],
+  ['ride', 'connectPage.families.ride'],
+  ['run', 'connectPage.families.run'],
+  ['winter', 'connectPage.families.winter'],
+  ['water', 'connectPage.families.water'],
+  ['foot', 'connectPage.families.foot'],
+  ['strength', 'connectPage.families.strength'],
+  ['other', 'connectPage.families.other'],
 ];
 
 /** How long the pointer rests on a row before the detail pane previews it. */
@@ -121,16 +105,14 @@ export function FeedPage({ route }: PageProps) {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const feedState = readFeedQuery(route);
   const needle = feedState.search.trim();
-  const familiesKey = feedState.families.join(",");
-  const shownId = queryValue(route, "id") ?? previewId;
+  const familiesKey = feedState.families.join(',');
+  const shownId = queryValue(route, 'id') ?? previewId;
   const { minDistance, maxDistance, minMovingTime, maxMovingTime } = feedState;
   const filtersKey = JSON.stringify(feedState.filters);
 
   const filter = useMemo<FeedFilter>(() => {
     const { oldestTs, newestTs } = boundsOf(feedState.range, new Date());
-    const families = familiesKey
-      ? (familiesKey.split(",") as SportFamily[])
-      : [];
+    const families = familiesKey ? (familiesKey.split(',') as SportFamily[]) : [];
     return {
       families,
       needle,
@@ -154,7 +136,7 @@ export function FeedPage({ route }: PageProps) {
     maxMovingTime,
     filtersKey,
   ]);
-  const feed = useFeed(filter, queryValue(route, "id"));
+  const feed = useFeed(filter, queryValue(route, 'id'));
   const details = useDetails([...(shownId ? [shownId] : []), ...feedState.ids]);
 
   return (
@@ -200,10 +182,7 @@ function Library(props: {
   // selection is kept here and follows the hash when the address changes the compared rows.
   const [selected, setSelected] = useState<string[]>(props.query.ids);
   const [seenIds, setSeenIds] = useState(props.query.ids);
-  if (
-    seenIds !== props.query.ids &&
-    seenIds.join() !== props.query.ids.join()
-  ) {
+  if (seenIds !== props.query.ids && seenIds.join() !== props.query.ids.join()) {
     setSeenIds(props.query.ids);
     if (
       compareSet(selected)
@@ -219,11 +198,9 @@ function Library(props: {
     .filter((row): row is Card => row !== undefined);
   const comparing = compared.length >= 2;
   // Before any row is pointed at, the newest activity is the one previewed.
-  const card =
-    props.cards.find((row) => row.id === props.shownId) ?? props.cards[0];
+  const card = props.cards.find((row) => row.id === props.shownId) ?? props.cards[0];
   // A grouped table lists rows the flat list may not hold, so the row pointed at is previewed as is.
-  const previewed =
-    props.query.groupBy === "label" && props.shownId ? props.shownId : card?.id;
+  const previewed = props.query.groupBy === 'label' && props.shownId ? props.shownId : card?.id;
   // Until the first page answers, a count or chip would read as a zero the phone never gave.
   const answered = props.first.data !== undefined;
   // A new filter's rows are on their way: the table, and the field in its toolbar, stay mounted
@@ -251,18 +228,18 @@ function Library(props: {
               location.hash = IMPORT_EXPORT_HREF;
             }}
           >
-            {t("connectPage.library.import")}
+            {t('connectPage.library.import')}
           </Button>
         }
         views={<SavedViews route={props.route} />}
         more={{
-          label: t("connectPage.table.more"),
-          trigger: t("connectPage.table.more"),
+          label: t('connectPage.table.more'),
+          trigger: t('connectPage.table.more'),
           groups: {
             files: [
               {
-                id: "export",
-                label: t("connectPage.library.exportWhole"),
+                id: 'export',
+                label: t('connectPage.library.exportWhole'),
                 onSelect: () => {
                   location.hash = EXPORT_HREF;
                 },
@@ -284,37 +261,27 @@ function Library(props: {
               selected={selected}
               onSelect={setSelected}
             />
-            {props.more && props.query.groupBy !== "label" ? (
+            {props.more && props.query.groupBy !== 'label' ? (
               <MoreButton onMore={props.onMore} />
             ) : null}
           </>
         ) : props.first.error ? (
           <ReadNotice
             error={props.first.error}
-            subject={t("connectPage.read.subject.library")}
+            subject={t('connectPage.read.subject.library')}
             onRetry={props.first.retry}
           />
         ) : (
-          <Skeleton
-            shape="rows"
-            tall
-            lines={5}
-            label={t("connectPage.read.loading")}
-          />
+          <Skeleton shape="rows" tall lines={5} label={t('connectPage.read.loading')} />
         )}
       </div>
-      <PreviewFrame
-        id="detail-pane"
-        label={t("connectPage.library.detailLabel")}
-      >
+      <PreviewFrame id="detail-pane" label={t('connectPage.library.detailLabel')}>
         {comparing ? (
           <>
             <CompareSummary
               cards={compared}
               details={props.details}
-              dropped={props.cards
-                .filter((row) => dropped.includes(row.id))
-                .map((row) => row.name)}
+              dropped={props.cards.filter((row) => dropped.includes(row.id)).map((row) => row.name)}
             />
           </>
         ) : previewed ? (
@@ -329,14 +296,14 @@ function Library(props: {
 
 /** Point the feed at a state, keeping the screen. */
 function goFeed(query: FeedQuery) {
-  go({ screen: "activities", id: null, query: feedQuery(query) });
+  go({ screen: 'activities', id: null, query: feedQuery(query) });
 }
 
 const SECONDS_PER_MINUTE = 60;
 
 /** A bound as the text its field shows, in the field's unit to one decimal. */
 function boundText(value: number | null, perUnit: number): string {
-  return value === null ? "" : String(Math.round((value / perUnit) * 10) / 10);
+  return value === null ? '' : String(Math.round((value / perUnit) * 10) / 10);
 }
 
 /**
@@ -360,17 +327,12 @@ function BoundField({
   signed?: boolean;
   onCommit: (value: number | null) => void;
 }) {
-  const [draft, setDraft] = useFilterDraft(
-    boundText(value, perUnit),
-    (text) => {
-      const typed = Number(text.trim().replace(",", "."));
-      onCommit(
-        text.trim() !== "" && Number.isFinite(typed) && (signed || typed > 0)
-          ? typed * perUnit
-          : null,
-      );
-    },
-  );
+  const [draft, setDraft] = useFilterDraft(boundText(value, perUnit), (text) => {
+    const typed = Number(text.trim().replace(',', '.'));
+    onCommit(
+      text.trim() !== '' && Number.isFinite(typed) && (signed || typed > 0) ? typed * perUnit : null
+    );
+  });
   return (
     <TextField
       label={label}
@@ -384,11 +346,8 @@ function BoundField({
 }
 
 /** The library's extreme in the field's unit, as the placeholder of an empty field. */
-function boundPlaceholder(
-  value: number | null | undefined,
-  perUnit: number,
-): string {
-  return value == null ? "" : String(Math.round((value / perUnit) * 10) / 10);
+function boundPlaceholder(value: number | null | undefined, perUnit: number): string {
+  return value == null ? '' : String(Math.round((value / perUnit) * 10) / 10);
 }
 
 /**
@@ -408,17 +367,17 @@ function FilterRow({
   total: number | undefined;
 }) {
   const { t } = useTranslation();
-  const bounds = useRead("feed.filterBounds", { unused: null }).data;
-  const library = useRead("labels.list", { unused: null }).data;
+  const bounds = useRead('feed.filterBounds', { unused: null }).data;
+  const library = useRead('labels.list', { unused: null }).data;
   const noLabels = library !== undefined && library.labels.length === 0;
   const perDistanceUnit = metresOfDistance(1);
   const unit = distanceUnit();
   const [draft, setDraft] = useFilterDraft(query.search, (search) =>
     replaceRoute({
-      screen: "activities",
+      screen: 'activities',
       id: null,
       query: feedQuery({ ...query, search }),
-    }),
+    })
   );
   const filters = useRef<HTMLDivElement>(null);
   useRoving(filters);
@@ -427,17 +386,13 @@ function FilterRow({
       <div className="feed-filter">
         <ListFilter
           id="search"
-          label={t("connectPage.filter.activities")}
+          label={t('connectPage.filter.activities')}
           landmark={false}
-          clearLabel={t("connectPage.filter.clear")}
+          clearLabel={t('connectPage.filter.clear')}
           value={draft}
           onChange={setDraft}
-          count={
-            matched === undefined || total === undefined
-              ? null
-              : filterCount(matched, total)
-          }
-          countText={(count) => t("connectPage.filter.count", count)}
+          count={matched === undefined || total === undefined ? null : filterCount(matched, total)}
+          countText={(count) => t('connectPage.filter.count', count)}
         />
       </div>
       <PeriodPicker
@@ -445,13 +400,12 @@ function FilterRow({
         onChange={(range) =>
           goFeed({
             ...query,
-            range:
-              range.kind === "preset" && range.id === "allTime" ? null : range,
+            range: range.kind === 'preset' && range.id === 'allTime' ? null : range,
           })
         }
       />
       {counts ? (
-        <ChipGroup label={t("connectPage.library.sportLabel")}>
+        <ChipGroup label={t('connectPage.library.sportLabel')}>
           {FAMILIES.map(([family, label]) => {
             const on = query.families.includes(family);
             return (
@@ -475,52 +429,40 @@ function FilterRow({
         </ChipGroup>
       ) : null}
       <Popover
-        label={t("connectPage.library.bounds")}
-        trigger={t("connectPage.library.addFilter")}
+        label={t('connectPage.library.bounds')}
+        trigger={t('connectPage.library.addFilter')}
         size="sm"
       >
         <div id="bounds">
           <fieldset className="bound-pair">
-            <legend>{t("connectPage.library.distance", { unit })}</legend>
+            <legend>{t('connectPage.library.distance', { unit })}</legend>
             <BoundField
-              label={t("connectPage.library.distanceMin", { unit })}
-              placeholder={boundPlaceholder(
-                bounds?.minDistance,
-                perDistanceUnit,
-              )}
+              label={t('connectPage.library.distanceMin', { unit })}
+              placeholder={boundPlaceholder(bounds?.minDistance, perDistanceUnit)}
               value={query.minDistance}
               perUnit={perDistanceUnit}
               onCommit={(minDistance) => goFeed({ ...query, minDistance })}
             />
             <BoundField
-              label={t("connectPage.library.distanceMax", { unit })}
-              placeholder={boundPlaceholder(
-                bounds?.maxDistance,
-                perDistanceUnit,
-              )}
+              label={t('connectPage.library.distanceMax', { unit })}
+              placeholder={boundPlaceholder(bounds?.maxDistance, perDistanceUnit)}
               value={query.maxDistance}
               perUnit={perDistanceUnit}
               onCommit={(maxDistance) => goFeed({ ...query, maxDistance })}
             />
           </fieldset>
           <fieldset className="bound-pair">
-            <legend>{t("connectPage.library.duration")}</legend>
+            <legend>{t('connectPage.library.duration')}</legend>
             <BoundField
-              label={t("connectPage.library.durationMin")}
-              placeholder={boundPlaceholder(
-                bounds?.minMovingTime,
-                SECONDS_PER_MINUTE,
-              )}
+              label={t('connectPage.library.durationMin')}
+              placeholder={boundPlaceholder(bounds?.minMovingTime, SECONDS_PER_MINUTE)}
               value={query.minMovingTime}
               perUnit={SECONDS_PER_MINUTE}
               onCommit={(minMovingTime) => goFeed({ ...query, minMovingTime })}
             />
             <BoundField
-              label={t("connectPage.library.durationMax")}
-              placeholder={boundPlaceholder(
-                bounds?.maxMovingTime,
-                SECONDS_PER_MINUTE,
-              )}
+              label={t('connectPage.library.durationMax')}
+              placeholder={boundPlaceholder(bounds?.maxMovingTime, SECONDS_PER_MINUTE)}
               value={query.maxMovingTime}
               perUnit={SECONDS_PER_MINUTE}
               onCommit={(maxMovingTime) => goFeed({ ...query, maxMovingTime })}
@@ -531,73 +473,70 @@ function FilterRow({
       </Popover>
       <Button
         size="sm"
-        aria-pressed={query.groupBy === "label"}
-        disabledReason={noLabels ? t("connectPage.table.groupNoLabels") : undefined}
-        onClick={() =>
-          goFeed({ ...query, groupBy: query.groupBy === "label" ? null : "label" })
-        }
+        aria-pressed={query.groupBy === 'label'}
+        disabledReason={noLabels ? t('connectPage.table.groupNoLabels') : undefined}
+        onClick={() => goFeed({ ...query, groupBy: query.groupBy === 'label' ? null : 'label' })}
       >
-        {t("connectPage.table.groupByLabel")}
+        {t('connectPage.table.groupByLabel')}
       </Button>
       <ActiveFilters query={query} />
     </div>
   );
 }
 
-type Bounds = ReturnType<typeof useRead<"feed.filterBounds">>["data"];
+type Bounds = ReturnType<typeof useRead<'feed.filterBounds'>>['data'];
 
 const FIGURE_LABELS: Record<FeedFigure, ParseKeys> = {
-  climb: "connectPage.builder.figures.climb",
-  load: "connectPage.builder.figures.load",
-  intensity: "connectPage.builder.figures.intensity",
-  averageHeartRate: "connectPage.builder.figures.averageHeartRate",
-  maxHeartRate: "connectPage.builder.figures.maxHeartRate",
-  averagePower: "connectPage.builder.figures.averagePower",
-  normalisedPower: "connectPage.builder.figures.normalisedPower",
-  averageSpeed: "connectPage.builder.figures.averageSpeed",
-  cadence: "connectPage.builder.figures.cadence",
-  calories: "connectPage.builder.figures.calories",
-  temperature: "connectPage.builder.figures.temperature",
-  elapsedTime: "connectPage.builder.figures.elapsedTime",
-  effort: "connectPage.builder.figures.effort",
-  feel: "connectPage.builder.figures.feel",
+  climb: 'connectPage.builder.figures.climb',
+  load: 'connectPage.builder.figures.load',
+  intensity: 'connectPage.builder.figures.intensity',
+  averageHeartRate: 'connectPage.builder.figures.averageHeartRate',
+  maxHeartRate: 'connectPage.builder.figures.maxHeartRate',
+  averagePower: 'connectPage.builder.figures.averagePower',
+  normalisedPower: 'connectPage.builder.figures.normalisedPower',
+  averageSpeed: 'connectPage.builder.figures.averageSpeed',
+  cadence: 'connectPage.builder.figures.cadence',
+  calories: 'connectPage.builder.figures.calories',
+  temperature: 'connectPage.builder.figures.temperature',
+  elapsedTime: 'connectPage.builder.figures.elapsedTime',
+  effort: 'connectPage.builder.figures.effort',
+  feel: 'connectPage.builder.figures.feel',
 };
 
 const FLAG_LABELS: Record<FeedFlag, ParseKeys> = {
-  indoor: "connectPage.builder.flags.indoor",
-  hasPower: "connectPage.builder.flags.hasPower",
-  hasHeartRate: "connectPage.builder.flags.hasHeartRate",
-  hasTrack: "connectPage.builder.flags.hasTrack",
-  hiddenFromHeatmap: "connectPage.builder.flags.hiddenFromHeatmap",
-  needsAttention: "connectPage.builder.flags.needsAttention",
-  labelled: "connectPage.builder.flags.labelled",
+  indoor: 'connectPage.builder.flags.indoor',
+  hasPower: 'connectPage.builder.flags.hasPower',
+  hasHeartRate: 'connectPage.builder.flags.hasHeartRate',
+  hasTrack: 'connectPage.builder.flags.hasTrack',
+  hiddenFromHeatmap: 'connectPage.builder.flags.hiddenFromHeatmap',
+  needsAttention: 'connectPage.builder.flags.needsAttention',
+  labelled: 'connectPage.builder.flags.labelled',
 };
 
 /** The field the builder is adding: a figure, the sport, the device or a flag. */
 type Field =
-  | { kind: "figure"; figure: FeedFigure }
-  | { kind: "flag"; flag: FeedFlag }
-  | { kind: "sports" }
-  | { kind: "devices" }
-  | { kind: "labels" };
+  | { kind: 'figure'; figure: FeedFigure }
+  | { kind: 'flag'; flag: FeedFlag }
+  | { kind: 'sports' }
+  | { kind: 'devices' }
+  | { kind: 'labels' };
 
 const fieldValue = (field: Field | null): string =>
   field === null
-    ? ""
-    : field.kind === "figure"
+    ? ''
+    : field.kind === 'figure'
       ? `figure:${field.figure}`
-      : field.kind === "flag"
+      : field.kind === 'flag'
         ? `flag:${field.flag}`
         : field.kind;
 
 function readField(value: string): Field | null {
-  if (value === "sports" || value === "devices" || value === "labels")
-    return { kind: value };
-  const [kind, name] = value.split(":");
+  if (value === 'sports' || value === 'devices' || value === 'labels') return { kind: value };
+  const [kind, name] = value.split(':');
   const figure = FEED_FIGURES.find((f) => f === name);
-  if (kind === "figure" && figure) return { kind: "figure", figure };
+  if (kind === 'figure' && figure) return { kind: 'figure', figure };
   const flag = FEED_FLAGS.find((f) => f === name);
-  if (kind === "flag" && flag) return { kind: "flag", flag };
+  if (kind === 'flag' && flag) return { kind: 'flag', flag };
   return null;
 }
 
@@ -605,7 +544,7 @@ function readField(value: string): Field | null {
 function withFigure(
   filters: FeedFilters,
   figure: FeedFigure,
-  change: { min?: number | null; max?: number | null },
+  change: { min?: number | null; max?: number | null }
 ): FeedFilters {
   const held = filters.figures.find((f) => f.figure === figure);
   const next = {
@@ -616,8 +555,7 @@ function withFigure(
   const others = filters.figures.filter((f) => f.figure !== figure);
   return {
     ...filters,
-    figures:
-      next.min === null && next.max === null ? others : [...others, next],
+    figures: next.min === null && next.max === null ? others : [...others, next],
   };
 }
 
@@ -625,13 +563,7 @@ function withFigure(
  * The builder: pick a field, then give it a range, a value from the library's own list or a flag
  * state. A range commits once typing pauses; a value or a flag state commits at the choice.
  */
-function FilterBuilder({
-  query,
-  bounds,
-}: {
-  query: FeedQuery;
-  bounds: Bounds;
-}) {
+function FilterBuilder({ query, bounds }: { query: FeedQuery; bounds: Bounds }) {
   const { t } = useTranslation();
   const [field, setField] = useState<Field | null>(null);
   const { filters } = query;
@@ -640,28 +572,28 @@ function FilterBuilder({
     ? FEED_FIGURES.filter((f) => bounds.figures.some((b) => b.figure === f))
     : FEED_FIGURES;
   const options = [
-    { value: "", label: t("connectPage.builder.choose") },
+    { value: '', label: t('connectPage.builder.choose') },
     ...offered.map((f) => ({
-      value: fieldValue({ kind: "figure", figure: f }),
+      value: fieldValue({ kind: 'figure', figure: f }),
       label: t(FIGURE_LABELS[f]),
     })),
-    { value: "sports", label: t("connectPage.builder.sport") },
-    { value: "devices", label: t("connectPage.builder.device") },
-    { value: "labels", label: t("connectPage.builder.label") },
+    { value: 'sports', label: t('connectPage.builder.sport') },
+    { value: 'devices', label: t('connectPage.builder.device') },
+    { value: 'labels', label: t('connectPage.builder.label') },
     ...FEED_FLAGS.map((f) => ({
-      value: fieldValue({ kind: "flag", flag: f }),
+      value: fieldValue({ kind: 'flag', flag: f }),
       label: t(FLAG_LABELS[f]),
     })),
   ];
   return (
     <div id="filter-builder">
       <Select
-        label={t("connectPage.builder.field")}
+        label={t('connectPage.builder.field')}
         value={fieldValue(field)}
         options={options}
         onChange={(value) => setField(readField(value))}
       />
-      {field?.kind === "figure" ? (
+      {field?.kind === 'figure' ? (
         <FigureBounds
           key={field.figure}
           figure={field.figure}
@@ -670,34 +602,32 @@ function FilterBuilder({
           onChange={set}
         />
       ) : null}
-      {field?.kind === "sports" ||
-      field?.kind === "devices" ||
-      field?.kind === "labels" ? (
+      {field?.kind === 'sports' || field?.kind === 'devices' || field?.kind === 'labels' ? (
         <ValuePicker
           key={field.kind}
           kind={field.kind}
           filters={filters}
           facets={
-            (field.kind === "sports"
+            (field.kind === 'sports'
               ? bounds?.sports
-              : field.kind === "devices"
+              : field.kind === 'devices'
                 ? bounds?.devices
                 : bounds?.labels) ?? []
           }
           onChange={set}
         />
       ) : null}
-      {field?.kind === "flag" ? (
+      {field?.kind === 'flag' ? (
         <Select
           key={field.flag}
-          label={t("connectPage.builder.state", {
+          label={t('connectPage.builder.state', {
             name: t(FLAG_LABELS[field.flag]),
           })}
           value={flagState(filters, field.flag)}
           options={[
-            { value: "", label: t("connectPage.builder.either") },
-            { value: "1", label: t("connectPage.builder.yes") },
-            { value: "0", label: t("connectPage.builder.no") },
+            { value: '', label: t('connectPage.builder.either') },
+            { value: '1', label: t('connectPage.builder.yes') },
+            { value: '0', label: t('connectPage.builder.no') },
           ]}
           onChange={(value) => set(withFlag(filters, field.flag, value))}
         />
@@ -708,18 +638,14 @@ function FilterBuilder({
 
 const flagState = (filters: FeedFilters, flag: FeedFlag): string => {
   const held = filters.flags.find((f) => f.flag === flag);
-  return held ? (held.wanted ? "1" : "0") : "";
+  return held ? (held.wanted ? '1' : '0') : '';
 };
 
-function withFlag(
-  filters: FeedFilters,
-  flag: FeedFlag,
-  state: string,
-): FeedFilters {
+function withFlag(filters: FeedFilters, flag: FeedFlag, state: string): FeedFilters {
   const others = filters.flags.filter((f) => f.flag !== flag);
   return {
     ...filters,
-    flags: state === "" ? others : [...others, { flag, wanted: state === "1" }],
+    flags: state === '' ? others : [...others, { flag, wanted: state === '1' }],
   };
 }
 
@@ -742,7 +668,7 @@ function FigureBounds({
     <fieldset className="bound-pair">
       <legend>{name}</legend>
       <BoundField
-        label={t("connectPage.builder.min", { name })}
+        label={t('connectPage.builder.min', { name })}
         placeholder={boundPlaceholder(range?.min, 1)}
         value={held?.min ?? null}
         perUnit={1}
@@ -750,7 +676,7 @@ function FigureBounds({
         onCommit={(min) => onChange(withFigure(filters, figure, { min }))}
       />
       <BoundField
-        label={t("connectPage.builder.max", { name })}
+        label={t('connectPage.builder.max', { name })}
         placeholder={boundPlaceholder(range?.max, 1)}
         value={held?.max ?? null}
         perUnit={1}
@@ -762,7 +688,7 @@ function FigureBounds({
 }
 
 /** The option that picks no label, which no label can spell: a control character. */
-const NO_LABEL = "\u0000none";
+const NO_LABEL = '\u0000none';
 
 function ValuePicker({
   kind,
@@ -770,7 +696,7 @@ function ValuePicker({
   facets,
   onChange,
 }: {
-  kind: "sports" | "devices" | "labels";
+  kind: 'sports' | 'devices' | 'labels';
   filters: FeedFilters;
   facets: readonly { value: string; count: number }[];
   onChange: (next: FeedFilters) => void;
@@ -778,24 +704,22 @@ function ValuePicker({
   const { t } = useTranslation();
   const held = filters[kind];
   const label = t(
-    kind === "sports"
-      ? "connectPage.builder.sport"
-      : kind === "devices"
-        ? "connectPage.builder.device"
-        : "connectPage.builder.label",
+    kind === 'sports'
+      ? 'connectPage.builder.sport'
+      : kind === 'devices'
+        ? 'connectPage.builder.device'
+        : 'connectPage.builder.label'
   );
   // A label is also narrowed to none: the label flag, not wanted.
-  const unlabelled = filters.flags.some(
-    (f) => f.flag === "labelled" && !f.wanted,
-  );
+  const unlabelled = filters.flags.some((f) => f.flag === 'labelled' && !f.wanted);
   return (
     <Select
       label={label}
       value=""
       options={[
-        { value: "", label: t("connectPage.builder.choose") },
-        ...(kind === "labels" && !unlabelled
-          ? [{ value: NO_LABEL, label: t("connectPage.builder.noLabel") }]
+        { value: '', label: t('connectPage.builder.choose') },
+        ...(kind === 'labels' && !unlabelled
+          ? [{ value: NO_LABEL, label: t('connectPage.builder.noLabel') }]
           : []),
         ...facets
           .filter((facet) => !held.includes(facet.value))
@@ -809,11 +733,11 @@ function ValuePicker({
           onChange({
             ...filters,
             flags: [
-              ...filters.flags.filter((f) => f.flag !== "labelled"),
-              { flag: "labelled", wanted: false },
+              ...filters.flags.filter((f) => f.flag !== 'labelled'),
+              { flag: 'labelled', wanted: false },
             ],
           });
-        } else if (value !== "" && !held.includes(value))
+        } else if (value !== '' && !held.includes(value))
           onChange({ ...filters, [kind]: [...held, value] });
       }}
     />
@@ -831,10 +755,10 @@ function ActiveFilters({ query }: { query: FeedQuery }) {
       const name = t(FIGURE_LABELS[f.figure]);
       const text =
         f.min !== null && f.max !== null
-          ? t("connectPage.builder.chipRange", { name, min: f.min, max: f.max })
+          ? t('connectPage.builder.chipRange', { name, min: f.min, max: f.max })
           : f.min !== null
-            ? t("connectPage.builder.chipMin", { name, min: f.min })
-            : t("connectPage.builder.chipMax", { name, max: f.max });
+            ? t('connectPage.builder.chipMin', { name, min: f.min })
+            : t('connectPage.builder.chipMax', { name, max: f.max });
       return {
         key: `figure:${f.figure}`,
         text,
@@ -848,8 +772,7 @@ function ActiveFilters({ query }: { query: FeedQuery }) {
     ...filters.sports.map((value) => ({
       key: `sport:${value}`,
       text: value,
-      remove: () =>
-        set({ ...filters, sports: filters.sports.filter((v) => v !== value) }),
+      remove: () => set({ ...filters, sports: filters.sports.filter((v) => v !== value) }),
     })),
     ...filters.devices.map((value) => ({
       key: `device:${value}`,
@@ -863,19 +786,13 @@ function ActiveFilters({ query }: { query: FeedQuery }) {
     ...filters.labels.map((value) => ({
       key: `label:${value}`,
       text: value,
-      remove: () =>
-        set({ ...filters, labels: filters.labels.filter((v) => v !== value) }),
+      remove: () => set({ ...filters, labels: filters.labels.filter((v) => v !== value) }),
     })),
     ...filters.flags.map((f) => ({
       key: `flag:${f.flag}`,
-      text: t(
-        f.wanted
-          ? "connectPage.builder.chipFlagOn"
-          : "connectPage.builder.chipFlagOff",
-        {
-          name: t(FLAG_LABELS[f.flag]),
-        },
-      ),
+      text: t(f.wanted ? 'connectPage.builder.chipFlagOn' : 'connectPage.builder.chipFlagOff', {
+        name: t(FLAG_LABELS[f.flag]),
+      }),
       remove: () =>
         set({
           ...filters,
@@ -884,12 +801,12 @@ function ActiveFilters({ query }: { query: FeedQuery }) {
     })),
   ];
   return (
-    <ChipGroup label={t("connectPage.builder.active")}>
+    <ChipGroup label={t('connectPage.builder.active')}>
       {chips.map((chip) => (
         <Button
           key={chip.key}
           size="sm"
-          aria-label={t("connectPage.builder.remove", { filter: chip.text })}
+          aria-label={t('connectPage.builder.remove', { filter: chip.text })}
           onClick={chip.remove}
         >
           {chip.text} ×
@@ -909,7 +826,7 @@ function ActiveFilters({ query }: { query: FeedQuery }) {
           })
         }
       >
-        {t("connectPage.builder.clearAll")}
+        {t('connectPage.builder.clearAll')}
       </Button>
     </ChipGroup>
   );
@@ -921,7 +838,7 @@ function MoreButton({ onMore }: { onMore: () => void }) {
   const anchor = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = anchor.current;
-    if (!node || typeof IntersectionObserver === "undefined") return undefined;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
     const observer = new IntersectionObserver((seen) => {
       if (seen.some((entry) => entry.isIntersecting)) onMore();
     });
@@ -931,7 +848,7 @@ function MoreButton({ onMore }: { onMore: () => void }) {
   return (
     <div ref={anchor} id="feed-more">
       <Button variant="secondary" onClick={onMore}>
-        {t("connectPage.library.loadMore")}
+        {t('connectPage.library.loadMore')}
       </Button>
     </div>
   );
@@ -939,55 +856,43 @@ function MoreButton({ onMore }: { onMore: () => void }) {
 
 const cell = (card: Card, key: ColumnKey): string | null => {
   switch (key) {
-    case "date":
-      return card.startDateLocal
-        ? dayTextOf(card.startDateLocal) || null
-        : null;
-    case "sport":
+    case 'date':
+      return card.startDateLocal ? dayTextOf(card.startDateLocal) || null : null;
+    case 'sport':
       return card.sportType ?? null;
-    case "distance":
+    case 'distance':
       return km(card.distance);
-    case "time":
+    case 'time':
       return clock(card.movingTime);
-    case "load":
-      return card.trainingLoad == null
-        ? null
-        : String(Math.round(card.trainingLoad));
-    case "climb":
-      return card.elevationGain == null
-        ? null
-        : `${Math.round(card.elevationGain)} m`;
-    case "hr":
+    case 'load':
+      return card.trainingLoad == null ? null : String(Math.round(card.trainingLoad));
+    case 'climb':
+      return card.elevationGain == null ? null : `${Math.round(card.elevationGain)} m`;
+    case 'hr':
       return card.avgHr == null ? null : String(Math.round(card.avgHr));
-    case "power":
+    case 'power':
       return card.avgPower == null ? null : `${Math.round(card.avgPower)} W`;
-    case "speed":
+    case 'speed':
       return kmh(card.averageSpeed);
-    case "maxHr":
+    case 'maxHr':
       return card.maxHr == null ? null : String(Math.round(card.maxHr));
-    case "np":
-      return card.normalisedPower == null
-        ? null
-        : `${Math.round(card.normalisedPower)} W`;
-    case "intensity":
+    case 'np':
+      return card.normalisedPower == null ? null : `${Math.round(card.normalisedPower)} W`;
+    case 'intensity':
       return card.intensity == null ? null : card.intensity.toFixed(2);
-    case "cadence":
+    case 'cadence':
       return card.cadence == null
         ? null
-        : `${Math.round(card.cadence)} ${card.cadenceUnit ?? ""}`.trim();
-    case "calories":
-      return card.calories == null
-        ? null
-        : `${Math.round(card.calories)} kcal`;
-    case "temperature":
-      return card.averageWeatherTemp == null
-        ? null
-        : `${Math.round(card.averageWeatherTemp)} °C`;
-    case "elapsed":
+        : `${Math.round(card.cadence)} ${card.cadenceUnit ?? ''}`.trim();
+    case 'calories':
+      return card.calories == null ? null : `${Math.round(card.calories)} kcal`;
+    case 'temperature':
+      return card.averageWeatherTemp == null ? null : `${Math.round(card.averageWeatherTemp)} °C`;
+    case 'elapsed':
       return clock(card.elapsedTime);
-    case "effort":
+    case 'effort':
       return card.effort == null ? null : String(Math.round(card.effort));
-    case "feel":
+    case 'feel':
       return card.feel == null ? null : String(Math.round(card.feel));
     default:
       return card.name;
@@ -1012,12 +917,9 @@ function TotalFigure({
     <>
       {text(figure.sum)}
       {partial ? (
-        <span
-          className="total-carried"
-          title={t("connectPage.table.carriedTitle", partial)}
-        >
-          {" "}
-          {t("connectPage.table.carried", partial)}
+        <span className="total-carried" title={t('connectPage.table.carriedTitle', partial)}>
+          {' '}
+          {t('connectPage.table.carried', partial)}
         </span>
       ) : null}
     </>
@@ -1041,8 +943,8 @@ function useWindowWidth(): number {
   const [width, setWidth] = useState(window.innerWidth);
   useEffect(() => {
     const onResize = () => setWidth(window.innerWidth);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
   }, []);
   return width;
 }
@@ -1075,7 +977,7 @@ function FeedTable({
       clearTimeout(hover.current);
       onPreview(null);
     },
-    [onPreview],
+    [onPreview]
   );
   const bulk = useActivityBulkActions<Card>({
     idOf: (card) => card.id,
@@ -1086,18 +988,15 @@ function FeedTable({
   const toast = useToast();
   // Every match is selected, so the foot reads the filter, not the rows named.
   const [wideAll, setWideAll] = useState(false);
-  const asked = query.groupBy === "label";
-  const labelTotals = useRead(
-    "feed.labelTotals",
-    asked ? feedLabelTotalsAsk(filter) : null,
-  ).data;
+  const asked = query.groupBy === 'label';
+  const labelTotals = useRead('feed.labelTotals', asked ? feedLabelTotalsAsk(filter) : null).data;
   const heads = useMemo(() => labelGroups(labelTotals), [labelTotals]);
   // With no activity labelled under the filter there is nothing to group by: the flat table shows.
   const grouped = asked && (labelTotals === undefined || heads.length > 0);
   const [openKeys, setOpenKeys] = useState<string[]>([]);
   const openHeads = useMemo(
     () => heads.filter((head) => openKeys.includes(head.key)),
-    [heads, openKeys],
+    [heads, openKeys]
   );
   const groupRows = useGroupRows(filter, grouped ? openHeads : []);
   // The activities the selection reaches: the rows listed, and a group's whole match once its head
@@ -1108,7 +1007,10 @@ function FeedTable({
   const rows = useMemo(() => {
     if (!grouped) return listed;
     const seen = new Map<string, Card>();
-    for (const card of [...openHeads.flatMap((head) => groupRows.rows[head.key] ?? []), ...collected])
+    for (const card of [
+      ...openHeads.flatMap((head) => groupRows.rows[head.key] ?? []),
+      ...collected,
+    ])
       if (!seen.has(card.id)) seen.set(card.id, card);
     return [...seen.values()];
   }, [grouped, listed, openHeads, groupRows.rows, collected]);
@@ -1117,8 +1019,8 @@ function FeedTable({
   // Not held across asks: the figures and the foot's label must describe the same rows. A grouped
   // table's foot is the match's own total from the answer that gave the heads.
   const totals = useRead(
-    "feed.totals",
-    grouped && scoped === null ? null : feedTotalsAsk(filter, scoped),
+    'feed.totals',
+    grouped && scoped === null ? null : feedTotalsAsk(filter, scoped)
   ).data;
   const footTotals = grouped && scoped === null ? labelTotals?.total : totals;
   const figures = footTotals === undefined ? undefined : totalsByColumn(footTotals);
@@ -1127,7 +1029,7 @@ function FeedTable({
     try {
       return await collectMatching(queries, filter);
     } catch {
-      toast(t("connectPage.table.matchingFailed"));
+      toast(t('connectPage.table.matchingFailed'));
       return null;
     }
   };
@@ -1144,8 +1046,8 @@ function FeedTable({
   const entries = selectionEntries(bulkActions, chosenRows, openAddress);
   usePageActionsRegistered(
     selectionPaletteActions(entries, chosenRows.length, (action, count) =>
-      t("connectPage.selection.paletteEntry", { action, count }),
-    ),
+      t('connectPage.selection.paletteEntry', { action, count })
+    )
   );
   const keysSignature = entries.map((entry) => entry.id).join();
   const latestEntries = useRef(entries);
@@ -1153,7 +1055,7 @@ function FeedTable({
     latestEntries.current = entries;
   });
   useEffect(() => {
-    if (keysSignature === "") return undefined;
+    if (keysSignature === '') return undefined;
     const off = registerShortcuts(selectionShortcuts(latestEntries.current));
     const onKey = (event: KeyboardEvent) => {
       const run = selectionKeyAction(
@@ -1165,16 +1067,16 @@ function FeedTable({
           altKey: event.altKey,
           inField: inField(event.target as HTMLElement | null),
         },
-        readShortcutsOn(),
+        readShortcutsOn()
       );
       if (run) {
         event.preventDefault();
         run();
       }
     };
-    document.addEventListener("keydown", onKey);
+    document.addEventListener('keydown', onKey);
     return () => {
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener('keydown', onKey);
       off();
     };
   }, [keysSignature]);
@@ -1184,17 +1086,14 @@ function FeedTable({
       const held = query.columns;
       if (next === held || (next && held && sameColumns(next, held))) return;
       replaceRoute({
-        screen: "activities",
+        screen: 'activities',
         id: null,
         query: feedQuery({ ...query, columns: next }),
       });
     },
-    [query],
+    [query]
   );
-  const shownColumns = useMemo(
-    () => ({ keys: query.columns, onShown }),
-    [query.columns, onShown],
-  );
+  const shownColumns = useMemo(() => ({ keys: query.columns, onShown }), [query.columns, onShown]);
   const hiddenByWidth = defaultHiddenColumns(useWindowWidth(), rootFontPx());
   const applySelection = (ids: string[]) => {
     onSelect(ids);
@@ -1202,7 +1101,7 @@ function FeedTable({
     goFeed(
       held.length >= 2
         ? { ...query, ids: held, id: query.id ?? held[0] ?? null }
-        : { ...query, ids: [], id: query.id },
+        : { ...query, ids: [], id: query.id }
     );
   };
   // A head ticks its group's whole match, listed or not, and ticks again to let it go.
@@ -1220,37 +1119,38 @@ function FeedTable({
     try {
       const cards = await collectMatching(queries, groupFilter(filter, head.label));
       const ids = cards.map((card) => card.id);
-      setCollected((previous) => [...previous, ...cards.filter((card) => !previous.some((p) => p.id === card.id))]);
+      setCollected((previous) => [
+        ...previous,
+        ...cards.filter((card) => !previous.some((p) => p.id === card.id)),
+      ]);
       setPicked((previous) => ({ ...previous, [key]: ids }));
       applySelection([...new Set([...selected, ...ids])]);
     } catch {
-      toast(t("connectPage.table.matchingFailed"));
+      toast(t('connectPage.table.matchingFailed'));
     }
   };
   const groupsProp = grouped
     ? {
-        heads: heads.map(
-          (head): RowGroup<Card> => ({
-            key: head.key,
-            name: head.label ?? t("connectPage.table.unlabelled"),
-            label: head.label ?? t("connectPage.table.unlabelled"),
-            count: head.totals.count,
-            totals: totalCells(totalsByColumn(head.totals)),
-            open: openKeys.includes(head.key),
-            rows: groupRows.rows[head.key] ?? [],
-            selected:
-              (picked[head.key] ?? []).length > 0 &&
-              (picked[head.key] ?? []).every((id) => chosen.has(id)),
-          }),
-        ),
+        heads: heads.map((head): RowGroup<Card> => ({
+          key: head.key,
+          name: head.label ?? t('connectPage.table.unlabelled'),
+          label: head.label ?? t('connectPage.table.unlabelled'),
+          count: head.totals.count,
+          totals: totalCells(totalsByColumn(head.totals)),
+          open: openKeys.includes(head.key),
+          rows: groupRows.rows[head.key] ?? [],
+          selected:
+            (picked[head.key] ?? []).length > 0 &&
+            (picked[head.key] ?? []).every((id) => chosen.has(id)),
+        })),
         onToggle: (key: string, open: boolean) =>
           setOpenKeys((previous) =>
-            open ? [...previous.filter((k) => k !== key), key] : previous.filter((k) => k !== key),
+            open ? [...previous.filter((k) => k !== key), key] : previous.filter((k) => k !== key)
           ),
         onSelect: (key: string) => void selectGroup(key),
-        selectLabel: (name: string) => t("connectPage.table.selectGroup", { name }),
+        selectLabel: (name: string) => t('connectPage.table.selectGroup', { name }),
         toggleLabel: (name: string, open: boolean) =>
-          t(open ? "connectPage.table.closeGroup" : "connectPage.table.openGroup", { name }),
+          t(open ? 'connectPage.table.closeGroup' : 'connectPage.table.openGroup', { name }),
       }
     : undefined;
   const columns: Column<Card>[] = COLUMNS.map((column) => ({
@@ -1259,13 +1159,11 @@ function FeedTable({
     header: t(column.label),
     numeric: column.numeric,
     sortable: FEED_SORTABLE.includes(column.key),
-    clip: column.key === "name",
-    primary: column.key === "name",
-    ...(column.key === "name"
-      ? { cellProps: (card: Card) => ({ title: card.name }) }
-      : {}),
+    clip: column.key === 'name',
+    primary: column.key === 'name',
+    ...(column.key === 'name' ? { cellProps: (card: Card) => ({ title: card.name }) } : {}),
     cell: (card: Card) => {
-      if (column.key === "name") {
+      if (column.key === 'name') {
         return (
           <span className="feed-title">
             <span className="name">{card.name}</span>
@@ -1275,7 +1173,7 @@ function FeedTable({
                 data-attention=""
                 title={attentionOf(card, t) ?? undefined}
               >
-                <Badge tone="warning">{t("connectPage.attention.mark")}</Badge>
+                <Badge tone="warning">{t('connectPage.attention.mark')}</Badge>
               </span>
             ) : null}
             {highlights[card.id]?.length ? (
@@ -1288,7 +1186,7 @@ function FeedTable({
           </span>
         );
       }
-      if (column.key === "sport") {
+      if (column.key === 'sport') {
         if (!card.sportType) return null;
         return (
           <span className="feed-sport">
@@ -1307,18 +1205,18 @@ function FeedTable({
   return (
     <div id="feed-scroll" className="feed-table">
       <DataTable
-        label={t("connectPage.library.activities")}
+        label={t('connectPage.library.activities')}
         tableId="feed"
         shownColumns={shownColumns}
-        exportName={tableFileName("activities")}
+        exportName={tableFileName('activities')}
         labels={labels}
         bar="selection"
         foot={
           scoped !== null
-            ? t("connectPage.table.selected", { count: scoped.length })
+            ? t('connectPage.table.selected', { count: scoped.length })
             : matched === undefined
               ? undefined
-              : t("connectPage.library.count", { count: matched })
+              : t('connectPage.library.count', { count: matched })
         }
         totals={totalCells(figures)}
         dense
@@ -1333,10 +1231,9 @@ function FeedTable({
         {...(groupsProp ? { groups: groupsProp } : {})}
         rowActions={(card) => [
           {
-            id: "edit",
-            label: t("connectPage.activity.edit"),
-            onSelect: () =>
-              go({ screen: "activity", id: card.id, query: [["edit", "1"]] }),
+            id: 'edit',
+            label: t('connectPage.activity.edit'),
+            onSelect: () => go({ screen: 'activity', id: card.id, query: [['edit', '1']] }),
           },
         ]}
         rowName={(card) => card.name}
@@ -1348,23 +1245,17 @@ function FeedTable({
           key: feedOrder(query.sort).column,
           direction: feedOrder(query.sort).dir,
         }}
-        onSort={(key) =>
-          goFeed({ ...query, sort: nextFeedSort(query.sort, key as ColumnKey) })
-        }
+        onSort={(key) => goFeed({ ...query, sort: nextFeedSort(query.sort, key as ColumnKey) })}
         onRowHover={(card) => {
           clearTimeout(hover.current);
           onPreview(null);
-          if (card)
-            hover.current = setTimeout(
-              () => onPreview(card.id),
-              PREVIEW_DELAY_MS,
-            );
+          if (card) hover.current = setTimeout(() => onPreview(card.id), PREVIEW_DELAY_MS);
         }}
         selectedKey={query.id ?? null}
         selectedKeys={selected}
         onActiveChange={(card) =>
           replaceRoute({
-            screen: "activities",
+            screen: 'activities',
             id: null,
             query: feedQuery({ ...query, id: card.id, ids: [] }),
           })

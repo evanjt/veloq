@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prettier over the tree the merge is about to commit, not the one on disk.
 #
-# `format:check` globs `src/` off the working tree, and every worktree merges
+# `format:check` judges the working tree, and every worktree merges
 # into one shared checkout. So a session with an unformatted file open there
 # failed every merge anyone else attempted, naming a file the merge had never
 # touched, and the blocked session had no clean move: formatting it rewrites
@@ -52,8 +52,8 @@ while IFS= read -r path; do
     continue
   fi
   if ! npx --prefix "$repo" prettier \
-      --config "$repo/config/.prettierrc" \
-      --ignore-path "$repo/config/.prettierignore" \
+      --config "$repo/.prettierrc" \
+      --ignore-path "$repo/.prettierignore" \
       --stdin-filepath "$path" --check <"$blob" >/dev/null 2>&1; then
     unformatted="$unformatted  $path
 "

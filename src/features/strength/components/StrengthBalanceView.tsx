@@ -63,7 +63,7 @@ export const StrengthBalanceView = React.memo(function StrengthBalanceView({
               <Text style={[styles.balanceRowTitle, isDark && styles.balanceRowTitleDark]}>
                 {pair.label}
               </Text>
-              <Txt role="captionBold">{formatBalanceRatio(pair, balanceCopy)}</Txt>
+              <Txt role="metricValue">{formatBalanceRatio(pair, balanceCopy)}</Txt>
             </Stack>
 
             <View style={styles.balanceBarRow}>

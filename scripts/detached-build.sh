@@ -18,13 +18,15 @@
 #   4  no build of that name was started
 #   N  the build failed, N its exit code; the log tail is printed
 # The state sits in $VELOQ_DETACHED_DIR/NAME (default under the temp directory):
-# `log`, `exit` and `pid`.
+# `log`, `exit` and `pid`. After a build that installed an APK, `wait` also
+# prints the installed build's stamp and HEAD, since a stored build's
+# JavaScript is its own until `scripts/serve-tree-js.sh` runs.
 set -eu
 
 base="${VELOQ_DETACHED_DIR:-${TMPDIR:-/tmp}/veloq-detached-$(id -u)}"
 cmd="${1:-}"
 name="${2:-}"
-[ -n "$cmd" ] && [ -n "$name" ] || { sed -n '2,19p' "$0" >&2; exit 2; }
+[ -n "$cmd" ] && [ -n "$name" ] || { sed -n '2,23p' "$0" >&2; exit 2; }
 dir="$base/$name"
 
 alive() { [ -f "$dir/pid" ] && kill -0 "$(cat "$dir/pid")" 2>/dev/null; }
@@ -38,6 +40,15 @@ report() {
     code=$(cat "$dir/exit")
     if [ "$code" = 0 ]; then
       echo "$name: succeeded"
+      # The installer prints the stored build's stamp. The native fingerprint
+      # is the one check for a stored build, so its commit may differ from
+      # HEAD, and its JavaScript is its own until this tree's is served.
+      stamp=$(sed -n 's/^build-record: the APK is stamped \(.*\), the tree is .*/\1/p' "$dir/log" | tail -n 1)
+      if [ -n "$stamp" ]; then
+        echo "installed build stamp: $stamp"
+        echo "HEAD: $(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+        echo "the JavaScript is the stored build's until scripts/serve-tree-js.sh runs"
+      fi
       return 0
     fi
     echo "$name: failed with exit code $code, log tail of $dir/log:"

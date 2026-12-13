@@ -102,6 +102,16 @@ describe.each([false, true])('the volume split with isDark=%s', (isDark) => {
     }
   });
 
+  it('draws each ratio no smaller than the card title above it', async () => {
+    await render(<StrengthBalanceView visibleBalancePairs={PAIRS} />);
+    const titleSize = StyleSheet.flatten(
+      screen.getByText(i18n.t('insights.strengthBalance.volumeSplit') as string).props.style
+    ).fontSize;
+    const copy = (key: BalanceCopyKey) => i18n.t(key) as string;
+    const ratio = screen.getByText(formatBalanceRatio(WIDE, copy));
+    expect(StyleSheet.flatten(ratio.props.style).fontSize).toBeGreaterThanOrEqual(titleSize);
+  });
+
   it('shows no band caption on a pair, the ratio alone, with the bands in the (i) sheet', async () => {
     await render(<StrengthBalanceView visibleBalancePairs={PAIRS} />);
     const bands = [

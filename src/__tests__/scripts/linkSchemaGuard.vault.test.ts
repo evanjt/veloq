@@ -17,7 +17,7 @@ import { join } from 'node:path';
 
 const SCRIPT = join(__dirname, '../../../scripts/generate-link-schema.mjs');
 const PRETTIER = join(__dirname, '../../../node_modules/prettier/bin/prettier.cjs');
-const PRETTIER_CONFIG = join(__dirname, '../../../config/.prettierrc');
+const PRETTIER_CONFIG = join(__dirname, '../../../.prettierrc');
 const roots: string[] = [];
 
 afterAll(() => {

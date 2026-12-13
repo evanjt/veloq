@@ -1,20 +1,20 @@
-const { withDangerousMod, withXcodeProject } = require("expo/config-plugins");
-const fs = require("fs");
-const path = require("path");
+const { withDangerousMod, withXcodeProject } = require('expo/config-plugins');
+const fs = require('fs');
+const path = require('path');
 
 const {
   addCatalogueRegions,
   addMissingSourceFiles,
   addMissingStringCatalogues,
   targetUuidByName,
-} = require("./with-ios-widget");
-const { LOCALIZABLE_FILE, writePushExtensionCatalogue } = require("./nativeStrings");
-const { ensureTargetDependencySections } = require("./xcodeTargetDependency");
+} = require('./with-ios-widget');
+const { LOCALIZABLE_FILE, writePushExtensionCatalogue } = require('./nativeStrings');
+const { ensureTargetDependencySections } = require('./xcodeTargetDependency');
 const {
   applyEngineLinkSettings,
   ensureRustPhase,
   targetBuildSettings,
-} = require("./xcodeEngineLink");
+} = require('./xcodeEngineLink');
 
 /**
  * Injects the iOS Notification Service Extension during prebuild, the way
@@ -43,15 +43,15 @@ const {
  * rather than written here.
  */
 
-const TARGET = "VeloqPushExtension";
-const SOURCE_DIR = path.join("push", "ios", TARGET);
+const TARGET = 'VeloqPushExtension';
+const SOURCE_DIR = path.join('push', 'ios', TARGET);
 const BRIDGING_HEADER = `${TARGET}-Bridging-Header.h`;
 
 /** Every Swift file the extension compiles, read from the tracked tree. */
 function pushSwiftFiles(projectRoot) {
   return fs
     .readdirSync(path.join(projectRoot, SOURCE_DIR))
-    .filter((f) => f.endsWith(".swift"))
+    .filter((f) => f.endsWith('.swift'))
     .sort();
 }
 
@@ -88,7 +88,7 @@ function writePushExtensionStrings(platformProjectRoot, bundles) {
 
 function withPushExtensionFiles(config) {
   return withDangerousMod(config, [
-    "ios",
+    'ios',
     (cfg) => {
       writePushExtensionFiles(cfg.modRequest.projectRoot, cfg.modRequest.platformProjectRoot);
       return cfg;
@@ -104,11 +104,11 @@ function withPushExtensionFiles(config) {
 function applyPushExtensionBuildSettings(settings, { version, buildNumber }) {
   settings.INFOPLIST_FILE = `"${TARGET}/Info.plist"`;
   settings.CODE_SIGN_ENTITLEMENTS = `"${TARGET}/${TARGET}.entitlements"`;
-  settings.CODE_SIGN_STYLE = "Automatic";
+  settings.CODE_SIGN_STYLE = 'Automatic';
   settings.IPHONEOS_DEPLOYMENT_TARGET = '"16.4"';
   settings.SWIFT_VERSION = '"5.9"';
   settings.TARGETED_DEVICE_FAMILY = '"1,2"';
-  settings.GENERATE_INFOPLIST_FILE = "NO";
+  settings.GENERATE_INFOPLIST_FILE = 'NO';
   settings.CURRENT_PROJECT_VERSION = `"${buildNumber}"`;
   settings.MARKETING_VERSION = `"${version}"`;
   applyEngineLinkSettings(settings, `${TARGET}/${BRIDGING_HEADER}`);
@@ -132,11 +132,11 @@ function createPushExtensionTarget(proj, bundleId) {
   // neither. Without this the extension is built by the scheme's implicit
   // dependency resolution alone.
   ensureTargetDependencySections(proj);
-  const target = proj.addTarget(TARGET, "app_extension", TARGET, targetBundleId(bundleId));
+  const target = proj.addTarget(TARGET, 'app_extension', TARGET, targetBundleId(bundleId));
 
-  proj.addBuildPhase([], "PBXSourcesBuildPhase", "Sources", target.uuid);
-  proj.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", target.uuid);
-  proj.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", target.uuid);
+  proj.addBuildPhase([], 'PBXSourcesBuildPhase', 'Sources', target.uuid);
+  proj.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', target.uuid);
+  proj.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', target.uuid);
 
   const group = proj.addPbxGroup([], TARGET, TARGET);
   proj.addToPbxGroup(group.uuid, proj.getFirstProject().firstProject.mainGroup);
@@ -166,9 +166,9 @@ function withPushExtensionTarget(config) {
   return withXcodeProject(config, (cfg) => {
     configurePushExtensionProject(cfg.modResults, {
       swiftFiles: pushSwiftFiles(cfg.modRequest.projectRoot),
-      bundleId: cfg.ios?.bundleIdentifier || "com.veloq.app",
-      version: cfg.version || "1.0.0",
-      buildNumber: cfg.ios?.buildNumber || "1",
+      bundleId: cfg.ios?.bundleIdentifier || 'com.veloq.app',
+      version: cfg.version || '1.0.0',
+      buildNumber: cfg.ios?.buildNumber || '1',
     });
     return cfg;
   });

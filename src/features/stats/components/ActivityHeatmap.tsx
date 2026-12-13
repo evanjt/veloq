@@ -68,7 +68,6 @@ import { ErrorState } from '@/shared/ui/ErrorState';
 import { DENSE_TEXT_SCALE, denseExtent } from '@/shared/ui/DenseText';
 import { ABSENT } from '@/shared/format/absent';
 import { PressTarget } from '@/shared/ui/PressTarget';
-import { RangePartlyDownloadedNote } from './RangePartlyDownloadedNote';
 
 interface ActivityHeatmapProps {
   /** The card's part of the fitness screen read, which the screen makes once. */
@@ -666,10 +665,6 @@ export function ActivityHeatmap({
       </View>
       <ChartShowDataButton table={reading.table} testID="activity-heatmap-plot" />
 
-      {coverage === RangeCoverage.NotFetched && (
-        <RangePartlyDownloadedNote testID="activity-heatmap-partial" style={styles.partialLink} />
-      )}
-
       {/* The grid draws what the device holds, so a shorter one says the
             year before it is not all downloaded rather than untrained. */}
       {calendarOlderOwed > 0 && (
@@ -704,9 +699,6 @@ const styles = StyleSheet.create({
   partial: {
     ...typography.caption,
     color: colors.textSecondary,
-    marginTop: spacing.sm,
-  },
-  partialLink: {
     marginTop: spacing.sm,
   },
   body: {

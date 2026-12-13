@@ -673,9 +673,7 @@ async function main() {
   const prettier = require('prettier');
   const prettierConfig = {
     ...JSON.parse(
-      check
-        ? trackedText(ROOT, 'config/.prettierrc')
-        : readFileSync(join(ROOT, 'config/.prettierrc'), 'utf8')
+      check ? trackedText(ROOT, '.prettierrc') : readFileSync(join(ROOT, '.prettierrc'), 'utf8')
     ),
     parser: 'typescript',
   };

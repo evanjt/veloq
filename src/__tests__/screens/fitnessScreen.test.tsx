@@ -266,6 +266,7 @@ jest.mock('@/features/stats', () =>
         ),
         WeeklySummary: () => <View testID="weekly-summary" />,
         SeasonComparison: () => <View testID="season-comparison" />,
+        useCalendarPartlyDownloaded: () => false,
       };
     },
     () => {
@@ -274,6 +275,7 @@ jest.mock('@/features/stats', () =>
         ActivityHeatmap: () => <View testID="activity-heatmap" />,
         WeeklySummary: () => <View testID="weekly-summary" />,
         SeasonComparison: () => <View testID="season-comparison" />,
+        useCalendarPartlyDownloaded: () => false,
       };
     },
     () => ({
@@ -463,6 +465,12 @@ jest.mock('@/features/fitness', () =>
           ),
           SportToggleSelector: () => <View testID="sport-toggle" />,
           BestEffortsHeaderButton: () => null,
+          FitnessHeaderMenu: (props: { onEditLayout: () => void }) => {
+            const {
+              FitnessHeaderMenu,
+            } = require('@/features/fitness/components/FitnessHeaderMenu');
+            return <FitnessHeaderMenu {...props} />;
+          },
           useFitnessRefresh: () => ({ isRefreshing: false, onRefresh: jest.fn() }),
           useFitnessScreenData: () => ({
             blocks: require('../__shared__/fitnessScreenRead').DEFAULT_FITNESS_BLOCKS,
@@ -517,6 +525,12 @@ jest.mock('@/features/fitness', () =>
             </View>
           ),
           BestEffortsHeaderButton: () => null,
+          FitnessHeaderMenu: (props: { onEditLayout: () => void }) => {
+            const {
+              FitnessHeaderMenu,
+            } = require('@/features/fitness/components/FitnessHeaderMenu');
+            return <FitnessHeaderMenu {...props} />;
+          },
           useFitnessRefresh: () => ({ isRefreshing: false, onRefresh: jest.fn() }),
           useFitnessScreenData: () => ({
             blocks: require('../__shared__/fitnessScreenRead').DEFAULT_FITNESS_BLOCKS,
@@ -573,6 +587,12 @@ jest.mock('@/features/fitness', () =>
           },
           SportToggleSelector: () => <View testID="sport-toggle" />,
           BestEffortsHeaderButton: () => null,
+          FitnessHeaderMenu: (props: { onEditLayout: () => void }) => {
+            const {
+              FitnessHeaderMenu,
+            } = require('@/features/fitness/components/FitnessHeaderMenu');
+            return <FitnessHeaderMenu {...props} />;
+          },
           useFitnessRefresh: () => ({ isRefreshing: false, onRefresh: jest.fn() }),
           useFitnessScreenData: () => ({
             blocks: [
@@ -1670,6 +1690,19 @@ vaultDescribe('fitness', () => {
 
         expect(engineFitness.getFitnessScreenData).toHaveBeenCalledTimes(1);
         expect(engineFitness.getTrainingScreenData).not.toHaveBeenCalled();
+      });
+
+      vaultIt('states a partly downloaded range once on Calendar, not on each card', async () => {
+        engineFitness.rangeCoverage.mockReturnValue(RangeCoverage.NotFetched);
+        try {
+          await mountScreenFitnessScreenReads();
+
+          const calendar = within(screen.getByTestId('tab-page-calendar'));
+          const notes = calendar.getAllByTestId(/-partial$/, { includeHiddenElements: true });
+          expect(notes.map((n) => n.props.testID)).toEqual(['calendar-partial']);
+        } finally {
+          engineFitness.rangeCoverage.mockReturnValue(RangeCoverage.Loaded);
+        }
       });
 
       it('reads once more when activities change, not once per card', async () => {

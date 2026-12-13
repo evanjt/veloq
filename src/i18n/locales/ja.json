@@ -2744,6 +2744,14 @@
     "tracksDownloaded": "{{total}}件中{{completed}}件のGPSログをダウンロード"
   },
   "time": {
+    "agoMinutes_one": "{{count}}分前",
+    "agoMinutes_other": "{{count}}分前",
+    "agoHours_one": "{{count}}時間前",
+    "agoHours_other": "{{count}}時間前",
+    "agoDays_one": "{{count}}日前",
+    "agoDays_other": "{{count}}日前",
+    "agoWeeks_one": "{{count}}週間前",
+    "agoWeeks_other": "{{count}}週間前",
     "asOfLastSync": "最後の同期時点のデータ",
     "dayAtTime": "{{day}} {{time}}",
     "daysCount_one": "{{count}}日間",

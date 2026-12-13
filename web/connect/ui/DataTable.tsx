@@ -17,30 +17,19 @@
 // `VIRTUALISE_PAST` rows only the rows in view are mounted, by the height of a
 // rendered row.
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import type {
-  CSSProperties,
-  KeyboardEvent,
-  MouseEvent,
-  PointerEvent,
-  ReactNode,
-} from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
 
-import { UnstyledButton } from "@mantine/core";
+import { UnstyledButton } from '@mantine/core';
 
-import {
-  browserStorage,
-  clampWidth,
-  dividerKey,
-  draggedWidth,
-} from "./behaviour";
-import { registerList } from "../listHandle";
-import { registerShortcuts } from "../shortcuts";
-import { ActionLink, Button } from "./Button";
-import { ListFilter, type ListFilterProps } from "./ListFilter";
-import { ListHeader } from "./ListHeader";
-import { ContextMenu, Menu, type MenuItem } from "./Menu";
-import { saveText } from "../download";
+import { browserStorage, clampWidth, dividerKey, draggedWidth } from './behaviour';
+import { registerList } from '../listHandle';
+import { registerShortcuts } from '../shortcuts';
+import { ActionLink, Button } from './Button';
+import { ListFilter, type ListFilterProps } from './ListFilter';
+import { ListHeader } from './ListHeader';
+import { ContextMenu, Menu, type MenuItem } from './Menu';
+import { saveText } from '../download';
 import {
   COLUMN_KEY_STEP,
   DEFAULT_VIEWPORT,
@@ -70,11 +59,11 @@ import {
   type RowAction,
   type RowSelection,
   type TableStorage,
-} from "./tableModel";
-import { tableCsv } from "./tableCsv";
-import { fromScreenPx, remLength, rootFontPx } from "./rootSize";
+} from './tableModel';
+import { tableCsv } from './tableCsv';
+import { fromScreenPx, remLength, rootFontPx } from './rootSize';
 
-export type SortDirection = "asc" | "desc";
+export type SortDirection = 'asc' | 'desc';
 
 export type Column<Row> = {
   key: string;
@@ -135,8 +124,8 @@ export type RowGroup<Row> = {
 
 /** A line of the body: a group's head, or a row, which sits in the table once per group holding it. */
 type Line<Row> =
-  | { kind: "head"; key: string; group: RowGroup<Row> }
-  | { kind: "row"; key: string; rowKey: string; row: Row };
+  | { kind: 'head'; key: string; group: RowGroup<Row> }
+  | { kind: 'row'; key: string; rowKey: string; row: Row };
 
 export type BulkAction<Row> = {
   key: string;
@@ -181,19 +170,13 @@ function bulkLabel<Row>(action: BulkAction<Row>, count: number): string {
 }
 
 /** What a navigating bulk action shows for the rows selected: its label, address and why not. */
-function resolveLink<Row>(
-  action: BulkAction<Row>,
-  rows: readonly Row[],
-): ResolvedAction {
+function resolveLink<Row>(action: BulkAction<Row>, rows: readonly Row[]): ResolvedAction {
   const below = action.min !== undefined && rows.length < action.min;
   const past = action.max !== undefined && rows.length > action.max;
   const used = past ? rows.slice(0, action.max) : rows;
   const refusal = action.refuse?.(rows) ?? null;
   const href = below || refusal !== null ? null : (action.href?.(used) ?? null);
-  const label =
-    past && action.pastMaxLabel
-      ? action.pastMaxLabel(used.length)
-      : action.label;
+  const label = past && action.pastMaxLabel ? action.pastMaxLabel(used.length) : action.label;
   return {
     label,
     href,
@@ -241,7 +224,7 @@ export type TableLabels = {
 /** The longest formatted value of each numeric column, in characters, so a window of rows never resizes it. */
 function widestValues<Row>(
   rows: readonly Row[],
-  columns: readonly Column<Row>[],
+  columns: readonly Column<Row>[]
 ): Record<string, number> {
   const widest: Record<string, number> = {};
   for (const column of columns) {
@@ -249,7 +232,7 @@ function widestValues<Row>(
     let longest = 0;
     for (const row of rows) {
       const value = column.cell(row);
-      if (typeof value === "string" || typeof value === "number") {
+      if (typeof value === 'string' || typeof value === 'number') {
         longest = Math.max(longest, String(value).length);
       }
     }
@@ -261,30 +244,20 @@ function widestValues<Row>(
 function initialHidden<Row>(
   storage: TableStorage | null,
   tableId: string | undefined,
-  columns: readonly Column<Row>[],
+  columns: readonly Column<Row>[]
 ): string[] {
   const kept = tableId ? storedHidden(storage, tableId) : null;
-  return (
-    kept ??
-    columns.filter((column) => column.defaultHidden).map((column) => column.key)
-  );
+  return kept ?? columns.filter((column) => column.defaultHidden).map((column) => column.key);
 }
 
 /** A cell's text when it is a string or a number, for a title; a node has none. */
 function plainText(content: ReactNode): string | undefined {
-  return typeof content === "string" || typeof content === "number"
-    ? String(content)
-    : undefined;
+  return typeof content === 'string' || typeof content === 'number' ? String(content) : undefined;
 }
 
 /** True when a header draws nothing, so the column needs a hidden name. */
 function isBlank(content: ReactNode): boolean {
-  return (
-    content === null ||
-    content === undefined ||
-    content === false ||
-    content === ""
-  );
+  return content === null || content === undefined || content === false || content === '';
 }
 
 function headerText(content: ReactNode, label: string | undefined): ReactNode {
@@ -306,7 +279,7 @@ function navigateTo(href: string) {
 /** True when the click landed on a control inside the row, which handles it itself. */
 function onControl(target: EventTarget | null): boolean {
   const reach = target as { closest?: (selector: string) => unknown } | null;
-  return Boolean(reach?.closest?.("a, button, input, label, select, textarea"));
+  return Boolean(reach?.closest?.('a, button, input, label, select, textarea'));
 }
 
 /** The toolbar alone, or, for a list pane, the list header with the toolbar as its count line. */
@@ -480,17 +453,16 @@ export function DataTable<Row>(props: {
   shownColumns?: { keys: readonly string[] | null; onShown: (keys: string[]) => void };
 }) {
   const { rows, columns } = props;
-  const storage =
-    props.storage === undefined ? browserStorage() : props.storage;
+  const storage = props.storage === undefined ? browserStorage() : props.storage;
   const [localHidden, setHidden] = useState<string[]>(() =>
-    initialHidden(storage, props.tableId, columns),
+    initialHidden(storage, props.tableId, columns)
   );
   const [localOrder, setKeptOrder] = useState<string[] | null>(() =>
-    props.tableId ? readColumnOrder(storage, props.tableId) : null,
+    props.tableId ? readColumnOrder(storage, props.tableId) : null
   );
   const [dragged, setDragged] = useState<string | null>(null);
   const [sizes, setSizes] = useState<Record<string, number>>(() =>
-    props.tableId ? readWidths(storage, props.tableId) : {},
+    props.tableId ? readWidths(storage, props.tableId) : {}
   );
   const [measured, setMeasured] = useState<Record<string, number>>({});
   const [drag, setDrag] = useState<{
@@ -509,34 +481,32 @@ export function DataTable<Row>(props: {
     if (grouping === undefined)
       return rows.map((row) => {
         const rowKey = keyOf(row);
-        return { kind: "row", key: rowKey, rowKey, row };
+        return { kind: 'row', key: rowKey, rowKey, row };
       });
     return grouping.heads.flatMap((group): Line<Row>[] => [
-      { kind: "head", key: `group:${group.key}`, group },
+      { kind: 'head', key: `group:${group.key}`, group },
       ...(group.open
         ? group.rows.map((row): Line<Row> => {
             const rowKey = keyOf(row);
-            return { kind: "row", key: `${group.key}\u0000${rowKey}`, rowKey, row };
+            return { kind: 'row', key: `${group.key}\u0000${rowKey}`, rowKey, row };
           })
         : []),
     ]);
   }, [rows, grouping, keyOf]);
   const lineRowKey = (at: number): string => {
     const line = lines[at];
-    return line?.kind === "row" ? line.rowKey : "";
+    return line?.kind === 'row' ? line.rowKey : '';
   };
   const lineRow = (at: number | null): Row | undefined => {
     const line = at === null ? undefined : lines[at];
-    return line?.kind === "row" ? line.row : undefined;
+    return line?.kind === 'row' ? line.row : undefined;
   };
   const indexOfKey = (key: string | null | undefined): number | null => {
     if (key === undefined || key === null) return null;
-    const at = lines.findIndex((line) => line.kind === "row" && line.rowKey === key);
+    const at = lines.findIndex((line) => line.kind === 'row' && line.rowKey === key);
     return at >= 0 ? at : null;
   };
-  const [active, setActive] = useState<number | null>(() =>
-    indexOfKey(props.selectedKey),
-  );
+  const [active, setActive] = useState<number | null>(() => indexOfKey(props.selectedKey));
   const [syncedKey, setSyncedKey] = useState(props.selectedKey);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState<number | undefined>(undefined);
@@ -545,19 +515,17 @@ export function DataTable<Row>(props: {
   const [chooserOpen, setChooserOpen] = useState(false);
   const [rowHeight, setRowHeight] = useState(ROW_HEIGHT);
   const chooserButton = useRef<HTMLButtonElement | null>(null);
-  const action: RowAction = props.rowAction ?? "select";
-  const opens = action === "open";
+  const action: RowAction = props.rowAction ?? 'select';
+  const opens = action === 'open';
   const interactive =
     opens ||
-    Boolean(
-      props.selectable || props.onOpen || props.onRowClick || props.rowActions,
-    ) ||
+    Boolean(props.selectable || props.onOpen || props.onRowClick || props.rowActions) ||
     props.isSelected !== undefined ||
     props.selectedKey !== undefined;
   const navigate = props.onNavigate ?? navigateTo;
 
   const order = useMemo(() => rows.map(props.rowKey), [rows, props.rowKey]);
-  const keyAt = (at: number): string => order[at] ?? "";
+  const keyAt = (at: number): string => order[at] ?? '';
   // A first column that carries the row's link stays first and pinned when the table scrolls.
   const pinned = columns[0]?.primary ? columns[0].key : undefined;
   const named = props.shownColumns?.keys ?? null;
@@ -568,24 +536,22 @@ export function DataTable<Row>(props: {
         : columns
             .filter((column) => column.key !== pinned && !named.includes(column.key))
             .map((column) => column.key),
-    [named, localHidden, columns, pinned],
+    [named, localHidden, columns, pinned]
   );
   const keptOrder = named === null ? localOrder : named;
   const ordered = useMemo(() => {
     const at = applyColumnOrder(
       keptOrder,
       columns.map((column) => column.key),
-      pinned,
+      pinned
     );
     return at.flatMap((key) => columns.filter((column) => column.key === key));
   }, [columns, keptOrder, pinned]);
   const shown = ordered.filter((column) => !hidden.includes(column.key));
   const widths = useMemo(() => widestValues(rows, columns), [rows, columns]);
   const kept = keepPresent(
-    props.selectedKeys
-      ? { keys: props.selectedKeys, anchor: selection.anchor }
-      : selection,
-    order,
+    props.selectedKeys ? { keys: props.selectedKeys, anchor: selection.anchor } : selection,
+    order
   );
   const selectedKeys = new Set(kept.keys);
   const selectedRows = rows.filter((row, at) => selectedKeys.has(keyAt(at)));
@@ -595,15 +561,9 @@ export function DataTable<Row>(props: {
     if (height) setViewport(height);
   }, [lines.length]);
 
-  const windowStart = visibleWindow(
-    lines.length,
-    scrollTop,
-    viewport,
-    rowHeight,
-  ).start;
+  const windowStart = visibleWindow(lines.length, scrollTop, viewport, rowHeight).start;
   useEffect(() => {
-    const first =
-      scroller.current?.querySelector?.<HTMLElement>("tbody tr[data-row]");
+    const first = scroller.current?.querySelector?.<HTMLElement>('tbody tr[data-row]');
     const height = first?.getBoundingClientRect().height;
     if (height && Math.abs(height - rowHeight) > 0.5) setRowHeight(height);
   }, [lines.length, windowStart, rowHeight]);
@@ -616,12 +576,7 @@ export function DataTable<Row>(props: {
     if (at !== null) setActive(at);
   }
 
-  const { start, end } = visibleWindow(
-    lines.length,
-    scrollTop,
-    viewport,
-    rowHeight,
-  );
+  const { start, end } = visibleWindow(lines.length, scrollTop, viewport, rowHeight);
   const virtual = lines.length > end - start;
 
   // A row pointed at from outside is brought into the window; one already in it stays put.
@@ -631,34 +586,18 @@ export function DataTable<Row>(props: {
     const at = indexOfKey(props.litKey);
     if (at !== null && virtual && (at < start || at >= end)) {
       // The header is about a row tall; the measured viewport is state, set once the box has rendered.
-      const next = scrollToRow(
-        at,
-        scrollTop,
-        viewport ?? DEFAULT_VIEWPORT,
-        rowHeight,
-        rowHeight,
-      );
+      const next = scrollToRow(at, scrollTop, viewport ?? DEFAULT_VIEWPORT, rowHeight, rowHeight);
       setScrollTop(next);
     }
   }
   // The page's selected row is in the window once it is loaded, on first mount and when it changes.
   const [shownKey, setShownKey] = useState<string | null>(null);
   const selectedAt = indexOfKey(props.selectedKey);
-  if (
-    props.selectedKey &&
-    props.selectedKey !== shownKey &&
-    selectedAt !== null
-  ) {
+  if (props.selectedKey && props.selectedKey !== shownKey && selectedAt !== null) {
     setShownKey(props.selectedKey);
     if (virtual && (selectedAt < start || selectedAt >= end)) {
       setScrollTop(
-        scrollToRow(
-          selectedAt,
-          scrollTop,
-          viewport ?? DEFAULT_VIEWPORT,
-          rowHeight,
-          rowHeight,
-        ),
+        scrollToRow(selectedAt, scrollTop, viewport ?? DEFAULT_VIEWPORT, rowHeight, rowHeight)
       );
     }
   }
@@ -694,14 +633,8 @@ export function DataTable<Row>(props: {
     if (row !== undefined) props.onActiveChange?.(row);
     const box = scroller.current;
     if (box && virtual) {
-      const header = box.querySelector("thead")?.clientHeight ?? 0;
-      const next = scrollToRow(
-        index,
-        box.scrollTop,
-        box.clientHeight,
-        header,
-        rowHeight,
-      );
+      const header = box.querySelector('thead')?.clientHeight ?? 0;
+      const next = scrollToRow(index, box.scrollTop, box.clientHeight, header, rowHeight);
       if (next !== box.scrollTop) box.scrollTop = next;
     }
   };
@@ -713,7 +646,7 @@ export function DataTable<Row>(props: {
 
   // The shell drives the newest mounted list from the document, with nothing focused.
   const drive = useRef({
-    step: (_direction: "next" | "previous") => {},
+    step: (_direction: 'next' | 'previous') => {},
     open: () => {},
   });
   useEffect(() => {
@@ -723,7 +656,7 @@ export function DataTable<Row>(props: {
         const moved = moveActive(
           active,
           lines.length,
-          direction === "next" ? "ArrowDown" : "ArrowUp",
+          direction === 'next' ? 'ArrowDown' : 'ArrowUp'
         );
         if (moved !== null) activate(active === null ? 0 : moved);
       },
@@ -742,15 +675,15 @@ export function DataTable<Row>(props: {
       open: () => drive.current.open(),
     });
     const offKeys = registerShortcuts([
-      { keys: ["↑", "↓"], label: "connectPage.keys.step", group: "page" },
-      { keys: ["j", "k"], label: "connectPage.keys.step", group: "page" },
-      { keys: ["Enter"], label: "connectPage.keys.open", group: "page" },
+      { keys: ['↑', '↓'], label: 'connectPage.keys.step', group: 'page' },
+      { keys: ['j', 'k'], label: 'connectPage.keys.step', group: 'page' },
+      { keys: ['Enter'], label: 'connectPage.keys.open', group: 'page' },
       ...(clears
         ? [
             {
-              keys: ["Esc"],
-              label: "connectPage.keys.close" as const,
-              group: "page" as const,
+              keys: ['Esc'],
+              label: 'connectPage.keys.close' as const,
+              group: 'page' as const,
             },
           ]
         : []),
@@ -765,38 +698,29 @@ export function DataTable<Row>(props: {
   // overflow button and the keyboard.
   const askMenu = (at: number) => {
     const key = lineRowKey(at);
-    const row = Array.from(
-      scroller.current?.querySelectorAll("[data-row]") ?? [],
-    ).find((candidate) => candidate.getAttribute("data-row") === key);
+    const row = Array.from(scroller.current?.querySelectorAll('[data-row]') ?? []).find(
+      (candidate) => candidate.getAttribute('data-row') === key
+    );
     if (!row) return;
     const box = row.getBoundingClientRect();
     row.dispatchEvent(
-      new globalThis.MouseEvent("contextmenu", {
+      new globalThis.MouseEvent('contextmenu', {
         bubbles: true,
         cancelable: true,
         clientX: box.left + 8,
         clientY: box.bottom,
-      }),
+      })
     );
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (
-      event.shiftKey &&
-      event.key === "F10" &&
-      props.rowActions &&
-      active !== null
-    ) {
+    if (event.shiftKey && event.key === 'F10' && props.rowActions && active !== null) {
       event.preventDefault();
       askMenu(active);
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) {
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        event.key === "a" &&
-        props.selectable
-      ) {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'a' && props.selectable) {
         event.preventDefault();
         choose(selectAll(order));
       }
@@ -804,7 +728,7 @@ export function DataTable<Row>(props: {
     }
     const target = event.target as HTMLElement | null;
     if (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
-    if (props.rowActions && active !== null && event.key === "ContextMenu") {
+    if (props.rowActions && active !== null && event.key === 'ContextMenu') {
       event.preventDefault();
       askMenu(active);
       return;
@@ -813,24 +737,24 @@ export function DataTable<Row>(props: {
     if (moved !== null) {
       event.preventDefault();
       activate(moved);
-      if (props.selectable && event.shiftKey && lineRowKey(moved) !== "") {
-        choose(selectRow(kept, order, lineRowKey(moved), "range"));
+      if (props.selectable && event.shiftKey && lineRowKey(moved) !== '') {
+        choose(selectRow(kept, order, lineRowKey(moved), 'range'));
       }
       return;
     }
     const line = active === null ? undefined : lines[active];
-    if (line?.kind === "head" && grouping) {
+    if (line?.kind === 'head' && grouping) {
       const toggled = expansionKey(event.key, line.group.open);
       if (toggled !== null) {
         event.preventDefault();
         grouping.onToggle(line.group.key, toggled);
-      } else if (event.key === "Enter") {
+      } else if (event.key === 'Enter') {
         event.preventDefault();
         grouping.onToggle(line.group.key, !line.group.open);
-      } else if ((event.key === " " || event.key === "x") && props.selectable) {
+      } else if ((event.key === ' ' || event.key === 'x') && props.selectable) {
         event.preventDefault();
         grouping.onSelect(line.group.key);
-      } else if (event.key === "Escape" && kept.keys.length > 0) {
+      } else if (event.key === 'Escape' && kept.keys.length > 0) {
         event.preventDefault();
         choose(NO_SELECTION);
       }
@@ -838,25 +762,20 @@ export function DataTable<Row>(props: {
     }
     const row = lineRow(active);
     if (!row) return;
-    const toggled = props.expand
-      ? expansionKey(event.key, props.expand.isOpen(row))
-      : null;
+    const toggled = props.expand ? expansionKey(event.key, props.expand.isOpen(row)) : null;
     if (toggled !== null) {
       event.preventDefault();
       props.expand?.onToggle(row, toggled);
       return;
     }
     const onLink = target !== null && /^(A|BUTTON)$/.test(target.tagName);
-    if (event.key === "Enter" && !onLink && (props.href || props.onOpen)) {
+    if (event.key === 'Enter' && !onLink && (props.href || props.onOpen)) {
       event.preventDefault();
       openRow(row);
-    } else if (
-      ((event.key === " " && !onLink) || event.key === "x") &&
-      props.selectable
-    ) {
+    } else if (((event.key === ' ' && !onLink) || event.key === 'x') && props.selectable) {
       event.preventDefault();
-      choose(selectRow(kept, order, lineRowKey(active as number), "toggle"));
-    } else if (event.key === "Escape" && kept.keys.length > 0) {
+      choose(selectRow(kept, order, lineRowKey(active as number), 'toggle'));
+    } else if (event.key === 'Escape' && kept.keys.length > 0) {
       event.preventDefault();
       choose(NO_SELECTION);
     }
@@ -866,13 +785,13 @@ export function DataTable<Row>(props: {
     const next = toggleColumn(
       hidden,
       columns.map((column) => column.key),
-      key,
+      key
     );
     setHidden(next);
     if (props.tableId && named === null) writeHidden(storage, props.tableId, next);
     if (named !== null) {
       props.shownColumns?.onShown(
-        ordered.map((column) => column.key).filter((entry) => !next.includes(entry)),
+        ordered.map((column) => column.key).filter((entry) => !next.includes(entry))
       );
     }
   };
@@ -882,27 +801,29 @@ export function DataTable<Row>(props: {
     if (props.tableId && named === null) writeColumnOrder(storage, props.tableId, next);
     if (named !== null) {
       props.shownColumns?.onShown(
-        applyColumnOrder(next, columns.map((column) => column.key), pinned).filter(
-          (entry) => !hidden.includes(entry),
-        ),
+        applyColumnOrder(
+          next,
+          columns.map((column) => column.key),
+          pinned
+        ).filter((entry) => !hidden.includes(entry))
       );
     }
   };
 
   const onShown = props.shownColumns?.onShown;
-  const shownKeys = shown.map((column) => column.key).join("\n");
+  const shownKeys = shown.map((column) => column.key).join('\n');
   useEffect(() => {
-    onShown?.(shownKeys === "" ? [] : shownKeys.split("\n"));
+    onShown?.(shownKeys === '' ? [] : shownKeys.split('\n'));
   }, [onShown, shownKeys]);
 
   const moveHead = (key: string, event: KeyboardEvent) => {
     if (!props.tableId || !event.altKey) return;
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
     event.stopPropagation();
     // The arrow follows the page's direction, so it moves the column the way it points.
-    const rtl = getComputedStyle(event.currentTarget as Element).direction === "rtl";
-    const step = (event.key === "ArrowLeft") !== rtl ? -1 : 1;
+    const rtl = getComputedStyle(event.currentTarget as Element).direction === 'rtl';
+    const step = (event.key === 'ArrowLeft') !== rtl ? -1 : 1;
     const names = ordered.map((column) => column.key);
     const visible = shown.map((column) => column.key);
     // Move among the columns on show, so a hidden column never takes the keystroke.
@@ -919,9 +840,7 @@ export function DataTable<Row>(props: {
 
   const widthOf = (key: string, head: Element | null): number =>
     sizes[key] ??
-    Math.round(
-      fromScreenPx(head?.getBoundingClientRect().width ?? MIN_COLUMN_WIDTH, rootFontPx()),
-    );
+    Math.round(fromScreenPx(head?.getBoundingClientRect().width ?? MIN_COLUMN_WIDTH, rootFontPx()));
 
   // A column with no width of its own reports the width its header is laid out at. The
   // header is read when the handle attaches, and the value is held in state so React writes
@@ -929,18 +848,15 @@ export function DataTable<Row>(props: {
   // the minimum.
   const measureHandle = (key: string, handle: HTMLElement | null) => {
     if (!handle || sizes[key] !== undefined) return;
-    const head =
-      typeof handle.closest === "function" ? handle.closest("th") : null;
+    const head = typeof handle.closest === 'function' ? handle.closest('th') : null;
     const width = clampWidth(
       Math.round(
-      fromScreenPx(head?.getBoundingClientRect().width ?? MIN_COLUMN_WIDTH, rootFontPx()),
-    ),
+        fromScreenPx(head?.getBoundingClientRect().width ?? MIN_COLUMN_WIDTH, rootFontPx())
+      ),
       MIN_COLUMN_WIDTH,
-      MAX_COLUMN_WIDTH,
+      MAX_COLUMN_WIDTH
     );
-    setMeasured((previous) =>
-      previous[key] === width ? previous : { ...previous, [key]: width },
-    );
+    setMeasured((previous) => (previous[key] === width ? previous : { ...previous, [key]: width }));
   };
 
   const resizeHandle = (column: Column<Row>) => {
@@ -952,16 +868,14 @@ export function DataTable<Row>(props: {
         aria-label={props.labels?.resizeColumn?.(name) ?? name}
         aria-valuemin={MIN_COLUMN_WIDTH}
         aria-valuemax={MAX_COLUMN_WIDTH}
-        aria-valuenow={
-          sizes[column.key] ?? measured[column.key] ?? MIN_COLUMN_WIDTH
-        }
+        aria-valuenow={sizes[column.key] ?? measured[column.key] ?? MIN_COLUMN_WIDTH}
         ref={(handle: HTMLElement | null) => measureHandle(column.key, handle)}
         tabIndex={0}
         data-kit="col-resize"
         data-dragging={drag?.key === column.key || undefined}
         onPointerDown={(event: PointerEvent<HTMLElement>) => {
           event.currentTarget.setPointerCapture?.(event.pointerId);
-          const head = event.currentTarget.closest("th");
+          const head = event.currentTarget.closest('th');
           setDrag({
             key: column.key,
             x: event.clientX,
@@ -975,7 +889,7 @@ export function DataTable<Row>(props: {
             0,
             fromScreenPx(event.clientX - drag.x, rootFontPx()),
             MIN_COLUMN_WIDTH,
-            MAX_COLUMN_WIDTH,
+            MAX_COLUMN_WIDTH
           );
           setSizes({ ...sizes, [column.key]: to });
         }}
@@ -986,31 +900,25 @@ export function DataTable<Row>(props: {
             0,
             fromScreenPx(event.clientX - drag.x, rootFontPx()),
             MIN_COLUMN_WIDTH,
-            MAX_COLUMN_WIDTH,
+            MAX_COLUMN_WIDTH
           );
           setDrag(null);
           keepWidths({ ...sizes, [column.key]: to });
         }}
         onDoubleClick={() => {
           keepWidths(
-            Object.fromEntries(
-              Object.entries(sizes).filter(([key]) => key !== column.key),
-            ),
+            Object.fromEntries(Object.entries(sizes).filter(([key]) => key !== column.key))
           );
         }}
         onKeyDown={(event) => {
-          const head = event.currentTarget.closest("th");
-          const width = clampWidth(
-            widthOf(column.key, head),
-            MIN_COLUMN_WIDTH,
-            MAX_COLUMN_WIDTH,
-          );
+          const head = event.currentTarget.closest('th');
+          const width = clampWidth(widthOf(column.key, head), MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH);
           const to = dividerKey(
             event.key,
             width,
             COLUMN_KEY_STEP,
             MIN_COLUMN_WIDTH,
-            MAX_COLUMN_WIDTH,
+            MAX_COLUMN_WIDTH
           );
           if (to === null) return;
           event.preventDefault();
@@ -1034,7 +942,7 @@ export function DataTable<Row>(props: {
 
   const renderHead = (group: RowGroup<Row>, at: number) => {
     const primary = shown.find((column) => column.primary) ?? shown[0];
-    const id = `${props.tableId ?? "table"}-group-${group.key}`;
+    const id = `${props.tableId ?? 'table'}-group-${group.key}`;
     return (
       <tr
         key={`group:${group.key}`}
@@ -1078,8 +986,8 @@ export function DataTable<Row>(props: {
                     grouping?.onToggle(group.key, !group.open);
                   }}
                 >
-                  <span aria-hidden="true">{group.open ? "▾" : "▸"}</span> {group.label}
-                </UnstyledButton>{" "}
+                  <span aria-hidden="true">{group.open ? '▾' : '▸'}</span> {group.label}
+                </UnstyledButton>{' '}
                 <span data-group-count="">{group.count}</span>
               </>
             ) : (
@@ -1093,7 +1001,9 @@ export function DataTable<Row>(props: {
   };
 
   const renderLine = (line: Line<Row>, at: number) =>
-    line.kind === "head" ? renderHead(line.group, at) : renderRow(line.row, at, line.key, line.rowKey);
+    line.kind === 'head'
+      ? renderHead(line.group, at)
+      : renderRow(line.row, at, line.key, line.rowKey);
 
   const renderRow = (row: Row, at: number, lineKey: string, key: string) => {
     const marked =
@@ -1101,7 +1011,7 @@ export function DataTable<Row>(props: {
         ? Boolean(
             (props.selectable && selectedKeys.has(key)) ||
             props.isSelected?.(row) ||
-            (props.selectedKey !== undefined && props.selectedKey === key),
+            (props.selectedKey !== undefined && props.selectedKey === key)
           )
         : undefined;
     const primary = shown.find((column) => column.primary) ?? shown[0];
@@ -1110,7 +1020,7 @@ export function DataTable<Row>(props: {
       <tr
         key={lineKey}
         aria-expanded={props.expand ? open : undefined}
-        id={`${props.tableId ?? "table"}-row-${lineKey}`}
+        id={`${props.tableId ?? 'table'}-row-${lineKey}`}
         aria-selected={marked}
         aria-rowindex={at + 2}
         data-row={key}
@@ -1119,32 +1029,27 @@ export function DataTable<Row>(props: {
         data-lit={props.litKey === key || undefined}
         onClick={(event) => {
           const intent = rowIntent(event, onControl(event.target), action);
-          if (intent === "ignore") return;
+          if (intent === 'ignore') return;
           setActive(at);
-          if (intent === "browser") return;
-          if (intent === "open") {
+          if (intent === 'browser') return;
+          if (intent === 'open') {
             props.onActiveChange?.(row);
             if (props.href) navigate(props.href(row));
             return;
           }
           if (props.selectable) choose(selectRow(kept, order, key, intent));
-          if (intent === "single") props.onActiveChange?.(row);
+          if (intent === 'single') props.onActiveChange?.(row);
           props.onRowClick?.(row, event);
         }}
         onDoubleClick={
           opens || !props.href
             ? undefined
             : (event) => {
-                if (!onControl(event.target) && props.href)
-                  navigate(props.href(row));
+                if (!onControl(event.target) && props.href) navigate(props.href(row));
               }
         }
-        onMouseEnter={
-          props.onRowHover ? () => props.onRowHover?.(row) : undefined
-        }
-        onMouseLeave={
-          props.onRowHover ? () => props.onRowHover?.(null) : undefined
-        }
+        onMouseEnter={props.onRowHover ? () => props.onRowHover?.(row) : undefined}
+        onMouseLeave={props.onRowHover ? () => props.onRowHover?.(null) : undefined}
       >
         {props.selectable ? (
           <td data-box="">
@@ -1155,7 +1060,7 @@ export function DataTable<Row>(props: {
               aria-label={checkboxName(row, at)}
               checked={selectedKeys.has(key)}
               onChange={() => {
-                choose(selectRow(kept, order, key, "toggle"));
+                choose(selectRow(kept, order, key, 'toggle'));
                 setActive(at);
               }}
             />
@@ -1189,13 +1094,11 @@ export function DataTable<Row>(props: {
                   tabIndex={interactive ? -1 : undefined}
                   onClick={(event) => {
                     setActive(at);
-                    const plain =
-                      !event.shiftKey && !event.ctrlKey && !event.metaKey;
-                    if (opens && plain && event.button === 0)
-                      props.onActiveChange?.(row);
+                    const plain = !event.shiftKey && !event.ctrlKey && !event.metaKey;
+                    if (opens && plain && event.button === 0) props.onActiveChange?.(row);
                     if (event.shiftKey && props.selectable) {
                       event.preventDefault();
-                      choose(selectRow(kept, order, key, "range"));
+                      choose(selectRow(kept, order, key, 'range'));
                     }
                   }}
                 >
@@ -1231,7 +1134,12 @@ export function DataTable<Row>(props: {
         {line}
         <tr>
           <td
-            colSpan={shown.length + (props.marker ? 1 : 0) + (props.selectable ? 1 : 0) + (props.labels?.rowMore && props.rowActions ? 1 : 0)}
+            colSpan={
+              shown.length +
+              (props.marker ? 1 : 0) +
+              (props.selectable ? 1 : 0) +
+              (props.labels?.rowMore && props.rowActions ? 1 : 0)
+            }
           >
             {props.expand.render(row)}
           </td>
@@ -1262,7 +1170,7 @@ export function DataTable<Row>(props: {
         setCollecting(false);
       }
     }
-    saveText(name, "text/csv", tableCsv(ordered, every, hidden));
+    saveText(name, 'text/csv', tableCsv(ordered, every, hidden));
   };
   const leading = (props.marker ? 1 : 0) + (props.selectable ? 1 : 0);
   const emptyRow = (empty: NonNullable<typeof props.empty>) => {
@@ -1301,7 +1209,7 @@ export function DataTable<Row>(props: {
     ...(menuHref !== undefined && labels?.rowOpen
       ? [
           {
-            id: "open",
+            id: 'open',
             label: labels.rowOpen,
             onSelect: () => navigate(menuHref),
           },
@@ -1310,11 +1218,11 @@ export function DataTable<Row>(props: {
     ...(menuHref !== undefined && labels?.rowCopyLink
       ? [
           {
-            id: "copyLink",
+            id: 'copyLink',
             label: labels.rowCopyLink,
             onSelect: () =>
               void globalThis.navigator?.clipboard?.writeText(
-                new URL(menuHref, globalThis.location.href).href,
+                new URL(menuHref, globalThis.location.href).href
               ),
           },
         ]
@@ -1327,9 +1235,7 @@ export function DataTable<Row>(props: {
           return {
             id: action.key,
             label: bulkLabel(action, menuRows.length),
-            ...(action.disabledReason
-              ? { disabled: true, hint: action.disabledReason }
-              : {}),
+            ...(action.disabledReason ? { disabled: true, hint: action.disabledReason } : {}),
             onSelect: () => void action.run?.(menuRows),
           };
         }
@@ -1349,14 +1255,11 @@ export function DataTable<Row>(props: {
   // the menu, and moves the focus there; anywhere else the browser's own menu is left alone.
   const onContextMenuCapture = (event: MouseEvent) => {
     const target = event.target as HTMLElement | null;
-    const onRow =
-      target?.closest?.("[data-row]")?.getAttribute("data-row") ?? null;
-    const onTable = target?.getAttribute?.("role") === "grid";
+    const onRow = target?.closest?.('[data-row]')?.getAttribute('data-row') ?? null;
+    const onTable = target?.getAttribute?.('role') === 'grid';
     // A link keeps the browser's own menu, with its open and copy items.
-    const onLink = Boolean(target?.closest?.("a[href]"));
-    const key = onLink
-      ? null
-      : (onRow ?? (onTable && active !== null ? lineRowKey(active) : null));
+    const onLink = Boolean(target?.closest?.('a[href]'));
+    const key = onLink ? null : (onRow ?? (onTable && active !== null ? lineRowKey(active) : null));
     menuTarget.current = key;
     setMenuKey(key);
     const at = indexOfKey(key);
@@ -1368,8 +1271,7 @@ export function DataTable<Row>(props: {
   };
 
   const secondaryActions = (props.bulkActions ?? []).filter(
-    (action) =>
-      action.secondary && !action.href && (!action.when || action.when(selectedRows)),
+    (action) => action.secondary && !action.href && (!action.when || action.when(selectedRows))
   );
   const bulkBusy = collecting || (props.bulkActions ?? []).some((action) => action.busy);
   const barCount =
@@ -1396,9 +1298,7 @@ export function DataTable<Row>(props: {
       setCollecting(false);
     }
   };
-  const bulkRunning = (props.bulkActions ?? []).find(
-    (action) => action.busy,
-  )?.running;
+  const bulkRunning = (props.bulkActions ?? []).find((action) => action.busy)?.running;
 
   const frame = (
     <div
@@ -1414,11 +1314,7 @@ export function DataTable<Row>(props: {
               {props.filter ? <ListFilter {...props.filter} /> : null}
               {props.toolbar}
               {kept.keys.length > 0 ? (
-                <div
-                  data-kit="table-bulk"
-                  role="toolbar"
-                  aria-label={barCount}
-                >
+                <div data-kit="table-bulk" role="toolbar" aria-label={barCount}>
                   <strong>{barCount}</strong>
                   {!wide &&
                   props.selectable &&
@@ -1463,9 +1359,9 @@ export function DataTable<Row>(props: {
                     })}
                   {secondaryActions.length > 0 ? (
                     <Menu
-                      label={labels.more ?? ""}
+                      label={labels.more ?? ''}
                       size="sm"
-                      trigger={labels.more ?? ""}
+                      trigger={labels.more ?? ''}
                       items={secondaryActions.map((action) => ({
                         id: action.key,
                         label: action.label,
@@ -1497,7 +1393,7 @@ export function DataTable<Row>(props: {
                 <span
                   data-kit="table-chooser"
                   onKeyDown={(event) => {
-                    if (event.key !== "Escape" || !chooserOpen) return;
+                    if (event.key !== 'Escape' || !chooserOpen) return;
                     event.stopPropagation();
                     event.preventDefault();
                     setChooserOpen(false);
@@ -1544,11 +1440,7 @@ export function DataTable<Row>(props: {
         ref={scroller}
         data-virtual={virtual || undefined}
         tabIndex={virtual && !interactive ? 0 : undefined}
-        onScroll={
-          virtual
-            ? (event) => setScrollTop(event.currentTarget.scrollTop)
-            : undefined
-        }
+        onScroll={virtual ? (event) => setScrollTop(event.currentTarget.scrollTop) : undefined}
       >
         <table
           ref={gridRef}
@@ -1557,16 +1449,14 @@ export function DataTable<Row>(props: {
           id={props.tableId}
           aria-label={props.label}
           aria-rowcount={lines.length + 1}
-          role={interactive ? "grid" : undefined}
+          role={interactive ? 'grid' : undefined}
           tabIndex={interactive ? 0 : undefined}
-          aria-multiselectable={
-            interactive && props.selectable ? true : undefined
-          }
+          aria-multiselectable={interactive && props.selectable ? true : undefined}
           aria-activedescendant={
             interactive && active !== null && lines[active] !== undefined
-              ? lines[active]?.kind === "head"
-                ? `${props.tableId ?? "table"}-group-${(lines[active] as { group: RowGroup<Row> }).group.key}`
-                : `${props.tableId ?? "table"}-row-${lines[active]?.key}`
+              ? lines[active]?.kind === 'head'
+                ? `${props.tableId ?? 'table'}-group-${(lines[active] as { group: RowGroup<Row> }).group.key}`
+                : `${props.tableId ?? 'table'}-row-${lines[active]?.key}`
               : undefined
           }
           data-open={opens || undefined}
@@ -1580,27 +1470,18 @@ export function DataTable<Row>(props: {
                     type="checkbox"
                     tabIndex={-1}
                     aria-label={labels?.selectAll ?? props.label}
-                    checked={
-                      rows.length > 0 && kept.keys.length === rows.length
-                    }
+                    checked={rows.length > 0 && kept.keys.length === rows.length}
                     onChange={() =>
-                      choose(
-                        kept.keys.length === rows.length
-                          ? NO_SELECTION
-                          : selectAll(order),
-                      )
+                      choose(kept.keys.length === rows.length ? NO_SELECTION : selectAll(order))
                     }
                   />
                 </th>
               ) : null}
               {props.marker ? (
-                <th scope="col">
-                  {headerText(props.marker.header, props.marker.label)}
-                </th>
+                <th scope="col">{headerText(props.marker.header, props.marker.label)}</th>
               ) : null}
               {shown.map((column) => {
-                const sorted =
-                  props.sort?.key === column.key ? props.sort.direction : null;
+                const sorted = props.sort?.key === column.key ? props.sort.direction : null;
                 return (
                   <th
                     key={column.key}
@@ -1611,9 +1492,7 @@ export function DataTable<Row>(props: {
                     data-sized={sizes[column.key] !== undefined || undefined}
                     data-pinned={column.key === pinned || undefined}
                     data-dragging={dragged === column.key || undefined}
-                    draggable={
-                      props.tableId && column.key !== pinned ? true : undefined
-                    }
+                    draggable={props.tableId && column.key !== pinned ? true : undefined}
                     onKeyDown={(event) => moveHead(column.key, event)}
                     onDragStart={() => setDragged(column.key)}
                     onDragEnd={() => setDragged(null)}
@@ -1628,8 +1507,8 @@ export function DataTable<Row>(props: {
                             ordered.map((entry) => entry.key),
                             dragged,
                             column.key,
-                            pinned,
-                          ),
+                            pinned
+                          )
                         );
                       }
                       setDragged(null);
@@ -1637,25 +1516,14 @@ export function DataTable<Row>(props: {
                     style={sizeStyle(sizes[column.key])}
                     title={column.clip ? plainText(column.header) : undefined}
                     aria-sort={
-                      sorted === null
-                        ? undefined
-                        : sorted === "asc"
-                          ? "ascending"
-                          : "descending"
+                      sorted === null ? undefined : sorted === 'asc' ? 'ascending' : 'descending'
                     }
                   >
                     {column.sortable && props.onSort ? (
-                      <UnstyledButton
-                        data-kit="sort"
-                        onClick={() => props.onSort?.(column.key)}
-                      >
+                      <UnstyledButton data-kit="sort" onClick={() => props.onSort?.(column.key)}>
                         {headerText(column.header, column.label)}
                         <span aria-hidden="true">
-                          {sorted === "asc"
-                            ? "▲"
-                            : sorted === "desc"
-                              ? "▼"
-                              : "↕"}
+                          {sorted === 'asc' ? '▲' : sorted === 'desc' ? '▼' : '↕'}
                         </span>
                       </UnstyledButton>
                     ) : (
@@ -1670,11 +1538,9 @@ export function DataTable<Row>(props: {
           </thead>
           <tbody>
             {lines.length === 0 && props.empty ? emptyRow(props.empty) : null}
-            {spacer(start * rowHeight, "start")}
-            {lines
-              .slice(start, end)
-              .map((line, at) => renderLine(line, start + at))}
-            {spacer((lines.length - end) * rowHeight, "end")}
+            {spacer(start * rowHeight, 'start')}
+            {lines.slice(start, end).map((line, at) => renderLine(line, start + at))}
+            {spacer((lines.length - end) * rowHeight, 'end')}
           </tbody>
           {props.foot === undefined && props.totals === undefined ? null : (
             <tfoot>
@@ -1711,7 +1577,7 @@ export function DataTable<Row>(props: {
                         >
                           {props.totals?.[column.key]}
                         </td>
-                      ),
+                      )
                     )}
                     {more ? <td aria-hidden="true" /> : null}
                   </>

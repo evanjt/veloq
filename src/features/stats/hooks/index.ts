@@ -1,3 +1,4 @@
+export { useCalendarPartlyDownloaded } from './useCalendarPartlyDownloaded';
 export { usePaceCurve } from './usePaceCurve';
 export { usePowerCurve } from './usePowerCurve';
 export {

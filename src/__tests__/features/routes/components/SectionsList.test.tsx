@@ -1,6 +1,13 @@
 import React, { useState } from 'react';
 import * as RN from 'react-native';
-import { Alert, FlatList, Platform, RefreshControl, StyleSheet, type ViewStyle } from 'react-native';
+import {
+  Alert,
+  FlatList,
+  Platform,
+  RefreshControl,
+  StyleSheet,
+  type ViewStyle,
+} from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { router } from 'expo-router';
@@ -1386,17 +1393,34 @@ describe('SectionsList', () => {
       expect(order(two)).toEqual(['sections-sport', 'sections-sort']);
     });
 
-    it('never shrinks the count cell, and lets the menus wrap instead', () => {
+    it('keeps the menus on one line at the default font and truncates the span first', () => {
       const tree = renderHeader(['Ride', 'Run']);
-      const cell = StyleSheet.flatten(
-        tree.getByTestId('sections-count').parent?.parent?.props.style
-      );
       const menusOf = tree.getByTestId('sections-controls').children[1] as ReactTestInstance;
       const menus = StyleSheet.flatten(menusOf.props.style) as ViewStyle;
 
-      expect(cell.flexShrink ?? 0).toBe(0);
-      expect(menus.flexWrap).toBe('wrap');
-      expect(menus.flexShrink).toBe(1);
+      expect(menus.flexWrap).not.toBe('wrap');
+      expect(menus.flexShrink ?? 0).toBe(0);
+      expect(tree.getByTestId('sections-count').props.numberOfLines).toBeUndefined();
+    });
+
+    it('truncates the span line to one line', () => {
+      RN.Dimensions.set({ window: { width: 360, height: 800, scale: 3, fontScale: 1 } });
+      const tree = render(
+        <CatalogueListHeader
+          kind="sections"
+          searchQuery=""
+          onSearchChange={jest.fn()}
+          searchPlaceholder="Search"
+          searchLabel="Search sections"
+          countLabel="12 sections"
+          span={{ oldestDate: '2019-01-02', newestDate: '2026-12-01' }}
+          sportOptions={['Ride']}
+          sportType={undefined}
+          onSportChange={jest.fn()}
+        />
+      );
+      const spanLine = tree.getByTestId('sections-span').findAll((n) => n.props.numberOfLines === 1);
+      expect(spanLine.length).toBeGreaterThan(0);
     });
 
     it('stacks the count over the menus at a large font whatever the sport count', () => {

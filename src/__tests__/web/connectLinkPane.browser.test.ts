@@ -41,7 +41,7 @@ const DIRECT_REPORT = [
   { id: 'R', type: 'remote-candidate', candidateType: 'host', address: '192.0.2.10', port: 29170 },
 ];
 
-const CONNECTED =`document.querySelector('#status[data-state="connected"]') !== null`;
+const CONNECTED = `document.querySelector('#status[data-state="connected"]') !== null`;
 
 const chromium = findChromium();
 
@@ -71,16 +71,14 @@ describeWithChromium('the link pane in settings', () => {
 
   beforeEach(async () => {
     browser = await launchConnectBrowser(chromium as string, page.dir);
-    connect = await browser.open(
-      {
-        ...demoScript({
-          browserFingerprint: BROWSER,
-          phoneFingerprint: PHONE,
-          phoneProof: await proof(SECRET, 'phone', BROWSER, PHONE),
-        }),
-        stats: DIRECT_REPORT,
-      }
-    );
+    connect = await browser.open({
+      ...demoScript({
+        browserFingerprint: BROWSER,
+        phoneFingerprint: PHONE,
+        phoneProof: await proof(SECRET, 'phone', BROWSER, PHONE),
+      }),
+      stats: DIRECT_REPORT,
+    });
     await connect.until(CONNECTED, TIMEOUT_MS);
     await connect.evaluate(`location.hash = '#/settings/link-settings'`);
     await connect.until(`document.querySelector('#link-direct') !== null`, TIMEOUT_MS);

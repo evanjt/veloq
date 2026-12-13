@@ -127,7 +127,9 @@ describe('WeeklySummary', () => {
 
       await waitFor(() => expect(view.getByTestId('weekly-summary-duration')).toBeTruthy());
       expect(view.getByTestId('weekly-summary-duration-delta')).toHaveTextContent('↑ 50%');
-      expect(view.getByText('vs last week so far')).toBeTruthy();
+      expect(view.getByTestId('weekly-summary-header-subtitle')).toHaveTextContent(
+        /^vs last week so far \(/
+      );
       // A flat move is drawn with no percentage.
       expect(view.getByTestId('weekly-summary-count-delta')).toHaveTextContent('→', {
         exact: true,
@@ -288,12 +290,14 @@ describe('WeeklySummary', () => {
 
         const windows = WINDOWS[range];
         await waitFor(() =>
-          expect(view.getByTestId('weekly-summary-previous-range')).toHaveTextContent(
-            rangeText(windows.previous[0], windows.previous[1])
+          expect(view.getByTestId('weekly-summary-header-subtitle')).toHaveTextContent(
+            rangeText(windows.previous[0], windows.previous[1]),
+            { exact: false }
           )
         );
-        expect(view.getByTestId('weekly-summary-header-subtitle')).toHaveTextContent(
-          rangeText(windows.current[0], windows.current[1])
+        expect(view.getByTestId('weekly-summary-header-title')).toHaveTextContent(
+          rangeText(windows.current[0], windows.current[1]),
+          { exact: false }
         );
       }
     );
@@ -318,14 +322,21 @@ describe('WeeklySummary', () => {
       }
     );
 
-    vaultIt('prints the week once, in its title, with no subtitle repeating it', async () => {
-      const view = await renderSummary();
+    vaultIt(
+      'names the week with its dates and no number, the comparison in the subtitle',
+      async () => {
+        const view = await renderSummary();
 
-      await waitFor(() =>
-        expect(view.getByTestId('weekly-summary-header-title')).toHaveTextContent(/\(15–21 Jun\)$/)
-      );
-      expect(view.queryByTestId('weekly-summary-header-subtitle')).toBeNull();
-    });
+        await waitFor(() =>
+          expect(view.getByTestId('weekly-summary-header-title')).toHaveTextContent(
+            /^This week · 15 Jun to 21 Jun$/
+          )
+        );
+        expect(view.getByTestId('weekly-summary-header-subtitle')).toHaveTextContent(
+          /^vs last week so far \(.+ to .+\)$/
+        );
+      }
+    );
 
     it('names the week in the app language, day first in en-AU', async () => {
       await changeLanguage('en-AU');
@@ -333,7 +344,7 @@ describe('WeeklySummary', () => {
         const view = await renderSummary();
 
         expect(view.getByTestId('weekly-summary-header-title')).toHaveTextContent(
-          /#25 \(15–21 June\)$/
+          /^This week · 15 June to 21 June$/
         );
       } finally {
         await changeLanguage('en-GB');
@@ -550,13 +561,14 @@ describe('WeeklySummaryKeysOnly', () => {
       useEngine(engine);
     });
 
-    vaultIt('reads no census of its own, the comparison carrying both periods', async () => {
+    vaultIt('reads no census of its own and leaves the partial note to the page', async () => {
       coverageBy({ '2026-05-01': RangeCoverage.NotFetched });
       const view = await renderSummary();
 
       await fireEvent.press(view.getByTestId('weekly-summary-range-month'));
 
-      await waitFor(() => expect(view.getByTestId('weekly-summary-partial')).toBeTruthy());
+      await waitFor(() => expect(view.getByTestId('weekly-summary-count')).toBeTruthy());
+      expect(view.queryByTestId('weekly-summary-partial')).toBeNull();
       expect(engine.rangeCoverage).not.toHaveBeenCalled();
     });
 
@@ -580,34 +592,6 @@ describe('WeeklySummaryKeysOnly', () => {
 
       await waitFor(() => expect(view.getByText('stats.noActivitiesInPeriod')).toBeTruthy());
       expect(view.queryByText('stats.rangeNotDownloaded')).toBeNull();
-    });
-
-    it('adds a quiet line when the six months are partly downloaded', async () => {
-      coverageBy({ '2026-01-01': RangeCoverage.NotFetched });
-
-      const view = await renderSummary();
-      await fireEvent.press(view.getByTestId('weekly-summary-range-6m'));
-
-      await waitFor(() => expect(view.getByTestId('weekly-summary-count')).toBeTruthy());
-      expect(view.getByTestId('weekly-summary-partial')).toBeTruthy();
-    });
-
-    vaultIt('adds the quiet line when the period compared against is not downloaded', async () => {
-      coverageBy({ '2025-07-01': RangeCoverage.NotFetched });
-
-      const view = await renderSummary();
-      await fireEvent.press(view.getByTestId('weekly-summary-range-6m'));
-
-      await waitFor(() => expect(view.getByTestId('weekly-summary-count')).toBeTruthy());
-      expect(view.getByTestId('weekly-summary-partial')).toBeTruthy();
-    });
-
-    vaultIt('carries no line when both periods are downloaded', async () => {
-      const view = await renderSummary();
-      await fireEvent.press(view.getByTestId('weekly-summary-range-6m'));
-
-      await waitFor(() => expect(view.getByTestId('weekly-summary-count')).toBeTruthy());
-      expect(view.queryByTestId('weekly-summary-partial')).toBeNull();
     });
 
     vaultIt('says a week never downloaded is not downloaded, not empty', async () => {

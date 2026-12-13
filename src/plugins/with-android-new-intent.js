@@ -1,4 +1,4 @@
-const { withMainActivity, AndroidConfig, CodeGenerator } = require("expo/config-plugins");
+const { withMainActivity, AndroidConfig, CodeGenerator } = require('expo/config-plugins');
 
 /**
  * Expo config plugin that makes each intent delivered to `MainActivity` its
@@ -19,21 +19,21 @@ const OVERRIDE = `  override fun onNewIntent(intent: Intent) {
 
 /** Add the override to a Kotlin `MainActivity`, once however often it runs. */
 function withNewIntentKept(contents) {
-  const imported = AndroidConfig.CodeMod.addImports(contents, ["android.content.Intent"], false);
+  const imported = AndroidConfig.CodeMod.addImports(contents, ['android.content.Intent'], false);
   return CodeGenerator.mergeContents({
     src: imported,
     newSrc: OVERRIDE,
-    tag: "veloq-new-intent",
+    tag: 'veloq-new-intent',
     anchor: /^class MainActivity\b.*\{\s*$/,
     offset: 1,
-    comment: "  //",
+    comment: '  //',
   }).contents;
 }
 
 function withAndroidNewIntent(config) {
   return withMainActivity(config, (mod) => {
-    if (mod.modResults.language !== "kt") {
-      throw new Error("with-android-new-intent expects a Kotlin MainActivity");
+    if (mod.modResults.language !== 'kt') {
+      throw new Error('with-android-new-intent expects a Kotlin MainActivity');
     }
     mod.modResults.contents = withNewIntentKept(mod.modResults.contents);
     return mod;

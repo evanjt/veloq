@@ -23,7 +23,12 @@ export type Fault =
     }
   | { kind: 'push_failed'; path: PushPath; status?: number; name?: string }
   | { kind: 'receipt_check_failed'; status?: number; name?: string }
-  | { kind: 'upstream_failed'; upstream: 'intervals_token' | 'kv' | 'rate_limit'; status?: number; name?: string }
+  | {
+      kind: 'upstream_failed';
+      upstream: 'intervals_token' | 'kv' | 'rate_limit';
+      status?: number;
+      name?: string;
+    }
   | { kind: 'webhook_refused'; code: 'bad_secret' | 'misconfigured' }
   | { kind: 'oauth_refused'; code: 'missing_state' | 'unknown_state' | 'verifier_mismatch' }
   | { kind: 'worker_error'; name?: string; count?: number };

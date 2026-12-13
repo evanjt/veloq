@@ -1,4 +1,4 @@
-const { withAppBuildGradle } = require("expo/config-plugins");
+const { withAppBuildGradle } = require('expo/config-plugins');
 
 /**
  * Expo config plugin that fixes duplicate class and native library conflicts
@@ -17,7 +17,7 @@ function withPackagingOptions(config) {
     let contents = config.modResults.contents;
 
     // Fix 1: Force a single version of annotation-experimental
-    if (!contents.includes("annotation-experimental")) {
+    if (!contents.includes('annotation-experimental')) {
       const dependencyFix = `
 
 // Fix duplicate class: androidx.annotation.experimental.R
@@ -30,18 +30,15 @@ configurations.configureEach {
 }
 `;
 
-      if (contents.includes("dependencies {")) {
-        contents = contents.replace(
-          /^dependencies\s*\{/m,
-          `${dependencyFix}\ndependencies {`
-        );
+      if (contents.includes('dependencies {')) {
+        contents = contents.replace(/^dependencies\s*\{/m, `${dependencyFix}\ndependencies {`);
       } else {
         contents = contents + dependencyFix;
       }
     }
 
     // Fix 2: Add pickFirsts for libfbjni.so conflict in androidTest builds
-    if (!contents.includes("libfbjni.so")) {
+    if (!contents.includes('libfbjni.so')) {
       // Find the packagingOptions.jniLibs block and add pickFirsts
       contents = contents.replace(
         /(packagingOptions\s*\{\s*\n\s*jniLibs\s*\{[^}]*)(useLegacyPackaging[^\n]*)/,

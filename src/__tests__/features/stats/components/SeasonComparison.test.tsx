@@ -547,12 +547,13 @@ describe('SeasonComparison', () => {
           expect(screen.queryByText('stats.rangeNotDownloaded')).toBeNull();
         });
 
-        vaultIt('adds a quiet line when part of the two years is not downloaded', async () => {
+        vaultIt('leaves the partial note to the page', async () => {
           engine.rangeCoverage.mockReturnValueOnce(RangeCoverage.NotFetched);
 
           await renderCard();
 
-          await waitFor(() => expect(screen.getByTestId('season-comparison-partial')).toBeTruthy());
+          await waitFor(() => expect(screen.getByText('stats.seasonComparison')).toBeTruthy());
+          expect(screen.queryByTestId('season-comparison-partial')).toBeNull();
         });
 
         vaultIt('asks the census about 1 January last year through today', async () => {

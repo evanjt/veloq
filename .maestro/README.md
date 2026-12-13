@@ -102,6 +102,8 @@ The flow list is the tree: `ls .maestro/*.yaml` lists the top-level flows, and
 first `---` in its header, and `node .maestro/shard-flows.mjs --tags .maestro`
 prints the tags of every flow.
 
+The fitness tab has one flow per sub-tab, `fitness-metrics` (the core flow, the fitness page), `fitness-performance`, `fitness-trends` and `fitness-calendar`, so the demo entry and the tab open are paid once for each page.
+
 Packs group flows by feature area and are what the `e2e.yml` shards select on.
 The pack tags the flows carry are `pack-activity`, `pack-auth`, `pack-data`,
 `pack-fitness`, `pack-home`, `pack-map`, `pack-nav`, `pack-recording`,

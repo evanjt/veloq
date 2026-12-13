@@ -29,6 +29,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
 import { iconSize, layout, spacing, themePalette, typography } from '@/theme';
+import { DENSE_TEXT_SCALE } from './DenseText';
 import { Icon } from './Icon';
 import { PressTarget } from './PressTarget';
 import { Stack } from './Stack';
@@ -134,6 +135,7 @@ export function CardHeader({
       testID={testID ? `${testID}-title` : undefined}
       accessibilityRole="header"
       accessibilityLabel={headingLabel}
+      maxFontSizeMultiplier={DENSE_TEXT_SCALE}
       style={[styles.title, { color: palette.textPrimary }]}
     >
       {title}

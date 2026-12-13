@@ -19,9 +19,8 @@ function fixture(): string {
   git(repo, 'init', '-q');
   git(repo, 'config', 'user.email', 'test@example.com');
   git(repo, 'config', 'user.name', 'test');
-  fs.mkdirSync(path.join(repo, 'config'));
-  fs.writeFileSync(path.join(repo, 'config/.prettierrc'), '{}\n');
-  fs.writeFileSync(path.join(repo, 'config/.prettierignore'), '');
+  fs.writeFileSync(path.join(repo, '.prettierrc'), '{}\n');
+  fs.writeFileSync(path.join(repo, '.prettierignore'), '');
   // A stand-in prettier: rewrites each .ts or .tsx argument to a known body.
   const bin = path.join(repo, 'node_modules/.bin');
   fs.mkdirSync(bin, { recursive: true });
@@ -49,7 +48,6 @@ function checkout(): string {
   roots.push(root);
   runGit(['init', '-q'], root);
   mkdirSync(join(root, 'src'));
-  mkdirSync(join(root, 'config'));
   mkdirSync(join(root, 'node_modules', '.bin'), { recursive: true });
   const prettier = join(root, 'node_modules', '.bin', 'prettier');
   writeFileSync(
@@ -57,8 +55,8 @@ function checkout(): string {
     '#!/usr/bin/env bash\nfor a in "$@"; do [ -f "$a" ] && echo formatted >> "$a"; done\nexit 0\n'
   );
   chmodSync(prettier, 0o755);
-  writeFileSync(join(root, 'config', '.prettierrc'), '{}\n');
-  writeFileSync(join(root, 'config', '.prettierignore'), '');
+  writeFileSync(join(root, '.prettierrc'), '{}\n');
+  writeFileSync(join(root, '.prettierignore'), '');
   return root;
 }
 

@@ -348,21 +348,28 @@ describe('MapPreferencesContext', () => {
     });
 
     describe('the Explore Map style override', () => {
-      vaultIt('names the style on its row, Default when the map has none, and draws no dropdown', async () => {
-        seed({});
-        const view = render(screen());
-        await waitFor(() => expect(view.getByTestId('map-override-row-explore')).toBeTruthy());
+      vaultIt(
+        'names the style on its row, Default when the map has none, and draws no dropdown',
+        async () => {
+          seed({});
+          const view = render(screen());
+          await waitFor(() => expect(view.getByTestId('map-override-row-explore')).toBeTruthy());
 
-        expect(view.getByTestId('map-override-value-explore')).toHaveTextContent('settings.default');
-        expect(view.queryByTestId('map-style-pill-explore')).toBeNull();
-        expect(view.getByTestId('explore-style')).toHaveTextContent('dark');
-      });
+          expect(view.getByTestId('map-override-value-explore')).toHaveTextContent(
+            'settings.default'
+          );
+          expect(view.queryByTestId('map-style-pill-explore')).toBeNull();
+          expect(view.getByTestId('explore-style')).toHaveTextContent('dark');
+        }
+      );
 
       it('opens the Explore map style sheet from the row, which shows the saved style', async () => {
         seed({ globalMapStyle: 'satellite' });
         const view = render(screen());
         await waitFor(() => expect(view.getByTestId('map-override-row-explore')).toBeTruthy());
-        expect(view.getByTestId('map-override-value-explore')).toHaveTextContent('settings.satellite');
+        expect(view.getByTestId('map-override-value-explore')).toHaveTextContent(
+          'settings.satellite'
+        );
         expect(view.getByTestId('explore-style')).toHaveTextContent('satellite');
 
         await pressTestId(view, 'map-override-row-explore');

@@ -13,6 +13,7 @@ export {
 
 export {
   usePaceCurve,
+  useCalendarPartlyDownloaded,
   usePowerCurve,
   BEST_EFFORTS_SPORT,
   bestEffortsOf,

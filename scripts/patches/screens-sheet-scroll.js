@@ -25,15 +25,37 @@ const HASH = '5dc4c64bdebedb3de9a705d2914244bb25b0e21a0281e39892bbc67d2ecfa104';
 
 const FINDER_SOURCE = `package com.google.android.material.bottomsheet;
 
+import android.graphics.Rect;
 import android.view.View;
+import android.view.ViewGroup;
 import java.lang.ref.WeakReference;
 
-/** Finds a sheet's scrolling child again, which the behaviour otherwise does only at layout. */
+/**
+ * Finds a sheet's scrolling child again, which the behaviour otherwise does only at layout. The
+ * child is the first one depth first that scrolls nested and is under the touch, so a bounded
+ * scroller above a pager does not take the drags that start on the pager.
+ */
 public final class SheetScrollingChild {
     private SheetScrollingChild() {}
 
-    public static void refresh(BottomSheetBehavior<?> behavior, View sheet) {
-        behavior.nestedScrollingChildRef = new WeakReference<>(behavior.findScrollingChild(sheet));
+    public static void refresh(BottomSheetBehavior<?> behavior, View sheet, float rawX, float rawY) {
+        View child = findUnder(sheet, Math.round(rawX), Math.round(rawY), new Rect());
+        if (child == null) child = behavior.findScrollingChild(sheet);
+        behavior.nestedScrollingChildRef = new WeakReference<>(child);
+    }
+
+    private static View findUnder(View view, int x, int y, Rect bounds) {
+        if (view.getVisibility() != View.VISIBLE) return null;
+        if (!view.getGlobalVisibleRect(bounds) || !bounds.contains(x, y)) return null;
+        if (view.isNestedScrollingEnabled()) return view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0, count = group.getChildCount(); i < count; i++) {
+                View found = findUnder(group.getChildAt(i), x, y, bounds);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 }
 `;
@@ -56,12 +78,23 @@ const EDITS = [
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-            fragment.screen.sheetBehavior?.let { SheetScrollingChild.refresh(it, fragment.screen) }
+            fragment.screen.sheetBehavior?.let { SheetScrollingChild.refresh(it, fragment.screen, ev.rawX, ev.rawY) }
         }
         return super.onInterceptTouchEvent(ev)
     }
 `,
   ],
+];
+
+/** The edits as an earlier revision left them, which an installed package may still carry. */
+const SUPERSEDED = [
+  EDITS.map(([shipped, patched]) => [
+    shipped,
+    patched.replace(
+      'refresh(it, fragment.screen, ev.rawX, ev.rawY)',
+      'refresh(it, fragment.screen)'
+    ),
+  ]),
 ];
 
 const patch = definePatch({
@@ -73,6 +106,7 @@ const patch = definePatch({
   hash: HASH,
   file: FILE,
   edits: EDITS,
+  superseded: SUPERSEDED,
   extraFiles: [{ file: FINDER_FILE, source: FINDER_SOURCE }],
 });
 

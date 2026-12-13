@@ -39,7 +39,13 @@ import {
 import { openLayoutSheet } from '@/shared/app/layoutSheet';
 import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
 import { timeRangeToDays, useHasWellnessSource } from '@/features/wellness';
-import { ActivityHeatmap, SeasonComparison, WeeklySummary } from '@/features/stats';
+import {
+  ActivityHeatmap,
+  SeasonComparison,
+  WeeklySummary,
+  useCalendarPartlyDownloaded,
+} from '@/features/stats';
+import { RangePartlyDownloadedNote } from '@/features/stats/components/RangePartlyDownloadedNote';
 import { useTheme } from '@/shared/app';
 import { spacing, layout, chartHeight, themedStyles, type Palette } from '@/theme';
 
@@ -284,6 +290,12 @@ function FitnessScreenContent() {
     });
   }, [blocks, hasWellnessSource, t, retryRead]);
   const hiddenBlocks = hiddenFitnessBlocks(blocks);
+  const calendarShown = fitnessBlocksOnPage(blocks, 'calendar');
+  const calendarPartial = useCalendarPartlyDownloaded(training, {
+    week: calendarShown.includes('week'),
+    calendar: calendarShown.includes('calendar'),
+    season: calendarShown.includes('season'),
+  });
   const hiddenFooter =
     hiddenBlocks > 0 ? (
       <Button
@@ -523,9 +535,10 @@ function FitnessScreenContent() {
     <StagedPage last={YEAR_STAGE}>
       {(stage) => (
         <>
-          {fitnessBlocksOnPage(blocks, 'calendar').map((id) =>
-            calendarCards[id as keyof typeof calendarCards](stage)
-          )}
+          {calendarPartial ? (
+            <RangePartlyDownloadedNote testID="calendar-partial" style={styles.partialNote} />
+          ) : null}
+          {calendarShown.map((id) => calendarCards[id as keyof typeof calendarCards](stage))}
           {hiddenFooter}
         </>
       )}
@@ -627,6 +640,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   chartPlaceholder: {
+    marginBottom: spacing.md,
+  },
+  partialNote: {
     marginBottom: spacing.md,
   },
   frame: {

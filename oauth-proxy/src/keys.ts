@@ -29,5 +29,5 @@ export function dedupeKey(
   activityId: string | number | undefined,
   timestamp: string | undefined
 ): string {
-  return `dedup:${athleteId}:${type}:${activityId ?? "none"}:${timestamp ?? "none"}`;
+  return `dedup:${athleteId}:${type}:${activityId ?? 'none'}:${timestamp ?? 'none'}`;
 }

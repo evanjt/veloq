@@ -2817,6 +2817,14 @@
     "tracksDownloaded": "{{completed}} de {{total}} trajetos transferidos"
   },
   "time": {
+    "agoMinutes_one": "há {{count}} minuto",
+    "agoMinutes_other": "há {{count}} minutos",
+    "agoHours_one": "há {{count}} hora",
+    "agoHours_other": "há {{count}} horas",
+    "agoDays_one": "há {{count}} dia",
+    "agoDays_other": "há {{count}} dias",
+    "agoWeeks_one": "há {{count}} semana",
+    "agoWeeks_other": "há {{count}} semanas",
     "asOfLastSync": "Dados da última sincronização",
     "dayAtTime": "{{day}}, {{time}}",
     "daysCount_one": "{{count}} dia",

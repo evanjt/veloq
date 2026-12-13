@@ -214,13 +214,31 @@ const ANDROID_STRINGS = [
   { name: 'widget_insight_kind_section_trend', path: 'systemSurfaces.insightKind.sectionTrend' },
   { name: 'widget_insight_kind_route', path: 'systemSurfaces.insightKind.route' },
   { name: 'widget_insight_kind_stale_pr', path: 'systemSurfaces.insightKind.stalePr' },
-  { name: 'widget_insight_kind_fitness_milestone', path: 'systemSurfaces.insightKind.fitnessMilestone' },
-  { name: 'widget_insight_kind_period_comparison', path: 'systemSurfaces.insightKind.periodComparison' },
-  { name: 'widget_insight_kind_strength_progression', path: 'systemSurfaces.insightKind.strengthProgression' },
-  { name: 'widget_insight_kind_strength_balance', path: 'systemSurfaces.insightKind.strengthBalance' },
+  {
+    name: 'widget_insight_kind_fitness_milestone',
+    path: 'systemSurfaces.insightKind.fitnessMilestone',
+  },
+  {
+    name: 'widget_insight_kind_period_comparison',
+    path: 'systemSurfaces.insightKind.periodComparison',
+  },
+  {
+    name: 'widget_insight_kind_strength_progression',
+    path: 'systemSurfaces.insightKind.strengthProgression',
+  },
+  {
+    name: 'widget_insight_kind_strength_balance',
+    path: 'systemSurfaces.insightKind.strengthBalance',
+  },
   { name: 'widget_insight_kind_hrv_trend', path: 'systemSurfaces.insightKind.hrvTrend' },
-  { name: 'widget_insight_kind_efficiency_trend', path: 'systemSurfaces.insightKind.efficiencyTrend' },
-  { name: 'widget_insight_kind_section_changed', path: 'systemSurfaces.insightKind.sectionChanged' },
+  {
+    name: 'widget_insight_kind_efficiency_trend',
+    path: 'systemSurfaces.insightKind.efficiencyTrend',
+  },
+  {
+    name: 'widget_insight_kind_section_changed',
+    path: 'systemSurfaces.insightKind.sectionChanged',
+  },
   { name: 'notification_channel_insights_name', path: 'notifications.channel.insightsName' },
   {
     name: 'notification_channel_insights_description',
@@ -461,7 +479,10 @@ function writeIosCatalogues({ widgetDir, appDir }, bundles = loadLocaleBundles()
 /** The push extension's string catalogue, written beside its sources. */
 function writePushExtensionCatalogue(extensionDir, bundles = loadLocaleBundles()) {
   fs.mkdirSync(extensionDir, { recursive: true });
-  fs.writeFileSync(path.join(extensionDir, LOCALIZABLE_FILE), json(pushExtensionCatalogue(bundles)));
+  fs.writeFileSync(
+    path.join(extensionDir, LOCALIZABLE_FILE),
+    json(pushExtensionCatalogue(bundles))
+  );
 }
 
 /**

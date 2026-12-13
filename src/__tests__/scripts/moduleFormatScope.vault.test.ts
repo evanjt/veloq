@@ -1,7 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gitFreeEnv, initFixtureRepo } from '../__shared__/gitFixture';
 
 const ROOT = join(__dirname, '../../..');
 const roots: string[] = [];
@@ -13,26 +23,28 @@ function runFormatCheck(
 ): number {
   const root = mkdtempSync(join(tmpdir(), 'module-format-'));
   roots.push(root);
-  mkdirSync(join(root, 'config'), { recursive: true });
   mkdirSync(join(root, 'src'), { recursive: true });
   mkdirSync(join(root, 'scripts/lib'), { recursive: true });
   mkdirSync(join(root, 'modules/veloqrs/src/generated'), { recursive: true });
   mkdirSync(join(root, 'web/connect'), { recursive: true });
   writeFileSync(join(root, 'package.json'), readFileSync(join(ROOT, 'package.json')));
-  writeFileSync(join(root, 'config/.prettierrc'), readFileSync(join(ROOT, 'config/.prettierrc')));
-  writeFileSync(
-    join(root, 'config/.prettierignore'),
-    readFileSync(join(ROOT, 'config/.prettierignore'))
-  );
+  writeFileSync(join(root, '.prettierrc'), readFileSync(join(ROOT, '.prettierrc')));
+  writeFileSync(join(root, '.prettierignore'), readFileSync(join(ROOT, '.prettierignore')));
   writeFileSync(join(root, 'src/a.ts'), 'export const a = 1;\n');
   writeFileSync(join(root, 'scripts/guard.mjs'), scriptSource);
   writeFileSync(join(root, 'scripts/lib/helper.ts'), 'export const h = 1;\n');
   writeFileSync(join(root, 'web/connect/a.ts'), 'export const w = 1;\n');
   writeFileSync(join(root, 'modules/veloqrs/src/a.ts'), moduleSource);
   writeFileSync(join(root, 'modules/veloqrs/src/generated/a.ts'), generatedSource);
+  for (const script of ['scripts/format-tree.sh', 'scripts/format-scope.sh']) {
+    copyFileSync(join(ROOT, script), join(root, script));
+    chmodSync(join(root, script), 0o755);
+  }
+  writeFileSync(join(root, '.gitignore'), 'node_modules\n');
   symlinkSync(join(ROOT, 'node_modules'), join(root, 'node_modules'));
+  initFixtureRepo(root);
   try {
-    execFileSync('npm', ['run', 'format:check'], { cwd: root, stdio: 'ignore' });
+    execFileSync('npm', ['run', 'format:check'], { cwd: root, stdio: 'ignore', env: gitFreeEnv() });
     return 0;
   } catch (error) {
     return (error as { status: number }).status;

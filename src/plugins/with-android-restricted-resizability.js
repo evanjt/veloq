@@ -1,4 +1,4 @@
-const { withAndroidManifest, AndroidConfig } = require("expo/config-plugins");
+const { withAndroidManifest, AndroidConfig } = require('expo/config-plugins');
 
 /**
  * Expo config plugin that keeps the portrait lock on Android large screens.
@@ -14,17 +14,17 @@ const { withAndroidManifest, AndroidConfig } = require("expo/config-plugins");
  * window size and orientation.
  */
 
-const RESTRICTED_RESIZABILITY = "android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY";
+const RESTRICTED_RESIZABILITY = 'android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY';
 
 /** Give `MainActivity` the property set to true, once however often it runs. */
 function restrictResizability(androidManifest) {
   const activity = AndroidConfig.Manifest.getMainActivityOrThrow(androidManifest);
   const others = (activity.property ?? []).filter(
-    (item) => item.$?.["android:name"] !== RESTRICTED_RESIZABILITY
+    (item) => item.$?.['android:name'] !== RESTRICTED_RESIZABILITY
   );
   activity.property = [
     ...others,
-    { $: { "android:name": RESTRICTED_RESIZABILITY, "android:value": "true" } },
+    { $: { 'android:name': RESTRICTED_RESIZABILITY, 'android:value': 'true' } },
   ];
   return androidManifest;
 }

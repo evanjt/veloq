@@ -64,4 +64,36 @@ describe('detached-build', () => {
       s.cleanup();
     }
   });
+
+  it('names the stored build, HEAD and the JavaScript source when a default build installs an older stamp', () => {
+    const s = sandbox();
+    try {
+      const head = spawnSync('git', ['rev-parse', '--short', 'HEAD'], {
+        encoding: 'utf8',
+      }).stdout.trim();
+      const stub = 'echo "build-record: the APK is stamped 0123abcd+9f8e7d6c, the tree is x"';
+      s.run(['start', 'stored', '--', 'sh', '-c', stub]);
+      const r = s.run(['wait', 'stored', '20']);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain('installed build stamp: 0123abcd+9f8e7d6c');
+      expect(r.stdout).toContain(`HEAD: ${head}`);
+      expect(r.stdout).toMatch(
+        /JavaScript is the stored build's until scripts\/serve-tree-js\.sh runs/
+      );
+    } finally {
+      s.cleanup();
+    }
+  });
+
+  it('prints no stamp lines for a build that installed nothing', () => {
+    const s = sandbox();
+    try {
+      s.run(['start', 'plain', '--', 'sh', '-c', 'echo done']);
+      const r = s.run(['wait', 'plain', '20']);
+      expect(r.status).toBe(0);
+      expect(r.stdout).not.toContain('installed build stamp');
+    } finally {
+      s.cleanup();
+    }
+  });
 });

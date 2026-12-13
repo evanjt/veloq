@@ -73,8 +73,8 @@ function fixture(): string {
   copy(root, 'scripts/format-landing.sh', 0o755);
   copy(root, 'scripts/format-scope.sh', 0o755);
   copy(root, 'scripts/check-merge-format.sh', 0o755);
-  copy(root, 'config/.prettierrc');
-  copy(root, 'config/.prettierignore');
+  copy(root, '.prettierrc');
+  copy(root, '.prettierignore');
   symlinkSync(join(REPO, 'node_modules'), join(root, 'node_modules'));
   write(root, { 'src/a.ts': TIDY, '.gitignore': 'node_modules\n' });
   git(root, 'init', '-q', '-b', 'main');
@@ -161,6 +161,27 @@ it('touches only the files the format check judges', () => {
 
   expect(git(root, 'show', '--name-only', '--format=', 'HEAD').trim()).toBe('src/b.ts');
   expect(read(root, 'docs/notes.md')).toBe(NOTES);
+});
+
+it('formats a landed plugin script and web component, which the format check judges', () => {
+  const root = fixture();
+  const base = landed(root, { 'src/plugins/a.js': UNTIDY, 'web/a.tsx': UNTIDY });
+
+  expect(run(root, 'scripts/format-landing.sh', [base]).status).toBe(0);
+
+  expect(read(root, 'src/plugins/a.js')).toBe(TIDY);
+  expect(read(root, 'web/a.tsx')).toBe(TIDY);
+});
+
+it('leaves generated module bindings alone, as the format check does', () => {
+  const root = fixture();
+  const base = landed(root, { 'modules/veloqrs/src/generated/a.ts': UNTIDY });
+  const before = head(root);
+
+  expect(run(root, 'scripts/format-landing.sh', [base]).status).toBe(0);
+
+  expect(head(root)).toBe(before);
+  expect(read(root, 'modules/veloqrs/src/generated/a.ts')).toBe(UNTIDY);
 });
 
 it('formats a landed file whose name has a space in it', () => {

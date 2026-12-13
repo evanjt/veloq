@@ -44,9 +44,7 @@ export function Sparkline(props: SparklineProps) {
   const width = useWidth(ref, props.width);
   const height = Math.round(toScreenPx(props.height, rootFontPx()));
   const range = rangeOf(props.lines, props.range);
-  const drawn = props.lines.map((line) =>
-    sparkPoints(line.values, width, height, range, INSET)
-  );
+  const drawn = props.lines.map((line) => sparkPoints(line.values, width, height, range, INSET));
   const mark = props.marker ? drawn[props.marker.line]?.[props.marker.index] : undefined;
   return (
     <span className={props.className} ref={ref} style={{ display: 'block' }}>

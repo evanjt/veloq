@@ -27,6 +27,5 @@ for f in "${staged[@]}"; do
 done
 [ "${#whole[@]}" -eq 0 ] && exit 0
 
-"$prettier" --config "$root/config/.prettierrc" --ignore-path "$root/config/.prettierignore" \
-  --write --log-level warn "${whole[@]}"
+"$prettier" --ignore-path "$root/.prettierignore" --write --log-level warn "${whole[@]}"
 git add -- "${whole[@]}"

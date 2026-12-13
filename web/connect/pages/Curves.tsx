@@ -4,12 +4,12 @@
 // best marked and each change worded are the phone's answer, placed as it comes. A click on a
 // point or a table cell opens the activity behind it in the side panel.
 
-import { useMemo, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
-import { CurveSet, type SetLine } from "../charts/CurveSet";
-import { compareLineColour } from "../charts/colours";
-import { DISTANCE_TICKS, DURATION_TICKS } from "../charts/scale";
+import { CurveSet, type SetLine } from '../charts/CurveSet';
+import { compareLineColour } from '../charts/colours';
+import { DISTANCE_TICKS, DURATION_TICKS } from '../charts/scale';
 import {
   KIND_SPORTS,
   addWindow,
@@ -28,13 +28,13 @@ import {
   type CurveWindow,
   type CurvesChoices,
   type Refusal,
-} from "../curves";
-import { settledNow } from "../fitness";
-import { clock, dayText, groupedNumber } from "../format";
-import { Preview } from "../ObjectPreview";
-import { periodLabel } from "../period";
-import { go } from "../router";
-import { Reading } from "../shell/StatePanes";
+} from '../curves';
+import { settledNow } from '../fitness';
+import { clock, dayText, groupedNumber } from '../format';
+import { Preview } from '../ObjectPreview';
+import { periodLabel } from '../period';
+import { go } from '../router';
+import { Reading } from '../shell/StatePanes';
 import {
   Button,
   Chip,
@@ -44,21 +44,19 @@ import {
   PreviewFrame,
   SegmentedControl,
   Select,
-} from "../ui";
-import { PeriodPicker } from "../ui/PeriodPicker";
-import { useQueries, useRead } from "../useRead";
-import type { FfiBestEffort } from "../schema";
-import type { PageProps } from "./types";
+} from '../ui';
+import { PeriodPicker } from '../ui/PeriodPicker';
+import { useQueries, useRead } from '../useRead';
+import type { FfiBestEffort } from '../schema';
+import type { PageProps } from './types';
 
-const distanceText = (metres: number) =>
-  metres >= 1000 ? `${metres / 1000} km` : `${metres} m`;
+const distanceText = (metres: number) => (metres >= 1000 ? `${metres / 1000} km` : `${metres} m`);
 
 /** The text of a checkpoint figure: watts, beats a minute, or the time taken for a distance. */
 function effortText(kind: CurveKind, effort: FfiBestEffort): string {
-  if (kind === "pace")
-    return effort.time === null ? "" : (clock(effort.time) ?? "");
-  if (effort.value === null) return "";
-  return `${groupedNumber(Math.round(effort.value))} ${kind === "power" ? "W" : "bpm"}`;
+  if (kind === 'pace') return effort.time === null ? '' : (clock(effort.time) ?? '');
+  if (effort.value === null) return '';
+  return `${groupedNumber(Math.round(effort.value))} ${kind === 'power' ? 'W' : 'bpm'}`;
 }
 
 export function CurvesPage({ route }: PageProps) {
@@ -70,14 +68,14 @@ export function CurvesPage({ route }: PageProps) {
   const windows = useMemo(
     () => curveWindows(choices, now),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key, now],
+    [key, now]
   );
   const ask = useMemo(
     () => curveSetAsk(choices, now),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key, now],
+    [key, now]
   );
-  const read = useRead("fitness.curveSet", ask);
+  const read = useRead('fitness.curveSet', ask);
   const [refused, setRefused] = useState<Refusal | null>(null);
   const choose = (next: Partial<CurvesChoices>) => {
     setRefused(null);
@@ -86,8 +84,7 @@ export function CurvesPage({ route }: PageProps) {
   const add = (token: string) => {
     const result = addWindow(choices.extra, token, choices.period);
     setRefused(result.refused);
-    if (!result.refused)
-      go(curvesQuery(route, { ...choices, extra: result.extra }));
+    if (!result.refused) go(curvesQuery(route, { ...choices, extra: result.extra }));
   };
   return (
     <div id="curves" className="curves">
@@ -105,9 +102,7 @@ export function CurvesPage({ route }: PageProps) {
             answer={answer}
             choices={choices}
             windows={windows}
-            remove={(token) =>
-              choose({ extra: choices.extra.filter((held) => held !== token) })
-            }
+            remove={(token) => choose({ extra: choices.extra.filter((held) => held !== token) })}
           />
         )}
       </Reading>
@@ -127,9 +122,9 @@ function Header(props: {
   const { choices, choose } = props;
   const sports = KIND_SPORTS[choices.kind];
   const names: Record<CurveKind, string> = {
-    power: t("connectPage.compare.curve.power"),
-    pace: t("connectPage.compare.curve.pace"),
-    hr: t("connectPage.compare.curve.hr"),
+    power: t('connectPage.compare.curve.power'),
+    pace: t('connectPage.compare.curve.pace'),
+    hr: t('connectPage.compare.curve.hr'),
   };
   return (
     <PageHeader
@@ -137,7 +132,7 @@ function Header(props: {
         <>
           <SegmentedControl<CurveKind>
             hideLabel
-            label={t("connectPage.compare.curve.label")}
+            label={t('connectPage.compare.curve.label')}
             value={choices.kind}
             options={props.kinds.map((value) => ({
               value,
@@ -146,7 +141,7 @@ function Header(props: {
             onChange={(kind) =>
               choose({
                 kind,
-                sport: KIND_SPORTS[kind][0] ?? "Ride",
+                sport: KIND_SPORTS[kind][0] ?? 'Ride',
                 gap: false,
               })
             }
@@ -154,29 +149,23 @@ function Header(props: {
           {sports.length > 1 ? (
             <Select
               id="curves-sport"
-              label={t("connectPage.library.sportLabel")}
+              label={t('connectPage.library.sportLabel')}
               value={choices.sport}
               options={sports.map((sport) => ({ value: sport, label: sport }))}
               onChange={(sport) => choose({ sport, gap: false })}
             />
           ) : null}
-          {choices.kind === "pace" && choices.sport === "Run" ? (
-            <ChipGroup label={t("connectPage.curves.gap")}>
-              <Chip
-                selected={choices.gap}
-                onToggle={() => choose({ gap: !choices.gap })}
-              >
-                {t("connectPage.curves.gap")}
+          {choices.kind === 'pace' && choices.sport === 'Run' ? (
+            <ChipGroup label={t('connectPage.curves.gap')}>
+              <Chip selected={choices.gap} onToggle={() => choose({ gap: !choices.gap })}>
+                {t('connectPage.curves.gap')}
               </Chip>
             </ChipGroup>
           ) : null}
-          <PeriodPicker
-            value={choices.period}
-            onChange={(period) => choose({ period })}
-          />
+          <PeriodPicker value={choices.period} onChange={(period) => choose({ period })} />
           <Menu
-            label={t("connectPage.curves.add")}
-            trigger={t("connectPage.curves.add")}
+            label={t('connectPage.curves.add')}
+            trigger={t('connectPage.curves.add')}
             items={windowPresets(props.now).map((preset) => ({
               id: preset.token,
               label:
@@ -188,20 +177,16 @@ function Header(props: {
           />
           <PeriodPicker
             value={null}
-            trigger={t("connectPage.curves.addRange")}
+            trigger={t('connectPage.curves.addRange')}
             onChange={(period) =>
-              props.add(
-                period.kind === "preset"
-                  ? period.id
-                  : spanToken(period.from, period.to),
-              )
+              props.add(period.kind === 'preset' ? period.id : spanToken(period.from, period.to))
             }
           />
           {props.refused ? (
             <span role="status" data-note={`refused-${props.refused}`}>
-              {props.refused === "full"
-                ? t("connectPage.curves.full", { count: 6 })
-                : t("connectPage.curves.duplicate")}
+              {props.refused === 'full'
+                ? t('connectPage.curves.full', { count: 6 })
+                : t('connectPage.curves.duplicate')}
             </span>
           ) : null}
         </>
@@ -225,12 +210,12 @@ function Body(props: {
   const labelOf = (window: CurveWindow, index: number) =>
     index === 0
       ? periodLabel(window.period, t, i18n.language)
-      : window.token === "prior"
-        ? t("connectPage.curves.priorNamed", {
+      : window.token === 'prior'
+        ? t('connectPage.curves.priorNamed', {
             period: periodLabel(window.period, t, i18n.language),
           })
-        : window.token === "yoy"
-          ? t("connectPage.curves.lastYearNamed", {
+        : window.token === 'yoy'
+          ? t('connectPage.curves.lastYearNamed', {
               period: periodLabel(window.period, t, i18n.language),
             })
           : window.year !== null
@@ -244,24 +229,24 @@ function Body(props: {
     hidden: off.includes(window.token),
   }));
   const shape =
-    kind === "pace"
+    kind === 'pace'
       ? {
           ticks: DISTANCE_TICKS,
           xFormat: distanceText,
-          yFormat: (value: number) => clock(value) ?? "",
-          xTitle: `${t("connectPage.facts.distance")} (m)`,
-          yTitle: t("connectPage.facts.time"),
-          yUnit: { kind: "duration" as const },
+          yFormat: (value: number) => clock(value) ?? '',
+          xTitle: `${t('connectPage.facts.distance')} (m)`,
+          yTitle: t('connectPage.facts.time'),
+          yUnit: { kind: 'duration' as const },
         }
       : {
           ticks: DURATION_TICKS,
-          xFormat: (value: number) => clock(value) ?? "",
+          xFormat: (value: number) => clock(value) ?? '',
           yFormat: (value: number) => String(Math.round(value)),
-          xTitle: t("connectPage.fitness.axisDuration"),
+          xTitle: t('connectPage.fitness.axisDuration'),
           yTitle:
-            kind === "power"
-              ? `${t("connectPage.chart.power")} (W)`
-              : `${t("connectPage.chart.heartRate")} (bpm)`,
+            kind === 'power'
+              ? `${t('connectPage.chart.power')} (W)`
+              : `${t('connectPage.chart.heartRate')} (bpm)`,
           yUnit: undefined,
         };
   const figures = at === null ? [] : figuresAt(lines, at);
@@ -269,54 +254,37 @@ function Body(props: {
   return (
     <div className="curves-body">
       <div className="curves-main">
-        <ul
-          className="curves-legend"
-          aria-label={t("connectPage.compare.legend")}
-        >
+        <ul className="curves-legend" aria-label={t('connectPage.compare.legend')}>
           {lines.map((line, index) => {
             const empty = line.xs.length === 0;
             const owed = owedOf(answer, index, kind);
             const hidden = off.includes(line.key);
             return (
-              <li
-                key={line.key}
-                data-window={line.key}
-                data-empty={empty || undefined}
-              >
-                <span
-                  className="swatch"
-                  style={{ background: line.colour }}
-                  aria-hidden="true"
-                />
+              <li key={line.key} data-window={line.key} data-empty={empty || undefined}>
+                <span className="swatch" style={{ background: line.colour }} aria-hidden="true" />
                 <Button
                   variant="ghost"
                   size="sm"
                   aria-pressed={!hidden}
                   onClick={() =>
                     setOff((was) =>
-                      hidden
-                        ? was.filter((each) => each !== line.key)
-                        : [...was, line.key],
+                      hidden ? was.filter((each) => each !== line.key) : [...was, line.key]
                     )
                   }
                 >
                   {line.label}
                 </Button>
                 {empty ? (
-                  <span data-note="empty">
-                    {t("connectPage.curves.emptyWindow")}
-                  </span>
+                  <span data-note="empty">{t('connectPage.curves.emptyWindow')}</span>
                 ) : null}
                 {owed > 0 ? (
-                  <span data-note="owed">
-                    {t("connectPage.curves.owed", { count: owed })}
-                  </span>
+                  <span data-note="owed">{t('connectPage.curves.owed', { count: owed })}</span>
                 ) : null}
                 {index > 0 ? (
                   <Button
                     variant="ghost"
                     size="sm"
-                    aria-label={t("connectPage.compare.remove", {
+                    aria-label={t('connectPage.compare.remove', {
                       name: line.label,
                     })}
                     onClick={() => props.remove(line.key)}
@@ -336,8 +304,8 @@ function Body(props: {
           {...(shape.yUnit ? { yUnit: shape.yUnit } : {})}
           xTitle={shape.xTitle}
           yTitle={shape.yTitle}
-          label={t("connectPage.curves.chartLabel")}
-          empty={t("connectPage.compare.curve.none", {
+          label={t('connectPage.curves.chartLabel')}
+          empty={t('connectPage.compare.curve.none', {
             kind: t(`connectPage.compare.curve.${kind}`),
           })}
           onPick={setOpened}
@@ -349,7 +317,7 @@ function Body(props: {
               const figure = figures[index];
               return (
                 <li key={line.key} data-window={line.key}>
-                  {line.label}: {figure ? shape.yFormat(figure.y) : "–"}
+                  {line.label}: {figure ? shape.yFormat(figure.y) : '–'}
                 </li>
               );
             })}
@@ -365,7 +333,7 @@ function Body(props: {
           />
         ) : null}
       </div>
-      <PreviewFrame id="curves-preview" label={t("connectPage.curves.preview")}>
+      <PreviewFrame id="curves-preview" label={t('connectPage.curves.preview')}>
         {opened ? <Preview kind="activity" id={opened} /> : null}
       </PreviewFrame>
     </div>
@@ -382,13 +350,10 @@ function CheckpointTable(props: {
   const { t } = useTranslation();
   const single = props.lines.length === 1;
   return (
-    <table
-      className="curves-table"
-      aria-label={t("connectPage.curves.checkpoints")}
-    >
+    <table className="curves-table" aria-label={t('connectPage.curves.checkpoints')}>
       <thead>
         <tr>
-          <th scope="col">{t("connectPage.curves.checkpoint")}</th>
+          <th scope="col">{t('connectPage.curves.checkpoint')}</th>
           {props.lines.map((line) => (
             <th scope="col" key={line.key} data-window={line.key}>
               {line.label}
@@ -398,9 +363,7 @@ function CheckpointTable(props: {
       </thead>
       <tbody>
         {props.answer.checkpoints.map((row) => (
-          <tr
-            key={`${row.kind}-${row.checkpoint}`}
-          >
+          <tr key={`${row.kind}-${row.checkpoint}`}>
             <th scope="row">{props.speed(row.checkpoint)}</th>
             {row.windows.map((cell, index) => {
               const key = props.lines[index]?.key ?? String(index);
@@ -413,8 +376,8 @@ function CheckpointTable(props: {
                   data-best={cell.best || undefined}
                   onClick={id ? () => props.onOpen(id) : undefined}
                 >
-                  {text === "" ? (
-                    "–"
+                  {text === '' ? (
+                    '–'
                   ) : (
                     <>
                       <span data-figure>{text}</span>
@@ -423,9 +386,8 @@ function CheckpointTable(props: {
                       ) : null}
                       {single && cell.effort.activity ? (
                         <span data-activity>
-                          {" "}
-                          {cell.effort.activity.name} ·{" "}
-                          {dayText(cell.effort.activity.date)}
+                          {' '}
+                          {cell.effort.activity.name} · {dayText(cell.effort.activity.date)}
                         </span>
                       ) : null}
                     </>

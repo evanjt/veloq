@@ -376,6 +376,13 @@ const GUARDS = [
     catches: 'a synchronous engine read in render, which blocks the JS thread every frame',
   },
   {
+    name: 'lint:hermes-intl',
+    kind: 'correctness',
+    cmd: node('lint-hermes-intl.mjs'),
+    catches:
+      'a new Intl.RelativeTimeFormat, ListFormat, DisplayNames, Segmenter or PluralRules that Hermes on Android lacks, which throws on the device and passes Jest on Node',
+  },
+  {
     name: 'lint:bottom-inset',
     kind: 'correctness',
     cmd: node('lint-bottom-inset.mjs'),

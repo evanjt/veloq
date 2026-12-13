@@ -173,8 +173,10 @@ function insideWorktree(output) {
 const MEMORY_UNIT = { b: 1, k: 1024, m: 1024 ** 2, g: 1024 ** 3 };
 // A rustc or clang++ at peak holds about this much, so the cap bounds how many run at once.
 const COMPILER_BYTES = 3 * 1024 ** 3;
-// Gradle's daemon (4 GB heap, metaspace) and the Kotlin daemon sit in the same cap as the compilers.
-const JVM_RESERVE_BYTES = 6 * 1024 ** 3;
+// Gradle's daemon (4 GB heap, 512 MB metaspace, native memory), the Kotlin daemon and the
+// page cache sit in the same cap as the compilers; a daemon was killed at 2.6 GB resident
+// with a 6 GB reserve while the host's other builds held its memory.
+const JVM_RESERVE_BYTES = 8 * 1024 ** 3;
 
 /**
  * How many compilers one capped container runs at once: its CPU cap, less when
@@ -187,7 +189,13 @@ const JVM_RESERVE_BYTES = 6 * 1024 ** 3;
 function compilerWidth(limits) {
   const match = /^([0-9]+)([bkmg])$/i.exec(limits.memory);
   const bytes = Number(match[1]) * MEMORY_UNIT[match[2].toLowerCase()];
-  return Math.max(1, Math.min(Math.ceil(Number(limits.cpus)), Math.floor((bytes - JVM_RESERVE_BYTES) / COMPILER_BYTES)));
+  return Math.max(
+    1,
+    Math.min(
+      Math.ceil(Number(limits.cpus)),
+      Math.floor((bytes - JVM_RESERVE_BYTES) / COMPILER_BYTES)
+    )
+  );
 }
 
 /**

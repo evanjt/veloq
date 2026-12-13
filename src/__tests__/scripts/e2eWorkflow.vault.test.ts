@@ -86,23 +86,20 @@ const SWEPT_TIERS = ['tier0', 'tier1', 'tier2', 'tier3'];
 
 const DEFAULT_TIERS = SWEPT_TIERS.join(',');
 
+// The four fitness flows are the sums of the flows they replaced, less 60 s of demo
+// entry and tab open for each flow folded in; re-measure after a scheduled run.
 const IOS_SECONDS: Record<string, number> = {
   'about-links': 82,
   'activity-chart-types': 269,
   'activity-gpx-export-validation': 123,
   'backup-local-now': 85,
   'dark-mode-contrast': 226,
-  'data-values-fitness': 110,
-  'data-values-weekly-summary': 161,
   'data-verification': 167,
   'detection-preview-discard': 129,
-  'fitness-curves-zones': 173,
-  'fitness-metrics': 137,
-  'fitness-sport-filter': 147,
-  'fitness-time-range': 126,
-  'fitness-trends-open': 110,
-  'fitness-wellness-trends': 118,
-  'home-weekly-summary': 184,
+  'fitness-calendar': 276,
+  'fitness-metrics': 371,
+  'fitness-performance': 327,
+  'fitness-trends': 223,
   'input-section-rename-edge': 143,
   'insights-display': 116,
   'insights-panel': 121,
@@ -135,9 +132,7 @@ const IOS_SECONDS: Record<string, number> = {
   'settings-profile-storage': 72,
   'settings-summary-card-config': 105,
   'settings-support-iap': 348,
-  'stats-power-curve': 127,
   'strength-inline-panel': 84,
-  'training-wellness-dashboard': 111,
 };
 
 const ANDROID_SECONDS: Record<string, number> = {
@@ -147,7 +142,6 @@ const ANDROID_SECONDS: Record<string, number> = {
   'recording-live-metrics': 112,
   'regional-map-toggles': 64,
   'section-history': 120,
-  'stats-power-curve': 80,
 };
 
 const UNMEASURED_SECONDS = 240;

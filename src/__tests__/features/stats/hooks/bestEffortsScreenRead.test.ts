@@ -96,7 +96,10 @@ beforeEach(() => {
   engine.getBestEffortsData.mockReturnValue(screen());
 });
 
+const relativeTimeFormat = (Intl as unknown as Record<string, unknown>).RelativeTimeFormat;
+
 afterEach(() => {
+  (Intl as unknown as Record<string, unknown>).RelativeTimeFormat = relativeTimeFormat;
   client.clear();
 });
 
@@ -179,7 +182,14 @@ describe('the rows read from the screen read', () => {
     });
   });
 
+  /**
+   * Scenario: Hermes on Android has no `Intl.RelativeTimeFormat`, and reading a new best's
+   * date crashed the screen.
+   *
+   * Expected behaviour: the date still reads as time since the start with the constructor absent.
+   */
   it("words a new best's date as time since its start, an old one by its day", async () => {
+    delete (Intl as unknown as Record<string, unknown>).RelativeTimeFormat;
     const fiveHoursBefore = NOW_MS / 1000 - 5 * 3600;
     engine.getBestEffortsData.mockReturnValue({
       sports: [

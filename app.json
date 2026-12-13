@@ -37,9 +37,7 @@
           "$(PRODUCT_BUNDLE_IDENTIFIER).import"
         ],
         "ITSAppUsesNonExemptEncryption": false,
-        "NSBonjourServices": [
-          "_veloq._udp"
-        ]
+        "NSBonjourServices": ["_veloq._udp"]
       },
       "config": {
         "usesNonExemptEncryption": false
@@ -173,7 +171,7 @@
       ],
       "./src/plugins/with-android-locale-config",
       [
-      "expo-location",
+        "expo-location",
         {
           "isAndroidBackgroundLocationEnabled": false,
           "isAndroidForegroundServiceEnabled": true
@@ -216,9 +214,7 @@
         {
           "isBackgroundEnabled": false,
           "neverForLocation": true,
-          "modes": [
-            "central"
-          ]
+          "modes": ["central"]
         }
       ]
     ],

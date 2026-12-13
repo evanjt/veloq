@@ -1,15 +1,24 @@
 #!/bin/sh
-# The paths the landing format check and the landing format commit judge: the
-# TypeScript under src/, and the JavaScript and TypeScript under scripts/. One
-# owner for the list, so the check and the commit cannot judge different files.
+# The paths Prettier judges: the one list. `npm run format`, `npm run format:check`,
+# the landing format check and the landing format commit all read it, so none of
+# them can judge a different set of files.
 #
 # Reads one path per line on stdin and writes the ones in scope, one per line.
 # The paths are git's, so the git that produces them runs with core.quotePath=off.
+#
+# Generated module bindings are out of scope: the generator writes them, and
+# formatting them would make a regeneration differ from the committed file.
 set -e
 
 while IFS= read -r path || [ -n "$path" ]; do
   case $path in
-    src/*.ts | src/*.tsx | scripts/*.mjs | scripts/*.cjs | scripts/*.js | scripts/*.ts)
-      printf '%s\n' "$path" ;;
+    modules/veloqrs/src/generated/*) continue ;;
+    src/*.ts | src/*.tsx | scripts/*.mjs | scripts/*.cjs | scripts/*.js | scripts/*.ts) ;;
+    modules/veloqrs/src/*.ts | web/*.ts | web/*.tsx | oauth-proxy/src/*.ts) ;;
+    config/*.js | src/plugins/*.js | app.json) ;;
+    */*) continue ;;
+    *.config.js) ;;
+    *) continue ;;
   esac
+  printf '%s\n' "$path"
 done

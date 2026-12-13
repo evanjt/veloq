@@ -1,7 +1,7 @@
-const plist = require("@expo/plist").default;
-const { withXcodeProject } = require("expo/config-plugins");
-const fs = require("fs");
-const path = require("path");
+const plist = require('@expo/plist').default;
+const { withXcodeProject } = require('expo/config-plugins');
+const fs = require('fs');
+const path = require('path');
 
 /**
  * Puts the app's own view controller into the iOS share extension that
@@ -25,9 +25,9 @@ const path = require("path");
  */
 
 /** The extension target expo-sharing adds. */
-const TARGET = "expo-sharing-extension";
-const CONTROLLER = "ShareIntoViewController.swift";
-const SOURCE = path.join("share", "ios", CONTROLLER);
+const TARGET = 'expo-sharing-extension';
+const CONTROLLER = 'ShareIntoViewController.swift';
+const SOURCE = path.join('share', 'ios', CONTROLLER);
 
 /**
  * Replace the controller expo-sharing wrote and name the extension `appName`. A
@@ -44,8 +44,8 @@ function installShareController(projectRoot, platformProjectRoot, appName) {
   }
   fs.copyFileSync(path.join(projectRoot, SOURCE), target);
 
-  const infoPlistPath = path.join(platformProjectRoot, TARGET, "Info.plist");
-  const infoPlist = plist.parse(fs.readFileSync(infoPlistPath, "utf8"));
+  const infoPlistPath = path.join(platformProjectRoot, TARGET, 'Info.plist');
+  const infoPlist = plist.parse(fs.readFileSync(infoPlistPath, 'utf8'));
   infoPlist.CFBundleDisplayName = appName;
   fs.writeFileSync(infoPlistPath, plist.build(infoPlist));
 }

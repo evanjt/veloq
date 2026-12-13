@@ -44,8 +44,6 @@ export const JSON_SCHEMA_FILE = 'web/connect/schema.json';
  */
 export const FAREWELL_TYPE = 'DisconnectReason';
 const PRETTIER = join(ROOT, 'node_modules/prettier/bin/prettier.cjs');
-const PRETTIER_CONFIG = join(ROOT, 'config/.prettierrc');
-const PRETTIER_IGNORE = join(ROOT, 'config/.prettierignore');
 
 /** Types written out as themselves. */
 const PRIMITIVES = new Set(['string', 'number', 'boolean', 'null', 'undefined']);
@@ -268,19 +266,12 @@ function dataEnumType(name, bindings) {
  * @param {string} text
  */
 function formatAsRepository(text) {
-  return execFileSync(
-    process.execPath,
-    [
-      PRETTIER,
-      '--config',
-      PRETTIER_CONFIG,
-      '--ignore-path',
-      PRETTIER_IGNORE,
-      '--stdin-filepath',
-      SCHEMA_FILE,
-    ],
-    { cwd: ROOT, input: text, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
-  );
+  return execFileSync(process.execPath, [PRETTIER, '--stdin-filepath', SCHEMA_FILE], {
+    cwd: ROOT,
+    input: text,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
 }
 
 /**

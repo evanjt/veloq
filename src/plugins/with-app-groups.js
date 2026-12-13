@@ -1,4 +1,4 @@
-const { withEntitlementsPlist } = require("expo/config-plugins");
+const { withEntitlementsPlist } = require('expo/config-plugins');
 
 /**
  * Expo config plugin that enables the App Group shared container.
@@ -20,11 +20,11 @@ const { withEntitlementsPlist } = require("expo/config-plugins");
  * `push/ios/VeloqPushExtension/` and copied into the generated project by their plugins.
  */
 
-const APP_GROUP = "group.com.veloq.app";
+const APP_GROUP = 'group.com.veloq.app';
 
 module.exports = function withAppGroups(config) {
   return withEntitlementsPlist(config, (mod) => {
-    const key = "com.apple.security.application-groups";
+    const key = 'com.apple.security.application-groups';
     const existing = Array.isArray(mod.modResults[key]) ? mod.modResults[key] : [];
     if (!existing.includes(APP_GROUP)) {
       mod.modResults[key] = [...existing, APP_GROUP];

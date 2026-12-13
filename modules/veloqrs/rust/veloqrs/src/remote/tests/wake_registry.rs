@@ -426,3 +426,13 @@ fn a_wipe_keeps_the_owed_removals_and_asks_for_a_reconcile() {
         sorted(vec![remove(LAPTOP, [5; 32]), remove(TABLET, [6; 32])])
     );
 }
+
+/// The registry's thread owns no runtime, and building the relay's client
+/// there must not need one.
+#[test]
+fn relay_builds_on_a_thread_with_no_runtime_entered() {
+    let built = std::thread::spawn(|| HttpRelay::new().client.is_some())
+        .join()
+        .expect("building the relay must not panic");
+    assert!(built);
+}

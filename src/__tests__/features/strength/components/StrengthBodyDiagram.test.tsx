@@ -270,6 +270,17 @@ describe('StrengthBodyDiagram', () => {
           .map((node) => node.props.children);
         expect(labels).toEqual(['0', '2.4', '4.8', '7.2', '9.6', '12']);
       });
+
+      it('draws each scale figure no smaller than the card title above it', async () => {
+        await draw([2.4, 4.8, 7.2, 9.6, 12]);
+
+        const titleSize = StyleSheet.flatten(
+          screen.getByText('strength.muscleGroupVolume').props.style
+        ).fontSize;
+        for (const label of screen.getAllByTestId(/^strength-legend-label-/)) {
+          expect(StyleSheet.flatten(label.props.style).fontSize).toBeGreaterThanOrEqual(titleSize);
+        }
+      });
     });
   });
 

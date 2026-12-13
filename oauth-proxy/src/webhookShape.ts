@@ -17,11 +17,11 @@ interface ShapeEvent {
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function scalar(value: unknown): string | undefined {
-  return typeof value === "string" || typeof value === "number" ? String(value) : undefined;
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
 }
 
 /**
@@ -57,7 +57,7 @@ export function webhookShapeLine(
     receivedAt,
     eventCount: payload.events.length,
     keys: Object.keys(payload)
-      .filter((key) => key !== "secret")
+      .filter((key) => key !== 'secret')
       .sort(),
     events,
   })}`;

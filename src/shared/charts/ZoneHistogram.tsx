@@ -133,7 +133,7 @@ export function ZoneHistogram({ title, period, bands, testID }: ZoneHistogramPro
                 />
               </View>
               <Txt
-                role="captionBold"
+                role="metricValue"
                 dense
                 style={[styles.time, isDark && styles.textOnDark]}
                 accessibilityLabel={absentLabel(filled ? (band.full ?? primary) : primary, t)}
@@ -193,7 +193,7 @@ const styles = StyleSheet.create({
   time: {
     fontVariant: ['tabular-nums'],
     textAlign: 'right',
-    width: denseExtent(typography.captionBold.fontSize, TIME_EMS),
+    width: denseExtent(typography.metricValue.fontSize, TIME_EMS),
   },
   percent: {
     fontVariant: ['tabular-nums'],

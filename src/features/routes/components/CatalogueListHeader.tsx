@@ -197,7 +197,7 @@ export function CatalogueListHeader<S extends string>({
           >
             <View style={styles.countColumn}>
               {countText}
-              <Txt role="caption" tone="secondary">
+              <Txt role="caption" tone="secondary" numberOfLines={1}>
                 {spanText}
               </Txt>
             </View>
@@ -282,11 +282,11 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
     marginBottom: spacing.xs,
   },
-  // The count cell keeps its full text, so a crowded row wraps its controls instead.
+  // The menus never wrap or shrink: the span line under the count truncates first.
   menus: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    flexShrink: 1,
+    flexWrap: 'nowrap',
+    flexShrink: 0,
     justifyContent: 'flex-end',
     alignItems: 'center',
     gap: spacing.xs,
@@ -306,7 +306,7 @@ const styles = StyleSheet.create({
   },
   countCell: {
     flexGrow: 1,
-    flexShrink: 0,
+    flexShrink: 1,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
@@ -314,6 +314,6 @@ const styles = StyleSheet.create({
     minHeight: MIN_TAP_TARGET.android,
   },
   countColumn: {
-    flexShrink: 0,
+    flexShrink: 1,
   },
 });

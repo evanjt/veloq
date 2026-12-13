@@ -27,7 +27,7 @@ export interface SentPush {
 }
 
 /** Where Expo refused a push: answering the send, or in the receipt after. */
-export type RefusalStage = "ticket" | "receipt";
+export type RefusalStage = 'ticket' | 'receipt';
 
 export interface PushRefusal {
   stage: RefusalStage;
@@ -36,7 +36,7 @@ export interface PushRefusal {
   legacy: boolean;
 }
 
-export const RECEIPT_PREFIX = "receipt:";
+export const RECEIPT_PREFIX = 'receipt:';
 
 /** A sent push waiting for its receipt, in the `DEVICE_TOKENS` namespace. */
 export function receiptKey(ticketId: string): string {
@@ -57,12 +57,12 @@ export const RECEIPT_BATCH = 1000;
 export function pushRefusal(
   stage: RefusalStage,
   outcome: ExpoOutcome,
-  sent: Pick<SentPush, "platform" | "legacy">
+  sent: Pick<SentPush, 'platform' | 'legacy'>
 ): PushRefusal | null {
-  if (outcome.status !== "error") return null;
+  if (outcome.status !== 'error') return null;
   return {
     stage,
-    error: outcome.details?.error ?? "unknown",
+    error: outcome.details?.error ?? 'unknown',
     platform: sent.platform,
     legacy: sent.legacy,
   };
@@ -70,17 +70,17 @@ export function pushRefusal(
 
 /** Whether Expo says the device behind the token is gone for good. */
 export function isUnregistered(outcome: ExpoOutcome): boolean {
-  return outcome.status === "error" && outcome.details?.error === "DeviceNotRegistered";
+  return outcome.status === 'error' && outcome.details?.error === 'DeviceNotRegistered';
 }
 
 /** Whether a kept push reads back whole, since a row written by hand might not. */
 export function isSentPush(value: unknown): value is SentPush {
-  if (typeof value !== "object" || value === null) return false;
+  if (typeof value !== 'object' || value === null) return false;
   const row = value as Record<string, unknown>;
   return (
-    typeof row.athleteId === "string" &&
-    typeof row.token === "string" &&
-    typeof row.platform === "string" &&
-    typeof row.legacy === "boolean"
+    typeof row.athleteId === 'string' &&
+    typeof row.token === 'string' &&
+    typeof row.platform === 'string' &&
+    typeof row.legacy === 'boolean'
   );
 }

@@ -13,6 +13,13 @@ import type { FfiSectionBestEffort, FfiSectionChartPoint } from 'veloqrs';
 import { i18n, initialiseI18n } from '@/i18n';
 import { SectionBestEfforts } from '@/features/routes/components/section/SectionBestEfforts';
 import { bestEffortRows } from '@/features/routes/lib/sectionBestEfforts';
+import { atUtcOffsetAsync } from '@/__tests__/__shared__/fixedOffsetDate';
+import { formatShortDateWithYear } from '@/shared/format/format';
+
+jest.mock('@/shared/format/format', () => ({
+  ...jest.requireActual('@/shared/format/format'),
+  formatShortDateWithYear: jest.fn(),
+}));
 
 jest.mock('@/shared/app', () => ({
   ...jest.requireActual('@/shared/app'),
@@ -55,6 +62,40 @@ const sixth = {
 } as unknown as FfiSectionChartPoint;
 
 describe('SectionBestEfforts', () => {
+  it.each([-8, 13])(
+    'dates a ride near midnight by its wall clock on a device at UTC%s',
+    async (offset) => {
+      const formatted = jest.mocked(formatShortDateWithYear);
+      formatted.mockClear();
+      formatted.mockReturnValue('date');
+      const lateEvening = Date.UTC(2023, 10, 14, 23, 30) / 1000;
+      const justAfterMidnight = Date.UTC(2023, 10, 14, 0, 30) / 1000;
+      const rows = bestEffortRows(
+        [effort(1, { activityDate: lateEvening }), effort(2, { activityDate: justAfterMidnight })],
+        null,
+        []
+      );
+
+      await atUtcOffsetAsync(offset, async () => {
+        await render(
+          <SectionBestEfforts
+            rows={rows}
+            basis="time"
+            selectedActivityId={null}
+            effortCount={2}
+            onSelect={jest.fn()}
+            onOpenAll={jest.fn()}
+          />
+        );
+        const days = formatted.mock.calls.map(([date]) => [date.getDate(), date.getHours()]);
+        expect(days).toEqual([
+          [14, 23],
+          [14, 0],
+        ]);
+      });
+    }
+  );
+
   it('draws the rows in the engine order, marks the record and ends in All efforts', async () => {
     const view = await render(
       <SectionBestEfforts

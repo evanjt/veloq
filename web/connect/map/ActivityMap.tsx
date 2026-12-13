@@ -190,7 +190,9 @@ export function ActivityMap(props: {
     // The camera stays on the whole ride while grips are dragged, or it would follow them.
     const zoomed = creating
       ? []
-      : rangeData.features.map((one) => (one.geometry as GeoJSON.LineString).coordinates as LngLat[]);
+      : rangeData.features.map(
+          (one) => (one.geometry as GeoJSON.LineString).coordinates as LngLat[]
+        );
     const box = boundsOf([
       ...(zoomed.length > 0 ? zoomed : [positions]),
       ...compared.map((entry) => others[entry.id] ?? []),

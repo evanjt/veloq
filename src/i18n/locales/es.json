@@ -2817,6 +2817,14 @@
     "tracksDownloaded": "{{completed}} de {{total}} rutas descargadas"
   },
   "time": {
+    "agoMinutes_one": "hace {{count}} minuto",
+    "agoMinutes_other": "hace {{count}} minutos",
+    "agoHours_one": "hace {{count}} hora",
+    "agoHours_other": "hace {{count}} horas",
+    "agoDays_one": "hace {{count}} día",
+    "agoDays_other": "hace {{count}} días",
+    "agoWeeks_one": "hace {{count}} semana",
+    "agoWeeks_other": "hace {{count}} semanas",
     "asOfLastSync": "Datos de la última sincronización",
     "dayAtTime": "{{day}}, {{time}}",
     "daysCount_one": "{{count}} día",
