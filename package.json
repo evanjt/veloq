@@ -206,7 +206,7 @@
     "jest": "~30.5.2",
     "jest-cli": "~30.5.2",
     "jest-environment-jsdom": "^30.5.2",
-    "jest-expo": "~58.0.13",
+    "jest-expo": "~58.0.16",
     "js-yaml": "^4.3.2",
     "picomatch": "^2.3.2",
     "pixelmatch": "^8.0.0",
