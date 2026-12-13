@@ -15,7 +15,7 @@ license = "Apache-2.0"
 # which the licence coverage check reads; it does not read the dotted form.
 # Features that differ by member, or by target, stay on the member's own line.
 [workspace.dependencies]
-argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 getrandom = "0.4"
 zeroize = "1.9"
 unicode-normalization = { version = "0.1", default-features = false }
