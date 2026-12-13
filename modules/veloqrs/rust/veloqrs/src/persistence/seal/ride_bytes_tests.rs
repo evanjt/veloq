@@ -339,6 +339,33 @@ fn a_restored_ride_equals_the_ride_that_was_packed() {
 }
 
 #[test]
+fn a_restored_body_keeps_the_time_this_library_stored_it() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    source
+        .db
+        .execute(
+            "UPDATE activity_bodies SET updated_at = 1700000000 WHERE activity_id = 'i100'",
+            [],
+        )
+        .unwrap();
+    let entries = packed_entries(&source.db, "i100").unwrap();
+    let ride = unpack_rows(rows_entry(&entries)).unwrap();
+
+    let target = engine();
+    assert!(store_packed_ride(&target.db, &ride).unwrap());
+    let stored: i64 = target
+        .db
+        .query_row(
+            "SELECT updated_at FROM activity_bodies WHERE activity_id = 'i100'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored, 1_700_000_000);
+}
+
+#[test]
 fn a_restored_ride_is_owed_by_a_census_pull_only_when_its_version_moved() {
     let source = engine();
     seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
@@ -658,6 +685,23 @@ fn a_restored_ride_still_holds_the_sources_linked_into_it() {
 }
 
 #[test]
+fn rows_written_before_the_body_time_was_carried_unpack_without_one() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    let ride = collect_ride(&source.db, "i100").unwrap().unwrap();
+    let legacy = PackedRideV2::from(&ride);
+    let body = postcard::to_extend(&legacy, vec![2u8]).unwrap();
+    let unpacked = unpack_rows(&deflate_rows(&body).unwrap()).unwrap();
+    assert_eq!(unpacked.sources, ride.sources);
+    assert_eq!(unpacked.key, "i100");
+    assert_eq!(
+        unpacked.body.as_ref().map(|b| b.date),
+        ride.body.as_ref().map(|b| b.date)
+    );
+    assert_eq!(unpacked.body.as_ref().and_then(|b| b.updated_at), None);
+}
+
+#[test]
 fn rows_written_before_sources_were_carried_still_unpack_with_none() {
     let source = engine();
     seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
@@ -668,4 +712,132 @@ fn rows_written_before_sources_were_carried_still_unpack_with_none() {
     assert!(unpacked.sources.is_empty());
     assert_eq!(unpacked.key, "i100");
     assert_eq!(unpacked.census, ride.census);
+}
+
+/// Two swim lengths (one with a fractional speed, one with no strokes), a pool
+/// length, two strength sets and an eFTP change on one ride.
+fn seed_swim_and_strength_rows(engine: &PersistentEngine, key: &str) {
+    let db = &engine.db;
+    db.execute(
+        "INSERT INTO swim_lengths
+            (activity_id, length_index, start_time, elapsed_secs, timer_secs, length_type,
+             swim_stroke, total_strokes, avg_speed)
+         VALUES (?1, 0, 1699950000, 31.5, 31.25, 1, 2, 18, 0.7936507936507936),
+                (?1, 1, 1699950032, 33.0, 33.0, 1, 2, NULL, NULL)",
+        params![key],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO pool_swims (activity_id, pool_length_m) VALUES (?1, 25.0)",
+        params![key],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO exercise_sets
+            (activity_id, set_order, exercise_category, set_type, repetitions, weight_kg)
+         VALUES (?1, 0, 5, 1, 8, 60.5), (?1, 1, 5, 1, 6, NULL)",
+        params![key],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO eftp_changes (activity_id, date, eftp, delta, activity_name)
+         VALUES (?1, 1699950000, 251.5, 3.5, 'Lake loop')",
+        params![key],
+    )
+    .unwrap();
+}
+
+/// Every column of `table` for `key`, as text, in storage order.
+fn dump(engine: &PersistentEngine, table: &str, key: &str) -> Vec<Vec<String>> {
+    let mut statement = engine
+        .db
+        .prepare(&format!(
+            "SELECT * FROM {table} WHERE activity_id = ?1 ORDER BY rowid"
+        ))
+        .unwrap();
+    let width = statement.column_count();
+    statement
+        .query_map(params![key], |r| {
+            (0..width)
+                .map(|i| {
+                    let value: rusqlite::types::Value = r.get(i)?;
+                    Ok(format!("{value:?}"))
+                })
+                .collect()
+        })
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+const CARRIED_RIDE_TABLES: [&str; 4] = [
+    "swim_lengths",
+    "pool_swims",
+    "exercise_sets",
+    "eftp_changes",
+];
+
+#[test]
+fn a_swim_a_strength_set_and_an_eftp_change_come_back_with_the_ride() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    seed_swim_and_strength_rows(&source, "i100");
+
+    let entries = packed_entries(&source.db, "i100").unwrap();
+    let ride = unpack_rows(rows_entry(&entries)).unwrap();
+    let target = engine();
+    assert!(store_packed_ride(&target.db, &ride).unwrap());
+
+    for table in CARRIED_RIDE_TABLES {
+        let expected = dump(&source, table, "i100");
+        assert!(!expected.is_empty(), "{table} is seeded");
+        assert_eq!(dump(&target, table, "i100"), expected, "{table}");
+    }
+    let restored = packed_entries(&target.db, "i100").unwrap();
+    assert_eq!(rows_entry(&restored), rows_entry(&entries));
+}
+
+#[test]
+fn a_ride_with_none_of_those_rows_restores_none() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    let entries = packed_entries(&source.db, "i100").unwrap();
+    let ride = unpack_rows(rows_entry(&entries)).unwrap();
+    let target = engine();
+    assert!(store_packed_ride(&target.db, &ride).unwrap());
+    for table in CARRIED_RIDE_TABLES {
+        assert_eq!(count(&target, table), 0, "{table}");
+    }
+}
+
+#[test]
+fn rows_written_before_the_extra_tables_were_carried_still_unpack_with_none() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    crate::persistence::ride_sources::record(&source.db, "i100", "garmin", "424242", 1_700_000_000)
+        .unwrap();
+    let ride = collect_ride(&source.db, "i100").unwrap().unwrap();
+    let body = postcard::to_extend(&PackedRideV2::from(&ride), vec![2u8]).unwrap();
+    let unpacked = unpack_rows(&deflate_rows(&body).unwrap()).unwrap();
+    assert!(unpacked.tables.is_empty());
+    assert_eq!(unpacked.sources, ride.sources);
+    assert_eq!(unpacked.census, ride.census);
+}
+
+#[test]
+fn rows_naming_a_table_that_holds_no_ride_rows_are_refused_and_write_nothing() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    let mut ride = collect_ride(&source.db, "i100").unwrap().unwrap();
+    ride.tables.push(PackedTable {
+        table: "settings".into(),
+        columns: vec!["key".into()],
+        rows: vec![vec![Cell::Text("x".into())]],
+    });
+    let target = engine();
+    assert!(matches!(
+        store_packed_ride(&target.db, &ride),
+        Err(RowsError::Damaged(_))
+    ));
+    assert_eq!(count(&target, "activities"), 0);
 }

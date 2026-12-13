@@ -1,7 +1,7 @@
 import { i18n } from '@/i18n';
 import type { FormZone, WellnessData } from '@/types';
 import { colors, colorWithOpacity, darkColors, opacity } from '@/theme';
-import { sortByDateId } from '@/shared/activity/activityUtils';
+import { calendarDays } from '@/features/wellness/lib/calendarDays';
 
 export type { FormZone } from '@/types';
 
@@ -23,7 +23,7 @@ export interface FormChartPoint {
  * digits. A day the engine states no form for is a gap, not a dropped day.
  */
 export function formChartSeries(data: WellnessData[]): FormChartPoint[] {
-  return sortByDateId(data).map((day, idx) => ({
+  return calendarDays(data).map((day, idx) => ({
     x: idx,
     date: day.id,
     form: day.form ?? null,

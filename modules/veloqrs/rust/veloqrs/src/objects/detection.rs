@@ -241,7 +241,7 @@ impl Drop for SlotDriver {
 ///
 /// Counted for the whole wait. Every caller of this is polling the slot on
 /// somebody else's behalf, from a thread that outlives the call, and the FFI
-/// polls use `poll_detection_once_for_follower` or a recorded verdict without
+/// polls use `poll_detection_once_for_caller` or a recorded verdict without
 /// entering this wait. The count is exactly the drivers a caller must wait out.
 pub(crate) fn wait_on_slot(poll_every: Duration, stop_at_end: bool) -> SlotWait {
     let _counted = SlotDriver::started();
@@ -450,8 +450,17 @@ pub(crate) fn poll_detection_once() -> Result<DetectionPoll, VeloqError> {
     poll_detection_once_with(|| {})
 }
 
+/// A detached driver's following poll: it also writes the run's checkpoints.
 fn poll_detection_once_for_follower() -> Result<DetectionPoll, VeloqError> {
-    poll_detection_once_inner(|| {}, true)
+    poll_detection_once_inner(|| {}, true, true)
+}
+
+/// The poll TypeScript reaches over the FFI. It runs on the JS thread, so it
+/// never encodes or writes a checkpoint: that waits on the engine lock for as
+/// long as a sync or apply holds it. The checkpoint stays in the slot for the
+/// detached driver.
+fn poll_detection_once_for_caller() -> Result<DetectionPoll, VeloqError> {
+    poll_detection_once_inner(|| {}, true, false)
 }
 
 fn poll_followed_run(run_id: &str) -> Result<String, VeloqError> {
@@ -482,7 +491,7 @@ fn poll_followed_run_with(run_id: &str, after_prior: impl FnOnce()) -> Result<St
         return Ok(format!("{expected}:{}", outcome_name(outcome)));
     }
     after_prior();
-    let polled = match poll_detection_once_for_follower() {
+    let polled = match poll_detection_once_for_caller() {
         Ok(polled) => polled,
         Err(error) => {
             if let Some(outcome) = recorded_run_outcome(expected) {
@@ -519,12 +528,13 @@ fn outcome_name(outcome: u8) -> &'static str {
 }
 
 fn poll_detection_once_with(after_slot_clear: impl FnOnce()) -> Result<DetectionPoll, VeloqError> {
-    poll_detection_once_inner(after_slot_clear, false)
+    poll_detection_once_inner(after_slot_clear, false, true)
 }
 
 fn poll_detection_once_inner(
     after_slot_clear: impl FnOnce(),
     follow_idle: bool,
+    persist_checkpoints: bool,
 ) -> Result<DetectionPoll, VeloqError> {
     let mut handle_guard = SECTION_DETECTION_HANDLE.lock_recover();
 
@@ -643,6 +653,9 @@ fn poll_detection_once_inner(
             }
         }
         crate::persistence::WorkerPoll::Running => {
+            if !persist_checkpoints {
+                return Ok(DetectionPoll::Running);
+            }
             if let Some((install, progress, checkpoint)) = handle_guard.as_ref().and_then(|h| {
                 h.take_checkpoint().map(|checkpoint| {
                     (
@@ -1042,7 +1055,7 @@ impl DetectionManager {
     }
 
     pub fn poll(&self) -> Result<String, VeloqError> {
-        Ok(match poll_detection_once_for_follower()? {
+        Ok(match poll_detection_once_for_caller()? {
             DetectionPoll::Idle => "idle".to_string(),
             DetectionPoll::Running => "running".to_string(),
             DetectionPoll::Applied => "complete".to_string(),
@@ -1145,8 +1158,10 @@ impl DetectionManager {
         min_match_pct: f64,
         endpoint_threshold: f64,
     ) -> Result<(), VeloqError> {
-        with_engine(|e| e.set_match_strictness(min_match_pct, endpoint_threshold))?;
-        Ok(())
+        with_engine(|e| {
+            e.set_match_strictness(min_match_pct, endpoint_threshold)
+                .map_err(|e| VeloqError::database(e.to_string()))
+        })?
     }
 
     pub fn get_match_strictness(&self) -> Result<crate::FfiMatchStrictness, VeloqError> {
@@ -2313,6 +2328,50 @@ mod tests {
         manager.cancel();
         drain_detection();
         wait_for_slot_drivers();
+    }
+
+    /// Scenario: a JavaScript poll lands while the run is folding and its
+    /// checkpoint sits in the slot. The poll runs on the JS thread, so encoding
+    /// and writing the row there waits on the engine lock for as long as a sync
+    /// or apply holds it.
+    ///
+    /// Expected behaviour: the poll answers "running" and leaves the checkpoint
+    /// for the detached driver, which writes it off the thread.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_poll_from_typescript_leaves_the_checkpoint_for_the_driver() {
+        let _serial = serial_global_state();
+        let _tmp = seeded_global_engine();
+        clear_detection_handle();
+
+        let (handle, _result, _cache) =
+            crate::persistence::SectionDetectionHandle::worker_that_never_answers();
+        let slot = handle.checkpoint_slot();
+        *SECTION_DETECTION_HANDLE.lock_recover() = Some(handle);
+        slot.mark_installed(crate::persistence::engine_install());
+        slot.put(crate::persistence::CacheUpdate {
+            cache: crate::SectionEvidenceCache::new(),
+            folded_ids: std::collections::HashSet::from(["folded".to_string()]),
+            checkpoint: true,
+            boundaries: Vec::new(),
+        });
+
+        let manager = DetectionManager::new();
+        assert_eq!(manager.poll().expect("poll"), "running");
+        assert!(
+            slot.take().is_some(),
+            "the poll left the checkpoint in the slot for the driver"
+        );
+
+        slot.put(crate::persistence::CacheUpdate {
+            cache: crate::SectionEvidenceCache::new(),
+            folded_ids: std::collections::HashSet::from(["folded".to_string()]),
+            checkpoint: true,
+            boundaries: Vec::new(),
+        });
+        manager.poll_followed(String::new()).expect("poll followed");
+        assert!(slot.take().is_some(), "a followed poll leaves it too");
+        clear_detection_handle();
     }
 
     /// A checkpoint follower keeps watching only its own live slot. Once the

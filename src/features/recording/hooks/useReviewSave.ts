@@ -22,6 +22,7 @@ import {
 import { writeProvisionalActivity } from '@/features/recording/lib/storage/provisionalActivity';
 import { uploadRecordingNow } from '@/features/recording/lib/upload/intervalsUploads';
 import { informShareFailed } from '@/shared/ui/shareFailure';
+import { chooseAction } from '@/shared/ui/dialog';
 import { shareRecordingFit } from '@/features/recording/lib/shareRecordingFit';
 import type { ShareAnchor } from '@/features/settings/light';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
@@ -219,6 +220,33 @@ export function useReviewSave({
               sourceId: source?.id ?? null,
             };
           },
+          autoUploadAsked: () => useRecordingPreferences.getState().autoUploadAsked,
+          // Required: back and a scrim tap do nothing, so the answer is always recorded.
+          askAutoUpload: () =>
+            new Promise<boolean>((resolve) => {
+              chooseAction({
+                title: t(
+                  'recording.autoUploadQuestionTitle',
+                  'Upload recordings to intervals.icu?'
+                ),
+                message: t(
+                  'recording.autoUploadQuestionMessage',
+                  'On: each ride uploads to intervals.icu as you save it. Off: rides stay on this phone until you upload them, and they are backed up only while Automatic backup is on in Backup & restore. You can change this later in Settings.'
+                ),
+                actions: [
+                  {
+                    label: t('recording.autoUploadQuestionKeep', 'Keep on this device'),
+                    onPress: () => resolve(false),
+                  },
+                  {
+                    label: t('recording.autoUploadQuestionUpload', 'Upload'),
+                    onPress: () => resolve(true),
+                  },
+                ],
+                required: true,
+              });
+            }),
+          setAutoUpload: (enabled) => useRecordingPreferences.getState().setAutoUpload(enabled),
           markSavedToLibrary: (owner, start) =>
             useRecordingStore.getState().markSavedToLibrary(owner, start),
           resetSession: () => useRecordingStore.getState().reset(),

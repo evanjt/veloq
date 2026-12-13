@@ -591,7 +591,7 @@ fn the_tables_written_are_the_ones_the_declaration_calls_library_wide_mirror() {
 
 /// One row in each ride-keyed mirror table the ride's packed rows do not
 /// carry, so a table added later with no export path is caught by the next test.
-fn seed_ride_tables(db: &Connection, key: &str) {
+pub(super) fn seed_ride_tables(db: &Connection, key: &str) {
     db.execute(
         "INSERT INTO stream_bodies (activity_id, types, raw) VALUES (?1, 'heartrate,time', '{\"a\":1}')",
         [key],

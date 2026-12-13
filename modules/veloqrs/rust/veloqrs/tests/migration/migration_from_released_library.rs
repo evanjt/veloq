@@ -11,6 +11,7 @@
 
 use super::migration_support::*;
 use rusqlite::Connection;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
@@ -476,6 +477,141 @@ fn recounting_a_release_library_after_its_upgrade_keeps_every_row() {
             row_count(&after, "section_rank_inputs"),
             Some(held_rankings),
             "{name}: the recount did not refill the ranking inputs"
+        );
+    }
+}
+
+/// Wellness days written through the columns the seeded schema has. Each
+/// statement names the columns it sets, so the same days go in at every
+/// version. The raw body is added afterwards, and only where the column exists.
+const WELLNESS_SEED: &[&str] = &[
+    "INSERT INTO wellness (date, updated_at) VALUES ('2026-03-01', 1772000000)",
+    "INSERT INTO wellness (date, hrv, sleep_secs, updated_at)
+     VALUES ('2026-03-02', 52.375, 27900, 1772000100)",
+    "INSERT INTO wellness (date, ctl, atl, ramp_rate, resting_hr, weight, sleep_score,
+                           soreness, fatigue, stress, mood, motivation, updated_at)
+     VALUES ('2026-03-03', 61.5, 72.25, 3.5, 44.0, 71.4, 82.0, 2, 3, 1, 4, 5, 1772000200)",
+];
+
+/// The untyped body of the last seeded day, with a cycling eFTP entry for the
+/// Rust-side derivation to read.
+const WELLNESS_RAW: &str = r#"{"sportInfo":[{"type":"Ride","eftp":251.5,"load":42.0},{"type":"Run","load":18.0}],"hrv":52.375}"#;
+
+/// Every wellness day, keyed by date, each column the table still has holding
+/// its value in the form `rows_of` compares. A table or column the upgrade
+/// removed reads as no days or no value, so the comparison names it.
+type Days = BTreeMap<String, BTreeMap<String, String>>;
+
+fn wellness_days(conn: &Connection, columns: &[String]) -> Days {
+    let kept = columns_of(conn, "wellness");
+    let shared: Vec<&String> = columns.iter().filter(|c| kept.contains(c)).collect();
+    if shared.is_empty() {
+        return Days::new();
+    }
+    let at = shared
+        .iter()
+        .position(|c| *c == "date")
+        .expect("the wellness table keeps its date");
+    let list: Vec<String> = shared.iter().map(|c| format!("\"{c}\"")).collect();
+    let mut stmt = conn
+        .prepare(&format!("SELECT {} FROM \"wellness\"", list.join(", ")))
+        .expect("read wellness");
+    stmt.query_map([], |row| {
+        let date: String = row.get(at)?;
+        let mut values = BTreeMap::new();
+        for (i, column) in shared.iter().enumerate() {
+            let value = row.get::<_, rusqlite::types::Value>(i)?;
+            values.insert((*column).clone(), format!("{value:?}"));
+        }
+        Ok((date, values))
+    })
+    .expect("query wellness")
+    .collect::<Result<Days, _>>()
+    .expect("read wellness days")
+}
+
+/// Each seeded day that `after` no longer holds, and each value it holds
+/// differently, as one line naming the day and the column.
+fn wellness_changes(before: &Days, after: &Days) -> Vec<String> {
+    let mut changes = Vec::new();
+    for (date, values) in before {
+        let Some(now) = after.get(date) else {
+            changes.push(format!("wellness {date}: the day is gone"));
+            continue;
+        };
+        for (column, was) in values {
+            match now.get(column) {
+                Some(value) if value == was => {}
+                Some(value) => {
+                    changes.push(format!("wellness {date}.{column}: {was} became {value}"))
+                }
+                None => changes.push(format!("wellness {date}.{column}: the column is gone")),
+            }
+        }
+    }
+    for date in after.keys().filter(|date| !before.contains_key(*date)) {
+        changes.push(format!("wellness {date}: a day the library did not hold"));
+    }
+    changes
+}
+
+fn seed_wellness(conn: &Connection) {
+    for sql in WELLNESS_SEED {
+        conn.execute(sql, []).expect(sql);
+    }
+    if columns_of(conn, "wellness").iter().any(|c| c == "raw") {
+        conn.execute(
+            "UPDATE wellness SET raw = ?1 WHERE date = '2026-03-03'",
+            [WELLNESS_RAW],
+        )
+        .expect("the raw body");
+    }
+}
+
+/// Scenario: a wellness day written under the schema a release's install
+/// carries, opened by this build, which rebuilds or rewrites the table on the
+/// way. The day's values are what the seed wrote, and a second open changes
+/// nothing.
+/// Expected behaviour: each seeded day keeps every value it held, under the
+/// columns the seed had, and every column the upgraded table has reads the
+/// same on a second open.
+#[test]
+fn wellness_days_keep_every_value_through_the_upgrade_from_each_release() {
+    let _serial_state = super::serial_state();
+    for release in RELEASES {
+        let name = release.name;
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join("routes.db");
+        let seed = seed_at_version(&path, release.user_version);
+        seed_wellness(&seed);
+        let columns = columns_of(&seed, "wellness");
+        let before = wellness_days(&seed, &columns);
+        assert_eq!(
+            before.len(),
+            WELLNESS_SEED.len(),
+            "{name}: the seed did not hold every wellness day"
+        );
+        drop(seed);
+
+        drop(open_and_load(&path));
+        let upgraded = Connection::open(&path).expect("open after");
+        let all = columns_of(&upgraded, "wellness");
+        let first = wellness_days(&upgraded, &all);
+        let lost = wellness_changes(&before, &wellness_days(&upgraded, &columns));
+        assert!(
+            lost.is_empty(),
+            "upgrading the {name} install changed what the athlete had:\n{}",
+            lost.join("\n")
+        );
+        drop(upgraded);
+
+        drop(open_and_load(&path));
+        let reopened = Connection::open(&path).expect("reopen");
+        let rewritten = wellness_changes(&first, &wellness_days(&reopened, &all));
+        assert!(
+            rewritten.is_empty(),
+            "opening the {name} upgrade a second time rewrote wellness:\n{}",
+            rewritten.join("\n")
         );
     }
 }

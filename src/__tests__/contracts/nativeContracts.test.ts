@@ -58,6 +58,7 @@ import { QUARANTINE_INFIX } from '@/features/settings/lib/backup/databaseSidecar
 import { RECORD_TEMP_PREFIX } from '@/shared/storage/platformRecord';
 import { ACTIVITY_LINK_ATHLETE_PARAM } from '@/shared/app/entryRoutes';
 import { DEFAULT_ACTIVITY_DAYS } from '@/shared/native/activityWindow.generated';
+import { EXPERIMENTAL_KEY, experimentalFromStored } from '@/features/settings/stores/DebugStore';
 import { DETAIL_STREAM_TYPES, streamTypesKey } from '@/features/activity/lib/engineStreams';
 import { ENGINE_ERROR_TAGS } from '@/shared/native/engineError';
 import { LAYOUT_BLOCK_LABEL_KEYS } from '@/shared/app/layoutBlockLabels';
@@ -137,6 +138,29 @@ it('uses the Rust launch activity window as the TypeScript default', () => {
   const days = source.match(/const ACTIVITY_DAYS: i64 = (\d+);/);
   expect(days).not.toBeNull();
   expect(DEFAULT_ACTIVITY_DAYS).toBe(Number(days?.[1]));
+});
+
+// The Garmin update's gate in the engine reads the experimental row this file's
+// fold writes. Both read the same rows: the engine's fixtures are the rows the
+// front end writes and the row a master-era build left, and the fold must read
+// the first as chosen and the second as not.
+it('reads the experimental row the engine gates Garmin writes on, under the same rule', () => {
+  const rust = read(`${RUST}/net/tests/garmin_auto_swap.rs`);
+  const fixture = (name: string) =>
+    rust.match(new RegExp(`const ${name}: &str = r#"(.*?)"#;`))?.[1];
+  const chosen = fixture('CHOSEN');
+  const underOffMaster = fixture('UNDER_OFF_MASTER');
+  expect(chosen).toBeDefined();
+  expect(underOffMaster).toBeDefined();
+
+  expect(JSON.parse(chosen ?? '')).toEqual({ features: { garminUpdate: true } });
+  expect(experimentalFromStored(chosen ?? null).features.garminUpdate).toBe(true);
+  expect(experimentalFromStored(underOffMaster ?? null).features.garminUpdate).toBe(false);
+
+  expect(read(`${RUST}/persistence/settings.rs`)).toMatch(
+    /pub const EXPERIMENTAL: &str = "veloq-experimental";/
+  );
+  expect(EXPERIMENTAL_KEY).toBe('veloq-experimental');
 });
 
 // A recording's climbing is counted in TypeScript as it is recorded and
@@ -434,6 +458,27 @@ const CONTRACTS: Contract[] = [
   ].map(({ rustFile = 'persistence/settings.rs', rust, file, ts }) => ({
     agree: `the engine's clear takes the setting ${file} reads as ${ts.split(' =')[0]}`,
     a: { file: `${RUST}/${rustFile}`, has: rust },
+    b: { file, has: ts },
+  })),
+  ...[
+    {
+      rust: 'APPLE_HEALTH_ANCHOR: &str = "apple_health.anchor"',
+      file: 'src/features/health/lib/appleHealthAnchor.ts',
+      ts: "getSetting('apple_health.anchor')",
+    },
+    {
+      rust: 'APPLE_HEALTH_WELLNESS_READ_FROM: &str = "apple_health.wellness_read_from"',
+      file: 'src/features/health/lib/appleHealthWellnessState.ts',
+      ts: "SINCE_KEY = 'apple_health.wellness_read_from'",
+    },
+    {
+      rust: 'HEALTH_CONNECT_SYNC_STATE: &str = "health_connect_sync_state"',
+      file: 'src/features/health/lib/healthConnectSyncState.ts',
+      ts: "KEY = 'health_connect_sync_state'",
+    },
+  ].map(({ rust, file, ts }) => ({
+    agree: `${file} keeps the health read cursor the engine leaves out of a record`,
+    a: { file: `${RUST}/persistence/settings.rs`, has: rust },
     b: { file, has: ts },
   })),
   {

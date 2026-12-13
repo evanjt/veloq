@@ -230,6 +230,8 @@ struct RideListing {
     start: i64,
     /// The format of the kept original the archive holds, when it holds one.
     original: Option<String>,
+    /// When that original was kept.
+    kept_at: Option<i64>,
     /// The formats of the files held beside the original, in entry order.
     extras: Vec<String>,
     /// Whether a kept original fails its digest, so the archive lacks it.
@@ -340,6 +342,10 @@ fn list_rides(
         } else {
             Vec::new()
         };
+        let kept_at = match original {
+            Some(_) => crate::persistence::originals::original_kept_at(conn, &key).map_err(sql)?,
+            None => None,
+        };
         let unreadable = kept_from.is_some() && original.is_none();
         let source = ride_source(kept_from, intervals_id.is_some());
         let mut tables = Vec::new();
@@ -352,6 +358,7 @@ fn list_rides(
             key,
             source,
             start,
+            kept_at,
             original,
             extras,
             unreadable,
@@ -701,6 +708,9 @@ fn index_of(rides: &[RideListing], options: LibraryExportOptions) -> Value {
         .map(|r| {
             let mut listed =
                 json!({ "key": r.key, "source": r.source, "start": r.start, "kinds": r.kinds() });
+            if let Some(kept_at) = r.kept_at {
+                listed["keptAt"] = Value::from(kept_at);
+            }
             if r.unreadable {
                 listed["originalLost"] = Value::Bool(true);
             }

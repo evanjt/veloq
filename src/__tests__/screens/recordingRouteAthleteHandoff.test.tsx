@@ -13,6 +13,7 @@ import {
 } from '@/features/recording/lib/holdRecordingOnSignOut';
 import { saveRecordingBackup } from '@/features/recording/lib/storage/recordingBackup';
 import { saveRecording } from '@/features/recording/lib/storage/recordingLibrary';
+import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { navigateTo, replaceTo } from '@/shared/app/navigation';
@@ -112,6 +113,7 @@ beforeEach(() => {
   mockParams = { type: 'Ride' };
   mockSegments = ['recording', '[type]'];
   mockInsets.bottom = 0;
+  useRecordingPreferences.setState({ autoUploadEnabled: true, autoUploadAsked: true });
   useRecordingStore.getState().reset();
   useAuthStore.setState({ athleteId: 'athlete-a', isAuthenticated: true, authMethod: 'apiKey' });
 });

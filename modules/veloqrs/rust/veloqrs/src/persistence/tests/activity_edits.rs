@@ -6,6 +6,12 @@ use crate::net::types::ActivityRecord;
 use crate::persistence::PersistentEngine;
 use crate::persistence::activities::pooled;
 use crate::persistence::origin::garmin_source_key;
+use crate::persistence::record_backup::collect_record_payload;
+use crate::persistence::seal::pack::manifest_name;
+use crate::persistence::seal::pack_restore::{import_pack, read_pack_offer};
+use crate::persistence::seal::pack_run::run_pack_backup;
+use crate::persistence::seal::tests::{Counter, cheap_sealing};
+use rusqlite::Connection;
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -348,6 +354,132 @@ fn a_record_backup_carries_the_edit_to_a_fresh_library() {
     sync_page(&mut fresh, "i700", page_body("i700", "Morning Ride"));
 
     assert_eq!(feed(&fresh)[0].name, "Col du Lac");
+}
+
+/// The edit row of one activity, every column in the order `edit_row` reads.
+fn edit_row(conn: &Connection, activity_id: &str) -> Vec<rusqlite::types::Value> {
+    conn.query_row(
+        "SELECT name, sport, description, rpe, edited_at,
+                source_name, source_sport, source_description, source_rpe
+         FROM activity_edits WHERE activity_id = ?1",
+        [activity_id],
+        |row| {
+            (0..9)
+                .map(|column| row.get::<_, rusqlite::types::Value>(column))
+                .collect::<rusqlite::Result<Vec<_>>>()
+        },
+    )
+    .unwrap()
+}
+
+/// Scenario: intervals.icu says a ride is named 'Lake loop' and is a Ride. The
+/// athlete renames it 'Morning lap' and sets it to a Run. The library is backed
+/// up as a record and sealed into a pack, and a fresh library restores the
+/// record first and then the pack.
+///
+/// Expected behaviour: the restored edit row holds what the source last said in
+/// every column, clearing the name shows the source's name, and the ride is
+/// matched on the source's sport.
+#[test]
+fn a_full_restore_keeps_what_the_source_last_said_for_an_edited_ride() {
+    let (_dir, mut source) = library();
+    sync_page(&mut source, "i700", page_body("i700", "Lake loop"));
+    source
+        .set_activity_edit(
+            "i700",
+            &ActivityEdit {
+                name: Some("Morning lap".into()),
+                sport: Some("Run".into()),
+                description: Some("legs".into()),
+                rpe: Some(9),
+            },
+        )
+        .unwrap();
+    let source_row = edit_row(&source.db, "i700");
+
+    let record = collect_record_payload(&source.db).unwrap();
+    let record = serde_json::to_string(&record).unwrap();
+    let sealed = TempDir::new().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run_pack_backup(
+        &source.db,
+        sealed.path(),
+        &sealing,
+        &mut Counter(40),
+        &|| None,
+    )
+    .unwrap();
+    let manifest = std::fs::read(sealed.path().join(manifest_name(&sealing.key_id))).unwrap();
+    let offer = read_pack_offer(&manifest, &sealing.dek).unwrap();
+    let pack = std::fs::read(sealed.path().join(&offer.packs[0].name)).unwrap();
+
+    let (_fresh_dir, mut fresh) = library();
+    fresh.restore_record_json(&record).expect("record restored");
+    assert_eq!(
+        import_pack(&fresh.db, &pack, &sealing.dek).unwrap().stored,
+        1
+    );
+
+    assert_eq!(edit_row(&fresh.db, "i700"), source_row);
+    let identity_sport: Option<String> = fresh
+        .db
+        .query_row(
+            "SELECT sport FROM ride_identity WHERE activity_id = 'i700'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(identity_sport.as_deref(), Some("Ride"));
+
+    sync_page(&mut fresh, "i700", page_body("i700", "Lake loop"));
+    let identity_after_sync: Option<String> = fresh
+        .db
+        .query_row(
+            "SELECT sport FROM ride_identity WHERE activity_id = 'i700'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(identity_after_sync.as_deref(), Some("Ride"));
+
+    fresh
+        .set_activity_edit(
+            "i700",
+            &ActivityEdit {
+                name: None,
+                sport: Some("Run".into()),
+                description: Some("legs".into()),
+                rpe: Some(9),
+            },
+        )
+        .expect("name cleared");
+    let body: serde_json::Value =
+        serde_json::from_str(&fresh.get_activity_body("i700").unwrap()).unwrap();
+    assert_eq!(body["name"], "Lake loop");
+}
+
+/// Scenario: a record written before the source columns existed places an edit
+/// that carries no source values, and the ride's body is already stored.
+///
+/// Expected behaviour: the row takes the source's values from the stored body.
+#[test]
+fn a_placed_edit_without_source_values_reads_them_from_the_stored_body() {
+    let (_dir, mut engine) = library();
+    sync_page(&mut engine, "i700", page_body("i700", "Morning Ride"));
+
+    place(
+        &engine.db,
+        "i700",
+        &renamed("Commute"),
+        &ActivityEdit::default(),
+        1,
+    )
+    .unwrap();
+
+    let edits = of(&engine.db, "i700").unwrap();
+    assert_eq!(edits.source.name.as_deref(), Some("Morning Ride"));
+    assert_eq!(edits.source.sport.as_deref(), Some("Ride"));
+    assert_eq!(edits.source.rpe, Some(4));
 }
 
 /// An edit is refused outside what a field holds.

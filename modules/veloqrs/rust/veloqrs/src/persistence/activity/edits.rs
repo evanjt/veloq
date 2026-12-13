@@ -111,7 +111,7 @@ pub fn checked(edit: &ActivityEdit) -> Result<ActivityEdit, String> {
     })
 }
 
-fn rpe_of(value: Option<f64>) -> Option<u32> {
+pub(crate) fn rpe_of(value: Option<f64>) -> Option<u32> {
     value
         .filter(|v| v.is_finite() && *v >= 0.0)
         .map(|v| v.round() as u32)
@@ -218,10 +218,15 @@ pub(crate) struct Settled {
 /// Store the athlete's edit of one activity, inside the caller's transaction,
 /// and lay it over the stored body. Answers what the metrics row's name and
 /// sport now are.
+///
+/// `carried` is the source's values the caller already holds for the row, used
+/// only when the row starts here: a field it leaves `None` is read from the
+/// stored body instead.
 pub(crate) fn write(
     conn: &Connection,
     activity_id: &str,
     edit: &ActivityEdit,
+    carried: &ActivityEdit,
     edited_at: i64,
 ) -> rusqlite::Result<Settled> {
     let prior = conn
@@ -241,7 +246,7 @@ pub(crate) fn write(
             return Ok(Settled::default());
         }
         // No edit has touched the body, so it holds the source's values.
-        let source = body_values(conn, activity_id)?;
+        let body = body_values(conn, activity_id)?.unwrap_or_default();
         conn.execute(
             "INSERT INTO activity_edits (activity_id, edited_at,
                  source_name, source_sport, source_description, source_rpe)
@@ -249,10 +254,10 @@ pub(crate) fn write(
             params![
                 activity_id,
                 edited_at,
-                source.as_ref().and_then(|s| s.name.clone()),
-                source.as_ref().and_then(|s| s.sport.clone()),
-                source.as_ref().and_then(|s| s.description.clone()),
-                source.as_ref().and_then(|s| s.rpe),
+                carried.name.clone().or(body.name),
+                carried.sport.clone().or(body.sport),
+                carried.description.clone().or(body.description),
+                carried.rpe.or(body.rpe),
             ],
         )?;
     }
@@ -299,11 +304,15 @@ pub(crate) fn write(
 }
 
 /// Place an edit a record restore carries, unless this library holds a later
-/// one of its own for the activity.
+/// one of its own for the activity. `source` is what the source last said for
+/// each field as the record carried it, so the row keeps what the backup read
+/// before the ride's body arrives; a record written before those columns
+/// existed carries none, and the body supplies them.
 pub(crate) fn place(
     conn: &Connection,
     activity_id: &str,
     edit: &ActivityEdit,
+    source: &ActivityEdit,
     edited_at: i64,
 ) -> rusqlite::Result<()> {
     let held: Option<i64> = conn
@@ -316,8 +325,23 @@ pub(crate) fn place(
     if held.is_some_and(|held| held > edited_at) {
         return Ok(());
     }
-    write(conn, activity_id, edit, edited_at)?;
+    write(conn, activity_id, edit, source, edited_at)?;
     settle_metrics_row(conn, activity_id)
+}
+
+/// Give a ride the sport its source last said, once a body carrying the
+/// athlete's sport is stored beside an edit. The triggers do this for a body
+/// written over an edit, but a body stored after its edit was placed comes in
+/// with the athlete's sport on it, and the ride-identity trigger that runs
+/// after them keeps that one. A ride with no edit keeps the body's sport.
+pub(crate) fn settle_identity_sport(conn: &Connection, activity_id: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE ride_identity
+         SET sport = (SELECT source_sport FROM activity_edits WHERE activity_id = ?1)
+         WHERE activity_id = ?1 AND EXISTS (SELECT 1 FROM activity_edits WHERE activity_id = ?1)",
+        [activity_id],
+    )?;
+    Ok(())
 }
 
 /// Lay the edit over the stored metrics row of one activity.
@@ -433,7 +457,7 @@ impl crate::persistence::PersistentEngine {
             .execute_batch("BEGIN IMMEDIATE")
             .map_err(|e| e.to_string())?;
         let result = (|| -> rusqlite::Result<Option<ActivityMetrics>> {
-            let settled = write(&self.db, activity_id, &edit, now)?;
+            let settled = write(&self.db, activity_id, &edit, &ActivityEdit::default(), now)?;
             let Some(mut metrics) =
                 crate::persistence::activities::pooled::metrics_of(&self.db, activity_id)
             else {

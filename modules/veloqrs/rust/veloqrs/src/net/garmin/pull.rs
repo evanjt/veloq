@@ -143,7 +143,6 @@ pub enum PullState {
 }
 
 static STATE: LazyLock<Mutex<PullState>> = LazyLock::new(|| Mutex::new(PullState::Idle));
-static ACTIVE: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static RESUME_NOW: AtomicBool = AtomicBool::new(false);
 
@@ -246,8 +245,14 @@ impl PullStore for InstallStore {
     }
 
     fn ingest(&self, listed: &ListedActivity, fit: &[u8]) -> Result<Ingested, IngestError> {
-        use crate::persistence::settings::settings_keys::GARMIN_UPLOAD;
-        let keep_for_upload = self.setting(GARMIN_UPLOAD).as_deref() == Some("true");
+        // The upload switch is a settings row. `setting` reads the checkpoint
+        // row, which never holds it.
+        let keep_for_upload = crate::objects::error::with_reader(
+            crate::persistence::garmin_link::keeps_originals_for_upload,
+        )
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or(false);
         super::ingest::ingest_original_in_batch(self.0, listed, fit, keep_for_upload, false)
     }
 
@@ -871,11 +876,15 @@ pub(crate) async fn run_settled(
 /// Holds the Garmin lane. Clears the running mark however the pass ends, a
 /// panic or a refused thread included, and a state still reading Running or
 /// Paused then reads Idle, since no verdict was reached.
-struct Active;
+struct Active {
+    _claim: crate::net::writer::Claim,
+}
 
 impl Active {
     fn take() -> Option<Self> {
-        (!ACTIVE.swap(true, Ordering::SeqCst)).then_some(Self)
+        crate::net::writer::claim(crate::net::writer::Holder::GarminPull)
+            .ok()
+            .map(|_claim| Self { _claim })
     }
 }
 
@@ -886,7 +895,6 @@ impl Drop for Active {
             *state = PullState::Idle;
         }
         drop(state);
-        ACTIVE.store(false, Ordering::SeqCst);
     }
 }
 
@@ -921,7 +929,7 @@ pub(crate) fn start(install: u64) -> bool {
 
 /// Whether a pass holds the Garmin lane now, running or paused.
 pub(crate) fn is_active() -> bool {
-    ACTIVE.load(Ordering::SeqCst)
+    crate::net::writer::holder() == Some(crate::net::writer::Holder::GarminPull)
 }
 
 /// Ask a paused pass to go on now rather than at the end of the pause. Garmin's

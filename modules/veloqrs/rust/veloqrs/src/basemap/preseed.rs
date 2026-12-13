@@ -154,6 +154,21 @@ pub fn plan_preseed(bounds: &[Bounds], sources: &[PreseedSource]) -> Vec<Planned
     planned
 }
 
+/// The longitude ranges inside `-180..=180` that a box from `west` to `east`
+/// covers. A box over the antimeridian is two ranges, one at each edge of the
+/// world, and one wider than the world is the whole of it.
+fn lng_intervals(west: f64, east: f64) -> Vec<(f64, f64)> {
+    if east - west >= 360.0 {
+        vec![(-180.0, 180.0)]
+    } else if east > 180.0 {
+        vec![(west.max(-180.0), 180.0), (-180.0, east - 360.0)]
+    } else if west < -180.0 {
+        vec![(west + 360.0, 180.0), (-180.0, east.min(180.0))]
+    } else {
+        vec![(west, east)]
+    }
+}
+
 /// Plan one ~5 km riding area at a time, in the caller's ranked order.
 /// Earlier areas survive a byte budget cut before less visited ones.
 pub fn plan_area_preseed(centres: &[(f64, f64)], source: &PreseedSource) -> Vec<PlannedTile> {
@@ -166,13 +181,12 @@ pub fn plan_area_preseed(centres: &[(f64, f64)], source: &PreseedSource) -> Vec<
         let half_lat = 2.5 / 111.0;
         let half_lng = 2.5 / (111.0 * lat.to_radians().cos().abs().max(0.01));
         for z in source.zooms.clone() {
-            let mut tiles = tiles_for_bounds(
-                lat - half_lat,
-                lat + half_lat,
-                lng - half_lng,
-                lng + half_lng,
-                z,
-            );
+            let mut tiles: Vec<(u32, u32)> = lng_intervals(lng - half_lng, lng + half_lng)
+                .into_iter()
+                .flat_map(|(west, east)| {
+                    tiles_for_bounds(lat - half_lat, lat + half_lat, west, east, z)
+                })
+                .collect();
             tiles.sort_unstable();
             for (x, y) in tiles {
                 if seen.insert((z, x, y)) {
@@ -753,6 +767,18 @@ mod tests {
             ext: "png".to_string(),
             zooms,
         }
+    }
+
+    #[test]
+    fn an_area_over_the_antimeridian_plans_both_edges_and_no_missing_column() {
+        let plan = plan_area_preseed(&[(-17.0, 179.99)], &source("dem", 3..=3));
+        let columns: HashSet<u32> = plan.iter().map(|t| t.x).collect();
+        assert!(plan.iter().all(|t| t.x < 8 && t.y < 8), "{columns:?}");
+        assert!(columns.contains(&7) && columns.contains(&0), "{columns:?}");
+
+        let west = plan_area_preseed(&[(-17.0, -179.99)], &source("dem", 3..=3));
+        let columns: HashSet<u32> = west.iter().map(|t| t.x).collect();
+        assert!(columns.contains(&7) && columns.contains(&0), "{columns:?}");
     }
 
     #[test]

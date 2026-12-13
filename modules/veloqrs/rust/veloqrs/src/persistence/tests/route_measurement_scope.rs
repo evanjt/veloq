@@ -514,7 +514,7 @@ fn a_regroup_with_nothing_changed_measures_nothing() {
 fn a_changed_match_rule_measures_every_route_again() {
     let mut engine = two_routes();
     let (min, endpoint) = engine.match_strictness();
-    engine.set_match_strictness(min, endpoint + 1.0);
+    engine.set_match_strictness(min, endpoint + 1.0).unwrap();
     engine.get_groups();
 
     assert!(!measured_again(&engine.db, "a").is_empty());

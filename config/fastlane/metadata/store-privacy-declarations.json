@@ -1,5 +1,5 @@
 {
-  "$comment": "The App Store Connect App Privacy answers and the Play Console Data safety answers. The consoles are set from this file: change a console answer and this file in the same change. scripts/store/store-privacy-declarations.ts checks it against app.json and across the two stores.",
+  "$comment": "The App Store Connect App Privacy answers and the Play Console Data safety answers. The consoles are set from this file: change a console answer and this file in the same change. scripts/store/store-privacy-declarations.ts checks it against app.json, across the two stores and against the worker's wrangler bindings.",
   "serverHeld": [
     {
       "id": "athleteId",
@@ -12,6 +12,9 @@
         "sign-out unregisters the device",
         "removal on request by email",
         "expires 30 days after the last app open"
+      ],
+      "bindings": [
+        "DEVICE_TOKENS"
       ]
     },
     {
@@ -25,6 +28,24 @@
         "sign-out unregisters the device",
         "removal on request by email",
         "expires 30 days after the last app open"
+      ],
+      "bindings": [
+        "DEVICE_TOKENS"
+      ]
+    },
+    {
+      "id": "linkWake",
+      "what": "wake record of a linked browser: the wake key, the phone's push token and platform, when the link lapses and the times of recent wakes. It names no athlete, no room and no address",
+      "source": "oauth-proxy/src/link/wake.ts register",
+      "ephemeral": false,
+      "linkedToAthlete": false,
+      "deletion": [
+        "unlinking the browser removes the push token and the wake times, and keeps only the key until the link lapses",
+        "the link lapses 30 days after its last connection, and the record is deleted",
+        "the push service refuses the phone's pushes, and the record is deleted"
+      ],
+      "bindings": [
+        "WAKES"
       ]
     },
     {
@@ -33,7 +54,14 @@
       "source": "oauth-proxy/src/worker.ts checkRateLimit",
       "ephemeral": true,
       "linkedToAthlete": false,
-      "deletion": []
+      "deletion": [],
+      "bindings": [
+        "LINK_LIMIT",
+        "STATE_LIMIT",
+        "TOKEN_LIMIT",
+        "REGISTER_LIMIT",
+        "UNREGISTER_LIMIT"
+      ]
     },
     {
       "id": "oauthState",
@@ -41,7 +69,10 @@
       "source": "oauth-proxy/src/worker.ts handleRegisterState",
       "ephemeral": true,
       "linkedToAthlete": false,
-      "deletion": []
+      "deletion": [],
+      "bindings": [
+        "OAUTH_STATES"
+      ]
     },
     {
       "id": "webhookEvent",
@@ -49,7 +80,36 @@
       "source": "oauth-proxy/src/worker.ts handleIntervalsWebhook",
       "ephemeral": true,
       "linkedToAthlete": true,
-      "deletion": []
+      "deletion": [],
+      "bindings": [
+        "OAUTH_STATES"
+      ]
+    },
+    {
+      "id": "pushReceipt",
+      "what": "a push the webhook path sent, with the athlete id and push token as its metadata, until Expo's receipt for it is read, 3 hours at most",
+      "source": "oauth-proxy/src/worker.ts keepForReceipt",
+      "ephemeral": true,
+      "linkedToAthlete": true,
+      "deletion": [
+        "expires 3 hours after the push is sent",
+        "deleted once its receipt is read"
+      ],
+      "bindings": [
+        "DEVICE_TOKENS"
+      ]
+    },
+    {
+      "id": "linkRoom",
+      "what": "a link room joining a phone and a browser for one connection. The relay forwards the offer, answer and candidates and keeps none of them",
+      "source": "oauth-proxy/src/link/worker.ts LinkRoom",
+      "ephemeral": true,
+      "linkedToAthlete": false,
+      "deletion": [],
+      "bindings": [
+        "ROOMS"
+      ],
+      "noData": "holds nothing but the alarm that closes it, ten minutes after its first peer joins"
     }
   ],
   "noUserData": [
@@ -116,7 +176,8 @@
         "linked": true,
         "tracking": false,
         "holds": [
-          "pushToken"
+          "pushToken",
+          "linkWake"
         ],
         "carriers": [
           "backgroundMode:remote-notification",
@@ -150,9 +211,7 @@
       },
       {
         "what": "Donations",
-        "carriers": [
-          "plugin:react-native-iap"
-        ],
+        "carriers": [],
         "reason": "onDevice",
         "note": "Billing stays with Apple and Google. The app sends no purchase off the device."
       },
@@ -211,7 +270,9 @@
         "notifications off unregisters the device",
         "sign-out unregisters the device",
         "removal on request by email",
-        "expires 30 days after the last app open"
+        "expires 30 days after the last app open",
+        "unlinking a linked browser removes the phone's push token from its wake record",
+        "a linked browser's wake record ends when its link lapses, 30 days after its last connection"
       ]
     },
     "dataTypes": [
@@ -243,7 +304,8 @@
         "shared": false,
         "ephemeral": false,
         "holds": [
-          "pushToken"
+          "pushToken",
+          "linkWake"
         ],
         "carriers": [
           "backgroundMode:remote-notification",
@@ -310,9 +372,7 @@
       },
       {
         "what": "Donations",
-        "carriers": [
-          "plugin:react-native-iap"
-        ],
+        "carriers": [],
         "reason": "onDevice",
         "note": "Billing stays with Apple and Google. The app sends no purchase off the device."
       },

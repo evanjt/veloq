@@ -412,6 +412,26 @@ vaultDescribe('recordingPreferencesNotificationsAsked', () => {
     await restart();
     expect(asked()).toBe(true);
   });
+
+  it('keeps the upload answer and its choice across a restart', async () => {
+    useRecordingPreferences.getState().setAutoUpload(false);
+
+    await restart();
+    expect(useRecordingPreferences.getState()).toMatchObject({
+      autoUploadAsked: true,
+      autoUploadEnabled: false,
+    });
+  });
+
+  it('reads a stored file from before the upload question as not yet answered', async () => {
+    mockStored.set('veloq-recording-preferences', JSON.stringify({ autoUploadEnabled: false }));
+
+    await restart();
+    expect(useRecordingPreferences.getState()).toMatchObject({
+      autoUploadAsked: false,
+      autoUploadEnabled: false,
+    });
+  });
 });
 
 describe('recordingPreferencesMapCollapsed', () => {

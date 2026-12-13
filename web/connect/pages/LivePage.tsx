@@ -25,7 +25,6 @@ import {
 } from '../ui';
 import type { Column } from '../ui';
 import {
-  clock,
   completeSet,
   liveEdit,
   reopenSet,
@@ -34,6 +33,7 @@ import {
   typedValue,
   type LiveEdit,
 } from '../liveSession';
+import { attemptTime } from '../format';
 
 export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?: () => number }) {
   const { t } = useTranslation();
@@ -274,7 +274,7 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
               )}
               {left !== null ? (
                 <p id="live-rest">
-                  {t('connectPage.live.rest', { time: clock(left) })}{' '}
+                  {t('connectPage.live.rest', { time: attemptTime(left) })}{' '}
                   <Button
                     size="sm"
                     variant="secondary"

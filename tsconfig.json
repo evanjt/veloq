@@ -9,7 +9,8 @@
     "ignoreDeprecations": "6.0",
     "types": ["jest", "node", "react", "geojson", "expo/types"],
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "react-native-iap": ["node_modules/react-native-iap/lib/typescript/src/index.d.ts"]
     },
     "resolveJsonModule": true,
     "incremental": true,

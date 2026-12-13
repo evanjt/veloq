@@ -1419,7 +1419,9 @@ describe('SectionsList', () => {
           onSportChange={jest.fn()}
         />
       );
-      const spanLine = tree.getByTestId('sections-span').findAll((n) => n.props.numberOfLines === 1);
+      const spanLine = tree
+        .getByTestId('sections-span')
+        .findAll((n) => n.props.numberOfLines === 1);
       expect(spanLine.length).toBeGreaterThan(0);
     });
 

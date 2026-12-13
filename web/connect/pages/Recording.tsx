@@ -12,7 +12,7 @@ import { activityExportItems } from '../activityExportItems';
 import { useSingleExport } from '../useSingleExport';
 import { ActivityLanes, withPace, type Position } from '../charts/ActivityLanes';
 import type { IndexRange } from '../charts/scale';
-import { clock, km, localDateTime } from '../format';
+import { totalClock, km, localDateTime } from '../format';
 import { ActivityMap } from '../map/ActivityMap';
 import { useSportName, useUploadStatusName } from '../names';
 import { sportMark } from '../preview';
@@ -43,7 +43,7 @@ type Recording = NonNullable<Methods['recordings.get']['result']['recording']>;
 function Figures({ recording }: { recording: Recording }) {
   const { t } = useTranslation();
   const figures: [label: string, value: string | null][] = [
-    [t('connectPage.recordings.duration'), clock(recording.durationSeconds)],
+    [t('connectPage.recordings.duration'), totalClock(recording.durationSeconds)],
     [t('connectPage.facts.distance'), km(recording.distanceMeters)],
     [
       t('connectPage.facts.climbing'),

@@ -395,6 +395,45 @@ describe('linkRelayWake', () => {
         });
       });
 
+      // Scenario: a phone whose switch goes off and on registers again under the same key,
+      // and a removed browser holds that key too. The relay cannot tell them apart, so a
+      // registration under the marker's key restores a record naming the token it sends.
+      it('restores a full record when the same key registers over a removed marker, and wakes it', async () => {
+        const marker: WakeState = { key: VECTOR.keyHex, expires: VECTOR.at + 3600, removed: true };
+        const store = memoryStore(marker);
+        const push = sender();
+        const answer = await handleWake(
+          registration({ token: 'ExponentPushToken[restored]' }),
+          NOW_MS,
+          store,
+          push.send
+        );
+        expect(answer.status).toBe(204);
+        expect(store.state).toEqual(
+          record({ token: 'ExponentPushToken[restored]', expires: VECTOR.at + 86_400 })
+        );
+        expect(store.alarm).toBe((VECTOR.at + 86_400) * 1000);
+        expect((await handleWake(quiet(), NOW_MS, store, push.send)).status).toBe(202);
+        expect(push.sent).toHaveLength(1);
+        expect((push.sent[0] as { to: string }).to).toBe('ExponentPushToken[restored]');
+      });
+
+      it('refuses another key over a removed marker and keeps the marker, so a wake under its key still answers gone', async () => {
+        const marker: WakeState = { key: VECTOR.keyHex, expires: VECTOR.at + 3600, removed: true };
+        const store = memoryStore(marker);
+        const push = sender();
+        const answer = await handleWake(
+          registration({ key: 'ab'.repeat(32), token: 'ExponentPushToken[other]' }),
+          NOW_MS,
+          store,
+          push.send
+        );
+        expect(answer.status).toBe(409);
+        expect(store.state).toEqual(marker);
+        expect((await handleWake(quiet(), NOW_MS, store, push.send)).status).toBe(410);
+        expect(push.sent).toEqual([]);
+      });
+
       it('refuses a malformed registration and stores nothing', async () => {
         for (const bad of [
           { key: 'short' },

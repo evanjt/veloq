@@ -953,6 +953,32 @@ describe('RecordingStore', () => {
           expect(streams.distance).toHaveLength(1);
         });
 
+        it('re-anchors when the first fix was a cold-fix snap and later fixes agree with each other', () => {
+          useRecordingStore.getState().startRecording('Ride', 'gps');
+          const startTime = useRecordingStore.getState().startTime!;
+
+          useRecordingStore
+            .getState()
+            .addGpsPoint(
+              makePoint({ latitude: 45.0, longitude: 10.0, timestamp: startTime + 1000 })
+            );
+          // Real fixes begin ~2 km north, moving 5 m/s east.
+          const metresPerDegLon = 111_320 * Math.cos((45.018 * Math.PI) / 180);
+          for (let i = 1; i <= 60; i++) {
+            useRecordingStore.getState().addGpsPoint(
+              makePoint({
+                latitude: 45.018,
+                longitude: 10.0 + (i * 5) / metresPerDegLon,
+                timestamp: startTime + 1000 + i * 1000,
+              })
+            );
+          }
+
+          const { streams } = useRecordingStore.getState();
+          expect(streams.time.length).toBeGreaterThanOrEqual(58);
+          expect(streams.distance[streams.distance.length - 1]).toBeLessThan(400);
+        });
+
         it('keeps the first fix after an indoor stretch: delta and dt share the last positioned fix', () => {
           useRecordingStore.getState().startRecording('Run', 'gps');
           const startTime = useRecordingStore.getState().startTime!;

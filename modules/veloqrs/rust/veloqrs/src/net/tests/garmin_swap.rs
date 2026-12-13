@@ -64,6 +64,8 @@ struct Fake {
     json_reads: RefCell<u32>,
     /// intervals.icu refuses the file, as it does for a stub it will not serve.
     file_refused: bool,
+    /// The file read fails with this instead of a refusal.
+    file_failure: Option<FfiCallOutcome>,
     /// The activity's JSON cannot be read, as on a flaky connection.
     json_refused: bool,
     kept_originals: RefCell<Vec<(i64, Vec<u8>)>>,
@@ -89,6 +91,7 @@ impl Fake {
             file_reads: RefCell::new(0),
             json_reads: RefCell::new(0),
             file_refused: false,
+            file_failure: None,
             json_refused: false,
             kept_originals: RefCell::new(Vec::new()),
             keep_answer: Ok(()),
@@ -138,6 +141,9 @@ impl SwapLink for Fake {
 
     fn activity_file(&self, _id: &str) -> Result<Vec<u8>, FfiCallOutcome> {
         *self.file_reads.borrow_mut() += 1;
+        if let Some(failure) = &self.file_failure {
+            return Err(failure.clone());
+        }
         if self.file_refused {
             return Err(http(403));
         }
@@ -409,6 +415,18 @@ fn undo_puts_the_earlier_file_back_byte_for_byte_and_forgets_it() {
     assert_eq!(*link.held.borrow(), thin());
     assert!(!link.kept_path("i500").exists());
     assert_eq!(link.sent.borrow().len(), 2);
+}
+
+#[test]
+fn a_library_wipe_removes_every_earlier_file_and_offers_no_undo() {
+    let link = Fake::new(full(), thin());
+    replace(&link, "i500");
+    assert_eq!(state(&link, "i500"), FfiSwapState::Undoable);
+
+    forget_all_in(link.dir.path());
+
+    assert!(!link.kept_path("i500").exists());
+    assert_ne!(state(&link, "i500"), FfiSwapState::Undoable);
 }
 
 #[test]
@@ -694,7 +712,7 @@ fn an_activity_with_no_file_on_intervals_icu_is_neither_offered_nor_written() {
 fn a_stub_with_a_garmin_id_is_offered_without_reading_either_file() {
     let link = Fake::stub(full());
 
-    assert_eq!(state(&link, "stub-offer"), FfiSwapState::Available);
+    assert_eq!(state(&link, "stub-offer"), FfiSwapState::Fillable);
     assert_eq!(*link.file_reads.borrow(), 0);
     assert_eq!(*link.json_reads.borrow(), 0);
 }
@@ -730,7 +748,7 @@ fn replacing_a_stub_posts_garmins_file_keeps_it_and_reads_the_activity_again() {
         !link.kept_path("i500").exists(),
         "a stub has no earlier file to restore"
     );
-    assert_eq!(state(&link, "i500"), FfiSwapState::Available);
+    assert_eq!(state(&link, "i500"), FfiSwapState::Fillable);
 }
 
 #[test]
@@ -760,6 +778,38 @@ fn a_stub_that_intervals_icu_refuses_to_replace_changes_nothing() {
     assert_eq!(result.outcome, FfiSwapOutcome::Refused, "{result:?}");
     assert!(link.kept_originals.borrow().is_empty());
     assert_eq!(*link.rereads.borrow(), 0);
+}
+
+#[test]
+fn a_failed_file_read_of_a_held_back_import_writes_nothing() {
+    let transport = FfiCallOutcome {
+        kind: FfiCallKind::Network,
+        id: None,
+        status: None,
+        detail: None,
+        retry_at_ms: None,
+        message: "connection reset".into(),
+    };
+    for failure in [transport, http(503), http(429)] {
+        let mut link = Fake::stub(full());
+        link.file_failure = Some(failure.clone());
+
+        let result = replace(&link, "i500");
+
+        assert_eq!(result.outcome, FfiSwapOutcome::Failed, "{failure:?}");
+        assert!(link.sent.borrow().is_empty(), "{failure:?}");
+        assert!(link.kept_originals.borrow().is_empty(), "{failure:?}");
+        assert!(!link.kept_path("i500").exists(), "{failure:?}");
+    }
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_held_back_import_is_offered_as_fillable_with_nothing_to_undo() {
+    let link = Fake::stub(full());
+
+    assert_eq!(state(&link, "stub-fillable"), FfiSwapState::Fillable);
+    assert_eq!(check(&link, "stub-fillable"), FfiSwapState::Fillable);
 }
 
 #[test]

@@ -1216,6 +1216,7 @@ impl VeloqEngine {
     ) -> Result<FfiRecordRestoreResult, VeloqError> {
         let payload = crate::persistence::record_restore::parse_record_payload(&json)
             .map_err(VeloqError::database)?;
+        let _writer = claim_record_restore()?;
         restore_record_payload(payload).await
     }
 
@@ -1388,7 +1389,16 @@ async fn import_archive_with(
             ),
         });
     }
+    let _writer = claim_record_restore()?;
     import_prepared(location, prepared).await
+}
+
+/// The claim a record restore holds while it writes, refused when another bulk
+/// writer runs. The import job holds its own and restores through
+/// [`import_prepared`] without taking a second.
+fn claim_record_restore() -> Result<crate::net::writer::Claim, VeloqError> {
+    crate::net::writer::claim(crate::net::writer::Holder::RecordRestore)
+        .map_err(|held| VeloqError::database(format!("not restored: {held} is running")))
 }
 
 /// The key an archive import opens a sealed record with, owned so it crosses
@@ -2808,5 +2818,23 @@ mod tests {
             "an export that cannot write its file must fail"
         );
         assert!(export_run().is_none(), "a failed export frees its slot");
+    }
+
+    /// Scenario: an import holds the writer claim and a record restore starts.
+    ///
+    /// Expected behaviour: the restore is refused and names the import; once
+    /// the import ends the same restore runs.
+    #[test]
+    fn a_record_restore_is_refused_while_an_import_holds_the_writer_claim() {
+        let _serial = serial_global_state();
+        let _engine = init_global_engine("restore-claim.db");
+        let import = crate::net::writer::claim(crate::net::writer::Holder::Import).expect("free");
+        let refused = crate::runtime::block_on(
+            VeloqEngine.restore_record_json(r#"{"version":1,"entries":[]}"#.into()),
+        );
+        let message = refused.expect_err("refused").to_string();
+        assert!(message.contains("an import"), "{message}");
+        drop(import);
+        assert!(claim_record_restore().is_ok());
     }
 }

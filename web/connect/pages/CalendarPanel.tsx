@@ -16,7 +16,7 @@ import {
   type PlannedEvent,
   type Selected,
 } from '../calendarPage';
-import { clock, dayTextOf, km, plainNumber, weekdayOf } from '../format';
+import { totalClock, dayTextOf, km, plainNumber, weekdayOf } from '../format';
 import { useSportName } from '../names';
 import { Preview } from '../ObjectPreview';
 import { StepBar } from '../StepBar';
@@ -38,7 +38,9 @@ function itemName(item: DayItem): string {
 }
 
 function itemTime(item: DayItem): string | null {
-  return item.kind === 'event' ? clock(item.event.movingTime) : clock(item.activity.movingTime);
+  return item.kind === 'event'
+    ? totalClock(item.event.movingTime)
+    : totalClock(item.activity.movingTime);
 }
 
 /**
@@ -230,7 +232,7 @@ const ROW_LABELS = {
 /** One figure of a pair as text; a null figure is a dash. */
 function pairFigure(key: 'time' | 'distance' | 'load', value: number | null): string {
   if (value === null) return '–';
-  if (key === 'time') return clock(Math.abs(value)) ?? '–';
+  if (key === 'time') return totalClock(Math.abs(value)) ?? '–';
   if (key === 'distance') return km(Math.abs(value)) ?? '–';
   return String(Math.round(Math.abs(value)));
 }
@@ -315,7 +317,7 @@ function EventPanel({
         {event.movingTime !== null ? (
           <>
             <dt>{t('connectPage.calendar.plannedTime')}</dt>
-            <dd>{clock(event.movingTime)}</dd>
+            <dd>{totalClock(event.movingTime)}</dd>
           </>
         ) : null}
         {event.distance !== null ? (

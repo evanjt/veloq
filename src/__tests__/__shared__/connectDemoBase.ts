@@ -1203,6 +1203,7 @@ function insights(): Result<'insights.data'> {
         sectionName: SECTION_NAMES[0] ?? '',
         bestTime: 238,
         daysAgo: 5,
+        achievedDate: seconds(LIBRARY_END - 5 * DAY),
         sportType: 'Ride',
         traversalCount: 12,
         standingCount: 1,

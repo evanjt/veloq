@@ -116,6 +116,16 @@ fn refusal(upper: &[f64]) -> Option<String> {
     None
 }
 
+/// `upper` with the open top zone's edge on the end for the kinds that have
+/// one, so a list typed without it bins the same as one that carries it.
+fn with_open_top(kind: ZoneKind, mut upper: Vec<f64>) -> Vec<f64> {
+    let open = matches!(kind, ZoneKind::Power | ZoneKind::Pace);
+    if open && upper.last() != Some(&POWER_ZONE_OPEN_TOP_PERCENT) {
+        upper.push(POWER_ZONE_OPEN_TOP_PERCENT);
+    }
+    upper
+}
+
 /// The bounds of `kind` the athlete set for `sport`'s family, when they set
 /// any that can be used.
 fn athlete_bounds(conn: &rusqlite::Connection, sport: &str, kind: ZoneKind) -> Option<Vec<f64>> {
@@ -127,7 +137,8 @@ fn athlete_bounds(conn: &rusqlite::Connection, sport: &str, kind: ZoneKind) -> O
     match found {
         Ok(raw) => serde_json::from_str::<Vec<f64>>(&raw)
             .ok()
-            .filter(|upper| refusal(upper).is_none()),
+            .filter(|upper| refusal(upper).is_none())
+            .map(|upper| with_open_top(kind, upper)),
         Err(rusqlite::Error::QueryReturnedNoRows) => None,
         Err(e) => {
             log::warn!("veloqrs: [zones] athlete zones read failed: {e}");
@@ -196,7 +207,7 @@ fn write_zones(
 ) -> rusqlite::Result<()> {
     match upper {
         Some(upper) => {
-            let raw = serde_json::to_string(upper)
+            let raw = serde_json::to_string(&with_open_top(kind, upper.to_vec()))
                 .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
             conn.execute(
                 "INSERT INTO zone_settings (sport_key, kind, bounds_json, set_at)

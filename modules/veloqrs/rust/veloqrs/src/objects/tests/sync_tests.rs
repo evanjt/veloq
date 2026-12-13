@@ -3542,10 +3542,10 @@ fn force_ignores_the_answered_wellness_run() {
         through: today,
     });
 
-    let (quiet, _) = wellness_request(&stored, answered, None, today, false);
+    let (quiet, _, _) = wellness_request(&stored, answered, None, None, today, false);
     assert_eq!(quiet, today - chrono::Duration::days(WELLNESS_REFRESH_DAYS));
 
-    let (forced, run) = wellness_request(&stored, answered, None, today, true);
+    let (forced, _, run) = wellness_request(&stored, answered, None, None, today, true);
     assert_eq!(forced, year);
     assert_eq!(
         run,
@@ -3558,7 +3558,7 @@ fn force_ignores_the_answered_wellness_run() {
     let gap = year + chrono::Duration::days(40);
     let mut holed: BTreeSet<_> = stored.iter().copied().filter(|d| *d != gap).collect();
     holed.insert(year);
-    let (forced, _) = wellness_request(&holed, answered, None, today, true);
+    let (forced, _, _) = wellness_request(&holed, answered, None, None, today, true);
     assert_eq!(forced, gap);
 }
 

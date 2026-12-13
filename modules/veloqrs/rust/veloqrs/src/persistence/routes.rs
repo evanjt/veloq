@@ -33,7 +33,7 @@ pub(crate) const SIGNATURES_MATCHER_REVISION_KEY: &str = "signatures_matcher_rev
 /// and both writers group the whole library again, and the stored signatures
 /// are rebuilt from their tracks before that regroup. Revision 0 is the config
 /// alone, which is the digest every group stamped before this constant carries.
-pub(crate) const ROUTE_MATCHER_REVISION: u32 = 1;
+pub(crate) const ROUTE_MATCHER_REVISION: u32 = 2;
 
 /// Share of the travelled line within the active match rule's near-route distance.
 pub(crate) fn live_overlap_percentage(
@@ -177,11 +177,59 @@ pub(crate) fn rebuild_signatures(
         };
         if let Some(signature) = RouteSignature::from_points(id, &points, config) {
             super::activities::write_signature(conn, id, &signature)?;
+            // The bounds and the drawn line are derived from the same stored
+            // points, so a ride held from before they were is brought level.
+            if let Some(bounds) = tracematch::Bounds::from_points(&points) {
+                conn.execute(
+                    "UPDATE activities SET min_lat = ?, max_lat = ?, min_lng = ?, max_lng = ?
+                     WHERE id = ?",
+                    rusqlite::params![
+                        bounds.min_lat,
+                        bounds.max_lat,
+                        bounds.min_lng,
+                        bounds.max_lng,
+                        id
+                    ],
+                )?;
+            }
+            super::activity_lines::write(conn, id, &points)?;
             rebuilt += 1;
         }
     }
     stamp_signatures_matcher_revision(conn)?;
     Ok(rebuilt)
+}
+
+/// Build the signature of every stored track that has none, under `config`.
+/// A ride that arrives with its track and no signature, as a restored one
+/// does, then reads as a signature no route holds, and the next load owes the
+/// library a regroup. A track too short or unreadable to build one is left
+/// alone. Answers how many rows it wrote.
+pub(crate) fn build_missing_signatures(
+    conn: &Connection,
+    config: &tracematch::MatchConfig,
+) -> SqlResult<usize> {
+    let ids: Vec<String> = conn
+        .prepare(
+            "SELECT g.activity_id FROM gps_tracks g
+             WHERE NOT EXISTS (SELECT 1 FROM signatures s WHERE s.activity_id = g.activity_id)",
+        )?
+        .query_map([], |row| row.get(0))?
+        .collect::<SqlResult<_>>()?;
+    let mut built = 0;
+    for id in &ids {
+        let Some(blob) = codec::track_blob(conn, id)? else {
+            continue;
+        };
+        let codec::TrackRead::Present(points) = codec::TrackRead::of_row(conn, id, &blob) else {
+            continue;
+        };
+        if let Some(signature) = RouteSignature::from_points(id, &points, config) {
+            super::activities::write_signature(conn, id, &signature)?;
+            built += 1;
+        }
+    }
+    Ok(built)
 }
 
 /// Whether the stored groups were made under a rule other than `config`. Only
@@ -1246,31 +1294,32 @@ impl PersistentEngine {
     /// unrelated import happened to dirty them. Guarded on equality for the
     /// same reason `set_section_config` is: re-sending the value already held
     /// is not a reason to regroup a whole library.
-    pub fn set_match_strictness(&mut self, min_match_pct: f64, endpoint_threshold: f64) {
-        if !self.adopt_match_strictness(min_match_pct, endpoint_threshold) {
-            return;
+    pub fn set_match_strictness(
+        &mut self,
+        min_match_pct: f64,
+        endpoint_threshold: f64,
+    ) -> SqlResult<()> {
+        if self.match_config.min_match_percentage == min_match_pct
+            && self.match_config.endpoint_threshold == endpoint_threshold
+        {
+            return Ok(());
         }
-        // Logged rather than propagated, like the detector config's own
-        // persist: the in-memory rule has already changed, and the loader
-        // falls back to the default when a key is absent.
-        for (key, value) in [
+        // Both rows go in one transaction and the rule is adopted only after
+        // it commits, so memory and disk never differ and a failed write
+        // leaves the rule and the groups as they were.
+        let rows = [
             (
-                crate::persistence::settings_keys::MATCH_MIN_MATCH_PCT,
-                min_match_pct,
+                crate::persistence::settings_keys::MATCH_MIN_MATCH_PCT.to_string(),
+                min_match_pct.to_string(),
             ),
             (
-                crate::persistence::settings_keys::MATCH_ENDPOINT_THRESHOLD,
-                endpoint_threshold,
+                crate::persistence::settings_keys::MATCH_ENDPOINT_THRESHOLD.to_string(),
+                endpoint_threshold.to_string(),
             ),
-        ] {
-            if let Err(e) = self.set_setting(key, &value.to_string()) {
-                log::warn!(
-                    "veloqrs: [set_match_strictness] persist {} failed: {}",
-                    key,
-                    e
-                );
-            }
-        }
+        ];
+        self.set_settings(&rows)?;
+        self.adopt_match_strictness(min_match_pct, endpoint_threshold);
+        Ok(())
     }
 
     /// Put a strictness into effect in memory, for every path that changes

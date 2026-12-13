@@ -50,6 +50,7 @@ const CHANGES_LISTED = 5;
 /** What Connect does, one plain line each, shown from "How Connect works". */
 const HOW_KEYS = [
   'remoteLink.howLinked',
+  'remoteLink.howWake',
   'remoteLink.howPrivate',
   'remoteLink.howPlace',
   'remoteLink.howRelay',

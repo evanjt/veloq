@@ -1158,16 +1158,33 @@ pub(crate) mod pooled {
     /// calling that empty is what tells a fresh device the athlete recorded
     /// nothing. A read that fails is ignorance too.
     pub(crate) fn coverage(conn: &Connection, oldest: &str, newest: &str) -> crate::RangeCoverage {
-        let counted: SqlResult<(bool, bool)> = conn.query_row(
+        let counted: SqlResult<(bool, Option<String>)> = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM wellness WHERE date BETWEEN ?1 AND ?2),
-                    EXISTS(SELECT 1 FROM wellness)",
+                    (SELECT MIN(date) FROM wellness)",
             params![oldest, newest],
             |row| Ok((row.get(0)?, row.get(1)?)),
         );
         match counted {
             Ok((true, _)) => crate::RangeCoverage::Loaded,
-            Ok((false, true)) => crate::RangeCoverage::Empty,
-            Ok((false, false)) => crate::RangeCoverage::NotFetched,
+            Ok((false, None)) => crate::RangeCoverage::NotFetched,
+            // Older than every stored day, the window was asked only when the
+            // run intervals.icu answered reaches it.
+            Ok((false, Some(first))) if newest < first.as_str() => {
+                let answered = crate::persistence::settings::setting_from(
+                    conn,
+                    crate::objects::sync::WELLNESS_ANSWERED_KEY,
+                )
+                .ok()
+                .flatten();
+                if answered.is_some_and(|run| {
+                    crate::objects::sync::answered_wellness_covers(&run, oldest, newest)
+                }) {
+                    crate::RangeCoverage::Empty
+                } else {
+                    crate::RangeCoverage::NotFetched
+                }
+            }
+            Ok((false, Some(_))) => crate::RangeCoverage::Empty,
             Err(e) => {
                 log::warn!("veloqrs: [wellness] coverage read failed: {}", e);
                 crate::RangeCoverage::NotFetched
@@ -1638,7 +1655,25 @@ mod tests {
         );
         assert_eq!(
             coverage("2026-01-01", "2026-02-27"),
-            crate::RangeCoverage::Empty
+            crate::RangeCoverage::NotFetched,
+            "a window older than every stored day was never asked"
+        );
+
+        engine
+            .set_setting(
+                crate::objects::sync::WELLNESS_ANSWERED_KEY,
+                "i1|2025-12-01|2026-04-01",
+            )
+            .expect("answered run");
+        assert_eq!(
+            coverage("2026-01-01", "2026-02-27"),
+            crate::RangeCoverage::Empty,
+            "a window inside the answered run was asked and held nothing"
+        );
+        assert_eq!(
+            coverage("2024-01-01", "2024-02-27"),
+            crate::RangeCoverage::NotFetched,
+            "a window before the answered run was never asked"
         );
 
         crate::persistence::read_cache::close();

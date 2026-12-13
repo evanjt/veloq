@@ -76,16 +76,18 @@ export function RoutePerformanceSection({
     trendCurves,
     error,
     retry,
-  } = useRoutePerformances(activityId, { groups: routeGroups });
+  } = useRoutePerformances(activityId, { groups: routeGroups }, undefined, activityType);
 
   const activityColor = sportMarkColour(activityType, isDark);
 
   // The chart points and the record flag are the engine's route read, the one
   // the route card draws, so both surfaces show the same attempts and times.
+  // Both reads take the activity's own sport: a record is held within one
+  // sport, so the bests, trend and rank describe the attempts the chart draws.
   const { data: routeRead } = useRouteDetailPerformance(
     routeGroup?.id,
     ALL_TIME_DAYS,
-    undefined,
+    activityType,
     0,
     true,
     activityId

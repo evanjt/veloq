@@ -48,7 +48,7 @@ fn the_athletes_bounds_answer_before_the_sport_settings_and_the_defaults() {
     )
     .unwrap();
     let mine = ZoneBounds {
-        upper: vec![50.0, 70.0, 85.0, 100.0, 115.0, 140.0],
+        upper: vec![50.0, 70.0, 85.0, 100.0, 115.0, 140.0, 999.0],
         source: FfiZoneSource::Athlete,
     };
     assert_eq!(bounds(&engine, "Ride", ZoneKind::Power), mine);
@@ -138,5 +138,50 @@ fn the_live_reader_bands_by_the_athletes_heart_rate_zones() {
         crate::persistence::screens::hr_zone_for_sport(&engine.db, "GravelRide", 168.0),
         Some(5),
         "a sport of the same family shares the athlete's zones"
+    );
+}
+
+#[test]
+fn power_and_pace_bounds_the_athlete_sets_keep_the_open_top_zone() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let typed = [55.0, 76.0, 90.0, 105.0, 120.0, 150.0];
+    let mut closed = typed.to_vec();
+    closed.push(POWER_ZONE_OPEN_TOP_PERCENT);
+
+    for kind in [ZoneKind::Power, ZoneKind::Pace] {
+        set_zones(&engine.db, "Ride", kind, Some(&typed)).unwrap();
+        assert_eq!(bounds(&engine, "Ride", kind).upper, closed);
+        set_zones(&engine.db, "Ride", kind, Some(&closed)).unwrap();
+        assert_eq!(
+            bounds(&engine, "Ride", kind).upper,
+            closed,
+            "not added twice"
+        );
+    }
+
+    set_zones(
+        &engine.db,
+        "Ride",
+        ZoneKind::HeartRate,
+        Some(&[120.0, 150.0]),
+    )
+    .unwrap();
+    assert_eq!(
+        bounds(&engine, "Ride", ZoneKind::HeartRate).upper,
+        vec![120.0, 150.0],
+        "heart rate has no open top"
+    );
+
+    engine
+        .db
+        .execute(
+            "INSERT INTO zone_settings (sport_key, kind, bounds_json, set_at) VALUES ('Run', 'power', '[50,70]', 0)",
+            [],
+        )
+        .unwrap();
+    assert_eq!(
+        bounds(&engine, "Run", ZoneKind::Power).upper,
+        vec![50.0, 70.0, POWER_ZONE_OPEN_TOP_PERCENT],
+        "a row stored without the top reads with it"
     );
 }

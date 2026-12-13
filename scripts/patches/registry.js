@@ -47,13 +47,6 @@ const ENTRIES = [
     checked: true,
     linkedTree: false,
   },
-  {
-    id: 'nitro-jsi-install',
-    package: 'react-native-nitro-modules',
-    consequence: 'A build here would abort at every iOS launch, its JSI bindings never installed.',
-    checked: true,
-    linkedTree: true,
-  },
 ];
 
 module.exports = ENTRIES.map((entry) => ({

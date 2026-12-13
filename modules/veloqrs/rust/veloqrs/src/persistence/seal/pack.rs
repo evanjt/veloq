@@ -129,6 +129,13 @@ pub enum EntryKind {
     /// other lacks, numbered from 1 in the order the library lists them.
     #[serde(rename = "extra-original.fit")]
     ExtraOriginalFit(u16),
+    /// The recording as a GPX file, for a ride whose kept original is one. A
+    /// pack written before this kind holds every original as `original.fit`.
+    #[serde(rename = "original.gpx")]
+    OriginalGpx,
+    /// The recording as a TCX file, for a ride whose kept original is one.
+    #[serde(rename = "original.tcx")]
+    OriginalTcx,
 }
 
 impl EntryKind {
@@ -139,6 +146,32 @@ impl EntryKind {
             EntryKind::StreamsBin => "streams.bin".to_string(),
             EntryKind::ActivityFit => "activity.fit".to_string(),
             EntryKind::ExtraOriginalFit(n) => format!("original-{n}.fit"),
+            EntryKind::OriginalGpx => "original.gpx".to_string(),
+            EntryKind::OriginalTcx => "original.tcx".to_string(),
+        }
+    }
+
+    /// The kind that holds a ride's original of `format` (`fit`, `gpx` or
+    /// `tcx`), and `None` for a format a pack has no entry for.
+    #[must_use]
+    pub fn original_of_format(format: &str) -> Option<EntryKind> {
+        match format {
+            "fit" => Some(EntryKind::OriginalFit),
+            "gpx" => Some(EntryKind::OriginalGpx),
+            "tcx" => Some(EntryKind::OriginalTcx),
+            _ => None,
+        }
+    }
+
+    /// The format of the file a ride's original entry holds, `None` for the
+    /// entries that are not its original.
+    #[must_use]
+    pub fn original_format(self) -> Option<&'static str> {
+        match self {
+            EntryKind::OriginalFit => Some("fit"),
+            EntryKind::OriginalGpx => Some("gpx"),
+            EntryKind::OriginalTcx => Some("tcx"),
+            EntryKind::StreamsBin | EntryKind::ActivityFit | EntryKind::ExtraOriginalFit(_) => None,
         }
     }
 
@@ -162,6 +195,9 @@ pub struct PackRide {
     pub key: String,
     pub source: String,
     pub start: String,
+    /// When the library kept the ride's original, so a restore keeps the row
+    /// that was backed up. `None` for a pack that does not say.
+    pub kept_at: Option<i64>,
     pub entries: Vec<RideEntry>,
 }
 
@@ -188,6 +224,8 @@ struct IndexRide {
     key: String,
     source: String,
     start: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kept_at: Option<i64>,
     kinds: Vec<EntryKind>,
 }
 
@@ -367,6 +405,7 @@ pub fn write_pack(
             key: ride.key.clone(),
             source: ride.source.clone(),
             start: ride.start.clone(),
+            kept_at: ride.kept_at,
             kinds,
         });
     }
@@ -494,6 +533,7 @@ pub fn read_pack(bytes: &[u8], dek: &Dek) -> Result<Pack, PackError> {
             key: ride.key,
             source: ride.source,
             start: ride.start,
+            kept_at: ride.kept_at,
             entries,
         });
     }

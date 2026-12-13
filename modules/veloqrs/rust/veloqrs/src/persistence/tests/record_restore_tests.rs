@@ -14,6 +14,27 @@ fn ride() -> Vec<GpsPoint> {
         .collect()
 }
 
+/// A record an earlier build wrote carries a remembered Garmin check, which
+/// names a file another phone kept, so the restore places none.
+#[test]
+fn test_restore_places_no_remembered_garmin_check() {
+    let dir = TempDir::new().unwrap();
+    let mut engine =
+        PersistentEngine::new(dir.path().join("restore.db").to_str().unwrap()).unwrap();
+    let payload = json!({
+        "version": 1,
+        "entries": [{
+            "table": "settings",
+            "values": {"key": "garmin_check.a1", "value": "{}"},
+            "ground": null
+        }]
+    });
+
+    engine.restore_record_json(&payload.to_string()).unwrap();
+
+    assert_eq!(engine.get_setting("garmin_check.a1").unwrap(), None);
+}
+
 #[test]
 fn test_restore_pin_waits_for_its_activity_and_then_places_on_local_ground() {
     let dir = TempDir::new().unwrap();
@@ -1254,6 +1275,78 @@ fn test_the_hidden_heatmap_activities_survive_a_backup_and_restore() {
         restored.heatmap_hidden_activity_ids(),
         "the restored choice was not stored"
     );
+}
+
+#[test]
+fn test_restore_keeps_the_dates_the_record_holds() {
+    let _serial = crate::test_globals::serial_global_state();
+    const HIDDEN_AT: i64 = 1_765_584_000;
+    const REMOVED_AT: i64 = 1_765_588_800;
+    const INTENT_CREATED: &str = "2025-12-13 09:00:00";
+    let dir = TempDir::new().unwrap();
+    let mut source =
+        PersistentEngine::new(dir.path().join("dates-source.db").to_str().unwrap()).unwrap();
+    source.set_heatmap_hidden("ride-1", true).unwrap();
+    source
+        .db
+        .execute(
+            "UPDATE heatmap_hidden_activities SET hidden_at = ?1",
+            [HIDDEN_AT],
+        )
+        .unwrap();
+    source
+        .db
+        .execute(
+            "INSERT INTO library_sources (kind, scheme, account_ref, enabled, added_at, removed_at)
+             VALUES ('garmin', 'personal_key', 'acct', 0, ?1, ?2)",
+            [REMOVED_AT - 3_600, REMOVED_AT],
+        )
+        .unwrap();
+    let line = serde_json::to_string(&ride()[10..40]).unwrap();
+    source
+        .db
+        .execute(
+            "INSERT INTO section_intents (id, kind, polyline_json, created_at, name, sport_type)
+             VALUES ('hand-cut', 'fixed', ?1, ?2, 'Morning climb', 'Ride')",
+            rusqlite::params![line, INTENT_CREATED],
+        )
+        .unwrap();
+    let payload = crate::persistence::record_backup::collect_record_payload(&source.db).unwrap();
+
+    let mut restored =
+        PersistentEngine::new(dir.path().join("dates-restored.db").to_str().unwrap()).unwrap();
+    let result = restored
+        .restore_record_json(&serde_json::to_string(&payload).unwrap())
+        .unwrap();
+
+    assert_eq!(result.unplaced, 0);
+    let hidden_at: i64 = restored
+        .db
+        .query_row(
+            "SELECT hidden_at FROM heatmap_hidden_activities WHERE activity_id = 'ride-1'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(hidden_at, HIDDEN_AT);
+    let removed_at: Option<i64> = restored
+        .db
+        .query_row(
+            "SELECT removed_at FROM library_sources WHERE kind = 'garmin'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(removed_at, Some(REMOVED_AT));
+    let created_at: String = restored
+        .db
+        .query_row(
+            "SELECT created_at FROM section_intents WHERE kind = 'fixed'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(created_at, INTENT_CREATED);
 }
 
 fn watch_sets() -> Vec<crate::fit::FitExerciseSet> {

@@ -21813,6 +21813,11 @@
           "type": "number",
           "unit": "day"
         },
+        "achievedDate": {
+          "type": "number",
+          "description": "The day the record was set, as the engine stores an activity date.",
+          "unit": "epoch_second"
+        },
         "sportType": {
           "type": "string",
           "description": "The sport the record was set in. Shared ground holds a record in each\nsport that travels it and neither is measured against the other's laps,\nso a row that names no sport leaves the card labelling a run with a\nbicycle."
@@ -21901,6 +21906,7 @@
         "sectionName",
         "bestTime",
         "daysAgo",
+        "achievedDate",
         "sportType",
         "traversalCount",
         "standingCount",

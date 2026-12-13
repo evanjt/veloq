@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { Chart } from '../charts/Chart';
 import { zoneColour } from '../charts/colours';
 import { settledNow } from '../fitness';
-import { clock, dayText, plainNumber } from '../format';
+import { totalClock, dayText, plainNumber } from '../format';
 import { go } from '../router';
 import { THRESHOLDS_SCREEN } from '../settings';
 import { Reading } from '../shell/StatePanes';
@@ -235,7 +235,7 @@ function BucketPanel({
                     <li key={row.id}>
                       <a href={`#/activity/${row.id}`}>{row.name}</a>{' '}
                       <span>{dayText(Date.parse(`${row.startDateLocal}Z`) / 1000)}</span>
-                      {row.movingTime === null ? null : <span> {clock(row.movingTime)}</span>}
+                      {row.movingTime === null ? null : <span> {totalClock(row.movingTime)}</span>}
                     </li>
                   ))}
                 </ul>

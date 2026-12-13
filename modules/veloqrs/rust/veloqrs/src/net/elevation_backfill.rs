@@ -1992,10 +1992,21 @@ fn count_failures_beside_answers(install: u64, refused: &mut Vec<(String, String
 /// The connection is not in question, so no proof of it is needed; a store
 /// that fails on every pass retires the track at the limit like any other
 /// ask that never settles it.
-fn count_local_failure(engine: &PersistentEngine, ids: &[String]) {
+///
+/// A full disk is not the track's fault and freeing space clears it, so it is
+/// left uncounted, as a request the network refused is.
+fn count_local_failure(engine: &PersistentEngine, ids: &[String], cause: &rusqlite::Error) {
+    if !counts_against_track(cause) {
+        return;
+    }
     if let Err(e) = engine.record_elevation_attempts(ids, ELEVATION_ATTEMPT_LIMIT) {
         log::warn!("[Elevation] failed store not counted: {}", e);
     }
+}
+
+/// Whether a failed store is held against the track it failed on.
+fn counts_against_track(cause: &rusqlite::Error) -> bool {
+    !crate::persistence::is_disk_full(cause)
 }
 
 /// What one batch decided to do, before the engine is touched.
@@ -2146,7 +2157,7 @@ fn splice_batch(
                 Ok(false) => moved.push(id.clone()),
                 Err(e) => {
                     log::warn!("[Elevation] splice of {} failed: {}", id, e);
-                    count_local_failure(engine, std::slice::from_ref(id));
+                    count_local_failure(engine, std::slice::from_ref(id), &e);
                 }
             }
         }
@@ -2212,7 +2223,7 @@ fn store_batch(
                 Err(e) => {
                     log::warn!("[Elevation] batch store failed: {}", e);
                     let ids: Vec<String> = to_store.iter().map(|(id, _, _)| id.clone()).collect();
-                    count_local_failure(engine, &ids);
+                    count_local_failure(engine, &ids, &e);
                 }
             }
         }
@@ -2377,7 +2388,7 @@ fn store_wide_answers(
                 }
                 Err(e) => {
                     log::warn!("[Elevation] store of {} failed, left owed: {}", id, e);
-                    count_local_failure(engine, std::slice::from_ref(id));
+                    count_local_failure(engine, std::slice::from_ref(id), &e);
                 }
             }
         }
@@ -2859,6 +2870,23 @@ fn start_pass() -> FfiStartOutcome {
 
 #[cfg(test)]
 mod tests {
+    /// Scenario: the device is out of space when a track's answer is stored.
+    /// Expected behaviour: the failure is not held against the track; any
+    /// other store failure still is.
+    #[test]
+    fn a_full_disk_is_not_held_against_the_track() {
+        let full = rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
+            None,
+        );
+        let corrupt = rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
+            None,
+        );
+        assert!(!counts_against_track(&full));
+        assert!(counts_against_track(&corrupt));
+    }
+
     use super::*;
     use crate::persistence::sections::conditioning::detection_suspended;
     use crate::persistence::sections::detection_workers_started;

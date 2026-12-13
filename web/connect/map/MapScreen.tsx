@@ -32,7 +32,7 @@ import {
 } from '../router';
 import { isDarkScheme } from '../appearance';
 import { newSectionAtRoute } from '../sectionsList';
-import { clock, dayText, dayTextOf, km } from '../format';
+import { attemptTime, totalClock, dayText, dayTextOf, km } from '../format';
 import { useSportName } from '../names';
 import { Preview } from '../ObjectPreview';
 import { SelectionCard } from '../SelectionCard';
@@ -1612,7 +1612,7 @@ function UnderPointList({
               key: 'best',
               header: t('connectPage.routes.bestTime'),
               numeric: true,
-              cell: (g: UnderPointGroup) => (g.bestTime === null ? '' : clock(g.bestTime)),
+              cell: (g: UnderPointGroup) => (g.bestTime === null ? '' : attemptTime(g.bestTime)),
             },
             {
               key: 'last',
@@ -1659,7 +1659,7 @@ function UnderPointList({
               key: 'time',
               header: t('connectPage.columns.time'),
               numeric: true,
-              cell: (a: UnderPointActivity) => clock(a.duration),
+              cell: (a: UnderPointActivity) => totalClock(a.duration),
             },
           ]}
           rows={activities}

@@ -268,3 +268,155 @@ fn a_type_maps_whatever_its_case_or_separators() {
     assert_eq!(sport_of("running"), "Run");
     assert_eq!(sport_of(""), "Other");
 }
+
+/// One page of a synced ride of the synthetic ride's start, shifted by
+/// `offset` seconds.
+fn sync_ride(engine: &mut PersistentEngine, id: &str, offset: i64) {
+    let local = START + 7_200 + offset;
+    let stamp = |unix: i64| {
+        chrono::DateTime::from_timestamp(unix, 0)
+            .unwrap()
+            .format("%Y-%m-%dT%H:%M:%S")
+            .to_string()
+    };
+    let raw = serde_json::json!({
+        "id": id,
+        "type": "Ride",
+        "name": "Synced ride",
+        "start_date_local": stamp(local),
+        "start_date": format!("{}Z", stamp(START + offset)),
+        "moving_time": 28,
+        "elapsed_time": 30,
+        "distance": 171.5,
+        "icu_training_load": 61.0,
+    })
+    .to_string();
+    let metrics = crate::net::intervals::metrics_from_body(&raw, local, id).unwrap();
+    engine
+        .store_synced_activity_bodies(
+            "athlete",
+            &[(id.to_string(), local, raw)],
+            &[id.to_string()],
+            vec![metrics],
+        )
+        .unwrap();
+}
+
+/// A recording the phone made and has not uploaded.
+fn store_recording(engine: &mut PersistentEngine, key: &str) {
+    let fit = outdoor_ride().to_fit();
+    settle(engine, key, Kept::Nowhere, &fit, prepare_file(key, &fit)).unwrap();
+}
+
+fn keys(engine: &PersistentEngine) -> Vec<String> {
+    let mut stmt = engine
+        .db
+        .prepare("SELECT activity_id FROM activity_bodies ORDER BY activity_id")
+        .unwrap();
+    stmt.query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+fn holders(engine: &PersistentEngine, key: &str) -> Vec<(String, String)> {
+    let mut stmt = engine
+        .db
+        .prepare("SELECT kind, upstream_ref FROM ride_sources WHERE activity_id = ?1 ORDER BY kind")
+        .unwrap();
+    stmt.query_map([key], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// Scenario: a recording the phone made and has not uploaded, then the sync
+/// brings the same ride from intervals.icu.
+///
+/// Expected behaviour: the recording's row takes the server id and is the only
+/// row of the ride.
+#[test]
+fn a_synced_ride_claims_the_unuploaded_recording_of_the_same_ride() {
+    let mut engine = engine();
+    store_recording(&mut engine, "local-rec-1");
+
+    sync_ride(&mut engine, "i900", 5);
+
+    assert_eq!(keys(&engine), vec!["local-rec-1".to_string()]);
+    assert_eq!(engine.intervals_id("local-rec-1").as_deref(), Some("i900"));
+    assert!(
+        holders(&engine, "local-rec-1").contains(&("intervals".to_string(), "i900".to_string()))
+    );
+}
+
+/// Scenario: a health session, then the same ride from intervals.icu.
+///
+/// Expected behaviour: one row, which keeps the session's holder and gains the
+/// server's.
+#[test]
+fn a_synced_ride_claims_the_health_session_of_the_same_ride() {
+    let mut engine = engine();
+    let stored = store_session(&mut engine, SOURCE, &session("rec-1", START + 10)).unwrap();
+    let Stored::Row { key, .. } = stored else {
+        panic!("{stored:?}");
+    };
+
+    sync_ride(&mut engine, "i901", 0);
+
+    assert_eq!(keys(&engine), vec![key.clone()]);
+    assert_eq!(engine.intervals_id(&key).as_deref(), Some("i901"));
+    let held = holders(&engine, &key);
+    assert!(held.contains(&(SOURCE.to_string(), "rec-1".to_string())));
+    assert!(held.contains(&("intervals".to_string(), "i901".to_string())));
+}
+
+/// Expected behaviour: a ride ten minutes from the recording is a ride of its
+/// own, and a recording that intervals.icu already holds is not claimed by a
+/// second ride of the same start.
+#[test]
+fn a_synced_ride_ten_minutes_away_leaves_the_recording_alone() {
+    let mut engine = engine();
+    store_recording(&mut engine, "local-rec-1");
+
+    sync_ride(&mut engine, "i902", 600);
+
+    assert_eq!(
+        keys(&engine),
+        vec!["i902".to_string(), "local-rec-1".to_string()]
+    );
+    assert_eq!(engine.intervals_id("local-rec-1"), None);
+}
+
+#[test]
+fn a_recording_already_holding_a_server_id_is_not_claimed_again() {
+    let mut engine = engine();
+    store_recording(&mut engine, "local-rec-1");
+    sync_ride(&mut engine, "i903", 0);
+
+    sync_ride(&mut engine, "i904", 0);
+
+    assert_eq!(
+        keys(&engine),
+        vec!["i904".to_string(), "local-rec-1".to_string()]
+    );
+    assert_eq!(engine.intervals_id("local-rec-1").as_deref(), Some("i903"));
+}
+
+/// Expected behaviour: two unuploaded recordings of one start are ambiguous, so
+/// the synced ride is stored on its own.
+#[test]
+fn a_synced_ride_matching_two_recordings_is_stored_on_its_own() {
+    let mut engine = engine();
+    store_recording(&mut engine, "local-rec-1");
+    store_recording(&mut engine, "local-rec-2");
+
+    sync_ride(&mut engine, "i905", 0);
+
+    assert!(
+        keys(&engine).contains(&"i905".to_string()),
+        "{:?}",
+        keys(&engine)
+    );
+    assert_eq!(engine.intervals_id("local-rec-1"), None);
+    assert_eq!(engine.intervals_id("local-rec-2"), None);
+}

@@ -123,7 +123,7 @@ beforeEach(() => {
     startTime: START,
   });
   (saveRecording as jest.Mock).mockResolvedValue({ id: 'rec-1', uploadStatus: 'pending' });
-  useRecordingPreferences.setState({ autoUploadEnabled: true });
+  useRecordingPreferences.setState({ autoUploadEnabled: true, autoUploadAsked: true });
   useUploadPermissionStore.setState({ hasWritePermission: null, recordingWithoutScope: false });
 });
 
@@ -166,7 +166,7 @@ describe('the saved-but-waiting confirmation', () => {
   });
 
   it('says the ride stays on the device when auto-upload is off', async () => {
-    useRecordingPreferences.setState({ autoUploadEnabled: false });
+    useRecordingPreferences.setState({ autoUploadEnabled: false, autoUploadAsked: true });
 
     await saveFromReview();
 

@@ -997,3 +997,58 @@ fn owner_at(curve: &crate::persistence::curves::FfiPowerCurve, secs: f64) -> &st
     let slot = curve.secs.iter().position(|s| *s == secs).unwrap();
     &curve.activity_ids.as_ref().unwrap()[slot]
 }
+
+fn set_training_load(engine: &PersistentEngine, id: &str, load: f64) {
+    engine
+        .db
+        .execute(
+            "UPDATE activity_metrics SET training_load = ?2 WHERE activity_id = ?1",
+            params![id, load],
+        )
+        .unwrap();
+}
+
+fn veloq_fitness(engine: &PersistentEngine, at: i64) -> Option<f64> {
+    engine
+        .db
+        .query_row(
+            "SELECT ctl FROM wellness WHERE date = ?1 AND source = 'veloq'",
+            params![local_stamp(at)[..10].to_string()],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap()
+        .flatten()
+}
+
+#[test]
+fn a_new_day_with_no_import_decays_fitness_and_ages_a_best_out_of_its_window() {
+    let (_dir, engine) = engine();
+    let ride_at = RIDE_AT - DAY_S;
+    add_activity(
+        &engine,
+        "src-garmin-1",
+        "Ride",
+        ride_at,
+        &power_streams(vec![250.0; 600]),
+    );
+    set_training_load(&engine, "src-garmin-1", 100.0);
+    refresh(&engine.db, RIDE_AT).unwrap();
+    super::super::fitness_series::refresh(&engine.db, &local_stamp(RIDE_AT)[..10]).unwrap();
+    assert!(body_of(&engine, "power", "Ride", 7).is_some());
+    let before = veloq_fitness(&engine, RIDE_AT).unwrap();
+    assert!(!settle_day(&engine.db, RIDE_AT).unwrap(), "same day");
+
+    let later = RIDE_AT + 7 * DAY_S;
+    assert!(settle_day(&engine.db, later).unwrap());
+
+    assert!(veloq_fitness(&engine, later).unwrap() < before);
+    assert!(
+        body_of(&engine, "power", "Ride", 7).is_none(),
+        "the ride is more than seven days old"
+    );
+    assert!(
+        !settle_day(&engine.db, later).unwrap(),
+        "second call folds nothing"
+    );
+}

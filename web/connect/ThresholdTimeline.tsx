@@ -11,7 +11,7 @@ import { Chart } from './charts/Chart';
 import { streamColour, wellnessColour } from './charts/colours';
 import { Lanes } from './charts/Lanes';
 import { wellnessLanes } from './dashboard';
-import { dayText, unitSystemNow } from './format';
+import { dayText, paceText, unitSystemNow } from './format';
 import { useQueries, useRead } from './useRead';
 import { Chip, ChipGroup } from './ui';
 import {
@@ -41,13 +41,6 @@ const SPORT_KEYS: Readonly<Record<string, ParseKeys>> = {
 };
 
 const CHART_HEIGHT = 240;
-
-/** Minutes as `m:ss`, the way a pace is written. */
-function paceText(minutes: number): string {
-  const whole = Math.floor(minutes);
-  const seconds = Math.round((minutes - whole) * 60);
-  return seconds === 60 ? `${whole + 1}:00` : `${whole}:${String(seconds).padStart(2, '0')}`;
-}
 
 /** Weight and resting heart rate over the days the history draws, from the wellness the phone holds. */
 function WellnessLanes({ history }: { history: ThresholdHistory }) {

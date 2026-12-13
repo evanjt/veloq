@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { clock, km, localDateTime } from '../format';
+import { totalClock, km, localDateTime } from '../format';
 import { go, replaceRoute, write, type Route } from '../router';
 import {
   nextOrder,
@@ -54,7 +54,7 @@ function RecordingPreview({ row }: { row: Recording }) {
   const statusName = useUploadStatusName();
   const figures: [string, string | null][] = [
     [t('connectPage.columns.distance'), km(row.distanceMeters)],
-    [t('connectPage.recordings.duration'), clock(row.durationSeconds)],
+    [t('connectPage.recordings.duration'), totalClock(row.durationSeconds)],
     [
       t('connectPage.facts.climbing'),
       row.elevationGain == null ? null : `${Math.round(row.elevationGain)} m`,
@@ -153,7 +153,7 @@ function RecordingsTable({ rows, route }: { rows: Recording[]; route: Route }) {
       header: t('connectPage.recordings.duration'),
       sortable: true,
       numeric: true,
-      cell: (row) => clock(row.durationSeconds),
+      cell: (row) => totalClock(row.durationSeconds),
     },
     {
       key: 'upload',

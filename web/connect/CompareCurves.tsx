@@ -5,15 +5,13 @@ import { useTranslation } from 'react-i18next';
 
 import { Curve } from './charts/Curve';
 import { compareLineColour } from './charts/colours';
-import { DISTANCE_TICKS, DURATION_TICKS } from './charts/scale';
+import { DISTANCE_TICKS, DURATION_TICKS, durationAxisFormat } from './charts/scale';
 import { CURVE_KINDS, type CompareView, type Compared, type CurveKind } from './compare';
-import { clock } from './format';
+import { attemptTime } from './format';
 import { ReadNotice } from './shell/StatePanes';
 import { EmptyState, SegmentedControl, Skeleton } from './ui';
 import { floatsOf } from './link';
 import { useRead } from './useRead';
-
-const clockText = (seconds: number) => clock(seconds) ?? '';
 
 const distanceText = (metres: number) => (metres >= 1000 ? `${metres / 1000} km` : `${metres} m`);
 
@@ -39,14 +37,14 @@ export function CompareCurves(props: {
   const shape = {
     power: {
       ticks: DURATION_TICKS,
-      xFormat: clockText,
+      xFormat: durationAxisFormat(DURATION_TICKS),
       yFormat: (value: number) => String(Math.round(value)),
       xTitle: t('connectPage.fitness.axisDuration'),
       yTitle: `${t('connectPage.chart.power')} (W)`,
     },
     hr: {
       ticks: DURATION_TICKS,
-      xFormat: clockText,
+      xFormat: durationAxisFormat(DURATION_TICKS),
       yFormat: (value: number) => String(Math.round(value)),
       xTitle: t('connectPage.fitness.axisDuration'),
       yTitle: `${t('connectPage.chart.heartRate')} (bpm)`,
@@ -54,7 +52,7 @@ export function CompareCurves(props: {
     pace: {
       ticks: DISTANCE_TICKS,
       xFormat: distanceText,
-      yFormat: clockText,
+      yFormat: attemptTime,
       xTitle: `${t('connectPage.facts.distance')} (m)`,
       yTitle: t('connectPage.facts.time'),
     },

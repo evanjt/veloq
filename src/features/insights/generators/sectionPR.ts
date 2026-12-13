@@ -7,9 +7,20 @@ import { sectionWithSport } from '../lib/cardSport';
 import { markedActivity, sparkline } from '../lib/sparkline';
 import { sectionPairKey } from '../lib/sectionIdentity';
 import { TIME } from '@/shared/app/time';
+import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 import { printedValue } from '../lib/printedValue';
 
 const formatEffortTime = (seconds: number) => formatDuration(Math.round(seconds));
+
+/**
+ * The moment a record was set. The engine's stored date is the one source; a
+ * record without one falls back to counting whole days back from `now`.
+ */
+function achievedOn(pr: SectionPR, now: number): Date {
+  return pr.achievedDate != null
+    ? wallClockSecondsToLocalDate(pr.achievedDate)
+    : new Date(now - pr.daysAgo * TIME.DAY);
+}
 
 export function generateSectionPRInsights(
   recentPRs: SectionPR[],
@@ -40,7 +51,7 @@ export function generateSectionPRInsights(
         // The record's time is the sheet's hero and the row sentence, so the
         // subtitle carries only the day it was set.
         subtitle: t('insights.sectionPrSubtitle', {
-          day: formatRelativeDate(formatLocalDate(new Date(now - pr.daysAgo * TIME.DAY))),
+          day: formatRelativeDate(formatLocalDate(achievedOn(pr, now))),
         }),
         // The margin only where the engine found an earlier best to beat.
         line:
@@ -98,7 +109,7 @@ export function generateSectionPRInsights(
           description: t('insights.methodology.prDetection'),
         },
         meta: {
-          sourceTimestamp: now - pr.daysAgo * TIME.DAY,
+          sourceTimestamp: achievedOn(pr, now).getTime(),
           comparisonKind: 'self',
           placeName: pr.sectionName,
           sectionId: pr.sectionId,

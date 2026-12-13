@@ -22,6 +22,7 @@ import React from 'react';
 import { render } from '@testing-library/react-native';
 import { createInstance } from 'i18next';
 import { TodayRows } from '@/features/routes/components/TodayRows';
+import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import { TIME } from '@/shared/app/time';
 import enGB from '@/i18n/locales/en-GB.json';
 import { sectionRowKey } from '@/features/insights/lib/cardSport';
@@ -739,6 +740,20 @@ describe('sectionPrInsightLines', () => {
       );
 
       expect(insight.subtitle).toBe('Today');
+    });
+
+    vaultIt('names the stored day when the whole-day count disagrees with it', () => {
+      const setAt = new Date();
+      setAt.setDate(setAt.getDate() - 1);
+      setAt.setHours(18, 15, 0, 0);
+      const [insight] = generateSectionPRInsights(
+        [{ ...record, daysAgo: 5, achievedDate: localWallClockToEpochSeconds(setAt) }],
+        Date.now(),
+        tSectionPrInsightLines
+      );
+
+      expect(insight.subtitle).toBe('Yesterday');
+      expect(insight.meta?.sourceTimestamp).toBe(setAt.getTime());
     });
 
     vaultIt('dates the day from the moment the bundle was read', () => {

@@ -24,6 +24,8 @@ export const PRIVACY_RECORD_PATH = path.join(
 
 export const APP_JSON_PATH = path.join(PROJECT_ROOT, 'app.json');
 
+export const WRANGLER_PATH = path.join(PROJECT_ROOT, 'oauth-proxy', 'wrangler.toml');
+
 /**
  * Why a capability reaches no store's definition of collection.
  * - `onDevice`: the data never leaves the device.
@@ -47,6 +49,10 @@ export interface ServerHeldItem {
   linkedToAthlete: boolean;
   /** Every way the item leaves the server. Empty when it cannot be removed. */
   deletion: string[];
+  /** The wrangler bindings the item lives in: KV namespaces, Durable Object classes and rate limiters. */
+  bindings: string[];
+  /** Set on an entry that holds no data, with the reason it is still listed. */
+  noData?: string;
 }
 
 export interface NotCollectedEntry {
@@ -96,6 +102,35 @@ export interface StorePrivacyRecord {
     dataTypes: PlayDataType[];
     notCollected: NotCollectedEntry[];
   };
+}
+
+/**
+ * The bindings of a wrangler.toml that hold data or counters: the KV
+ * namespaces, the Durable Object classes and the rate limiters. Read line by
+ * line, since the file is flat tables of `key = "value"` pairs.
+ */
+export function wranglerBindings(toml: string): string[] {
+  const keyOf: Record<string, string> = {
+    kv_namespaces: 'binding',
+    'durable_objects.bindings': 'name',
+    ratelimits: 'name',
+  };
+  const names: string[] = [];
+  let key: string | undefined;
+  for (const line of toml.split('\n')) {
+    const table = line.match(/^\s*\[\[?\s*([^\]]+?)\s*\]\]?/);
+    if (table) {
+      key = keyOf[table[1]];
+      continue;
+    }
+    const value = key ? line.match(new RegExp(`^\\s*${key}\\s*=\\s*"([^"]+)"`)) : null;
+    if (value) names.push(value[1]);
+  }
+  return names;
+}
+
+export function loadWranglerBindings(): string[] {
+  return wranglerBindings(fs.readFileSync(WRANGLER_PATH, 'utf-8'));
 }
 
 interface AppJsonShape {
@@ -156,12 +191,17 @@ function heldBy(record: StorePrivacyRecord, store: StoreName): Set<string> {
 }
 
 /**
- * Every way the record fails `app.json` or disagrees with itself, one line
- * each. Empty when the record accounts for every capability, both stores
- * declare the same server-held items, and the deletion answer matches the
- * deletion paths the server has.
+ * Every way the record fails `app.json`, the worker's wrangler bindings or
+ * itself, one line each. Empty when the record accounts for every capability,
+ * names every binding the worker holds and only those, both stores declare the
+ * same server-held items, and the deletion answer matches the deletion paths
+ * the server has.
  */
-export function privacyDeclarationGaps(appJson: unknown, record: StorePrivacyRecord): string[] {
+export function privacyDeclarationGaps(
+  appJson: unknown,
+  record: StorePrivacyRecord,
+  bindings: readonly string[]
+): string[] {
   const gaps: string[] = [];
   const carriers = appJsonCarriers(appJson);
   const stores: StoreName[] = ['appStore', 'play'];
@@ -214,6 +254,24 @@ export function privacyDeclarationGaps(appJson: unknown, record: StorePrivacyRec
         `appStore: ${dataType.type} is declared not linked, but ${linkedItems.join(', ')} ` +
           `is filed under the athlete's account`
       );
+    }
+  }
+
+  const named = new Set(record.serverHeld.flatMap((item) => item.bindings));
+  for (const binding of bindings) {
+    if (!named.has(binding)) {
+      gaps.push(`wrangler binding ${binding} is held by no entry in the record`);
+    }
+  }
+  for (const item of record.serverHeld) {
+    if (item.bindings.length === 0) gaps.push(`${item.id} names no wrangler binding`);
+    for (const binding of item.bindings) {
+      if (!bindings.includes(binding)) {
+        gaps.push(`${item.id} names ${binding}, which wrangler.toml does not declare`);
+      }
+    }
+    if (item.noData !== undefined && item.linkedToAthlete) {
+      gaps.push(`${item.id} says it holds no data, but is filed under the athlete's account`);
     }
   }
 

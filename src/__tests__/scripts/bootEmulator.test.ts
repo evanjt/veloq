@@ -42,7 +42,15 @@ function rig(running?: string, register = true) {
       '#!/bin/sh',
       `printf '%s\\n' "$*" >> "${dir}/launches.log"`,
       'sleep 1',
-      register ? `[ "$1" = "-avd" ] && printf '%s' "$2" > "${dir}/running"` : 'exit 1',
+      register
+        ? [
+            `if [ "$1" = "-avd" ]; then`,
+            `  : > "${dir}/running.next"`,
+            `  printf '%s' "$2" > "${dir}/running.next"`,
+            `  mv "${dir}/running.next" "${dir}/running"`,
+            'fi',
+          ].join('\n')
+        : 'exit 1',
       '',
     ].join('\n'),
     { mode: 0o755 }

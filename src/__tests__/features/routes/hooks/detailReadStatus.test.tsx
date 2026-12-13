@@ -6,7 +6,7 @@
  * a failure state for a throw and the not-found text only for a missing record.
  */
 
-import { renderHook } from '@testing-library/react-native';
+import { act, renderHook } from '@testing-library/react-native';
 
 import { useSectionDetailData } from '@/features/routes/hooks/useSectionDetailData';
 import { useRouteDetailData } from '@/features/routes/hooks/useRouteDetailData';
@@ -98,6 +98,31 @@ describe('section detail read status', () => {
     });
     const { result } = await renderHook(() => useSectionDetailData('s1', 0));
     expect(result.current.retirement).toBeNull();
+  });
+
+  it('drops the old bundle when a re-read finds the open section retired', async () => {
+    const listeners = new Map<string, Set<() => void>>();
+    const retirement = { kind: 'merged', at: '2026-08-01', into: 's2', intoName: 'Hill' };
+    const read = jest.fn(() => ({ activityCount: 3, section: { id: 's1' } }) as unknown);
+    mockGetEngine.mockReturnValue({
+      subscribe: (channel: string, listener: () => void) => {
+        if (!listeners.has(channel)) listeners.set(channel, new Set());
+        listeners.get(channel)!.add(listener);
+        return () => listeners.get(channel)!.delete(listener);
+      },
+      getSectionDetailData: read,
+    });
+    const { result } = await renderHook(() => useSectionDetailData('s1', 0));
+    expect(result.current.data?.section).toEqual({ id: 's1' });
+
+    read.mockReturnValue({ activityCount: 0, section: undefined, retirement });
+    await act(() => {
+      for (const listener of listeners.get('detectionApplied') ?? []) listener();
+    });
+
+    expect(result.current.data).toBeNull();
+    expect(result.current.status).toEqual({ kind: 'missing' });
+    expect(result.current.retirement).toEqual(retirement);
   });
 
   it('reports a found section as ok', async () => {

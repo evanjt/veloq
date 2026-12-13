@@ -19,7 +19,7 @@ import {
   type SummaryDay,
 } from '@/shared/charts';
 import { chartHeight, colors, darkColors, spacing, iconSize, typography } from '@/theme';
-import { sortByDateId } from '@/shared/activity/activityUtils';
+import { calendarDays } from '@/features/wellness/lib/calendarDays';
 import { sportFamilyIcon, sportFamilyLabel } from '@/shared/activity/sportCategories';
 import type { DayLoad } from 'veloqrs';
 import type { WellnessData } from '@/types';
@@ -90,7 +90,7 @@ export const ActivityDotsChart = React.memo(function ActivityDotsChart({
   const dotData = useMemo(() => {
     if (!data || data.length === 0) return [];
 
-    const sorted = sortByDateId(data);
+    const sorted = calendarDays(data);
 
     return sorted.map((day, idx) => {
       const dayActivities = activitiesByDate.get(day.id) || [];

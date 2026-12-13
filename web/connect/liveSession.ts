@@ -66,12 +66,6 @@ export function restRemaining(focus: LiveAnswer['focus'], nowSeconds: number): n
   return Math.max(0, Math.ceil(focus.restEndsAt - nowSeconds));
 }
 
-/** Seconds as minutes and seconds, `1:05`. */
-export function clock(seconds: number): string {
-  const whole = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
-}
-
 /** What a typed field holds: empty clears, a number is kept, anything else is refused (undefined). */
 export function typedValue(text: string): number | null | undefined {
   const trimmed = text.trim();

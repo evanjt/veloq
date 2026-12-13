@@ -23,7 +23,7 @@ import {
   withPeriod,
   type SummarySeries,
 } from '@/shared/charts';
-import { sortByDateId } from '@/shared/activity/activityUtils';
+import { calendarDays } from '@/features/wellness/lib/calendarDays';
 import { PERIOD_LABEL_KEYS } from '@/shared/app/period';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { toDisplayWeight, weightUnitLabel } from '@/shared/format/weight';
@@ -231,7 +231,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
       }
 
       // Sort by date ascending
-      const sorted = sortByDateId(data);
+      const sorted = calendarDays(data);
 
       const hrvDataRaw: MetricChartData[] = [];
       const rhrDataRaw: MetricChartData[] = [];

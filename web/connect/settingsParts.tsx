@@ -4,7 +4,7 @@
 import type { ParseKeys } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
-import { groupedNumber, localDateTime } from './format';
+import { groupedNumber, localDateTime, megabytes as megabytesOf } from './format';
 import { EXPORT_HREF } from './library';
 import {
   holdKey,
@@ -47,7 +47,7 @@ export function Facts({
   );
 }
 
-const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
+const megabytes = (bytes: number) => `${megabytesOf(bytes)} MB`;
 const instant = (ms: number | null | undefined) => localDateTime(ms) ?? null;
 
 /** The sync's state, step, last clean run and the last failure in the page's words. */

@@ -14,11 +14,13 @@
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
+import { File } from 'expo-file-system';
 import { settings, type FfiSeal } from 'veloqrs';
 import { debug } from '@/shared/debug/debug';
 import { errorMessage } from '@/shared/format/errorMessage';
 import { getEngine } from '@/shared/native/engine';
 import { excludeFromBackup } from '@/shared/native/backupExclusion';
+import { readBackCopyUri } from '@/shared/storage/cacheFiles';
 import type { BackupBackend } from './backends/types';
 
 const log = debug.create('RidePacks');
@@ -162,6 +164,42 @@ export async function carryOwedObjects(
   await carry(dir, recipients, [], [], null, stillCurrent);
 }
 
+/** A file's SHA-256 as lowercase hex, computed natively so a pack is never read into JavaScript. */
+async function fileSha256(uri: string): Promise<string> {
+  const file = new File(uri) as File & { digest(algorithm: 'SHA-256'): Promise<string> };
+  return (await file.digest('SHA-256')).toLowerCase();
+}
+
+/**
+ * Read an object back from a carrier and compare it with the staged file, by
+ * size and SHA-256. A copy that differs, or cannot be read, throws, so the
+ * object stays owed. The fetched copy is deleted either way.
+ */
+async function verifyCarried(carrier: BackupBackend, name: string, stagedUri: string) {
+  let copyUri: string | null = null;
+  try {
+    copyUri = await readBackCopyUri(`${carrier.id}-${name}`);
+    await carrier.fetchObject(name, copyUri);
+    const held = new File(copyUri);
+    const sent = new File(stagedUri);
+    if (held.size !== sent.size) {
+      throw new Error(`the stored copy of ${name} holds ${held.size} of ${sent.size} bytes`);
+    }
+    const [heldHash, sentHash] = await Promise.all([fileSha256(copyUri), fileSha256(stagedUri)]);
+    if (heldHash !== sentHash) {
+      throw new Error(`the stored copy of ${name} differs from the one sent`);
+    }
+  } finally {
+    if (copyUri) await FileSystem.deleteAsync(copyUri, { idempotent: true }).catch(() => {});
+  }
+}
+
+/** Put one staged object on a carrier and confirm the carrier holds the same bytes. */
+async function putVerified(carrier: BackupBackend, dir: string, name: string) {
+  await carrier.putObject(name, `${dir}${name}`);
+  await verifyCarried(carrier, name, `${dir}${name}`);
+}
+
 async function carry(
   dir: string,
   recipients: BackupBackend[],
@@ -201,7 +239,7 @@ async function carry(
         if (!left || !left.packs.includes(name) || dead.has(carrier.id)) continue;
         if (!stillCurrent()) return;
         try {
-          await carrier.putObject(name, `${dir}${name}`);
+          await putVerified(carrier, dir, name);
           left.packs = left.packs.filter((n) => n !== name);
         } catch (error) {
           log.warn(`Carrying ${name} to ${carrier.id} failed:`, errorMessage(error));
@@ -222,7 +260,7 @@ async function carry(
         continue;
       }
       try {
-        await carrier.putObject(plan.manifest, `${dir}${plan.manifest}`);
+        await putVerified(carrier, dir, plan.manifest);
       } catch (error) {
         log.warn(`Carrying ${plan.manifest} to ${carrier.id} failed:`, errorMessage(error));
         left.manifest = plan.manifest;

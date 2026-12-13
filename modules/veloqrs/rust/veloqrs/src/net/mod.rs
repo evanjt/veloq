@@ -27,6 +27,9 @@ pub mod garmin;
 /// Rides read from files that no connector can serve again.
 pub mod import;
 
+/// The one claim on the library's bulk writers.
+pub mod writer;
+
 /// The source the app runs, named once for every caller.
 pub mod live;
 pub use live::LiveSource;

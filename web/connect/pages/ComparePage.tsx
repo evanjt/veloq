@@ -23,7 +23,7 @@ import {
   writeIds,
   type Pass,
 } from '../compare';
-import { clock } from '../format';
+import { attemptTime } from '../format';
 import { CompareMap } from '../map/CompareMap';
 import { FEED, queryValue, replaceRoute, withQuery, write } from '../router';
 import { useQueries, useRead } from '../useRead';
@@ -135,7 +135,7 @@ function ActivityComparePage({ route }: PageProps) {
             colour: entry.colour,
             href: write({ screen: 'activity', id: entry.id, query: [] }),
             ...legendDetail(
-              elapsed[at] != null ? clock(elapsed[at]) : null,
+              elapsed[at] != null ? attemptTime(elapsed[at]) : null,
               missingNote(t, lanes.placed?.missing[entry.id])
             ),
           }))}

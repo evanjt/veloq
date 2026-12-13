@@ -67,6 +67,7 @@ fn fixture_rides(dir: &Path) -> Vec<PackRide> {
             key: ride.key,
             source: ride.source,
             start: ride.start,
+            kept_at: None,
         })
         .collect()
 }
@@ -165,6 +166,7 @@ fn ride(key: &str, entries: &[(EntryKind, &[u8])]) -> PackRide {
         key: key.to_string(),
         source: "device".to_string(),
         start: "2026-03-04T06:30:00Z".to_string(),
+        kept_at: None,
         entries: entries
             .iter()
             .map(|(kind, bytes)| RideEntry {

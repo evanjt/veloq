@@ -3,7 +3,8 @@ import { getSetting, setSetting } from '@/shared/storage';
 import { EXPERIMENTAL_FEATURES, type ExperimentalFeatureKey } from '../lib/experimentalFeatures';
 
 const DEBUG_MODE_KEY = 'veloq-debug-mode';
-const EXPERIMENTAL_KEY = 'veloq-experimental';
+/** The row holding the athlete's experimental choices. The engine reads it as `EXPERIMENTAL`. */
+export const EXPERIMENTAL_KEY = 'veloq-experimental';
 
 type ExperimentalChoices = Partial<Record<ExperimentalFeatureKey, boolean>>;
 
@@ -28,29 +29,36 @@ async function persistExperimental(features: ExperimentalChoices) {
 }
 
 /**
- * A row written while a master switch existed holds `enabled` beside the choices. A choice made
- * under a master that was off never showed anything, so it folds to off and the row is rewritten
- * without the flag. A choice for a feature that has since left the experimental page is dropped
- * the same way.
+ * The choices a stored row holds, and whether the row must be rewritten. A row written while a
+ * master switch existed holds `enabled` beside the choices. A choice made under a master that was
+ * off never showed anything, so it folds to off and the row is rewritten without the flag. A
+ * choice for a feature that has since left the experimental page is dropped the same way.
  */
+export function experimentalFromStored(stored: string | null): {
+  features: ExperimentalChoices;
+  rewrite: boolean;
+} {
+  if (!stored) return { features: {}, rewrite: false };
+  const parsed = JSON.parse(stored);
+  const retiredMaster = 'enabled' in parsed ? parsed.enabled === true : null;
+  const features: ExperimentalChoices = {};
+  const known = new Set<string>(EXPERIMENTAL_FEATURES.map((feature) => feature.key));
+  let retiredChoice = false;
+  for (const [key, value] of Object.entries(parsed.features ?? {})) {
+    if (typeof value !== 'boolean') continue;
+    if (!known.has(key)) {
+      retiredChoice = true;
+      continue;
+    }
+    features[key as ExperimentalFeatureKey] = retiredMaster === false ? false : value;
+  }
+  return { features, rewrite: retiredMaster !== null || retiredChoice };
+}
+
 async function readExperimental(): Promise<ExperimentalChoices> {
   try {
-    const stored = await getSetting(EXPERIMENTAL_KEY);
-    if (!stored) return {};
-    const parsed = JSON.parse(stored);
-    const retiredMaster = 'enabled' in parsed ? parsed.enabled === true : null;
-    const features: ExperimentalChoices = {};
-    const known = new Set<string>(EXPERIMENTAL_FEATURES.map((feature) => feature.key));
-    let retiredChoice = false;
-    for (const [key, value] of Object.entries(parsed.features ?? {})) {
-      if (typeof value !== 'boolean') continue;
-      if (!known.has(key)) {
-        retiredChoice = true;
-        continue;
-      }
-      features[key as ExperimentalFeatureKey] = retiredMaster === false ? false : value;
-    }
-    if (retiredMaster !== null || retiredChoice) await persistExperimental(features);
+    const { features, rewrite } = experimentalFromStored(await getSetting(EXPERIMENTAL_KEY));
+    if (rewrite) await persistExperimental(features);
     return features;
   } catch {
     return {};

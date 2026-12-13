@@ -14,12 +14,14 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 use super::library_export_tests::{
-    RECOVERY_KEY, all, export, export_sealed, read, sampled, sealing, seeded,
+    RECOVERY_KEY, all, export, export_sealed, read, sampled, sealing, seed_ride_tables, seeded,
 };
 use crate::persistence::PersistentEngine;
 use crate::persistence::archive_import::{
     ArchiveForm, ArchiveKey, FitOutcome, Prepared, RideImport, archive_form, import_rides, prepare,
 };
+use crate::persistence::originals::original_of;
+use crate::persistence::recordings::FfiRecordingEntry;
 
 fn count(db: &Connection, sql: &str) -> i64 {
     db.query_row(sql, [], |r| r.get(0)).unwrap()
@@ -76,6 +78,98 @@ fn entries_of(path: &Path) -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
+type MetricsRow = (String, String, f64, i64, i64, Option<i64>, String);
+
+/// Give every stored body the fields of a real activity record and write the
+/// metrics rows a sync would have written from them.
+fn score_bodies(engine: &mut PersistentEngine) {
+    let bodies: Vec<(String, i64)> = engine
+        .db
+        .prepare("SELECT activity_id, date FROM activity_bodies ORDER BY activity_id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let mut rows = Vec::new();
+    for (n, (id, date)) in bodies.into_iter().enumerate() {
+        let raw = format!(
+            r#"{{"id":"{id}","type":"Ride","name":"Loop {n}","distance":{}.5,"moving_time":{},"elapsed_time":{},"average_heartrate":{}}}"#,
+            30_000 + n * 1000,
+            3000 + n * 60,
+            3100 + n * 60,
+            140 + n
+        );
+        engine
+            .db
+            .execute(
+                "UPDATE activity_bodies SET raw = ?2 WHERE activity_id = ?1",
+                rusqlite::params![id, raw],
+            )
+            .unwrap();
+        rows.push(crate::net::intervals::metrics_from_body(&raw, date, &id).unwrap());
+    }
+    engine.set_activity_metrics(rows).unwrap();
+}
+
+fn metrics_rows(db: &Connection) -> Vec<MetricsRow> {
+    db.prepare(
+        "SELECT activity_id, name, distance, moving_time, date, avg_hr, sport_type
+         FROM activity_metrics ORDER BY activity_id",
+    )
+    .unwrap()
+    .query_map([], |r| {
+        Ok((
+            r.get(0)?,
+            r.get(1)?,
+            r.get(2)?,
+            r.get(3)?,
+            r.get(4)?,
+            r.get(5)?,
+            r.get(6)?,
+        ))
+    })
+    .unwrap()
+    .collect::<Result<_, _>>()
+    .unwrap()
+}
+
+#[test]
+fn a_decrypted_export_restores_each_rides_metrics_row_without_a_sync() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut source = seeded();
+    score_bodies(&mut source);
+    let path = export(&source, dir.path(), "all.zip", all());
+    let mut target = fresh();
+
+    import(&mut target, &path, ArchiveKey::None);
+
+    let restored = metrics_rows(&target.db);
+    assert_eq!(restored.len(), 2);
+    assert_eq!(restored, metrics_rows(&source.db));
+    assert!(target.activity_bodies_without_metrics().unwrap().is_empty());
+}
+
+#[test]
+fn an_encrypted_export_restores_each_rides_metrics_row_without_a_sync() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut source = sampled();
+    score_bodies(&mut source);
+    let path = export_sealed(&source, dir.path(), "all.sealed.zip", None, &sealing());
+    let mut target = fresh();
+
+    import(
+        &mut target,
+        &path,
+        ArchiveKey::Secret(RECOVERY_KEY.as_bytes()),
+    );
+
+    let restored = metrics_rows(&target.db);
+    assert_eq!(restored.len(), 2);
+    assert_eq!(restored, metrics_rows(&source.db));
+    assert!(target.activity_bodies_without_metrics().unwrap().is_empty());
+}
+
 #[test]
 fn a_decrypted_export_restores_each_ride_under_its_packed_key_with_its_census_row() {
     let dir = tempfile::tempdir().unwrap();
@@ -113,6 +207,60 @@ fn a_decrypted_export_restores_each_ride_under_its_packed_key_with_its_census_ro
     assert_eq!(count(&target.db, "SELECT COUNT(*) FROM ride_originals"), 1);
 }
 
+/// The kept originals of a library without their keys, which an import
+/// renames: what each file is, where it came from, how long it is, its digest
+/// and when it was kept.
+fn original_rows(db: &Connection) -> Vec<(String, String, i64, Vec<u8>, i64)> {
+    db.prepare(
+        "SELECT format, source, raw_len, sha256, kept_at FROM ride_originals ORDER BY sha256",
+    )
+    .unwrap()
+    .query_map([], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+    })
+    .unwrap()
+    .collect::<Result<_, _>>()
+    .unwrap()
+}
+
+/// Scenario: rides with rows keep a GPX original and a TCX original, and the
+/// open export of the library is imported into a fresh one.
+///
+/// Expected behaviour: each ride's original comes back as the file it was,
+/// with its source and the time it was kept.
+#[test]
+fn a_gpx_or_tcx_original_survives_the_open_export_and_its_import() {
+    use crate::persistence::originals::keep_original;
+    let dir = tempfile::tempdir().unwrap();
+    let source = seeded();
+    keep_original(
+        &source.db,
+        "i-1001",
+        "import",
+        "gpx",
+        b"<gpx version=\"1.1\"></gpx>",
+        1_700_000_001,
+    )
+    .unwrap();
+    keep_original(
+        &source.db,
+        "file-1",
+        "garmin",
+        "tcx",
+        b"<TrainingCenterDatabase></TrainingCenterDatabase>",
+        1_700_000_002,
+    )
+    .unwrap();
+    let held = original_rows(&source.db);
+    assert_eq!(held.iter().filter(|row| row.0 != "fit").count(), 2);
+    let path = export(&source, dir.path(), "all.zip", all());
+    let mut target = fresh();
+
+    import(&mut target, &path, ArchiveKey::None);
+
+    assert_eq!(original_rows(&target.db), held);
+}
+
 #[test]
 fn a_second_import_of_the_same_export_stores_nothing() {
     let dir = tempfile::tempdir().unwrap();
@@ -134,6 +282,7 @@ fn a_second_import_of_the_same_export_stores_nothing() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_encrypted_export_opens_with_the_recovery_key_and_restores_every_ride() {
     let dir = tempfile::tempdir().unwrap();
     let sealing = sealing();
@@ -329,4 +478,151 @@ fn the_key_an_encrypted_export_is_sealed_under_is_read_from_its_record() {
         Some(sealing.key_id)
     );
     assert_eq!(sealed_key_id(decrypted.to_str().unwrap()).unwrap(), None);
+}
+
+fn phone_recording(id: &str, status: &str, fit_path: &str) -> FfiRecordingEntry {
+    FfiRecordingEntry {
+        id: id.to_string(),
+        kind: "fit".to_string(),
+        fit_path: fit_path.to_string(),
+        streams_path: None,
+        activity_type: "Ride".to_string(),
+        name: format!("Morning {id}"),
+        start_time: 1_700_000_000_000.0,
+        duration_seconds: 3600.0,
+        distance_meters: 20_000.0,
+        elevation_gain: None,
+        avg_heartrate: None,
+        paired_event_id: None,
+        created_at: 1_700_000_100_000.0,
+        upload_status: status.to_string(),
+        retry_count: 0,
+        last_attempt_at: None,
+        last_error: None,
+        intervals_activity_id: None,
+        engine_activity_id: Some(format!("local-recording-{id}")),
+        engine_reconciled: false,
+        athlete_id: Some("athlete-1".to_string()),
+        notes: None,
+        rpe: None,
+        rpe_sent: false,
+    }
+}
+
+fn seed_recorded_ride(engine: &PersistentEngine, entry: &FfiRecordingEntry) {
+    let key = entry.engine_activity_id.as_deref().unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO activities
+                (id, sport_type, min_lat, max_lat, min_lng, max_lng, created_at, start_date,
+                 name, distance_meters, duration_secs)
+             VALUES (?1, 'Ride', 46.2, 46.3, 7.3, 7.4, 1700000000, 1700000000, 'Lake', 20000, 3600)",
+            [key],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, 1700000000, '{}')",
+            [key],
+        )
+        .unwrap();
+    engine.insert_recording(entry).unwrap();
+}
+
+#[test]
+fn a_restored_phone_recording_keeps_its_fit_and_the_upload_it_still_owes() {
+    let dir = tempfile::tempdir().unwrap();
+    let owed_bytes: Vec<u8> = (0..3000u32).map(|i| (i % 241) as u8).collect();
+    let kept_bytes: Vec<u8> = (0..2000u32).map(|i| (i % 239) as u8).collect();
+    let owed_file = dir.path().join("owed.fit");
+    let kept_file = dir.path().join("kept.fit");
+    std::fs::write(&owed_file, &owed_bytes).unwrap();
+    std::fs::write(&kept_file, &kept_bytes).unwrap();
+
+    let source = fresh();
+    seed_recorded_ride(
+        &source,
+        &phone_recording("owed", "pending", owed_file.to_str().unwrap()),
+    );
+    seed_recorded_ride(
+        &source,
+        &phone_recording("kept", "localOnly", kept_file.to_str().unwrap()),
+    );
+    let path = export(&source, dir.path(), "all.zip", all());
+    std::fs::remove_file(&owed_file).unwrap();
+    std::fs::remove_file(&kept_file).unwrap();
+
+    let mut target = fresh();
+    import(&mut target, &path, ArchiveKey::None);
+    target.retry_record_restore().unwrap();
+
+    assert!(
+        original_of(&target.db, "local-recording-owed").unwrap() == Some(owed_bytes),
+        "the owed recording's FIT"
+    );
+    assert!(
+        original_of(&target.db, "local-recording-kept").unwrap() == Some(kept_bytes),
+        "the kept recording's FIT"
+    );
+    let owed = target.get_recording("owed").unwrap().unwrap();
+    assert_eq!(owed.upload_status, "pending");
+    assert_eq!(owed.duration_seconds, 3600.0);
+    assert_eq!(owed.distance_meters, 20_000.0);
+    let queued = target.next_pending_recording(i64::MAX / 2).unwrap();
+    assert_eq!(queued.map(|row| row.id), Some("owed".to_string()));
+    let kept = target.get_recording("kept").unwrap().unwrap();
+    assert_eq!(kept.upload_status, "localOnly");
+}
+
+/// Scenario: a swim, a strength ride and an eFTP change sit in tables the
+/// ride's fixed rows do not name.
+/// Expected behaviour: each export form restores them with the ride; the
+/// cached stream payload is the one table left empty.
+#[test]
+fn a_decrypted_export_restores_the_ride_keyed_tables_beside_the_ride() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = seeded();
+    seed_ride_tables(&source.db, "i-1001");
+    let path = export(&source, dir.path(), "all.zip", all());
+    let mut target = fresh();
+
+    import(&mut target, &path, ArchiveKey::None);
+
+    assert_restored_tables(&source, &target);
+}
+
+#[test]
+fn an_encrypted_export_restores_the_ride_keyed_tables_beside_the_ride() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = seeded();
+    seed_ride_tables(&source.db, "i-1001");
+    let path = export_sealed(&source, dir.path(), "all.sealed.zip", None, &sealing());
+    let mut target = fresh();
+
+    import(
+        &mut target,
+        &path,
+        ArchiveKey::Secret(RECOVERY_KEY.as_bytes()),
+    );
+
+    assert_restored_tables(&source, &target);
+}
+
+fn assert_restored_tables(source: &PersistentEngine, target: &PersistentEngine) {
+    for table in ["swim_lengths", "pool_swims", "exercise_sets"] {
+        let sql = format!("SELECT COUNT(*) FROM {table} WHERE activity_id = 'i-1001'");
+        let held = count(&source.db, &sql);
+        assert!(held > 0, "{table} is seeded");
+        assert_eq!(count(&target.db, &sql), held, "{table}");
+    }
+    assert_eq!(
+        count(
+            &target.db,
+            "SELECT total_strokes FROM swim_lengths WHERE length_index = 1"
+        ),
+        19
+    );
+    assert_eq!(count(&target.db, "SELECT COUNT(*) FROM stream_bodies"), 0);
 }

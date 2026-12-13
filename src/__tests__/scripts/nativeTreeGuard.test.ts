@@ -71,8 +71,6 @@ const screensHide = require('../../../scripts/patches/screens-sheet-hide');
 
 const screensScroll = require('../../../scripts/patches/screens-sheet-scroll');
 
-const nitro = require('../../../scripts/patches/nitro-jsi-install');
-
 const script = path.join(projectRoot, 'scripts/check-native-tree.mjs');
 
 const packageJson = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')) as {
@@ -243,8 +241,7 @@ describe('nativeTreeGuard', () => {
    * tree through. It also refuses an installation whose screens sheet width patch
    * never ran, since that build draws every sheet across the full width of a tablet,
    * one whose sheet scroll patch never ran, since a card pushed into a sheet then
-   * cannot scroll on Android, and one whose nitro JSI install patch never ran, since that build aborts at every
-   * iOS launch.
+   * cannot scroll on Android.
    */
 
   afterAll(() => {
@@ -452,37 +449,6 @@ describe('nativeTreeGuard', () => {
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('sheet scroll patch');
       expect(result.stderr).toContain('node scripts/patches/screens-sheet-scroll.js');
-    });
-
-    /** The installed nitro TurboModule copied into `root`, patched or as it ships. */
-    function installNitro(root: string, patched: boolean): void {
-      const from = path.join(projectRoot, 'node_modules', 'react-native-nitro-modules');
-      const to = path.join(root, 'node_modules', 'react-native-nitro-modules');
-      fs.mkdirSync(path.dirname(path.join(to, nitro.FILE)), { recursive: true });
-      fs.copyFileSync(path.join(from, 'package.json'), path.join(to, 'package.json'));
-      const shipped = nitro.unpatchSource(fs.readFileSync(path.join(from, nitro.FILE), 'utf8'));
-      fs.writeFileSync(path.join(to, nitro.FILE), patched ? nitro.patchSource(shipped) : shipped);
-    }
-
-    vaultIt('lets an installation carrying the nitro JSI install patch through', () => {
-      const { main } = pair();
-      installNitro(main, true);
-
-      const result = check(main);
-
-      expect(result.stderr).toBe('');
-      expect(result.status).toBe(0);
-    });
-
-    it('refuses an installation whose nitro JSI install patch never ran', () => {
-      const { main } = pair();
-      installNitro(main, false);
-
-      const result = check(main);
-
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain('JSI install patch');
-      expect(result.stderr).toContain('node scripts/patches/nitro-jsi-install.js');
     });
 
     it('refuses an installation lacking a patch the registry lists, naming its consequence', () => {

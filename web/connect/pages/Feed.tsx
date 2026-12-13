@@ -11,7 +11,7 @@ import { rootFontPx } from '../ui/rootSize';
 import { CompareSummary } from '../CompareSummary';
 import { EXPORT_HREF, IMPORT_EXPORT_HREF } from '../library';
 import { compareOverflow, compareSet } from '../compare';
-import { clock, dayTextOf, distanceUnit, km, kmh, metresOfDistance } from '../format';
+import { totalClock, dayTextOf, distanceUnit, km, kmh, metresOfDistance } from '../format';
 import { useSportName } from '../names';
 import {
   feedLabelTotalsAsk,
@@ -863,7 +863,7 @@ const cell = (card: Card, key: ColumnKey): string | null => {
     case 'distance':
       return km(card.distance);
     case 'time':
-      return clock(card.movingTime);
+      return totalClock(card.movingTime);
     case 'load':
       return card.trainingLoad == null ? null : String(Math.round(card.trainingLoad));
     case 'climb':
@@ -889,7 +889,7 @@ const cell = (card: Card, key: ColumnKey): string | null => {
     case 'temperature':
       return card.averageWeatherTemp == null ? null : `${Math.round(card.averageWeatherTemp)} °C`;
     case 'elapsed':
-      return clock(card.elapsedTime);
+      return totalClock(card.elapsedTime);
     case 'effort':
       return card.effort == null ? null : String(Math.round(card.effort));
     case 'feel':
@@ -932,7 +932,7 @@ type Figures = ReturnType<typeof totalsByColumn>;
 function totalCells(figures: Partial<Figures> | undefined) {
   return {
     distance: <TotalFigure figure={figures?.distance} text={(sum) => km(sum)} />,
-    time: <TotalFigure figure={figures?.time} text={(sum) => clock(sum)} />,
+    time: <TotalFigure figure={figures?.time} text={(sum) => totalClock(sum)} />,
     climb: <TotalFigure figure={figures?.climb} text={(sum) => `${Math.round(sum)} m`} />,
     load: <TotalFigure figure={figures?.load} text={(sum) => String(Math.round(sum))} />,
   };

@@ -14,7 +14,7 @@ import { Fragment, useState, type DragEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AWAY_KEY } from './connection';
-import { dayText } from './format';
+import { dayText, megabytes } from './format';
 import {
   BundleTooLarge,
   READABLE_ACCEPT,
@@ -78,8 +78,6 @@ const PREVIEW_CLASSES = [
 
 /** The linked devices, where a browser's rights are given again. */
 const DEVICES_HREF = '#/settings/linked-devices';
-
-const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
 /** The queued files listed by name; the rest are counted under the list. */
 const QUEUE_LISTED = 50;

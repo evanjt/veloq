@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { crosshair, seriesRange, type ChartData } from '../chart';
-import { clock, distanceUnit, distanceValue, elapsed, km, paceText } from '../format';
+import { totalClock, distanceUnit, distanceValue, elapsed, km, paceText } from '../format';
 import { sportMark } from '../preview';
 import type { FfiCadenceUnit } from '../schema';
 import type { ReadError } from '../query';
@@ -231,7 +231,7 @@ export function ActivityLanes(props: {
     );
   };
   const reading = props.position
-    ? `${km(props.position.distance)} · ${clock(props.position.time)}`
+    ? `${km(props.position.distance)} · ${totalClock(props.position.time)}`
     : null;
   const toggle = (key: string) => {
     const next = new Set(off);

@@ -374,9 +374,12 @@ pub(crate) fn metrics_from_body(
     date: i64,
     id: &str,
 ) -> rusqlite::Result<crate::ActivityMetrics> {
-    let mut record: ActivityRecord = serde_json::from_str(raw)
-        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
-    record.id = id.to_string();
+    let fail = |error: serde_json::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(error));
+    let mut body: serde_json::Value = serde_json::from_str(raw).map_err(fail)?;
+    if let Some(map) = body.as_object_mut() {
+        map.insert("id".into(), id.into());
+    }
+    let record: ActivityRecord = serde_json::from_value(body).map_err(fail)?;
     Ok(activity_metrics_row(record, date))
 }
 

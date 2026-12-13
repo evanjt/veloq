@@ -424,7 +424,7 @@ describe('useReviewSave', () => {
       }) as never);
       mockWriteFit.mockReturnValue(new ArrayBuffer(64));
       mockSaveRecording.mockResolvedValue(ENTRY);
-      useRecordingPreferences.setState({ autoUploadEnabled: true });
+      useRecordingPreferences.setState({ autoUploadEnabled: true, autoUploadAsked: true });
       useUploadPermissionStore.setState({
         hasWritePermission: null,
         needsUpgrade: false,
@@ -456,6 +456,34 @@ describe('useReviewSave', () => {
 
         expect(mockSaveRecording).not.toHaveBeenCalled();
         expect(mockWriteFit).not.toHaveBeenCalled();
+      });
+
+      it('asks the first save where recordings go, and Keep stores that answer', async () => {
+        useRecordingPreferences.setState({ autoUploadEnabled: true, autoUploadAsked: false });
+        const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+        const { result } = await renderHook(() => useReviewSave(makeArgs()));
+        let saving!: Promise<void>;
+        await act(() => {
+          saving = result.current.handleSave();
+        });
+
+        expect(alert).toHaveBeenCalledTimes(1);
+        expect(mockSaveRecording).not.toHaveBeenCalled();
+        const [, , buttons] = alert.mock.calls[0] as [string, string, { onPress?: () => void }[]];
+        await act(async () => {
+          buttons[0]?.onPress?.();
+          await saving;
+        });
+
+        expect(useRecordingPreferences.getState()).toMatchObject({
+          autoUploadAsked: true,
+          autoUploadEnabled: false,
+        });
+        expect(mockSaveRecording).toHaveBeenCalledWith(
+          expect.objectContaining({ uploadStatus: 'localOnly' })
+        );
+        expect(mockUploadRecording).not.toHaveBeenCalled();
       });
 
       it('saves to the library before uploading and clears the backup after the save', async () => {
@@ -564,7 +592,7 @@ describe('useReviewSave', () => {
       });
 
       it('skips upload entirely when auto-upload is off', async () => {
-        useRecordingPreferences.setState({ autoUploadEnabled: false });
+        useRecordingPreferences.setState({ autoUploadEnabled: false, autoUploadAsked: true });
 
         const { result } = await renderHook(() => useReviewSave(makeArgs()));
         await act(() => result.current.handleSave());
@@ -603,7 +631,7 @@ describe('useReviewSave', () => {
         });
 
         vaultIt('keeps the ride on the device with auto-upload off', async () => {
-          useRecordingPreferences.setState({ autoUploadEnabled: false });
+          useRecordingPreferences.setState({ autoUploadEnabled: false, autoUploadAsked: true });
 
           const { result } = await renderHook(() => useReviewSave(makeArgs()));
           await act(() => result.current.handleSave());
@@ -1254,7 +1282,7 @@ describe('useReviewSave', () => {
         return 0 as never;
       }) as never);
       (uploadRecordingNow as jest.Mock).mockResolvedValue({ outcome: FfiUploadOutcome.Uploaded });
-      useRecordingPreferences.setState({ autoUploadEnabled: true });
+      useRecordingPreferences.setState({ autoUploadEnabled: true, autoUploadAsked: true });
       useUploadPermissionStore.setState({ hasWritePermission: true, recordingWithoutScope: false });
     });
 
@@ -1355,7 +1383,7 @@ describe('useReviewSave', () => {
       });
 
       it('saves the row and posts nothing with auto-upload off', async () => {
-        useRecordingPreferences.setState({ autoUploadEnabled: false });
+        useRecordingPreferences.setState({ autoUploadEnabled: false, autoUploadAsked: true });
 
         const { result } = await renderHook(() => useReviewSave(args()));
         await act(() => result.current.handleSave());
@@ -1432,7 +1460,7 @@ describe('reviewSaveHeldRide', () => {
     mockSaveRecording.mockImplementation(async (params: { startTime: number; athleteId: string }) =>
       libraryRow(params.startTime, 'fit', params.athleteId)
     );
-    useRecordingPreferences.setState({ autoUploadEnabled: true });
+    useRecordingPreferences.setState({ autoUploadEnabled: true, autoUploadAsked: true });
     useUploadPermissionStore.setState({ hasWritePermission: null, recordingWithoutScope: false });
   });
 
@@ -1481,7 +1509,7 @@ describe('reviewSaveHeldRide', () => {
   );
 
   it('does not hold a ride saved on the device alone when the athlete signs out in the toast', async () => {
-    useRecordingPreferences.setState({ autoUploadEnabled: false });
+    useRecordingPreferences.setState({ autoUploadEnabled: false, autoUploadAsked: true });
     await stopRide('athlete-a');
     const review = await renderHook(() => useReviewSave(reviewArgs));
     await act(() => review.result.current.handleSave());

@@ -761,14 +761,26 @@ fn tile_range_for_bounds(
     max_lng: f64,
     zoom: u8,
 ) -> (u32, u32, u32, u32) {
+    // The projection is undefined past the Mercator latitude limit, and the
+    // world has exactly 2^z columns and rows, so a box at or past an edge ends
+    // on the last tile rather than planning one the host does not have.
+    let last = (1u32 << zoom) - 1;
+    let tile_x = |lng: f64| (lon_to_tile_x(lng, zoom).floor() as u32).min(last);
+    let tile_y = |lat: f64| {
+        (lat_to_tile_y(lat.clamp(-MERCATOR_MAX_LAT, MERCATOR_MAX_LAT), zoom).floor() as u32)
+            .min(last)
+    };
     (
-        lon_to_tile_x(min_lng, zoom).floor() as u32,
-        lon_to_tile_x(max_lng, zoom).floor() as u32,
+        tile_x(min_lng),
+        tile_x(max_lng),
         // Y is inverted: the northern edge is the smaller row.
-        lat_to_tile_y(max_lat, zoom).floor() as u32,
-        lat_to_tile_y(min_lat, zoom).floor() as u32,
+        tile_y(max_lat),
+        tile_y(min_lat),
     )
 }
+
+/// The latitude where the Web Mercator square ends.
+const MERCATOR_MAX_LAT: f64 = 85.051_128_779_806_6;
 
 /// A rectangle of tiles at one zoom, inclusive on every edge. A single tile is
 /// a span with equal edges.
@@ -837,9 +849,9 @@ pub fn reach_range_for_bounds(
     TileSpan {
         z: zoom,
         x0: x0.saturating_sub(1),
-        x1: x1.saturating_add(1),
+        x1: x1.saturating_add(1).min((1u32 << zoom) - 1),
         y0: y0.saturating_sub(1),
-        y1: y1.saturating_add(1),
+        y1: y1.saturating_add(1).min((1u32 << zoom) - 1),
     }
 }
 
@@ -2208,6 +2220,30 @@ mod tests {
     fn test_tiles_for_bounds() {
         let tiles = tiles_for_bounds(51.0, 52.0, -1.0, 0.0, 10);
         assert!(!tiles.is_empty());
+    }
+
+    #[test]
+    fn tiles_for_bounds_stay_inside_the_world_at_the_antimeridian() {
+        let tiles = tiles_for_bounds(-1.0, 1.0, 179.99, 180.0, 1);
+        assert!(!tiles.is_empty());
+        assert!(tiles.iter().all(|&(x, y)| x < 2 && y < 2), "{tiles:?}");
+    }
+
+    #[test]
+    fn tiles_for_bounds_stay_inside_the_world_in_the_far_south() {
+        let tiles = tiles_for_bounds(-89.0, -88.0, 0.0, 1.0, 3);
+        assert!(!tiles.is_empty());
+        assert!(tiles.iter().all(|&(x, y)| x < 8 && y < 8), "{tiles:?}");
+        let north = tiles_for_bounds(88.0, 89.99, 0.0, 1.0, 3);
+        assert!(!north.is_empty());
+        assert!(north.iter().all(|&(_, y)| y < 8), "{north:?}");
+    }
+
+    #[test]
+    fn reach_range_padding_stays_inside_the_world() {
+        let span = reach_range_for_bounds(-89.0, -88.0, 179.0, 180.0, 3);
+        assert_eq!((span.x1, span.y1), (7, 7));
+        assert_eq!(span.x0, 6);
     }
 
     #[test]

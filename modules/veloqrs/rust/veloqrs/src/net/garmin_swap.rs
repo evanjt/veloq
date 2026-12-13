@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use crate::net::upload_recording::{Verdict, classify};
 use crate::objects::observer::{Announcement, notify};
-use crate::objects::sync::FfiCallOutcome;
+use crate::objects::sync::{FfiCallKind, FfiCallOutcome};
 
 /// The `source` intervals.icu records for an activity it imported from Garmin.
 const GARMIN_IMPORT_SOURCE: &str = "GARMIN_CONNECT";
@@ -30,8 +30,7 @@ const SWAP_DIR: &str = "garmin-swap";
 pub enum FfiSwapState {
     /// Nothing is offered: no Garmin key, or not Garmin's import.
     Hidden = 1,
-    /// Garmin's original holds more than intervals.icu's copy, or the activity
-    /// is a stub Garmin's original can fill.
+    /// Garmin's original holds more than intervals.icu's copy.
     Available = 2,
     /// A swap was made and intervals.icu's earlier file is kept to restore.
     Undoable = 3,
@@ -40,6 +39,10 @@ pub enum FfiSwapState {
     Checkable = 4,
     /// The check found nothing more in Garmin's file.
     Unchanged = 5,
+    /// A held-back import Garmin's original can fill. The write keeps no
+    /// earlier file, so there is nothing to undo, even where intervals.icu
+    /// turns out to serve the activity and the swap would have kept one.
+    Fillable = 6,
 }
 
 /// What a feed card says about a stub, an activity intervals.icu holds but
@@ -294,8 +297,12 @@ impl SwapLink for Live {
     }
 }
 
+/// The settings prefix a remembered check is stored under. It names files this
+/// device kept, so no record carries it and a wipe removes it.
+pub(crate) const CHECK_KEY_PREFIX: &str = "garmin_check.";
+
 fn check_key(id: &str) -> String {
-    format!("garmin_check.{id}")
+    format!("{CHECK_KEY_PREFIX}{id}")
 }
 
 /// What an activity's JSON says about whether Garmin's file can be swapped in.
@@ -437,7 +444,7 @@ pub(crate) fn state(link: &dyn SwapLink, id: &str) -> FfiSwapState {
     // A stub has no file to compare, and Garmin's original is what the athlete
     // asks to have in its place.
     if import.held_back {
-        return FfiSwapState::Available;
+        return FfiSwapState::Fillable;
     }
     match remembered_check(link, id, &import) {
         Some(true) => FfiSwapState::Available,
@@ -460,7 +467,7 @@ pub(crate) fn check(link: &dyn SwapLink, id: &str) -> FfiSwapState {
         return FfiSwapState::Hidden;
     };
     if import.held_back {
-        return FfiSwapState::Available;
+        return FfiSwapState::Fillable;
     }
     let Some(found) = compare(link, id, &import) else {
         return FfiSwapState::Checkable;
@@ -672,6 +679,15 @@ fn replace_stub(link: &dyn SwapLink, id: &str, json: &str, import: &Import) -> F
     }
 }
 
+/// Whether intervals.icu answered that it will not serve the file, which is
+/// what a stub does. A transport failure, a server error, a rate limit or a
+/// refused credential says nothing about the activity.
+fn refuses_the_file(e: &FfiCallOutcome) -> bool {
+    e.kind == FfiCallKind::Http
+        && e.status
+            .is_some_and(|s| (400..500).contains(&s) && s != 429)
+}
+
 fn swap(link: &dyn SwapLink, id: &str) -> FfiSwapResult {
     let Ok(json) = link.activity_json(id) else {
         return failed("the activity could not be read from intervals.icu");
@@ -683,7 +699,14 @@ fn swap(link: &dyn SwapLink, id: &str) -> FfiSwapResult {
     let served = if import.held_back {
         match link.activity_file(id) {
             Ok(file) if !file.is_empty() => Some(file),
-            _ => return replace_stub(link, id, &json, &import),
+            Ok(_) => return replace_stub(link, id, &json, &import),
+            Err(e) if refuses_the_file(&e) => return replace_stub(link, id, &json, &import),
+            Err(e) => {
+                return failed(format!(
+                    "intervals.icu's file could not be read: {}",
+                    e.message
+                ));
+            }
         }
     } else {
         None
@@ -752,6 +775,18 @@ fn edited_now(link: &dyn SwapLink, id: &str) -> Result<bool, String> {
     let value: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
     intervals_edited(&value)
         .ok_or_else(|| "the activity does not say whether its intervals were edited".to_string())
+}
+
+/// Remove every earlier file the swap kept, so a wipe leaves none behind for
+/// the next athlete to see.
+pub(crate) fn forget_all() {
+    if let Some(dir) = crate::net::upload_recording::recording_file(SWAP_DIR) {
+        forget_all_in(&dir);
+    }
+}
+
+fn forget_all_in(dir: &Path) {
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// Put the earlier file back into the activity `id`.

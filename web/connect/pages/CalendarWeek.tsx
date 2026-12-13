@@ -29,7 +29,7 @@ import {
   type Selected,
 } from '../calendarPage';
 import { useCalendarWeek, type CalendarRead } from '../calendarReads';
-import { clock, dayTextOf, km, weekdayOf } from '../format';
+import { totalClock, dayTextOf, km, weekdayOf } from '../format';
 import { localDay } from '../insightsPage';
 import { go, inField, replaceRoute } from '../router';
 import { registerShortcuts, useSingleKeyShortcuts } from '../shortcuts';
@@ -363,11 +363,11 @@ function WeekTotals({ week }: { week: CalendarWeek | null }) {
         />
         <StatTile
           label={t('connectPage.facts.time')}
-          value={clock(now.totalDuration)}
+          value={totalClock(now.totalDuration)}
           delta={{
             change: now.totalDuration - before.totalDuration,
             label: vs,
-            size: (value) => clock(value) ?? '',
+            size: (value) => totalClock(value) ?? '',
           }}
         />
         <StatTile
@@ -388,7 +388,7 @@ function WeekTotals({ week }: { week: CalendarWeek | null }) {
       {planned ? (
         <p id="calendar-week-planned" className="calendar-note">
           {t('connectPage.calendar.weekPlanned', {
-            time: clock(planned.time),
+            time: totalClock(planned.time),
             load: Math.round(planned.load),
           })}
         </p>

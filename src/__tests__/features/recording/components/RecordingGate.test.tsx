@@ -91,7 +91,7 @@ beforeEach(() => {
   }) as never);
   (writeRecordingFit as jest.Mock).mockReturnValue(new ArrayBuffer(64));
   (saveRecording as jest.Mock).mockResolvedValue({ id: 'rec-1' });
-  useRecordingPreferences.setState({ autoUploadEnabled: true });
+  useRecordingPreferences.setState({ autoUploadEnabled: true, autoUploadAsked: true });
   useUploadPermissionStore.setState({
     hasWritePermission: false,
     needsUpgrade: true,

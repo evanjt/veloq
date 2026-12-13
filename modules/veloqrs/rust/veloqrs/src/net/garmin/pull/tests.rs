@@ -1212,7 +1212,6 @@ fn an_outage_that_halts_each_pass_does_not_give_up_the_rides_it_hit() {
 #[test]
 fn a_pass_that_panics_frees_the_lane_and_stops_reading_as_running() {
     let _serial = crate::test_globals::serial_global_state();
-    ACTIVE.store(false, Ordering::SeqCst);
     set_state(PullState::Idle);
 
     let held = Active::take().expect("the lane is free");
@@ -1523,4 +1522,20 @@ fn a_pass_keeps_its_checkpoints_and_stamps_its_end_in_the_garmin_row() {
     })
     .unwrap();
     assert_eq!(cancelled.last_error.as_deref(), Some("unreachable"));
+}
+
+/// Scenario: an import holds the writer claim when a Garmin pull starts.
+///
+/// Expected behaviour: the pull does not take the lane while the import runs,
+/// and does once the import ends.
+#[test]
+fn the_pull_does_not_start_while_an_import_holds_the_writer_claim() {
+    let _serial = crate::test_globals::serial_global_state();
+    let import = crate::net::writer::claim(crate::net::writer::Holder::Import).expect("free");
+    assert!(Active::take().is_none());
+    assert!(!is_active());
+    drop(import);
+    let active = Active::take().expect("free once the import ends");
+    assert!(is_active());
+    drop(active);
 }

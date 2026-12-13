@@ -471,3 +471,33 @@ fn apple_health_is_a_source_kind_with_its_own_word() {
     );
     assert!(is_enabled(db, FfiSourceKind::AppleHealth).unwrap());
 }
+
+#[test]
+fn a_library_with_only_files_enabled_has_no_wellness_source() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(db, FfiSourceKind::Files, None, None, 100).unwrap();
+    let source = super::wellness_source(db).unwrap();
+    assert!(!source.available);
+    assert_eq!(source.kind, None);
+}
+
+#[test]
+fn serving_kinds_keep_the_order_the_wellness_values_resolve_in() {
+    use crate::persistence::wellness_resolve::{Group, Order};
+    let vitals: Vec<&str> = Order::default()
+        .of(Group::Hrv)
+        .iter()
+        .map(|s| s.as_str())
+        .collect();
+    let mut from = 0;
+    for (kind, _) in super::SERVING {
+        let at = vitals[from..]
+            .iter()
+            .position(|word| *word == kind.as_str())
+            .unwrap_or_else(|| {
+                panic!("{} is out of order in the vitals precedence", kind.as_str())
+            });
+        from += at + 1;
+    }
+}

@@ -23,7 +23,7 @@ fn test_stream_walk_sign_out_stops_before_next_batch() {
                 .map(|gap| (gap.activity_id.clone(), Fetched::Nothing))
                 .collect()
         },
-        |_| (0, 0),
+        |_| Ok((0, 0)),
         || false,
         || false,
         || signed_in.get(),

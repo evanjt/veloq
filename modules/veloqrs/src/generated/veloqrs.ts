@@ -21741,6 +21741,11 @@ export type FfiRecentPr = {
    */
   daysAgo: number;
   /**
+   * The day the record was set, as the engine stores an activity date.
+   * Unit: epoch_second.
+   */
+  achievedDate: number;
+  /**
    * The sport the record was set in. Shared ground holds a record in each
    * sport that travels it and neither is measured against the other's laps,
    * so a row that names no sport leaves the card labelling a run with a
@@ -21824,6 +21829,7 @@ const FfiConverterTypeFfiRecentPr = (() => {
         sectionName: FfiConverterString.readFromCursor(c),
         bestTime: FfiConverterFloat64.readFromCursor(c),
         daysAgo: FfiConverterUInt32.readFromCursor(c),
+        achievedDate: FfiConverterFloat64.readFromCursor(c),
         sportType: FfiConverterString.readFromCursor(c),
         traversalCount: FfiConverterUInt32.readFromCursor(c),
         standingCount: FfiConverterUInt32.readFromCursor(c),
@@ -21841,6 +21847,7 @@ const FfiConverterTypeFfiRecentPr = (() => {
       FfiConverterString.writeIntoCursor(value.sectionName, c);
       FfiConverterFloat64.writeIntoCursor(value.bestTime, c);
       FfiConverterUInt32.writeIntoCursor(value.daysAgo, c);
+      FfiConverterFloat64.writeIntoCursor(value.achievedDate, c);
       FfiConverterString.writeIntoCursor(value.sportType, c);
       FfiConverterUInt32.writeIntoCursor(value.traversalCount, c);
       FfiConverterUInt32.writeIntoCursor(value.standingCount, c);
@@ -21861,6 +21868,7 @@ const FfiConverterTypeFfiRecentPr = (() => {
         FfiConverterString.allocationSize(value.sectionName) +
         FfiConverterFloat64.allocationSize(value.bestTime) +
         FfiConverterUInt32.allocationSize(value.daysAgo) +
+        FfiConverterFloat64.allocationSize(value.achievedDate) +
         FfiConverterString.allocationSize(value.sportType) +
         FfiConverterUInt32.allocationSize(value.traversalCount) +
         FfiConverterUInt32.allocationSize(value.standingCount) +
@@ -57301,6 +57309,48 @@ const FfiConverterTypeEngineLogLevel = (() => {
   return new FFIConverter();
 })();
 
+/**
+ * `BackupScope` on the wire. The order is the contract: append, never
+ * reorder. The discriminants start at one so no member is falsy.
+ */
+export enum FfiBackupScope {
+  Metadata = 1,
+  Activity = 2,
+  Wellness = 3,
+}
+
+const FfiConverterTypeFfiBackupScope = (() => {
+  type TypeName = FfiBackupScope;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiBackupScope.Metadata;
+        case 2:
+          return FfiBackupScope.Activity;
+        case 3:
+          return FfiBackupScope.Wellness;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiBackupScope.Metadata:
+          return c.writeI32(1);
+        case FfiBackupScope.Activity:
+          return c.writeI32(2);
+        case FfiBackupScope.Wellness:
+          return c.writeI32(3);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
 // Enum: FfiGroupingOutcome
 export enum FfiGroupingOutcome_Tags {
   Grouped = "Grouped",
@@ -58455,8 +58505,7 @@ export enum FfiSwapState {
    */
   Hidden = 1,
   /**
-   * Garmin's original holds more than intervals.icu's copy, or the activity
-   * is a stub Garmin's original can fill.
+   * Garmin's original holds more than intervals.icu's copy.
    */
   Available = 2,
   /**
@@ -58472,6 +58521,12 @@ export enum FfiSwapState {
    * The check found nothing more in Garmin's file.
    */
   Unchanged = 5,
+  /**
+   * A held-back import Garmin's original can fill. The write keeps no
+   * earlier file, so there is nothing to undo, even where intervals.icu
+   * turns out to serve the activity and the swap would have kept one.
+   */
+  Fillable = 6,
 }
 
 const FfiConverterTypeFfiSwapState = (() => {
@@ -58489,6 +58544,8 @@ const FfiConverterTypeFfiSwapState = (() => {
           return FfiSwapState.Checkable;
         case 5:
           return FfiSwapState.Unchanged;
+        case 6:
+          return FfiSwapState.Fillable;
         default:
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
@@ -58505,6 +58562,8 @@ const FfiConverterTypeFfiSwapState = (() => {
           return c.writeI32(4);
         case FfiSwapState.Unchanged:
           return c.writeI32(5);
+        case FfiSwapState.Fillable:
+          return c.writeI32(6);
       }
     }
     allocationSize(value: TypeName): number {
@@ -80457,6 +80516,7 @@ export default Object.freeze({
     FfiConverterTypeFfiBackgroundJobsData,
     FfiConverterTypeFfiBackupDestination,
     FfiConverterTypeFfiBackupKey,
+    FfiConverterTypeFfiBackupScope,
     FfiConverterTypeFfiBackupScreenData,
     FfiConverterTypeFfiBestEffort,
     FfiConverterTypeFfiBestEffortKind,

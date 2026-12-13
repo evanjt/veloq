@@ -90,3 +90,55 @@ fn a_saved_config_is_adopted_and_persisted_in_all_four_rows() {
             .is_some()
     );
 }
+
+#[test]
+fn a_failed_strictness_write_keeps_the_rule_and_writes_neither_row() {
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let mut engine = seeded_engine(&dir);
+    let rule_before = engine.match_strictness();
+    engine
+        .db
+        .execute_batch(&format!(
+            "CREATE TRIGGER refuse_threshold BEFORE INSERT ON settings
+             WHEN NEW.key = '{key}'
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+            key = settings_keys::MATCH_ENDPOINT_THRESHOLD
+        ))
+        .expect("trigger");
+
+    let result = engine.set_match_strictness(61.0, 180.0);
+
+    assert!(result.is_err());
+    assert_eq!(engine.match_strictness(), rule_before);
+    assert!(!engine.groups_are_dirty());
+    assert_eq!(
+        engine
+            .get_setting(settings_keys::MATCH_MIN_MATCH_PCT)
+            .expect("read"),
+        None
+    );
+}
+
+#[test]
+fn a_saved_strictness_is_adopted_and_persisted_in_both_rows() {
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let mut engine = seeded_engine(&dir);
+
+    assert!(engine.set_match_strictness(61.0, 180.0).is_ok());
+
+    assert_eq!(engine.match_strictness(), (61.0, 180.0));
+    assert_eq!(
+        engine
+            .get_setting(settings_keys::MATCH_MIN_MATCH_PCT)
+            .expect("read")
+            .as_deref(),
+        Some("61")
+    );
+    assert_eq!(
+        engine
+            .get_setting(settings_keys::MATCH_ENDPOINT_THRESHOLD)
+            .expect("read")
+            .as_deref(),
+        Some("180")
+    );
+}

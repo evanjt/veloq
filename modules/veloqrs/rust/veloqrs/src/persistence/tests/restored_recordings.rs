@@ -1,7 +1,7 @@
 //! What the athlete wrote about a recorded ride travels in the record backup
-//! without the file or the upload state, and a restore puts it back on the
-//! ride it names. A restored row has no file, so it is never offered to the
-//! upload queue.
+//! without the file or the retry state, and a restore puts it back on the
+//! ride it names. A restored row with no kept original to send is never
+//! offered to the upload queue.
 
 use crate::persistence::PersistentEngine;
 use crate::persistence::record_backup::collect_record_payload;
@@ -70,13 +70,9 @@ fn the_backup_holds_the_athletes_words_and_not_the_file_or_the_upload_state() {
     assert_eq!(values["notes"], "Cold start, legs heavy");
     assert_eq!(values["rpe"], 7);
     assert_eq!(values["paired_event_id"], 4242);
-    for left_out in [
-        "fit_path",
-        "streams_path",
-        "upload_status",
-        "retry_count",
-        "last_error",
-    ] {
+    assert_eq!(values["upload_status"], "localOnly");
+    assert_eq!(values["duration_seconds"], 3600.0);
+    for left_out in ["fit_path", "streams_path", "retry_count", "last_error"] {
         assert!(!values.contains_key(left_out), "{left_out} travelled");
     }
 }
@@ -172,6 +168,62 @@ fn a_restored_row_without_an_upload_id_is_never_queued() {
 
     let row = target.get_recording("rec-1").unwrap().unwrap();
     assert_eq!(row.upload_status, "localOnly");
+    assert!(
+        target
+            .next_pending_recording(i64::MAX / 2)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn a_manual_entrys_body_travels_in_the_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = dir.path().join("m1.manual.json");
+    std::fs::write(&body, r#"{"name":"Gym"}"#).unwrap();
+    let source = engine(&dir, "source.db");
+    let mut manual = recording("m1");
+    manual.kind = "manual".to_string();
+    manual.fit_path = String::new();
+    manual.streams_path = Some(body.to_string_lossy().into_owned());
+    source.insert_recording(&manual).unwrap();
+
+    let payload = collect_record_payload(&source.db).unwrap();
+    let values = &payload
+        .entries
+        .iter()
+        .find(|row| row.table == "recordings")
+        .unwrap()
+        .values;
+
+    assert_eq!(values["manual_body"], r#"{"name":"Gym"}"#);
+    assert!(!values.contains_key("streams_path"));
+}
+
+#[test]
+fn an_uploaded_recording_whose_file_is_gone_restores_uploaded_and_not_owed() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine(&dir, "source.db");
+    let mut uploaded = recording("rec-1");
+    uploaded.upload_status = "uploaded".to_string();
+    uploaded.intervals_activity_id = Some("i777".to_string());
+    source.insert_recording(&uploaded).unwrap();
+    let json = backup_of(&source);
+
+    let mut target = engine(&dir, "target.db");
+    target
+        .db
+        .execute(
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, intervals_id)
+             VALUES ('i777', 'Ride', 1, 1, 1, 1, 'i777')",
+            [],
+        )
+        .unwrap();
+    target.restore_record_json(&json).unwrap();
+
+    let row = target.get_recording("rec-1").unwrap().unwrap();
+    assert_eq!(row.upload_status, "uploaded");
+    assert_eq!(row.duration_seconds, 3600.0);
     assert!(
         target
             .next_pending_recording(i64::MAX / 2)

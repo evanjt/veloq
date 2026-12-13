@@ -81,6 +81,12 @@ function harness(overrides: Partial<ReviewSaveEffects> = {}, sessionPatch = {}) 
     haptic: () => undefined,
     invalidateActivities: () => undefined,
     requestSyncRefresh: () => undefined,
+    autoUploadAsked: () => true,
+    askAutoUpload: async () => {
+      calls.push('ask');
+      return true;
+    },
+    setAutoUpload: (enabled) => calls.push(`setAutoUpload:${enabled}`),
     finish: (message) => calls.push(`finish:${message}`),
     begin: () => calls.push('begin'),
     setUploading: () => undefined,
@@ -165,5 +171,65 @@ describe('saveReviewedRecording', () => {
     await saveReviewedRecording(review, effects);
     expect(calls).not.toContain('upload');
     expect(calls).toContain('finish:recording.savedLocally');
+  });
+});
+
+/**
+ * A library whose preference and first-ride question live in one place, as the
+ * store holds them: the answer sets the preference and marks the question asked.
+ */
+function libraryHarness(answer: boolean, { staysOnDevice = false } = {}) {
+  let asked = false;
+  let autoUpload = true;
+  const { effects, calls } = harness({
+    autoUploadAsked: () => asked,
+    askAutoUpload: async () => {
+      calls.push('ask');
+      return answer;
+    },
+    setAutoUpload: (enabled) => {
+      asked = true;
+      autoUpload = enabled;
+      calls.push(`setAutoUpload:${enabled}`);
+    },
+    uploadPolicy: () => ({
+      uploadable: autoUpload && !staysOnDevice,
+      staysOnDevice,
+      withoutScope: false,
+      sourceId: staysOnDevice ? 'files' : 'intervals',
+    }),
+    saveRecording: async (params) => {
+      calls.push(`save:${params.uploadStatus}`);
+      return entry;
+    },
+  });
+  return { effects, calls };
+}
+
+describe('the first ride asks where recordings go', () => {
+  it('asks once, and the answer governs the first ride and the preference after it', async () => {
+    const { effects, calls } = libraryHarness(true);
+    await saveReviewedRecording(review, effects);
+    await saveReviewedRecording(review, effects);
+    expect(calls.filter((c) => c === 'ask')).toHaveLength(1);
+    expect(calls.indexOf('ask')).toBeLessThan(calls.indexOf('setAutoUpload:true'));
+    expect(calls.indexOf('setAutoUpload:true')).toBeLessThan(calls.indexOf('save:pending'));
+    expect(calls).toContain('upload');
+  });
+
+  it('keeps the first ride on the device when the athlete answers no', async () => {
+    const { effects, calls } = libraryHarness(false);
+    await saveReviewedRecording(review, effects);
+    expect(calls).toContain('setAutoUpload:false');
+    expect(calls).toContain('save:localOnly');
+    expect(calls).not.toContain('upload');
+    expect(calls).toContain('finish:recording.savedLocally');
+  });
+
+  it('never asks a library that has nowhere to send a ride', async () => {
+    const { effects, calls } = libraryHarness(true, { staysOnDevice: true });
+    await saveReviewedRecording(review, effects);
+    expect(calls).not.toContain('ask');
+    expect(calls).not.toContain('upload');
   });
 });

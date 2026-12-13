@@ -48,7 +48,14 @@ struct Store {
     imports: Vec<Imported>,
 }
 
+/// The experimental row with the Garmin update chosen, which a fixture starts with.
+const CHOSEN: &str = r#"{"features":{"garminUpdate":true}}"#;
+/// The same choice as a row written under a master switch that is off: the
+/// choice never showed, so it does not count.
+const UNDER_OFF_MASTER: &str = r#"{"enabled":false,"features":{"garminUpdate":true}}"#;
+
 impl Store {
+    /// A store whose switch is `switch` and whose Garmin update is chosen.
     fn new(switch: Option<&str>, imports: Vec<(&str, &str)>) -> Self {
         let store = Self {
             settings: RefCell::new(HashMap::new()),
@@ -63,9 +70,22 @@ impl Store {
         if let Some(value) = switch {
             store.set_setting(SWITCH, value);
         }
+        store.set_experimental(Some(CHOSEN));
         store
     }
+
+    /// The experimental row as `row` gives it, or absent for `None`.
+    fn set_experimental(&self, row: Option<&str>) {
+        let mut settings = self.settings.borrow_mut();
+        match row {
+            Some(row) => settings.insert(EXPERIMENTAL_ROW.into(), row.into()),
+            None => settings.remove(EXPERIMENTAL_ROW),
+        };
+    }
 }
+
+/// The experimental row, which holds the athlete's choices.
+const EXPERIMENTAL_ROW: &str = "veloq-experimental";
 
 impl AutoStore for Store {
     fn setting(&self, key: &str) -> Option<String> {
@@ -231,6 +251,68 @@ fn a_ride_that_is_not_an_exact_import_or_holds_nothing_more_is_not_asked_again()
         assert_eq!(run_with(&store, &[("i1", outcome)]), ["i1"]);
         assert!(run_with(&store, &[]).is_empty());
     }
+}
+
+/// Scenario: the experimental row holds the athlete's choices, with or without
+/// a master switch from a build that had one.
+/// Expected behaviour: the Garmin update counts only when it is `true` and no
+/// master switch in the row is off.
+#[test]
+fn the_row_counts_the_garmin_update_only_when_it_is_true_and_no_master_is_off() {
+    assert!(garmin_writes_chosen(Some(CHOSEN)));
+    assert!(garmin_writes_chosen(Some(
+        r#"{"enabled":true,"features":{"garminUpdate":true}}"#
+    )));
+    assert!(!garmin_writes_chosen(Some(UNDER_OFF_MASTER)));
+    assert!(!garmin_writes_chosen(Some(
+        r#"{"enabled":null,"features":{"garminUpdate":true}}"#
+    )));
+    assert!(!garmin_writes_chosen(Some(
+        r#"{"features":{"garminUpdate":"true"}}"#
+    )));
+    assert!(!garmin_writes_chosen(Some(
+        r#"{"features":{"garminUpdate":false}}"#
+    )));
+    assert!(!garmin_writes_chosen(Some(
+        r#"{"features":{"efficiencyTrends":true}}"#
+    )));
+    assert!(!garmin_writes_chosen(Some("not json")));
+    assert!(!garmin_writes_chosen(Some("")));
+    assert!(!garmin_writes_chosen(None));
+}
+
+/// Scenario: the athlete's switch is on and a Garmin ride sits inside the
+/// window, but the Garmin update is not chosen in the experimental row: absent,
+/// switched off, or switched on under a master switch that is off.
+/// Expected behaviour: no swap is sent and the pass writes nothing, and once the
+/// row names the Garmin update on, the ride is swapped once.
+#[test]
+fn a_pass_sends_no_swap_until_the_garmin_update_is_chosen() {
+    let unchosen = [
+        None,
+        Some(r#"{"features":{"garminUpdate":false}}"#),
+        Some(UNDER_OFF_MASTER),
+    ];
+    for row in unchosen {
+        let store = Store::new(
+            Some("2026-10-26T09:00:00Z"),
+            vec![("i1", "2026-10-26T10:00:00Z")],
+        );
+        store.set_experimental(row);
+        assert!(run_with(&store, &[]).is_empty(), "{row:?}");
+        assert_eq!(store.setting(HANDLED), None, "{row:?}");
+        assert_eq!(
+            store.setting(SWITCH).as_deref(),
+            Some("2026-10-26T09:00:00Z"),
+            "{row:?}"
+        );
+    }
+
+    let store = Store::new(
+        Some("2026-10-26T09:00:00Z"),
+        vec![("i1", "2026-10-26T10:00:00Z")],
+    );
+    assert_eq!(run_with(&store, &[]), ["i1"]);
 }
 
 #[test]

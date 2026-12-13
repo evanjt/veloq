@@ -101,7 +101,10 @@ jest.mock('@/features/routes/hooks/useSectionDetailData', () =>
         useRouteDetailPerformance: () => ({ data: null, error: undefined }),
       }),
       () => ({
-        useRouteDetailPerformance: () => ({ data: mockPerformance, error: undefined }),
+        useRouteDetailPerformance: (...args: unknown[]) => {
+          mockRouteRead(...args);
+          return { data: mockPerformance, error: undefined };
+        },
       }),
       () => jest.requireActual('@/features/routes/hooks/useSectionDetailData'),
       () => ({
@@ -297,6 +300,8 @@ const mockPerformance = {
     bestTimeIsRecord: true,
   },
 };
+
+const mockRouteRead = jest.fn();
 
 const getRoutePerformances = jest.fn(() => ({ performances: [] }));
 
@@ -528,6 +533,18 @@ vaultDescribe('RoutePerformanceSection', () => {
      * best reads as one figure, and the trophy follows the engine's record flag.
      */
 
+    it('asks both route reads for the activity own sport, so bests, trend and chart agree', async () => {
+      mockRouteRead.mockClear();
+      await render(
+        <RoutePerformanceSection routeGroups={[]} activityId="a_1" activityType="Run" />
+      );
+
+      expect(mockRouteRead).toHaveBeenCalled();
+      for (const call of mockRouteRead.mock.calls) {
+        expect(call[2]).toBe('Run');
+      }
+    });
+
     it('draws the engine chart as read and shows one best and one count', async () => {
       const view = await render(
         <RoutePerformanceSection
@@ -589,7 +606,7 @@ vaultDescribe('RoutePerformanceSection', () => {
           routeGroups={[group] as never}
         />
       );
-      expect(getRoutePerformances).toHaveBeenCalledWith('g1', 'a1', undefined);
+      expect(getRoutePerformances).toHaveBeenCalledWith('g1', 'a1', 'Ride');
       expect(view.getByRole('button', { name: 'Harbour loop' })).toBeTruthy();
     });
   });

@@ -2166,6 +2166,110 @@ mod tests {
         assert!(!read.contains("not permitted"), "{read}");
     }
 
+    #[test]
+    fn a_garmin_key_from_an_unlinked_browser_is_refused_before_the_phone_is_asked() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("garmin-unlinked.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        let (stranger, phone) = ("sha-256 CC:CC", "sha-256 BB:BB");
+        let key = "tkn-3333333333-bbbbbb";
+        let request = serde_json::json!({
+            "id": 7, "method": "garmin.connectKey", "params": { "key": key }
+        });
+        let was_in_front = IN_FRONT.load(Ordering::Acquire);
+        set_in_front(true);
+        let reply = EngineGate.answer(stranger, phone, &request.to_string());
+        set_in_front(was_in_front);
+        let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(reply["error"], crate::remote::scope::NOT_LINKED, "{reply}");
+        assert!(!reply.to_string().contains(key), "{reply}");
+        assert_eq!(crate::remote::phone_ask::request(), None);
+    }
+
+    #[test]
+    fn a_read_only_device_is_refused_the_garmin_key_writes_but_may_ask_the_state() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("garmin-read-only.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        let (browser, phone) = ("sha-256 AA:AA", "sha-256 BB:BB");
+        let id = link_by_pairing(browser, phone, 15);
+        assert!(set_device_scope(&id, &[]).unwrap());
+
+        let was_in_front = IN_FRONT.load(Ordering::Acquire);
+        set_in_front(true);
+        let key = "tkn-4444444444-cccccc";
+        let connect = EngineGate.answer(
+            browser,
+            phone,
+            &serde_json::json!({
+                "id": 8, "method": "garmin.connectKey", "params": { "key": key }
+            })
+            .to_string(),
+        );
+        let disconnect = EngineGate.answer(
+            browser,
+            phone,
+            &serde_json::json!({ "id": 9, "method": "garmin.disconnect", "params": {} })
+                .to_string(),
+        );
+        let state_request = serde_json::json!({
+            "id": 10, "method": "garmin.state", "params": {}
+        })
+        .to_string();
+        let state_page =
+            std::thread::spawn(move || EngineGate.answer(browser, phone, &state_request));
+        let shown = loop {
+            if let Some(shown) = crate::remote::phone_ask::request() {
+                break Some(shown);
+            }
+            if state_page.is_finished() {
+                break None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        let Some(shown) = shown else {
+            panic!(
+                "the state read was not asked of the phone: {:?}",
+                state_page.join()
+            );
+        };
+        assert_eq!(shown.kind, "state");
+        crate::remote::phone_ask::answer(
+            shown.id,
+            crate::remote::phone_ask::FfiLinkGarminAnswer {
+                status: "off".to_owned(),
+                account: None,
+                pull: None,
+            },
+        );
+        let state = state_page.join().expect("the state read ends");
+        set_in_front(was_in_front);
+
+        assert!(
+            connect.contains("not permitted: this device has no edit scope"),
+            "{connect}"
+        );
+        assert!(!connect.contains(key), "{connect}");
+        assert!(
+            disconnect.contains("not permitted: this device has no edit scope"),
+            "{disconnect}"
+        );
+        assert!(!state.contains("not permitted"), "{state}");
+        let state: serde_json::Value = serde_json::from_str(&state).unwrap();
+        assert_eq!(state["result"]["status"], "off");
+        assert_eq!(crate::remote::phone_ask::request(), None);
+    }
+
     fn prove_by_code(code: &str, script: &str, phone: &str) -> String {
         let secret = veloq_link::pairing::code_secret(code);
         let proof = pairing::proof(&secret, pairing::Role::Browser, script, phone);
@@ -2313,6 +2417,67 @@ mod tests {
         );
         assert!(commit.contains("not linked"), "{commit}");
         assert!(!spool.exists());
+    }
+
+    #[test]
+    fn a_device_narrowed_mid_import_loses_its_spool_and_cannot_write_to_it() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("narrowed.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        let (browser, phone) = ("sha-256 AA:AA", "sha-256 BB:BB");
+        let id = link_by_pairing(browser, phone, 15);
+        let archive = [3u8; 20];
+        let digest: String = super::super::digest::sha256(&[&archive])
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let request = |id: u32, method: &str, params: serde_json::Value| {
+            serde_json::json!({ "id": id, "method": method, "params": params }).to_string()
+        };
+        let begun = result_of(&EngineGate.answer(
+            browser,
+            phone,
+            &request(
+                2,
+                "import.begin",
+                serde_json::json!({ "name": "rides.fit", "size": archive.len(), "sha256": digest }),
+            ),
+        ));
+        let import = begun["importId"].as_u64().unwrap() as u32;
+        EngineGate.frame(browser, &inbound_frame(import, 0, &archive[..10]));
+        let spool = dir.path().join("imports").join(format!("{digest}.part"));
+        assert_eq!(std::fs::metadata(&spool).unwrap().len(), 10);
+
+        assert!(
+            set_device_scope(&id, &["edit".into(), "import".into(), "delete".into()]).unwrap(),
+            "the device still exists"
+        );
+        assert_eq!(std::fs::metadata(&spool).unwrap().len(), 10);
+
+        assert!(set_device_scope(&id, &["read".into()]).unwrap());
+
+        assert!(EngineGate.is_pinned(browser), "narrowing keeps the link");
+        assert!(!spool.exists());
+        EngineGate.frame(browser, &inbound_frame(import, 1, &archive[10..]));
+        assert!(!spool.exists());
+        let commit = EngineGate.answer(
+            browser,
+            phone,
+            &request(
+                3,
+                "import.commit",
+                serde_json::json!({ "importId": import }),
+            ),
+        );
+        assert!(
+            commit.contains("not permitted: this device has no import scope"),
+            "{commit}"
+        );
     }
 
     #[test]

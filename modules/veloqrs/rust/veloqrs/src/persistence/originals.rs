@@ -321,6 +321,13 @@ pub fn stored_original_of(conn: &Connection, key: &str) -> SqlResult<Option<Stor
     }))
 }
 
+/// When the original of `key` was kept, `None` when none is.
+pub fn original_kept_at(conn: &Connection, key: &str) -> SqlResult<Option<i64>> {
+    conn.prepare_cached("SELECT kept_at FROM ride_originals WHERE activity_id = ?1")?
+        .query_row(params![key], |r| r.get(0))
+        .optional()
+}
+
 /// Whether an original is kept for `key` and its stored body fails the check
 /// against its digest, so nothing can serve it as the file it was.
 pub fn original_unreadable(conn: &Connection, key: &str) -> bool {

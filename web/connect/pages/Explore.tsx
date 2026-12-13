@@ -25,7 +25,7 @@ import {
   type SortKey,
 } from '../explore';
 import { settledNow } from '../fitness';
-import { clock, dayText, dayTextOf, groupedNumber, km, kmh } from '../format';
+import { totalClock, dayText, dayTextOf, groupedNumber, km, kmh } from '../format';
 import { Preview } from '../ObjectPreview';
 import { go } from '../router';
 import { Reading } from '../shell/StatePanes';
@@ -42,7 +42,7 @@ export function figureText(axis: Axis, value: number): string {
     case 'distance':
       return km(value) ?? '';
     case 'movingTime':
-      return clock(value) ?? '';
+      return totalClock(value) ?? '';
     case 'averageSpeed':
       return kmh(value) ?? '';
     case 'date':

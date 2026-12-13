@@ -6,7 +6,7 @@
 import type { ParseKeys } from 'i18next';
 
 import { readIds, writeIds } from './compare';
-import { clock, km, localDateTime } from './format';
+import { attemptTime, km, localDateTime } from './format';
 import type { Detail, Performance } from './sectionDetail';
 
 export const MAX_SECTIONS = 4;
@@ -95,14 +95,14 @@ const SPECS: {
     key: 'bestForward',
     label: 'connectPage.sections.forward',
     value: (f) => f.bestForward,
-    text: clock,
+    text: attemptTime,
     best: 'min',
   },
   {
     key: 'bestReverse',
     label: 'connectPage.sections.reverse',
     value: (f) => f.bestReverse,
-    text: clock,
+    text: attemptTime,
     best: 'min',
   },
   {

@@ -2,6 +2,7 @@ import {
   computeInsightsFromData,
   fetchInsightsDataFromEngine,
 } from '@/features/insights/lib/computeInsightsData';
+import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import * as sectionDisplayNames from '@/features/routes/lib/sectionDisplayNames';
 import {
   FfiLoadMetric,
@@ -210,6 +211,7 @@ function buildFfiData(): InsightsData {
         sectionName: 'Sunday Climb',
         bestTime: 690,
         daysAgo: 3,
+        achievedDate: localWallClockToEpochSeconds(new Date(Date.now() - 3 * 86_400_000)),
         sportType: 'Ride',
         traversalCount: 14,
         standingCount: 4,

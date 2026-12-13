@@ -53,6 +53,7 @@ export enum FfiSwapState {
   Undoable = 3,
   Checkable = 4,
   Unchanged = 5,
+  Fillable = 6,
 }
 
 /** `FfiSourceKind` as generated. */

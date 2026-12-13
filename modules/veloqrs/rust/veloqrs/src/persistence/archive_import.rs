@@ -258,6 +258,8 @@ struct Listed {
     source: String,
     #[serde(default)]
     start: serde_json::Value,
+    #[serde(default, rename = "keptAt")]
+    kept_at: Option<i64>,
 }
 
 fn read_entry<R: std::io::Read + std::io::Seek>(
@@ -301,12 +303,18 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
         let base = format!("rides/{}", ride.key);
         let rows = read_entry(archive, &format!("{base}/streams.bin"), ENTRY_LIMIT);
         let original = read_entry(archive, &format!("{base}/original.fit"), ENTRY_LIMIT);
-        // A GPX or TCX original is not a FIT file: it is read as a recording
-        // when the rows are missing, and never stored as the ride's FIT.
-        let other_original = ["gpx", "tcx"].into_iter().find_map(|ext| {
+        // A GPX or TCX original is not a FIT file: it is stored as the ride's
+        // original under its own format when the rows are there, and read as a
+        // recording when they are missing.
+        let other_original = [
+            ("gpx", EntryKind::OriginalGpx),
+            ("tcx", EntryKind::OriginalTcx),
+        ]
+        .into_iter()
+        .find_map(|(ext, kind)| {
             let name = format!("{base}/original.{ext}");
             match read_entry(archive, &name, ENTRY_LIMIT) {
-                Ok(Some(bytes)) => Some((name, bytes)),
+                Ok(Some(bytes)) => Some((name, kind, bytes)),
                 _ => None,
             }
         });
@@ -316,7 +324,14 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
                     kind: EntryKind::StreamsBin,
                     bytes: rows,
                 }];
-                if let Ok(Some(bytes)) = original {
+                if !matches!(original, Ok(Some(_)))
+                    && let Some((_, kind, bytes)) = &other_original
+                {
+                    entries.push(RideEntry {
+                        kind: *kind,
+                        bytes: bytes.clone(),
+                    });
+                } else if let Ok(Some(bytes)) = original {
                     entries.push(RideEntry {
                         kind: EntryKind::OriginalFit,
                         bytes,
@@ -340,6 +355,7 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
                         ride.source
                     },
                     start: ride.start.to_string(),
+                    kept_at: ride.kept_at,
                     entries,
                 };
                 match store_ride(conn, &packed) {
@@ -353,10 +369,9 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
                 // original or else the one built from the rows, is all there is.
                 let (name, bytes) = match original {
                     Ok(Some(bytes)) => (format!("{base}/original.fit"), Some(bytes)),
-                    _ if other_original.is_some() => {
-                        let (name, bytes) = other_original.unwrap_or_default();
-                        (name, Some(bytes))
-                    }
+                    _ if other_original.is_some() => other_original
+                        .map(|(name, _, bytes)| (name, Some(bytes)))
+                        .unwrap_or_default(),
                     _ => {
                         let name = format!("{base}/activity.fit");
                         let bytes = read_entry(archive, &name, ENTRY_LIMIT).ok().flatten();
@@ -438,7 +453,7 @@ pub(crate) fn import_rides(
         let file = File::open(path).map_err(|e| e.to_string())?;
         zip::ZipArchive::new(file).map_err(|e| e.to_string())
     };
-    match prepared.form {
+    let stored = match prepared.form {
         ArchiveForm::Files | ArchiveForm::Record => Ok(RideImport::default()),
         ArchiveForm::Decrypted => import_decrypted(conn, &mut open()?, fit_only),
         ArchiveForm::Encrypted => {
@@ -449,5 +464,23 @@ pub(crate) fn import_rides(
                 .ok_or("The sealed record holds no key for the packs")?;
             import_encrypted(conn, &mut open()?, sealing)
         }
+    }?;
+    // An interrupted import that stored nothing this time may have left bodies
+    // from the last one without their rows, so the fill does not wait on a
+    // count.
+    if !matches!(prepared.form, ArchiveForm::Files | ArchiveForm::Record) {
+        crate::persistence::fitness::fill_missing_metrics(conn).map_err(|e| e.to_string())?;
+        if stored.stored > 0 {
+            crate::persistence::exercise_usage::rebuild_all(conn).map_err(|e| e.to_string())?;
+        }
+        // The packs carry tracks and no signatures or map lines. The signatures
+        // are built here, so the next load finds ones no route holds and owes
+        // the regroup that forms them.
+        let config =
+            crate::persistence::settings::match_config_from(conn).map_err(|e| e.to_string())?;
+        crate::persistence::routes::build_missing_signatures(conn, &config)
+            .map_err(|e| e.to_string())?;
+        crate::persistence::activity_lines::backfill(conn).map_err(|e| e.to_string())?;
     }
+    Ok(stored)
 }

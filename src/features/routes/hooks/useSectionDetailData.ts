@@ -115,28 +115,25 @@ export function useSectionDetailData(
       },
     [sectionId, readSection]
   );
-  const initialData = initial.data;
 
-  // `refresh()` re-reads the bundle out of band, so the state holds its result
-  // until the memo above reads a newer one. Retiring it while rendering rather
-  // than in an effect drops a render pass and, with it, the frame that showed
-  // the superseded bundle.
-  const [data, setData] = useState<SectionDetailBundle | null>(initialData);
-  const [dataFor, setDataFor] = useState(initialData);
-  if (initialData && initialData !== dataFor) {
-    setDataFor(initialData);
-    setData(initialData);
-  }
+  // `refresh()` re-reads the bundle out of band. The result is keyed on the
+  // read it refreshed, so a newer read of any status, a missing or failed one
+  // included, supersedes it and the card falls back to that read's own answer.
+  const [refreshed, setRefreshed] = useState<{
+    for: SectionDetailRead;
+    data: SectionDetailBundle;
+  } | null>(null);
+  const data = refreshed?.for === initial ? refreshed.data : initial.data;
 
   const refresh = useCallback(() => {
     if (!isMountedRef.current || !sectionId) return;
     const result = fetchSectionDetailData(sectionId);
     if (result.data && isMountedRef.current) {
-      setData(result.data);
+      setRefreshed({ for: initial, data: result.data });
     }
-  }, [sectionId]);
+  }, [sectionId, initial]);
 
-  const bundledSignatures = (data ?? initialData)?.mapSignatures;
+  const bundledSignatures = data?.mapSignatures;
   const allActivityTraces = useMemo(() => {
     if (!bundledSignatures?.length) return undefined;
     try {
@@ -153,7 +150,7 @@ export function useSectionDetailData(
   }, [bundledSignatures]);
 
   return {
-    data: data ?? initialData,
+    data,
     status: initial.status,
     retirement: initial.retirement,
     refresh,

@@ -5,6 +5,8 @@ use serde_json::Value;
 use tracematch::GpsPoint;
 use tracematch::sections::{NamedCandidate, score_named_candidate, select_candidate, trim_core};
 
+use crate::net::upload_recording::RECORDINGS_DIR;
+
 use super::origin::{garmin_id_of_source_key, names_upstream_activity};
 use super::record_backup::{
     EXPORT_HOME, RecordGround, RecordPayload, RecordRow, check_record_version, integer,
@@ -635,6 +637,9 @@ impl PersistentEngine {
         }
         if routes_touched {
             self.apply_route_names().map_err(|e| e.to_string())?;
+            // The map's line layer carries each route's number, which a placed
+            // number has just changed under it.
+            super::route_lines::rebuild(&self.db).map_err(|e| e.to_string())?;
         }
         if sessions_touched {
             self.project_recorded_sessions()
@@ -733,6 +738,7 @@ impl PersistentEngine {
                             account_ref: None,
                             enabled: value == "true",
                             added_at: chrono::Utc::now().timestamp(),
+                            removed_at: None,
                         },
                     )
                     .map_err(|e| e.to_string())?;
@@ -808,8 +814,8 @@ impl PersistentEngine {
                 }
                 self.db
                     .execute(
-                        "INSERT INTO section_intents (id, kind, polyline_blob, name, sport_type)
-                     VALUES (?1, ?2, ?3, ?4, ?5)
+                        "INSERT INTO section_intents (id, kind, polyline_blob, name, sport_type, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, COALESCE(?6, datetime('now')))
                      ON CONFLICT(id, kind) DO UPDATE SET polyline_blob = excluded.polyline_blob,
                          polyline_json = NULL,
                          name = excluded.name, sport_type = excluded.sport_type",
@@ -818,7 +824,8 @@ impl PersistentEngine {
                             kind,
                             codec::serialize_track_points(&points),
                             string(&row.values, "name"),
-                            string(&row.values, "sport_type")
+                            string(&row.values, "sport_type"),
+                            string(&row.values, "created_at")
                         ],
                     )
                     .map_err(|e| e.to_string())?;
@@ -829,8 +836,12 @@ impl PersistentEngine {
                 let Some(activity_id) = string(&row.values, "activity_id") else {
                     return Ok(false);
                 };
-                self.set_heatmap_hidden(activity_id, true)
-                    .map_err(|e| e.to_string())?;
+                self.set_heatmap_hidden_at(
+                    &[activity_id.to_string()],
+                    true,
+                    integer(&row.values, "hidden_at"),
+                )
+                .map_err(|e| e.to_string())?;
                 Ok(true)
             }
             "activity_edits" => {
@@ -848,10 +859,21 @@ impl PersistentEngine {
                 let Ok(edit) = super::activity_edits::checked(&edit) else {
                     return Ok(true);
                 };
+                // What the source last said, as the row kept it. A record from
+                // before those columns carries none, and the body supplies them.
+                let source = super::activity_edits::ActivityEdit {
+                    name: string(&row.values, "source_name").map(str::to_owned),
+                    sport: string(&row.values, "source_sport").map(str::to_owned),
+                    description: string(&row.values, "source_description").map(str::to_owned),
+                    rpe: super::activity_edits::rpe_of(
+                        row.values.get("source_rpe").and_then(Value::as_f64),
+                    ),
+                };
                 super::activity_edits::place(
                     &self.db,
                     activity_id,
                     &edit,
+                    &source,
                     integer(&row.values, "edited_at").unwrap_or(0),
                 )
                 .map_err(|e| e.to_string())?;
@@ -909,6 +931,7 @@ impl PersistentEngine {
                         enabled: integer(&row.values, "enabled").unwrap_or(0) != 0,
                         added_at: integer(&row.values, "added_at")
                             .unwrap_or_else(|| chrono::Utc::now().timestamp()),
+                        removed_at: integer(&row.values, "removed_at"),
                     },
                 )
                 .map_err(|e| e.to_string())?;
@@ -959,14 +982,42 @@ impl PersistentEngine {
         }
     }
 
+    /// The file names a restored recording's row takes: the FIT when the ride's
+    /// kept original holds it, and a manual entry's body once it is written
+    /// back to the documents directory. Neither when the bytes cannot be had,
+    /// and then the row is not offered to the upload queue.
+    fn restored_files(
+        &self,
+        id: &str,
+        kind: &str,
+        ride: &str,
+        row: &RecordRow,
+    ) -> (Option<String>, Option<String>) {
+        if kind == "manual" {
+            let name = format!("{RECORDINGS_DIR}/{id}.manual.json");
+            let written = string(&row.values, "manual_body").is_some_and(|body| {
+                crate::net::upload_recording::recording_file(&name).is_some_and(|file| {
+                    file.parent()
+                        .is_none_or(|dir| std::fs::create_dir_all(dir).is_ok())
+                        && crate::atomic_file::write_atomically(&file, body.as_bytes()).is_ok()
+                })
+            });
+            return (None, written.then_some(name));
+        }
+        let kept = matches!(super::originals::original_of(&self.db, ride), Ok(Some(_)));
+        (kept.then(|| format!("{RECORDINGS_DIR}/{id}.fit")), None)
+    }
+
     /// Put a recording's name, notes, effort and paired workout back.
     ///
     /// A recording this library holds takes the four on its row. One it does
     /// not hold is placed once the ride it names is stored, matched by the
     /// recording's own id, the key a recording is written under, or the id
-    /// intervals.icu knows it by. The row that places has no file, so it
-    /// is marked uploaded when intervals.icu has the ride and local only
-    /// otherwise, and neither state is offered to the upload queue.
+    /// intervals.icu knows it by. A row that places is marked uploaded when
+    /// intervals.icu has the ride. Otherwise it is offered to the upload queue
+    /// again when the record says the upload was owed and the ride's kept
+    /// original (or a manual entry's carried body) can be sent, and is local
+    /// only when not.
     fn place_recording_words(&self, row: &RecordRow) -> Result<bool, String> {
         let Some(id) = string(&row.values, "id") else {
             return Ok(false);
@@ -994,7 +1045,7 @@ impl PersistentEngine {
             .db
             .query_row(
                 "SELECT id FROM activities
-                 WHERE id = ?1 OR id = 'local-' || ?1
+                 WHERE id = ?1 OR id = 'local-' || ?1 OR id = 'local-recording-' || ?1
                     OR (?2 IS NOT NULL AND (id = ?2 OR intervals_id = ?2))
                  LIMIT 1",
                 params![id, upstream],
@@ -1006,30 +1057,51 @@ impl PersistentEngine {
             return Ok(false);
         };
         let start = integer(&row.values, "start_time").unwrap_or_default();
+        let kind = string(&row.values, "kind").unwrap_or("fit");
+        let figure = |key: &str| row.values.get(key).and_then(Value::as_f64);
+        let (fit_path, streams_path) = self.restored_files(id, kind, &ride, row);
+        let owes_upload = upstream.is_none()
+            && (fit_path.is_some() || streams_path.is_some())
+            && matches!(
+                string(&row.values, "upload_status"),
+                Some("pending" | "uploading" | "failed" | "permissionBlocked")
+            );
+        let status = if upstream.is_some() {
+            "uploaded"
+        } else if owes_upload {
+            "pending"
+        } else {
+            "localOnly"
+        };
+        let rpe = integer(&row.values, "rpe");
         self.db
             .execute(
-                "INSERT INTO recordings (id, kind, fit_path, activity_type, name, start_time,
-                     duration_seconds, distance_meters, paired_event_id, created_at,
-                     upload_status, intervals_activity_id, engine_activity_id, engine_reconciled,
-                     athlete_id, notes, rpe, rpe_sent)
-                 VALUES (?1, ?2, '', ?3, ?4, ?5, 0, 0, ?6, ?5, ?7, ?8, ?9, 1, ?10, ?11, ?12, 1)",
+                "INSERT INTO recordings (id, kind, fit_path, streams_path, activity_type, name,
+                     start_time, duration_seconds, distance_meters, elevation_gain, avg_heartrate,
+                     paired_event_id, created_at, upload_status, intervals_activity_id,
+                     engine_activity_id, engine_reconciled, athlete_id, notes, rpe, rpe_sent)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?7, ?13, ?14, ?15, 1,
+                     ?16, ?17, ?18, ?19)",
                 params![
                     id,
-                    string(&row.values, "kind").unwrap_or("fit"),
+                    kind,
+                    fit_path.unwrap_or_default(),
+                    streams_path,
                     string(&row.values, "activity_type").unwrap_or("Ride"),
                     string(&row.values, "name").unwrap_or_default(),
                     start,
+                    figure("duration_seconds").unwrap_or(0.0),
+                    figure("distance_meters").unwrap_or(0.0),
+                    figure("elevation_gain"),
+                    figure("avg_heartrate"),
                     integer(&row.values, "paired_event_id"),
-                    if upstream.is_some() {
-                        "uploaded"
-                    } else {
-                        "localOnly"
-                    },
+                    status,
                     upstream,
                     ride,
                     string(&row.values, "athlete_id"),
                     string(&row.values, "notes"),
-                    integer(&row.values, "rpe"),
+                    rpe,
+                    i64::from(!(owes_upload && rpe.is_some())),
                 ],
             )
             .map_err(|e| e.to_string())?;

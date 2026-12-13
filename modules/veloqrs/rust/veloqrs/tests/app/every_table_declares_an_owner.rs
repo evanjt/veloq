@@ -9,7 +9,9 @@ use std::collections::BTreeSet;
 use rusqlite::Connection;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
-use veloqrs::persistence::tables::{TableClass, declared_tables};
+use veloqrs::persistence::tables::{
+    BackupScope, Scoping, TableClass, declared_tables, record_rows_of, scoping_of,
+};
 
 fn schema_tables() -> (TempDir, BTreeSet<String>) {
     let dir = TempDir::new().expect("tempdir");
@@ -350,4 +352,103 @@ fn every_item_column_a_table_feeds_by_exists() {
             assert_eq!(found, 1, "{} has no column {column}", table.name);
         }
     }
+}
+
+#[test]
+fn every_record_and_mirror_table_declares_a_backup_scope() {
+    let carried: BTreeSet<&str> = BackupScope::ALL
+        .into_iter()
+        .flat_map(record_rows_of)
+        .map(|(table, _)| table)
+        .collect();
+    for table in declared_tables() {
+        let declares = scoping_of(table.name).is_some();
+        let carries = carried.contains(table.name);
+        match table.class {
+            TableClass::Record | TableClass::Mirror => assert!(
+                declares,
+                "{} is {:?} and says no backup scope",
+                table.name, table.class
+            ),
+            TableClass::Derived | TableClass::Identity | TableClass::Meta | TableClass::Device => {
+                assert_eq!(
+                    declares, carries,
+                    "{} ({:?}) declares a scope only for the record part a backup names",
+                    table.name, table.class
+                );
+            }
+        }
+    }
+    for table in carried {
+        assert!(
+            scoping_of(table).is_some(),
+            "{table} is carried without a scope"
+        );
+    }
+}
+
+#[test]
+fn a_split_table_names_a_condition_for_each_scope_once() {
+    for table in declared_tables() {
+        if let Some(Scoping::Split(parts)) = scoping_of(table.name) {
+            let scopes: BTreeSet<BackupScope> = parts.iter().map(|(s, _)| *s).collect();
+            assert_eq!(scopes.len(), parts.len(), "{} repeats a scope", table.name);
+        }
+    }
+}
+
+#[test]
+fn the_metadata_scope_carries_no_body_or_heart_rate_measurement() {
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("scopes.db");
+    PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+    let conn = Connection::open(&path).expect("second connection");
+    conn.execute_batch(
+        "INSERT INTO strength_sessions (id, kind, name, created_at) VALUES
+             ('rec', 'finished', 'Legs', 1), ('plan', 'saved', 'Push day', 2);
+         INSERT INTO strength_session_exercises (session_id, position, exercise_category)
+             VALUES ('rec', 0, 1), ('plan', 0, 1);
+         INSERT INTO strength_session_heart_rate (session_id, at, bpm) VALUES ('rec', 10, 120);
+         INSERT INTO athlete_thresholds (sport_key, field, value, effective_from, set_at) VALUES
+             ('Ride', 'ftp', 250, NULL, 1),
+             ('', 'weight_kg', 70, NULL, 1),
+             ('', 'resting_hr', 48, NULL, 1);",
+    )
+    .expect("seed");
+
+    let count = |scope: BackupScope, table: &str| -> i64 {
+        record_rows_of(scope)
+            .into_iter()
+            .filter(|(t, _)| *t == table)
+            .map(|(t, filter)| {
+                conn.query_row(
+                    &format!("SELECT count(*) FROM {t} WHERE {filter}"),
+                    [],
+                    |r| r.get::<_, i64>(0),
+                )
+                .expect("filter runs")
+            })
+            .sum()
+    };
+
+    assert_eq!(
+        count(BackupScope::Metadata, "strength_session_heart_rate"),
+        0
+    );
+    assert_eq!(
+        count(BackupScope::Activity, "strength_session_heart_rate"),
+        1
+    );
+    assert_eq!(count(BackupScope::Metadata, "athlete_thresholds"), 1);
+    assert_eq!(count(BackupScope::Wellness, "athlete_thresholds"), 2);
+    assert_eq!(count(BackupScope::Metadata, "strength_sessions"), 1);
+    assert_eq!(count(BackupScope::Activity, "strength_sessions"), 1);
+    assert_eq!(
+        count(BackupScope::Metadata, "strength_session_exercises"),
+        1
+    );
+    assert_eq!(
+        count(BackupScope::Activity, "strength_session_exercises"),
+        1
+    );
 }

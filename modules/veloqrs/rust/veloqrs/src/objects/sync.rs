@@ -2691,8 +2691,11 @@ where
     .await
 }
 
-/// How many days of wellness the device holds. Matches the widest range the
-/// fitness screens offer, so a range change never needs a fresh request.
+/// How many days of wellness one request covers, and the window the sync
+/// refreshes. Matches the widest range the fitness screens offer, so a range
+/// change never needs a fresh request. The days held follow the library's
+/// rides: older days are asked in chunks of this length back to the oldest
+/// stored ride.
 const WELLNESS_DAYS: i64 = 365;
 
 /// How many days of activities one sync pulls. Matches the default range the
@@ -2813,11 +2816,13 @@ pub(crate) async fn perform_sync_from<S: Source>(
     // figure. Otherwise it waits for the census, which names the older days
     // whose fitness and form an activity download is about to move.
     let today = chrono::Local::now().date_naive();
-    let stored_wellness = stored_wellness_dates(today);
+    let floor = oldest_stored_ride_day();
+    let stored_wellness = stored_wellness_dates(today, floor);
     let answered = answered_wellness(athlete_id);
-    let (whole_year, whole_year_answering) =
-        wellness_request(&stored_wellness, answered, None, today, force);
-    let wellness_ahead = whole_year <= today - chrono::Duration::days(WELLNESS_DAYS);
+    let (whole_year, whole_year_newest, whole_year_answering) =
+        wellness_request(&stored_wellness, answered, None, floor, today, force);
+    let wellness_ahead =
+        whole_year_newest >= today && whole_year <= today - chrono::Duration::days(WELLNESS_DAYS);
     if wellness_ahead {
         let answering = whole_year_answering;
         step!(
@@ -2840,16 +2845,18 @@ pub(crate) async fn perform_sync_from<S: Source>(
     let plan = owed_activity_windows(athlete_id, census_succeeded).await;
     let windows = &plan.windows;
     if !wellness_ahead {
-        let (oldest, answering) = wellness_request(
-            &stored_wellness,
-            answered,
-            plan.owed_from.as_deref(),
-            today,
-            force,
-        );
         step!(
             FfiSyncStep::Wellness,
-            sync_wellness(install, source, oldest, Some(answering)).await
+            sync_wellness_to_floor(
+                install,
+                source,
+                athlete_id,
+                plan.owed_from.as_deref(),
+                floor,
+                force,
+                &cancelled,
+            )
+            .await
         );
     }
     // The newest few by count before any window, because the newest window is
@@ -4127,15 +4134,12 @@ async fn repair_missing_activity_metrics(install: u64) -> usize {
     for (activity_id, date, raw) in orphans {
         // One unreadable payload is not the sweep's problem: failing here
         // would leave every other activity out of the Health tab.
-        let Ok(mut record) = serde_json::from_str::<ActivityRecord>(&raw) else {
-            log::warn!("[Sync] metrics repair could not read the body for {activity_id}");
-            continue;
-        };
-        // The body is keyed by the local id, and the payload carries the
-        // intervals one. They differ for an activity the device minted and
-        // later uploaded, and the row belongs to the key.
-        record.id = activity_id;
-        metrics.push(activity_metrics_row(record, date));
+        match crate::net::intervals::metrics_from_body(&raw, date, &activity_id) {
+            Ok(row) => metrics.push(row),
+            Err(_) => {
+                log::warn!("[Sync] metrics repair could not read the body for {activity_id}");
+            }
+        }
     }
     if metrics.is_empty() {
         return 0;
@@ -4975,9 +4979,16 @@ impl AnsweredDays {
 
     /// The run a stored value names, when it was answered for `athlete_id`.
     fn decode(value: &str, athlete_id: &str) -> Option<Self> {
+        Self::decode_any(value)
+            .filter(|(owner, _)| *owner == athlete_id)
+            .map(|(_, run)| run)
+    }
+
+    /// The owner and run a stored value names.
+    fn decode_any(value: &str) -> Option<(&str, Self)> {
         let mut parts = value.split('|');
         let (owner, from, through) = (parts.next()?, parts.next()?, parts.next()?);
-        if owner != athlete_id || parts.next().is_some() {
+        if parts.next().is_some() {
             return None;
         }
         let day = |text: &str| chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").ok();
@@ -4985,7 +4996,19 @@ impl AnsweredDays {
             from: day(from)?,
             through: day(through)?,
         };
-        (answered.from <= answered.through).then_some(answered)
+        (answered.from <= answered.through).then_some((owner, answered))
+    }
+}
+
+/// Whether the stored answered run covers every day of the window, whoever
+/// it was answered for: a switch of account clears the run with the rows.
+pub(crate) fn answered_wellness_covers(value: &str, oldest: &str, newest: &str) -> bool {
+    let day = |text: &str| chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").ok();
+    match (AnsweredDays::decode_any(value), day(oldest), day(newest)) {
+        (Some((_, run)), Some(oldest), Some(newest)) => {
+            run.contains(oldest) && run.contains(newest)
+        }
+        _ => false,
     }
 }
 
@@ -5055,15 +5078,7 @@ fn wellness_oldest(
     today: chrono::NaiveDate,
 ) -> chrono::NaiveDate {
     let year = today - chrono::Duration::days(WELLNESS_DAYS);
-    let fortnight = today - chrono::Duration::days(WELLNESS_REFRESH_DAYS);
-    let held = |day: &chrono::NaiveDate| {
-        stored.contains(day) || answered.is_some_and(|run| run.contains(*day))
-    };
-    let oldest = year
-        .iter_days()
-        .take_while(|day| *day < fortnight)
-        .find(|day| !held(day))
-        .unwrap_or(fortnight);
+    let oldest = first_unheld(stored, answered, year, today);
     let owed = owed_from.and_then(|day| chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok());
     match owed {
         Some(day) if day < oldest => day.max(year),
@@ -5071,29 +5086,153 @@ fn wellness_oldest(
     }
 }
 
-/// The oldest day to ask wellness from and the run that request answers.
+/// The first day, from `start`, the fortnight's year does not hold: `start`
+/// itself when nothing is held, the fortnight when every day before it is.
+fn first_unheld(
+    stored: &BTreeSet<chrono::NaiveDate>,
+    answered: Option<AnsweredDays>,
+    start: chrono::NaiveDate,
+    today: chrono::NaiveDate,
+) -> chrono::NaiveDate {
+    let fortnight = today - chrono::Duration::days(WELLNESS_REFRESH_DAYS);
+    start
+        .iter_days()
+        .take_while(|day| *day < fortnight)
+        .find(|day| !day_held(stored, answered, *day))
+        .unwrap_or(fortnight)
+}
+
+fn day_held(
+    stored: &BTreeSet<chrono::NaiveDate>,
+    answered: Option<AnsweredDays>,
+    day: chrono::NaiveDate,
+) -> bool {
+    stored.contains(&day) || answered.is_some_and(|run| run.contains(day))
+}
+
+/// The year-long chunk of days older than the held window that is still
+/// owed, newest first, as its first and last day. `None` when the library's
+/// oldest ride (`floor`) lies inside the year, or every day back to it is held.
+///
+/// The window is held through the fortnight and back through every day a
+/// stored row or the answered run covers; the chunk is the year below the
+/// oldest day that run reaches, cut at `floor`.
+fn wellness_chunk(
+    stored: &BTreeSet<chrono::NaiveDate>,
+    answered: Option<AnsweredDays>,
+    floor: Option<chrono::NaiveDate>,
+    today: chrono::NaiveDate,
+) -> Option<(chrono::NaiveDate, chrono::NaiveDate)> {
+    let year = today - chrono::Duration::days(WELLNESS_DAYS);
+    let floor = floor.filter(|floor| *floor < year)?;
+    let fortnight = today - chrono::Duration::days(WELLNESS_REFRESH_DAYS);
+    if first_unheld(stored, answered, year, today) < fortnight {
+        return None;
+    }
+    let mut reach = year;
+    while reach > floor && day_held(stored, answered, reach - chrono::Duration::days(1)) {
+        reach -= chrono::Duration::days(1);
+    }
+    (reach > floor).then(|| {
+        (
+            (reach - chrono::Duration::days(WELLNESS_DAYS)).max(floor),
+            reach - chrono::Duration::days(1),
+        )
+    })
+}
+
+/// The days to ask wellness for and the run that request answers: its first
+/// day, its last day and the run.
+///
+/// Normally the last day is today. When the stored year is whole and the
+/// library's rides (`floor`) reach further back, it is the year-long chunk
+/// below the held days, so one response stays the size the year's is.
 ///
 /// A forced sync ignores the recorded run: upstream can fill a day after it
 /// answered empty for it, and the run would otherwise hold that day as asked
-/// for ever. The request then starts at the first day no stored row covers,
-/// and the run it records replaces the old one.
+/// for ever. The request then starts at the first day, back to `floor`, that
+/// no stored row covers, and the run it records replaces the old one.
 fn wellness_request(
     stored: &BTreeSet<chrono::NaiveDate>,
     answered: Option<AnsweredDays>,
     owed_from: Option<&str>,
+    floor: Option<chrono::NaiveDate>,
     today: chrono::NaiveDate,
     force: bool,
-) -> (chrono::NaiveDate, AnsweredDays) {
+) -> (chrono::NaiveDate, chrono::NaiveDate, AnsweredDays) {
     let answered = answered.filter(|_| !force);
-    let oldest = wellness_oldest(stored, answered, owed_from, today);
-    (oldest, answered_after(stored, answered, oldest, today))
+    if !force && let Some((from, through)) = wellness_chunk(stored, answered, floor, today) {
+        return (from, through, answered_after(stored, answered, from, today));
+    }
+    let oldest = match floor.filter(|_| force) {
+        Some(floor) if floor < today - chrono::Duration::days(WELLNESS_DAYS) => {
+            let held = first_unheld(stored, None, floor, today);
+            let owed = wellness_oldest(stored, None, owed_from, today);
+            held.min(owed)
+        }
+        _ => wellness_oldest(stored, answered, owed_from, today),
+    };
+    (
+        oldest,
+        today,
+        answered_after(stored, answered, oldest, today),
+    )
 }
 
-/// The days of the trailing year the device holds wellness for, read off the
-/// write lock. Empty when the read fails, which asks the whole year again
-/// rather than trusting rows nothing could see.
-fn stored_wellness_dates(today: chrono::NaiveDate) -> BTreeSet<chrono::NaiveDate> {
-    let oldest = (today - chrono::Duration::days(WELLNESS_DAYS)).to_string();
+/// Ask wellness until the days the library's rides reach are held: the chunks
+/// below the stored year, newest first, then the request the default sync
+/// makes. Each answered chunk is recorded before the next is asked, so a
+/// cancelled or failed run keeps what it stored and the next one resumes.
+async fn sync_wellness_to_floor(
+    install: u64,
+    source: &impl Source,
+    athlete_id: &str,
+    owed_from: Option<&str>,
+    floor: Option<chrono::NaiveDate>,
+    force: bool,
+    cancelled: &impl Fn() -> bool,
+) -> Result<(), NetError> {
+    let today = chrono::Local::now().date_naive();
+    for _ in 0..WELLNESS_CHUNKS_MAX {
+        let stored = stored_wellness_dates(today, floor);
+        let answered = answered_wellness(athlete_id);
+        let (oldest, newest, answering) =
+            wellness_request(&stored, answered, owed_from, floor, today, force);
+        sync_wellness_through(install, source, oldest, newest, Some(answering)).await?;
+        if newest >= today || cancelled() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// The most chunks one sync asks, so a run that records nothing cannot loop.
+const WELLNESS_CHUNKS_MAX: usize = 60;
+
+/// The day of the oldest ride the library stores, the floor wellness is held
+/// back to. `None` with no rides or when the read fails.
+fn oldest_stored_ride_day() -> Option<chrono::NaiveDate> {
+    with_reader(|conn| {
+        crate::persistence::activities::pooled::oldest_ride_day(conn)
+            .map_err(|e| log::warn!("[Sync] oldest ride read failed: {e}"))
+            .ok()
+            .flatten()
+    })
+    .ok()
+    .flatten()
+    .and_then(|day| chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok())
+}
+
+/// The days of the window the device holds wellness for, from the older of
+/// the trailing year and `floor`, read off the write lock. Empty when the read
+/// fails, which asks the whole year again rather than trusting rows nothing
+/// could see.
+fn stored_wellness_dates(
+    today: chrono::NaiveDate,
+    floor: Option<chrono::NaiveDate>,
+) -> BTreeSet<chrono::NaiveDate> {
+    let year = today - chrono::Duration::days(WELLNESS_DAYS);
+    let oldest = floor.map_or(year, |floor| floor.min(year)).to_string();
     let newest = today.to_string();
     let dates = with_reader(|conn| {
         crate::persistence::wellness::pooled::dates_between(conn, &oldest, &newest)
@@ -5117,8 +5256,20 @@ async fn sync_wellness(
     oldest: chrono::NaiveDate,
     answered: Option<AnsweredDays>,
 ) -> Result<(), NetError> {
+    let newest = chrono::Local::now().date_naive();
+    sync_wellness_through(install, source, oldest, newest, answered).await
+}
+
+/// Persist wellness for `oldest` through `newest`, then record `answered`.
+async fn sync_wellness_through(
+    install: u64,
+    source: &impl Source,
+    oldest: chrono::NaiveDate,
+    newest: chrono::NaiveDate,
+    answered: Option<AnsweredDays>,
+) -> Result<(), NetError> {
     let answered = answered.map(|run| run.encode(source.account()));
-    sync_wellness_window(install, source, oldest, SYNC_REQUEST, answered).await
+    sync_wellness_window(install, source, oldest, newest, SYNC_REQUEST, answered).await
 }
 
 /// The targeted wellness pull: the trailing `days` on the interactive lane,
@@ -5130,7 +5281,8 @@ pub(crate) async fn refresh_wellness(
     days: i64,
 ) -> Result<(), NetError> {
     let oldest = chrono::Local::now().date_naive() - chrono::Duration::days(days);
-    sync_wellness_window(install, source, oldest, PROFILE_SLICE, None).await
+    let newest = chrono::Local::now().date_naive();
+    sync_wellness_window(install, source, oldest, newest, PROFILE_SLICE, None).await
 }
 
 /// Persist wellness from `oldest` through today, typed columns plus the
@@ -5143,10 +5295,10 @@ async fn sync_wellness_window(
     install: u64,
     source: &impl Source,
     oldest: chrono::NaiveDate,
+    newest: chrono::NaiveDate,
     dispatch: Dispatch,
     answered: Option<String>,
 ) -> Result<(), NetError> {
-    let newest = chrono::Local::now().date_naive();
     let days = source
         .wellness(&oldest.to_string(), &newest.to_string(), dispatch)
         .await?;

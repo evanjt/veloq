@@ -10,7 +10,7 @@ import { registerShortcuts } from '../shortcuts';
 import { useTranslation } from 'react-i18next';
 import { sectionPalette } from '@/theme/colors';
 
-import { clock, km } from '../format';
+import { attemptTime, km } from '../format';
 import { MapLayersPanel, useMapStyle } from '../map/MapControls';
 import { RoutesMap } from '../map/RoutesMap';
 import { useTableLabels } from '../tableLabels';
@@ -188,7 +188,7 @@ function ListColumn({
             header: t('connectPage.routes.bestTime'),
             numeric: true,
             defaultHidden: true,
-            cell: (row: Row) => clock(row.bestTime),
+            cell: (row: Row) => (row.bestTime === null ? null : attemptTime(row.bestTime)),
           },
         ]),
     {

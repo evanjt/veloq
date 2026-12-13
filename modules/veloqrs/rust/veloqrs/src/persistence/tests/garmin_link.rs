@@ -411,3 +411,75 @@ fn a_candidate_naming_the_id_is_the_match_and_a_second_naming_it_is_ambiguous() 
     let one_listed_twice = [candidate("i1", Some(7)), candidate("i1", Some(7))];
     assert_eq!(resolve(7, &one_listed_twice), Matched::One("i1".into()));
 }
+
+/// Scenario: a Garmin original no intervals.icu activity holds, the athlete's
+/// upload switch on, and a sync that has completed. The Garmin update is not
+/// chosen in the experimental row: absent, switched off, or switched on under a
+/// master switch that is off.
+/// Expected behaviour: nothing is offered for upload until the row names the
+/// Garmin update on, and then the original is offered.
+#[test]
+fn an_original_is_offered_for_upload_only_once_the_garmin_update_is_chosen() {
+    let (dir, mut engine) = engine();
+    let key = store_original(&dir, &mut engine, GARMIN_ID);
+    engine.set_setting("veloq-garmin-upload", "true").unwrap();
+    engine
+        .set_setting(
+            crate::persistence::settings::settings_keys::SYNC_LAST_SUCCESS_AT,
+            "2026-03-14T10:00:00Z",
+        )
+        .unwrap();
+
+    assert!(engine.garmin_uploads_owed().unwrap().is_empty(), "no row");
+    for row in [
+        r#"{"features":{"garminUpdate":false}}"#,
+        r#"{"enabled":false,"features":{"garminUpdate":true}}"#,
+    ] {
+        engine.set_setting("veloq-experimental", row).unwrap();
+        assert!(engine.garmin_uploads_owed().unwrap().is_empty(), "{row}");
+    }
+
+    engine
+        .set_setting(
+            "veloq-experimental",
+            r#"{"features":{"garminUpdate":true}}"#,
+        )
+        .unwrap();
+    let owed: Vec<String> = engine
+        .garmin_uploads_owed()
+        .unwrap()
+        .into_iter()
+        .map(|offer| offer.key)
+        .collect();
+    assert_eq!(owed, vec![key]);
+}
+
+/// Scenario: a Garmin original is pulled while the athlete's upload switch and
+/// the Garmin update choice vary.
+/// Expected behaviour: it is kept for upload only when the switch is on and the
+/// Garmin update is chosen, so an upload never writes under an unchosen update.
+#[test]
+fn a_pulled_original_is_kept_for_upload_only_when_the_switch_is_on_and_the_update_chosen() {
+    let (_dir, engine) = engine();
+    let kept = |engine: &PersistentEngine| keeps_originals_for_upload(&engine.db).unwrap();
+
+    assert!(!kept(&engine), "no rows");
+    engine.set_setting("veloq-garmin-upload", "true").unwrap();
+    assert!(!kept(&engine), "switch on, update not chosen");
+    engine
+        .set_setting(
+            "veloq-experimental",
+            r#"{"enabled":false,"features":{"garminUpdate":true}}"#,
+        )
+        .unwrap();
+    assert!(!kept(&engine), "update chosen under a master that is off");
+    engine
+        .set_setting(
+            "veloq-experimental",
+            r#"{"features":{"garminUpdate":true}}"#,
+        )
+        .unwrap();
+    assert!(kept(&engine), "switch on and update chosen");
+    engine.set_setting("veloq-garmin-upload", "false").unwrap();
+    assert!(!kept(&engine), "switch off");
+}

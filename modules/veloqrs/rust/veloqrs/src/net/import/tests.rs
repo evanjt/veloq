@@ -674,6 +674,18 @@ fn only_one_import_runs_at_a_time() {
     assert!(claim().is_some());
 }
 
+/// Scenario: the Garmin pull holds the writer claim when an import starts.
+///
+/// Expected behaviour: the import is refused, and starts once the pull ends.
+#[test]
+fn an_import_is_refused_while_the_garmin_pull_holds_the_claim() {
+    let _serial = crate::test_globals::serial_global_state();
+    let pull = crate::net::writer::claim(crate::net::writer::Holder::GarminPull).expect("free");
+    assert!(claim().is_none());
+    drop(pull);
+    assert!(claim().is_some());
+}
+
 /// Scenario: the screen polls an import that is running, then one that ended,
 /// and asks for a second import and a cancel in between.
 ///

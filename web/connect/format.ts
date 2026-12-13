@@ -69,7 +69,7 @@ export const metresOfDistance = (value: number) =>
 /** The unit distances are written in. */
 export const distanceUnit = () => (units === 'imperial' ? 'mi' : 'km');
 
-export function clock(seconds: number | null | undefined) {
+export function totalClock(seconds: number | null | undefined) {
   if (seconds == null) return null;
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
@@ -115,6 +115,19 @@ export function elapsed(milliseconds: number) {
   const m = Math.floor((total % 3600) / 60);
   const s = String(total % 60).padStart(2, '0');
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+/** Megabytes (10^6 bytes) to one decimal in the page's locale, without the unit. */
+export const megabytes = (bytes: number) => oneDecimal(bytes / 1_000_000);
+
+/** A span for a chart axis: seconds, then `m:ss`, then `h mm min`; a rounded second carries up. */
+export function axisDuration(seconds: number): string {
+  const total = Math.round(seconds);
+  if (total >= 3600) {
+    const minutes = Math.floor((total % 3600) / 60);
+    return `${Math.floor(total / 3600)} h ${String(minutes).padStart(2, '0')} min`;
+  }
+  return total >= 60 ? attemptTime(total) : `${total} s`;
 }
 
 /** A transfer rate: whole bytes under a kilobyte, then kilobytes to one place. */

@@ -1,0 +1,571 @@
+//! The activity census: what intervals.icu lists, track fetch outcomes and refusals, and reconciling the library against it.
+
+use super::*;
+
+/// The days the tracks given up on span, inclusive, after Retry now asked for
+/// them again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReopenedTracks {
+    pub oldest: String,
+    pub newest: String,
+}
+
+/// The `fetched_sync_date` a download writes for a row whose upstream version
+/// is `version`: the version itself, or `''` when upstream names none. Every
+/// writer of the mark builds it here, and `CENSUS_ROW_CHANGED` compares against
+/// the same form. NULL stays the never-marked test that the readers make first,
+/// so a row whose version is NULL cannot be marked with NULL.
+pub(crate) fn census_fetch_mark(version: &str) -> String {
+    format!("COALESCE({version}, '')")
+}
+
+// Both fragments refer to the activity_census alias `c`.
+pub(super) static CENSUS_ROW_CHANGED: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "c.fetched_sync_date IS NOT {}",
+        census_fetch_mark("c.icu_sync_date")
+    )
+});
+
+/// The version of the activity upstream now names for a `gps_tracks` row
+/// under the alias `gps_tracks`, read from the census under either of the
+/// row's ids. NULL when the census holds no row for it.
+pub(super) const CENSUS_VERSION_OF_TRACK: &str = "SELECT c.icu_sync_date FROM activity_census c \
+     WHERE c.intervals_id IN (gps_tracks.activity_id, \
+           (SELECT a.intervals_id FROM activities a WHERE a.id = gps_tracks.activity_id)) \
+     LIMIT 1";
+
+/// Put back in both download queues every settled or withheld answer whose
+/// activity the census now names at another version. The one place a version
+/// moves is a census write, so each of those runs this in its own transaction
+/// and the next pass finds the activity owed.
+pub(in crate::persistence) fn reopen_changed_answers(conn: &rusqlite::Connection) -> SqlResult<()> {
+    reopen_changed_elevation_on(conn)?;
+    super::super::streams::reopen_changed_streams_on(conn)?;
+    Ok(())
+}
+
+pub(in crate::persistence) fn detail_body_present(raw: &str) -> String {
+    format!("json_valid({raw}) AND COALESCE(json_extract({raw}, '$.icu_athlete_id'), '') != ''")
+}
+
+/// A census row whose track was refused for good at the version the census
+/// still names. An edit upstream moves `icu_sync_date` off the recorded one,
+/// which retires the refusal. Refers to the alias `c`.
+pub(super) const CENSUS_TRACK_REFUSED: &str =
+    "c.track_refusal IS NOT NULL AND c.track_refused_sync_date IS c.icu_sync_date";
+
+/// Settled runs a track may fail before the engine gives up on it. A run is
+/// settled when the download ended on a server answer rather than on a lost
+/// network or a cancel.
+pub const TRACK_FAILURE_LIMIT: u32 = 3;
+
+/// A census row whose track failed `TRACK_FAILURE_LIMIT` settled runs at the
+/// version the census still names. An edit upstream moves `icu_sync_date` off
+/// the recorded one, which retires the mark. Refers to the alias `c`.
+pub(super) static CENSUS_TRACK_UNAVAILABLE: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "c.track_fetch_failures >= {TRACK_FAILURE_LIMIT}
+         AND c.track_failed_sync_date IS c.icu_sync_date"
+    )
+});
+
+/// A track no sync asks for or reports: refused for good, or unavailable.
+pub(super) static CENSUS_TRACK_SETTLED_OUT: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "({CENSUS_TRACK_REFUSED}) OR ({})",
+        *CENSUS_TRACK_UNAVAILABLE
+    )
+});
+
+/// A census row whose track is on the device, filed under either of its ids.
+/// Refers to the alias `c`.
+pub(super) const CENSUS_TRACK_STORED: &str = "EXISTS (
+         SELECT 1 FROM gps_tracks g
+         WHERE g.activity_id = c.intervals_id
+            OR g.activity_id = (SELECT a.id FROM activities a
+                                WHERE a.intervals_id = c.intervals_id))";
+
+/// An `activity_metrics` row, under the alias `m`, whose track the census says
+/// is upstream and that no refusal or run of failures has settled out: the GPS
+/// download still owes it. Holds only for a row with no stored track.
+///
+/// A library seeded without a census, as the demo is, has no row to ask, so
+/// the stored body's own `stream_types` says the track exists: a body listing
+/// `latlng` with no census row at all still owes it.
+// The census key leads with the athlete, so the lookup names every athlete
+// the census holds rather than scanning the table once per row.
+pub(crate) static METRICS_TRACK_OWED: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "(EXISTS (
+             SELECT 1 FROM activity_census c
+             WHERE c.athlete_id IN (SELECT DISTINCT athlete_id FROM activity_census)
+               AND c.intervals_id IN (m.activity_id,
+                                      (SELECT b.intervals_id
+                                       FROM activity_bodies b
+                                       WHERE b.activity_id = m.activity_id))
+               AND c.has_latlng = 1
+               AND NOT ({settled_out})
+               AND NOT {stored})
+         OR (NOT EXISTS (
+                 SELECT 1 FROM activity_census c
+                 WHERE c.intervals_id IN (m.activity_id,
+                                          (SELECT b.intervals_id
+                                           FROM activity_bodies b
+                                           WHERE b.activity_id = m.activity_id)))
+             AND EXISTS (
+                 SELECT 1 FROM activity_bodies ab,
+                              json_each(CASE WHEN json_valid(ab.raw) THEN ab.raw END,
+                                        '$.stream_types') st
+                 WHERE ab.activity_id = m.activity_id
+                   AND st.value = 'latlng')))",
+        settled_out = CENSUS_TRACK_SETTLED_OUT.as_str(),
+        stored = CENSUS_TRACK_STORED,
+    )
+});
+
+/// Why a track can never be stored from what the server returned.
+///
+/// Only the two refusals that are final: a failed fetch is not one, and is
+/// not representable here, so it cannot be recorded by mistake.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrackRefusalKind {
+    /// The response carried no `latlng` series.
+    NoTrack,
+    /// The series is under two storable points.
+    TooShort,
+}
+
+impl TrackRefusalKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            TrackRefusalKind::NoTrack => "no_track",
+            TrackRefusalKind::TooShort => "too_short",
+        }
+    }
+}
+
+pub(super) static CENSUS_ROW_OWED: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "c.fetched_sync_date IS NULL
+     OR {changed}
+     OR NOT EXISTS (
+          SELECT 1 FROM activity_bodies b
+          WHERE b.activity_id = c.intervals_id
+             OR b.intervals_id = c.intervals_id
+             OR b.activity_id = (SELECT a.id FROM activities a
+                                 WHERE a.intervals_id = c.intervals_id))",
+        changed = CENSUS_ROW_CHANGED.as_str()
+    )
+});
+
+impl PersistentEngine {
+    /// Record the census: what intervals.icu says this athlete's history
+    /// holds, keyed on the athlete so a second sign-in never reads the first
+    /// one's coverage.
+    ///
+    /// The pull spans all history in one request, so an id the new census does
+    /// not carry is gone upstream and its row goes with it: a row left behind
+    /// would answer "already there" for an activity that no longer exists. An
+    /// empty census is refused for the same reason `reconcile_against_census`
+    /// refuses one, a failed request and an emptied account being
+    /// indistinguishable here.
+    ///
+    /// `fetched_sync_date` is not upstream's to say and survives the rewrite.
+    /// It records the version this device came away with, so clearing it made
+    /// every window owe its download again after any sync: `window_is_covered`
+    /// answered false everywhere, the feed re-downloaded pages it held, and
+    /// every chart said "not downloaded yet" over a library that was fully
+    /// downloaded. An id that leaves the account and returns is a new download
+    /// either way, because its row went with the id.
+    ///
+    /// Written as an upsert that touches a row only when an upstream field
+    /// moved, then a delete of the athlete's rows whose ids the pull did not
+    /// carry. The pull is the whole history on every sync and nearly all of it
+    /// is unchanged, so rewriting every row to move a stamp cost one write per
+    /// activity under the write lock for nothing. `census_at` moves only with
+    /// the row, so it reads as when upstream last changed it here. Returns the
+    /// transaction's result.
+    pub fn record_activity_census(
+        &mut self,
+        athlete_id: &str,
+        entries: &[ActivityCensusEntry],
+    ) -> SqlResult<()> {
+        if athlete_id.is_empty() || entries.is_empty() {
+            return Ok(());
+        }
+        let ids = serde_json::to_string(&entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>())
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        let tx = self.db.transaction()?;
+        let written = (|| -> SqlResult<()> {
+            {
+                let mut stmt = tx.prepare(
+                    "INSERT INTO activity_census
+                         (athlete_id, intervals_id, start_date_local, created, icu_sync_date,
+                          has_latlng, has_series)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                     ON CONFLICT(athlete_id, intervals_id) DO UPDATE SET
+                         start_date_local = excluded.start_date_local,
+                         created = excluded.created,
+                         icu_sync_date = excluded.icu_sync_date,
+                         has_latlng = excluded.has_latlng,
+                         has_series = excluded.has_series,
+                         census_at = datetime('now')
+                     WHERE activity_census.start_date_local IS NOT excluded.start_date_local
+                        OR activity_census.created IS NOT excluded.created
+                        OR activity_census.icu_sync_date IS NOT excluded.icu_sync_date
+                        OR activity_census.has_latlng IS NOT excluded.has_latlng
+                        OR activity_census.has_series IS NOT excluded.has_series",
+                )?;
+                for entry in entries {
+                    stmt.execute(params![
+                        athlete_id,
+                        entry.id,
+                        entry.start_date_local,
+                        entry.created,
+                        entry.icu_sync_date,
+                        entry.has_latlng,
+                        entry.has_series,
+                    ])?;
+                }
+            }
+            tx.execute(
+                "DELETE FROM activity_census
+                 WHERE athlete_id = ?1
+                   AND intervals_id NOT IN (SELECT value FROM json_each(?2))",
+                params![athlete_id, ids],
+            )?;
+            reopen_changed_answers(&tx)?;
+            Ok(())
+        })();
+        written?;
+        tx.commit()
+    }
+
+    /// Remember the tracks refused for good, against the version the census
+    /// names now. An id the census does not carry for this athlete is ignored:
+    /// there is no row to hold the refusal, and nothing would ask for it.
+    pub fn record_track_refusals(
+        &self,
+        athlete_id: &str,
+        refusals: &[(String, TrackRefusalKind)],
+    ) -> SqlResult<()> {
+        if athlete_id.is_empty() || refusals.is_empty() {
+            return Ok(());
+        }
+        let tx = self.db.unchecked_transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "UPDATE activity_census
+                 SET track_refusal = ?3, track_refused_sync_date = icu_sync_date
+                 WHERE athlete_id = ?1 AND intervals_id = ?2",
+            )?;
+            for (id, kind) in refusals {
+                stmt.execute(params![athlete_id, id, kind.as_str()])?;
+            }
+        }
+        tx.commit()
+    }
+
+    /// The activities whose track the engine refused for good and whose
+    /// upstream version has not moved since. Asking the server again returns
+    /// the same stream, so none of these is a fetch candidate.
+    pub fn refused_track_ids(&self, athlete_id: &str) -> Vec<String> {
+        pooled::refused_track_ids(&self.db, athlete_id)
+    }
+
+    /// Count the settled runs of each failed track against the version the
+    /// census names now, and clear the count of each that landed. An id the
+    /// census does not carry for this athlete is ignored.
+    pub fn record_track_fetch_outcomes(
+        &self,
+        athlete_id: &str,
+        landed: &[String],
+        failed: &[String],
+    ) -> SqlResult<()> {
+        if athlete_id.is_empty() || (landed.is_empty() && failed.is_empty()) {
+            return Ok(());
+        }
+        let tx = self.db.unchecked_transaction()?;
+        {
+            let mut clear = tx.prepare(
+                "UPDATE activity_census
+                 SET track_fetch_failures = 0, track_failed_sync_date = NULL
+                 WHERE athlete_id = ?1 AND intervals_id = ?2 AND track_fetch_failures != 0",
+            )?;
+            for id in landed {
+                clear.execute(params![athlete_id, id])?;
+            }
+            let mut bump = tx.prepare(
+                "UPDATE activity_census
+                 SET track_fetch_failures =
+                         CASE WHEN track_failed_sync_date IS icu_sync_date
+                              THEN track_fetch_failures + 1 ELSE 1 END,
+                     track_failed_sync_date = icu_sync_date
+                 WHERE athlete_id = ?1 AND intervals_id = ?2",
+            )?;
+            for id in failed {
+                bump.execute(params![athlete_id, id])?;
+            }
+        }
+        tx.commit()
+    }
+
+    /// Ask again for every track the engine gave up on, on the athlete's
+    /// request. The census row's failure count and mark are cleared and the
+    /// track's job row, which carries its attempts and backoff, is dropped, so
+    /// the next pass owes it and asks the server as for a track never tried.
+    /// A track refused for good stays refused: the server would answer the
+    /// same. `None` when no athlete is signed in or nothing was reopened.
+    pub fn reopen_given_up_tracks(&self) -> SqlResult<Option<ReopenedTracks>> {
+        let Some(athlete_id) = self
+            .get_setting(super::super::settings_keys::ATHLETE_ID)?
+            .filter(|id| !id.is_empty())
+        else {
+            return Ok(None);
+        };
+        let tx = self.db.unchecked_transaction()?;
+        let reopened: Vec<(String, Option<String>)> = {
+            let mut stmt = tx.prepare(&format!(
+                "SELECT c.intervals_id, c.start_date_local FROM activity_census c
+                 WHERE c.athlete_id = ?1 AND ({unavailable}) AND NOT ({refused})",
+                unavailable = CENSUS_TRACK_UNAVAILABLE.as_str(),
+                refused = CENSUS_TRACK_REFUSED,
+            ))?;
+            stmt.query_map(params![athlete_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<SqlResult<_>>()?
+        };
+        {
+            let mut clear = tx.prepare(
+                "UPDATE activity_census
+                 SET track_fetch_failures = 0, track_failed_sync_date = NULL
+                 WHERE athlete_id = ?1 AND intervals_id = ?2",
+            )?;
+            let mut forget = tx.prepare("DELETE FROM job_attempts WHERE key = ?1")?;
+            for (id, _) in &reopened {
+                clear.execute(params![athlete_id, id])?;
+                forget.execute(params![crate::objects::tracks::track_key(id).as_str()])?;
+            }
+        }
+        tx.commit()?;
+        let days = || {
+            reopened
+                .iter()
+                .filter_map(|(_, start)| start.as_deref().and_then(|s| s.get(..10)))
+        };
+        let (Some(oldest), Some(newest)) = (days().min(), days().max()) else {
+            return Ok(None);
+        };
+        Ok(Some(ReopenedTracks {
+            oldest: oldest.to_string(),
+            newest: newest.to_string(),
+        }))
+    }
+
+    /// The tracks a GPS pass still owes for an athlete between two local
+    /// days, inclusive, newest first. See `pooled::gps_fetch_candidates`.
+    pub fn gps_fetch_candidates(
+        &self,
+        athlete_id: &str,
+        oldest: &str,
+        newest: &str,
+    ) -> Vec<crate::ffi::ActivitySportMapping> {
+        pooled::gps_fetch_candidates(&self.db, athlete_id, oldest, newest)
+    }
+
+    /// The activities whose track failed the limit of settled runs and whose
+    /// upstream version has not moved since. Not fetch candidates.
+    pub fn unavailable_track_ids(&self, athlete_id: &str) -> Vec<String> {
+        pooled::unavailable_track_ids(&self.db, athlete_id)
+    }
+
+    /// The tracks the engine has given up on, newest first. See
+    /// `pooled::given_up_tracks`.
+    pub fn given_up_tracks(&self, athlete_id: &str) -> crate::FfiGivenUpTracks {
+        pooled::given_up_tracks(&self.db, athlete_id)
+    }
+
+    /// The census as last recorded for an athlete.
+    pub fn activity_census(&self, athlete_id: &str) -> Vec<ActivityCensusEntry> {
+        let mut stmt = match self.db.prepare(
+            "SELECT intervals_id, start_date_local, created, icu_sync_date, has_latlng,
+                    has_series
+             FROM activity_census WHERE athlete_id = ?",
+        ) {
+            Ok(stmt) => stmt,
+            Err(e) => {
+                log::warn!("veloqrs: [census] coverage read failed: {}", e);
+                return Vec::new();
+            }
+        };
+        let rows = stmt.query_map(params![athlete_id], |row| {
+            Ok(ActivityCensusEntry {
+                id: row.get(0)?,
+                start_date_local: row.get(1)?,
+                created: row.get(2)?,
+                icu_sync_date: row.get(3)?,
+                has_latlng: row.get(4)?,
+                has_series: row.get(5)?,
+            })
+        });
+        match rows {
+            Ok(rows) => rows.flatten().collect(),
+            Err(e) => {
+                log::warn!("veloqrs: [census] coverage read failed: {}", e);
+                Vec::new()
+            }
+        }
+    }
+
+    /// Ids this athlete's sync wrote, as the server names them, paired with
+    /// the local key.
+    ///
+    /// Every stored activity is one, track or not. The track store is the
+    /// only writer of `activities`, so a trainer ride, a swim or strength work
+    /// has metrics and a body and no row there. Its key is the server's id,
+    /// unless the device minted it and its upload's id sits on its body.
+    ///
+    /// Scoped four ways, and each one is a library wiped if it is dropped. A
+    /// row with no `intervals_id`, or a key minted here whose body carries
+    /// none, was never upstream as far as this library knows, so the server
+    /// not naming it says nothing: `origin::intervals_upstream` answering
+    /// None. The ingest stores NULL for such a key, so the first arm needs no
+    /// prefix test and the trackless arm binds both prefixes. Demo rows are
+    /// out, whatever id they carry, though `intervals_upstream` names them:
+    /// they are seeded on the device and no census carries them, so comparing
+    /// one would delete it. A row dated after `newest` is one the census could
+    /// not have named. And the comparison is against the server's own id,
+    /// never against the key, or a row the device minted would read as
+    /// deleted the moment it was stored.
+    pub fn census_candidates(&self, newest: &str) -> Vec<(String, String)> {
+        let mut stmt = match self.db.prepare(
+            "SELECT a.id, a.intervals_id FROM activities a
+             LEFT JOIN activity_bodies b ON b.activity_id = a.id
+             LEFT JOIN activity_metrics m ON m.activity_id = a.id
+             WHERE a.intervals_id IS NOT NULL
+               AND a.intervals_id NOT LIKE 'demo-%'
+               AND a.id NOT LIKE 'demo-%'
+               AND substr(a.id, 1, length(?3)) != ?3
+               AND (COALESCE(a.start_date, b.date, m.date) IS NULL
+                    OR date(COALESCE(a.start_date, b.date, m.date), 'unixepoch') <= date(?1))
+             UNION ALL
+             SELECT k.id, COALESCE(b.intervals_id, k.id)
+             FROM (SELECT activity_id AS id FROM activity_metrics
+                   UNION SELECT activity_id FROM activity_bodies) k
+             LEFT JOIN activity_bodies b ON b.activity_id = k.id
+             LEFT JOIN activity_metrics m ON m.activity_id = k.id
+             WHERE NOT EXISTS (SELECT 1 FROM activities a WHERE a.id = k.id)
+               AND ((substr(k.id, 1, length(?2)) != ?2 AND substr(k.id, 1, length(?3)) != ?3)
+                    OR b.intervals_id IS NOT NULL)
+               AND k.id NOT LIKE 'demo-%'
+               AND substr(k.id, 1, length(?3)) != ?3
+               AND (COALESCE(b.date, m.date) IS NULL
+                    OR date(COALESCE(b.date, m.date), 'unixepoch') <= date(?1))",
+        ) {
+            Ok(stmt) => stmt,
+            Err(e) => {
+                log::warn!("veloqrs: [census] candidate read failed: {}", e);
+                return Vec::new();
+            }
+        };
+        let rows = stmt.query_map(
+            params![newest, LOCAL_KEY_PREFIX, SOURCE_KEY_PREFIX],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        );
+        match rows {
+            Ok(rows) => rows.flatten().collect(),
+            Err(e) => {
+                log::warn!("veloqrs: [census] candidate read failed: {}", e);
+                Vec::new()
+            }
+        }
+    }
+
+    /// Remove every stored activity the census does not carry, re-anchoring
+    /// any section that pointed at one first. Returns the local keys removed.
+    ///
+    /// **`upstream` must be a census that succeeded whole.** A truncated or
+    /// empty list is indistinguishable from an athlete who deleted everything,
+    /// and a blind difference then wipes the library, so an empty one removes
+    /// nothing and says so.
+    pub fn reconcile_against_census(&mut self, upstream: &[String], newest: &str) -> Vec<String> {
+        if upstream.is_empty() {
+            log::info!("veloqrs: [census] empty census, nothing reconciled");
+            return Vec::new();
+        }
+        let named: std::collections::HashSet<&str> = upstream.iter().map(String::as_str).collect();
+        let vanished: Vec<String> = self
+            .census_candidates(newest)
+            .into_iter()
+            .filter(|(_, intervals_id)| !named.contains(intervals_id.as_str()))
+            .map(|(key, _)| key)
+            .collect();
+        self.forget_returned_departures(&vanished);
+        if vanished.is_empty() {
+            return Vec::new();
+        }
+
+        let mut removed = Vec::with_capacity(vanished.len());
+        let mut swept: Vec<Bounds> = Vec::new();
+        for key in vanished {
+            if !self.release_section_references(&key, None) {
+                // A section's only visit was this activity, so there is
+                // nothing to re-cut against. The row is protected and the
+                // delete is skipped. The server's curves no longer carry it,
+                // so its sport is stamped, once for the departure rather than
+                // once per census.
+                log::info!(
+                    "veloqrs: [census] {} left upstream but a section has no other member, kept",
+                    key
+                );
+                if let Err(e) = self.stamp_kept_departure(&key) {
+                    log::warn!(
+                        "veloqrs: [census] curve stamp for kept {} failed: {}",
+                        key,
+                        e
+                    );
+                }
+                continue;
+            }
+            match self.remove_departed_activity(&key) {
+                Ok(bounds) => {
+                    if let Some(bounds) = bounds {
+                        swept.push(bounds);
+                    }
+                    removed.push(key);
+                }
+                Err(e) => log::warn!("veloqrs: [census] removal of {} failed: {}", key, e),
+            }
+        }
+        // One sweep for the whole reconcile rather than one per activity: this
+        // loop runs inside a single engine hold, and a thread apiece would each
+        // overwrite the cancel token of the one before it.
+        self.sweep_tiles_for(swept, "activities removed by the census");
+        if !removed.is_empty() {
+            log::info!(
+                "veloqrs: [census] {} activities left intervals.icu and were removed",
+                removed.len()
+            );
+        }
+        removed
+    }
+
+    /// Sections whose current line is sliced from this activity, through the
+    /// custom anchor or the representative triple a detected section carries.
+    /// Old geometry versions cut from it are not listed: they are kept
+    /// readable by `materialise_geometry_cut_from`, not by moving a section.
+    pub fn sections_anchored_to(&self, activity_id: &str) -> Vec<String> {
+        let mut stmt = match self.db.prepare(
+            "SELECT id FROM sections
+             WHERE source_activity_id = ?1 OR representative_activity_id = ?1",
+        ) {
+            Ok(stmt) => stmt,
+            Err(_) => return Vec::new(),
+        };
+        let rows = stmt.query_map(params![activity_id], |row| row.get::<_, String>(0));
+        match rows {
+            Ok(rows) => rows.flatten().collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+}

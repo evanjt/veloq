@@ -315,16 +315,20 @@ pub struct FfiWellnessSource {
     pub self_report: bool,
 }
 
+/// The kinds with a wellness writer and whether each serves self-report, in
+/// the order their label wins. The order is a subsequence of the vitals order
+/// the values resolve in (`wellness_resolve::PRECEDENCE`).
+pub(crate) const SERVING: [(FfiSourceKind, bool); 3] = [
+    (FfiSourceKind::Intervals, true),
+    (FfiSourceKind::Garmin, false),
+    (FfiSourceKind::AppleHealth, false),
+];
+
 /// The one owner of which kinds serve wellness, in the order they win when
 /// several are connected, and whether each serves self-report. A Garmin key
 /// and the phone's Apple Health store serve vitals and no self-report. Files
 /// and recorded rides carry none.
 pub fn wellness_source(conn: &Connection) -> rusqlite::Result<FfiWellnessSource> {
-    const SERVING: [(FfiSourceKind, bool); 3] = [
-        (FfiSourceKind::Intervals, true),
-        (FfiSourceKind::Garmin, false),
-        (FfiSourceKind::AppleHealth, false),
-    ];
     for (kind, self_report) in SERVING {
         if is_enabled(conn, kind)? {
             return Ok(FfiWellnessSource {
@@ -342,7 +346,8 @@ pub fn wellness_source(conn: &Connection) -> rusqlite::Result<FfiWellnessSource>
 }
 
 /// Place a source a record backup carried. The library's own row wins: what
-/// this device says about a source is newer than any backup of it.
+/// this device says about a source is newer than any backup of it. A removed
+/// source keeps the time it was removed, and a record without one stamps now.
 pub(crate) fn place(conn: &Connection, source: &PlacedSource<'_>) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT OR IGNORE INTO library_sources
@@ -357,7 +362,11 @@ pub(crate) fn place(conn: &Connection, source: &PlacedSource<'_>) -> rusqlite::R
             if source.enabled {
                 None
             } else {
-                Some(source.added_at)
+                Some(
+                    source
+                        .removed_at
+                        .unwrap_or_else(|| chrono::Utc::now().timestamp()),
+                )
             },
         ],
     )?;
@@ -373,6 +382,9 @@ pub(crate) struct PlacedSource<'a> {
     pub account_ref: Option<&'a str>,
     pub enabled: bool,
     pub added_at: i64,
+    /// When the source was removed, carried from the record. Read only when
+    /// `enabled` is false.
+    pub removed_at: Option<i64>,
 }
 
 #[cfg(test)]

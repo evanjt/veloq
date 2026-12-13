@@ -1211,19 +1211,12 @@ fn rebuild_daily_eftp(conn: &Connection, added: &[i64]) -> SqlResult<()> {
     Ok(())
 }
 
-/// Put `eftp` into the day's wellness body as its cycling `sportInfo` entry,
-/// leaving everything else in the body and the row as it is.
-fn write_daily_eftp(conn: &Connection, date: &str, eftp: f64) -> SqlResult<()> {
-    let stored: Option<Option<String>> = conn
-        .query_row(
-            "SELECT raw FROM wellness WHERE date = ?1",
-            params![date],
-            |row| row.get(0),
-        )
-        .optional()?;
+/// The day's wellness body with `eftp` set as its cycling `sportInfo` entry,
+/// every other key kept. `None` when the body already carries a cycling entry
+/// the server served, which stays as it is.
+pub(crate) fn body_with_local_eftp(stored: Option<&str>, eftp: f64) -> Option<String> {
     let mut body: Value = stored
-        .flatten()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .and_then(|raw| serde_json::from_str(raw).ok())
         .filter(Value::is_object)
         .unwrap_or_else(|| json!({}));
     let served = body
@@ -1238,7 +1231,7 @@ fn write_daily_eftp(conn: &Connection, date: &str, eftp: f64) -> SqlResult<()> {
             })
         });
     if served {
-        return Ok(());
+        return None;
     }
     let entries = body
         .as_object_mut()
@@ -1259,10 +1252,26 @@ fn write_daily_eftp(conn: &Connection, date: &str, eftp: f64) -> SqlResult<()> {
         .collect();
     entries.push(json!({"type": "Ride", "eftp": eftp.round(), ENTRY_MARK: SOURCE_LOCAL}));
     body["sportInfo"] = Value::Array(entries);
+    Some(body.to_string())
+}
+
+/// Put `eftp` into the day's wellness body as its cycling `sportInfo` entry,
+/// leaving everything else in the body and the row as it is.
+fn write_daily_eftp(conn: &Connection, date: &str, eftp: f64) -> SqlResult<()> {
+    let stored: Option<Option<String>> = conn
+        .query_row(
+            "SELECT raw FROM wellness WHERE date = ?1",
+            params![date],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(raw) = body_with_local_eftp(stored.flatten().as_deref(), eftp) else {
+        return Ok(());
+    };
     conn.execute(
         "INSERT INTO wellness (date, raw, updated_at) VALUES (?1, ?2, strftime('%s', 'now'))
          ON CONFLICT(date) DO UPDATE SET raw = excluded.raw, updated_at = excluded.updated_at",
-        params![date, body.to_string()],
+        params![date, raw],
     )?;
     Ok(())
 }
@@ -1271,11 +1280,15 @@ fn write_daily_eftp(conn: &Connection, date: &str, eftp: f64) -> SqlResult<()> {
 /// not yet summarised, then rewrite the library curves and the daily eFTP they
 /// move. Does nothing in a library that holds anything from intervals.icu.
 pub(crate) fn refresh(conn: &Connection, now: i64) -> SqlResult<()> {
+    refresh_with(conn, now, false)
+}
+
+fn refresh_with(conn: &Connection, now: i64, aged: bool) -> SqlResult<()> {
     if !is_garmin_only(conn)? {
         return Ok(());
     }
     let added = summarise_new_rides(conn)?;
-    if added.is_empty() {
+    if added.is_empty() && !aged {
         return Ok(());
     }
     rebuild_library_curves(conn, now)?;
@@ -1288,6 +1301,45 @@ pub(crate) fn refresh(conn: &Connection, now: i64) -> SqlResult<()> {
             now_wall_seconds: now + (local.now_wall_seconds - local.now_seconds),
         },
     )
+}
+
+/// Whether a day has passed since the library was last folded: the newest day
+/// of the fitness series is before `today`, or a window curve was built on an
+/// earlier day and so may hold a best from a ride that has since left it. Two
+/// reads, no fold.
+fn day_is_owed(conn: &Connection, now: i64, today: &str) -> SqlResult<bool> {
+    let series_end: Option<String> = conn.query_row(
+        "SELECT MAX(date) FROM wellness WHERE source = ?1",
+        params![super::fitness_series::SOURCE_VELOQ],
+        |row| row.get(0),
+    )?;
+    if series_end.is_some_and(|end| end.as_str() < today) {
+        return Ok(true);
+    }
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM curve_bodies
+                        WHERE source = ?1 AND gap = 0 AND days != ?2
+                          AND updated_at / ?3 < ?4 / ?3)",
+        params![SOURCE_LOCAL, ALL_TIME_CURVE_DAYS, DAY_S, now],
+        |row| row.get(0),
+    )
+}
+
+/// Roll a library with no account over to the day `now` (wall-clock epoch
+/// seconds) names: refold the fitness series from its last day through today
+/// and rebuild the window curves against today. `true` when it had a day to
+/// roll, so a second call on the same day does nothing.
+pub(crate) fn settle_day(conn: &Connection, now: i64) -> SqlResult<bool> {
+    if !is_garmin_only(conn)? {
+        return Ok(false);
+    }
+    let today = local_stamp(now)[..10].to_string();
+    if !day_is_owed(conn, now, &today)? {
+        return Ok(false);
+    }
+    refresh_with(conn, now, true)?;
+    super::fitness_series::refresh(conn, &today)?;
+    Ok(true)
 }
 
 #[cfg(test)]

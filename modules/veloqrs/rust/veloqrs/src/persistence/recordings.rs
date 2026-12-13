@@ -81,6 +81,57 @@ pub struct FfiRecordingEntry {
     pub rpe_sent: bool,
 }
 
+/// The `source` a phone recording's original is kept under.
+pub(crate) const RECORDING_SOURCE: &str = "recording";
+
+/// Keep the FIT file at `fit_path` as the original of the ride `key`.
+fn keep_fit_file(db: &Connection, id: &str, fit_path: &str, key: &str) {
+    let Some(path) = crate::net::upload_recording::recording_file(fit_path) else {
+        return;
+    };
+    let kept = std::fs::read(&path)
+        .map_err(|e| e.to_string())
+        .and_then(|bytes| {
+            super::originals::keep_original(
+                db,
+                key,
+                RECORDING_SOURCE,
+                "fit",
+                &bytes,
+                chrono::Utc::now().timestamp(),
+            )
+            .map_err(|e| e.to_string())
+        });
+    if let Err(error) = kept {
+        log::warn!("veloqrs: [recordings] {id}: FIT not kept: {error}");
+    }
+}
+
+/// Keep the FIT of every phone recording whose ride holds no original, which
+/// is a recording saved before its file was kept. A pack run calls this before
+/// it lists the rides, so the file travels with the ride it made.
+pub(crate) fn keep_unkept_recording_fits(db: &Connection) -> SqlResult<()> {
+    let mut statement = db.prepare(
+        "SELECT r.id, r.fit_path, r.engine_activity_id FROM recordings r
+         WHERE r.kind = 'fit' AND r.fit_path <> '' AND r.engine_activity_id IS NOT NULL
+           AND EXISTS (SELECT 1 FROM activities a WHERE a.id = r.engine_activity_id)
+           AND NOT EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = r.engine_activity_id)",
+    )?;
+    let owed = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
+    for (id, fit_path, key) in owed {
+        keep_fit_file(db, &id, &fit_path, &key);
+    }
+    Ok(())
+}
+
 /// The key a recording's library row is written under before the upload gives
 /// it an id.
 pub fn provisional_activity_id(recording_id: &str) -> String {
@@ -537,8 +588,25 @@ impl PersistentEngine {
                 i64::from(entry.rpe_sent),
             ],
         )?;
+        if changed > 0 {
+            self.keep_recording_fit(entry);
+        }
         crate::net::connectivity::nudge();
         Ok(changed > 0)
+    }
+
+    /// Keep the FIT a phone recording was saved with as the original of its
+    /// ride, so a pack seals it and a restore can send it again. The file on
+    /// disk stays the one the upload streams from; this is the second copy.
+    /// A manual entry has no file, a Garmin ride's original is kept by its
+    /// ingest, and a file that cannot be read is logged and left to the disk.
+    fn keep_recording_fit(&self, entry: &FfiRecordingEntry) {
+        if entry.kind != "fit" {
+            return;
+        }
+        if let Some(key) = entry.engine_activity_id.as_deref() {
+            keep_fit_file(&self.db, &entry.id, &entry.fit_path, key);
+        }
     }
 
     /// Every recording, newest first.

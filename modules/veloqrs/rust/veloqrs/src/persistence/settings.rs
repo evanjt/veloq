@@ -44,6 +44,10 @@ pub mod settings_keys {
     /// Whether a Garmin original no intervals.icu activity holds is uploaded
     /// to intervals.icu (`"true"`). Off unless the athlete switched it on.
     pub const GARMIN_UPLOAD: &str = "veloq-garmin-upload";
+    /// The experimental choices the athlete made, as JSON written by the
+    /// front end. Read through `garmin_writes_chosen`, which holds the rule for
+    /// what a Garmin write to intervals.icu needs from it.
+    pub const EXPERIMENTAL: &str = "veloq-experimental";
     /// Whether a strength session's upload carries a plain-text summary of its
     /// sets in the description. On unless `"0"`.
     pub const STRENGTH_SUMMARY: &str = "veloq-strength-summary";
@@ -165,6 +169,17 @@ pub mod settings_keys {
     /// intervals.icu, as a decimal string. It belongs to the library that
     /// downloaded, so a clear takes it, and a backup does not carry it.
     pub const HELD_BACK_IN_LAST_DOWNLOAD: &str = "sync.held_back_in_last_download";
+
+    /// The anchor of the last Apple Health page stored, and the first
+    /// wellness day not yet read. Both name this install's place in the
+    /// phone's health store, so they are left out of a backup and not placed
+    /// by a restore, and the next read starts from the store's own history.
+    pub const APPLE_HEALTH_ANCHOR: &str = "apple_health.anchor";
+    pub const APPLE_HEALTH_WELLNESS_READ_FROM: &str = "apple_health.wellness_read_from";
+    /// The changes token and the last stored session start of the Health
+    /// Connect read, as JSON. It names this install's place in the phone's
+    /// health store, so it is left out of a backup and not placed by a restore.
+    pub const HEALTH_CONNECT_SYNC_STATE: &str = "health_connect_sync_state";
 
     /// The notification templates for the locale JavaScript last resolved,
     /// with the locale tag beside them, as one JSON blob. A push handler

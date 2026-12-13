@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import { CurveSet, type SetLine } from '../charts/CurveSet';
 import { compareLineColour } from '../charts/colours';
-import { DISTANCE_TICKS, DURATION_TICKS } from '../charts/scale';
+import { DISTANCE_TICKS, DURATION_TICKS, durationAxisFormat } from '../charts/scale';
 import {
   KIND_SPORTS,
   addWindow,
@@ -30,7 +30,7 @@ import {
   type Refusal,
 } from '../curves';
 import { settledNow } from '../fitness';
-import { clock, dayText, groupedNumber } from '../format';
+import { attemptTime, dayText, groupedNumber } from '../format';
 import { Preview } from '../ObjectPreview';
 import { periodLabel } from '../period';
 import { go } from '../router';
@@ -54,7 +54,7 @@ const distanceText = (metres: number) => (metres >= 1000 ? `${metres / 1000} km`
 
 /** The text of a checkpoint figure: watts, beats a minute, or the time taken for a distance. */
 function effortText(kind: CurveKind, effort: FfiBestEffort): string {
-  if (kind === 'pace') return effort.time === null ? '' : (clock(effort.time) ?? '');
+  if (kind === 'pace') return effort.time === null ? '' : attemptTime(effort.time);
   if (effort.value === null) return '';
   return `${groupedNumber(Math.round(effort.value))} ${kind === 'power' ? 'W' : 'bpm'}`;
 }
@@ -233,14 +233,14 @@ function Body(props: {
       ? {
           ticks: DISTANCE_TICKS,
           xFormat: distanceText,
-          yFormat: (value: number) => clock(value) ?? '',
+          yFormat: attemptTime,
           xTitle: `${t('connectPage.facts.distance')} (m)`,
           yTitle: t('connectPage.facts.time'),
           yUnit: { kind: 'duration' as const },
         }
       : {
           ticks: DURATION_TICKS,
-          xFormat: (value: number) => clock(value) ?? '',
+          xFormat: durationAxisFormat(DURATION_TICKS),
           yFormat: (value: number) => String(Math.round(value)),
           xTitle: t('connectPage.fitness.axisDuration'),
           yTitle:

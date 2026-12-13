@@ -39,7 +39,7 @@ import {
 } from '../calendarPage';
 import { useCalendar, type CalendarRead } from '../calendarReads';
 import { saveText } from '../download';
-import { clock, dayTextOf, km, monthTitleOf, weekdayOf } from '../format';
+import { totalClock, dayTextOf, km, monthTitleOf, weekdayOf } from '../format';
 import { localDay } from '../insightsPage';
 import { useSportName } from '../names';
 
@@ -275,7 +275,7 @@ function CalendarPane({
         planned: t('connectPage.calendar.planned'),
         day: dayTextOf,
         sport: sportName,
-        time: (seconds) => clock(seconds) ?? '',
+        time: (seconds) => totalClock(seconds) ?? '',
         distance: (metres) => km(metres) ?? '',
       })
     );
@@ -593,7 +593,10 @@ function WeekCell({ week }: { week: CalendarWeek | null }) {
       ) : (
         <>
           <span className="calendar-week-line">
-            {t('connectPage.weekTotal', { time: clock(stats.totalDuration), count: stats.count })}
+            {t('connectPage.weekTotal', {
+              time: totalClock(stats.totalDuration),
+              count: stats.count,
+            })}
           </span>
           <span className="calendar-week-line">{km(stats.totalDistance)}</span>
           <span className="calendar-week-line">
@@ -604,7 +607,7 @@ function WeekCell({ week }: { week: CalendarWeek | null }) {
       {planned ? (
         <span className="calendar-week-line calendar-week-planned">
           {t('connectPage.calendar.weekPlanned', {
-            time: clock(planned.time),
+            time: totalClock(planned.time),
             load: Math.round(planned.load),
           })}
         </span>

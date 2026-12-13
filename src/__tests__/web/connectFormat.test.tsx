@@ -7,8 +7,11 @@ import {
   dayTextOf,
   localDateTime,
   km,
+  axisDuration,
+  megabytes,
+  setUnitSystem,
 } from '../../../web/connect/format';
-import { clock } from '../../../web/connect/pages/FitnessPane';
+import { comparisonFigures } from '../../../web/connect/pages/FitnessPane';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { FeedPage } from '../../../web/connect/pages/Feed';
 import { parse } from '../../../web/connect/router';
@@ -304,10 +307,48 @@ describe('connectFormat', () => {
 
     describe('the fitness curve axis duration', () => {
       it('names the unit of every part: seconds, minutes and seconds, then hours and minutes', () => {
-        expect(clock(45)).toBe('45 s');
-        expect(clock(75)).toBe('1:15');
-        expect(clock(3600)).toBe('1 h 00 min');
-        expect(clock(4980)).toBe('1 h 23 min');
+        expect(axisDuration(45)).toBe('45 s');
+        expect(axisDuration(75)).toBe('1:15');
+        expect(axisDuration(3600)).toBe('1 h 00 min');
+        expect(axisDuration(4980)).toBe('1 h 23 min');
+      });
+
+      it('carries a rounded second into the next unit rather than writing 60', () => {
+        expect(axisDuration(119.6)).toBe('2:00');
+        expect(axisDuration(59.6)).toBe('1:00');
+        expect(axisDuration(3599.6)).toBe('1 h 00 min');
+      });
+    });
+
+    describe('the season comparison figures', () => {
+      afterEach(() => setUnitSystem('metric'));
+      const period = (totalDuration: number, totalDistance: number) =>
+        ({ totalDuration, totalDistance, totalTss: 0 }) as never;
+      const figures = () =>
+        comparisonFigures(
+          { currentStats: period(119.6, 12000), previousStats: period(0, 0) } as never,
+          'vs',
+          (key) => key
+        );
+
+      it('writes the time without a sixty-second minute', () => {
+        expect(figures()[0]?.[1]).toBe('2:00');
+      });
+
+      it('writes the distance in the phone unit system', () => {
+        expect(figures()[1]?.[1]).toBe('12.0 km');
+        setUnitSystem('imperial');
+        expect(figures()[1]?.[1]).toBe('7.5 mi');
+      });
+    });
+
+    describe('megabytes', () => {
+      afterEach(() => setNumberLocale('en-GB'));
+
+      it('writes one decimal in the page locale', () => {
+        expect(megabytes(12_340_000)).toBe('12.3');
+        setNumberLocale('de-DE');
+        expect(megabytes(12_340_000)).toBe('12,3');
       });
     });
 

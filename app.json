@@ -133,7 +133,6 @@
         }
       ],
       "./src/plugins/with-app-groups",
-      "./src/plugins/with-ios-health",
       "./src/plugins/with-android-widget",
       "./src/plugins/with-ios-widget",
       "./src/plugins/with-ios-push-extension",
@@ -190,7 +189,6 @@
       ],
       "expo-web-browser",
       "expo-secure-store",
-      "react-native-iap",
       [
         "expo-notifications",
         {

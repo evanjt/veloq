@@ -40,7 +40,15 @@ import {
 } from '../ui';
 import { PageHeader } from '../ui/PageHeader';
 import { PeriodPicker } from '../ui/PeriodPicker';
-import { dayText, dayTextOf, metricUnits, paceText, plainNumber } from '../format';
+import {
+  axisDuration as clock,
+  dayText,
+  dayTextOf,
+  km as distance,
+  metricUnits,
+  paceText,
+  plainNumber,
+} from '../format';
 import { widerPeriod } from '../fitness';
 import { trailingDays } from '../period';
 import type { ReadState } from '../query';
@@ -381,13 +389,6 @@ function ThresholdLanesPanel({
   );
 }
 
-export const clock = (seconds: number) =>
-  seconds >= 3600
-    ? `${Math.floor(seconds / 3600)} h ${String(Math.floor((seconds % 3600) / 60)).padStart(2, '0')} min`
-    : seconds >= 60
-      ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`
-      : `${Math.round(seconds)} s`;
-
 /** The ride each span's aerobic decoupling was read from, one row a span. */
 function DecouplingPanel({ data, wider }: { data: Screen } & Widen) {
   const { t } = useTranslation();
@@ -559,12 +560,12 @@ export function LoadDots({
   );
 }
 
-const km = (metres: number) => `${(metres / 1000).toFixed(0)} km`;
+const km = (metres: number) => distance(metres) ?? '';
 
 type Comparison = Screen['seasonYear'];
 
 /** One period's time, distance and load, each against the same measure of its comparison. */
-function comparisonFigures(
+export function comparisonFigures(
   data: Comparison,
   vs: string,
   t: (

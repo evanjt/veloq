@@ -26,6 +26,7 @@ use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 use super::PersistentEngine;
 use super::origin::{garmin_id_named, garmin_id_of_source_key};
 use super::ride_identity::{Existing, RideIdentity, existing_ride_for};
+use crate::net::garmin_auto_swap::garmin_writes_chosen;
 use crate::net::intervals::wire::ActivityRecord;
 
 /// How far from the original's start a stored copy is searched for by Garmin
@@ -336,6 +337,25 @@ pub fn link_incoming_files(
     conn: &Connection,
     unclaimed: &[IncomingActivity<'_>],
 ) -> SqlResult<Vec<(String, String)>> {
+    link_by_ride(conn, unclaimed, unclaimed_file_row)
+}
+
+/// Link the page's activities to the unuploaded phone recordings and health
+/// sessions that hold the same ride, by the rule [`link_incoming_files`] uses.
+/// It runs after the file rule, so a ride a file already took is not looked
+/// for again. A claimed row keeps its holders and gains the intervals.icu one.
+pub fn link_incoming_unuploaded(
+    conn: &Connection,
+    unclaimed: &[IncomingActivity<'_>],
+) -> SqlResult<Vec<(String, String)>> {
+    link_by_ride(conn, unclaimed, unclaimed_recording_row)
+}
+
+fn link_by_ride(
+    conn: &Connection,
+    unclaimed: &[IncomingActivity<'_>],
+    claimable: fn(&Connection, &str) -> SqlResult<bool>,
+) -> SqlResult<Vec<(String, String)>> {
     let mut proposals: Vec<(&str, String)> = Vec::new();
     for entry in unclaimed {
         let Some(sport) = sport_of(entry.raw) else {
@@ -349,7 +369,7 @@ pub fn link_incoming_files(
             sport,
         };
         match existing_ride_for(conn, &identity)? {
-            Existing::One(key) if unclaimed_file_row(conn, &key)? => {
+            Existing::One(key) if claimable(conn, &key)? => {
                 proposals.push((entry.upstream_id, key));
             }
             Existing::Ambiguous(keys) => {
@@ -400,6 +420,25 @@ fn unclaimed_file_row(conn: &Connection, key: &str) -> SqlResult<bool> {
     )
 }
 
+/// Whether `key` is a phone recording or a health session that no intervals.icu
+/// id is stored for and no intervals.icu holder names. Files and Garmin
+/// originals have their own rules and are not claimed by this one.
+fn unclaimed_recording_row(conn: &Connection, key: &str) -> SqlResult<bool> {
+    use super::origin::{FILE_KEY_PREFIX, GARMIN_KEY_PREFIX, LOCAL_KEY_PREFIX, SOURCE_KEY_PREFIX};
+    let own_rule = key.starts_with(FILE_KEY_PREFIX) || key.starts_with(GARMIN_KEY_PREFIX);
+    let class = key.starts_with(LOCAL_KEY_PREFIX) || key.starts_with(SOURCE_KEY_PREFIX);
+    if own_rule || !class {
+        return Ok(false);
+    }
+    conn.query_row(
+        "SELECT NOT EXISTS (SELECT 1 FROM activities WHERE id = ?1 AND intervals_id IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM activity_bodies WHERE activity_id = ?1 AND intervals_id IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM ride_sources WHERE activity_id = ?1 AND kind = ?2)",
+        params![key, super::ride_sources::INTERVALS],
+        |row| row.get(0),
+    )
+}
+
 /// What linking one stored original did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Linked {
@@ -418,15 +457,27 @@ pub enum Linked {
     To(String),
 }
 
+/// Whether a Garmin original is kept for upload: the athlete switched the
+/// upload on, and chose the Garmin update, since an upload writes to
+/// intervals.icu. The one reader of both rows for the pull and the schedule.
+pub(crate) fn keeps_originals_for_upload(conn: &Connection) -> SqlResult<bool> {
+    use super::settings::{setting_from, settings_keys};
+    let on = setting_from(conn, settings_keys::GARMIN_UPLOAD)?.as_deref() == Some("true");
+    let chosen = garmin_writes_chosen(setting_from(conn, settings_keys::EXPERIMENTAL)?.as_deref());
+    Ok(on && chosen)
+}
+
 impl PersistentEngine {
     /// The Garmin originals that join the upload schedule: those no
     /// intervals.icu activity holds, when the athlete has switched the upload
-    /// on and a sync has completed, so a copy the first sync would have
-    /// brought is never raced. Originals already queued are left out.
+    /// on and chose the Garmin update, and a sync has completed, so a copy the
+    /// first sync would have brought is never raced. Originals already queued
+    /// are left out.
     pub fn garmin_uploads_owed(&self) -> SqlResult<Vec<UploadOffer>> {
         use super::settings::{setting_from, settings_keys};
-        let on = setting_from(&self.db, settings_keys::GARMIN_UPLOAD)?.as_deref() == Some("true");
-        if !on || setting_from(&self.db, settings_keys::SYNC_LAST_SUCCESS_AT)?.is_none() {
+        if !keeps_originals_for_upload(&self.db)?
+            || setting_from(&self.db, settings_keys::SYNC_LAST_SUCCESS_AT)?.is_none()
+        {
             return Ok(Vec::new());
         }
         let mut out = Vec::new();

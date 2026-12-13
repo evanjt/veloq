@@ -1332,6 +1332,7 @@ pub(super) fn insights_data_at(
                 Some(held) if days_ago < held.days_ago => {
                     held.best_time = record.best_time;
                     held.days_ago = days_ago;
+                    held.achieved_date = record.activity_date.0 as f64;
                     held.traversal_count = super::section_traversals(&perf.records);
                     held.standing_count = standing.standing_count;
                     held.percentile_faster = standing.percentile_faster;
@@ -1354,6 +1355,7 @@ pub(super) fn insights_data_at(
                     section_name: s.name.clone().unwrap_or_else(|| "Section".to_string()),
                     best_time: record.best_time,
                     days_ago,
+                    achieved_date: record.activity_date.0 as f64,
                     sport_type: sport.clone(),
                     // This sport's passes, not the section's. `perf` is
                     // already filtered to the sport the record was set

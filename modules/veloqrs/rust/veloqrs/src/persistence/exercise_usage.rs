@@ -228,6 +228,14 @@ pub(crate) fn rebuild(conn: &Connection) -> SqlResult<()> {
     Ok(())
 }
 
+/// Rebuild every table built from the strength sets: the use, follower and
+/// signature rows. A session's day is its activity's date, so this runs once
+/// the metrics of restored rides are in place.
+pub(crate) fn rebuild_all(conn: &Connection) -> SqlResult<()> {
+    rebuild(conn)?;
+    super::strength_signature::rebuild(conn)
+}
+
 /// Every exercise the athlete has done, most relevant first. The table holds a
 /// row per exercise done, a few hundred at most, so the ageing to `now` and the
 /// sort happen here.

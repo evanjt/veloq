@@ -46,6 +46,27 @@
 //!   a sign-out does not take it, because the files it names stay on the disk
 //!   either way and the ride they hold has reached no server.
 //!
+//! A backup the athlete configures carries three scopes, and `SCOPES` below
+//! says which one each table it carries belongs to. The rule that decides it:
+//!
+//! - `Wellness`: a measurement of the athlete's body or recovery that is not
+//!   taken during an activity: the `wellness` table, the hand-set weight and
+//!   resting heart rate rows of `athlete_thresholds`, and `athlete_profile`.
+//! - `Activity`: anything measured during an activity or computed by a server
+//!   from one: the activities and every table keyed by one, tracks, streams,
+//!   curves, recorded strength sessions with their exercises, sets, groups,
+//!   rests and heart rate, and the planned workout bodies.
+//! - `Metadata`: what the athlete decided about the library: names, sections,
+//!   intents, history, pins, forced matches, exclusions, numbers, hidden
+//!   activities, edits, labels, saved views, sources, zone bounds, the training
+//!   thresholds, exercise corrections, saved strength workouts and the
+//!   athlete-written part of recordings.
+//!
+//! Every `Record` and `Mirror` table declares a scope, and so does each other
+//! table a record backup names, for its record part. `Derived`, `Identity` and
+//! `Meta` tables declare none unless they are named there. A table whose rows
+//! split between scopes declares the split as a row predicate.
+//!
 //! `Meta` and `Device` are the two classes that survive a logout, less the
 //! settings `clear()` takes because they name the library it held.
 
@@ -744,6 +765,170 @@ static TABLES: &[Table] = &[
     ).feeds(&[item(Series, "activity_id")]),
     t("wellness", Mirror, "the wellness rows intervals.icu holds").feeds(&[item(Wellness, "date")]),
 ];
+
+/// What a backup scope holds. The athlete picks which of them a backup carries,
+/// and wellness is never kept with the metadata.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BackupScope {
+    /// What the athlete decided about the library.
+    Metadata,
+    /// What was measured during an activity, or computed by a server from one.
+    Activity,
+    /// A measurement of the athlete's body or recovery taken outside an activity.
+    Wellness,
+}
+
+impl BackupScope {
+    /// Every scope, in the order a backup writes them.
+    pub const ALL: [BackupScope; 3] = [
+        BackupScope::Metadata,
+        BackupScope::Activity,
+        BackupScope::Wellness,
+    ];
+}
+
+/// `BackupScope` on the wire. The order is the contract: append, never
+/// reorder. The discriminants start at one so no member is falsy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+#[repr(u8)]
+pub enum FfiBackupScope {
+    Metadata = 1,
+    Activity = 2,
+    Wellness = 3,
+}
+
+impl From<BackupScope> for FfiBackupScope {
+    fn from(scope: BackupScope) -> Self {
+        match scope {
+            BackupScope::Metadata => FfiBackupScope::Metadata,
+            BackupScope::Activity => FfiBackupScope::Activity,
+            BackupScope::Wellness => FfiBackupScope::Wellness,
+        }
+    }
+}
+
+impl From<FfiBackupScope> for BackupScope {
+    fn from(scope: FfiBackupScope) -> Self {
+        match scope {
+            FfiBackupScope::Metadata => BackupScope::Metadata,
+            FfiBackupScope::Activity => BackupScope::Activity,
+            FfiBackupScope::Wellness => BackupScope::Wellness,
+        }
+    }
+}
+
+/// Where the rows of one table go.
+pub enum Scoping {
+    /// Every row the backup carries from the table is in this scope.
+    Whole(BackupScope),
+    /// The rows divide: each entry is a scope and an SQL condition over the
+    /// table's own columns that holds for the rows in it. The entries
+    /// partition the table.
+    Split(&'static [(BackupScope, &'static str)]),
+}
+
+use BackupScope::{Activity, Metadata};
+
+const SAVED_SESSION: &str = "session_id IN (SELECT id FROM strength_sessions WHERE kind = 'saved')";
+const RECORDED_SESSION: &str =
+    "session_id NOT IN (SELECT id FROM strength_sessions WHERE kind = 'saved')";
+
+/// The scope of every `Record` and `Mirror` table and of each other table a
+/// record backup names, in the order of `TABLES`.
+static SCOPES: &[(&str, Scoping)] = &[
+    ("activity_census", Scoping::Whole(Activity)),
+    ("activities", Scoping::Whole(Activity)),
+    ("activity_bodies", Scoping::Whole(Activity)),
+    ("activity_streams", Scoping::Whole(Activity)),
+    ("athlete_profile", Scoping::Whole(BackupScope::Wellness)),
+    ("calendar_event_bodies", Scoping::Whole(Activity)),
+    ("curve_bodies", Scoping::Whole(Activity)),
+    ("exercise_sets", Scoping::Whole(Activity)),
+    ("swim_lengths", Scoping::Whole(Activity)),
+    ("pool_swims", Scoping::Whole(Activity)),
+    ("eftp_changes", Scoping::Whole(Activity)),
+    ("gps_tracks", Scoping::Whole(Activity)),
+    ("interval_bodies", Scoping::Whole(Activity)),
+    ("pace_history", Scoping::Whole(Activity)),
+    ("sport_settings", Scoping::Whole(Metadata)),
+    ("stream_bodies", Scoping::Whole(Activity)),
+    ("time_streams", Scoping::Whole(Activity)),
+    ("wellness", Scoping::Whole(BackupScope::Wellness)),
+    ("recordings", Scoping::Whole(Metadata)),
+    ("heatmap_hidden_activities", Scoping::Whole(Metadata)),
+    ("activity_edits", Scoping::Whole(Metadata)),
+    ("activity_labels", Scoping::Whole(Metadata)),
+    ("library_sources", Scoping::Whole(Metadata)),
+    (
+        "athlete_thresholds",
+        Scoping::Split(&[
+            (Metadata, "field NOT IN ('weight_kg', 'resting_hr')"),
+            (
+                BackupScope::Wellness,
+                "field IN ('weight_kg', 'resting_hr')",
+            ),
+        ]),
+    ),
+    ("zone_settings", Scoping::Whole(Metadata)),
+    ("saved_views", Scoping::Whole(Metadata)),
+    ("exercise_set_corrections", Scoping::Whole(Metadata)),
+    ("route_names", Scoping::Whole(Metadata)),
+    ("route_numbers", Scoping::Whole(Metadata)),
+    ("section_activities", Scoping::Whole(Metadata)),
+    ("activity_matches", Scoping::Whole(Metadata)),
+    ("section_forced_matches", Scoping::Whole(Metadata)),
+    ("section_history", Scoping::Whole(Metadata)),
+    ("section_intents", Scoping::Whole(Metadata)),
+    ("section_numbers", Scoping::Whole(Metadata)),
+    ("section_pins", Scoping::Whole(Metadata)),
+    ("sections", Scoping::Whole(Metadata)),
+    ("settings", Scoping::Whole(Metadata)),
+    (
+        "strength_sessions",
+        Scoping::Split(&[(Metadata, "kind = 'saved'"), (Activity, "kind != 'saved'")]),
+    ),
+    (
+        "strength_session_exercises",
+        Scoping::Split(&[(Metadata, SAVED_SESSION), (Activity, RECORDED_SESSION)]),
+    ),
+    (
+        "strength_session_sets",
+        Scoping::Split(&[(Metadata, SAVED_SESSION), (Activity, RECORDED_SESSION)]),
+    ),
+    (
+        "strength_session_groups",
+        Scoping::Split(&[(Metadata, SAVED_SESSION), (Activity, RECORDED_SESSION)]),
+    ),
+    ("strength_session_rests", Scoping::Whole(Activity)),
+    ("strength_session_heart_rate", Scoping::Whole(Activity)),
+];
+
+/// How a table divides between backup scopes, or `None` for a table that
+/// declares none.
+pub fn scoping_of(name: &str) -> Option<&'static Scoping> {
+    SCOPES.iter().find(|(n, _)| *n == name).map(|(_, s)| s)
+}
+
+/// The tables a record backup carries that hold rows of `scope`, each with
+/// the SQL condition naming those rows, in the order of `RECORD_TABLES`.
+pub fn record_rows_of(scope: BackupScope) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    for &(table, filter) in crate::persistence::record_backup::RECORD_TABLES {
+        match scoping_of(table) {
+            Some(Scoping::Whole(s)) if *s == scope => out.push((table, filter.to_string())),
+            Some(Scoping::Split(parts)) => {
+                for (s, condition) in *parts {
+                    if *s == scope {
+                        out.push((table, format!("({condition}) AND {filter}")));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
 
 /// Every declaration, in schema order.
 pub fn declared_tables() -> &'static [Table] {

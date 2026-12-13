@@ -64,6 +64,11 @@ export type ReviewSaveEffects = {
   /** The library entry created on the first attempt; retries reuse it. */
   savedEntry: { current: RecordingLibraryEntry | null };
   uploadPolicy: () => UploadPolicy;
+  /** Whether the athlete has answered where recordings go. */
+  autoUploadAsked: () => boolean;
+  /** Asks where recordings go and resolves with the answer. */
+  askAutoUpload: () => Promise<boolean>;
+  setAutoUpload: (enabled: boolean) => void;
 
   markSavedToLibrary: (owner: string, startTime: number) => void;
   resetSession: () => void;
@@ -203,9 +208,18 @@ export async function saveReviewedRecording(
     effects.setCanRetry(true);
     effects.setUploading(false);
   };
-  effects.begin();
   try {
-    const { uploadable, staysOnDevice, withoutScope, sourceId } = effects.uploadPolicy();
+    let policy = effects.uploadPolicy();
+    // The first ride saved to a library that can upload asks where recordings go, and the
+    // answer governs this ride as well. A library with nowhere to send a ride is never asked.
+    if (!policy.staysOnDevice && !effects.autoUploadAsked()) {
+      const enabled = await effects.askAutoUpload();
+      effects.setAutoUpload(enabled);
+      if (!stillCurrent()) return;
+      policy = effects.uploadPolicy();
+    }
+    effects.begin();
+    const { uploadable, staysOnDevice, withoutScope, sourceId } = policy;
 
     if (!savedEntry.current && isManual) {
       // A manual entry is a row like any other: saved first, posted second,

@@ -160,13 +160,34 @@ const LINE_COLUMNS: &[(&str, &str, &str)] = &[
 /// not listed here travels whole.
 ///
 /// A recording's file paths name a disk the restored phone does not have, and
-/// its upload state and retry count describe this phone's queue, so only the
-/// athlete's own columns and the keys that name the ride travel.
+/// its retry count describes this phone's queue, so only the athlete's own
+/// columns, the keys that name the ride, the figures its row lists and the
+/// upload state travel. The state tells a restore whether the ride still owes
+/// its upload. A manual entry's body is read from its file into
+/// `manual_body`, since the file does not travel.
 const RECORD_COLUMNS: &[(&str, &str)] = &[(
     "recordings",
     "id, athlete_id, kind, activity_type, start_time, name, notes, rpe, paired_event_id, \
-     intervals_activity_id",
+     intervals_activity_id, upload_status, duration_seconds, distance_meters, elevation_gain, \
+     avg_heartrate, streams_path",
 )];
+
+/// Replace a recording row's `streams_path` with the body it names, for a
+/// manual entry whose file can be read.
+fn carry_manual_body(values: &mut Map<String, Value>) {
+    let path = values.remove("streams_path");
+    if string(values, "kind") != Some("manual") {
+        return;
+    }
+    let body = path
+        .as_ref()
+        .and_then(Value::as_str)
+        .and_then(crate::net::upload_recording::recording_file)
+        .and_then(|file| std::fs::read_to_string(file).ok());
+    if let Some(body) = body {
+        values.insert("manual_body".to_string(), Value::String(body));
+    }
+}
 
 fn rows(db: &Connection, table: &str, filter: &str) -> Result<Vec<RecordRow>, String> {
     if !table_exists(db, table).map_err(|e| e.to_string())? {
@@ -215,6 +236,9 @@ fn rows(db: &Connection, table: &str, filter: &str) -> Result<Vec<RecordRow>, St
             }
             // A decoded blob wins over its JSON column; an undecodable blob leaves the JSON intact.
             values.extend(lines);
+            if table == "recordings" {
+                carry_manual_body(&mut values);
+            }
             Ok(RecordRow {
                 table: table.to_string(),
                 values,
@@ -534,6 +558,34 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     ("route_numbers", "route_id NOT LIKE 'restored:%'"),
 ];
 
+/// The stored columns a restore writes as its own time or order, not the value
+/// the backup held, with the reason. A column of a record table that is not
+/// listed here comes back as the backup carried it. The full-backup test holds
+/// each entry to the schema.
+#[cfg(test)]
+pub(crate) const RESTORE_REWRITES: &[(&str, &str, &str)] = &[
+    (
+        "saved_views",
+        "position",
+        "renumbered from 0 in the athlete's order, which a restore keeps",
+    ),
+    (
+        "settings",
+        "updated_at",
+        "stamped when this device stored the setting",
+    ),
+    (
+        "activity_streams",
+        "updated_at",
+        "stamped when this device stored the series, since the pack carries none",
+    ),
+    (
+        "interval_bodies",
+        "updated_at",
+        "stamped when this device stored the body, since the pack carries none",
+    ),
+];
+
 /// The internal settings a record backup carries: the athlete's choices that
 /// happen to sit behind the `__` prefix. Every other `__` key is this
 /// library's own state, so neither a backup writes it nor a restore places
@@ -581,7 +633,9 @@ const AUTOMATIC_LEFT_OUT: &[&str] = EXPORT_HOME;
 /// per-year counts are the server's answer, which the next sync writes again.
 /// The terrain cleanup flag, the What's New record, the support prompt's state
 /// and the usage record (days of use, a clean sync seen) are this install's own
-/// bookkeeping.
+/// bookkeeping. The Apple Health and Health Connect read cursors are its place
+/// in the phone's health store, which a restore onto another install cannot
+/// name.
 const DEVICE_SETTINGS: &[&str] = &[
     "veloq-upload-permission",
     super::settings_keys::SYNC_LAST_SUCCESS_AT,
@@ -592,6 +646,9 @@ const DEVICE_SETTINGS: &[&str] = &[
     "veloq-whats-new-seen",
     "veloq-support-store",
     "veloq-usage",
+    super::settings_keys::APPLE_HEALTH_ANCHOR,
+    super::settings_keys::APPLE_HEALTH_WELLNESS_READ_FROM,
+    super::settings_keys::HEALTH_CONNECT_SYNC_STATE,
     // The Garmin connector's choices belong to this device with its key.
     "veloq-garmin-feed",
     "veloq-garmin-upload",
@@ -601,10 +658,12 @@ const DEVICE_SETTINGS: &[&str] = &[
 /// and the restore both ask this, so a file the writer never produced cannot
 /// place a key the writer would have left out.
 pub(crate) fn is_record_setting(key: &str) -> bool {
-    // What the Garmin pull has fetched is the originals on this device.
+    // What the Garmin pull has fetched is the originals on this device, and a
+    // remembered check describes a file the swap kept on it.
     if DEVICE_SETTINGS.contains(&key)
         || crate::net::garmin::pull::SETTING_KEYS.contains(&key)
         || crate::net::garmin_auto_swap::SETTING_KEYS.contains(&key)
+        || key.starts_with(crate::net::garmin_swap::CHECK_KEY_PREFIX)
     {
         return false;
     }
@@ -1310,6 +1369,84 @@ mod tests {
         {
             assert!(!super::is_record_setting(key), "{key} travelled");
         }
+    }
+
+    /// The keys that say how far this install has read the phone's health
+    /// store, as the app writes them.
+    const HEALTH_READ_CURSORS: [&str; 3] = [
+        "apple_health.anchor",
+        "apple_health.wellness_read_from",
+        "health_connect_sync_state",
+    ];
+
+    /// Scenario: the athlete has read Apple Health and Health Connect on this
+    /// phone, turned on the Apple Health wellness read, then backs up.
+    /// Expected behaviour: the record carries the athlete's wellness choice
+    /// and none of the cursors, which name this install's place in the
+    /// phone's health store.
+    #[test]
+    fn the_health_read_cursors_stay_on_the_device() {
+        let from = crate::persistence::PersistentEngine::in_memory().unwrap();
+        for key in HEALTH_READ_CURSORS {
+            from.set_setting(key, "cursor").unwrap();
+        }
+        from.set_setting("apple_health.wellness_enabled", "true")
+            .unwrap();
+
+        let payload = collect_record_payload(&from.db).unwrap();
+        let carried: Vec<String> = payload
+            .entries
+            .iter()
+            .filter(|row| row.table == "settings")
+            .filter_map(|row| row.values.get("key").and_then(serde_json::Value::as_str))
+            .filter(|key| key.starts_with("apple_health.") || key.starts_with("health_connect"))
+            .map(str::to_string)
+            .collect();
+        assert_eq!(carried, ["apple_health.wellness_enabled"]);
+    }
+
+    /// Scenario: a record an earlier build wrote carries the health read
+    /// cursors of another phone, and is restored onto a new install.
+    /// Expected behaviour: the cursors are not placed, so the new install reads
+    /// the health store from its own start, and the wellness choice is placed.
+    #[test]
+    fn a_restore_places_no_health_read_cursor() {
+        let from = crate::persistence::PersistentEngine::in_memory().unwrap();
+        let mut payload = collect_record_payload(&from.db).unwrap();
+        let settings = HEALTH_READ_CURSORS
+            .into_iter()
+            .map(|key| (key, "cursor"))
+            .chain([("apple_health.wellness_enabled", "true")]);
+        for (key, value) in settings {
+            let mut values = serde_json::Map::new();
+            values.insert("key".into(), key.into());
+            values.insert("value".into(), value.into());
+            payload.entries.push(super::RecordRow {
+                table: "settings".into(),
+                values,
+                ground: None,
+            });
+        }
+
+        let mut to = crate::persistence::PersistentEngine::in_memory().unwrap();
+        to.restore_record_json(&serde_json::to_string(&payload).unwrap())
+            .unwrap();
+        for key in HEALTH_READ_CURSORS {
+            assert_eq!(to.get_setting(key).unwrap(), None, "{key} was placed");
+        }
+        assert_eq!(
+            to.get_setting("apple_health.wellness_enabled").unwrap(),
+            Some("true".to_string())
+        );
+    }
+
+    /// Scenario: the athlete swapped Garmin's file into a ride on this phone,
+    /// which keeps a check of it.
+    /// Expected behaviour: the check names a file this device kept, so no
+    /// record carries it.
+    #[test]
+    fn a_remembered_garmin_check_stays_on_the_device() {
+        assert!(!super::is_record_setting("garmin_check.a1"));
     }
 
     /// Scenario: the athlete switched off the iCloud destination and the
@@ -2335,6 +2472,7 @@ mod tests {
 
     #[test]
     fn test_record_backup_carries_every_table_declared_record_and_nothing_library_local() {
+        use super::RESTORE_REWRITES;
         use crate::persistence::tables::{TableClass, class_of, declared_tables, tables_of};
 
         let dir = tempfile::tempdir().unwrap();
@@ -2382,6 +2520,19 @@ mod tests {
             "the tables a backup carries are the ones the declaration calls record"
         );
         assert!(!carried.contains("identity_state"));
+        for (table, column, _) in RESTORE_REWRITES {
+            let present: i64 = db
+                .query_row(
+                    "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
+                    [table, column],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(
+                present, 1,
+                "{table}.{column} is declared as rewritten by a restore but is not a column"
+            );
+        }
     }
 
     #[test]
@@ -2532,6 +2683,43 @@ mod tests {
         assert_eq!(ground.rep_activity_id.as_deref(), Some("ride-1"));
         assert_eq!(ground.rep_start_index, Some(10));
         assert_eq!(ground.rep_end_index, Some(40));
+    }
+
+    #[test]
+    fn a_real_value_comes_back_bit_for_bit_through_a_record_zip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("record.zip");
+        let weight = f64::from_bits(0x406a_f5dc_8b63_cbd8);
+        let threshold = f64::from_bits(0x4090_d323_d70a_3d70);
+        let row = |table: &str, column: &str, value: f64| super::RecordRow {
+            table: table.to_string(),
+            values: serde_json::Map::from_iter([
+                ("id".to_string(), serde_json::Value::from("row-1")),
+                (column.to_string(), serde_json::Value::from(value)),
+            ]),
+            ground: None,
+        };
+        let payload = super::RecordPayload {
+            version: super::RECORD_VERSION,
+            athlete_id: None,
+            entries: vec![
+                row("strength_session_sets", "weight_kg", weight),
+                row("athlete_thresholds", "value", threshold),
+            ],
+            upstream_ids: Default::default(),
+            written_at: None,
+            left_out: Vec::new(),
+        };
+        write_record_zip(&payload, path.to_str().unwrap()).unwrap();
+        let read = read_record_zip(path.to_str().unwrap()).unwrap();
+        let bits = |index: usize, column: &str| {
+            read.entries[index].values[column]
+                .as_f64()
+                .unwrap()
+                .to_bits()
+        };
+        assert_eq!(bits(0, "weight_kg"), weight.to_bits());
+        assert_eq!(bits(1, "value"), threshold.to_bits());
     }
 
     #[test]

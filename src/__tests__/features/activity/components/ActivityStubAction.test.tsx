@@ -64,6 +64,15 @@ it('offers the update for a Garmin stub, asks first, and reads no state to draw 
   expect(garminState).not.toHaveBeenCalled();
 });
 
+vaultIt('confirms with the wording that says the update cannot be undone', async () => {
+  await draw(FfiStubVerdict.GarminUpdatable);
+  fireEvent.press(screen.getByText('activity.stubCard.update'));
+  await screen.findByTestId('activity-card-a1-stub-update');
+  expect((confirmAction as jest.Mock).mock.calls[0][0].message).toBe(
+    'activity.garminSwap.confirmStub'
+  );
+});
+
 it('shows a failed upgrade on the card line, so a failed tap is not silent', async () => {
   upgradeHook.mockReturnValue({ ...idleUpgrade, error: 'login.oauthUnreachable' });
   await draw(FfiStubVerdict.GarminUpdatable);

@@ -298,6 +298,41 @@ describe('the Curves page', () => {
     expect(textOf(row('scope'))).not.toContain('connectPage.curves.owed');
   });
 
+  it('prints a pace checkpoint time with its seconds', async () => {
+    const paced = {
+      curves: [
+        {
+          power: null,
+          pace: {
+            sport: 'Run',
+            distances: [400, 1000],
+            times: [85, 230],
+            activityIds: ['p1', 'p2'],
+            activities: {},
+          },
+          hr: null,
+        },
+      ],
+      checkpoints: [
+        {
+          kind: 'distance',
+          checkpoint: 400,
+          windows: [
+            {
+              effort: { ...effort(null, 'p1'), kind: 'distance', checkpoint: 400, time: 85 },
+              change: null,
+              changeText: null,
+              best: true,
+            },
+          ],
+        },
+      ],
+    };
+    const { root } = await mount('#/curves?kind=pace&range=last30Days&w=prior', { reply: paced });
+    const cells = root.root.findAll((n) => n.type === 'td' && n.props['data-window']);
+    expect(textOf(cells[0] as ReactTestInstance)).toContain('1:25');
+  });
+
   it('prints heart rate figures in beats per minute', async () => {
     const { root } = await mount('#/curves?kind=hr&range=last30Days&w=prior', {
       reply: heartAnswer,

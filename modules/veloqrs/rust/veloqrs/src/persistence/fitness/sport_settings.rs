@@ -1401,7 +1401,7 @@ mod tests {
         assert_eq!(ride.power_zone_source, Source::Athlete);
         assert_eq!(
             ride.power_zones,
-            vec![50.0, 70.0, 85.0, 100.0, 115.0, 140.0]
+            vec![50.0, 70.0, 85.0, 100.0, 115.0, 140.0, 999.0]
         );
         assert_eq!(
             ride.power_zone_watts,
@@ -1411,7 +1411,8 @@ mod tests {
                 Some(170.0),
                 Some(200.0),
                 Some(230.0),
-                Some(280.0)
+                Some(280.0),
+                None
             ]
         );
         assert_eq!(ride.hr_zones.source, Source::Athlete);

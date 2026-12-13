@@ -20,8 +20,8 @@ use rusqlite::{Connection, TransactionBehavior, params};
 
 use super::layout::KEY_ID_LEN;
 use super::pack::{
-    EntryKind, ManifestPack, Month, PACK_FORMAT_VERSION, PackRide, RideEntry, manifest_name,
-    pack_name, write_manifest, write_pack,
+    ManifestPack, Month, PACK_FORMAT_VERSION, PackRide, RideEntry, manifest_name, pack_name,
+    write_manifest, write_pack,
 };
 use super::ride_bytes::packed_entries;
 use super::{Randomness, Sealing};
@@ -219,7 +219,7 @@ fn gather(conn: &Connection, listed: &[Listed]) -> Result<Gathered, String> {
         if ride.kept
             && !entries
                 .iter()
-                .any(|(kind, _)| *kind == EntryKind::OriginalFit)
+                .any(|(kind, _)| kind.original_format().is_some())
         {
             unreadable.push(UnreadableOriginal {
                 key: ride.key.clone(),
@@ -241,6 +241,8 @@ fn gather(conn: &Connection, listed: &[Listed]) -> Result<Gathered, String> {
             key: ride.key.clone(),
             source: ride.source.clone(),
             start,
+            kept_at: crate::persistence::originals::original_kept_at(conn, &ride.key)
+                .map_err(pack_error)?,
             entries: entries
                 .into_iter()
                 .map(|(kind, bytes)| RideEntry { kind, bytes })
@@ -315,6 +317,7 @@ fn pack_months(
     stop: &dyn Fn() -> Option<String>,
     written: &mut Vec<PathBuf>,
 ) -> Result<PackRun, String> {
+    keep_recording_fits(conn)?;
     let listed = held_read(|| list_months(conn, None, None, &RideNarrowing::default()))?;
     let previous = held_read(|| read_state(conn))?;
     let mut staged = Vec::new();
@@ -560,6 +563,12 @@ fn save_state(conn: &Connection, sealing: &Sealing, sealed: &[Month1]) -> Result
     transaction.commit().map_err(sql)
 }
 
+/// Keep the FIT of each phone recording whose ride holds no original, so the
+/// pack of its month carries the file.
+fn keep_recording_fits(conn: &Connection) -> Result<(), String> {
+    held_read(|| crate::persistence::recordings::keep_unkept_recording_fits(conn).map_err(sql))
+}
+
 /// Seal the library's rides into `staging`, one pack per month that changed
 /// since the last run and the manifest last.
 ///
@@ -632,6 +641,7 @@ pub(crate) fn seal_objects(
     visit: &dyn Fn(),
     emit: &mut EmitObject<'_>,
 ) -> Result<SealedObjects, String> {
+    keep_recording_fits(conn)?;
     let listed = held_read(|| list_months(conn, window.since, window.until, &window.narrowing))?;
     let mut sealed: Vec<Month1> = Vec::with_capacity(listed.len());
     let mut originals = 0u32;
@@ -651,7 +661,7 @@ pub(crate) fn seal_objects(
             if ride
                 .entries
                 .iter()
-                .any(|entry| entry.kind == EntryKind::OriginalFit)
+                .any(|entry| entry.kind.original_format().is_some())
             {
                 originals += 1;
             }

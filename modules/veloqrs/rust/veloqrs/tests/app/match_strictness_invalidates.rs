@@ -57,10 +57,10 @@ fn tightening_the_strictness_regroups_without_an_intervening_import() {
     let dir = TempDir::new().expect("tempdir");
     let mut engine = engine(&dir);
 
-    engine.set_match_strictness(50.0, 300.0);
+    engine.set_match_strictness(50.0, 300.0).unwrap();
     let relaxed = grouping(&mut engine);
 
-    engine.set_match_strictness(90.0, 5.0);
+    engine.set_match_strictness(90.0, 5.0).unwrap();
     let strict = grouping(&mut engine);
 
     assert_ne!(
@@ -75,11 +75,11 @@ fn setting_the_value_it_already_has_recomputes_nothing() {
     let dir = TempDir::new().expect("tempdir");
     let mut engine = engine(&dir);
 
-    engine.set_match_strictness(55.0, 250.0);
+    engine.set_match_strictness(55.0, 250.0).unwrap();
     let _ = grouping(&mut engine);
     assert!(!engine.groups_are_dirty(), "the recompute settled the flag");
 
-    engine.set_match_strictness(55.0, 250.0);
+    engine.set_match_strictness(55.0, 250.0).unwrap();
     assert!(
         !engine.groups_are_dirty(),
         "an unchanged rule is not a reason to regroup a whole library"
@@ -93,7 +93,7 @@ fn a_changed_strictness_marks_the_grouping_for_recompute() {
     let _ = grouping(&mut engine);
     assert!(!engine.groups_are_dirty());
 
-    engine.set_match_strictness(65.0, 180.0);
+    engine.set_match_strictness(65.0, 180.0).unwrap();
 
     assert!(
         engine.groups_are_dirty(),
@@ -113,13 +113,13 @@ fn tightening_with_an_unrelated_activity_pending_still_splits_existing_groups() 
     let dir = TempDir::new().expect("tempdir");
     let mut engine = engine(&dir);
 
-    engine.set_match_strictness(50.0, 300.0);
+    engine.set_match_strictness(50.0, 300.0).unwrap();
     assert!(together(&grouping(&mut engine), "a1", "a2"));
 
     engine
         .add_activity("a4".to_string(), line(0.05), "Ride".to_string())
         .expect("store");
-    engine.set_match_strictness(90.0, 5.0);
+    engine.set_match_strictness(90.0, 5.0).unwrap();
 
     let strict = grouping(&mut engine);
     assert!(
@@ -133,9 +133,9 @@ fn a_strictness_change_survives_a_restart_before_any_regroup() {
     let dir = TempDir::new().expect("tempdir");
     {
         let mut engine = engine(&dir);
-        engine.set_match_strictness(50.0, 300.0);
+        engine.set_match_strictness(50.0, 300.0).unwrap();
         assert!(together(&grouping(&mut engine), "a1", "a2"));
-        engine.set_match_strictness(90.0, 5.0);
+        engine.set_match_strictness(90.0, 5.0).unwrap();
     }
 
     let path = dir.path().join("routes.db");
@@ -155,7 +155,7 @@ fn a_restart_under_an_unchanged_rule_leaves_the_grouping_settled() {
     let dir = TempDir::new().expect("tempdir");
     {
         let mut engine = engine(&dir);
-        engine.set_match_strictness(50.0, 300.0);
+        engine.set_match_strictness(50.0, 300.0).unwrap();
         let _ = grouping(&mut engine);
     }
 

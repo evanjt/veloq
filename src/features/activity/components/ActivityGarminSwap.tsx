@@ -40,7 +40,7 @@ function GarminSwapBody({ activityId }: Props) {
   const { isDark } = useTheme();
   const { state, match, busy, notice, check, swap, undo } = useGarminSwap(activityId);
   const { askToSwap, isUpgrading, upgradePermissions, upgradeError, offersApiKey } =
-    useAskGarminSwap(swap);
+    useAskGarminSwap(swap, state);
   const apiKey = useSwitchToApiKey();
   const failure = apiKey.error ?? upgradeError;
   const palette = isDark ? darkColors : colors;
@@ -76,7 +76,7 @@ function GarminSwapBody({ activityId }: Props) {
           {t('activity.garminSwap.nothingMore')}
         </Text>
       ) : null}
-      {state === FfiSwapState.Available ? (
+      {state === FfiSwapState.Available || state === FfiSwapState.Fillable ? (
         <>
           <Stack row gap="sm">
             <Button
@@ -90,7 +90,11 @@ function GarminSwapBody({ activityId }: Props) {
             <Badge tone="neutral" size="sm" isDark={isDark} text={t('activity.garminSwap.badge')} />
           </Stack>
           <Text style={[styles.detail, { color: palette.textSecondary }]}>
-            {t('activity.garminSwap.detail')}
+            {t(
+              state === FfiSwapState.Fillable
+                ? 'activity.garminSwap.detailStub'
+                : 'activity.garminSwap.detail'
+            )}
           </Text>
         </>
       ) : null}

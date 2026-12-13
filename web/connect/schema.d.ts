@@ -9710,6 +9710,11 @@ export type FfiRecentPr = {
    */
   daysAgo: number;
   /**
+   * The day the record was set, as the engine stores an activity date.
+   * Unit: epoch_second.
+   */
+  achievedDate: number;
+  /**
    * The sport the record was set in. Shared ground holds a record in each
    * sport that travels it and neither is measured against the other's laps,
    * so a row that names no sport leaves the card labelling a run with a

@@ -538,3 +538,7 @@ required-features = ["real-corpus"]
 
 [[bench]]
 name = "recording_fit_write_cost"
+
+[[bench]]
+name = "stream_body_parse_cost"
+harness = false

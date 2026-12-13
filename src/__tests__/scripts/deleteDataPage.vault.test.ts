@@ -19,6 +19,16 @@ const page = fs.existsSync(path.join(root, pagePath)) ? read(pagePath) : '';
 type Lang = 'en' | 'es' | 'fr';
 const LANGS: Lang[] = ['en', 'es', 'fr'];
 
+/** How the server paragraph names each kept record, by its id in the declarations record. */
+const RECORD_NAMES: Record<string, Record<Lang, string>> = {
+  athleteId: { en: 'athlete id', es: 'ID de atleta', fr: "identifiant d'athlète" },
+  pushToken: { en: 'push token', es: 'token push', fr: 'jeton push' },
+  linkWake: { en: 'wake record', es: 'registro de aviso', fr: 'enregistrement de réveil' },
+};
+
+/** The word that says unlinking a browser removes its wake record, in each language. */
+const UNLINK: Record<Lang, RegExp> = { en: /unlink/i, es: /desvincul/i, fr: /dissoci/i };
+
 function translationTables(): Record<Lang, Record<string, string>> {
   const m = page.match(/const translations = (\{[\s\S]*?\n {6}\});/);
   if (!m) throw new Error('the page carries no translations table');
@@ -35,9 +45,10 @@ const days = constant('DEVICE_TOKEN_TTL_SECONDS') / 86400;
 const stateMinutes = constant('STATE_TTL_SECONDS') / 60;
 const rateSeconds = constant('RATE_LIMIT_WINDOW_SECONDS');
 const webhookMinutes =
-  Number(worker.match(/OAUTH_STATES\.put\(seen, "1", \{ expirationTtl: (\d+) \}/)?.[1]) / 60;
+  Number(worker.match(/OAUTH_STATES\.put\(seen, ['"]1['"], \{ expirationTtl: (\d+) \}/)?.[1]) / 60;
 
-const serverHeld: { id: string; what: string; deletion: string[] }[] = declarations.serverHeld;
+const serverHeld: { id: string; what: string; ephemeral: boolean; deletion: string[] }[] =
+  declarations.serverHeld;
 const what = (id: string) => serverHeld.find((s) => s.id === id)!.what;
 
 describe('delete your data page', () => {
@@ -75,6 +86,19 @@ describe('delete your data page', () => {
     expect(what('oauthState')).toContain(`${stateMinutes} minutes`);
     expect(what('ipRateCounter')).toContain(`${rateSeconds} seconds`);
     expect(what('webhookEvent')).toContain(`${webhookMinutes} minutes`);
+  });
+
+  it('names every kept record in the server paragraph, and unlinking, in each language', () => {
+    const kept = serverHeld.filter((s) => !s.ephemeral);
+    for (const lang of LANGS) {
+      const server = translationTables()[lang]['server.content'];
+      for (const item of kept) {
+        const name = RECORD_NAMES[item.id]?.[lang];
+        expect(name).toBeDefined();
+        expect(server).toContain(name);
+      }
+      expect(server).toMatch(UNLINK[lang]);
+    }
   });
 
   it.each(LANGS)('has every key in %s', (lang) => {

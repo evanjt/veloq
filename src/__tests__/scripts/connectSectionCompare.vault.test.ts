@@ -51,6 +51,14 @@ describe('sectionFigureRows', () => {
     const visits = rows.find((row) => row.key === 'visits');
     expect(visits?.cells.map((cell) => cell.best)).toEqual([true, true]);
   });
+  it('writes best times with their seconds', () => {
+    const rows = sectionFigureRows([
+      facts('a', { bestForward: 130 }),
+      facts('b', { bestForward: 170 }),
+    ]);
+    const forward = rows.find((row) => row.key === 'bestForward');
+    expect(forward?.cells.map((cell) => cell.text)).toEqual(['2:10', '2:50']);
+  });
   it('marks nothing where only one section has a value, and drops an empty row', () => {
     const rows = sectionFigureRows([facts('a'), facts('b', { bestForward: null })]);
     const forward = rows.find((row) => row.key === 'bestForward');

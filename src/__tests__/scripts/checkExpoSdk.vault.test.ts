@@ -394,27 +394,6 @@ describe('Expo SDK dependency guard', () => {
     expect(runGuard({ ...exact, locked: { 'react-native-screens': '4.30.2' } }).status).toBe(1);
   });
 
-  it('holds a patched nitro package outside the SDK bundle to its patch version', () => {
-    const patches = { 'nitro-jsi-install.js': '0.35.6' };
-    const range = runGuard({
-      bundled: {},
-      patches,
-      declared: { 'react-native-nitro-modules': '^0.35.6' },
-      locked: { 'react-native-nitro-modules': '0.35.6' },
-    });
-    expect(range.status).toBe(1);
-    expect(range.output).toContain('react-native-nitro-modules');
-
-    expect(
-      runGuard({
-        bundled: {},
-        patches,
-        declared: { 'react-native-nitro-modules': '0.35.6' },
-        locked: { 'react-native-nitro-modules': '0.35.6' },
-      }).status
-    ).toBe(0);
-  });
-
   it('lets a range stand once no patch in scripts/ pins the package', () => {
     expect(
       runGuard({

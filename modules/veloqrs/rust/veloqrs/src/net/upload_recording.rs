@@ -332,7 +332,7 @@ fn read_manual_body(ride: &FfiRecordingEntry) -> Option<ManualActivityBody> {
 static DOCUMENTS_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// The directory under the documents directory a recording's files sit in.
-const RECORDINGS_DIR: &str = "recordings";
+pub(crate) const RECORDINGS_DIR: &str = "recordings";
 
 /// Take the documents directory, as a path or a `file://` URI. An empty one
 /// forgets it.
@@ -382,7 +382,7 @@ fn with_live_paths(mut ride: FfiRecordingEntry) -> Option<FfiRecordingEntry> {
     Some(ride)
 }
 
-/// Write a Garmin ride's kept original to the file its row names, which is
+/// Write a ride's kept original to the file its row names, which is
 /// where the upload streams from. False when no original is kept or the file
 /// cannot be written.
 fn stage_original(install: u64, ride: &FfiRecordingEntry) -> bool {
@@ -399,6 +399,17 @@ fn stage_original(install: u64, ride: &FfiRecordingEntry) -> bool {
         return false;
     }
     crate::atomic_file::write_atomically(path, &bytes).is_ok()
+}
+
+/// Whether the ride's kept original holds the FIT its file no longer does,
+/// as it does for a restored recording.
+fn original_kept(install: u64, ride: &FfiRecordingEntry) -> bool {
+    ride.engine_activity_id.as_deref().is_some_and(|key| {
+        matches!(
+            under(install, |e| original_of(&e.db, key)),
+            Some(Ok(Some(_)))
+        )
+    })
 }
 
 /// The file an upload was staged in, removed when the attempt ends.
@@ -567,7 +578,7 @@ fn upload_ride_under(
             None => return missing("Manual entry body missing on device"),
         }
     } else {
-        if ride.kind != GARMIN_KIND && !fit_on_disk(&ride) {
+        if ride.kind != GARMIN_KIND && !fit_on_disk(&ride) && !original_kept(install, &ride) {
             return missing("FIT file missing on device");
         }
         None
@@ -584,7 +595,7 @@ fn upload_ride_under(
             FfiUploadResult::bare(O::NotStarted)
         };
     };
-    let _staged = if ride.kind == GARMIN_KIND {
+    let _staged = if ride.kind == GARMIN_KIND || (manual_body.is_none() && !fit_on_disk(&ride)) {
         let staged = StagedFit(ride.fit_path.clone());
         if !stage_original(install, &ride) {
             let result = missing("FIT file missing on device");

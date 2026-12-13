@@ -36,6 +36,8 @@ struct Fake {
     descriptions: Mutex<Vec<Option<String>>>,
     /// The FIT path each file send was handed.
     sent_paths: Mutex<Vec<String>>,
+    /// The bytes the file a send named held at the moment it was sent.
+    sent_bytes: Mutex<Vec<Option<Vec<u8>>>>,
     manual_bodies: Mutex<Vec<ManualActivityBody>>,
     rpe: Mutex<Vec<(String, u32)>>,
     during_send: Option<Box<dyn Fn() + Send + Sync>>,
@@ -78,6 +80,7 @@ impl Fake {
             external_ids: Mutex::new(Vec::new()),
             descriptions: Mutex::new(Vec::new()),
             sent_paths: Mutex::new(Vec::new()),
+            sent_bytes: Mutex::new(Vec::new()),
             manual_bodies: Mutex::new(Vec::new()),
             rpe: Mutex::new(Vec::new()),
             during_send: None,
@@ -150,6 +153,10 @@ impl Uplink for Fake {
 
     fn send_file(&self, ride: &FfiRecordingEntry) -> FfiCallOutcome {
         self.sent_paths.lock().unwrap().push(ride.fit_path.clone());
+        self.sent_bytes
+            .lock()
+            .unwrap()
+            .push(std::fs::read(&ride.fit_path).ok());
         self.descriptions.lock().unwrap().push(ride.notes.clone());
         self.external_ids.lock().unwrap().push(external_id_of(ride));
         let created = ListedActivity {
@@ -1900,6 +1907,19 @@ fn garmin_upload_switch(on: bool) {
     .unwrap();
 }
 
+/// The Garmin update chosen in the experimental row, which an upload writes
+/// to intervals.icu under.
+fn garmin_update_chosen() {
+    with_persistent_engine(|e| {
+        e.set_setting(
+            "veloq-experimental",
+            r#"{"features":{"garminUpdate":true}}"#,
+        )
+        .unwrap()
+    })
+    .unwrap();
+}
+
 fn a_sync_has_completed() {
     with_persistent_engine(|e| {
         e.set_setting(
@@ -1938,6 +1958,7 @@ fn an_unmatched_original_with_the_switch_on_uploads_once_under_its_garmin_id() {
     let dir = init_global_engine("upload_garmin_once.db");
     store_garmin_original(&dir);
     garmin_upload_switch(true);
+    garmin_update_chosen();
     a_sync_has_completed();
     let fake = Fake::answering(vec![landed("i77")]);
 
@@ -1977,6 +1998,7 @@ fn an_original_is_not_offered_with_the_switch_off_or_before_a_sync() {
     let dir = init_global_engine("upload_garmin_no_sync.db");
     store_garmin_original(&dir);
     garmin_upload_switch(true);
+    garmin_update_chosen();
     sweep(&fake, &now);
     one_scheduled_pass(&fake);
     assert!(!exists(&garmin_key()), "no completed sync queues nothing");
@@ -1992,6 +2014,7 @@ fn a_refused_scope_parks_a_garmin_original_with_its_file() {
     let dir = init_global_engine("upload_garmin_403.db");
     store_garmin_original(&dir);
     garmin_upload_switch(true);
+    garmin_update_chosen();
     a_sync_has_completed();
     let fake = Fake::answering(vec![http(403, "forbidden")]);
 
@@ -2017,6 +2040,7 @@ fn a_refused_run_leaves_the_running_rides_staged_file_alone() {
     let dir = init_global_engine("upload_garmin_second_run.db");
     store_garmin_original(&dir);
     garmin_upload_switch(true);
+    garmin_update_chosen();
     a_sync_has_completed();
     let fake = Fake::answering(vec![]);
     sweep(&fake, &now);
@@ -2048,6 +2072,7 @@ fn a_second_begin_does_not_replace_a_live_runs_entry() {
     let dir = init_global_engine("upload_second_begin.db");
     store_garmin_original(&dir);
     garmin_upload_switch(true);
+    garmin_update_chosen();
     a_sync_has_completed();
     let fake = Fake::answering(vec![]);
     sweep(&fake, &now);
@@ -2084,6 +2109,7 @@ fn a_garmin_fit_is_deleted_only_after_the_read_back_says_present() {
     let dir = init_global_engine("upload_garmin_read_back.db");
     store_garmin_original(&dir);
     garmin_upload_switch(true);
+    garmin_update_chosen();
     a_sync_has_completed();
     let fake = Fake::answering(vec![landed("i77")]);
 
@@ -2249,4 +2275,63 @@ fn a_landed_strength_file_is_found_by_its_external_id() {
         ..ListedActivity::default()
     }];
     assert_eq!(landed_match("s1", None, &listed).as_deref(), Some("i77"));
+}
+
+/// Scenario: a recording a restore placed again, owed its upload, whose FIT is
+/// held only by the ride's kept original.
+/// Expected behaviour: the upload sends the kept bytes, the row lands, and no
+/// staged file is left behind.
+#[test]
+fn a_restored_recording_with_no_file_is_sent_from_its_kept_original() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_restored_original.db");
+    let recordings = moved_container(&dir);
+    let bytes: Vec<u8> = (0..2500u32).map(|i| (i % 233) as u8).collect();
+    let mut entry = ride(&dir, "restored", 1_000);
+    entry.fit_path = "recordings/restored.fit".into();
+    entry.engine_activity_id = Some("local-recording-restored".into());
+    std::fs::remove_file(dir.path().join("restored.fit")).unwrap();
+    insert(&entry);
+    with_persistent_engine(|e| {
+        crate::persistence::originals::keep_original(
+            &e.db,
+            "local-recording-restored",
+            "recording",
+            "fit",
+            &bytes,
+            1,
+        )
+        .unwrap();
+    })
+    .unwrap();
+    let fake = Fake::answering(vec![landed("i5")]);
+
+    let outcome = upload_ride("restored", false, &fake, &now).outcome;
+    set_files_root("");
+
+    assert_eq!(outcome, FfiUploadOutcome::Uploaded);
+    let sent = fake.sent_bytes.lock().unwrap().clone();
+    assert!(sent == vec![Some(bytes)], "the kept original was sent");
+    assert!(!recordings.join("restored.fit").exists());
+}
+
+/// Scenario: a recording with no file on disk and no kept original.
+/// Expected behaviour: the upload reports the file missing and sends nothing.
+#[test]
+fn a_recording_with_no_file_and_no_original_is_reported_missing() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_no_original.db");
+    let _recordings = moved_container(&dir);
+    let mut entry = ride(&dir, "gone", 1_000);
+    entry.fit_path = "recordings/gone.fit".into();
+    entry.engine_activity_id = Some("local-recording-gone".into());
+    std::fs::remove_file(dir.path().join("gone.fit")).unwrap();
+    insert(&entry);
+    let fake = Fake::answering(vec![]);
+
+    let outcome = upload_ride("gone", false, &fake, &now).outcome;
+    set_files_root("");
+
+    assert_eq!(outcome, FfiUploadOutcome::Missing);
+    assert!(fake.sent().is_empty());
 }

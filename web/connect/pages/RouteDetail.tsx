@@ -21,15 +21,7 @@ import {
   writeSelection,
   type Compared,
 } from '../compare';
-import {
-  attemptGap,
-  attemptTime,
-  clock as clockOf,
-  dayText,
-  km,
-  kmh,
-  signedDuration,
-} from '../format';
+import { attemptGap, attemptTime, dayText, km, kmh, signedDuration } from '../format';
 import {
   ATTEMPT_COLUMNS,
   attemptsOf,
@@ -155,9 +147,6 @@ function pickedSide(model: RouteModel, picked: string | null, direction: Directi
   return pickedSideOf(attemptsOfModel(model), referenceOf(model, direction), picked);
 }
 
-/** A duration as the table writes it; empty for none. */
-const clock = (seconds: number) => clockOf(seconds) ?? '';
-
 export type View = 'time' | 'spread' | 'delta' | 'overlay';
 export const VIEWS: readonly View[] = ['time', 'spread', 'delta', 'overlay'];
 
@@ -228,9 +217,9 @@ function RouteChart({
         binned={bins}
         label={t('connectPage.routes.spreadChart')}
         empty={t('connectPage.routes.spreadEmpty')}
-        format={clock}
+        format={attemptTime}
         count={String}
-        binText={(low, high, n) => `${clock(low)}–${clock(high)}: ${n}`}
+        binText={(low, high, n) => `${attemptTime(low)}–${attemptTime(high)}: ${n}`}
         xTitle={t('connectPage.routes.axisBin')}
         yTitle={t('connectPage.routes.attempts')}
         colour="var(--colour-chart-series)"

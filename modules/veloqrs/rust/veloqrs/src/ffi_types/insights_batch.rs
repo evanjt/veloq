@@ -48,6 +48,9 @@ pub struct FfiRecentPr {
     pub best_time: f64,
     /// Unit: day.
     pub days_ago: u32,
+    /// The day the record was set, as the engine stores an activity date.
+    /// Unit: epoch_second.
+    pub achieved_date: f64,
     /// The sport the record was set in. Shared ground holds a record in each
     /// sport that travels it and neither is measured against the other's laps,
     /// so a row that names no sport leaves the card labelling a run with a

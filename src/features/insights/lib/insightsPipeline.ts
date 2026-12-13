@@ -357,6 +357,7 @@ export function computeInsightsFromData(
                 sectionName: pr.sectionName,
                 bestTime: pr.bestTime,
                 daysAgo: pr.daysAgo,
+                achievedDate: pr.achievedDate,
                 sportType: pr.sportType,
                 traversalCount: pr.traversalCount,
                 standingCount: pr.standingCount,

@@ -4,7 +4,7 @@
 
 import type { ParseKeys } from 'i18next';
 
-import { clock, km, kmh } from './format';
+import { attemptTime, km, kmh } from './format';
 import type { Card, Detail } from './feedReads';
 import { floatsOf } from './link';
 import type { Methods } from './schema';
@@ -177,7 +177,7 @@ const SPECS: Spec[] = [
   {
     label: 'connectPage.facts.movingTime',
     value: (c, d) => d?.movingTime ?? c.movingTime,
-    text: clock,
+    text: (seconds) => (seconds == null ? null : attemptTime(seconds)),
     best: 'min',
   },
   {

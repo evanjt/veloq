@@ -6932,7 +6932,7 @@ fn zones_written_over_the_link_are_the_athletes_until_cleared() {
     assert_eq!(
         power(&result_of(&engine, "settings.thresholds", "{}")),
         (
-            serde_json::json!([50.0, 70.0, 85.0, 100.0, 115.0, 140.0]),
+            serde_json::json!([50.0, 70.0, 85.0, 100.0, 115.0, 140.0, 999.0]),
             Value::from("athlete")
         )
     );

@@ -231,3 +231,82 @@ fn a_library_at_the_revision_keeps_its_signatures_and_regroups_incrementally() {
         "the regroup stays incremental, so the stored pair is not compared again"
     );
 }
+
+/// Every column of one table's row for `id`, key column left out, as text.
+fn row_of(engine: &PersistentEngine, table: &str, key: &str, id: &str) -> Vec<String> {
+    let mut stmt = engine
+        .db
+        .prepare(&format!("SELECT * FROM {table} WHERE {key} = ?"))
+        .unwrap();
+    let names: Vec<String> = stmt.column_names().map(|n| n.to_string()).collect();
+    stmt.query_row(params![id], |row| {
+        Ok(names
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| name.as_str() != key && name.as_str() != "id")
+            .map(|(i, name)| format!("{name}={:?}", row.get_ref(i).unwrap()))
+            .collect())
+    })
+    .unwrap()
+}
+
+fn off_grid_ride() -> Vec<GpsPoint> {
+    (0..300)
+        .map(|i| {
+            let step = f64::from(i);
+            GpsPoint::new(
+                45.0000003 + step * 0.00022471,
+                6.0000004 + (step * 0.37).sin() * 0.0000717,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn what_is_derived_from_a_track_is_derived_from_the_track_as_stored() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("arrived.db");
+    let mut arrived = open_loaded(path.to_str().unwrap());
+    arrived
+        .add_activity("ride".into(), off_grid_ride(), "Ride".into())
+        .unwrap();
+
+    let stored = crate::persistence::codec::TrackRead::of_row(
+        &arrived.db,
+        "ride",
+        &crate::persistence::codec::track_blob(&arrived.db, "ride")
+            .unwrap()
+            .unwrap(),
+    );
+    let crate::persistence::codec::TrackRead::Present(stored) = stored else {
+        panic!("the track is stored");
+    };
+
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("restored.db");
+    let mut restored = open_loaded(path.to_str().unwrap());
+    restored
+        .add_activity("ride".into(), stored, "Ride".into())
+        .unwrap();
+
+    for (table, key) in [
+        ("signatures", "activity_id"),
+        ("activities", "id"),
+        ("activity_lines", "activity_id"),
+    ] {
+        assert_eq!(
+            row_of(&arrived, table, key, "ride"),
+            row_of(&restored, table, key, "ride"),
+            "{table} differs between the points as they arrived and as stored"
+        );
+    }
+
+    let before = row_of(&arrived, "signatures", "activity_id", "ride");
+    crate::persistence::routes::rebuild_signatures(&arrived.db, &arrived.match_config).unwrap();
+    assert_eq!(
+        before,
+        row_of(&arrived, "signatures", "activity_id", "ride"),
+        "rebuilding from the stored track moves nothing"
+    );
+}

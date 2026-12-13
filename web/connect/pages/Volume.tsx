@@ -12,7 +12,7 @@ import { compareLineColour } from '../charts/colours';
 import { monthTickLabels } from '../dashboard';
 import { settledNow } from '../fitness';
 import {
-  clock,
+  totalClock,
   dayTextOf,
   groupedNumber,
   km,
@@ -71,7 +71,7 @@ const FAMILY_LABEL = (family: string) => `connectPage.families.${family}` as Par
 export function measureText(measure: Measure, value: number): string {
   switch (measure) {
     case 'time':
-      return clock(value) ?? '';
+      return totalClock(value) ?? '';
     case 'distance':
       return km(value) ?? '';
     case 'climb':

@@ -677,6 +677,12 @@ describe('LinkedDevices', () => {
       expect(tree.getByText('remoteLink.howRelay')).toBeTruthy();
     });
 
+    vaultIt('draws a line for the wake when How Connect works is opened', async () => {
+      const tree = await render(<LinkedDevices />);
+      await act(async () => fireEvent.press(tree.getByTestId('remote-link-how')));
+      expect(tree.getByText('remoteLink.howWake')).toBeTruthy();
+    });
+
     it('joins no room for a code the engine refuses', async () => {
       const tree = await render(<LinkedDevices />);
       await scan(tree, 'WIFI:T:WPA;S:Orchard Shed;;');

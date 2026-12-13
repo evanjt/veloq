@@ -17,7 +17,7 @@ import {
   themedStyles,
   type Palette,
 } from '@/theme';
-import { sortByDateId } from '@/shared/activity/activityUtils';
+import { calendarDays, carriedLoads } from '@/features/wellness/lib/calendarDays';
 import { formatShortDate } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { ComponentErrorBoundary, EmptyState, StatTile, Txt } from '@/shared/ui';
@@ -163,13 +163,13 @@ export const FitnessChart = React.memo(function FitnessChart({
     const points: ChartDataPoint[] = [];
 
     // Sort by date
-    const sorted = sortByDateId(data);
+    const sorted = calendarDays(data);
+    const loads = carriedLoads(sorted);
 
     const lines: number[] = [];
 
     sorted.forEach((day, idx) => {
-      const fitness = day.ctl ?? 0;
-      const fatigue = day.atl ?? 0;
+      const { ctl: fitness, atl: fatigue } = loads[idx] ?? { ctl: 0, atl: 0 };
       lines.push(fitness, fatigue);
 
       points.push({

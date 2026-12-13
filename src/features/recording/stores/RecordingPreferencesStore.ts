@@ -50,6 +50,11 @@ interface RecordingPreferencesState {
   mapCollapsed: Record<string, boolean>;
   /** Upload recordings to intervals.icu automatically on save. Off = save locally, upload manually from the library. */
   autoUploadEnabled: boolean;
+  /**
+   * Whether the athlete has answered where recordings go. The first ride saved to a
+   * library that can upload asks once; any choice, the question or Settings, sets this.
+   */
+  autoUploadAsked: boolean;
   gpsAccuracyMode: GpsAccuracyMode;
   /** GPS points less accurate than this (metres) are discarded. */
   accuracyRejectThreshold: number;
@@ -77,6 +82,7 @@ interface RecordingPreferencesState {
     sport?: ActivityType | null
   ) => void;
   setMapCollapsed: (mode: string, collapsed: boolean) => void;
+  /** Sets the upload default and marks the first-ride question answered. */
   setAutoUpload: (enabled: boolean) => void;
   setGpsAccuracyMode: (mode: GpsAccuracyMode) => void;
   setAccuracyRejectThreshold: (metres: number) => void;
@@ -116,6 +122,7 @@ export const useRecordingPreferences = create<RecordingPreferencesState>((set) =
   dataFields: {},
   mapCollapsed: {},
   autoUploadEnabled: true,
+  autoUploadAsked: false,
   gpsAccuracyMode: 'high',
   accuracyRejectThreshold: DEFAULT_ACCURACY_REJECT_THRESHOLD_M,
   autoPauseDurationMs: DEFAULT_AUTO_PAUSE_DURATION_MS,
@@ -156,6 +163,8 @@ export const useRecordingPreferences = create<RecordingPreferencesState>((set) =
           mapCollapsed: collapsedModes(parsed.mapCollapsed),
           autoUploadEnabled:
             typeof parsed.autoUploadEnabled === 'boolean' ? parsed.autoUploadEnabled : true,
+          autoUploadAsked:
+            typeof parsed.autoUploadAsked === 'boolean' ? parsed.autoUploadAsked : false,
           gpsAccuracyMode:
             parsed.gpsAccuracyMode === 'balanced' || parsed.gpsAccuracyMode === 'batterySaver'
               ? parsed.gpsAccuracyMode
@@ -270,8 +279,8 @@ export const useRecordingPreferences = create<RecordingPreferencesState>((set) =
 
   setAutoUpload: (enabled) => {
     set((state) => {
-      persistPreferences({ ...state, autoUploadEnabled: enabled });
-      return { autoUploadEnabled: enabled };
+      persistPreferences({ ...state, autoUploadEnabled: enabled, autoUploadAsked: true });
+      return { autoUploadEnabled: enabled, autoUploadAsked: true };
     });
   },
 
@@ -335,6 +344,7 @@ async function persistPreferences(state: Partial<RecordingPreferencesState>): Pr
       dataFields: state.dataFields,
       mapCollapsed: state.mapCollapsed,
       autoUploadEnabled: state.autoUploadEnabled,
+      autoUploadAsked: state.autoUploadAsked,
       gpsAccuracyMode: state.gpsAccuracyMode,
       accuracyRejectThreshold: state.accuracyRejectThreshold,
       autoPauseDurationMs: state.autoPauseDurationMs,

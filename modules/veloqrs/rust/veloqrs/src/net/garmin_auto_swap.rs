@@ -54,6 +54,30 @@ pub(crate) fn switched_on_since(value: &str) -> Option<DateTime<Utc>> {
         .map(|t| t.with_timezone(&Utc))
 }
 
+/// Whether the athlete chose the Garmin update in the experimental row, which
+/// is what lets a Garmin write to intervals.icu run.
+///
+/// A row written under a master switch holds `enabled` beside the choices, and
+/// a choice made while that master was off never showed anything, so the row
+/// counts only when `enabled` is `true` or absent. The front end folds the same
+/// row in `experimentalFromStored`, and the contract test runs both readers on
+/// one set of rows.
+pub(crate) fn garmin_writes_chosen(setting: Option<&str>) -> bool {
+    let Some(row) = setting.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+    else {
+        return false;
+    };
+    if row
+        .get("enabled")
+        .is_some_and(|master| !matches!(master, serde_json::Value::Bool(true)))
+    {
+        return false;
+    }
+    row.get("features")
+        .and_then(|features| features.get("garminUpdate"))
+        == Some(&serde_json::Value::Bool(true))
+}
+
 /// intervals.icu writes `created` with an offset, or without one in UTC.
 fn created_at(text: &str) -> Option<DateTime<Utc>> {
     if let Ok(t) = DateTime::parse_from_rfc3339(text) {
@@ -92,6 +116,13 @@ pub(crate) fn run(
     now: DateTime<Utc>,
     mut swap: impl FnMut(&str) -> FfiSwapResult,
 ) {
+    if !garmin_writes_chosen(
+        store
+            .setting(crate::persistence::settings::settings_keys::EXPERIMENTAL)
+            .as_deref(),
+    ) {
+        return;
+    }
     let Some(since) = store.setting(SWITCH).as_deref().and_then(switched_on_since) else {
         return;
     };

@@ -150,7 +150,6 @@ pub struct Snapshot {
 }
 
 static SNAPSHOT: Mutex<Option<Snapshot>> = Mutex::new(None);
-static ACTIVE: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static CANCEL_SCAN: AtomicBool = AtomicBool::new(false);
 
@@ -269,22 +268,10 @@ pub fn halt_of_run(run_id: i64) -> Option<Halt> {
     }
 }
 
-/// The right to run the one importer, released when dropped.
-struct Claim;
-
-impl Drop for Claim {
-    fn drop(&mut self) {
-        ACTIVE.store(false, Ordering::SeqCst);
-    }
-}
-
-/// One importer at a time, and none while the Garmin pull runs: both write
-/// rows and settle the library's curves.
-fn claim() -> Option<Claim> {
-    if crate::net::garmin::pull::is_active() {
-        return None;
-    }
-    (!ACTIVE.swap(true, Ordering::SeqCst)).then_some(Claim)
+/// One importer at a time, and none while another bulk writer runs: they all
+/// write rows and settle the library's curves.
+fn claim() -> Option<crate::net::writer::Claim> {
+    crate::net::writer::claim(crate::net::writer::Holder::Import).ok()
 }
 
 /// Start importing the collection at `path`, handed over through `origin`,
@@ -323,7 +310,7 @@ pub fn resume_left_running(install: u64) -> Option<PathBuf> {
             return None;
         }
     };
-    if ACTIVE.load(Ordering::SeqCst) {
+    if crate::net::writer::holder().is_some() {
         return None;
     }
     let path = PathBuf::from(run.path.as_deref()?);

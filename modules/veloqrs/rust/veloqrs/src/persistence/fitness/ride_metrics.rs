@@ -349,6 +349,7 @@ fn run_pass(install: u64) -> usize {
         }) {
             Some(Ok(0)) | None => {
                 settle_fitness_series(install);
+                settle_day(install);
                 return total;
             }
             Some(Ok(done)) => total += done,
@@ -371,6 +372,22 @@ fn settle_fitness_series(install: u64) {
     }
 }
 
+/// Roll the library over to today when a day has passed since it was folded.
+fn settle_day(install: u64) {
+    let outcome = with_persistent_engine_for(install, |engine| {
+        super::curves_local::settle_day(&engine.db, crate::persistence::streams::wall_now_seconds())
+    });
+    if let Some(Err(error)) = outcome {
+        log::warn!("[Metrics] new day not rolled over: {error}");
+    }
+}
+
+/// [`settle_day`] on a thread of its own, so the launch never waits on a fold.
+fn roll_day_on_thread() {
+    let install = crate::persistence::engine_install();
+    crate::threads::spawn_named("veloq-dayroll", move || settle_day(install));
+}
+
 /// Start a pass on a thread of its own when rows are owed.
 ///
 /// It reads only what is stored, so it needs no credential. The count reads
@@ -378,7 +395,10 @@ fn settle_fitness_series(install: u64) {
 /// safe to ask at every open.
 pub fn start_backfill() -> FfiStartOutcome {
     match crate::objects::error::with_reader(owed_count) {
-        Ok(Ok(0)) => return FfiStartOutcome::NotOwed,
+        Ok(Ok(0)) => {
+            roll_day_on_thread();
+            return FfiStartOutcome::NotOwed;
+        }
         Ok(Ok(_)) => {}
         _ => return FfiStartOutcome::NotReady,
     }

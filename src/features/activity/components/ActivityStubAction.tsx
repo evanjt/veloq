@@ -36,8 +36,8 @@ export function ActivityStubAction({ activityId, verdict }: Props) {
 function UpdateLine({ activityId }: { activityId: string }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const { busy, notice, swap } = useGarminSwap(activityId, FfiSwapState.Available);
-  const { askToSwap, isUpgrading, upgradeError } = useAskGarminSwap(swap);
+  const { busy, notice, swap } = useGarminSwap(activityId, FfiSwapState.Fillable);
+  const { askToSwap, isUpgrading, upgradeError } = useAskGarminSwap(swap, FfiSwapState.Fillable);
   const palette = isDark ? darkColors : colors;
 
   return (

@@ -78,6 +78,7 @@ export function restoreRecordingBackup(
     latestSensor: { heartrate: null, power: null, cadence: null, speed: null },
     rawSpeed: null,
     _lastRawFix: null,
+    _rejectedFixes: [],
   });
   return sessionReturnRoute(useRecordingStore.getState());
 }

@@ -1330,7 +1330,7 @@ const GUARDS = [
   },
   {
     name: 'lint:test-placement',
-    kind: 'style',
+    kind: 'correctness',
     cmd: node('lint-test-placement.mjs'),
     catches:
       'a per-bug test file, a second test file for a unit that already has one, a test that matches the text of a source file, or an app-side Jest file count that grows back',

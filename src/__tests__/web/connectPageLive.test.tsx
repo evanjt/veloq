@@ -12,7 +12,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { LivePage } from '../../../web/connect/pages/LivePage';
 import {
-  clock,
   completeSet,
   reopenSet,
   liveNow,
@@ -442,7 +441,6 @@ describe('the live helpers', () => {
     expect(restRemaining(resting, 1_000_200)).toBe(0);
     expect(restRemaining(answer(0, null).focus, 1)).toBeNull();
     expect(restRemaining(null, 1)).toBeNull();
-    expect(clock(65)).toBe('1:05');
   });
 
   it('reads a typed value: empty clears, a bad one is refused', () => {

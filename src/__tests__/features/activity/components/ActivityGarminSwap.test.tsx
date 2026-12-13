@@ -183,6 +183,22 @@ describe('ActivityGarminSwap', () => {
     expect(enGB.activity.garminSwap.confirmMessage).toContain('edited by you');
   });
 
+  vaultIt(
+    'asks with the no-undo wording for a fillable activity, and says so under the button',
+    async () => {
+      state.mockResolvedValue(FfiSwapState.Fillable);
+      render(<ActivityGarminSwap activityId="i1" />);
+      fireEvent.press(await screen.findByTestId('activity-i1-garmin-swap-button'));
+
+      expect(confirm.mock.calls[0][0].message).toBe('activity.garminSwap.confirmStub');
+      expect(screen.getByText('activity.garminSwap.detailStub')).toBeTruthy();
+      expect(screen.queryByText('activity.garminSwap.detail')).toBeNull();
+      expect(enGB.activity.garminSwap.confirmStub).toContain('cannot be undone');
+      expect(enGB.activity.garminSwap.confirmStub).toContain('hidden from apps');
+      expect(enGB.activity.garminSwap.confirmMessage).toContain('hidden from apps');
+    }
+  );
+
   it('says a refusal changed nothing and keeps the offer', async () => {
     state.mockResolvedValue(FfiSwapState.Available);
     replace.mockResolvedValue({ outcome: FfiSwapOutcome.Refused, detail: 'no' });

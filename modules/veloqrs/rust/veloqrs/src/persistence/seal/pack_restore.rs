@@ -112,19 +112,24 @@ pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, Str
         && let Some(original) = ride
             .entries
             .iter()
-            .find(|entry| entry.kind == EntryKind::OriginalFit)
+            .find(|entry| entry.kind.original_format().is_some())
     {
+        let format = original.kind.original_format().unwrap_or("fit");
+        let kept_at = ride
+            .kept_at
+            .unwrap_or_else(|| chrono::Utc::now().timestamp());
         keep_original(
             conn,
             &ride.key,
             &ride.source,
-            "fit",
+            format,
             &original.bytes,
-            chrono::Utc::now().timestamp(),
+            kept_at,
         )
         .map_err(|e| e.to_string())?;
-        keep_file_thresholds(conn, &ride.key, &original.bytes);
-        let kept_at = chrono::Utc::now().timestamp();
+        if format == "fit" {
+            keep_file_thresholds(conn, &ride.key, &original.bytes);
+        }
         for extra in ride
             .entries
             .iter()
@@ -182,6 +187,10 @@ pub fn import_pack(conn: &Connection, bytes: &[u8], dek: &Dek) -> Result<PackImp
             Ok(false) => done.skipped += 1,
             Err(_) => done.refused += 1,
         }
+    }
+    crate::persistence::fitness::fill_missing_metrics(conn).map_err(|e| e.to_string())?;
+    if done.stored > 0 {
+        crate::persistence::exercise_usage::rebuild_all(conn).map_err(|e| e.to_string())?;
     }
     Ok(done)
 }
@@ -241,7 +250,9 @@ pub fn packed_rides(bytes: &[u8], dek: &Dek) -> Result<BTreeMap<String, PackedCo
                 .entries
                 .into_iter()
                 .filter_map(|entry| match entry.kind {
-                    EntryKind::OriginalFit => Some((0, entry.bytes)),
+                    EntryKind::OriginalFit | EntryKind::OriginalGpx | EntryKind::OriginalTcx => {
+                        Some((0, entry.bytes))
+                    }
                     EntryKind::ExtraOriginalFit(n) => Some((n, entry.bytes)),
                     EntryKind::StreamsBin | EntryKind::ActivityFit => None,
                 })

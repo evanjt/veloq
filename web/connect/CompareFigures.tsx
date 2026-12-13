@@ -29,7 +29,7 @@ import {
   type RecordFacts,
 } from './compare';
 import type { Detail } from './feedReads';
-import { clock, distanceUnit, distanceValue } from './format';
+import { attemptTime, distanceUnit, distanceValue } from './format';
 import type { LatLng } from './fit';
 import { geoText, trackPositions } from './map/activityLayers';
 import type { Methods } from './schema';
@@ -169,7 +169,7 @@ export function CompareFigures(props: {
   const { placed, read, frame } = props.lanes;
   const ids = set.map((entry) => entry.id);
   const writeX = (value: number) =>
-    view.axis === 'time' ? (clock(value) ?? '') : distanceValue(value);
+    view.axis === 'time' ? attemptTime(value) : distanceValue(value);
   const toggle = (name: CompareType) => {
     const on = view.series.includes(name);
     if (on && view.series.length === 1) return;

@@ -1120,3 +1120,80 @@ fn a_failed_fitness_model_events_fetch_keeps_the_stored_body() {
     assert_eq!(upstream.athlete_hits(), 1, "the profile itself still lands");
     assert_eq!(stored_fitness_model_events(), Some(fitness_model_events()));
 }
+
+/// Scenario: a library holds rides from three years back, the stored year of
+/// wellness is full, and nothing older was ever asked.
+///
+/// Expected behaviour: the sync asks the year below the stored window, then
+/// the year below that, each recorded as the answered run reaching back to the
+/// chunk's start, until the oldest ride's day is held; then only the fortnight.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn wellness_reaches_back_to_the_oldest_ride_in_year_long_chunks() {
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 3, 1).expect("date");
+    let back = |days: i64| today - chrono::Duration::days(days);
+    let year = back(WELLNESS_DAYS);
+    let fortnight = back(WELLNESS_REFRESH_DAYS);
+    let oldest_ride = back(3 * WELLNESS_DAYS - 40);
+    let floor = Some(oldest_ride);
+    let mut stored: BTreeSet<chrono::NaiveDate> = (0..=WELLNESS_DAYS).map(back).collect();
+    let mut answered = None;
+
+    let (oldest, newest, run) = wellness_request(&stored, answered, None, floor, today, false);
+    assert_eq!(
+        (oldest, newest),
+        (back(2 * WELLNESS_DAYS), year - chrono::Duration::days(1)),
+        "the first request is the year below the stored window"
+    );
+    assert_eq!(run.from, oldest, "the run reaches the chunk's start");
+    answered = Some(run);
+    stored.extend(oldest.iter_days().take_while(|day| *day < year));
+
+    let (oldest, newest, run) = wellness_request(&stored, answered, None, floor, today, false);
+    assert_eq!(
+        (oldest, newest),
+        (
+            oldest_ride,
+            back(2 * WELLNESS_DAYS) - chrono::Duration::days(1)
+        ),
+        "the last chunk stops at the oldest ride"
+    );
+    assert_eq!(run.from, oldest);
+    answered = Some(run);
+
+    let (oldest, newest, _) =
+        wellness_request(&BTreeSet::new(), answered, None, floor, today, false);
+    assert_eq!(
+        (oldest, newest),
+        (fortnight, today),
+        "every chunk answered, only the fortnight is asked, as the run alone holds the days"
+    );
+}
+
+/// Scenario: the rides reach back less than a year, or the oldest ride is not
+/// known.
+///
+/// Expected behaviour: the request is the one made without a floor, and a
+/// forced sync asks from the first day no row covers, however old.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_floor_inside_the_year_or_none_changes_no_request() {
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 3, 1).expect("date");
+    let back = |days: i64| today - chrono::Duration::days(days);
+    let full: BTreeSet<_> = (0..=WELLNESS_DAYS).map(back).collect();
+    let fortnight = back(WELLNESS_REFRESH_DAYS);
+
+    for floor in [None, Some(back(90)), Some(back(WELLNESS_DAYS))] {
+        let (oldest, newest, _) = wellness_request(&full, None, None, floor, today, false);
+        assert_eq!((oldest, newest), (fortnight, today), "floor {floor:?}");
+    }
+
+    let floor = Some(back(3 * WELLNESS_DAYS));
+    let (oldest, newest, run) = wellness_request(&full, None, None, floor, today, true);
+    assert_eq!(
+        (oldest, newest),
+        (back(3 * WELLNESS_DAYS), today),
+        "a forced sync asks from the first unheld day"
+    );
+    assert_eq!(run.from, oldest);
+}

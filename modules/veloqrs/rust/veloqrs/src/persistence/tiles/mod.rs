@@ -568,6 +568,18 @@ impl PersistentEngine {
         activity_ids: &[String],
         hidden: bool,
     ) -> rusqlite::Result<()> {
+        self.set_heatmap_hidden_at(activity_ids, hidden, None)
+    }
+
+    /// [`Self::set_heatmap_hidden_many`] with the time a hidden choice was made.
+    /// A restore passes the time the record holds, so the choice keeps its
+    /// date; `None` stamps the time now.
+    pub(crate) fn set_heatmap_hidden_at(
+        &mut self,
+        activity_ids: &[String],
+        hidden: bool,
+        hidden_at: Option<i64>,
+    ) -> rusqlite::Result<()> {
         let mut seen = HashSet::new();
         let changing: Vec<&String> = activity_ids
             .iter()
@@ -580,12 +592,16 @@ impl PersistentEngine {
         super::climb_bests::in_connection_write_txn(&self.db, |conn| {
             let mut statement = conn.prepare_cached(if hidden {
                 "INSERT OR IGNORE INTO heatmap_hidden_activities (activity_id, hidden_at)
-                 VALUES (?1, CAST(strftime('%s', 'now') AS INTEGER))"
+                 VALUES (?1, COALESCE(?2, CAST(strftime('%s', 'now') AS INTEGER)))"
             } else {
                 "DELETE FROM heatmap_hidden_activities WHERE activity_id = ?1"
             })?;
             for id in &changing {
-                statement.execute([id.as_str()])?;
+                if hidden {
+                    statement.execute(rusqlite::params![id.as_str(), hidden_at])?;
+                } else {
+                    statement.execute([id.as_str()])?;
+                }
             }
             Ok(())
         })?;

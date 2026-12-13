@@ -601,6 +601,9 @@ enum Stopped {
     /// Another library was installed under the walk, so what it fetches would
     /// be discarded.
     Superseded,
+    /// The device's storage is full, so every batch fetched from here would be
+    /// dropped at the store step and charged to the backfill share.
+    StorageFull,
     /// The credential was rejected, so every remaining request would be too.
     Unauthorized,
     /// [`MAX_CONSECUTIVE_FAILURES`] in a row: there is nothing to work with.
@@ -741,7 +744,10 @@ struct Applied {
 impl PersistentEngine {
     /// Store one batch's series and count the asks that settled nothing, in one
     /// pass over the engine lock rather than one per activity.
-    fn apply_stream_batch(&mut self, results: &[(String, Fetched)]) -> Applied {
+    ///
+    /// A full disk ends the batch with [`NetError::StorageFull`]: every later
+    /// store would fail the same way.
+    fn apply_stream_batch(&mut self, results: &[(String, Fetched)]) -> Result<Applied, NetError> {
         let mut applied = Applied::default();
         for (id, result) in results {
             match result {
@@ -764,12 +770,14 @@ impl PersistentEngine {
                                 applied.stored += 1;
                             }
                         }
-                        Err(e) => log::warn!("[Streams] storing {} failed: {}", id, e),
+                        Err(e) => {
+                            storage_failure_ends_batch(id, &e)?;
+                        }
                     }
                 }
                 Fetched::Samples(series) => match self.store_trackless_streams(id, series) {
                     Ok(()) => applied.stored += 1,
-                    Err(e) => log::warn!("[Streams] storing {} failed: {}", id, e),
+                    Err(e) => storage_failure_ends_batch(id, &e)?,
                 },
                 Fetched::Nothing => {
                     applied.empty += 1;
@@ -799,7 +807,19 @@ impl PersistentEngine {
         if !applied.clocks.is_empty() {
             self.backfill_section_performance_cache();
         }
-        applied
+        Ok(applied)
+    }
+}
+
+/// A store failure for one activity: logged and passed over, unless the disk
+/// is full, which no later store in the pass can get past.
+fn storage_failure_ends_batch(id: &str, e: &rusqlite::Error) -> Result<(), NetError> {
+    match NetError::storage(format!("storing {id}"), e) {
+        full @ NetError::StorageFull(_) => Err(full),
+        other => {
+            log::warn!("[Streams] {}", other);
+            Ok(())
+        }
     }
 }
 
@@ -922,6 +942,11 @@ fn run_pass(install: u64, session: &LiveSource) -> StreamBackfillRun {
             set_phase(STREAM_PHASE_PARTIAL);
             return StreamBackfillRun::Finished(outcome);
         }
+        Some(Stopped::StorageFull) => {
+            set_phase(STREAM_PHASE_FAILED);
+            log::warn!("[Streams] backfill stopped: device storage is full");
+            return StreamBackfillRun::Failed("storage full".to_string());
+        }
         Some(Stopped::Unauthorized) => {
             set_phase(STREAM_PHASE_FAILED);
             log::warn!("[Streams] backfill stopped: unauthorized");
@@ -977,7 +1002,7 @@ fn run_pass(install: u64, session: &LiveSource) -> StreamBackfillRun {
 fn drain_queue_with(
     queue: &[StreamGap],
     fetch: impl FnMut(&[StreamGap]) -> Vec<(String, Fetched)>,
-    apply: impl FnMut(&[(String, Fetched)]) -> (u32, u32),
+    apply: impl FnMut(&[(String, Fetched)]) -> Result<(u32, u32), NetError>,
     cancelled: impl FnMut() -> bool,
     offline: impl FnMut() -> bool,
 ) -> (StreamBackfillOutcome, Option<Stopped>) {
@@ -987,7 +1012,7 @@ fn drain_queue_with(
 fn drain_queue_with_auth(
     queue: &[StreamGap],
     mut fetch: impl FnMut(&[StreamGap]) -> Vec<(String, Fetched)>,
-    mut apply: impl FnMut(&[(String, Fetched)]) -> (u32, u32),
+    mut apply: impl FnMut(&[(String, Fetched)]) -> Result<(u32, u32), NetError>,
     mut cancelled: impl FnMut() -> bool,
     mut offline: impl FnMut() -> bool,
     mut still_signed_in: impl FnMut() -> bool,
@@ -1056,7 +1081,10 @@ fn drain_queue_with_auth(
                 .iter()
                 .filter(|(_, f)| matches!(f, Fetched::Failed(_)))
                 .count() as u32;
-            let (stored, empty) = apply(&answered);
+            let (stored, empty) = match apply(&answered) {
+                Ok(counts) => counts,
+                Err(_) => return (outcome, Some(Stopped::StorageFull)),
+            };
             outcome.stored += stored;
             outcome.empty += empty;
             BACKFILL.stored.fetch_add(stored, Ordering::Relaxed);
@@ -1074,7 +1102,10 @@ fn drain_queue_with_auth(
             .filter(|(_, f)| matches!(f, Fetched::Failed(_)))
             .count() as u32;
 
-        let (stored, empty) = apply(&results);
+        let (stored, empty) = match apply(&results) {
+            Ok(counts) => counts,
+            Err(_) => return (outcome, Some(Stopped::StorageFull)),
+        };
         outcome.stored += stored;
         outcome.empty += empty;
         BACKFILL.stored.fetch_add(stored, Ordering::Relaxed);
@@ -1108,14 +1139,14 @@ fn drain_queue(
         |results| {
             let applied =
                 with_persistent_engine_for(install, |engine| engine.apply_stream_batch(results))
-                    .unwrap_or_default();
+                    .unwrap_or_else(|| Ok(Applied::default()))?;
             // With the engine lock let go, so a reader woken by it can take it.
             if !applied.clocks.is_empty() {
                 crate::objects::observer::notify(
                     crate::objects::observer::Announcement::TimeStreamsStored(applied.clocks),
                 );
             }
-            (applied.stored, applied.empty)
+            Ok((applied.stored, applied.empty))
         },
         stream_backfill_cancelled,
         crate::net::connectivity::is_offline,
@@ -1209,7 +1240,7 @@ mod tests {
                     })
                     .collect()
             },
-            |_| (0, 0),
+            |_| Ok((0, 0)),
             || false,
             || false,
         );
@@ -1283,7 +1314,7 @@ mod tests {
                     .map(|g| (g.activity_id.clone(), answer(g)))
                     .collect()
             },
-            |_| (0, 0),
+            |_| Ok((0, 0)),
             cancelled,
             || false,
         );
@@ -1744,7 +1775,7 @@ mod tests {
                     .map(|g| (g.activity_id.clone(), Fetched::Nothing))
                     .collect()
             },
-            |_| (0, 0),
+            |_| Ok((0, 0)),
             || false,
             || false,
             || true,
@@ -1753,6 +1784,30 @@ mod tests {
 
         assert!(matches!(stopped, Some(Stopped::Superseded)));
         assert_eq!(asked.get(), BATCH);
+    }
+
+    /// Scenario: the store step reports the device storage full on the first
+    /// batch.
+    /// Expected behaviour: the walk stops after that one fetch rather than
+    /// fetching and dropping every remaining batch.
+    #[test]
+    fn a_full_disk_stops_the_walk_after_one_fetch() {
+        let mut asked = 0usize;
+        let (_, stopped) = drain_queue_with(
+            &gaps(3 * BATCH),
+            |batch| {
+                asked += 1;
+                batch
+                    .iter()
+                    .map(|g| (g.activity_id.clone(), Fetched::Nothing))
+                    .collect()
+            },
+            |_| Err(NetError::StorageFull("no space".to_string())),
+            || false,
+            || false,
+        );
+        assert!(matches!(stopped, Some(Stopped::StorageFull)));
+        assert_eq!(asked, 1);
     }
 
     /// Scenario: 34 MB on a phone connection is not a silent operation, so the
@@ -1892,13 +1947,15 @@ mod tests {
             let (_dir, mut engine) = engine_holding("a1");
             for _ in 0..STREAM_ATTEMPT_LIMIT {
                 assert_eq!(still_owed(&engine), 1, "status {status}");
-                engine.apply_stream_batch(&[(
-                    "a1".to_string(),
-                    Fetched::Failed(NetError::Http {
-                        status,
-                        body: String::new(),
-                    }),
-                )]);
+                engine
+                    .apply_stream_batch(&[(
+                        "a1".to_string(),
+                        Fetched::Failed(NetError::Http {
+                            status,
+                            body: String::new(),
+                        }),
+                    )])
+                    .unwrap();
             }
             assert_eq!(still_owed(&engine), 0, "status {status}");
         }
@@ -1933,7 +1990,7 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_403_withholds_the_series_without_counting_an_attempt() {
         let (_dir, mut engine) = engine_holding("a1");
-        engine.apply_stream_batch(&refused(403));
+        engine.apply_stream_batch(&refused(403)).unwrap();
         assert_eq!(still_owed(&engine), 0);
         let attempts: i64 = engine
             .db
@@ -1959,7 +2016,7 @@ mod tests {
             let (_dir, mut engine) = engine_holding("a1");
             set_census_version(&mut engine, "v1");
             for _ in 0..STREAM_ATTEMPT_LIMIT {
-                engine.apply_stream_batch(&refused(status));
+                engine.apply_stream_batch(&refused(status)).unwrap();
             }
             assert_eq!(still_owed(&engine), 0, "status {status}");
             set_census_version(&mut engine, "v1");
@@ -1974,12 +2031,12 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn asking_again_frees_the_withheld_series_and_not_the_retired() {
         let (_dir, mut engine) = engine_holding("a1");
-        engine.apply_stream_batch(&refused(403));
+        engine.apply_stream_batch(&refused(403)).unwrap();
         assert_eq!(engine.release_withheld_downloads().unwrap(), 1);
         assert_eq!(still_owed(&engine), 1);
 
         for _ in 0..STREAM_ATTEMPT_LIMIT {
-            engine.apply_stream_batch(&refused(404));
+            engine.apply_stream_batch(&refused(404)).unwrap();
         }
         assert_eq!(engine.release_withheld_downloads().unwrap(), 0);
         assert_eq!(still_owed(&engine), 0);
@@ -2007,7 +2064,9 @@ mod tests {
         let (_dir, mut engine) = engine_holding("a1");
         for _ in 0..=STREAM_ATTEMPT_LIMIT {
             for e in failures() {
-                engine.apply_stream_batch(&[("a1".to_string(), Fetched::Failed(e))]);
+                engine
+                    .apply_stream_batch(&[("a1".to_string(), Fetched::Failed(e))])
+                    .unwrap();
             }
         }
         assert_eq!(still_owed(&engine), 1);

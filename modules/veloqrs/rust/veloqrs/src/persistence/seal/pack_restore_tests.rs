@@ -119,6 +119,99 @@ fn a_pack_stores_the_rides_a_library_lacks_and_a_second_run_stores_none() {
 }
 
 #[test]
+fn a_pack_leaves_a_metrics_row_for_every_ride_it_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine();
+    seed_synced_ride(&source, "i100", SYNC_A);
+    source
+        .db
+        .execute(
+            "UPDATE activity_bodies SET raw = ?1 WHERE activity_id = 'i100'",
+            [r#"{"id":"i100","type":"Ride","name":"Lake loop","distance":42100.5,"moving_time":5400,"average_heartrate":141}"#],
+        )
+        .unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
+    let target = engine();
+
+    import_pack(&target.db, &bytes, &sealing.dek).unwrap();
+
+    let row: (String, f64, i64, Option<i64>) = target
+        .db
+        .query_row(
+            "SELECT name, distance, moving_time, avg_hr FROM activity_metrics WHERE activity_id = 'i100'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(row, ("Lake loop".to_string(), 42100.5, 5400, Some(141)));
+    assert!(target.activity_bodies_without_metrics().unwrap().is_empty());
+}
+
+#[test]
+fn a_pack_rebuilds_the_tables_built_from_the_strength_sets_it_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine();
+    seed_synced_ride(&source, "i100", SYNC_A);
+    source
+        .db
+        .execute(
+            "UPDATE activity_bodies SET raw = ?1 WHERE activity_id = 'i100'",
+            [r#"{"id":"i100","type":"WeightTraining","name":"Press day"}"#],
+        )
+        .unwrap();
+    crate::persistence::fitness::fill_missing_metrics(&source.db).unwrap();
+    let sets: Vec<_> = (0..2)
+        .map(|order| crate::fit::FitExerciseSet {
+            set_order: order,
+            exercise_category: 5 + order as u16,
+            exercise_name: Some(1),
+            set_type: 0,
+            repetitions: Some(8),
+            weight_kg: Some(40.0),
+            duration_secs: None,
+            start_time: None,
+            corrected_from: None,
+        })
+        .collect();
+    source.store_exercise_sets("i100", &sets).unwrap();
+    let derived = [
+        "exercise_usage",
+        "strength_signatures",
+        "exercise_followers",
+    ];
+    for table in derived {
+        assert!(count(&source, table) > 0, "{table} is built from the sets");
+    }
+    let sealing = cheap_sealing(b"1234");
+    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
+    let target = engine();
+
+    import_pack(&target.db, &bytes, &sealing.dek).unwrap();
+
+    for table in derived {
+        let rows = |e: &PersistentEngine| -> Vec<Vec<String>> {
+            let mut statement =
+                e.db.prepare(&format!("SELECT * FROM {table} ORDER BY 1, 2, 3"))
+                    .unwrap();
+            let width = statement.column_count();
+            statement
+                .query_map([], |r| {
+                    (0..width)
+                        .map(|i| Ok(format!("{:?}", r.get::<_, rusqlite::types::Value>(i)?)))
+                        .collect()
+                })
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        assert_eq!(rows(&target), rows(&source), "{table}");
+    }
+}
+
+#[test]
 fn a_pack_holding_one_ride_the_library_has_stores_exactly_the_other() {
     let dir = tempfile::tempdir().unwrap();
     let (sealing, _) = sealed_library(dir.path());
@@ -260,4 +353,116 @@ fn a_file_held_beside_the_original_survives_a_pack_and_its_restore() {
         extra_originals_of(&target.db, "src-file-aa").unwrap(),
         held_beside
     );
+}
+
+/// Scenario: rides keep a GPX original and a TCX original, are sealed, and a
+/// fresh library restores them from the pack.
+///
+/// Expected behaviour: each original comes back as the file it was, with its
+/// source and the time it was kept.
+#[test]
+fn a_gpx_or_tcx_original_keeps_its_format_through_a_pack_and_its_restore() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine();
+    seed_imported_ride(&source, "src-file-aa");
+    seed_imported_ride(&source, "src-file-bb");
+    keep_original(
+        &source.db,
+        "src-file-aa",
+        "import",
+        "gpx",
+        b"<gpx version=\"1.1\"></gpx>",
+        1_700_000_001,
+    )
+    .unwrap();
+    keep_original(
+        &source.db,
+        "src-file-bb",
+        "garmin",
+        "tcx",
+        b"<TrainingCenterDatabase></TrainingCenterDatabase>",
+        1_700_000_002,
+    )
+    .unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    let target = engine();
+
+    import_pack(
+        &target.db,
+        &pack_bytes(dir.path(), &sealing, "2023-11"),
+        &sealing.dek,
+    )
+    .unwrap();
+
+    let rows = |db: &rusqlite::Connection| -> Vec<(String, String, String, i64, Vec<u8>, i64)> {
+        db.prepare(
+            "SELECT activity_id, format, source, raw_len, sha256, kept_at
+             FROM ride_originals ORDER BY activity_id",
+        )
+        .unwrap()
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        })
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+    };
+    assert_eq!(rows(&target.db), rows(&source.db));
+}
+
+/// Scenario: a phone recording saved before its FIT was kept as the ride's
+/// original has no original, and a pack run seals the ride.
+///
+/// Expected behaviour: the pack carries the recording's FIT as the ride's
+/// original, and a restore holds it.
+#[test]
+fn a_pack_run_keeps_a_recordings_fit_as_the_rides_original() {
+    use crate::persistence::originals::original_of;
+    let dir = tempfile::tempdir().unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let fit_path = files.path().join("recordings").join("rec-1.fit");
+    std::fs::create_dir_all(fit_path.parent().unwrap()).unwrap();
+    let fit = crate::fit_synthetic::outdoor_ride().to_fit();
+    std::fs::write(&fit_path, &fit).unwrap();
+    let source = engine();
+    seed_imported_ride(&source, "rec-ride");
+    source
+        .db
+        .execute(
+            "DELETE FROM ride_originals WHERE activity_id = 'rec-ride'",
+            [],
+        )
+        .unwrap();
+    source
+        .db
+        .execute(
+            "INSERT INTO recordings (id, kind, fit_path, activity_type, name, start_time,
+                 duration_seconds, distance_meters, created_at, upload_status,
+                 engine_activity_id, engine_reconciled)
+             VALUES ('rec-1', 'fit', ?1, 'Ride', 'Dawn loop', 1700000000000, 60, 100,
+                 1700000000000, 'pending', 'rec-ride', 1)",
+            [fit_path.to_string_lossy().as_ref()],
+        )
+        .unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    let target = engine();
+
+    import_pack(
+        &target.db,
+        &pack_bytes(dir.path(), &sealing, "2023-11"),
+        &sealing.dek,
+    )
+    .unwrap();
+
+    let kept = original_of(&target.db, "rec-ride").unwrap();
+    assert_eq!(kept.as_deref(), Some(fit.as_slice()));
 }

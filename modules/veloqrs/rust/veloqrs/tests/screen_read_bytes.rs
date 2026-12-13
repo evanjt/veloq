@@ -18,6 +18,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use tracematch::GpsPoint;
+use veloqrs::persistence::wellness::WellnessRow;
 use veloqrs::sections::CreateSectionParams;
 use veloqrs::{
     ActivityMetrics, FfiActivityBodiesQuery, FfiActivityDetailData, FfiBestEffortsData,
@@ -154,12 +155,40 @@ fn seeded(activities: usize) -> PersistentEngine {
                 .expect("create section");
         }
     }
+    seed_wellness(&mut engine);
     assert!(
         !engine.get_groups().is_empty(),
         "the seed has no route groups"
     );
     engine.load().expect("load");
     engine
+}
+
+/// A year of wellness days ending today, the same for both libraries. The
+/// wellness reads take today from the clock, so the days are dated from the
+/// same clock or no read reaches them.
+fn seed_wellness(engine: &mut PersistentEngine) {
+    let today = chrono::Local::now().date_naive();
+    let rows: Vec<WellnessRow> = (0..365)
+        .map(|back| WellnessRow {
+            date: (today - chrono::Duration::days(back)).to_string(),
+            ctl: Some(40.0 + (back % 30) as f64),
+            atl: Some(45.0 + (back % 17) as f64),
+            ramp_rate: Some(0.5),
+            hrv: Some(50.0 + (back % 9) as f64 + 0.25),
+            resting_hr: Some(48.0 + (back % 5) as f64),
+            weight: Some(70.0),
+            sleep_secs: Some(veloqrs::WholeNumber(25_200 + back % 7_200)),
+            sleep_score: Some(75.0 + (back % 20) as f64),
+            soreness: Some((back % 5) as i32),
+            fatigue: Some((back % 4) as i32),
+            stress: Some((back % 3) as i32),
+            mood: Some(3),
+            motivation: Some(4),
+            raw: None,
+        })
+        .collect();
+    engine.upsert_wellness(&rows).expect("wellness");
 }
 
 // ------------------------------------------------------------ lowering
@@ -296,6 +325,12 @@ fn performance(v: FfiSectionPerformanceData) -> Lowered {
         },
         forward_line,
         reverse_line,
+        best_efforts => |v: &FfiSectionPerformanceData| {
+            v.best_efforts.forward.len() + v.best_efforts.reverse.len()
+        },
+        progress => |v: &FfiSectionPerformanceData| {
+            usize::from(v.progress.forward.is_some()) + usize::from(v.progress.reverse.is_some())
+        },
         preview => |v: &FfiSectionPerformanceData| {
             usize::from(v.preview.best.is_some()) + usize::from(v.preview.latest.is_some())
         },

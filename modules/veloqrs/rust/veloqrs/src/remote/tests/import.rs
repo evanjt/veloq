@@ -272,6 +272,26 @@ fn a_frame_from_another_browser_for_the_first_ones_import_is_dropped() {
 }
 
 #[test]
+fn a_scanned_import_is_confirmed_only_by_the_browser_that_sent_it() {
+    let root = TempDir::new().unwrap();
+    let data = bytes(2 * MAX_PAYLOAD);
+    let mut spools = Spools::default();
+    let begun = spools
+        .begin(root.path(), FIRST, &ask("rides.zip", &data))
+        .unwrap();
+    let id = begun.import_id;
+    send(&mut spools, FIRST, id, &data);
+    let path = spools.commit(FIRST, id, |_| Ok(())).unwrap();
+    spools.hand(FIRST, id, path);
+    assert!(spools.scanned(id, Ok(7)));
+
+    let refused = Err("no such import".to_owned());
+    assert_eq!(spools.run_to_confirm(SECOND, id), refused);
+    assert_eq!(spools.run_to_confirm(FIRST, id + 1), refused);
+    assert_eq!(spools.run_to_confirm(FIRST, id), Ok(7));
+}
+
+#[test]
 fn a_forgotten_browser_loses_its_imports_and_their_spools_and_no_other_browsers() {
     let root = TempDir::new().unwrap();
     let removed = bytes(2 * MAX_PAYLOAD);

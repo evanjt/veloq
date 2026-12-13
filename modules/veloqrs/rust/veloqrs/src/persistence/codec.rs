@@ -208,6 +208,15 @@ fn storable(points: &[crate::GpsPoint]) -> Vec<crate::GpsPoint> {
         .collect()
 }
 
+/// The points of an incoming track as the store will hold and return them:
+/// the storable ones, on the grid the quantised container writes. Everything
+/// derived from a track (its bounds, its route signature, its drawn line) is
+/// derived from these, so it is the same value whether it was made as the
+/// track arrived or later from the stored row.
+pub fn as_stored(points: &[crate::GpsPoint]) -> Vec<crate::GpsPoint> {
+    quantised(storable(points))
+}
+
 /// Whether a stored track blob and an incoming track are the same ground.
 ///
 /// Both sides are normalised through the quantised encoding before they are

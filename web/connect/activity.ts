@@ -5,7 +5,7 @@
 import type { ChartData } from './chart';
 import type { Detail } from './feedReads';
 import type { Facts } from './pages/ActivityPage';
-import { clock, elapsed, km, kmh, unitSystemNow } from './format';
+import { totalClock, elapsed, km, kmh, unitSystemNow } from './format';
 import { bytesOf, PACKED_STREAMS_FROM } from './link';
 import { decodeSeries } from '../../modules/veloqrs/src/series';
 import type { FfiActivityRange, FfiActivityRecord, Methods } from './schema';
@@ -249,8 +249,8 @@ export function statGroups(input: {
       'time',
       [
         ['distance', km(record.distance || null)],
-        ['movingTime', clock(summary?.movingTime)],
-        ['elapsedTime', clock(summary?.elapsedTime)],
+        ['movingTime', totalClock(summary?.movingTime)],
+        ['elapsedTime', totalClock(summary?.elapsedTime)],
         ['climbing', record.elevationGain ? whole(record.elevationGain, 'm') : null],
       ],
     ],
@@ -337,8 +337,8 @@ export function rangeGroups(range: FfiActivityRange | null | undefined): StatGro
       'time',
       [
         ['distance', km(range.distance || null)],
-        ['movingTime', clock(range.movingSeconds)],
-        ['elapsedTime', clock(range.elapsedSeconds)],
+        ['movingTime', totalClock(range.movingSeconds)],
+        ['elapsedTime', totalClock(range.elapsedSeconds)],
         ['climbing', whole(range.climb, 'm')],
         ['descent', whole(range.descent, 'm')],
         [
@@ -573,7 +573,7 @@ export function factsOfDetail(
       const band = bandOf(lap.averageWatts, powerBands) ?? bandOf(lap.averageHeartrate, heartBands);
       return {
         name: lap.label ?? KIND[lap.kind] ?? 'Interval',
-        time: clock(lap.movingTime) ?? '',
+        time: totalClock(lap.movingTime) ?? '',
         distance: km(lap.distance) ?? '',
         portion: { from: lap.startIndex, to: lap.endIndex },
         seconds: lap.movingTime ?? null,

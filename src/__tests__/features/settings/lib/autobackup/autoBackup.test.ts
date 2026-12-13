@@ -385,6 +385,12 @@ jest.mock('expo-file-system', () =>
             if (!bytes) throw new Error(`missing ${this.uri}`);
             return bytes;
           }
+          get size(): number {
+            return mockFilesAutoBackupReadBack.get(this.uri)?.length ?? 0;
+          }
+          async digest(): Promise<string> {
+            return 'stub';
+          }
         },
       }),
     ],
@@ -2175,7 +2181,7 @@ describe('autoBackupRidePacks', () => {
     useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
     useVariant('@/shared/native/backupFolder', 0);
     useVariant('@/features/settings/lib/autobackup/backends/folderBackend', 1);
-    useVariant('expo-file-system', 0);
+    useVariant('expo-file-system', 1);
     useVariant('expo-crypto', 0);
     useVariant('@/shared/native/backupExclusion', 0);
     useVariant('react-native-cloud-storage', 0);
@@ -2261,7 +2267,8 @@ describe('autoBackupRidePacks', () => {
       expect(fetched).toBeGreaterThan(mockCalls.indexOf('alpha:record'));
       expect(fetched).toBeLessThan(mockCalls.indexOf('repair'));
       expect(mockCalls.indexOf('repair')).toBeLessThan(mockCalls.indexOf('packs'));
-      expect(mockCalls).not.toContain('beta:fetch:2025-01.pack');
+      const beforeRepair = mockCalls.slice(0, mockCalls.indexOf('repair'));
+      expect(beforeRepair).not.toContain('beta:fetch:2025-01.pack');
     });
 
     it('marks each month carried once, naming every carrier that took its pack', async () => {

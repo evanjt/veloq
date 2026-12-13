@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import { DURATION_TICKS } from '../charts/scale';
 import { settledNow } from '../fitness';
-import { clock, dayTextOf, groupedNumber, km } from '../format';
+import { totalClock, dayTextOf, groupedNumber, km } from '../format';
 import {
   comparisonScopes,
   curveAsk,
@@ -53,7 +53,7 @@ function figureText(id: MetricId, value: number | null): string {
   if (value === null) return '–';
   switch (id) {
     case 'duration':
-      return clock(value) ?? '';
+      return totalClock(value) ?? '';
     case 'distance':
       return km(value) ?? '';
     case 'climb':
@@ -383,11 +383,11 @@ function VolumePanel({ spans }: { spans: { a: Span | null; b: Span | null } }) {
                       <th scope="row">{t('connectPage.periods.week', { n: row.week })}</th>
                       <td>
                         <Bar share={row.a === null ? null : row.a / top} colour={COLOURS.a} />
-                        {row.a === null ? '–' : (clock(row.a) ?? '')}
+                        {row.a === null ? '–' : (totalClock(row.a) ?? '')}
                       </td>
                       <td>
                         <Bar share={row.b === null ? null : row.b / top} colour={COLOURS.b} />
-                        {row.b === null ? '–' : (clock(row.b) ?? '')}
+                        {row.b === null ? '–' : (totalClock(row.b) ?? '')}
                       </td>
                     </tr>
                   ))}
@@ -517,7 +517,7 @@ function PairedCurve({ answer }: { answer: Methods['fitness.curveSet']['result']
       >
         {ticks.map((tick) => (
           <text key={tick} x={px(tick)} y={HEIGHT - 8} textAnchor="middle" className="periods-tick">
-            {clock(tick) ?? ''}
+            {totalClock(tick) ?? ''}
           </text>
         ))}
         <text x={PAD.left - 6} y={PAD.top + 8} textAnchor="end" className="periods-tick">

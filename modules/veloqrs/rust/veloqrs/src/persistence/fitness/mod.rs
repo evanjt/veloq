@@ -73,6 +73,212 @@ fn zone_seconds(times: Option<&[u32]>, columns: usize) -> Vec<f64> {
     out
 }
 
+/// Write metrics rows on `conn`, inside a transaction the caller holds, and
+/// answer how many had no activity row to carry their distance and duration.
+pub(crate) fn write_metrics_rows(
+    conn: &rusqlite::Connection,
+    metrics: &[&ActivityMetrics],
+    strict: bool,
+) -> SqlResult<usize> {
+    let mut unplaced = 0usize;
+    (|| -> SqlResult<()> {
+        let mut touched_days = BTreeSet::new();
+        let mut stmt = conn.prepare(
+            "INSERT OR REPLACE INTO activity_metrics
+             (activity_id, name, date, distance, moving_time, elapsed_time,
+              elevation_gain, avg_hr, avg_power, sport_type,
+              training_load, ftp,
+              power_z1, power_z2, power_z3, power_z4, power_z5, power_z6, power_z7,
+              hr_z1, hr_z2, hr_z3, hr_z4, hr_z5, hr_z6, hr_z7)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )?;
+
+        for m in metrics {
+            let edited = crate::persistence::activity_edits::edited_metrics(conn, m)?;
+            let m: &ActivityMetrics = edited.as_ref().unwrap_or(*m);
+            let old_date = conn
+                .query_row(
+                    "SELECT date FROM activity_metrics WHERE activity_id = ?",
+                    [&m.activity_id],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()?;
+            // A retype out of the sport family leaves the old family's
+            // stored curves holding this activity's efforts, and the new
+            // type's arrival never refetches them. Within a family the
+            // arrival already does.
+            let resolved_before = conn
+                .query_row(
+                    &format!(
+                        "SELECT {} FROM activities a
+                         LEFT JOIN activity_metrics am ON am.activity_id = a.id
+                         WHERE a.id = ?",
+                        crate::persistence::records::activity_sport_sql()
+                    ),
+                    [&m.activity_id],
+                    |row| row.get::<_, Option<String>>(0),
+                )
+                .optional()?
+                .flatten();
+            let old_sport = conn
+                .query_row(
+                    "SELECT sport_type FROM activity_metrics WHERE activity_id = ?",
+                    [&m.activity_id],
+                    |row| row.get::<_, Option<String>>(0),
+                )
+                .optional()?
+                .flatten();
+            if let Some(old) = old_sport
+                && old != m.sport_type
+                && !crate::sport::family_of(&old).contains(&m.sport_type.as_str())
+            {
+                conn.execute(
+                    "INSERT INTO settings (key, value, updated_at)
+                     VALUES (?1 || ?2, strftime('%s', 'now'), strftime('%s', 'now'))
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+                                                    updated_at = excluded.updated_at",
+                    params![
+                        crate::persistence::settings_keys::CURVE_REMOVED_AT_PREFIX,
+                        old
+                    ],
+                )?;
+            }
+            let power_zones = zone_seconds(m.power_zone_times.as_deref(), ZONE_COLUMNS);
+            let hr_zones = zone_seconds(m.hr_zone_times.as_deref(), ZONE_COLUMNS);
+
+            stmt.execute(params![
+                &m.activity_id,
+                &m.name,
+                m.date,
+                m.distance,
+                m.moving_time,
+                m.elapsed_time,
+                m.elevation_gain,
+                m.avg_hr.map(|v| v as i32),
+                m.avg_power.map(|v| v as i32),
+                &m.sport_type,
+                m.training_load,
+                m.ftp.map(|v| v as i32),
+                power_zones[0],
+                power_zones[1],
+                power_zones[2],
+                power_zones[3],
+                power_zones[4],
+                power_zones[5],
+                power_zones[6],
+                hr_zones[0],
+                hr_zones[1],
+                hr_zones[2],
+                hr_zones[3],
+                hr_zones[4],
+                hr_zones[5],
+                hr_zones[6],
+            ])?;
+            // The replace above leaves the mark empty; the stored body
+            // is the record of who scored the ride.
+            let mark = ride_metrics::mark_of_body(
+                crate::persistence::activity::pooled::activity_body(conn, &m.activity_id)
+                    .ok()
+                    .flatten()
+                    .as_deref(),
+            );
+            if mark.is_some() {
+                conn.execute(
+                    "UPDATE activity_metrics SET metrics_source = ? WHERE activity_id = ?",
+                    params![mark, &m.activity_id],
+                )?;
+            }
+
+            // The climb rows are kept per sport family, so a retype that
+            // moves the resolved sport measures the activity again.
+            if resolved_before.is_some_and(|before| before != m.sport_type) {
+                crate::persistence::climb_bests::refresh(conn, &m.activity_id)?;
+            }
+
+            // Counted rather than discarded. A metrics row that updates no
+            // activity means the two tables disagree about which ids exist,
+            // which is the ordinary case on a first sync, where the fitness
+            // endpoint answers before the activity rows land. Each
+            // activity row fills itself from its metrics as it is written;
+            // what is worth saying is how many.
+            match conn.execute(
+                "UPDATE activities SET start_date = ?, name = ?, distance_meters = ?, duration_secs = ? WHERE id = ?",
+                params![m.date, &m.name, m.distance, m.moving_time as i64, &m.activity_id],
+            ) {
+                Ok(0) => unplaced += 1,
+                Ok(_) => {}
+                Err(e) => {
+                    if strict { return Err(e); }
+                    log::warn!(
+                        "veloqrs: [fitness] metrics for {} could not reach its activity row: {e}",
+                        m.activity_id
+                    );
+                }
+            }
+
+            if let Some(date) = old_date {
+                touched_days.insert(date.div_euclid(86_400));
+            }
+            touched_days.insert(m.date.div_euclid(86_400));
+        }
+
+        for day in touched_days {
+            super::schema::recompute_heatmap_day(conn, day * 86_400)?;
+        }
+
+        Ok(())
+    })()?;
+    Ok(unplaced)
+}
+
+/// Give every stored body that has no `activity_metrics` row its row, and
+/// answer how many were written. The body is the payload the row is built from,
+/// so this needs no network: it is the one step from a stored body to its row,
+/// run after a sync page and after rides are restored from a backup. A body
+/// that cannot be read is left out and the rest are written.
+pub(crate) fn fill_missing_metrics(conn: &rusqlite::Connection) -> SqlResult<usize> {
+    let mut rows = Vec::new();
+    for (activity_id, date, raw) in bodies_without_metrics(conn)? {
+        match crate::net::intervals::metrics_from_body(&raw, date, &activity_id) {
+            Ok(row) => rows.push(row),
+            Err(_) => {
+                log::warn!(
+                    "veloqrs: [fitness] metrics fill could not read the body for {activity_id}"
+                );
+            }
+        }
+    }
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    crate::persistence::begin_write_txn(conn)?;
+    let refs: Vec<&ActivityMetrics> = rows.iter().collect();
+    match write_metrics_rows(conn, &refs, false) {
+        Ok(_) => crate::persistence::commit_write_txn(conn)?,
+        Err(e) => {
+            crate::persistence::rollback_write_txn(conn);
+            return Err(e);
+        }
+    }
+    Ok(rows.len())
+}
+
+/// Every stored body whose activity has no `activity_metrics` row, as
+/// `(activity_id, date, raw)`, newest first.
+pub(crate) fn bodies_without_metrics(
+    conn: &rusqlite::Connection,
+) -> SqlResult<Vec<(String, i64, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT b.activity_id, b.date, b.raw FROM activity_bodies b
+         WHERE NOT EXISTS (
+             SELECT 1 FROM activity_metrics m WHERE m.activity_id = b.activity_id
+         )
+         ORDER BY b.date DESC",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    rows.collect()
+}
+
 impl PersistentEngine {
     // ========================================================================
     // Activity Metrics & Route Performances
@@ -137,154 +343,7 @@ impl PersistentEngine {
         metrics: &[&ActivityMetrics],
         strict: bool,
     ) -> SqlResult<usize> {
-        let mut unplaced = 0usize;
-        (|| -> SqlResult<()> {
-            let mut touched_days = BTreeSet::new();
-            let mut stmt = self.db.prepare(
-                "INSERT OR REPLACE INTO activity_metrics
-                 (activity_id, name, date, distance, moving_time, elapsed_time,
-                  elevation_gain, avg_hr, avg_power, sport_type,
-                  training_load, ftp,
-                  power_z1, power_z2, power_z3, power_z4, power_z5, power_z6, power_z7,
-                  hr_z1, hr_z2, hr_z3, hr_z4, hr_z5, hr_z6, hr_z7)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            )?;
-
-            for m in metrics {
-                let edited = crate::persistence::activity_edits::edited_metrics(&self.db, m)?;
-                let m: &ActivityMetrics = edited.as_ref().unwrap_or(*m);
-                let old_date = self
-                    .db
-                    .query_row(
-                        "SELECT date FROM activity_metrics WHERE activity_id = ?",
-                        [&m.activity_id],
-                        |row| row.get::<_, i64>(0),
-                    )
-                    .optional()?;
-                // A retype out of the sport family leaves the old family's
-                // stored curves holding this activity's efforts, and the new
-                // type's arrival never refetches them. Within a family the
-                // arrival already does.
-                let resolved_before = self
-                    .db
-                    .query_row(
-                        &format!(
-                            "SELECT {} FROM activities a
-                             LEFT JOIN activity_metrics am ON am.activity_id = a.id
-                             WHERE a.id = ?",
-                            crate::persistence::records::activity_sport_sql()
-                        ),
-                        [&m.activity_id],
-                        |row| row.get::<_, Option<String>>(0),
-                    )
-                    .optional()?
-                    .flatten();
-                let old_sport = self
-                    .db
-                    .query_row(
-                        "SELECT sport_type FROM activity_metrics WHERE activity_id = ?",
-                        [&m.activity_id],
-                        |row| row.get::<_, Option<String>>(0),
-                    )
-                    .optional()?
-                    .flatten();
-                if let Some(old) = old_sport
-                    && old != m.sport_type
-                    && !crate::sport::family_of(&old).contains(&m.sport_type.as_str())
-                {
-                    self.db.execute(
-                        "INSERT INTO settings (key, value, updated_at)
-                         VALUES (?1 || ?2, strftime('%s', 'now'), strftime('%s', 'now'))
-                         ON CONFLICT(key) DO UPDATE SET value = excluded.value,
-                                                        updated_at = excluded.updated_at",
-                        params![
-                            crate::persistence::settings_keys::CURVE_REMOVED_AT_PREFIX,
-                            old
-                        ],
-                    )?;
-                }
-                let power_zones = zone_seconds(m.power_zone_times.as_deref(), ZONE_COLUMNS);
-                let hr_zones = zone_seconds(m.hr_zone_times.as_deref(), ZONE_COLUMNS);
-
-                stmt.execute(params![
-                    &m.activity_id,
-                    &m.name,
-                    m.date,
-                    m.distance,
-                    m.moving_time,
-                    m.elapsed_time,
-                    m.elevation_gain,
-                    m.avg_hr.map(|v| v as i32),
-                    m.avg_power.map(|v| v as i32),
-                    &m.sport_type,
-                    m.training_load,
-                    m.ftp.map(|v| v as i32),
-                    power_zones[0],
-                    power_zones[1],
-                    power_zones[2],
-                    power_zones[3],
-                    power_zones[4],
-                    power_zones[5],
-                    power_zones[6],
-                    hr_zones[0],
-                    hr_zones[1],
-                    hr_zones[2],
-                    hr_zones[3],
-                    hr_zones[4],
-                    hr_zones[5],
-                    hr_zones[6],
-                ])?;
-                // The replace above leaves the mark empty; the stored body
-                // is the record of who scored the ride.
-                let mark =
-                    ride_metrics::mark_of_body(self.get_activity_body(&m.activity_id).as_deref());
-                if mark.is_some() {
-                    self.db.execute(
-                        "UPDATE activity_metrics SET metrics_source = ? WHERE activity_id = ?",
-                        params![mark, &m.activity_id],
-                    )?;
-                }
-
-                // The climb rows are kept per sport family, so a retype that
-                // moves the resolved sport measures the activity again.
-                if resolved_before.is_some_and(|before| before != m.sport_type) {
-                    crate::persistence::climb_bests::refresh(&self.db, &m.activity_id)?;
-                }
-
-                // Counted rather than discarded. A metrics row that updates no
-                // activity means the two tables disagree about which ids exist,
-                // which is the ordinary case on a first sync, where the fitness
-                // endpoint answers before the activity rows land. Each
-                // activity row fills itself from its metrics as it is written;
-                // what is worth saying is how many.
-                match self.db.execute(
-                    "UPDATE activities SET start_date = ?, name = ?, distance_meters = ?, duration_secs = ? WHERE id = ?",
-                    params![m.date, &m.name, m.distance, m.moving_time as i64, &m.activity_id],
-                ) {
-                    Ok(0) => unplaced += 1,
-                    Ok(_) => {}
-                    Err(e) => {
-                        if strict { return Err(e); }
-                        log::warn!(
-                            "veloqrs: [fitness] metrics for {} could not reach its activity row: {e}",
-                            m.activity_id
-                        );
-                    }
-                }
-
-                if let Some(date) = old_date {
-                    touched_days.insert(date.div_euclid(86_400));
-                }
-                touched_days.insert(m.date.div_euclid(86_400));
-            }
-
-            for day in touched_days {
-                super::schema::recompute_heatmap_day(&self.db, day * 86_400)?;
-            }
-
-            Ok(())
-        })()?;
-        Ok(unplaced)
+        write_metrics_rows(&self.db, metrics, strict)
     }
 
     // =========================================================================

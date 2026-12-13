@@ -426,6 +426,8 @@ export interface SectionPR {
   sectionName: string;
   bestTime: number;
   daysAgo: number;
+  /** The day the record was set, as the engine stores an activity date: wall-clock seconds. */
+  achievedDate?: number;
   /** The sport the record was set in, which is not always the section's own. */
   sportType?: string;
   // Traversals in that sport, used for the card's confidence.

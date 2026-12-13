@@ -7,6 +7,9 @@
 //! answered here and nowhere else.
 
 mod anchoring;
+#[cfg(all(test, feature = "real-corpus"))]
+#[path = "tests/arrival_order_measure.rs"]
+mod arrival_order_measure;
 pub mod conditioning;
 pub(crate) mod correlations;
 pub(crate) mod detection;

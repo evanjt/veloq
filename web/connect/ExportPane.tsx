@@ -21,7 +21,7 @@ import { unreadableOriginalNames } from '@/features/settings/lib/unreadableOrigi
 import { AWAY_KEY } from './connection';
 import { exportDay, exportFileName, type ExportForm, type ExportOptions } from './exportArchive';
 import { EXPORT_FORMS, privacyTrimOf, refusalOf } from './exportBuilder';
-import { groupedNumber, metricUnits } from './format';
+import { groupedNumber, megabytes, metricUnits } from './format';
 import { EXPORT_HREF } from './library';
 import { boundsOf, type Period } from './period';
 import type { FfiLinkExportBeginAsk, FfiLinkExportEstimate } from './schema';
@@ -70,8 +70,6 @@ const SPORTS: readonly [sport: string, label: ParseKeys][] = [
   ['Strength', 'connectPage.families.strength'],
   ['Other', 'connectPage.families.other'],
 ];
-
-const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
 const FEET_PER_METRE = 3.28084;
 

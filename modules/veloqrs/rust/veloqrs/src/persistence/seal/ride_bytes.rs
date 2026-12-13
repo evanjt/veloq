@@ -15,26 +15,37 @@
 //! The body is one version byte, then one postcard value, deflated:
 //!
 //! ```text
-//! deflate( version u8 = 2 | postcard(PackedRide) )
+//! deflate( version u8 = 4 | postcard(PackedRide) )
 //! ```
 //!
-//! A reader refuses a version it does not know by name, and version 1, which
-//! carries no sources, stays readable for good.
+//! A reader refuses a version it does not know by name. Version 1, which
+//! carries no sources, and version 2, which carries no ride-keyed tables
+//! beyond the fixed fields, and version 3, whose body carries no stored time,
+//! stay readable for good.
 
 use std::io::Read;
 
+use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use super::pack::{ENTRY_LIMIT, EntryKind};
 use crate::persistence::activities::census_fetch_mark;
-use crate::persistence::originals::{deflate, extra_originals_of, original_of};
+use crate::persistence::originals::{deflate, extra_originals_of, original_of, stored_original_of};
 
 /// The version of the rows body this build writes.
-pub const ROWS_FORMAT_VERSION: u8 = 2;
+pub const ROWS_FORMAT_VERSION: u8 = 4;
 
 /// The first version of the rows body, written before a ride carried its sources.
 const ROWS_FORMAT_V1: u8 = 1;
+
+/// The second version of the rows body, written before a ride carried its
+/// ride-keyed tables.
+const ROWS_FORMAT_V2: u8 = 2;
+
+/// The third version of the rows body, written before a ride's body carried
+/// when it was stored.
+const ROWS_FORMAT_V3: u8 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RowsError {
@@ -70,12 +81,34 @@ pub struct ActivityRow {
     pub intervals_id: Option<String>,
 }
 
-/// The `activity_bodies` row, less the key: the body as the server sent it.
+/// The `activity_bodies` row, less the key: the body as the server sent it, and
+/// when this library stored it, which a restore keeps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BodyRow {
     pub date: i64,
     pub raw: String,
     pub intervals_id: Option<String>,
+    pub updated_at: Option<i64>,
+}
+
+/// The `activity_bodies` row as rows versions 1 and 2 wrote it, before the
+/// time it was stored travelled.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct LegacyBodyRow {
+    date: i64,
+    raw: String,
+    intervals_id: Option<String>,
+}
+
+impl From<LegacyBodyRow> for BodyRow {
+    fn from(row: LegacyBodyRow) -> Self {
+        BodyRow {
+            date: row.date,
+            raw: row.raw,
+            intervals_id: row.intervals_id,
+            updated_at: None,
+        }
+    }
 }
 
 /// The `gps_tracks` row, less the key. `track_data` is the polyline codec's
@@ -135,6 +168,26 @@ pub struct SourceRow {
     pub first_seen: i64,
 }
 
+/// One stored value of a ride-keyed table row, as SQLite holds it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Cell {
+    Null,
+    Integer(i64),
+    Real(f64),
+    Text(String),
+    Blob(Vec<u8>),
+}
+
+/// A ride's rows in one ride-keyed table the fixed fields do not name. `columns`
+/// are the table's columns less `activity_id`, and each row holds one cell per
+/// column, in that order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PackedTable {
+    pub table: String,
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Cell>>,
+}
+
 /// A ride's decoded rows, under the key it is stored by.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PackedRide {
@@ -148,6 +201,9 @@ pub struct PackedRide {
     pub identity: Option<IdentityRow>,
     pub census: Option<CensusRow>,
     pub sources: Vec<SourceRow>,
+    /// Every other ride-keyed mirror table the ride has rows in, from
+    /// [`packed_tables`].
+    pub tables: Vec<PackedTable>,
 }
 
 /// The body version 1 wrote: a [`PackedRide`] without its sources.
@@ -155,7 +211,7 @@ pub struct PackedRide {
 struct PackedRideV1 {
     key: String,
     activity: Option<ActivityRow>,
-    body: Option<BodyRow>,
+    body: Option<LegacyBodyRow>,
     track: Option<TrackRow>,
     time_stream: Option<TimeStreamRow>,
     streams: Vec<StreamRow>,
@@ -169,7 +225,7 @@ impl From<PackedRideV1> for PackedRide {
         PackedRide {
             key: v1.key,
             activity: v1.activity,
-            body: v1.body,
+            body: v1.body.map(BodyRow::from),
             track: v1.track,
             time_stream: v1.time_stream,
             streams: v1.streams,
@@ -177,6 +233,105 @@ impl From<PackedRideV1> for PackedRide {
             identity: v1.identity,
             census: v1.census,
             sources: Vec::new(),
+            tables: Vec::new(),
+        }
+    }
+}
+
+/// The body version 2 wrote: a [`PackedRide`] without its extra tables.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct PackedRideV2 {
+    key: String,
+    activity: Option<ActivityRow>,
+    body: Option<LegacyBodyRow>,
+    track: Option<TrackRow>,
+    time_stream: Option<TimeStreamRow>,
+    streams: Vec<StreamRow>,
+    interval_body: Option<String>,
+    identity: Option<IdentityRow>,
+    census: Option<CensusRow>,
+    sources: Vec<SourceRow>,
+}
+
+impl From<PackedRideV2> for PackedRide {
+    fn from(v2: PackedRideV2) -> Self {
+        PackedRide {
+            key: v2.key,
+            activity: v2.activity,
+            body: v2.body.map(BodyRow::from),
+            track: v2.track,
+            time_stream: v2.time_stream,
+            streams: v2.streams,
+            interval_body: v2.interval_body,
+            identity: v2.identity,
+            census: v2.census,
+            sources: v2.sources,
+            tables: Vec::new(),
+        }
+    }
+}
+
+/// The body version 3 wrote: a [`PackedRide`] without when its body was stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct PackedRideV3 {
+    key: String,
+    activity: Option<ActivityRow>,
+    body: Option<LegacyBodyRow>,
+    track: Option<TrackRow>,
+    time_stream: Option<TimeStreamRow>,
+    streams: Vec<StreamRow>,
+    interval_body: Option<String>,
+    identity: Option<IdentityRow>,
+    census: Option<CensusRow>,
+    sources: Vec<SourceRow>,
+    tables: Vec<PackedTable>,
+}
+
+impl From<PackedRideV3> for PackedRide {
+    fn from(v3: PackedRideV3) -> Self {
+        PackedRide {
+            key: v3.key,
+            activity: v3.activity,
+            body: v3.body.map(BodyRow::from),
+            track: v3.track,
+            time_stream: v3.time_stream,
+            streams: v3.streams,
+            interval_body: v3.interval_body,
+            identity: v3.identity,
+            census: v3.census,
+            sources: v3.sources,
+            tables: v3.tables,
+        }
+    }
+}
+
+#[cfg(test)]
+impl From<&PackedRide> for PackedRideV3 {
+    fn from(ride: &PackedRide) -> Self {
+        let ride = ride.clone();
+        PackedRideV3 {
+            key: ride.key,
+            activity: ride.activity,
+            body: ride.body.as_ref().map(LegacyBodyRow::from),
+            track: ride.track,
+            time_stream: ride.time_stream,
+            streams: ride.streams,
+            interval_body: ride.interval_body,
+            identity: ride.identity,
+            census: ride.census,
+            sources: ride.sources,
+            tables: ride.tables,
+        }
+    }
+}
+
+#[cfg(test)]
+impl From<&BodyRow> for LegacyBodyRow {
+    fn from(row: &BodyRow) -> Self {
+        LegacyBodyRow {
+            date: row.date,
+            raw: row.raw.clone(),
+            intervals_id: row.intervals_id.clone(),
         }
     }
 }
@@ -188,13 +343,32 @@ impl From<&PackedRide> for PackedRideV1 {
         PackedRideV1 {
             key: ride.key,
             activity: ride.activity,
-            body: ride.body,
+            body: ride.body.as_ref().map(LegacyBodyRow::from),
             track: ride.track,
             time_stream: ride.time_stream,
             streams: ride.streams,
             interval_body: ride.interval_body,
             identity: ride.identity,
             census: ride.census,
+        }
+    }
+}
+
+#[cfg(test)]
+impl From<&PackedRide> for PackedRideV2 {
+    fn from(ride: &PackedRide) -> Self {
+        let ride = ride.clone();
+        PackedRideV2 {
+            key: ride.key,
+            activity: ride.activity,
+            body: ride.body.as_ref().map(LegacyBodyRow::from),
+            track: ride.track,
+            time_stream: ride.time_stream,
+            streams: ride.streams,
+            interval_body: ride.interval_body,
+            identity: ride.identity,
+            census: ride.census,
+            sources: ride.sources,
         }
     }
 }
@@ -213,6 +387,123 @@ fn read_sources(conn: &Connection, key: &str) -> Result<Vec<SourceRow>, RowsErro
             })
         })?
         .collect::<Result<Vec<_>, _>>()?)
+}
+
+/// The ride-keyed mirror tables a pack carries beyond the fixed fields: every
+/// one the plain export writes as a table file, so a table added later
+/// travels with no change here, less the tables named in
+/// [`NOT_CARRIED_RIDE_TABLES`].
+fn packed_tables(conn: &Connection) -> Result<Vec<&'static str>, RowsError> {
+    let mut names =
+        crate::persistence::library_export::ride_tables(conn).map_err(RowsError::Sql)?;
+    names.retain(|name| !NOT_CARRIED_RIDE_TABLES.iter().any(|(held, _)| held == name));
+    Ok(names)
+}
+
+/// A table's columns less `activity_id`, in declaration order.
+fn table_columns(conn: &Connection, table: &str) -> Result<Vec<String>, RowsError> {
+    let mut columns = Vec::new();
+    let mut statement = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let names = statement.query_map([], |r| r.get::<_, String>(1))?;
+    for name in names {
+        let name = name?;
+        if name != "activity_id" {
+            columns.push(name);
+        }
+    }
+    Ok(columns)
+}
+
+fn read_tables(conn: &Connection, key: &str) -> Result<Vec<PackedTable>, RowsError> {
+    let mut tables = Vec::new();
+    for table in packed_tables(conn)? {
+        let columns = table_columns(conn, table)?;
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT {} FROM {table} WHERE activity_id = ?1 ORDER BY rowid",
+            columns.join(", ")
+        ))?;
+        let rows = statement
+            .query_map(params![key], |r| {
+                (0..columns.len())
+                    .map(|i| {
+                        Ok(match r.get_ref(i)? {
+                            ValueRef::Null => Cell::Null,
+                            ValueRef::Integer(v) => Cell::Integer(v),
+                            ValueRef::Real(v) => Cell::Real(v),
+                            ValueRef::Text(v) => {
+                                Cell::Text(String::from_utf8(v.to_vec()).map_err(|e| {
+                                    rusqlite::Error::FromSqlConversionFailure(
+                                        i,
+                                        rusqlite::types::Type::Text,
+                                        Box::new(e),
+                                    )
+                                })?)
+                            }
+                            ValueRef::Blob(v) => Cell::Blob(v.to_vec()),
+                        })
+                    })
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        if !rows.is_empty() {
+            tables.push(PackedTable {
+                table: table.to_string(),
+                columns,
+                rows,
+            });
+        }
+    }
+    Ok(tables)
+}
+
+/// Write one table's rows under `key`. A table or a column this library does
+/// not have as a carried ride table is refused, so a damaged body never
+/// reaches a statement.
+fn write_table(conn: &Connection, key: &str, packed: &PackedTable) -> Result<(), RowsError> {
+    let Some(table) = packed_tables(conn)?
+        .into_iter()
+        .find(|name| *name == packed.table)
+    else {
+        return Err(RowsError::Damaged(format!(
+            "the rows name the table {}, which holds no ride's rows here",
+            packed.table
+        )));
+    };
+    let known = table_columns(conn, table)?;
+    if let Some(unknown) = packed.columns.iter().find(|c| !known.contains(c)) {
+        return Err(RowsError::Damaged(format!(
+            "the rows name the column {unknown} of {table}, which it does not have"
+        )));
+    }
+    let marks = (2..packed.columns.len() + 2)
+        .map(|n| format!("?{n}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut statement = conn.prepare_cached(&format!(
+        "INSERT INTO {table} (activity_id{}) VALUES (?1{}{marks})",
+        packed
+            .columns
+            .iter()
+            .fold(String::new(), |a, c| a + ", " + c),
+        if packed.columns.is_empty() { "" } else { ", " },
+    ))?;
+    for row in &packed.rows {
+        if row.len() != packed.columns.len() {
+            return Err(RowsError::Damaged(format!(
+                "a row of {table} is the wrong width"
+            )));
+        }
+        let mut values: Vec<rusqlite::types::Value> = vec![key.to_string().into()];
+        values.extend(row.iter().map(|cell| match cell {
+            Cell::Null => rusqlite::types::Value::Null,
+            Cell::Integer(v) => (*v).into(),
+            Cell::Real(v) => (*v).into(),
+            Cell::Text(v) => v.clone().into(),
+            Cell::Blob(v) => v.clone().into(),
+        }));
+        statement.execute(rusqlite::params_from_iter(values))?;
+    }
+    Ok(())
 }
 
 fn read_activity(conn: &Connection, key: &str) -> Result<Option<ActivityRow>, RowsError> {
@@ -243,13 +534,14 @@ fn read_activity(conn: &Connection, key: &str) -> Result<Option<ActivityRow>, Ro
 fn read_body(conn: &Connection, key: &str) -> Result<Option<BodyRow>, RowsError> {
     Ok(conn
         .prepare_cached(
-            "SELECT date, raw, intervals_id FROM activity_bodies WHERE activity_id = ?1",
+            "SELECT date, raw, intervals_id, updated_at FROM activity_bodies WHERE activity_id = ?1",
         )?
         .query_row(params![key], |r| {
             Ok(BodyRow {
                 date: r.get(0)?,
                 raw: r.get(1)?,
                 intervals_id: r.get(2)?,
+                updated_at: r.get(3)?,
             })
         })
         .optional()?)
@@ -370,6 +662,7 @@ fn collect_ride(conn: &Connection, key: &str) -> Result<Option<PackedRide>, Rows
         identity: read_identity(conn, key)?,
         census: read_census(conn, key)?,
         sources: read_sources(conn, key)?,
+        tables: read_tables(conn, key)?,
     }))
 }
 
@@ -406,7 +699,14 @@ fn pack_rows(ride: &PackedRide) -> Result<Vec<u8>, RowsError> {
     deflate_rows(&body)
 }
 
-/// The ride-keyed mirror tables whose rows [`PackedRide`] carries. Every other
+/// Ride-keyed mirror tables the pack leaves out, each with the reason. A
+/// restore leaves them empty and the library refills them on use.
+pub const NOT_CARRIED_RIDE_TABLES: &[(&str, &str)] = &[(
+    "stream_bodies",
+    "a bounded cache of the raw stream payload, which activity_streams holds decoded",
+)];
+
+/// The ride-keyed mirror tables whose rows [`PackedRide`] carries in its fixed fields. Every other
 /// mirror table keyed by `activity_id` is written beside the pack by the plain
 /// library export.
 pub const PACKED_RIDE_TABLES: &[&str] = &[
@@ -434,7 +734,8 @@ pub fn exported_rows(conn: &Connection, key: &str) -> Result<Option<Vec<u8>>, Ro
         .transpose()
 }
 
-/// What a ride puts in its pack: the original under `original.fit` when one is
+/// What a ride puts in its pack: the original under `original.fit`, or
+/// `original.gpx` or `original.tcx` when that is what it is, when one is
 /// kept, then each file held beside it under `original-<n>.fit`, then the decoded rows under `streams.bin`, then, for a ride with no
 /// original, a standard file built from those rows under `activity.fit`. Empty
 /// for a key the library holds nothing for.
@@ -452,7 +753,12 @@ pub fn packed_entries(
     let mut entries = Vec::with_capacity(3);
     let original = original_of(conn, key)?;
     if let Some(original) = &original {
-        entries.push((EntryKind::OriginalFit, original.clone()));
+        let format = stored_original_of(conn, key)?.map(|kept| kept.format);
+        let kind = format
+            .as_deref()
+            .and_then(EntryKind::original_of_format)
+            .unwrap_or(EntryKind::OriginalFit);
+        entries.push((kind, original.clone()));
         for (n, extra) in extra_originals_of(conn, key)?.into_iter().enumerate() {
             let n = u16::try_from(n + 1).unwrap_or(u16::MAX);
             entries.push((EntryKind::ExtraOriginalFit(n), extra));
@@ -499,6 +805,14 @@ pub fn unpack_rows(bytes: &[u8]) -> Result<PackedRide, RowsError> {
         0 => return Err(RowsError::UnsupportedVersion(version)),
         ROWS_FORMAT_V1 => {
             let (ride, left) = postcard::take_from_bytes::<PackedRideV1>(rest).map_err(damaged)?;
+            (PackedRide::from(ride), left)
+        }
+        ROWS_FORMAT_V2 => {
+            let (ride, left) = postcard::take_from_bytes::<PackedRideV2>(rest).map_err(damaged)?;
+            (PackedRide::from(ride), left)
+        }
+        ROWS_FORMAT_V3 => {
+            let (ride, left) = postcard::take_from_bytes::<PackedRideV3>(rest).map_err(damaged)?;
             (PackedRide::from(ride), left)
         }
         ROWS_FORMAT_VERSION => postcard::take_from_bytes::<PackedRide>(rest).map_err(damaged)?,
@@ -554,11 +868,12 @@ fn write_ride(conn: &Connection, ride: &PackedRide) -> Result<(), RowsError> {
     }
     if let Some(b) = &ride.body {
         conn.execute(
-            "INSERT INTO activity_bodies (activity_id, date, raw, intervals_id)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![key, b.date, b.raw, b.intervals_id],
+            "INSERT INTO activity_bodies (activity_id, date, raw, intervals_id, updated_at)
+             VALUES (?1, ?2, ?3, ?4, COALESCE(?5, CAST(strftime('%s', 'now') AS INTEGER)))",
+            params![key, b.date, b.raw, b.intervals_id, b.updated_at],
         )?;
         crate::persistence::body_check::stamp(conn, key)?;
+        crate::persistence::activity_edits::settle_identity_sport(conn, key)?;
     }
     if let Some(i) = &ride.identity {
         conn.execute(
@@ -643,6 +958,9 @@ fn write_ride(conn: &Connection, ride: &PackedRide) -> Result<(), RowsError> {
             &s.upstream_ref,
             s.first_seen,
         )?;
+    }
+    for table in &ride.tables {
+        write_table(conn, key, table)?;
     }
     Ok(())
 }

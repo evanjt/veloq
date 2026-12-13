@@ -135,7 +135,6 @@ const PATCHED_BY = {
     'screens-sheet-hide.js',
     'screens-sheet-scroll.js',
   ],
-  'react-native-nitro-modules': ['nitro-jsi-install.js'],
 };
 
 function patchVersions(name) {

@@ -3594,7 +3594,9 @@ pub(super) fn detection_set_strictness(
     let ask: FfiLinkStrictness = params(ask)?;
     check_strictness(&ask)?;
     let (was_pct, was_metres) = engine.match_strictness();
-    engine.set_match_strictness(ask.min_match_pct, ask.endpoint_threshold);
+    engine
+        .set_match_strictness(ask.min_match_pct, ask.endpoint_threshold)
+        .map_err(|e| e.to_string())?;
     done(
         "settings",
         String::new(),

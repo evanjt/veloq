@@ -3,6 +3,7 @@
 
 import type { ParseKeys } from 'i18next';
 
+import { megabytes } from './format';
 import type { Methods } from './schema';
 import type { LibraryExport, Upload } from './session';
 
@@ -70,8 +71,6 @@ const EXPORT_TEXT = {
   finished: 'connectPage.export.finished',
   failed: 'connectPage.export.failed',
 } as const satisfies Record<LibraryExport['phase'], ParseKeys>;
-
-const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
 export type Transfers = {
   upload: Upload | null;

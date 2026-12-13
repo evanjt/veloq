@@ -79,6 +79,24 @@ const EMPTY_STREAMS: RecordingStreams = {
   distance: [],
 };
 
+const REANCHOR_AFTER = 3;
+
+// Extends the run of refused fixes while each is a plausible move from the one
+// before it, else starts a new run at this fix.
+function nextRejectedRun(
+  run: { latitude: number; longitude: number; elapsedSec: number }[],
+  point: { latitude: number; longitude: number },
+  elapsedSec: number,
+  activityType: ActivityType
+): { latitude: number; longitude: number; elapsedSec: number }[] {
+  const fix = { latitude: point.latitude, longitude: point.longitude, elapsedSec };
+  const last = run[run.length - 1];
+  if (!last) return [fix];
+  const dt = elapsedSec - last.elapsedSec;
+  const delta = haversineDistance(last.latitude, last.longitude, fix.latitude, fix.longitude);
+  return dt > 0 && delta / dt <= getMaxPlausibleSpeed(activityType) ? [...run, fix] : [fix];
+}
+
 interface RecordingState {
   status: RecordingStatus;
   athleteId: string | null;
@@ -121,6 +139,9 @@ interface RecordingState {
   rawSpeed: SensorSampleLite | null;
   // Internal: previous raw fix, so speed can be derived when the OS omits it
   _lastRawFix: { latitude: number; longitude: number; timestamp: number } | null;
+  // Internal: the run of consecutive fixes the teleport guard refused, kept so
+  // a bad anchor can be told from bad fixes
+  _rejectedFixes: { latitude: number; longitude: number; elapsedSec: number }[];
   // Internal: track pause start for duration accumulation
   _pauseStart: number | null;
   // Actions
@@ -193,6 +214,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   latestSensor: { heartrate: null, power: null, cadence: null, speed: null },
   rawSpeed: null,
   _lastRawFix: null,
+  _rejectedFixes: [],
   _pauseStart: null,
 
   startRecording: (type, mode, pairedEventId) => {
@@ -223,6 +245,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       latestSensor: { heartrate: null, power: null, cadence: null, speed: null },
       rawSpeed: null,
       _lastRawFix: null,
+      _rejectedFixes: [],
       _pauseStart: null,
     });
   },
@@ -360,8 +383,19 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       // Teleport guard: a jump implying an implausible speed for this sport is
       // GPS noise (multipath, cold-fix snap), not movement. Drop the point so
       // distance and pace are not poisoned.
-      if (activityType && dt > 0 && speed > getMaxPlausibleSpeed(activityType)) return;
-      dist = prevDist + delta;
+      if (activityType && dt > 0 && speed > getMaxPlausibleSpeed(activityType)) {
+        // Fixes that agree with each other but not with the anchor mean the
+        // anchor was the outlier (a cold-fix snap). Re-anchor on the third and
+        // add no distance across the jump, as for a gap.
+        const run = nextRejectedRun(get()._rejectedFixes, point, elapsedSec, activityType);
+        if (run.length < REANCHOR_AFTER) {
+          set({ _rejectedFixes: run });
+          return;
+        }
+        speed = 0;
+      } else {
+        dist = prevDist + delta;
+      }
     } else {
       speed = reportedSpeed(point.speed) ?? 0;
     }
@@ -387,6 +421,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
     streams.cadence.push(freshValue(latestSensor.cadence, nowMs));
     set({
       streams: { ...streams },
+      _rejectedFixes: [],
       totals: accumulate(totals, altitude, heartrate),
       // Each fix moves the plan on at its own time, so a distance step ends on
       // the fix that covered it, in the foreground or in a background batch.
@@ -529,6 +564,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       latestSensor: { heartrate: null, power: null, cadence: null, speed: null },
       rawSpeed: null,
       _lastRawFix: null,
+      _rejectedFixes: [],
       _pauseStart: null,
     });
     // The ride a missing-scope warning was waved through for has ended, saved

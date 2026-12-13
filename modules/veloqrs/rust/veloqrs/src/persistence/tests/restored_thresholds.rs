@@ -135,7 +135,10 @@ fn a_backup_restores_the_zones_the_athlete_set() {
     assert_eq!(pace.upper, vec![80.0, 90.0, 100.0, 999.0]);
     let power = zone_bounds(&fresh.db, &settings, "Ride", ZoneKind::Power);
     assert_eq!(power.source, FfiZoneSource::Athlete);
-    assert_eq!(power.upper, vec![50.0, 70.0, 85.0, 100.0, 115.0, 140.0]);
+    assert_eq!(
+        power.upper,
+        vec![50.0, 70.0, 85.0, 100.0, 115.0, 140.0, 999.0]
+    );
     let hr = zone_bounds(&fresh.db, &settings, "Run", ZoneKind::HeartRate);
     assert_eq!(hr.source, FfiZoneSource::Athlete);
     assert_eq!(hr.upper, vec![130.0, 150.0, 165.0, 178.0]);
