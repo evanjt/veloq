@@ -9,7 +9,7 @@ publish = false
 [workspace]
 
 [dependencies]
-tao = "0.34"
+tao = "0.37"
 wry = "0.53"
 
 [profile.release]
