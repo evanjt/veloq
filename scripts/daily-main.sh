@@ -17,6 +17,8 @@
 #
 # The lanes:
 #   guards      every guard set (`scripts/run-guards.mjs --set all`)
+#   counts      the guard, core Rust test, tagged flow and core Jest file counts against
+#               `config/suite-ceilings.json` (`scripts/lint-suite-counts.mjs`)
 #   lint        ESLint through its content cache
 #   format      Prettier over the sources the format check covers
 #   rustfmt     `cargo fmt --check` for veloqrs
@@ -63,6 +65,10 @@ lane() {
 
 check_guards() {
   step 'the guard set' node scripts/run-guards.mjs --set all
+}
+
+check_counts() {
+  step 'the suite counts' node scripts/lint-suite-counts.mjs
 }
 
 check_lint() {
@@ -126,6 +132,7 @@ fi
 
 (
   lane guards check_guards
+  lane counts check_counts
   lane lint check_lint
   lane format check_format
 ) &
@@ -138,7 +145,7 @@ fi
 wait
 
 failed=
-for name in guards lint format rustfmt test-tree android clippy; do
+for name in guards counts lint format rustfmt test-tree android clippy; do
   if [ "$(cat "$logs/$name.status" 2>/dev/null)" != 0 ]; then
     failed="$failed $name"
   fi

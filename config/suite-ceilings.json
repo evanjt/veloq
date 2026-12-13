@@ -7,5 +7,9 @@
   "misplacedFiles": 0,
   "restatedGlobalMocks": 0,
   "storeCeiling": 18,
-  "gitEnvSpawns": 0
+  "gitEnvSpawns": 0,
+  "guards": 191,
+  "coreRustTests": 3898,
+  "taggedFlows": 68,
+  "coreJestFiles": 1053
 }
