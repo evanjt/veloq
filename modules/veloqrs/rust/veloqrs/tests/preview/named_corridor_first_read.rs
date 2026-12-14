@@ -11,8 +11,6 @@
 
 use tempfile::TempDir;
 use tracematch::GpsPoint;
-use veloqrs::FfiSectionFilter;
-use veloqrs::objects::sections::SectionManager;
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work;
 use veloqrs::persistence::with_persistent_engine;
 
@@ -154,15 +152,6 @@ fn summary_name(id: &str) -> Option<String> {
     .expect("engine")
 }
 
-fn read_name(id: &str) -> Option<String> {
-    SectionManager::new()
-        .get_sections(FfiSectionFilter::default())
-        .expect("get_sections")
-        .into_iter()
-        .find(|s| s.id == id)
-        .and_then(|s| s.name)
-}
-
 fn name_it(section_id: &str, name: Option<&str>) {
     with_persistent_engine(|engine| {
         engine
@@ -180,7 +169,7 @@ fn a_corridor_named_now_reads_back_now() {
 
     name_it("s_auto", Some(NAMED));
 
-    assert_eq!(read_name("s_auto").as_deref(), Some(NAMED));
+    assert_eq!(summary_name("s_auto").as_deref(), Some(NAMED));
 }
 
 #[test]
@@ -192,7 +181,7 @@ fn renaming_a_corridor_replaces_the_name_the_list_shows() {
 
     name_it("s_auto", Some("Col de la Croix"));
 
-    assert_eq!(read_name("s_auto").as_deref(), Some("Col de la Croix"));
+    assert_eq!(summary_name("s_auto").as_deref(), Some("Col de la Croix"));
 }
 
 #[test]
@@ -201,9 +190,9 @@ fn removing_a_corridor_updates_the_next_unfiltered_list_read() {
     let _serial_state = super::serial_state();
     let dir = TempDir::new().unwrap();
     seed(&dir);
-    let generated_name = read_name("s_auto");
+    let generated_name = summary_name("s_auto");
     name_it("s_auto", Some(NAMED));
-    assert_eq!(read_name("s_auto").as_deref(), Some(NAMED));
+    assert_eq!(summary_name("s_auto").as_deref(), Some(NAMED));
 
     with_persistent_engine(|engine| {
         let intent_id = engine.get_named_corridors()[0].intent_id.clone();
@@ -213,7 +202,7 @@ fn removing_a_corridor_updates_the_next_unfiltered_list_read() {
     })
     .expect("engine");
 
-    assert_eq!(read_name("s_auto"), generated_name);
+    assert_eq!(summary_name("s_auto"), generated_name);
 }
 
 #[test]
@@ -261,7 +250,7 @@ fn clearing_the_name_returns_the_generated_one() {
 
     name_it("s_auto", None);
 
-    assert_eq!(read_name("s_auto").as_deref(), Some("Section 1"));
+    assert_eq!(summary_name("s_auto").as_deref(), Some("Section 1"));
 }
 
 #[test]
@@ -275,7 +264,7 @@ fn the_name_survives_a_relaunch() {
         dir.path().join("filter.db").to_str().unwrap().to_string()
     ));
 
-    assert_eq!(read_name("s_auto").as_deref(), Some(NAMED));
+    assert_eq!(summary_name("s_auto").as_deref(), Some(NAMED));
 }
 
 #[test]
@@ -285,7 +274,7 @@ fn a_section_the_athlete_drew_keeps_its_own_name() {
     seed(&dir);
     name_it("s_auto", Some(NAMED));
 
-    assert_eq!(read_name("s_custom").as_deref(), Some("Home climb"));
+    assert_eq!(summary_name("s_custom").as_deref(), Some("Home climb"));
 }
 
 fn cached_reader_name(id: &str) -> Option<String> {
@@ -342,7 +331,7 @@ fn trimming_a_named_corridor_keeps_its_name() {
         .expect("engine");
 
     assert_eq!(summary_name("s_auto").as_deref(), Some(NAMED));
-    assert_eq!(read_name("s_auto").as_deref(), Some(NAMED));
+    assert_eq!(summary_name("s_auto").as_deref(), Some(NAMED));
     assert_eq!(dormant_corridors(), 0);
 }
 
@@ -360,7 +349,7 @@ fn resetting_a_trimmed_named_corridor_hands_the_name_back_to_an_intent() {
     })
     .expect("engine");
 
-    assert_eq!(read_name("s_auto").as_deref(), Some(NAMED));
+    assert_eq!(summary_name("s_auto").as_deref(), Some(NAMED));
     let resolved: Vec<_> = with_persistent_engine(|engine| {
         engine
             .get_named_corridors()
@@ -393,7 +382,7 @@ fn expanding_a_named_corridor_keeps_its_name() {
     .expect("engine");
 
     assert_eq!(summary_name("s_auto").as_deref(), Some(NAMED));
-    assert_eq!(read_name("s_auto").as_deref(), Some(NAMED));
+    assert_eq!(summary_name("s_auto").as_deref(), Some(NAMED));
     assert_eq!(dormant_corridors(), 0);
 }
 
@@ -412,8 +401,8 @@ fn a_rename_to_the_name_a_drawn_section_holds_is_refused() {
 
     assert!(try_name("s_auto", "Home climb").is_err());
 
-    assert_eq!(read_name("s_auto").as_deref(), Some("Section 1"));
-    assert_eq!(read_name("s_custom").as_deref(), Some("Home climb"));
+    assert_eq!(summary_name("s_auto").as_deref(), Some("Section 1"));
+    assert_eq!(summary_name("s_custom").as_deref(), Some("Home climb"));
 }
 
 #[test]
@@ -426,8 +415,8 @@ fn a_rename_to_a_corridor_name_another_section_shows_is_refused() {
 
     assert!(try_name("s_custom", NAMED).is_err());
 
-    assert_eq!(read_name("s_custom").as_deref(), Some("Home climb"));
-    assert_eq!(read_name("s_auto").as_deref(), Some(NAMED));
+    assert_eq!(summary_name("s_custom").as_deref(), Some("Home climb"));
+    assert_eq!(summary_name("s_auto").as_deref(), Some(NAMED));
 }
 
 #[test]
@@ -442,8 +431,8 @@ fn a_rename_to_a_free_name_or_its_own_name_is_accepted() {
     assert_eq!(try_name("s_auto", NAMED), Ok(()));
     assert_eq!(try_name("s_custom", "Col de la Croix"), Ok(()));
 
-    assert_eq!(read_name("s_custom").as_deref(), Some("Col de la Croix"));
-    assert_eq!(read_name("s_auto").as_deref(), Some(NAMED));
+    assert_eq!(summary_name("s_custom").as_deref(), Some("Col de la Croix"));
+    assert_eq!(summary_name("s_auto").as_deref(), Some(NAMED));
 }
 
 #[test]
@@ -456,7 +445,7 @@ fn a_name_freed_by_a_rename_can_be_taken() {
 
     assert_eq!(try_name("s_auto", "Home climb"), Ok(()));
 
-    assert_eq!(read_name("s_auto").as_deref(), Some("Home climb"));
+    assert_eq!(summary_name("s_auto").as_deref(), Some("Home climb"));
 }
 
 #[test]

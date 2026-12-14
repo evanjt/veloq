@@ -113,8 +113,9 @@ fn seed(dir: &TempDir) {
 
 fn ids(filter: FfiSectionFilter) -> Vec<String> {
     let mut found: Vec<String> = SectionManager::new()
-        .get_sections(filter)
-        .expect("get_sections")
+        .get_summaries(filter, None)
+        .expect("get_summaries")
+        .summaries
         .into_iter()
         .map(|s| s.id)
         .collect();
@@ -124,11 +125,36 @@ fn ids(filter: FfiSectionFilter) -> Vec<String> {
 
 fn name_of(filter: FfiSectionFilter, id: &str) -> Option<String> {
     SectionManager::new()
-        .get_sections(filter)
-        .expect("get_sections")
+        .get_summaries(filter, None)
+        .expect("get_summaries")
+        .summaries
         .into_iter()
         .find(|s| s.id == id)
         .and_then(|s| s.name)
+}
+
+fn ids_for_activity(activity_id: &str) -> Vec<String> {
+    let mut found: Vec<String> = with_persistent_engine(|engine| {
+        engine
+            .get_sections_for_activity(activity_id)
+            .into_iter()
+            .map(|s| s.id)
+            .collect()
+    })
+    .expect("engine");
+    found.sort();
+    found
+}
+
+fn name_for_activity(activity_id: &str, id: &str) -> Option<String> {
+    with_persistent_engine(|engine| {
+        engine
+            .get_sections_for_activity(activity_id)
+            .into_iter()
+            .find(|s| s.id == id)
+            .and_then(|s| s.name)
+    })
+    .expect("engine")
 }
 
 #[test]
@@ -201,13 +227,7 @@ fn an_activity_narrows_the_list() {
     let dir = TempDir::new().unwrap();
     seed(&dir);
 
-    assert_eq!(
-        ids(FfiSectionFilter {
-            activity_id: Some("a1".into()),
-            ..Default::default()
-        }),
-        ["s_auto"]
-    );
+    assert_eq!(ids_for_activity("a1"), ["s_auto"]);
 }
 
 #[test]
@@ -228,10 +248,6 @@ fn the_corridor_name_shows_under_every_filter() {
             section_type: Some("auto".into()),
             ..Default::default()
         },
-        FfiSectionFilter {
-            activity_id: Some("a1".into()),
-            ..Default::default()
-        },
     ] {
         assert_eq!(
             name_of(filter.clone(), "s_auto").as_deref(),
@@ -239,6 +255,11 @@ fn the_corridor_name_shows_under_every_filter() {
             "the corridor name is missing under {filter:?}"
         );
     }
+    assert_eq!(
+        name_for_activity("a1", "s_auto").as_deref(),
+        Some(NAMED),
+        "the corridor name is missing on the activity read"
+    );
 }
 
 #[test]

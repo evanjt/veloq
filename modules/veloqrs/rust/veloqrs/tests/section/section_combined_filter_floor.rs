@@ -7,8 +7,9 @@ use veloqrs::persistence::with_persistent_engine;
 
 fn ids(filter: FfiSectionFilter) -> Vec<String> {
     let mut ids: Vec<String> = SectionManager::new()
-        .get_sections(filter)
-        .expect("sections")
+        .get_summaries(filter, None)
+        .expect("summaries")
+        .summaries
         .into_iter()
         .map(|s| s.id)
         .collect();
@@ -80,13 +81,14 @@ fn combined_filters_use_outings_sport_membership_and_pins() {
     };
     assert_eq!(ids(floor), ["pinned", "shared"]);
     assert_eq!(ids(narrowed), ["pinned", "shared"]);
-    assert_eq!(
+    assert!(
         ids(FfiSectionFilter {
-            activity_id: Some("ride".into()),
             min_visits: Some(2),
+            sport_type: Some("Ride".into()),
             ..Default::default()
-        }),
-        ["shared"]
+        })
+        .is_empty(),
+        "one ride outing, however many laps, is under a floor of two"
     );
     assert_eq!(
         ids(FfiSectionFilter {

@@ -408,7 +408,7 @@ impl SectionManager {
     /// `None`, leaves the engine's own order. The visit floor counts outings
     /// and the sort counts traversals: laps show ground covered, not that the
     /// athlete came back.
-    fn get_summaries(
+    pub fn get_summaries(
         &self,
         filter: crate::FfiSectionFilter,
         sort_key: Option<String>,
