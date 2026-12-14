@@ -478,6 +478,49 @@ fn the_owed_work_at_open_fills_the_rows_without_a_credential() {
     assert_eq!(start_backfill(), FfiStartOutcome::NotOwed);
 }
 
+/// Scenario: a library opened with climbing activities owed their rows, and
+/// the screens are listening for the engine to say what moved.
+///
+/// Expected behaviour: the pass that writes the rows announces that activities
+/// were stored once it has written them, and asking again with nothing owed
+/// starts nothing and announces nothing.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_backfill_announces_the_rows_it_wrote_once_it_has_drained() {
+    use crate::objects::FfiStartOutcome;
+    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::persistence::with_persistent_engine;
+
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("climb_backfill_announce.db");
+    with_persistent_engine(|engine| {
+        store_track(engine, "a", "Run", track(hill_rep(10.0)));
+        store_stream(engine, "a", POINTS);
+        engine
+            .db
+            .execute("DELETE FROM activity_climb_bests", [])
+            .unwrap();
+    })
+    .unwrap();
+    let recorder = Recorder::new();
+    set_observer(Some(recorder.clone()));
+
+    assert_eq!(start_backfill(), FfiStartOutcome::Started);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while RUNNING.load(Ordering::SeqCst) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the pass never finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(recorder.count("activities_stored"), 1);
+
+    assert_eq!(start_backfill(), FfiStartOutcome::NotOwed);
+    assert_eq!(recorder.count("activities_stored"), 1);
+    set_observer(None);
+}
+
 /// The last schema whose rows could hold a window ending across a pause on
 /// the track's final step.
 const SCHEMA_BEFORE_THE_REMEASURE: usize = 69;

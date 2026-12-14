@@ -44,6 +44,7 @@ import {
   useDashboardPreferences,
   useGarminConnectorState,
   useExperimental,
+  useGarminAccountShown,
   accountSubtitle,
   type GarminConnectorState,
   SettingsCard,
@@ -246,8 +247,8 @@ function SettingsScreenContent() {
 
   // Subtitle: Notifications
   const notificationsEnabled = useNotificationPreferences((s) => s.enabled);
-  // Garmin is experimental, so the account card names it only while its switch is on.
-  const garminShown = useExperimental('garminUpdate');
+  // The account card names Garmin wherever the Garmin account shows.
+  const garminShown = useGarminAccountShown();
   const garminState = useGarminConnectorState();
 
   // Subtitle: Backup. The spoke's main preference is the automatic backup

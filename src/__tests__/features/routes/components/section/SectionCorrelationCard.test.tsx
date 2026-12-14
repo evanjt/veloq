@@ -79,9 +79,18 @@ function row(
   direction: string,
   variable: string,
   result: unknown,
-  familySize = 1
+  familySize = 1,
+  tokens: Partial<Pick<FfiSectionCorrelation, 'strength' | 'fasterWhen' | 'largestN'>> = {}
 ): FfiSectionCorrelation {
-  return { direction, variable, result: result as FfiCorrelation, familySize };
+  return {
+    direction,
+    variable,
+    result: result as FfiCorrelation,
+    familySize,
+    strength: 'none',
+    largestN: 0,
+    ...tokens,
+  };
 }
 
 const mover = (r: number, n: number, low: number, high: number) => ({
@@ -120,6 +129,8 @@ const correlations: FfiSectionCorrelation[] = [
     variable: 'hrv',
     result: { tag: 'Mover', inner: { r: 0.5, n: 12, low: 0.1, high: 0.8 } } as FfiCorrelation,
     familySize: 1,
+    strength: 'none',
+    largestN: 0,
   },
 ];
 
@@ -269,7 +280,12 @@ describe('SectionCorrelationCard', () => {
     it('draws a mover as a strength word, a direction and n, with no raw figure', async () => {
       const { getByTestId } = await render(
         <SectionCorrelationCard
-          correlations={[row('same', 'hrv', mover(0.4321, 31, 0.1234, 0.6789))]}
+          correlations={[
+            row('same', 'hrv', mover(0.4321, 31, 0.1234, 0.6789), 1, {
+              strength: 'moderate',
+              fasterWhen: 'higher',
+            }),
+          ]}
           floor={10}
           isDark={false}
         />
@@ -303,7 +319,12 @@ describe('SectionCorrelationCard', () => {
     it('reads a negative mover as faster when lower', async () => {
       const { getByTestId } = await render(
         <SectionCorrelationCard
-          correlations={[row('same', 'resting_hr', mover(-0.65, 40, -0.8, -0.4))]}
+          correlations={[
+            row('same', 'resting_hr', mover(-0.65, 40, -0.8, -0.4), 1, {
+              strength: 'strong',
+              fasterWhen: 'lower',
+            }),
+          ]}
           floor={10}
           isDark={false}
         />
@@ -311,6 +332,25 @@ describe('SectionCorrelationCard', () => {
       const text = rowText(getByTestId('section-correlation-row-same-resting_hr'));
       expect(text).toContain('sections.correlationFasterWhenLower');
       expect(text).toContain('sections.correlationStrengthStrong');
+    });
+
+    it("draws the engine's strength token and side unchanged, whatever r is", async () => {
+      const { getByTestId } = await render(
+        <SectionCorrelationCard
+          correlations={[
+            row('same', 'hrv', mover(0.95, 40, 0.9, 0.98), 1, {
+              strength: 'moderate',
+              fasterWhen: 'lower',
+            }),
+          ]}
+          floor={10}
+          isDark={false}
+        />
+      );
+      const text = rowText(getByTestId('section-correlation-row-same-hrv'));
+      expect(text).toContain('sections.correlationStrengthModerate');
+      expect(text).toContain('sections.correlationFasterWhenLower');
+      expect(text).not.toContain('sections.correlationStrengthVeryStrong');
     });
 
     it('draws an inconclusive row as no clear link with no direction', async () => {
@@ -366,9 +406,9 @@ describe('SectionCorrelationCard', () => {
       const { queryByTestId, getByTestId } = await render(
         <SectionCorrelationCard
           correlations={[
-            row('same', 'hrv', tooFew(3)),
-            row('same', 'weight', tooFew(8)),
-            row('same', 'ctl', undef(5)),
+            row('same', 'hrv', tooFew(3), 0, { largestN: 8 }),
+            row('same', 'weight', tooFew(8), 0, { largestN: 8 }),
+            row('same', 'ctl', undef(5), 0, { largestN: 8 }),
           ]}
           floor={10}
           isDark={false}
@@ -388,7 +428,7 @@ describe('SectionCorrelationCard', () => {
           correlations={[
             row('same', 'hrv', tooFew(7)),
             row('same', 'weight', mover(0.5, 30, 0.2, 0.7)),
-            row('reverse', 'hrv', tooFew(11)),
+            row('reverse', 'hrv', tooFew(11), 1, { largestN: 11 }),
           ]}
           floor={14}
           isDark={false}
@@ -595,6 +635,8 @@ vaultDescribe('SectionCorrelationCard', () => {
                     variable: 'sleep',
                     result: { tag: 'TooFew', inner: { n: 2 } },
                     familySize: 0,
+                    strength: 'none',
+                    largestN: 0,
                   },
                 ] as never
               }

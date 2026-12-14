@@ -194,7 +194,9 @@ fn full_scope_regroup_residency_on_the_private_corpus() {
     // A strictness change: the rule stamp differs, so no previous group counts
     // and every group is owed again.
     let (min_pct, endpoint) = engine.match_strictness();
-    engine.set_match_strictness(min_pct + 1.0, endpoint).unwrap();
+    engine
+        .set_match_strictness(min_pct + 1.0, endpoint)
+        .unwrap();
     assert!(
         engine.groups_are_dirty(),
         "a strictness change owes a regroup"

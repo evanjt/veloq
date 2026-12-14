@@ -30,13 +30,10 @@ class IndoorRecordingService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "Recording" }
     // Low importance, like the location service's channel: the notification is a
-    // status line with buttons, not something to sound for. Channels exist from
-    // Android 8, and before it the builder ignores the id.
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-        NotificationChannel(channelId(this), title, NotificationManager.IMPORTANCE_LOW)
-      )
-    }
+    // status line with buttons, not something to sound for.
+    getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+      NotificationChannel(channelId(this), title, NotificationManager.IMPORTANCE_LOW)
+    )
     val notification = NotificationCompat.Builder(this, channelId(this))
       .setSmallIcon(smallIcon())
       .setContentTitle(title)

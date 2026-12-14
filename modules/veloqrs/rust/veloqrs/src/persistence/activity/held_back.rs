@@ -13,6 +13,7 @@
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
 use crate::net::intervals::wire::ActivityRecord;
+use crate::persistence::origin::garmin_import_id;
 use crate::persistence::settings::{setting_from, settings_keys};
 
 /// An activity intervals.icu holds but does not serve, and where it got it.
@@ -36,8 +37,10 @@ pub fn held_back_by(record: &ActivityRecord) -> Option<ActivityHeldBack> {
 
 /// Keep the mark the stored `body` implies for the activity: written when the
 /// body is a stub, removed when it is served. A body that does not parse
-/// leaves the mark as it was. Returns whether the activity was newly marked,
-/// which the count of the last download adds up.
+/// leaves the mark as it was. Returns whether the activity was newly marked as
+/// a Garmin import, which the count of the last download adds up. Stubs from
+/// other services are marked too, so the activity screen can say why it is
+/// empty, but they are not Garmin rides and are not counted.
 pub fn sync_from_body(conn: &Connection, activity_id: &str, body: &str) -> SqlResult<bool> {
     let Ok(record) = serde_json::from_str::<ActivityRecord>(body) else {
         return Ok(false);
@@ -45,12 +48,14 @@ pub fn sync_from_body(conn: &Connection, activity_id: &str, body: &str) -> SqlRe
     match held_back_by(&record) {
         Some(held) => {
             let was_held = of(conn, activity_id)?.is_some();
+            let garmin_import =
+                garmin_import_id(held.source.as_deref(), held.external_id.as_deref()).is_some();
             conn.prepare_cached(
                 "INSERT OR REPLACE INTO activity_held_back (activity_id, source, external_id)
                  VALUES (?1, ?2, ?3)",
             )?
             .execute(params![activity_id, held.source, held.external_id])?;
-            Ok(!was_held)
+            Ok(!was_held && garmin_import)
         }
         None => {
             conn.prepare_cached("DELETE FROM activity_held_back WHERE activity_id = ?1")?

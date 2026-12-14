@@ -69,6 +69,13 @@ pub struct Pass {
 }
 
 impl Pass {
+    /// Whether any part was rewritten, let go or marked lost. A part that
+    /// read again with nothing done, or that a storage error left owed, wrote
+    /// nothing a screen reads.
+    fn repaired(&self) -> bool {
+        self.from_original + self.from_pack + self.from_source + self.redownloaded + self.lost > 0
+    }
+
     fn count(&mut self, outcome: Repaired) {
         self.handled += 1;
         match outcome {
@@ -562,6 +569,11 @@ fn spawn_pass() -> crate::objects::FfiStartOutcome {
         crate::persistence::with_persistent_engine_for(install, |engine| {
             finish(&engine.db, &walk.total);
         });
+        if walk.total.repaired() {
+            crate::objects::observer::notify(
+                crate::objects::observer::Announcement::ActivitiesStored,
+            );
+        }
         RUNNING.store(false, Ordering::SeqCst);
         // A note taken after the last batch wrote its notes found the pass
         // running and started nothing, so it is picked up here.

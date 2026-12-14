@@ -1241,6 +1241,17 @@ pub struct FfiSectionCorrelation {
     /// direction, and 0 when none of them had enough pairs.
     /// Unit: count.
     pub family_size: u32,
+    /// How strong the link reads: `none`, `very_weak`, `weak`, `moderate`,
+    /// `strong` or `very_strong`. `none` for a row with no clear link or no
+    /// coefficient, and for a mover whose interval reaches zero.
+    pub strength: String,
+    /// Which way the input goes when speed rises: `higher` or `lower`, `None`
+    /// when the row names no clear link.
+    pub faster_when: Option<String>,
+    /// The largest pair count over this direction's rows, for the line shown
+    /// when none carries a coefficient. The same on every row of a direction.
+    /// Unit: count.
+    pub largest_n: u32,
 }
 
 /// A correlation, or the reason there is none. An enum so a coefficient cannot

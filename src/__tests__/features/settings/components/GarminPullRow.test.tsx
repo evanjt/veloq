@@ -12,6 +12,7 @@ import { FfiGarminHalt, FfiGarminPullPhase, type FfiGarminPull } from 'veloqrs';
 import { initialiseI18n, changeLanguage } from '@/i18n';
 import { GarminPullRow } from '@/features/settings/components/GarminPullRow';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
+import { useAuthStore } from '@/shared/app/AuthStore';
 
 const mockPullNow = jest.fn();
 const mockRetryGivenUp = jest.fn();
@@ -47,13 +48,23 @@ describe('GarminPullRow', () => {
     await changeLanguage('en-AU');
     mockPullNow.mockClear();
     mockRetryGivenUp.mockClear();
+    useAuthStore.setState({ authMethod: null, isDemoMode: false });
     useDebugStore.setState({
       experimentalFeatures: { garminUpdate: true },
     });
   });
 
-  vaultIt("stays away while Garmin's experimental switch is off", () => {
+  vaultIt('shows to an intervals.icu library with the choices empty', () => {
     useDebugStore.setState({ experimentalFeatures: {} });
+    useAuthStore.setState({ authMethod: 'oauth', isDemoMode: false });
+    const tree = pull({ phase: FfiGarminPullPhase.Running });
+
+    expect(tree.getByTestId('settings-garmin-pull')).toBeTruthy();
+  });
+
+  vaultIt("stays away in a demo while Garmin's experimental switch is off", () => {
+    useDebugStore.setState({ experimentalFeatures: {} });
+    useAuthStore.setState({ authMethod: 'demo', isDemoMode: true });
     const tree = pull({ phase: FfiGarminPullPhase.Running });
 
     expect(tree.queryByTestId('settings-garmin-pull')).toBeNull();

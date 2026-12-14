@@ -26,14 +26,13 @@ object NavigationBarScheme {
   /** The bar for a configuration's `uiMode` on an SDK level. From API 29 the colour stays. */
   fun appearance(uiMode: Int, sdk: Int): NavigationBarAppearance {
     val dark = (uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    val lightBarAvailable = sdk >= Build.VERSION_CODES.O
     val color =
       when {
         sdk >= Build.VERSION_CODES.Q -> null
-        lightBarAvailable && !dark -> LIGHT_BAR
+        !dark -> LIGHT_BAR
         else -> DARK_BAR
       }
-    return NavigationBarAppearance(lightIcons = lightBarAvailable && !dark, color = color)
+    return NavigationBarAppearance(lightIcons = !dark, color = color)
   }
 
   @Suppress("DEPRECATION")

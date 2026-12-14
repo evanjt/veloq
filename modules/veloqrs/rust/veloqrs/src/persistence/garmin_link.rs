@@ -8,11 +8,16 @@
 //! when the original is stored and the sync already holds the copy, and when
 //! the sync brings a copy for an original already stored.
 //!
-//! The Garmin id decides, and only the id. An intervals.icu activity that
-//! names the original's Garmin id is the ride. One that does not is never the
-//! ride, however close its start, sport and length are, so an original with no
-//! id match stays unlinked. More than one candidate naming the id links nothing
-//! and records the row in `garmin_link_unresolved`.
+//! The Garmin id decides first. An intervals.icu activity that names the
+//! original's Garmin id is the ride, and one that names another Garmin id is
+//! never the ride, however close its start, sport and length are.
+//!
+//! Some imports name no id at all: intervals.icu wrote the import's file name
+//! where the id would be. When no candidate names the original's id, such a
+//! Garmin import is the ride when [`existing_ride_for`] finds the original from
+//! its start and sport, the rule files and recordings link by. More than one
+//! candidate, by either rule, links nothing and records the row in
+//! `garmin_link_unresolved`.
 //!
 //! A linked row keeps its Garmin track and streams and takes the intervals.icu
 //! id, so the upload never offers it. Where intervals.icu serves its copy the
@@ -24,7 +29,7 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
 use super::PersistentEngine;
-use super::origin::{garmin_id_named, garmin_id_of_source_key};
+use super::origin::{garmin_id_named, garmin_id_of_source_key, garmin_import_naming_no_id};
 use super::ride_identity::{Existing, RideIdentity, existing_ride_for};
 use crate::net::garmin_auto_swap::garmin_writes_chosen;
 use crate::net::intervals::wire::ActivityRecord;
@@ -44,6 +49,9 @@ pub struct Candidate {
     pub key: Option<String>,
     /// The Garmin id its `external_id` names, if it names one.
     pub names: Option<i64>,
+    /// The stored rows that hold the same ride by start and sport, read only
+    /// for a Garmin import that names no id.
+    pub holds: Vec<String>,
 }
 
 impl Candidate {
@@ -52,7 +60,36 @@ impl Candidate {
             upstream_id: upstream_id.to_string(),
             key: key.map(str::to_string),
             names: garmin_id_named(record.source.as_deref(), record.external_id.as_deref()),
+            holds: Vec::new(),
         }
+    }
+
+    /// The candidate, with the stored rows its start and sport match when it is
+    /// a Garmin import that names no id.
+    fn with_holds(
+        mut self,
+        conn: &Connection,
+        record: &ActivityRecord,
+        date: i64,
+        raw: &str,
+    ) -> SqlResult<Self> {
+        if garmin_import_naming_no_id(record.source.as_deref(), record.external_id.as_deref())
+            && let Some(sport) = sport_of(raw)
+        {
+            let identity = RideIdentity {
+                device_serial: None,
+                created_unix: None,
+                start_local: date,
+                start_utc: start_utc_of(raw),
+                sport,
+            };
+            self.holds = match existing_ride_for(conn, &identity)? {
+                Existing::Nothing => Vec::new(),
+                Existing::One(key) => vec![key],
+                Existing::Ambiguous(keys) => keys,
+            };
+        }
+        Ok(self)
     }
 }
 
@@ -80,6 +117,32 @@ pub fn resolve(garmin_id: i64, pool: &[Candidate]) -> Matched {
         [] => Matched::Nothing,
         [one] => Matched::One(one.to_string()),
         many => Matched::Ambiguous(many.iter().map(|id| id.to_string()).collect()),
+    }
+}
+
+/// The activity among `pool` that holds the original `key` by ride: the Garmin
+/// imports naming no id whose start and sport match it, each once. Used only
+/// when no candidate names the original's id.
+pub fn resolve_by_ride(key: &str, pool: &[Candidate]) -> Matched {
+    let mut seen = HashSet::new();
+    let held: Vec<&str> = pool
+        .iter()
+        .filter(|c| c.holds.iter().any(|k| k == key))
+        .map(|c| c.upstream_id.as_str())
+        .filter(|id| seen.insert(*id))
+        .collect();
+    match held.as_slice() {
+        [] => Matched::Nothing,
+        [one] => Matched::One(one.to_string()),
+        many => Matched::Ambiguous(many.iter().map(|id| id.to_string()).collect()),
+    }
+}
+
+/// [`resolve`] by Garmin id, and by ride when no candidate names it.
+fn resolve_original(garmin_id: i64, key: &str, pool: &[Candidate]) -> Matched {
+    match resolve(garmin_id, pool) {
+        Matched::Nothing => resolve_by_ride(key, pool),
+        named => named,
     }
 }
 
@@ -142,13 +205,14 @@ fn start_of_stored(conn: &Connection, key: &str) -> SqlResult<Option<i64>> {
 
 /// The stored intervals.icu activities that start within a day of the original
 /// at `start`, each with the Garmin id it names. Only those naming the original's
-/// id can be its ride, and [`resolve`] picks them out.
+/// id, or Garmin imports naming none that match its ride, can be its ride, and
+/// [`resolve_original`] picks them out.
 ///
 /// A key minted here is never one, since its ride is an upload or a file of
 /// ours and not intervals.icu's import of a Garmin ride.
 fn stored_pool(conn: &Connection, start: i64) -> SqlResult<Vec<Candidate>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT activity_id, raw FROM activity_bodies
+        "SELECT activity_id, raw, date FROM activity_bodies
          WHERE date BETWEEN ?1 AND ?2
            AND activity_id NOT LIKE 'local-%'
            AND activity_id NOT LIKE 'src-%'
@@ -157,16 +221,23 @@ fn stored_pool(conn: &Connection, start: i64) -> SqlResult<Vec<Candidate>> {
     let rows = stmt
         .query_map(
             params![start - ID_SEARCH_SECS, start + ID_SEARCH_SECS],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            },
         )?
         .collect::<SqlResult<Vec<_>>>()?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|(key, raw)| {
-            let record = record_of(&raw)?;
-            Some(Candidate::of(&key, Some(&key), &record))
-        })
-        .collect())
+    let mut pool = Vec::new();
+    for (key, raw, date) in rows {
+        let Some(record) = record_of(&raw) else {
+            continue;
+        };
+        pool.push(Candidate::of(&key, Some(&key), &record).with_holds(conn, &record, date, &raw)?);
+    }
+    Ok(pool)
 }
 
 /// What the stored intervals.icu activities say about the original `key`.
@@ -181,7 +252,7 @@ pub fn server_copy_of(
         return Ok(None);
     };
     let pool = stored_pool(conn, start)?;
-    Ok(Some((resolve(garmin_id, &pool), pool)))
+    Ok(Some((resolve_original(garmin_id, key, &pool), pool)))
 }
 
 /// Record that the original matched `candidates` activities and was linked to
@@ -286,10 +357,15 @@ pub fn link_incoming(
     if originals.is_empty() {
         return Ok(Vec::new());
     }
-    let incoming: Vec<Candidate> = unclaimed
-        .iter()
-        .filter_map(|a| Some(Candidate::of(a.upstream_id, None, &record_of(a.raw)?)))
-        .collect();
+    let mut incoming: Vec<Candidate> = Vec::new();
+    for a in unclaimed {
+        let Some(record) = record_of(a.raw) else {
+            continue;
+        };
+        incoming.push(
+            Candidate::of(a.upstream_id, None, &record).with_holds(conn, &record, a.date, a.raw)?,
+        );
+    }
     let in_page: HashSet<&str> = incoming.iter().map(|c| c.upstream_id.as_str()).collect();
 
     let mut proposals: Vec<(&UnlinkedOriginal, String)> = Vec::new();
@@ -302,7 +378,7 @@ pub fn link_incoming(
                 .filter(|c| !stored.contains(&c.upstream_id))
                 .cloned(),
         );
-        match resolve(original.garmin_id, &pool) {
+        match resolve_original(original.garmin_id, &original.key, &pool) {
             Matched::One(id) if in_page.contains(id.as_str()) && !stored.contains(&id) => {
                 proposals.push((original, id));
             }
@@ -498,6 +574,38 @@ impl PersistentEngine {
             }
         }
         Ok(out)
+    }
+
+    /// Link every stored Garmin original no activity holds to the one the
+    /// rules above find for it, and answer how many were linked. Run once on
+    /// a library whose pairs were stored before the ride rule covered them.
+    /// An activity already posted to intervals.icu twice is left alone.
+    pub fn link_unlinked_garmin_originals(&mut self) -> SqlResult<usize> {
+        let mut linked = 0;
+        for original in unlinked_originals(&self.db)? {
+            if matches!(self.link_garmin_original(&original.key)?, Linked::To(_)) {
+                linked += 1;
+            }
+        }
+        Ok(linked)
+    }
+
+    /// Run [`Self::link_unlinked_garmin_originals`] once per library, stamped
+    /// so a failed pass is tried again on the next open.
+    pub(super) fn link_garmin_pairs_once(&mut self) {
+        const MARKER: &str = "garmin_pair_link_done";
+        if matches!(super::schema_info::get(&self.db, MARKER), Ok(Some(_))) {
+            return;
+        }
+        let stamped = self.link_unlinked_garmin_originals().and_then(|linked| {
+            if linked > 0 {
+                log::info!("veloqrs: [garmin] linked {linked} stored pairs");
+            }
+            super::schema_info::set(&self.db, MARKER, "1")
+        });
+        if let Err(e) = stamped {
+            log::warn!("veloqrs: [garmin] pair link pass failed: {e}");
+        }
     }
 
     /// Link the stored Garmin original `key` to the intervals.icu activity the

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { FfiActivityHeldBack } from 'veloqrs';
 import { Button, InlineNotice } from '@/shared/ui';
 import { navigateTo } from '@/shared/app/navigation';
-import { useExperimental } from '@/features/settings/light';
+import { useGarminAccountShown } from '@/features/settings/light';
 import { spacing } from '@/theme';
 
 interface Props {
@@ -15,12 +15,12 @@ interface Props {
 /**
  * The opened ride's one-row notice for an activity intervals.icu holds but does not
  * serve to apps. The explanation sits behind the row. A Garmin import also offers the
- * Garmin connector on the row, which fills the ride from the original, while Garmin's
- * experimental switch is on.
+ * Garmin connector on the row, which fills the ride from the original, wherever the
+ * Garmin account shows.
  */
 export function ActivityHeldBackNotice({ activityId, heldBack }: Props) {
   const { t } = useTranslation();
-  const garminOn = useExperimental('garminUpdate');
+  const garminOn = useGarminAccountShown();
   const fromGarmin = garminOn && (heldBack.source?.toUpperCase().startsWith('GARMIN') ?? false);
   const [expanded, setExpanded] = useState(false);
   return (

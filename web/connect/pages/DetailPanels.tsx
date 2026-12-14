@@ -21,6 +21,26 @@ export const VARIABLE_LABELS: Record<string, string> = {
   weight: 'connectPage.fitness.weight',
   sleep_secs: 'connectPage.fitness.sleep',
   sleep_score: 'connectPage.fitness.sleepScore',
+  soreness: 'sections.correlationVarSoreness',
+  fatigue: 'sections.correlationVarFatigue',
+  stress: 'sections.correlationVarStress',
+  mood: 'sections.correlationVarMood',
+  motivation: 'sections.correlationVarMotivation',
+};
+
+/** The engine's strength tokens, each to the phone's own wording. */
+const STRENGTH_LABELS: Record<string, string> = {
+  none: 'sections.correlationNoClearLink',
+  very_weak: 'sections.correlationStrengthVeryWeak',
+  weak: 'sections.correlationStrengthWeak',
+  moderate: 'sections.correlationStrengthModerate',
+  strong: 'sections.correlationStrengthStrong',
+  very_strong: 'sections.correlationStrengthVeryStrong',
+};
+
+const FASTER_WHEN_LABELS: Record<string, string> = {
+  higher: 'sections.correlationFasterWhenHigher',
+  lower: 'sections.correlationFasterWhenLower',
 };
 
 export function DetailPanels({
@@ -93,7 +113,7 @@ export function DetailPanels({
       {panels.movesWith && panels.movesWith.length > 0 ? (
         <table className="section-stats" data-testid="detail-moves-with">
           <caption>
-            {label('movesWith')} <Badge tone="warning">{label('experimental')}</Badge>
+            {t('sections.correlationTitle')} <Badge tone="warning">{label('experimental')}</Badge>
           </caption>
           <thead>
             <tr>
@@ -103,19 +123,37 @@ export function DetailPanels({
             </tr>
           </thead>
           <tbody>
-            {panels.movesWith.map((row) => (
-              <tr key={row.variable}>
-                <th scope="row">
-                  {VARIABLE_LABELS[row.variable]
-                    ? t(VARIABLE_LABELS[row.variable] as ParseKeys)
-                    : row.variable}
-                </th>
-                <td
-                  data-numeric
-                >{`${row.r.toFixed(2)} (${row.low.toFixed(2)} – ${row.high.toFixed(2)})`}</td>
-                <td data-numeric>{row.n}</td>
+            {panels.movesWith.every((row) => row.figures === null) ? (
+              <tr>
+                <td colSpan={3}>
+                  {t('sections.correlationCollapsed', {
+                    n: panels.movesWith[0]?.largestN ?? 0,
+                    floor: performance.correlationFloor,
+                  })}
+                </td>
               </tr>
-            ))}
+            ) : (
+              panels.movesWith.map((row) => (
+                <tr key={row.variable}>
+                  <th scope="row">
+                    {VARIABLE_LABELS[row.variable]
+                      ? t(VARIABLE_LABELS[row.variable] as ParseKeys)
+                      : row.variable}
+                  </th>
+                  <td data-numeric>
+                    {row.figures === null
+                      ? t('sections.correlationNotEnoughData', { n: row.n })
+                      : [
+                          t(STRENGTH_LABELS[row.strength] as ParseKeys),
+                          row.fasterWhen ? t(FASTER_WHEN_LABELS[row.fasterWhen] as ParseKeys) : '',
+                        ]
+                          .filter(Boolean)
+                          .join(', ')}
+                  </td>
+                  <td data-numeric>{row.n}</td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       ) : null}

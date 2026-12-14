@@ -78,35 +78,52 @@ impl PersistentEngine {
     /// Summarise up to `limit` owed activities not in `attempted`, and add
     /// them to it, so an activity whose streams hold nothing to summarise is
     /// tried once per pass. Returns how many it tried.
+    #[cfg(test)]
     pub(crate) fn backfill_curve_figures_page(
         &mut self,
         attempted: &mut HashSet<String>,
         limit: usize,
     ) -> SqlResult<usize> {
+        self.backfill_curve_figures_page_counted(attempted, limit)
+            .map(|(tried, _)| tried)
+    }
+
+    /// As [`Self::backfill_curve_figures_page`], and how many of the
+    /// activities it tried stored a figure.
+    pub(crate) fn backfill_curve_figures_page_counted(
+        &mut self,
+        attempted: &mut HashSet<String>,
+        limit: usize,
+    ) -> SqlResult<(usize, usize)> {
         let ids: Vec<String> = owed_ids(&self.db)?
             .into_iter()
             .filter(|id| !attempted.contains(id))
             .take(limit)
             .collect();
+        let mut stored = 0;
         for id in &ids {
             attempted.insert(id.clone());
-            summarise_streamed(&self.db, id)?;
+            if summarise_streamed(&self.db, id)? {
+                stored += 1;
+            }
         }
-        Ok(ids.len())
+        Ok((ids.len(), stored))
     }
 }
 
-fn run_pass(install: u64) {
+/// Work the pages off, and answer whether any figure was stored.
+fn run_pass(install: u64) -> bool {
     let mut attempted = HashSet::new();
+    let mut wrote = false;
     loop {
         match with_persistent_engine_for(install, |engine| {
-            engine.backfill_curve_figures_page(&mut attempted, PAGE)
+            engine.backfill_curve_figures_page_counted(&mut attempted, PAGE)
         }) {
-            Some(Ok(0)) | None => return,
-            Some(Ok(_)) => {}
+            Some(Ok((0, _))) | None => return wrote,
+            Some(Ok((_, stored))) => wrote |= stored > 0,
             Some(Err(error)) => {
                 log::warn!("[Curves] ride curve figures backfill stopped: {error}");
-                return;
+                return wrote;
             }
         }
         std::thread::yield_now();
@@ -128,7 +145,11 @@ pub fn start_backfill() -> FfiStartOutcome {
     }
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-curvefigs", move || {
-        run_pass(install);
+        if run_pass(install) {
+            crate::objects::observer::notify(
+                crate::objects::observer::Announcement::ActivitiesStored,
+            );
+        }
         RUNNING.store(false, Ordering::SeqCst);
     });
     FfiStartOutcome::Started

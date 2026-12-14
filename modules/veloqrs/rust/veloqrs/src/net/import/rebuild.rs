@@ -269,12 +269,19 @@ pub fn start_backfill() -> crate::objects::FfiStartOutcome {
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-rebuild", move || {
         let mut after = String::new();
+        let mut rebuilt = false;
         while let Some(batch) = crate::persistence::with_persistent_engine_for(install, |engine| {
             rebuild_batch(engine, &after, BATCH)
         }) {
+            rebuilt |= !batch.rebuilt.is_empty();
             let Some(last) = batch.last else { break };
             after = last;
             std::thread::yield_now();
+        }
+        if rebuilt {
+            crate::objects::observer::notify(
+                crate::objects::observer::Announcement::ActivitiesStored,
+            );
         }
         RUNNING.store(false, Ordering::SeqCst);
     });

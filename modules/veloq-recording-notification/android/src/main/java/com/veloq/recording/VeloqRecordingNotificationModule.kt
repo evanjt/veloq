@@ -104,7 +104,6 @@ class VeloqRecordingNotificationModule : Module() {
     // Synchronous, so the channel exists before the location service starts and
     // creates its own. Creating a channel is one binder call.
     Function("nameChannel") { name: String, description: String ->
-      if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return@Function
       val spec = RecordingChannel.spec(context.packageName, name, description) ?: return@Function
       val manager = context.getSystemService(NotificationManager::class.java) ?: return@Function
       manager.createNotificationChannel(
@@ -208,14 +207,9 @@ class VeloqRecordingNotificationModule : Module() {
       context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
     } ?: return
     if (!vibrator.hasVibrator()) return
-    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-      vibrator.vibrate(
-        android.os.VibrationEffect.createOneShot(VIBRATION_MS, android.os.VibrationEffect.DEFAULT_AMPLITUDE)
-      )
-    } else {
-      @Suppress("DEPRECATION")
-      vibrator.vibrate(VIBRATION_MS)
-    }
+    vibrator.vibrate(
+      android.os.VibrationEffect.createOneShot(VIBRATION_MS, android.os.VibrationEffect.DEFAULT_AMPLITUDE)
+    )
   }
 
   // The one pulse at the end of a rest. The worker is a scheduled executor and the process is held

@@ -45,6 +45,8 @@ import {
 import {
   contrastRatio as contrastRatioBodyDiagramColours,
   contrastRatio as contrastRatioDataColourTokens,
+  deltaE2000,
+  oklch,
 } from '../__shared__/contrast';
 import * as palette from '@/theme/colors';
 import {
@@ -2019,6 +2021,20 @@ vaultDescribe('textContrast', () => {
         ]) {
           expect(fatigue).toBe(token['fatigue-atl']);
         }
+      });
+
+      it('keeps the fitness and fatigue lines readable on the surfaces and apart from each other', () => {
+        const fitness = token['fitness-ctl'];
+        const fatigue = token['fatigue-atl'];
+
+        for (const surface of [token['surface-page'], token['surface-raised']]) {
+          expect(contrastRatioDataColourTokens(fitness, surface)).toBeGreaterThanOrEqual(3);
+          expect(contrastRatioDataColourTokens(fatigue, surface)).toBeGreaterThanOrEqual(3);
+        }
+        expect(deltaE2000(fitness, fatigue)).toBeGreaterThanOrEqual(25);
+        const lightnessGap = Math.abs(oklch(fitness).l - oklch(fatigue).l);
+        const chromaGap = Math.abs(oklch(fitness).c - oklch(fatigue).c);
+        expect(Math.max(lightnessGap, chromaGap)).toBeGreaterThanOrEqual(0.15);
       });
 
       it('draws the widget form zones in the theme the widget is in', () => {

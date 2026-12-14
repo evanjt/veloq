@@ -670,6 +670,9 @@ pub fn section_detail_performance_to(
         range_end,
         crate::FfiPerformanceSubject::Section,
         highlight_activity_id,
+        crate::persistence::library::sources::wellness_source(conn)
+            .map(|s| s.self_report)
+            .unwrap_or(false),
         |oldest, newest| {
             crate::persistence::wellness::pooled::wellness_days_of_one_hrv_method(
                 conn, oldest, newest,
@@ -1023,6 +1026,9 @@ pub fn route_detail_performance_to(
         range_end,
         crate::FfiPerformanceSubject::Route,
         highlight_activity_id,
+        crate::persistence::library::sources::wellness_source(conn)
+            .map(|s| s.self_report)
+            .unwrap_or(false),
         |oldest, newest| {
             crate::persistence::wellness::pooled::wellness_days_of_one_hrv_method(
                 conn, oldest, newest,

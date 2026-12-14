@@ -45,6 +45,7 @@ jest.mock('@/features/routes', () => ({
 jest.mock('@/features/routes/components', () => ({ DetailFallback: () => null }));
 jest.mock('@/features/routes/components/section', () => ({
   SectionLapList: () => null,
+  isLapped: () => false,
   SectionStreamsNotice: () => null,
   SectionHistoryPanel: () => null,
 }));

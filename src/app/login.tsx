@@ -29,7 +29,12 @@ import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { useTheme } from '@/shared/app';
 import { clearAccountData } from '@/shared/storage';
-import { ExperimentalOnly, GARMIN_KEY_PAGE, RestoreChooser } from '@/features/settings';
+import {
+  ExperimentalOnly,
+  GarminAccountOnly,
+  GARMIN_KEY_PAGE,
+  RestoreChooser,
+} from '@/features/settings';
 import {
   useAuthStore,
   INTERVALS_URLS,
@@ -331,8 +336,8 @@ function LoginScreenContent() {
                 error={apiKeyError}
               />
 
-              {/* Garmin key only, while Garmin is switched on as experimental */}
-              <ExperimentalOnly feature="garminUpdate">
+              {/* Garmin key only */}
+              <GarminAccountOnly>
                 <GarminLoginForm
                   onLogin={handleGarminLogin}
                   isLoading={isGarminLoading}
@@ -341,7 +346,7 @@ function LoginScreenContent() {
                   startOpen={startWithGarmin}
                   error={garminError}
                 />
-              </ExperimentalOnly>
+              </GarminAccountOnly>
             </CollapsibleSection>
           </Card>
         </View>

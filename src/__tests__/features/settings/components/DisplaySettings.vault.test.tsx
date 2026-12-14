@@ -178,6 +178,7 @@ jest.mock('@/features/settings', () =>
         useLastBackupTimestamp: () => null,
         useGarminConnectorState: () => mockGarminState,
         useExperimental: (key: string) => mockExperimental[key] === true,
+        useGarminAccountShown: () => mockExperimental.garminUpdate === true,
         useAutoBackupEnabled: () => true,
         useBackupPausedForKey: () => false,
         BackgroundJobsHeaderItem: jest.requireActual(
@@ -225,6 +226,7 @@ jest.mock('@/features/settings', () =>
         useLastBackupTimestamp: () => null,
         useGarminConnectorState: () => null,
         useExperimental: () => false,
+        useGarminAccountShown: () => false,
         useAutoBackupEnabled: () => true,
         useBackupPausedForKey: () => false,
         ActivityHistoryRow: () => null,

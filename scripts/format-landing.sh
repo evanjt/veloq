@@ -20,7 +20,8 @@ cd "$(git rev-parse --show-toplevel)"
 
 changed=$(git -c core.quotePath=off diff --name-only --diff-filter=d "$base" HEAD)
 files=$(printf '%s\n' "$changed" | scripts/format-scope.sh)
-[ -n "$files" ] || exit 0
+rust=$(printf '%s\n' "$changed" | grep '\.rs$' || true)
+[ -n "$files" ] || [ -n "$rust" ] || exit 0
 
 staged=$(git diff --cached --name-only)
 if [ -n "$staged" ]; then
@@ -31,10 +32,11 @@ fi
 
 set --
 while IFS= read -r path; do
-  set -- "$@" "$path"
+  [ -n "$path" ] && set -- "$@" "$path"
 done <<EOF_FILES
 $files
 EOF_FILES
+prettier_count=$#
 
 # A prettier that dies of a signal (a core dump is 134) says nothing about the files, so it runs
 # once more, and a second crash is reported as the gate's failure (exit 75). An ordinary error
@@ -43,7 +45,7 @@ run_prettier() {
   node_modules/.bin/prettier --write --log-level warn "$@"
 }
 prettier_status=0
-run_prettier "$@" || prettier_status=$?
+[ "$prettier_count" -eq 0 ] || run_prettier "$@" || prettier_status=$?
 if [ "$prettier_status" -ge 128 ]; then
   prettier_status=0
   run_prettier "$@" || prettier_status=$?
@@ -53,6 +55,17 @@ if [ "$prettier_status" -ge 128 ]; then
   fi
 fi
 [ "$prettier_status" -eq 0 ] || exit "$prettier_status"
+
+# rustfmt writes the Rust the landing changed, in the scope CI's cargo fmt checks. The script
+# drops the submodule and anything else outside it.
+if [ -n "$rust" ]; then
+  while IFS= read -r path; do
+    set -- "$@" "$path"
+  done <<EOF_RUST
+$rust
+EOF_RUST
+  printf '%s\n' "$rust" | tr '\n' '\0' | xargs -0 node_modules/.bin/tsx scripts/check-rust-fmt.ts --write
+fi
 
 if git diff --quiet -- "$@"; then
   exit 0

@@ -72,6 +72,12 @@ describe('which staged files the gate checks', () => {
     ).toHaveLength(2);
   });
 
+  it('keeps the other first-party crates, which CI formats too', () => {
+    expect(stagedRustFiles(['modules/veloqrs/rust/veloq-cli/src/main.rs'])).toEqual([
+      'modules/veloqrs/rust/veloq-cli/src/main.rs',
+    ]);
+  });
+
   it.each([
     ['a TypeScript file', 'src/features/routes/hooks/useSectionRescan.ts'],
     [

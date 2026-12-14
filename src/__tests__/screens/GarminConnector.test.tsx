@@ -307,6 +307,11 @@ describe('GarminConnector', () => {
         jest.clearAllMocks();
         useAuthStore.setState({ authMethod: 'oauth' });
         useUploadPermissionStore.setState({ isLoaded: true, hasWritePermission: true });
+        useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
+      });
+
+      afterEach(() => {
+        useDebugStore.setState({ experimentalFeatures: {} });
       });
 
       it('warns and links to the connections page when uploading while the import is on, writing nothing', async () => {
@@ -446,6 +451,18 @@ describe('GarminConnector', () => {
         jest.clearAllMocks();
         clearPermissionFailure();
         mockUpgrade.mockResolvedValue({ granted: true, error: null });
+        useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
+      });
+
+      afterEach(() => {
+        useDebugStore.setState({ experimentalFeatures: {} });
+      });
+
+      it('is absent while the experimental switch is off, since uploading originals writes to intervals.icu', async () => {
+        useDebugStore.setState({ experimentalFeatures: {} });
+        useAuthStore.setState({ authMethod: 'apiKey' });
+        const screen = await connectedScreen(false);
+        expect(screen.queryByTestId('garmin-upload-switch')).toBeNull();
       });
 
       vaultIt(
@@ -568,7 +585,7 @@ describe('GarminConnector', () => {
         useDebugStore.setState({ experimentalFeatures: {} });
         const screen = await connectedScreen(false);
         expect(screen.queryByTestId('garmin-auto-swap-switch')).toBeNull();
-        expect(screen.getByTestId('garmin-upload-switch')).toBeTruthy();
+        expect(screen.queryByTestId('garmin-upload-switch')).toBeNull();
       });
 
       vaultIt('is absent when the Garmin entry is off under the experimental switch', async () => {
@@ -601,15 +618,31 @@ describe('GarminConnector', () => {
         'shows why the engine switched it off, and clears that reason when it is turned on again',
         async () => {
           mockSettings.set('veloq-garmin-auto-swap', 'false');
-          mockSettings.set(
-            'veloq-garmin-auto-swap-stopped',
-            'intervals.icu holds a different file'
-          );
+          mockSettings.set('veloq-garmin-auto-swap-stopped', 'mismatch');
           const screen = await connectedScreen(false);
           expect(screen.getByTestId('garmin-auto-swap-stopped')).toBeTruthy();
           fireEvent(screen.getByTestId('garmin-auto-swap-switch'), 'valueChange', true);
           await waitFor(() => expect(screen.queryByTestId('garmin-auto-swap-stopped')).toBeNull());
           expect(mockSettings.has('veloq-garmin-auto-swap-stopped')).toBe(false);
+        }
+      );
+
+      vaultIt('words the stopped reason as the line for its outcome, in every locale', async () => {
+        mockSettings.set('veloq-garmin-auto-swap', 'false');
+        mockSettings.set('veloq-garmin-auto-swap-stopped', 'mismatch');
+        const screen = await connectedScreen(false);
+        expect(screen.getByText('activity.garminSwap.mismatch')).toBeTruthy();
+      });
+
+      vaultIt(
+        'words a stopped row that holds the engine English as the failed line, never the raw text',
+        async () => {
+          const english = 'intervals.icu holds a different file than the one sent';
+          mockSettings.set('veloq-garmin-auto-swap', 'false');
+          mockSettings.set('veloq-garmin-auto-swap-stopped', english);
+          const screen = await connectedScreen(false);
+          expect(screen.getByText('activity.garminSwap.failed')).toBeTruthy();
+          expect(screen.queryByText(english)).toBeNull();
         }
       );
 
@@ -653,7 +686,7 @@ describe('GarminConnector', () => {
       it('shows the automatic swap stopped notice without opening More options', async () => {
         mockKeychain.set(GARMIN_KEY_STORAGE_KEY, 'kept-key');
         mockSettings.set('veloq-garmin-auto-swap', 'false');
-        mockSettings.set('veloq-garmin-auto-swap-stopped', 'intervals.icu holds a different file');
+        mockSettings.set('veloq-garmin-auto-swap-stopped', 'mismatch');
         const screen = await render(<GarminConnector />);
         await waitFor(() => expect(screen.getByTestId('garmin-auto-swap-stopped')).toBeTruthy());
         expect(screen.queryByTestId('garmin-auto-swap-switch')).toBeNull();

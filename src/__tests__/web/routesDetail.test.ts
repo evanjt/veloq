@@ -288,25 +288,46 @@ vaultDescribe('connectPageRoutesDetail', () => {
           {
             direction: 'same',
             variable: 'ctl',
-            familySize: 2,
+            familySize: 3,
+            strength: 'moderate',
+            fasterWhen: 'higher',
+            largestN: 20,
             result: { mover: { r: 0.3, n: 20, low: 0.1, high: 0.5 } },
           },
           {
             direction: 'same',
             variable: 'hrv',
-            familySize: 2,
+            familySize: 3,
+            strength: 'strong',
+            fasterWhen: 'lower',
+            largestN: 20,
             result: { mover: { r: -0.6, n: 20, low: -0.8, high: -0.2 } },
           },
           {
             direction: 'same',
+            variable: 'weight',
+            familySize: 3,
+            strength: 'none',
+            fasterWhen: null,
+            largestN: 20,
+            result: { inconclusive: { r: 0.02, n: 20, low: -0.4, high: 0.4 } },
+          },
+          {
+            direction: 'same',
             variable: 'sleep_secs',
-            familySize: 2,
+            familySize: 3,
+            strength: 'none',
+            fasterWhen: null,
+            largestN: 20,
             result: { tooFew: { n: 2 } },
           },
           {
             direction: 'reverse',
             variable: 'ctl',
             familySize: 1,
+            strength: 'none',
+            fasterWhen: null,
+            largestN: 0,
             result: { mover: { r: 0.9, n: 9, low: 0.5, high: 1 } },
           },
         ],
@@ -322,7 +343,17 @@ vaultDescribe('connectPageRoutesDetail', () => {
       expect(off.movesWith).toBeNull();
       expect(off.efficiency).toBeNull();
       const on = panelsOf(read, 'forward', { efficiency: true, correlations: true });
-      expect(on.movesWith?.map((row) => row.variable)).toEqual(['hrv', 'ctl']);
+      expect(on.movesWith?.map((row) => row.variable)).toEqual([
+        'ctl',
+        'hrv',
+        'weight',
+        'sleep_secs',
+      ]);
+      expect(on.movesWith?.[1]).toMatchObject({
+        strength: 'strong',
+        fasterWhen: 'lower',
+        largestN: 20,
+      });
       expect(on.efficiency).toMatchObject({
         sportType: 'Run',
         direction: 'improving',

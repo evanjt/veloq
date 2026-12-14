@@ -13,6 +13,7 @@ import { configure, fireEvent, render, screen } from '@testing-library/react-nat
 import { ActivityHeldBackNotice } from '@/features/activity/components/ActivityHeldBack';
 import { navigateTo } from '@/shared/app/navigation';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
+import { useAuthStore } from '@/shared/app/AuthStore';
 
 configure({ defaultIncludeHiddenElements: true });
 
@@ -23,13 +24,15 @@ jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
 describe('ActivityHeldBackNotice', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    useAuthStore.setState({ authMethod: null, isDemoMode: false });
     useDebugStore.setState({
       experimentalFeatures: { garminUpdate: true },
     });
   });
 
-  it("names no Garmin and offers no connector while Garmin's experimental switch is off", () => {
+  it("names no Garmin and offers no connector in a demo while Garmin's switch is off", () => {
     useDebugStore.setState({ experimentalFeatures: {} });
+    useAuthStore.setState({ authMethod: 'demo', isDemoMode: true });
     render(
       <ActivityHeldBackNotice
         activityId="h1"
@@ -40,6 +43,19 @@ describe('ActivityHeldBackNotice', () => {
 
     expect(screen.getByText('activity.heldBack.detail')).toBeTruthy();
     expect(screen.queryByTestId('activity-h1-held-back-connect-garmin')).toBeNull();
+  });
+
+  it('offers the connector to an intervals.icu library with the choices empty', () => {
+    useDebugStore.setState({ experimentalFeatures: {} });
+    useAuthStore.setState({ authMethod: 'oauth', isDemoMode: false });
+    render(
+      <ActivityHeldBackNotice
+        activityId="h1"
+        heldBack={{ source: 'GARMIN_CONNECT', externalId: '5550001' }}
+      />
+    );
+
+    expect(screen.getByTestId('activity-h1-held-back-connect-garmin')).toBeTruthy();
   });
 
   it('keeps the explanation behind the row until it is expanded', () => {

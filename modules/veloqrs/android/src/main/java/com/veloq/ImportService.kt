@@ -137,7 +137,6 @@ class ImportService : Service() {
 
   /** Low importance: the progress is a status line, and the outcome is read, not heard. */
   private fun ensureChannel() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val name = texts.channel.ifBlank { CHANNEL_ID }
     getSystemService(NotificationManager::class.java)?.createNotificationChannel(
       NotificationChannel(CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW)

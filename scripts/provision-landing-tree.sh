@@ -39,7 +39,8 @@ own_repository() {
   [ "$(cd "$top" && pwd -P)" = "$(cd "$dir" && pwd -P)" ]
 }
 
-# Every submodule the candidate pins, checked out at that pin. The objects come
+# Every submodule the candidate pins, checked out at that pin. With VELOQ_JOB_GATE=1 a submodule
+# that is already a repository of its own is left as it is. The objects come
 # from a clone already on this disk: the main checkout's, then the branch's own
 # worktree, which is where a branch that moves the pin made its engine commit.
 provision_submodules() {
@@ -49,6 +50,13 @@ provision_submodules() {
     pin=$(git -C "$TREE" ls-tree HEAD -- "$path" | awk '$2 == "commit" {print $3}')
     [ -n "$pin" ] || continue
     sub="$TREE/$path"
+
+    # A build's tree holds the candidate in its own submodule clone: a pin moved to a commit made
+    # there and edits not yet committed. The head's pin is the base it started from, so resetting
+    # to it would discard the change. Only an empty directory is filled.
+    if [ "${VELOQ_JOB_GATE:-}" = 1 ] && own_repository "$sub"; then
+      continue
+    fi
 
     if ! own_repository "$sub"; then
       source="$MAIN/$path"

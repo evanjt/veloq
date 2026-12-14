@@ -8,9 +8,9 @@ module.exports = {
         android: null,
       },
     },
-    // The Health Connect client needs API 26, above the Android minimum. Its native
-    // code is left out of Android builds while the source is off; its JavaScript
-    // loads only when a read or a permission request asks for it.
+    // The Health Connect client is left out of Android builds while
+    // HEALTH_CONNECT_AVAILABLE (src/features/health/lib/healthConnectAvailable) is off.
+    // Its JavaScript loads only when a read or a permission request asks for it.
     'react-native-health-connect': {
       platforms: {
         android: null,

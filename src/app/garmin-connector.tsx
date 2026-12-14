@@ -3,12 +3,12 @@ import { Stack } from 'expo-router';
 import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
 import { goBack } from '@/shared/app/navigation';
 import { spacing } from '@/theme';
-import { ExperimentalOnly, GarminConnector } from '@/features/settings';
+import { GarminAccountOnly, GarminConnector } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function GarminConnectorScreenContent() {
   return (
-    <ExperimentalOnly feature="garminUpdate" fallback={<LeaveConnector />}>
+    <GarminAccountOnly fallback={<LeaveConnector />}>
       <ScreenSafeAreaView>
         <ScreenScrollView
           contentContainerStyle={{ paddingTop: spacing.md, paddingBottom: spacing.xl }}
@@ -16,11 +16,11 @@ function GarminConnectorScreenContent() {
           <GarminConnector />
         </ScreenScrollView>
       </ScreenSafeAreaView>
-    </ExperimentalOnly>
+    </GarminAccountOnly>
   );
 }
 
-/** A link that reaches the connector while Garmin's switch is off leaves at once, headerless. */
+/** A link that reaches the connector with no Garmin account to show leaves at once, headerless. */
 function LeaveConnector() {
   useEffect(() => {
     goBack();

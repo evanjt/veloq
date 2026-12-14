@@ -10,7 +10,13 @@
 # sets TRACEMATCH_BITWISE_REBASE.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
-pin=$(git ls-tree HEAD modules/veloqrs/rust/tracematch | awk '{ print $3 }')
+sub=modules/veloqrs/rust/tracematch
+if [ "${VELOQ_JOB_GATE:-}" = 1 ] && [ -e "$sub/.git" ]; then
+  # A build's tree: the submodule's own head is the candidate, the head's pin is the base.
+  pin=$(git -C "$sub" rev-parse HEAD 2>/dev/null || true)
+else
+  pin=$(git ls-tree HEAD "$sub" | awk '{ print $3 }')
+fi
 if [ -z "$pin" ]; then
   echo "goldens: no tracematch pin on the head, nothing judged"
   exit 0

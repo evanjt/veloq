@@ -387,6 +387,7 @@ fn a_candidate_naming_the_id_is_the_match_and_a_second_naming_it_is_ambiguous() 
         upstream_id: id.to_string(),
         key: None,
         names,
+        holds: Vec::new(),
     };
 
     let by_id = [candidate("i1", None), candidate("i2", Some(7))];
@@ -482,4 +483,137 @@ fn a_pulled_original_is_kept_for_upload_only_when_the_switch_is_on_and_the_updat
     assert!(kept(&engine), "switch on and update chosen");
     engine.set_setting("veloq-garmin-upload", "false").unwrap();
     assert!(!kept(&engine), "switch off");
+}
+
+const FILENAME_FORM: &str = "rider@example.com_123456789012.fit";
+
+fn filename_copy(id: &str, start: &str) -> (String, String) {
+    (id.to_string(), served(id, json!(FILENAME_FORM), start, 30))
+}
+
+/// Scenario: intervals.icu imported the ride from Garmin and wrote the import's
+/// file name where the Garmin id would be, so the copy names no Garmin id.
+///
+/// Expected behaviour: the copy starting seconds from the original with the
+/// same sport is the ride, and the two are one row in either order.
+#[test]
+fn a_garmin_import_naming_no_id_is_the_ride_when_start_and_sport_agree() {
+    for order in BOTH {
+        let at = format!("{order:?}");
+        let (id, raw) = filename_copy("i500", "2026-03-14T09:00:20");
+        let (_dir, engine, key) = library(order, &[("i500", raw)]);
+        assert_eq!(id, "i500");
+
+        assert_one_row(&engine, &key, "i500", &at);
+    }
+}
+
+#[test]
+fn a_linked_filename_form_original_is_not_owed_to_the_upload() {
+    for order in BOTH {
+        let (_dir, engine, key) = library(
+            order,
+            &[("i500", filename_copy("i500", "2026-03-14T09:00:20").1)],
+        );
+        engine.set_setting("veloq-garmin-upload", "true").unwrap();
+        engine
+            .set_setting(
+                "veloq-experimental",
+                r#"{"features":{"garminUpdate":true}}"#,
+            )
+            .unwrap();
+        engine
+            .set_setting(
+                crate::persistence::settings::settings_keys::SYNC_LAST_SUCCESS_AT,
+                "2026-03-14T10:00:00Z",
+            )
+            .unwrap();
+        assert_eq!(engine.intervals_id(&key).as_deref(), Some("i500"));
+        assert!(
+            engine.garmin_uploads_owed().unwrap().is_empty(),
+            "{order:?}"
+        );
+    }
+}
+
+#[test]
+fn a_filename_form_copy_far_from_the_start_or_of_another_sport_is_not_the_ride() {
+    let cases = [
+        (
+            "3 minutes later",
+            filename_copy("i500", "2026-03-14T09:03:00").1,
+        ),
+        (
+            "another sport",
+            filename_copy("i500", "2026-03-14T09:00:20")
+                .1
+                .replace("Ride", "Run"),
+        ),
+    ];
+    for order in BOTH {
+        for (name, raw) in &cases {
+            let at = format!("{order:?}, {name}");
+            let (_dir, engine, key) = library(order, &[("i500", raw.clone())]);
+            assert_eq!(engine.intervals_id(&key), None, "{at}");
+            assert!(engine.get_activity_body("i500").is_some(), "{at}");
+        }
+    }
+}
+
+#[test]
+fn two_filename_form_copies_in_the_tolerance_link_nothing_and_mark_the_original() {
+    let page = [
+        filename_copy("i500", "2026-03-14T09:00:20"),
+        filename_copy("i501", "2026-03-14T09:00:40"),
+    ];
+    let page: Vec<(&str, String)> = page
+        .iter()
+        .map(|(id, raw)| (id.as_str(), raw.clone()))
+        .collect();
+    for order in BOTH {
+        let at = format!("{order:?}");
+        let (_dir, engine, key) = library(order, &page);
+
+        assert_eq!(engine.intervals_id(&key), None, "{at}");
+        assert!(engine.get_activity_body("i500").is_some(), "{at}");
+        assert!(engine.get_activity_body("i501").is_some(), "{at}");
+        assert_eq!(
+            unresolved_candidates(&engine.db, &key).unwrap(),
+            Some(2),
+            "{at}"
+        );
+        assert!(originals_to_offer(&engine.db).unwrap().is_empty(), "{at}");
+    }
+}
+
+/// Scenario: a library holds both rows of one ride, as it was left before the
+/// ride rule covered Garmin originals.
+///
+/// Expected behaviour: the repair pass merges the pair into one row that keeps
+/// the original's track, and a second run changes nothing.
+#[test]
+fn the_repair_pass_merges_a_pair_a_library_already_holds() {
+    let (dir, mut engine) = engine();
+    let key = store_original(&dir, &mut engine, GARMIN_ID);
+    sync_page(
+        &mut engine,
+        &[(
+            "i500",
+            served("i500", json!(null), "2026-03-14T09:00:20", 30),
+        )],
+    );
+    assert_eq!(engine.intervals_id(&key), None);
+    engine
+        .db
+        .execute(
+            "UPDATE activity_bodies
+             SET raw = json_set(raw, '$.source', 'GARMIN_CONNECT', '$.external_id', ?1)
+             WHERE activity_id = 'i500'",
+            params![FILENAME_FORM],
+        )
+        .unwrap();
+
+    assert_eq!(engine.link_unlinked_garmin_originals().unwrap(), 1);
+    assert_one_row(&engine, &key, "i500", "after the repair");
+    assert_eq!(engine.link_unlinked_garmin_originals().unwrap(), 0);
 }

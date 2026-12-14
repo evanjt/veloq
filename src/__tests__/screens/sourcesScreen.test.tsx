@@ -9,7 +9,7 @@
 
 import React from 'react';
 import { Alert, Platform, type AlertButton } from 'react-native';
-import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { FfiSourceKind, FfiSourceScheme, settings, type FfiLibrarySourceEntry } from 'veloqrs';
 
 import { SourcesList } from '@/features/settings/components/SourcesList';
@@ -18,6 +18,8 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 const mockRequestAccess = jest.fn(async () => true);
 const mockOffered = { value: false };
+const mockInstalled = { value: true };
+const mockIsInstalled = jest.fn(async () => mockInstalled.value);
 jest.mock('@/features/health/lib/healthConnectRead', () => ({
   requestHealthConnectAccess: () => mockRequestAccess(),
 }));
@@ -53,6 +55,7 @@ const removeSource = jest.fn(async (kind: string) => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockAppleOffered.value = true;
+  mockInstalled.value = true;
   library = [
     entry(FfiSourceKind.Intervals, FfiSourceScheme.ApiKey, {
       accountRef: 'i4242',
@@ -159,11 +162,37 @@ describe('connecting Health Connect', () => {
     expect(screen.queryByTestId('source-add-healthConnect')).toBeNull();
   });
 
-  it('is offered on Android once the build offers it', () => {
+  it('is offered on Android once the build offers it and the phone has Health Connect', async () => {
     onPlatform('android');
     mockOffered.value = true;
     render(<SourcesList />);
-    expect(screen.getByTestId('source-add-healthConnect')).toBeTruthy();
+    expect(await screen.findByTestId('source-add-healthConnect')).toBeTruthy();
+    expect(mockIsInstalled).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not offered on Android when the phone has no Health Connect', async () => {
+    onPlatform('android');
+    mockOffered.value = true;
+    mockInstalled.value = false;
+    render(<SourcesList />);
+
+    await waitFor(() => expect(mockIsInstalled).toHaveBeenCalledTimes(1));
+    await act(async () => undefined);
+    expect(screen.queryByTestId('source-add-healthConnect')).toBeNull();
+  });
+
+  it('keeps a connected Health Connect row listed and removable when the phone has no Health Connect', async () => {
+    onPlatform('android');
+    mockOffered.value = true;
+    mockInstalled.value = false;
+    library = [...library, entry(FfiSourceKind.HealthConnect, undefined)];
+    render(<SourcesList />);
+
+    await waitFor(() => expect(mockIsInstalled).toHaveBeenCalledTimes(1));
+    await act(async () => undefined);
+    expect(screen.getByTestId('source-row-healthConnect')).toBeTruthy();
+    expect(screen.getByTestId('source-remove-healthConnect')).toBeTruthy();
+    expect(screen.queryByTestId('source-add-healthConnect')).toBeNull();
   });
 
   it('adds the source only once the permissions are granted', async () => {
@@ -172,8 +201,9 @@ describe('connecting Health Connect', () => {
     mockRequestAccess.mockResolvedValueOnce(true);
     render(<SourcesList />);
 
+    const addRow = await screen.findByTestId('source-add-healthConnect');
     await act(async () => {
-      fireEvent.press(screen.getByTestId('source-add-healthConnect'));
+      fireEvent.press(addRow);
     });
 
     expect(mockRequestAccess).toHaveBeenCalledTimes(1);
@@ -186,8 +216,9 @@ describe('connecting Health Connect', () => {
     mockRequestAccess.mockResolvedValueOnce(false);
     render(<SourcesList />);
 
+    const addRow = await screen.findByTestId('source-add-healthConnect');
     await act(async () => {
-      fireEvent.press(screen.getByTestId('source-add-healthConnect'));
+      fireEvent.press(addRow);
     });
 
     expect(settings.addLibrarySource).not.toHaveBeenCalled();
@@ -208,6 +239,7 @@ jest.mock('@/features/health', () => ({
   },
   pullHealthConnect: jest.fn(),
   requestHealthConnectAccess: () => mockRequestAccess(),
+  healthConnectInstalled: () => mockIsInstalled(),
   enableAppleWellness: () => mockEnableWellness(),
   disableAppleWellness: () => mockDisableWellness(),
   isAppleWellnessOn: () => mockWellnessOn(),

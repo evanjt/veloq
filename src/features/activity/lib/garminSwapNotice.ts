@@ -26,6 +26,23 @@ export interface GarminSwapNotice {
   rereads: boolean;
 }
 
+/** The outcome token each stop of the automatic swap stores, as the engine writes it. */
+const AUTO_SWAP_STOP_OUTCOMES = new Map<string, FfiSwapOutcome>([
+  ['mismatch', FfiSwapOutcome.Mismatch],
+  ['refused', FfiSwapOutcome.Refused],
+  ['permissionblocked', FfiSwapOutcome.PermissionBlocked],
+  ['authexpired', FfiSwapOutcome.AuthExpired],
+]);
+
+/**
+ * The line for why the automatic swap switched off. The stored value is the
+ * engine's outcome token; a value that is not one of those tokens, such as the
+ * English a row held before tokens were stored, is the failed line.
+ */
+export function garminAutoSwapStoppedNotice(stored: string): GarminSwapNotice {
+  return garminSwapNotice(AUTO_SWAP_STOP_OUTCOMES.get(stored) ?? FfiSwapOutcome.Failed, 'swap');
+}
+
 /**
  * The line an outcome is shown as. The engine decides the outcome and this only
  * words it, so a refusal is told apart from a failure: a refusal means

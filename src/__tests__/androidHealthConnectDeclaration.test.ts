@@ -90,11 +90,11 @@ describe('Health Connect in the app config', () => {
     './src/plugins/with-android-health-connect',
   ];
 
-  it('builds for the Android 7.0 minimum while Health Connect is off', () => {
+  it('builds for the Android 9 minimum, API 28, whether or not Health Connect is on', () => {
     const [, buildProperties] = (app.plugins as unknown[]).find(
       (plugin) => Array.isArray(plugin) && plugin[0] === 'expo-build-properties'
     ) as [string, { android: { minSdkVersion: number } }];
-    expect(buildProperties.android.minSdkVersion).toBe(HEALTH_CONNECT_AVAILABLE ? 26 : 24);
+    expect(buildProperties.android.minSdkVersion).toBe(28);
   });
 
   it('leaves the library out of Android autolinking while Health Connect is off', () => {

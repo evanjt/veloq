@@ -23,7 +23,6 @@ object RefreshRate {
   }
 
   fun request(activity: Activity) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
     val display =
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) activity.display
       else @Suppress("DEPRECATION") activity.windowManager.defaultDisplay

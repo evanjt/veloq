@@ -9,7 +9,12 @@ import {
   getTutorialSlidesFor,
   getTutorialSetupSlides,
 } from '@/features/settings/components/whatsNew/slides';
-import { surfaceShown, isExperimentalOn } from '@/features/settings/lib/experimental';
+import {
+  garminAccountShown,
+  surfaceShown,
+  isExperimentalOn,
+} from '@/features/settings/lib/experimental';
+import { sourceFor } from '@/shared/app/source';
 import { useDebugStore, initialiseDebugStore } from '@/features/settings/stores/DebugStore';
 import { MapPreferencesProvider } from '@/features/settings/stores/MapPreferencesContext';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
@@ -183,8 +188,9 @@ vaultDescribe('experimentalGarminHidden', () => {
     });
   });
 
-  vaultDescribe('the master switch alone', () => {
+  vaultDescribe('the master switch alone, in a demo', () => {
     beforeEach(() => {
+      useAuthStore.setState({ authMethod: 'demo', isDemoMode: true });
       useDebugStore.setState({
         experimentalFeatures: {},
       });
@@ -206,8 +212,9 @@ vaultDescribe('experimentalGarminHidden', () => {
   });
 
   vaultDescribe('the account settings', () => {
-    it('hold no Garmin row while the switch is off', async () => {
+    it('hold no Garmin row in a demo while the switch is off', async () => {
       setGarmin(false);
+      useAuthStore.setState({ authMethod: 'demo', isDemoMode: true });
       await render(<AccountScreen />);
       expect(screen.queryByTestId('settings-nav-garmin', ALL)).toBeNull();
       expect(screen.queryByText('garmin.title', ALL)).toBeNull();
@@ -229,8 +236,9 @@ vaultDescribe('experimentalGarminHidden', () => {
   });
 
   vaultDescribe('the feed', () => {
-    it('carries no Garmin offer card while the switch is off', async () => {
+    it('carries no Garmin offer card in a demo while the switch is off', async () => {
       setGarmin(false);
+      useAuthStore.setState({ authMethod: 'demo', isDemoMode: true });
       await render(<GarminOfferCard offer={{ count: 3 }} decline={() => {}} />);
       expect(screen.queryByTestId('garmin-offer-card', ALL)).toBeNull();
     });
@@ -243,8 +251,9 @@ vaultDescribe('experimentalGarminHidden', () => {
   });
 
   vaultDescribe('a link to the Garmin connector', () => {
-    it('leaves at once and renders no connector while the switch is off', async () => {
+    it('leaves at once and renders no connector in a demo while the switch is off', async () => {
       setGarmin(false);
+      useAuthStore.setState({ authMethod: 'demo', isDemoMode: true });
       await render(<GarminConnectorScreen />);
       expect(screen.queryByTestId('garmin-connector-body', ALL)).toBeNull();
       expect(goBack).toHaveBeenCalledTimes(1);
@@ -348,5 +357,55 @@ describe('debugStoreExperimental', () => {
       expect(useDebugStore.getState().experimentalFeatures).toEqual({});
       expect(useDebugStore.getState().isLoaded).toBe(true);
     });
+  });
+});
+
+/**
+ * Scenario: the Garmin account is public and the update of intervals.icu rides is
+ * experimental. With the experimental choices empty, an intervals.icu, Garmin or
+ * files library reaches the connector, and only a demo keeps it behind the switch.
+ */
+describe('garminAccountShown', () => {
+  const off = { experimentalFeatures: {} };
+  const on = { experimentalFeatures: { garminUpdate: true } };
+
+  it.each(['oauth', 'apiKey', 'garmin', 'files'] as const)(
+    'is true for a %s library with the choices empty',
+    (authMethod) => {
+      expect(garminAccountShown(off, sourceFor({ authMethod }))).toBe(true);
+    }
+  );
+
+  it('is true before anyone is signed in, for the first screen', () => {
+    expect(garminAccountShown(off, null)).toBe(true);
+  });
+
+  it('keeps a demo behind the switch', () => {
+    const demo = sourceFor({ authMethod: 'demo' });
+    expect(garminAccountShown(off, demo)).toBe(false);
+    expect(garminAccountShown(on, demo)).toBe(true);
+  });
+});
+
+describe('the Garmin account with the experimental choices empty', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useDebugStore.setState({ experimentalFeatures: {} });
+  });
+
+  it.each(['oauth', 'garmin', 'files'] as const)(
+    'opens the connector for a %s library and does not leave',
+    async (authMethod) => {
+      useAuthStore.setState({ authMethod, isDemoMode: false });
+      await render(<GarminConnectorScreen />);
+      expect(screen.getByTestId('garmin-connector-body')).toBeTruthy();
+      expect(goBack).not.toHaveBeenCalled();
+    }
+  );
+
+  it('shows the offer card to an intervals.icu library', async () => {
+    useAuthStore.setState({ authMethod: 'oauth', isDemoMode: false });
+    await render(<GarminOfferCard offer={{ count: 3 }} decline={() => {}} />);
+    expect(screen.getByTestId('garmin-offer-card')).toBeTruthy();
   });
 });

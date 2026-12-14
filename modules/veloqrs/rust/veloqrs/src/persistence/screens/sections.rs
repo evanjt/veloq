@@ -16,6 +16,7 @@ pub(crate) fn section_detail_from<R>(
     range_end: Option<i64>,
     subject: crate::FfiPerformanceSubject,
     highlight: Option<&str>,
+    self_report: bool,
     wellness_between: impl FnOnce(&str, &str) -> Vec<crate::FfiWellnessDay>,
     curves_of: impl FnOnce(Option<&str>) -> Option<std::sync::Arc<Option<crate::FfiSectionLapCurves>>>,
     efficiency_of: impl FnOnce(&str, i64, i64) -> Option<crate::FfiEfficiencyTrend>,
@@ -154,7 +155,11 @@ where
         _ => Vec::new(),
     };
     let correlations = crate::persistence::sections::correlations::section_correlations(
-        &all, cutoff, until, &wellness,
+        &all,
+        cutoff,
+        until,
+        &wellness,
+        self_report,
     );
     // Computed over the whole history against its reference, so a range only
     // filters which laps are drawn. `None` from the source leaves them owed.

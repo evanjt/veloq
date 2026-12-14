@@ -82,6 +82,7 @@ jest.mock('@/features/settings', () =>
       // being tested against, so it stands in as the read.
       useGarminConnectorState: () => null,
       useExperimental: () => false,
+      useGarminAccountShown: () => false,
       useLastBackupTimestamp: () =>
         jest.requireMock('@/features/settings/lib/autobackup').getLastBackupTimestamp(),
       useAutoBackupEnabled: () =>
@@ -117,6 +118,7 @@ jest.mock('@/features/settings', () =>
       useLastBackupTimestamp: () => null,
       useGarminConnectorState: () => null,
       useExperimental: () => false,
+      useGarminAccountShown: () => false,
       useAutoBackupEnabled: () => true,
       useBackupPausedForKey: () => false,
       ActivityHistoryRow: () => null,
@@ -149,6 +151,7 @@ jest.mock('@/features/settings', () =>
       useBackupPausedForKey: () => false,
       useGarminConnectorState: () => null,
       useExperimental: () => false,
+      useGarminAccountShown: () => false,
       useAutoBackupEnabled: () => true,
       ActivityHistoryRow: () => null,
       EditScreensRow: () => null,

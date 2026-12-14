@@ -195,8 +195,30 @@ fn a_mismatch_turns_the_switch_off_and_stops_the_pass() {
     let sent = run_with(&store, &[("i1", FfiSwapOutcome::Mismatch)]);
     assert_eq!(sent, ["i1"]);
     assert_eq!(store.setting(SWITCH).as_deref(), Some("false"));
-    assert_eq!(store.setting(STOPPED).as_deref(), Some("why"));
+    assert_eq!(store.setting(STOPPED).as_deref(), Some("mismatch"));
     assert!(run_with(&store, &[]).is_empty());
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_stop_keeps_the_outcome_as_a_token_and_not_the_engine_text() {
+    for (outcome, token) in [
+        (FfiSwapOutcome::Mismatch, "mismatch"),
+        (FfiSwapOutcome::Refused, "refused"),
+        (FfiSwapOutcome::PermissionBlocked, "permissionblocked"),
+        (FfiSwapOutcome::AuthExpired, "authexpired"),
+    ] {
+        let store = Store::new(
+            Some("2026-10-26T09:00:00Z"),
+            vec![("i1", "2026-10-26T10:00:00Z")],
+        );
+        run_with(&store, &[("i1", outcome)]);
+        assert_eq!(
+            store.setting(STOPPED).as_deref(),
+            Some(token),
+            "{outcome:?}"
+        );
+    }
 }
 
 #[test]

@@ -97,6 +97,29 @@ pub fn garmin_id_named(source: Option<&str>, external_id: Option<&str>) -> Optio
     digits.parse::<i64>().ok().filter(|id| *id > 0)
 }
 
+/// The Garmin activity id of an intervals.icu activity that is Garmin's own
+/// import: its `source` is Garmin's and its `external_id` is the bare Garmin
+/// id, digits only. Any other activity is not one, including a Garmin original
+/// this app uploaded, whose id is prefixed, and an activity from another service
+/// whose id is digits too.
+pub fn garmin_import_id(source: Option<&str>, external_id: Option<&str>) -> Option<i64> {
+    if source? != GARMIN_IMPORT_SOURCE {
+        return None;
+    }
+    let external = external_id?;
+    if external.is_empty() || !external.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    external.parse::<i64>().ok().filter(|id| *id > 0)
+}
+
+/// Whether an intervals.icu activity is an import of a Garmin ride that names
+/// no Garmin id: its `source` is Garmin's and its `external_id` is the import's
+/// file name or anything else that is not a digit run.
+pub fn garmin_import_naming_no_id(source: Option<&str>, external_id: Option<&str>) -> bool {
+    source == Some(GARMIN_IMPORT_SOURCE) && garmin_id_named(source, external_id).is_none()
+}
+
 /// Which namespace an activity key belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActivityOrigin {

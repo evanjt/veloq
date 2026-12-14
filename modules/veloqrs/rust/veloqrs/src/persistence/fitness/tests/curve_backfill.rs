@@ -161,3 +161,75 @@ fn a_garmin_only_library_is_left_to_refresh() {
 
     assert!(owed_ids(&engine.db).unwrap().is_empty());
 }
+
+/// Waits until a pass started on the global engine has returned.
+fn wait_until_idle(running: &AtomicBool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while running.load(Ordering::SeqCst) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the pass never finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// Scenario: an intervals.icu library opened with an activity whose streams
+/// were stored before the figures were kept, and the screens listening for the
+/// engine to say what moved.
+///
+/// Expected behaviour: the pass announces that activities were stored once it
+/// has kept a figure, and asking again with nothing owed starts nothing.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_pass_announces_the_figures_it_kept() {
+    use crate::objects::FfiStartOutcome;
+    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::persistence::with_persistent_engine;
+
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("curve_backfill_announce.db");
+    with_persistent_engine(|engine| {
+        add(engine, "i-old", "Ride", AT, 250.0);
+        forget_figures(engine);
+    })
+    .unwrap();
+    let recorder = Recorder::new();
+    set_observer(Some(recorder.clone()));
+
+    assert_eq!(start_backfill(), FfiStartOutcome::Started);
+    wait_until_idle(&RUNNING);
+    assert_eq!(recorder.count("activities_stored"), 1);
+
+    assert_eq!(start_backfill(), FfiStartOutcome::NotOwed);
+    assert_eq!(recorder.count("activities_stored"), 1);
+    set_observer(None);
+}
+
+/// Scenario: an activity whose only stream is watts of zero, owed figures and
+/// holding nothing the pass can keep.
+///
+/// Expected behaviour: the pass tries it and stores nothing, so it announces
+/// nothing.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_pass_that_keeps_no_figure_announces_nothing() {
+    use crate::objects::FfiStartOutcome;
+    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::persistence::with_persistent_engine;
+
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("curve_backfill_silent.db");
+    with_persistent_engine(|engine| {
+        add(engine, "i-zero", "Ride", AT, 0.0);
+        forget_figures(engine);
+    })
+    .unwrap();
+    let recorder = Recorder::new();
+    set_observer(Some(recorder.clone()));
+
+    assert_eq!(start_backfill(), FfiStartOutcome::Started);
+    wait_until_idle(&RUNNING);
+    assert_eq!(recorder.count("activities_stored"), 0);
+    set_observer(None);
+}

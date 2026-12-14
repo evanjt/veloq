@@ -50902,6 +50902,23 @@ export type FfiSectionCorrelation = {
    * Unit: count.
    */
   familySize: number;
+  /**
+   * How strong the link reads: `none`, `very_weak`, `weak`, `moderate`,
+   * `strong` or `very_strong`. `none` for a row with no clear link or no
+   * coefficient, and for a mover whose interval reaches zero.
+   */
+  strength: string;
+  /**
+   * Which way the input goes when speed rises: `higher` or `lower`, `None`
+   * when the row names no clear link.
+   */
+  fasterWhen?: string;
+  /**
+   * The largest pair count over this direction's rows, for the line shown
+   * when none carries a coefficient. The same on every row of a direction.
+   * Unit: count.
+   */
+  largestN: number;
 };
 
 /**
@@ -50931,6 +50948,9 @@ const FfiConverterTypeFfiSectionCorrelation = (() => {
         variable: FfiConverterString.readFromCursor(c),
         result: FfiConverterTypeFfiCorrelation.readFromCursor(c),
         familySize: FfiConverterUInt32.readFromCursor(c),
+        strength: FfiConverterString.readFromCursor(c),
+        fasterWhen: FfiConverterOptionalString.readFromCursor(c),
+        largestN: FfiConverterUInt32.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -50938,13 +50958,19 @@ const FfiConverterTypeFfiSectionCorrelation = (() => {
       FfiConverterString.writeIntoCursor(value.variable, c);
       FfiConverterTypeFfiCorrelation.writeIntoCursor(value.result, c);
       FfiConverterUInt32.writeIntoCursor(value.familySize, c);
+      FfiConverterString.writeIntoCursor(value.strength, c);
+      FfiConverterOptionalString.writeIntoCursor(value.fasterWhen, c);
+      FfiConverterUInt32.writeIntoCursor(value.largestN, c);
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterString.allocationSize(value.direction) +
         FfiConverterString.allocationSize(value.variable) +
         FfiConverterTypeFfiCorrelation.allocationSize(value.result) +
-        FfiConverterUInt32.allocationSize(value.familySize)
+        FfiConverterUInt32.allocationSize(value.familySize) +
+        FfiConverterString.allocationSize(value.strength) +
+        FfiConverterOptionalString.allocationSize(value.fasterWhen) +
+        FfiConverterUInt32.allocationSize(value.largestN)
       );
     }
   }

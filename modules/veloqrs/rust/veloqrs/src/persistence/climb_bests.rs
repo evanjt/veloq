@@ -278,7 +278,11 @@ pub fn start_backfill() -> FfiStartOutcome {
     }
     let install = super::engine_install();
     crate::threads::spawn_named("veloq-climb", move || {
-        run_pass(install);
+        if run_pass(install) > 0 {
+            crate::objects::observer::notify(
+                crate::objects::observer::Announcement::ActivitiesStored,
+            );
+        }
         RUNNING.store(false, Ordering::SeqCst);
     });
     FfiStartOutcome::Started

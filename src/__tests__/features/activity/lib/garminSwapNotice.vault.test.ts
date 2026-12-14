@@ -8,7 +8,10 @@
 
 import { FfiSwapOutcome } from 'veloqrs';
 
-import { garminSwapNotice } from '@/features/activity/lib/garminSwapNotice';
+import {
+  garminAutoSwapStoppedNotice,
+  garminSwapNotice,
+} from '@/features/activity/lib/garminSwapNotice';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 
@@ -59,5 +62,29 @@ describe('garminSwapNotice', () => {
     expect(garminSwapNotice(FfiSwapOutcome.Failed, 'undo').key).toBe(
       'activity.garminSwap.undoFailed'
     );
+  });
+
+  it('words each token an automatic pass can stop on as that outcome', () => {
+    expect(garminAutoSwapStoppedNotice('mismatch').key).toBe('activity.garminSwap.mismatch');
+    expect(garminAutoSwapStoppedNotice('refused').key).toBe('activity.garminSwap.refused');
+    expect(garminAutoSwapStoppedNotice('permissionblocked').key).toBe(
+      'activity.garminSwap.permission'
+    );
+    expect(garminAutoSwapStoppedNotice('authexpired').key).toBe('activity.garminSwap.signedOut');
+  });
+
+  it('words a stored English sentence or an unknown token as the failed line', () => {
+    for (const stored of [
+      'intervals.icu holds a different file than the one sent',
+      'Refused',
+      'constructor',
+      '',
+    ]) {
+      expect(garminAutoSwapStoppedNotice(stored)).toEqual({
+        key: 'activity.garminSwap.failed',
+        tone: 'error',
+        rereads: false,
+      });
+    }
   });
 });

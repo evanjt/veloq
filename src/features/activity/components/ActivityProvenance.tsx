@@ -2,7 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { FfiActivityProvenance } from 'veloqrs';
 import { navigateTo } from '@/shared/app/navigation';
-import { useExperimental } from '@/features/settings/light';
+import { useGarminAccountShown } from '@/features/settings/light';
 import { TextLink } from '@/shared/ui/TextLink';
 import { MetaLine } from '@/shared/ui/Txt';
 import { spacing } from '@/theme';
@@ -16,11 +16,11 @@ interface Props {
  * The line at the foot of a ride's details that says where its data came from.
  * A Garmin file tapped opens the Garmin connector, and an imported file has
  * nothing to open. A ride that is intervals.icu's own copy shows nothing, and
- * so does a Garmin ride while Garmin's experimental switch is off.
+ * so does a Garmin ride in a demo without the Garmin switch.
  */
 export function ActivityProvenanceLine({ provenance }: Props) {
   const { t } = useTranslation();
-  const garminOn = useExperimental('garminUpdate');
+  const garminOn = useGarminAccountShown();
   if (provenance === FfiActivityProvenance.FileOnPhone) {
     return (
       <MetaLine testID="activity-provenance" style={{ alignSelf: 'center', marginTop: spacing.sm }}>

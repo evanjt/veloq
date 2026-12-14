@@ -17,6 +17,7 @@ import {
   connectAppleHealth,
   disableAppleWellness,
   enableAppleWellness,
+  healthConnectInstalled,
   isAppleWellnessOn,
   pullHealthConnect,
   requestHealthConnectAccess,
@@ -99,6 +100,15 @@ export function SourcesList() {
     isAppleWellnessOn().then(setWellnessOn, () => undefined);
   }, []);
 
+  // Health Connect is offered to add only on a phone that has it. Until the read answers yes, the
+  // row stays out; a connected row is listed whatever the answer.
+  const [healthConnectOnPhone, setHealthConnectOnPhone] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    // empty-on-error: a phone whose status cannot be read is offered no Health Connect row.
+    healthConnectInstalled().then(setHealthConnectOnPhone, () => undefined);
+  }, []);
+
   const toggleWellness = useCallback((next: boolean) => {
     const done = next ? enableAppleWellness() : disableAppleWellness().then(() => true);
     done
@@ -162,7 +172,8 @@ export function SourcesList() {
   const missing = addableKinds().filter(
     (kind) =>
       !connected.some((s) => s.kind === kind) &&
-      (kind !== FfiSourceKind.HealthConnect || Platform.OS === 'android') &&
+      (kind !== FfiSourceKind.HealthConnect ||
+        (Platform.OS === 'android' && healthConnectOnPhone)) &&
       (kind !== FfiSourceKind.AppleHealth || Platform.OS === 'ios')
   );
 

@@ -1151,7 +1151,9 @@ pub(crate) fn pace_curve_ending(
 /// written from it. A kind whose streams hold nothing to summarise gets no
 /// row, so a later write that brings the series is the one that makes it; an
 /// activity with no heart-rate stream gets none either.
-pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<()> {
+///
+/// Answers whether any figure was stored.
+pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<bool> {
     let sport: Option<String> = conn
         .query_row(
             "SELECT COALESCE(am.sport_type, a.sport_type)
@@ -1162,7 +1164,7 @@ pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<()> {
         )
         .optional()?;
     let Some(sport) = sport else {
-        return Ok(());
+        return Ok(false);
     };
     // Heart rate is read from the rows when asked, so it is kept in every
     // library; the other kinds feed curves a Garmin-only library writes itself.
@@ -1172,14 +1174,16 @@ pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<()> {
         curve_kinds_for(&sport)
     };
     kinds.push(hr_curve::KIND);
+    let mut stored = false;
     for (kind, points) in ride_curves(conn, id, &kinds) {
         // A heart-rate stream that holds no reading still leaves its row, so
         // the backfill does not owe the activity again.
         if points.iter().any(|v| *v > 0.0) || (kind == hr_curve::KIND && !points.is_empty()) {
             store_ride_curve(conn, id, kind, &points)?;
+            stored = true;
         }
     }
-    Ok(())
+    Ok(stored)
 }
 
 /// The cycling eFTP for each day that holds a ride and whose trailing 90 days

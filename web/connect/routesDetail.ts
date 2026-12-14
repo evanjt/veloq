@@ -226,12 +226,15 @@ export type SplitRow = {
   upper: number;
 };
 
+/** One correlation row as the engine sent it: its words, its order, and its figures when it has any. */
 export type MoverRow = {
   variable: string;
-  r: number;
+  strength: string;
+  fasterWhen: string | null;
+  /** The largest pair count in this row's direction. */
+  largestN: number;
   n: number;
-  low: number;
-  high: number;
+  figures: { r: number; n: number; low: number; high: number } | null;
 };
 
 export type EfficiencyRow = {
@@ -282,14 +285,33 @@ export function panelsOf(
     : [];
 
   const side = direction === 'forward' ? 'same' : 'reverse';
+  // The engine's rows in its order, each with its own words: nothing is filtered, banded or
+  // re-sorted here.
   const movesWith = on.correlations
     ? performance.correlations
-        .filter((row) => row.direction === side && 'mover' in row.result)
-        .map((row) => ({
-          variable: row.variable,
-          ...('mover' in row.result ? row.result.mover : { r: 0, n: 0, low: 0, high: 0 }),
-        }))
-        .sort((a, b) => Math.abs(b.r) - Math.abs(a.r))
+        .filter((row) => row.direction === side)
+        .map((row) => {
+          const { result } = row;
+          const figures =
+            'mover' in result
+              ? result.mover
+              : 'inconclusive' in result
+                ? result.inconclusive
+                : null;
+          const n = figures
+            ? figures.n
+            : 'tooFew' in result
+              ? result.tooFew.n
+              : (result as { undefined: { n: number } }).undefined.n;
+          return {
+            variable: row.variable,
+            strength: row.strength,
+            fasterWhen: row.fasterWhen,
+            largestN: row.largestN,
+            n,
+            figures,
+          };
+        })
     : null;
 
   const trend = on.efficiency ? performance.efficiencyTrend : null;

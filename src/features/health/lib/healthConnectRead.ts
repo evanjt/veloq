@@ -31,17 +31,29 @@ const engine: HealthEngine = {
 const healthConnectAvailable = Platform.OS === 'android';
 
 /**
- * Whether the phone has Health Connect ready to read. A phone without it
- * installed, or too old to carry it, reports false and is left alone. A build
- * that does not link the library reports false too.
+ * Whether the phone has Health Connect on it. Reads the SDK status only and
+ * never initializes the library. A phone without it installed, or too old to
+ * carry it, reports false, and so does a build that does not link the library.
  */
-async function healthConnectReady(): Promise<boolean> {
+export async function healthConnectInstalled(): Promise<boolean> {
   if (!healthConnectAvailable) return false;
   try {
     const healthConnect = library();
     const status = await healthConnect.getSdkStatus();
-    if (status !== healthConnect.SdkAvailabilityStatus.SDK_AVAILABLE) return false;
-    return await healthConnect.initialize();
+    return status === healthConnect.SdkAvailabilityStatus.SDK_AVAILABLE;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the phone has Health Connect ready to read: installed, and then
+ * initialized. A phone that reports false is left alone.
+ */
+async function healthConnectReady(): Promise<boolean> {
+  if (!(await healthConnectInstalled())) return false;
+  try {
+    return await library().initialize();
   } catch {
     return false;
   }

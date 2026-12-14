@@ -1,5 +1,7 @@
 import { useCallback } from 'react';
 import { useDebugStore } from '../stores/DebugStore';
+import { useAuthStore } from '@/shared/app/AuthStore';
+import { sourceFor, type Source } from '@/shared/app/source';
 import type { ExperimentalFeatureKey } from './experimentalFeatures';
 
 interface ExperimentalSwitches {
@@ -38,6 +40,30 @@ export function useSurfaceShown(): (surface: ExperimentalSurface) => boolean {
   return useCallback(
     (surface: ExperimentalSurface) => surfaceShown({ experimentalFeatures }, surface),
     [experimentalFeatures]
+  );
+}
+
+/**
+ * Whether the Garmin account's own surfaces show: the sign-in, the connector, the
+ * pull and its row, the connect offer and the provenance line. They belong to every
+ * library, so only a demo, which has no Garmin to connect, keeps them behind the
+ * `garminUpdate` switch. The swap, the stub update, the automatic swap and the upload
+ * of originals change intervals.icu's copy and read the switch itself. A null source
+ * is the first screen, before anyone is signed in.
+ */
+export function garminAccountShown(state: ExperimentalSwitches, source: Source | null): boolean {
+  return source?.id !== 'demo' || isExperimentalOn(state, 'garminUpdate');
+}
+
+/** `garminAccountShown` for the signed-in library, for a render. */
+export function useGarminAccountShown(): boolean {
+  const authMethod = useAuthStore((s) => s.authMethod);
+  const isDemoMode = useAuthStore((s) => s.isDemoMode);
+  const athleteId = useAuthStore((s) => s.athleteId);
+  const experimentalFeatures = useDebugStore((s) => s.experimentalFeatures);
+  return garminAccountShown(
+    { experimentalFeatures },
+    sourceFor({ authMethod, isDemoMode, athleteId })
   );
 }
 

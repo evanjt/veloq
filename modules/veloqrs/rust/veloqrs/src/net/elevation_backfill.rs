@@ -317,6 +317,23 @@ pub fn resume_ladder_after_cooldown(
     }
 }
 
+/// How long the resume ladder holds off a pass at `now`: the longest of a
+/// refusal's cooldown, the backfill's own deferral (its day share or window)
+/// and a low pool figure. A pass started inside any of these asks for nothing,
+/// so the ladder waits out the hold rather than climbing through it.
+fn ladder_hold_left(
+    gov: &crate::governor::Governor,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Option<Duration> {
+    gov.cooldown_until(now)
+        .into_iter()
+        .chain(gov.deferred_until(crate::governor::Intent::Backfill, now))
+        .chain(gov.pool_hold_until(now))
+        .filter(|until| *until > now)
+        .max()
+        .and_then(|until| (until - now).to_std().ok())
+}
+
 /// What a production rung waits on: its own clock, or the connection coming
 /// back, whichever is first. Always climbs, since in production the ladder
 /// ends on the queue, pause or switch and never on the sleep.
@@ -389,12 +406,7 @@ fn arm_resume_ladder(before: Option<u64>) {
             crate::net::connectivity::is_offline,
             || elevation_backfill_paused() || detection_switched_off(),
             engine_gone,
-            || {
-                let now = chrono::Utc::now();
-                crate::governor::GOVERNOR
-                    .cooldown_until(now)
-                    .and_then(|until| (until - now).to_std().ok())
-            },
+            || ladder_hold_left(&crate::governor::GOVERNOR, chrono::Utc::now()),
             || {
                 start_pass();
             },
@@ -2839,6 +2851,14 @@ fn start_pass() -> FfiStartOutcome {
         log::warn!("[Elevation] backfill deferred: a pass already holds the slot");
         return FfiStartOutcome::Busy;
     };
+    if let Some(hold) = crate::net::resume::downloads_hold() {
+        log::info!(
+            "[Elevation] backfill deferred: held until {} ({:?})",
+            hold.until,
+            hold.cause
+        );
+        return FfiStartOutcome::Held;
+    }
     if elevation_backfill_paused() {
         log::warn!("[Elevation] backfill deferred: paused");
         // A pause that arrived while this start held the slot saw a run in
@@ -3938,6 +3958,37 @@ mod tests {
                         || 0.0,
                     ),
             )
+        }
+
+        /// Scenario: the backfill's day share is spent and no refusal was
+        /// received, so there is no cooldown.
+        /// Expected behaviour: the ladder holds until the share resets.
+        #[test]
+        fn the_ladder_holds_until_the_day_share_resets() {
+            let day = Allowance {
+                per_fifteen_minutes: None,
+                per_day: Some(2),
+            };
+            let gov = Governor::new(1000, Box::new(NoopPolicy))
+                .with_clock(noon)
+                .with_budget(
+                    Budget::with_allowances(day, SYNC_ALLOWANCE, 0),
+                    None,
+                    || 0.0,
+                );
+            let now = noon();
+            assert_eq!(ladder_hold_left(&gov, now), None, "nothing held yet");
+            for _ in 0..2 {
+                assert_eq!(
+                    gov.admit(crate::governor::Intent::Backfill, now),
+                    crate::governor::Admission::Admitted
+                );
+            }
+            let until = gov
+                .deferred_until(crate::governor::Intent::Backfill, now)
+                .expect("the share is spent");
+            assert_eq!(ladder_hold_left(&gov, now), (until - now).to_std().ok());
+            assert_eq!(ladder_hold_left(&gov, until), None, "released at the reset");
         }
 
         fn engine_with(ids: &[&str]) -> TempDir {

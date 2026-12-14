@@ -119,6 +119,21 @@ fn a_pack_stores_the_rides_a_library_lacks_and_a_second_run_stores_none() {
 }
 
 #[test]
+fn a_pack_leaves_a_signature_and_a_map_line_for_every_ride_it_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let (sealing, _) = sealed_library(dir.path());
+    let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
+    let target = engine();
+
+    import_pack(&target.db, &bytes, &sealing.dek).unwrap();
+
+    let tracked = count(&target, "gps_tracks");
+    assert!(tracked > 0);
+    assert_eq!(count(&target, "signatures"), tracked);
+    assert_eq!(count(&target, "activity_lines"), tracked);
+}
+
+#[test]
 fn a_pack_leaves_a_metrics_row_for_every_ride_it_stored() {
     let dir = tempfile::tempdir().unwrap();
     let source = engine();

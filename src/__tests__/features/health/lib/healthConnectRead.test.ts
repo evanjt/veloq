@@ -32,4 +32,73 @@ describe('healthConnectRead without the library linked', () => {
     const { requestHealthConnectAccess } = require('@/features/health/lib/healthConnectRead');
     await expect(requestHealthConnectAccess()).resolves.toBe(false);
   });
+
+  it('answers false for the installed check when the library is missing', async () => {
+    setPlatform('android');
+    const { healthConnectInstalled } = require('@/features/health/lib/healthConnectRead');
+    await expect(healthConnectInstalled()).resolves.toBe(false);
+  });
+});
+
+describe('healthConnectInstalled with the library linked', () => {
+  const SDK_UNAVAILABLE = 1;
+  const SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED = 2;
+  const SDK_AVAILABLE = 3;
+
+  // Loads the read fresh against a library that reports the given SDK status, on the given
+  // platform. The platform is read at load, so it is set on the fresh react-native before the
+  // read is required.
+  function loadWithLibrary(status: () => Promise<number>, os: 'android' | 'ios' = 'android') {
+    const getSdkStatus = jest.fn(status);
+    const initialize = jest.fn(async () => true);
+    jest.resetModules();
+    jest.doMock('react-native-health-connect', () => ({
+      SdkAvailabilityStatus: {
+        SDK_UNAVAILABLE,
+        SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED,
+        SDK_AVAILABLE,
+      },
+      getSdkStatus,
+      initialize,
+    }));
+    const fresh = require('react-native') as typeof import('react-native');
+    Object.defineProperty(fresh.Platform, 'OS', { configurable: true, get: () => os });
+    const read =
+      require('@/features/health/lib/healthConnectRead') as typeof import('@/features/health/lib/healthConnectRead');
+    return { read, getSdkStatus, initialize };
+  }
+
+  it('answers true when the SDK is available, without initializing the library', async () => {
+    const { read, getSdkStatus, initialize } = loadWithLibrary(async () => SDK_AVAILABLE);
+    await expect(read.healthConnectInstalled()).resolves.toBe(true);
+    expect(getSdkStatus).toHaveBeenCalledTimes(1);
+    expect(initialize).not.toHaveBeenCalled();
+  });
+
+  it('answers false when the SDK is unavailable, without initializing the library', async () => {
+    const { read, initialize } = loadWithLibrary(async () => SDK_UNAVAILABLE);
+    await expect(read.healthConnectInstalled()).resolves.toBe(false);
+    expect(initialize).not.toHaveBeenCalled();
+  });
+
+  it('answers false when the SDK needs a provider update, without initializing the library', async () => {
+    const { read, initialize } = loadWithLibrary(
+      async () => SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED
+    );
+    await expect(read.healthConnectInstalled()).resolves.toBe(false);
+    expect(initialize).not.toHaveBeenCalled();
+  });
+
+  it('answers false when the status read throws', async () => {
+    const { read } = loadWithLibrary(async () => {
+      throw new Error('provider query failed');
+    });
+    await expect(read.healthConnectInstalled()).resolves.toBe(false);
+  });
+
+  it('answers false on iOS without reading the library', async () => {
+    const { read, getSdkStatus } = loadWithLibrary(async () => SDK_AVAILABLE, 'ios');
+    await expect(read.healthConnectInstalled()).resolves.toBe(false);
+    expect(getSdkStatus).not.toHaveBeenCalled();
+  });
 });

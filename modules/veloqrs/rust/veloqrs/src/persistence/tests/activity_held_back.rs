@@ -130,12 +130,16 @@ fn a_later_full_body_clears_the_mark() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_download_counts_the_stubs_not_held_before_and_a_repeat_counts_none() {
-    let stub = |id: &str| {
+    let stub = |id: &str, garmin_id: u64| {
         format!(
-            r#"{{"id":"{id}","start_date_local":"2025-03-01T07:30:00","type":"Ride","source":"GARMIN_CONNECT","external_id":"1{id}","_note":"not available via the API"}}"#
+            r#"{{"id":"{id}","start_date_local":"2025-03-01T07:30:00","type":"Ride","source":"GARMIN_CONNECT","external_id":"{garmin_id}","_note":"not available via the API"}}"#
         )
     };
-    let stubs = [stub("s1"), stub("s2"), stub("s3")];
+    let stubs = [
+        stub("s1", 24_686_966_101),
+        stub("s2", 24_686_966_102),
+        stub("s3", 24_686_966_103),
+    ];
     let page: Vec<(&str, i64, &str)> = ["s1", "s2", "s3"]
         .iter()
         .zip(&stubs)
@@ -165,6 +169,27 @@ fn a_page_adds_to_the_count_until_the_next_download_begins() {
     store_page(&mut engine, &[("h1", 1_740_800_000, SERVED_H1)]);
     store_page(&mut engine, &[("h1", 1_740_800_000, STUB)]);
     assert_eq!(new_in_last_download(&engine.db).unwrap(), 2);
+}
+
+#[test]
+fn a_download_counts_only_the_garmin_imports_among_its_stubs() {
+    const OTHER_SOURCE_STUB: &str = r#"{"id":"o1","start_date_local":"2025-03-01T07:30:00","type":"Ride","source":"STRAVA","external_id":"5566","_note":"not available via the API"}"#;
+    const GARMIN_TEXT_ID_STUB: &str = r#"{"id":"g2","start_date_local":"2025-03-03T07:30:00","type":"Ride","source":"GARMIN_CONNECT","external_id":"garmin-8","_note":"not available via the API"}"#;
+    let mut engine = PersistentEngine::in_memory().expect("in-memory engine");
+
+    begin_download(&engine.db).unwrap();
+    store_page(
+        &mut engine,
+        &[
+            ("o1", 1_740_800_000, OTHER_SOURCE_STUB),
+            ("h1", 1_740_900_000, STUB),
+            ("g2", 1_741_000_000, GARMIN_TEXT_ID_STUB),
+        ],
+    );
+
+    assert_eq!(new_in_last_download(&engine.db).unwrap(), 1);
+    assert!(of(&engine.db, "o1").unwrap().is_some());
+    assert!(of(&engine.db, "h1").unwrap().is_some());
 }
 
 #[test]

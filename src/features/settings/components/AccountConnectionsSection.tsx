@@ -13,7 +13,7 @@ import { useOAuthLogin } from '@/features/auth';
 import { InlineNotice, NavRow } from '@/shared/ui';
 import { navigateTo } from '@/shared/app/navigation';
 import { useGarminConnectorState } from '../hooks/useGarminConnectorState';
-import { useExperimental } from '../lib/experimental';
+import { useGarminAccountShown } from '../lib/experimental';
 import { SettingsCard } from './SettingsCard';
 
 function FilesConnections({ garminShown }: { garminShown: boolean }) {
@@ -67,8 +67,8 @@ function FilesConnections({ garminShown }: { garminShown: boolean }) {
 }
 
 /**
- * The accounts beside the intervals.icu sign-in: the Garmin connector while its
- * experimental switch is on, and in a demo the switch that hides the demo banner.
+ * The accounts beside the intervals.icu sign-in: the Garmin connector, and in a
+ * demo the switch that hides the demo banner, with the connector behind the Garmin switch.
  * A library filled from files has no account, so it offers the ways to add one.
  * Connect intervals.icu signs in from the row and keeps the library; Connect Garmin
  * leaves the files source for the sign-in screen with the Garmin key field open.
@@ -80,7 +80,7 @@ export function AccountConnectionsSection() {
   const hideDemoBanner = useAuthStore((s) => s.hideDemoBanner);
   const setHideDemoBanner = useAuthStore((s) => s.setHideDemoBanner);
   const garminState = useGarminConnectorState();
-  const garminShown = useExperimental('garminUpdate');
+  const garminShown = useGarminAccountShown();
   const authMethod = useAuthStore((s) => s.authMethod);
   if (sourceFor({ authMethod })?.id === 'files')
     return <FilesConnections garminShown={garminShown} />;

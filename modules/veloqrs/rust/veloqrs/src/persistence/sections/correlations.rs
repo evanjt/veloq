@@ -30,6 +30,57 @@ const VARIABLES: [Variable; 12] = [
     ("motivation", |d| d.motivation.map(f64::from)),
 ];
 
+/// The variables only an athlete's own daily report records.
+const SELF_REPORT: [&str; 5] = ["soreness", "fatigue", "stress", "mood", "motivation"];
+
+/// Strength token for a coefficient: |r| bands, with an interval that reaches
+/// zero reading as no clear link whatever r is.
+fn strength_of(r: f64, low: f64, high: f64) -> &'static str {
+    if low <= 0.0 && high >= 0.0 {
+        return "none";
+    }
+    match r.abs() {
+        s if s >= 0.7 => "very_strong",
+        s if s >= 0.5 => "strong",
+        s if s >= 0.3 => "moderate",
+        s if s >= 0.1 => "weak",
+        _ => "very_weak",
+    }
+}
+
+/// The strength token and which way the input goes when speed rises, for one
+/// result. Only a mover with an interval clear of zero names a side.
+fn reading_of(result: &Correlation) -> (&'static str, Option<&'static str>) {
+    match result {
+        Correlation::Mover(e) => {
+            let strength = strength_of(e.r, e.low, e.high);
+            if strength == "none" {
+                ("none", None)
+            } else {
+                (strength, Some(if e.r > 0.0 { "higher" } else { "lower" }))
+            }
+        }
+        _ => ("none", None),
+    }
+}
+
+/// Display order inside a direction: movers, then inconclusive, then the rows
+/// with no coefficient.
+fn rank_of(result: &Correlation) -> u8 {
+    match result {
+        Correlation::Mover(_) => 0,
+        Correlation::Inconclusive(_) => 1,
+        _ => 2,
+    }
+}
+
+fn pairs_of(result: &Correlation) -> usize {
+    match result {
+        Correlation::TooFew { n } | Correlation::Undefined { n } => *n,
+        Correlation::Inconclusive(e) | Correlation::Mover(e) => e.n,
+    }
+}
+
 /// The attempt's local day. Stored dates are the athlete's wall clock read as
 /// UTC, so the UTC calendar date is the day the wellness row is stamped with.
 pub(crate) fn local_day(activity_date: i64) -> Option<String> {
@@ -40,11 +91,16 @@ pub(crate) fn local_day(activity_date: i64) -> Option<String> {
 /// direction first. A variable no attempt of a direction has a value for is
 /// left out: the athlete does not record it. A mover is labelled under Holm's
 /// correction across the variables of its direction that carry an estimate.
+/// With `self_report` false the five self-report variables are left out before
+/// the family forms, so the family counts exactly the rows that carry a
+/// coefficient. Each direction's rows come movers first by |r| descending,
+/// then inconclusive, then those with no coefficient.
 pub(crate) fn section_correlations(
     all: &crate::SectionPerformanceResult,
     cutoff: i64,
     until: i64,
     wellness: &[FfiWellnessDay],
+    self_report: bool,
 ) -> Vec<FfiSectionCorrelation> {
     let points = crate::persistence::sections::chart_from_window(all, cutoff, until).points;
     let by_day: HashMap<&str, &FfiWellnessDay> =
@@ -78,6 +134,9 @@ pub(crate) fn section_correlations(
         let (names, family): (Vec<&str>, Vec<Correlation>) = VARIABLES
             .iter()
             .filter_map(|(name, read)| {
+                if !self_report && SELF_REPORT.contains(name) {
+                    return None;
+                }
                 let values: Vec<Option<f64>> =
                     attempts.iter().map(|(_, d)| d.and_then(read)).collect();
                 if values.iter().all(Option::is_none) {
@@ -89,17 +148,30 @@ pub(crate) fn section_correlations(
         // Every variable is a test of the same speeds, so one direction's
         // variables are one family and a mover is held to the family's rate.
         let (family, family_size) = adjust_family(family);
-        out.extend(
-            names
-                .into_iter()
-                .zip(family)
-                .map(|(name, result)| FfiSectionCorrelation {
-                    direction: direction.to_string(),
-                    variable: name.to_string(),
-                    result: FfiCorrelation::from(result),
-                    family_size: family_size as u32,
-                }),
-        );
+        let largest_n = family.iter().map(pairs_of).max().unwrap_or(0) as u32;
+        let mut rows: Vec<(&str, Correlation)> = names.into_iter().zip(family).collect();
+        rows.sort_by(|a, b| {
+            rank_of(&a.1)
+                .cmp(&rank_of(&b.1))
+                .then_with(|| match (&a.1, &b.1) {
+                    (Correlation::Mover(x), Correlation::Mover(y)) => {
+                        y.r.abs().total_cmp(&x.r.abs())
+                    }
+                    _ => std::cmp::Ordering::Equal,
+                })
+        });
+        out.extend(rows.into_iter().map(|(name, result)| {
+            let (strength, faster_when) = reading_of(&result);
+            FfiSectionCorrelation {
+                direction: direction.to_string(),
+                variable: name.to_string(),
+                result: FfiCorrelation::from(result),
+                family_size: family_size as u32,
+                strength: strength.to_string(),
+                faster_when: faster_when.map(str::to_string),
+                largest_n,
+            }
+        }));
     }
     out
 }
@@ -243,7 +315,7 @@ mod tests {
     #[test]
     fn twelve_attempts_whose_speed_rises_with_hrv_are_a_mover() {
         let (perf, wellness) = series(12);
-        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness);
+        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
         match find(&out, "same", "hrv") {
             Some(FfiCorrelation::Mover { n, r, .. }) => {
                 assert_eq!(*n, 12);
@@ -256,7 +328,7 @@ mod tests {
     #[test]
     fn nine_attempts_are_too_few_for_every_recorded_variable() {
         let (perf, wellness) = series(9);
-        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness);
+        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
         assert!(!out.is_empty());
         for c in &out {
             assert!(
@@ -272,7 +344,7 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_constant_weight_is_undefined() {
         let (perf, wellness) = series(12);
-        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness);
+        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
         assert!(matches!(
             find(&out, "same", "weight"),
             Some(FfiCorrelation::Undefined { n: 12 })
@@ -283,7 +355,7 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_variable_recorded_on_no_attempt_is_absent() {
         let (perf, wellness) = series(12);
-        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness);
+        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
         assert!(find(&out, "same", "mood").is_none());
         assert!(find(&out, "same", "hrv").is_some());
     }
@@ -295,7 +367,7 @@ mod tests {
         // Two slower extra laps on the first activity change nothing.
         perf.records[0].laps.push(lap("x1", 2.0, "same", Some(1.0)));
         perf.records[0].laps.push(lap("x2", 2.1, "same", Some(1.0)));
-        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness);
+        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
         assert!(matches!(
             find(&out, "same", "hrv"),
             Some(FfiCorrelation::Mover { n: 10, .. })
@@ -309,9 +381,9 @@ mod tests {
         perf.records[0]
             .laps
             .push(lap("fast", 9.0, "same", Some(1.0)));
-        let with_fast = section_correlations(&perf, i64::MIN, i64::MAX, &wellness);
+        let with_fast = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
         let (plain, _) = series(10);
-        let without = section_correlations(&plain, i64::MIN, i64::MAX, &wellness);
+        let without = section_correlations(&plain, i64::MIN, i64::MAX, &wellness, true);
         assert_ne!(
             find(&with_fast, "same", "hrv"),
             find(&without, "same", "hrv")
@@ -324,7 +396,7 @@ mod tests {
         for r in &mut perf.records {
             r.laps.push(lap("rev", 2.5, "reverse", Some(1.0)));
         }
-        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness);
+        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
         assert!(matches!(
             find(&out, "same", "hrv"),
             Some(FfiCorrelation::Mover { n: 10, .. })
@@ -342,7 +414,7 @@ mod tests {
         let (mut perf, wellness) = series(12);
         perf.records[0].laps = vec![lap("p", 3.0, "partial", Some(1.0))];
         perf.records[1].laps = vec![lap("c", 3.1, "same", Some(0.1))];
-        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness);
+        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
         assert!(matches!(
             find(&out, "same", "hrv"),
             Some(FfiCorrelation::Mover { n: 10, .. })
@@ -369,7 +441,7 @@ mod tests {
         for d in &mut wellness {
             d.ctl = Some(60.0);
         }
-        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness);
+        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
         for direction in ["same", "reverse"] {
             let rows: Vec<_> = out.iter().filter(|c| c.direction == direction).collect();
             assert_eq!(rows.len(), 12);
@@ -377,11 +449,77 @@ mod tests {
         }
     }
 
+    /// Scenario: mood is recorded on every attempt while the serving source
+    /// carries no self-report.
+    /// Expected behaviour: no self-report row is emitted and the family counts
+    /// exactly the rows that carry a coefficient.
+    #[test]
+    fn a_source_without_self_report_leaves_those_rows_and_their_family_out() {
+        let (perf, wellness) = noise_library(7, 0.0);
+        let with = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
+        assert!(find(&with, "same", "mood").is_some());
+        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, false);
+        for variable in SELF_REPORT {
+            assert!(find(&out, "same", variable).is_none(), "{variable}");
+        }
+        let rows: Vec<_> = out.iter().filter(|c| c.direction == "same").collect();
+        assert_eq!(rows.len(), 7);
+        let with_coefficient = rows
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.result,
+                    FfiCorrelation::Mover { .. } | FfiCorrelation::Inconclusive { .. }
+                )
+            })
+            .count();
+        assert!(
+            rows.iter()
+                .all(|c| c.family_size as usize == with_coefficient)
+        );
+    }
+
+    /// Scenario: speed rises with hrv and falls with a second variable.
+    /// Expected behaviour: a positive mover reads `higher`, a negative one
+    /// `lower`, both strong, and the stronger leads its direction.
+    #[test]
+    fn a_mover_carries_its_strength_and_the_side_speed_rises_with() {
+        let (perf, mut wellness) = series(12);
+        for (i, d) in wellness.iter_mut().enumerate() {
+            // Falls as speed rises, with a wobble so it is not collinear.
+            d.resting_hr = Some(80.0 - 1.5 * i as f64 + if i % 3 == 0 { 2.0 } else { -1.0 });
+        }
+        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
+        let row = |v: &str| out.iter().find(|c| c.variable == v).unwrap();
+        assert_eq!(row("hrv").strength, "very_strong");
+        assert_eq!(row("hrv").faster_when.as_deref(), Some("higher"));
+        assert_eq!(row("resting_hr").faster_when.as_deref(), Some("lower"));
+        assert_eq!(row("weight").faster_when, None);
+        assert_eq!(row("weight").strength, "none");
+        let order: Vec<_> = out.iter().map(|c| c.variable.as_str()).collect();
+        assert_eq!(order[0], "hrv");
+        assert_eq!(order[1], "resting_hr");
+    }
+
+    /// Scenario: a direction whose rows are too few, undefined and a mover,
+    /// in the engine's fixed variable order.
+    /// Expected behaviour: the mover leads and every row carries the
+    /// direction's largest pair count.
+    #[test]
+    fn movers_lead_and_each_row_carries_the_directions_largest_n() {
+        let (perf, wellness) = series(12);
+        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
+        assert!(matches!(out[0].result, FfiCorrelation::Mover { .. }));
+        assert_eq!(out[0].variable, "hrv");
+        assert!(matches!(out[1].result, FfiCorrelation::Undefined { .. }));
+        assert!(out.iter().all(|c| c.largest_n == 12));
+    }
+
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_family_with_too_few_pairs_has_size_zero() {
         let (perf, wellness) = series(9);
-        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness);
+        let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
         assert!(!out.is_empty());
         assert!(out.iter().all(|c| c.family_size == 0));
     }
@@ -469,7 +607,7 @@ mod tests {
         let mut labelled = 0;
         for seed in 0..LIBRARIES {
             let (perf, wellness) = noise_library(seed, 0.0);
-            let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness);
+            let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
             assert_eq!(out.len(), 12, "every variable is tested");
             if out.iter().any(interval_excludes_zero) {
                 unadjusted += 1;
@@ -501,7 +639,7 @@ mod tests {
     fn a_strong_relationship_among_noise_stays_a_mover() {
         for seed in 0..50 {
             let (perf, wellness) = noise_library(seed, 0.8);
-            let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness);
+            let out = section_correlations(&perf, i64::MIN, i64::MAX, &wellness, true);
             match find(&out, "same", "hrv") {
                 Some(FfiCorrelation::Mover { n: 30, .. }) => {}
                 other => panic!("seed {seed}: expected a mover, got {other:?}"),
@@ -533,7 +671,7 @@ mod tests {
         }
         // A row for the next day with a wild value must not be picked up.
         wellness.push(day(midnight + DAY, |d| d.hrv = Some(1000.0)));
-        let out = section_correlations(&result(records), i64::MIN, i64::MAX, &wellness);
+        let out = section_correlations(&result(records), i64::MIN, i64::MAX, &wellness, true);
         match find(&out, "same", "hrv") {
             Some(FfiCorrelation::Mover { n: 10, r, .. }) => assert!(*r > 0.9),
             other => panic!("got {other:?}"),

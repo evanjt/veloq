@@ -24,7 +24,7 @@ use rusqlite::Connection;
 
 use super::record_backup::{OpenedRecord, read_record_file, read_record_file_with_platform_key};
 use super::seal::pack::{ENTRY_LIMIT, EntryKind, PackRide, RideEntry, check_key, read_manifest};
-use super::seal::pack_restore::{PackImport, import_pack, store_ride};
+use super::seal::pack_restore::{PackImport, store_pack, store_ride};
 use super::seal::{Kind, PlatformKey, Sealing, header};
 
 /// The most bytes of a container read to learn its kind: the header's
@@ -420,7 +420,7 @@ fn import_encrypted<R: std::io::Read + std::io::Seek>(
         }
         seen.push(name);
         let bytes = read_head(archive, *index, ENTRY_LIMIT)?;
-        match import_pack(conn, &bytes, &sealing.dek) {
+        match store_pack(conn, &bytes, &sealing.dek) {
             Ok(pack) => done.add(pack.into()),
             Err(_) => {
                 let listed = expected
@@ -469,18 +469,7 @@ pub(crate) fn import_rides(
     // from the last one without their rows, so the fill does not wait on a
     // count.
     if !matches!(prepared.form, ArchiveForm::Files | ArchiveForm::Record) {
-        crate::persistence::fitness::fill_missing_metrics(conn).map_err(|e| e.to_string())?;
-        if stored.stored > 0 {
-            crate::persistence::exercise_usage::rebuild_all(conn).map_err(|e| e.to_string())?;
-        }
-        // The packs carry tracks and no signatures or map lines. The signatures
-        // are built here, so the next load finds ones no route holds and owes
-        // the regroup that forms them.
-        let config =
-            crate::persistence::settings::match_config_from(conn).map_err(|e| e.to_string())?;
-        crate::persistence::routes::build_missing_signatures(conn, &config)
-            .map_err(|e| e.to_string())?;
-        crate::persistence::activity_lines::backfill(conn).map_err(|e| e.to_string())?;
+        super::seal::pack_restore::derive_restored(conn, stored.stored)?;
     }
     Ok(stored)
 }

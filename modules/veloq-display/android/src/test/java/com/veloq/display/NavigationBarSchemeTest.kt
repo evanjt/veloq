@@ -52,17 +52,10 @@ class NavigationBarSchemeTest {
   }
 
   @Test
-  fun on_api_26_a_light_configuration_gives_the_light_bar() {
-    val appearance = NavigationBarScheme.appearance(light, sdk = 26)
+  fun on_api_28_a_light_configuration_gives_the_light_bar() {
+    val appearance = NavigationBarScheme.appearance(light, sdk = 28)
     assertEquals(NavigationBarScheme.LIGHT_BAR, appearance.color)
     assertTrue(appearance.lightIcons)
-  }
-
-  @Test
-  fun below_api_26_the_bar_stays_dark_with_light_icons_unavailable() {
-    val appearance = NavigationBarScheme.appearance(light, sdk = 25)
-    assertEquals(NavigationBarScheme.DARK_BAR, appearance.color)
-    assertFalse(appearance.lightIcons)
   }
 
   @Test

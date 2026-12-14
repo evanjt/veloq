@@ -63,9 +63,13 @@ const mover = (variable: string) => ({
   direction: 'same',
   variable,
   familySize: 2,
+  strength: 'none',
+  fasterWhen: null,
+  largestN: 0,
   result: { tag: 'Mover', inner: { r: 0.43, n: 31, low: 0.12, high: 0.68 } },
 });
 const correlations = [mover('hrv'), mover('mood')] as never;
+const withoutSelfReport = [mover('hrv')] as never;
 
 beforeAll(async () => {
   await initialiseI18n();
@@ -100,7 +104,9 @@ describe('the insights sources line', () => {
 describe('the section correlation card', () => {
   it('labels Garmin HRV, names Garmin and leaves the self-report rows out', async () => {
     source.mockReturnValue(GARMIN);
-    await render(<SectionCorrelationCard correlations={correlations} floor={10} isDark={false} />);
+    await render(
+      <SectionCorrelationCard correlations={withoutSelfReport} floor={10} isDark={false} />
+    );
 
     expect(screen.getByText('HRV, overnight average')).toBeTruthy();
     expect(screen.getByTestId('section-correlation-source')).toHaveTextContent(/Garmin/);

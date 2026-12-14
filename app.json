@@ -199,7 +199,7 @@
         "expo-build-properties",
         {
           "android": {
-            "minSdkVersion": 24
+            "minSdkVersion": 28
           },
           "ios": {
             "deploymentTarget": "16.4",

@@ -340,22 +340,25 @@ pub(crate) fn owed_count(conn: &Connection) -> SqlResult<u64> {
 /// lock, so a sync or a read waits for one page and not for the library. Stops
 /// when nothing is owed, when the library it began against is replaced, or
 /// when a page fails.
+///
+/// Answers how many rides it scored, so the caller knows whether the screens'
+/// figures moved.
 fn run_pass(install: u64) -> usize {
     let mut attempted = HashSet::new();
-    let mut total = 0;
+    let mut scored = 0;
     loop {
         match with_persistent_engine_for(install, |engine| {
-            engine.backfill_ride_metrics_page(&mut attempted, PAGE)
+            engine.backfill_ride_metrics_page_counted(&mut attempted, PAGE)
         }) {
-            Some(Ok(0)) | None => {
+            Some(Ok((0, _))) | None => {
                 settle_fitness_series(install);
                 settle_day(install);
-                return total;
+                return scored;
             }
-            Some(Ok(done)) => total += done,
+            Some(Ok((_, done))) => scored += done,
             Some(Err(error)) => {
                 log::warn!("[Metrics] ride metrics backfill stopped: {error}");
-                return total;
+                return scored;
             }
         }
         std::thread::yield_now();
@@ -410,7 +413,11 @@ pub fn start_backfill() -> FfiStartOutcome {
     }
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-ridescore", move || {
-        run_pass(install);
+        if run_pass(install) > 0 {
+            crate::objects::observer::notify(
+                crate::objects::observer::Announcement::ActivitiesStored,
+            );
+        }
         RUNNING.store(false, Ordering::SeqCst);
     });
     FfiStartOutcome::Started
@@ -702,11 +709,23 @@ impl PersistentEngine {
     /// streams and either no mark or a Veloq mark with no load, which a
     /// threshold set since may now give. Skips the ids in `attempted`, which gains the
     /// ones tried. Answers how many were tried.
+    #[cfg(test)]
     pub(crate) fn backfill_ride_metrics_page(
         &mut self,
         attempted: &mut HashSet<String>,
         limit: usize,
     ) -> SqlResult<usize> {
+        self.backfill_ride_metrics_page_counted(attempted, limit)
+            .map(|(tried, _)| tried)
+    }
+
+    /// As [`Self::backfill_ride_metrics_page`], and how many of the rides it
+    /// tried were scored.
+    pub(crate) fn backfill_ride_metrics_page_counted(
+        &mut self,
+        attempted: &mut HashSet<String>,
+        limit: usize,
+    ) -> SqlResult<(usize, usize)> {
         let ids: Vec<String> = self
             .db
             .prepare(&format!(
@@ -718,11 +737,14 @@ impl PersistentEngine {
             .filter(|id| !attempted.contains(id))
             .take(limit)
             .collect();
+        let mut scored = 0;
         for id in &ids {
             attempted.insert(id.clone());
-            self.settle_ride_metrics(id)?;
+            if self.settle_ride_metrics(id)? {
+                scored += 1;
+            }
         }
-        Ok(ids.len())
+        Ok((ids.len(), scored))
     }
 }
 

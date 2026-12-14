@@ -111,7 +111,7 @@ fn a_backup_row_with_an_unknown_kind_or_bad_bounds_is_not_placed() {
     assert!(place_zone_row(&engine.db, "Ride", "power", "[80, 90]", 1).unwrap());
     assert_eq!(
         bounds(&engine, "Ride", ZoneKind::Power).upper,
-        vec![80.0, 90.0]
+        vec![80.0, 90.0, POWER_ZONE_OPEN_TOP_PERCENT]
     );
 }
 

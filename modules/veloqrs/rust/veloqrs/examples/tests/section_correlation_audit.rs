@@ -7,6 +7,9 @@ fn correlation(result: FfiCorrelation) -> FfiSectionCorrelation {
         variable: "hrv".to_string(),
         result,
         family_size,
+        strength: "none".to_string(),
+        faster_when: None,
+        largest_n: 0,
     }
 }
 

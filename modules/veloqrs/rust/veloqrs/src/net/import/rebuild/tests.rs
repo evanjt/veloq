@@ -231,3 +231,46 @@ fn the_quarantine_report_counts_the_rides_the_pass_stores() {
     assert_eq!(reported, 2);
     assert_eq!(stored, 3);
 }
+
+/// Waits until a pass started on the global engine has returned.
+fn wait_until_idle(running: &std::sync::atomic::AtomicBool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while running.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the pass never finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// Scenario: a ride whose rows are lost while its original is kept, opened with
+/// the screens listening for the engine to say what moved.
+///
+/// Expected behaviour: the pass announces that activities were stored once it
+/// has rebuilt the ride, and asking again with nothing owed starts nothing.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_rebuild_pass_announces_the_rides_it_rebuilt() {
+    use crate::objects::FfiStartOutcome;
+    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::persistence::with_persistent_engine;
+
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("rebuild_announce.db");
+    with_persistent_engine(|engine| {
+        let ride = store(engine, outdoor_ride().to_fit());
+        lose_rows(engine, &ride);
+    })
+    .unwrap();
+    let recorder = Recorder::new();
+    set_observer(Some(recorder.clone()));
+
+    assert_eq!(start_backfill(), FfiStartOutcome::Started);
+    wait_until_idle(&super::RUNNING);
+    assert_eq!(recorder.count("activities_stored"), 1);
+
+    assert_eq!(start_backfill(), FfiStartOutcome::NotOwed);
+    assert_eq!(recorder.count("activities_stored"), 1);
+    set_observer(None);
+}

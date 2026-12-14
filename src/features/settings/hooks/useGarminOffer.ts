@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAthlete } from '@/shared/app/useAthlete';
 import { useHeldBackInLastDownload } from '@/shared/native/useSyncStatus';
 
-import { useSurfaceShown } from '../lib/experimental';
+import { useGarminAccountShown } from '../lib/experimental';
 import { afterGarminOfferDeclined, garminOffer, type GarminOffer } from '../lib/garmin/garminOffer';
 import {
   isGarminConnected,
@@ -42,7 +42,7 @@ export function useGarminOffer(): {
     };
   }, []);
 
-  const switchedOn = useSurfaceShown()({ experimental: 'garminUpdate' });
+  const switchedOn = useGarminAccountShown();
   const offer =
     declinedAt === undefined || !switchedOn
       ? null

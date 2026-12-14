@@ -1,4 +1,5 @@
 import { act, renderHook, fireEvent, render, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -12,6 +13,7 @@ import {
   type FfiImportHistoryRun,
 } from 'veloqrs';
 import { useImportCollection } from '@/features/settings/hooks/useImportCollection';
+import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { importPickedArchive } from '@/features/settings/lib/backup/backup';
 import {
   cancelCollectionImport,
@@ -835,6 +837,30 @@ describe('importCollection', () => {
       expect(screen.getByTestId('import-collection-summary')).toHaveTextContent(
         'importCollection.storedOfTotal:{"stored":3,"total":9}'
       );
+    });
+
+    describe('the linked browser', () => {
+      afterEach(() => {
+        useDebugStore.setState({ experimentalFeatures: {} });
+      });
+
+      vaultIt('is absent while the remote link switch is off', () => {
+        show({});
+        expect(screen.queryByTestId('import-collection-link-browser')).toBeNull();
+      });
+
+      vaultIt('is offered while the remote link switch is on', () => {
+        useDebugStore.setState({ experimentalFeatures: { remoteLink: true } });
+        show({});
+        expect(screen.getByTestId('import-collection-link-browser')).toBeTruthy();
+      });
+
+      vaultIt('opens Link a device when pressed', () => {
+        useDebugStore.setState({ experimentalFeatures: { remoteLink: true } });
+        show({});
+        fireEvent.press(screen.getByTestId('import-collection-link-browser'));
+        expect(router.push).toHaveBeenCalledWith('/linked-devices');
+      });
     });
 
     describe('import counts', () => {

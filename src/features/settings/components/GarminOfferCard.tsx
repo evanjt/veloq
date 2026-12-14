@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/shared/app/navigation';
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 
-import { ExperimentalOnly } from './ExperimentalOnly';
+import { GarminAccountOnly } from './GarminAccountOnly';
 import type { GarminOffer } from '../lib/garmin/garminOffer';
 
 interface Props {
@@ -21,9 +21,9 @@ interface Props {
 
 export function GarminOfferCard(props: Props) {
   return (
-    <ExperimentalOnly feature="garminUpdate">
+    <GarminAccountOnly>
       <GarminOfferCardBody {...props} />
-    </ExperimentalOnly>
+    </GarminAccountOnly>
   );
 }
 

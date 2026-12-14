@@ -16,9 +16,7 @@ use std::path::{Path, PathBuf};
 use crate::net::upload_recording::{Verdict, classify};
 use crate::objects::observer::{Announcement, notify};
 use crate::objects::sync::{FfiCallKind, FfiCallOutcome};
-
-/// The `source` intervals.icu records for an activity it imported from Garmin.
-const GARMIN_IMPORT_SOURCE: &str = "GARMIN_CONNECT";
+use crate::persistence::origin::garmin_import_id;
 
 /// The directory under the documents directory the previous files sit in.
 const SWAP_DIR: &str = "garmin-swap";
@@ -319,20 +317,6 @@ struct Import {
     analysed: String,
 }
 
-/// The Garmin import an activity is: its source is Garmin's import and its
-/// `external_id` is the Garmin id, digits only. Any other activity, including
-/// a Garmin original this app uploaded itself, is not one.
-fn garmin_id_of(source: Option<&str>, external_id: Option<&str>) -> Option<i64> {
-    if source? != GARMIN_IMPORT_SOURCE {
-        return None;
-    }
-    let external = external_id?;
-    if external.is_empty() || !external.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    external.parse::<i64>().ok().filter(|id| *id > 0)
-}
-
 /// What a stored activity body makes of the card: a stub, and whether Garmin's
 /// file can fill it.
 pub(crate) fn stub_verdict(
@@ -342,7 +326,7 @@ pub(crate) fn stub_verdict(
     if !body.is_held_back() {
         return FfiStubVerdict::NotStub;
     }
-    match garmin_id_of(body.source.as_deref(), body.external_id.as_deref()) {
+    match garmin_import_id(body.source.as_deref(), body.external_id.as_deref()) {
         None => FfiStubVerdict::OtherSource,
         Some(_) if key_held => FfiStubVerdict::GarminUpdatable,
         Some(_) => FfiStubVerdict::NoKey,
@@ -357,7 +341,7 @@ fn intervals_edited(value: &serde_json::Value) -> Option<bool> {
 
 fn import_of(activity_json: &str) -> Option<Import> {
     let value: serde_json::Value = serde_json::from_str(activity_json).ok()?;
-    let garmin_id = garmin_id_of(
+    let garmin_id = garmin_import_id(
         value.get("source")?.as_str(),
         value.get("external_id")?.as_str(),
     )?;

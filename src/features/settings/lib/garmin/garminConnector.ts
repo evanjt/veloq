@@ -42,7 +42,7 @@ export const GARMIN_SETTING_KEYS = {
   upload: 'veloq-garmin-upload',
   /** The moment the automatic swap was switched on, or `false`. The engine reads the same row. */
   autoSwap: 'veloq-garmin-auto-swap',
-  /** Why the engine switched the automatic swap off. */
+  /** The outcome token that switched the automatic swap off. The engine writes it. */
   autoSwapStopped: 'veloq-garmin-auto-swap-stopped',
   /** The rides the automatic swap has dealt with. The engine writes it. */
   autoSwapHandled: 'veloq-garmin-auto-swap-handled',
@@ -66,7 +66,7 @@ export interface GarminChoices {
   feed: boolean;
   upload: boolean;
   autoSwap: boolean;
-  /** Why the engine switched the automatic swap off, or an empty string. */
+  /** The outcome token that switched the automatic swap off, or an empty string. */
   autoSwapStopped: string;
 }
 

@@ -899,3 +899,45 @@ fn a_ride_with_no_serving_source_is_marked_lost_without_asking() {
     assert_eq!((pass.redownloaded, pass.lost), (0, 1), "{pass:?}");
     assert_eq!(source.1.get(), 0);
 }
+
+/// Waits until a pass started on the global engine has returned.
+fn wait_until_idle(running: &std::sync::atomic::AtomicBool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while running.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the pass never finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// Scenario: a ride whose track is damaged while its original is kept, noted
+/// by a reader, and the screens listening for the engine to say what moved.
+///
+/// Expected behaviour: the pass announces that activities were stored once it
+/// has written the track back from the original.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_repair_pass_announces_the_parts_it_rewrote() {
+    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::persistence::with_persistent_engine;
+
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("repair_announce.db");
+    let recorder = Recorder::new();
+    set_observer(Some(recorder.clone()));
+    with_persistent_engine(|engine| {
+        let key = file_ride(engine, 0);
+        break_track(engine, &key);
+        assert_eq!(engine.get_gps_track(&key), None);
+    })
+    .unwrap();
+
+    // The reader's note may already have started the pass, which then finds
+    // this start refused as busy; either way one pass runs to the end.
+    let _ = start_pass();
+    wait_until_idle(&super::RUNNING);
+    assert_eq!(recorder.count("activities_stored"), 1);
+    set_observer(None);
+}

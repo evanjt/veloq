@@ -6,7 +6,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
@@ -85,7 +84,6 @@ object ActivityNotificationPoster {
    * generates.
    */
   private fun ensureChannel(context: Context) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = context.getSystemService(NotificationManager::class.java)
     manager.deleteNotificationChannel(RETIRED_CHANNEL_ID)
     if (manager.getNotificationChannel(CHANNEL_ID) != null) return

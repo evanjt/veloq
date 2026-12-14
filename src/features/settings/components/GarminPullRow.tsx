@@ -17,7 +17,7 @@ import { formatPullMonth } from '@/shared/net/garminPullKey';
 import { garminPullLine, offersPullNow, offersRetryGivenUp } from '../lib/garmin/garminPullLine';
 import { useGarminPull } from '../hooks/useGarminPull';
 import { Button, Row, Txt } from '@/shared/ui';
-import { ExperimentalOnly } from './ExperimentalOnly';
+import { GarminAccountOnly } from './GarminAccountOnly';
 
 interface GarminPullRowProps {
   isDark: boolean;
@@ -25,9 +25,9 @@ interface GarminPullRowProps {
 
 export function GarminPullRow({ isDark }: GarminPullRowProps) {
   return (
-    <ExperimentalOnly feature="garminUpdate">
+    <GarminAccountOnly>
       <GarminPullRowBody isDark={isDark} />
-    </ExperimentalOnly>
+    </GarminAccountOnly>
   );
 }
 

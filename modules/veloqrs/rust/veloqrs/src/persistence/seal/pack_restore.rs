@@ -170,15 +170,28 @@ fn keep_file_thresholds(conn: &Connection, key: &str, original: &[u8]) {
     }
 }
 
-/// Store the rides of one sealed pack. A ride the library holds is skipped and
-/// a ride this build cannot read is counted as refused, so the rest of the
-/// pack still lands.
+/// Store the rides of one sealed pack and build what the library derives from
+/// them. A ride the library holds is skipped and a ride this build cannot read
+/// is counted as refused, so the rest of the pack still lands.
 ///
 /// # Errors
 ///
 /// Fails, writing nothing, when the bytes are not a pack this build reads or
 /// the key does not authenticate them.
 pub fn import_pack(conn: &Connection, bytes: &[u8], dek: &Dek) -> Result<PackImport, String> {
+    let done = store_pack(conn, bytes, dek)?;
+    derive_restored(conn, done.stored)?;
+    Ok(done)
+}
+
+/// Store the rides of one sealed pack and derive nothing, for a caller that
+/// stores several packs and derives once after the last.
+///
+/// # Errors
+///
+/// Fails, writing nothing, when the bytes are not a pack this build reads or
+/// the key does not authenticate them.
+pub(crate) fn store_pack(conn: &Connection, bytes: &[u8], dek: &Dek) -> Result<PackImport, String> {
     let pack = read_pack(bytes, dek).map_err(|e| e.to_string())?;
     let mut done = PackImport::default();
     for ride in &pack.rides {
@@ -188,11 +201,30 @@ pub fn import_pack(conn: &Connection, bytes: &[u8], dek: &Dek) -> Result<PackImp
             Err(_) => done.refused += 1,
         }
     }
+    Ok(done)
+}
+
+/// Build what a restore derives from the rides it stored: their metrics, the
+/// exercise usage, and the signatures and map lines, which no pack or archive
+/// carries. The signatures are built here so the next load finds ones no route
+/// holds and owes the regroup that forms the routes. An interrupted restore
+/// that stored nothing this time may have left bodies from the last one without
+/// their rows, so the metrics fill does not wait on a count.
+///
+/// # Errors
+///
+/// Fails when a derived table cannot be written.
+pub(crate) fn derive_restored(conn: &Connection, stored: u32) -> Result<(), String> {
     crate::persistence::fitness::fill_missing_metrics(conn).map_err(|e| e.to_string())?;
-    if done.stored > 0 {
+    if stored > 0 {
         crate::persistence::exercise_usage::rebuild_all(conn).map_err(|e| e.to_string())?;
     }
-    Ok(done)
+    let config =
+        crate::persistence::settings::match_config_from(conn).map_err(|e| e.to_string())?;
+    crate::persistence::routes::build_missing_signatures(conn, &config)
+        .map_err(|e| e.to_string())?;
+    crate::persistence::activity_lines::backfill(conn).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// The names a carrier holds the packs under that hold any of `keys`, newest

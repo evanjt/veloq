@@ -6,8 +6,8 @@
 //! after a sync, looks at the rides intervals.icu imported from Garmin in the
 //! last 48 hours, and hands each one not yet handled to the per-ride swap in
 //! [`super::garmin_swap`], which keeps the earlier file and reads the new one
-//! back. The first refusal or mismatch turns the switch off and keeps the
-//! reason. Nothing here looks at history older than the window.
+//! back. The first refusal or mismatch turns the switch off and keeps its
+//! outcome as a token. Nothing here looks at history older than the window.
 
 use chrono::{DateTime, Duration, Utc};
 use std::collections::HashSet;
@@ -19,7 +19,8 @@ use crate::net::garmin_swap::{FfiSwapOutcome, FfiSwapResult, SwapLink};
 
 /// The moment the athlete turned the switch on, or `"false"` when it is off.
 pub(crate) const SWITCH: &str = "veloq-garmin-auto-swap";
-/// Why a pass turned the switch off, shown beside it until it is turned on.
+/// The outcome token that turned the switch off, shown beside it until it is
+/// turned on. The tokens are those [`stop_token`] gives.
 pub(crate) const STOPPED: &str = "veloq-garmin-auto-swap-stopped";
 /// The imports in the window already swapped or found not to need it, one id
 /// per line.
@@ -88,16 +89,18 @@ fn created_at(text: &str) -> Option<DateTime<Utc>> {
         .map(|t| t.and_utc())
 }
 
-/// Whether a result means intervals.icu or the file cannot take the swap, so
-/// the switch goes off.
-fn stops_the_switch(outcome: FfiSwapOutcome) -> bool {
-    matches!(
-        outcome,
-        FfiSwapOutcome::Mismatch
-            | FfiSwapOutcome::Refused
-            | FfiSwapOutcome::PermissionBlocked
-            | FfiSwapOutcome::AuthExpired
-    )
+/// The token kept for an outcome that means intervals.icu or the file cannot
+/// take the swap, so the switch goes off, or `None` for an outcome that does
+/// not stop it. The front end words these tokens, so they are not the engine's
+/// wording and do not change with it.
+fn stop_token(outcome: FfiSwapOutcome) -> Option<&'static str> {
+    match outcome {
+        FfiSwapOutcome::Mismatch => Some("mismatch"),
+        FfiSwapOutcome::Refused => Some("refused"),
+        FfiSwapOutcome::PermissionBlocked => Some("permissionblocked"),
+        FfiSwapOutcome::AuthExpired => Some("authexpired"),
+        _ => None,
+    }
 }
 
 /// Whether a ride needs no further try: it was swapped, holds nothing more, or
@@ -145,11 +148,8 @@ pub(crate) fn run(
             continue;
         }
         let result = swap(id);
-        if stops_the_switch(result.outcome) {
-            let reason = result
-                .detail
-                .unwrap_or_else(|| format!("{:?}", result.outcome));
-            store.set_setting(STOPPED, &reason);
+        if let Some(token) = stop_token(result.outcome) {
+            store.set_setting(STOPPED, token);
             store.set_setting(SWITCH, "false");
             break;
         }

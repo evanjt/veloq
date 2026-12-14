@@ -73,6 +73,8 @@ function fixture(): string {
   copy(root, 'scripts/format-landing.sh', 0o755);
   copy(root, 'scripts/format-scope.sh', 0o755);
   copy(root, 'scripts/check-merge-format.sh', 0o755);
+  copy(root, 'scripts/check-rust-fmt.ts');
+  copy(root, 'scripts/lib/rustFmtGate.ts');
   copy(root, '.prettierrc');
   copy(root, '.prettierignore');
   symlinkSync(join(REPO, 'node_modules'), join(root, 'node_modules'));
@@ -217,6 +219,42 @@ it('fails without a commit when a landed file prettier cannot parse', () => {
 
   expect(status).not.toBe(0);
   expect(head(root)).toBe(before);
+});
+
+describe('landed Rust', () => {
+  const OWNED = 'modules/veloqrs/rust/veloqrs/src/x.rs';
+  const OTHER_CRATE = 'modules/veloqrs/rust/veloq-cli/src/main.rs';
+  const SUBMODULE = 'modules/veloqrs/rust/tracematch/src/y.rs';
+
+  /** A rustfmt stand-in that rewrites every file it is given, so no toolchain is needed. */
+  function standInRustfmt(root: string): string {
+    const bin = join(root, 'fake-bin');
+    write(root, {
+      'fake-bin/rustfmt': `#!/bin/sh\nfor f in "$@"; do case "$f" in -*) ;; *) echo formatted > "$f" ;; esac; done\n`,
+    });
+    chmodSync(join(bin, 'rustfmt'), 0o755);
+    return `${bin}:${process.env.PATH ?? ''}`;
+  }
+
+  it('formats engine Rust, in every first-party crate, and leaves the submodule alone', () => {
+    const root = fixture();
+    const base = landed(root, {
+      [OWNED]: 'fn  x(){}\n',
+      [OTHER_CRATE]: 'fn  m(){}\n',
+      [SUBMODULE]: 'fn  y(){}\n',
+    });
+    const path = standInRustfmt(root);
+
+    expect(run(root, 'scripts/format-landing.sh', [base], { PATH: path }).status).toBe(0);
+
+    expect(read(root, OWNED)).toBe('formatted\n');
+    expect(read(root, OTHER_CRATE)).toBe('formatted\n');
+    expect(read(root, SUBMODULE)).toBe('fn  y(){}\n');
+    expect(git(root, 'log', '-1', '--format=%s').trim()).toBe('Format the merged files');
+    expect(git(root, 'show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort()).toEqual(
+      [OTHER_CRATE, OWNED].sort()
+    );
+  });
 });
 
 describe('a prettier that crashes', () => {

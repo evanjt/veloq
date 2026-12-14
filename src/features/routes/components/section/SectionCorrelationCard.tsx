@@ -12,13 +12,11 @@ import type { FfiSectionCorrelation } from 'veloqrs';
 import { Badge, ChartCard, InfoButton, Stack, Switch, Txt } from '@/shared/ui';
 import {
   hrvLabel,
-  showsSelfReport,
   useHasWellnessSource,
   useWellnessSource,
   wellnessSourceKind,
   wellnessSourceLine,
 } from '@/features/wellness';
-import { correlationReading, type CorrelationStrength } from '../../lib/correlationReading';
 import { spacing } from '@/theme';
 import { formatDecimal } from '@/shared/format';
 
@@ -26,7 +24,6 @@ import { formatDecimal } from '@/shared/format';
 const VARIABLE_LABEL_KEYS: Record<string, string> = {
   ctl: 'fitnessScreen.ctl',
   atl: 'fitnessScreen.atl',
-  ramp_rate: 'sections.correlationVarRampRate',
   hrv: 'metrics.hrv',
   resting_hr: 'wellness.restingHR',
   weight: 'metrics.weight',
@@ -39,16 +36,14 @@ const VARIABLE_LABEL_KEYS: Record<string, string> = {
   motivation: 'sections.correlationVarMotivation',
 };
 
-/** The variables only an athlete's own daily report records. */
-const SELF_REPORT_VARIABLES = new Set(['soreness', 'fatigue', 'stress', 'mood', 'motivation']);
-
-const STRENGTH_LABEL_KEYS: Record<CorrelationStrength, string> = {
+/** The engine's strength tokens, each to its wording. */
+const STRENGTH_LABEL_KEYS: Record<string, string> = {
   none: 'sections.correlationNoClearLink',
-  veryWeak: 'sections.correlationStrengthVeryWeak',
+  very_weak: 'sections.correlationStrengthVeryWeak',
   weak: 'sections.correlationStrengthWeak',
   moderate: 'sections.correlationStrengthModerate',
   strong: 'sections.correlationStrengthStrong',
-  veryStrong: 'sections.correlationStrengthVeryStrong',
+  very_strong: 'sections.correlationStrengthVeryStrong',
 };
 
 /** A note or a row the engine could not read: the caption role in the secondary ink. */
@@ -96,10 +91,7 @@ export function SectionCorrelationCard({
   const hasWellnessSource = useHasWellnessSource();
   const source = useWellnessSource();
   const sourceKind = wellnessSourceKind(source);
-  // A source that records no self-report leaves those rows out rather than reading them as empty.
-  const rows = showsSelfReport(source)
-    ? correlations
-    : correlations.filter((row) => !SELF_REPORT_VARIABLES.has(row.variable));
+  const rows = correlations;
   if (rows.length === 0 || !hasWellnessSource) return null;
   const sourceLine = wellnessSourceLine(sourceKind, t);
 
@@ -120,9 +112,6 @@ export function SectionCorrelationCard({
     ) {
       const { r, n, low, high } = result.inner;
       const inconclusive = result.tag === FfiCorrelation_Tags.Inconclusive;
-      const reading = inconclusive
-        ? { strength: 'none' as const, direction: null }
-        : correlationReading(r, low, high);
       return (
         <View key={testID} style={styles.rowGroup}>
           <View testID={testID} style={styles.columns}>
@@ -130,12 +119,12 @@ export function SectionCorrelationCard({
               {label}
             </Txt>
             <Txt {...(inconclusive ? MUTED : PRIMARY)} style={styles.strengthCell}>
-              {t(STRENGTH_LABEL_KEYS[reading.strength] as never)}
+              {t(STRENGTH_LABEL_KEYS[row.strength] as never)}
             </Txt>
             <Txt {...MUTED} style={styles.directionCell}>
-              {reading.direction === 'higher'
+              {row.fasterWhen === 'higher'
                 ? t('sections.correlationFasterWhenHigher')
-                : reading.direction === 'lower'
+                : row.fasterWhen === 'lower'
                   ? t('sections.correlationFasterWhenLower')
                   : ''}
             </Txt>
@@ -172,9 +161,7 @@ export function SectionCorrelationCard({
   };
 
   const renderCollapsed = (direction: string, group: FfiSectionCorrelation[]) => {
-    const largest = Math.max(
-      ...group.map((row) => (row.result as { inner: { n: number } }).inner.n)
-    );
+    const largest = group[0]?.largestN ?? 0;
     return (
       <Txt
         {...MUTED}

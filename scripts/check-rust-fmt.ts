@@ -12,6 +12,13 @@ import { relative, resolve } from 'path';
 
 import { EDITION, parseStagedList, stagedRustFiles } from './lib/rustFmtGate';
 
+/**
+ * `--write FILE...` formats the Rust among the given paths in place instead of
+ * checking the staged set, for the landing's format commit.
+ */
+const writeIndex = process.argv.indexOf('--write');
+const writing = writeIndex !== -1;
+
 function staged(): string[] {
   const raw = execFileSync('git', ['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z'], {
     encoding: 'utf-8',
@@ -19,7 +26,7 @@ function staged(): string[] {
   return stagedRustFiles(parseStagedList(raw));
 }
 
-const files = staged();
+const files = writing ? stagedRustFiles(process.argv.slice(writeIndex + 1)) : staged();
 if (files.length === 0) {
   process.exit(0);
 }
@@ -29,14 +36,22 @@ if (files.length === 0) {
 const rustDir = resolve('modules/veloqrs/rust');
 const result = spawnSync(
   'rustfmt',
-  [`--edition=${EDITION}`, '--check', ...files.map((file) => relative(rustDir, resolve(file)))],
+  [
+    `--edition=${EDITION}`,
+    ...(writing ? [] : ['--check']),
+    ...files.map((file) => relative(rustDir, resolve(file))),
+  ],
   { cwd: rustDir, encoding: 'utf-8' }
 );
 
 if (result.error) {
-  console.error('Refusing to commit: rustfmt is not on PATH and Rust files are staged.');
+  console.error('rustfmt is not on PATH and Rust files need it.');
   console.error('Install it with `rustup component add rustfmt`, or unstage the Rust changes.');
   process.exit(1);
+}
+
+if (writing) {
+  process.exit(result.status ?? 1);
 }
 
 if (result.status === 0) {
@@ -48,5 +63,5 @@ console.error('');
 console.error(result.stdout?.trim() ?? '');
 console.error(result.stderr?.trim() ?? '');
 console.error('');
-console.error('Run `cd modules/veloqrs/rust && cargo fmt -p veloqrs`, then stage the result.');
+console.error('Run `cd modules/veloqrs/rust && cargo fmt`, then stage the result.');
 process.exit(1);

@@ -12,6 +12,7 @@ import { FfiActivityProvenance } from 'veloqrs';
 
 import { ActivityProvenanceLine } from '@/features/activity/components/ActivityProvenance';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
+import { useAuthStore } from '@/shared/app/AuthStore';
 
 const mockNavigateTo = jest.fn();
 
@@ -26,16 +27,26 @@ configure({ defaultIncludeHiddenElements: true });
 describe('ActivityProvenanceLine', () => {
   beforeEach(() => {
     mockNavigateTo.mockClear();
+    useAuthStore.setState({ authMethod: null, isDemoMode: false });
     useDebugStore.setState({
       experimentalFeatures: { garminUpdate: true },
     });
   });
 
-  it("shows nothing for a Garmin-filled ride while Garmin's experimental switch is off", () => {
+  it("shows nothing for a Garmin-filled ride in a demo while Garmin's switch is off", () => {
     useDebugStore.setState({ experimentalFeatures: {} });
+    useAuthStore.setState({ authMethod: 'demo', isDemoMode: true });
     render(<ActivityProvenanceLine provenance={FfiActivityProvenance.GarminOnPhone} />);
 
     expect(screen.queryByTestId('activity-provenance')).toBeNull();
+  });
+
+  it('shows the Garmin line to an intervals.icu library with the choices empty', () => {
+    useDebugStore.setState({ experimentalFeatures: {} });
+    useAuthStore.setState({ authMethod: 'oauth', isDemoMode: false });
+    render(<ActivityProvenanceLine provenance={FfiActivityProvenance.GarminOnPhone} />);
+
+    expect(screen.getByTestId('activity-provenance')).toBeTruthy();
   });
 
   it('says a Garmin file filled the ride, labelled with the same words, and opens the connector', () => {

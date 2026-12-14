@@ -615,3 +615,87 @@ fn wellness_days_keep_every_value_through_the_upgrade_from_each_release() {
         );
     }
 }
+
+/// Scenario: the latest release left both rows of one Garmin ride, the
+/// original with its track and an intervals.icu import whose `external_id` is
+/// the import's file name.
+///
+/// Expected behaviour: opening the library with this build leaves one row that
+/// carries the intervals.icu id and keeps the original's track, and the
+/// original's stored rows survive.
+#[test]
+fn an_upgraded_release_library_holding_both_rows_of_a_garmin_ride_opens_with_one() {
+    let _serial = super::serial_state();
+    let release = latest_release();
+    let (_dir, path) = replay(release.library.expect("a library fixture"));
+    let original = "src-garmin-24686966034";
+    let copy = "i500";
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute(
+            "INSERT INTO activities
+                 (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date, name,
+                  distance_meters, duration_secs)
+             SELECT ?1, sport_type, min_lat, max_lat, min_lng, max_lng, ?2, 'Lake loop',
+                    distance_meters, duration_secs FROM activities WHERE id = 'lib-ride-1'",
+            rusqlite::params![original, 1_794_000_000_i64],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO gps_tracks (activity_id, track_data, point_count)
+             SELECT ?1, track_data, point_count FROM gps_tracks WHERE activity_id = 'lib-ride-1'",
+            rusqlite::params![original],
+        )
+        .unwrap();
+        let body = |id: &str, extra: &str| {
+            format!(
+                r#"{{"id":"{id}","start_date_local":"2026-11-02T09:00:{}","type":"Ride","name":"Lake loop"{extra}}}"#,
+                if id == "i500" { "20" } else { "00" }
+            )
+        };
+        for (id, extra) in [
+            (original, ""),
+            (
+                copy,
+                r#","source":"GARMIN_CONNECT","external_id":"rider@example.com_123456789012.fit""#,
+            ),
+        ] {
+            conn.execute(
+                "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, ?2, ?3)",
+                rusqlite::params![
+                    id,
+                    1_793_610_000_i64 + i64::from(id == copy) * 20,
+                    body(id, extra)
+                ],
+            )
+            .unwrap();
+        }
+    }
+
+    drop(PersistentEngine::new(path.to_str().unwrap()).expect("open"));
+
+    let conn = Connection::open(&path).unwrap();
+    let held = |table: &str, column: &str, id: &str| -> i64 {
+        conn.query_row(
+            &format!("SELECT COUNT(*) FROM {table} WHERE {column} = ?1"),
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        held("activity_bodies", "activity_id", copy),
+        0,
+        "a second row"
+    );
+    assert_eq!(held("activity_bodies", "activity_id", original), 1);
+    assert_eq!(held("gps_tracks", "activity_id", original), 1, "the track");
+    let named: Option<String> = conn
+        .query_row(
+            "SELECT intervals_id FROM activities WHERE id = ?1",
+            [original],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(named.as_deref(), Some(copy));
+}

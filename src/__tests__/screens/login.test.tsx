@@ -378,17 +378,8 @@ describe('login', () => {
       });
 
       describe('the Garmin-only sign-in', () => {
-        it('is absent while the Garmin switch is off', async () => {
+        it('is present with the experimental choices empty', async () => {
           useDebugStore.setState({ experimentalFeatures: {} });
-          await render(<LoginScreen />);
-          expect(screen.queryByTestId('login-garmin-section')).toBeNull();
-          expect(screen.queryByText(/garmin/i)).toBeNull();
-        });
-
-        it('is present while the Garmin switch is on', async () => {
-          await act(async () => {
-            useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
-          });
           await render(<LoginScreen />);
           await act(async () => {
             fireEvent.press(screen.getByTestId('login-other-ways-button'));
@@ -889,12 +880,8 @@ describe('login', () => {
         expect(screen.queryByTestId('login-garmin-input')).toBeNull();
       });
 
-      it('offers Connect Garmin only while Garmin is switched on', async () => {
-        const off = await render(<AccountScreen />);
-        expect(off.queryByTestId('settings-connect-garmin')).toBeNull();
-        off.unmount();
-
-        useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
+      it('offers Connect Garmin with the experimental choices empty', async () => {
+        useDebugStore.setState({ experimentalFeatures: {} });
         await render(<AccountScreen />);
         expect(screen.getByTestId('settings-connect-garmin')).toBeTruthy();
       });

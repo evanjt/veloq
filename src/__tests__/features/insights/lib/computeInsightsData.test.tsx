@@ -429,6 +429,8 @@ function inconclusiveRow(): FfiSectionCorrelation {
     variable: 'hrv',
     result: { tag: 'Inconclusive', inner: { r: 0.12, n: 14, low: -0.4, high: 0.58 } },
     familySize: 1,
+    strength: 'none',
+    largestN: 0,
   } as unknown as FfiSectionCorrelation;
 }
 

@@ -186,7 +186,7 @@
   --colour-zone-6: #6633CC;
   --colour-zone-7: #1A1A1A;
   --colour-fitness-ctl: #3688EC;
-  --colour-fatigue-atl: #9A338A;
+  --colour-fatigue-atl: #781CA0;
   --role-formTransition: #1C3F61;
   --role-formFresh: #568FC2;
   --role-formGreyZone: #878F9C;
@@ -436,8 +436,8 @@
   --colour-zone-4: #FF7F0E;
   --colour-zone-6: #8A5CE6;
   --colour-zone-7: #B0B0B0;
-  --colour-fitness-ctl: #4193F8;
-  --colour-fatigue-atl: #BB52A8;
+  --colour-fitness-ctl: #66B0FF;
+  --colour-fatigue-atl: #A83CD0;
   --role-formTransition: #B5D2EE;
   --role-formFresh: #3D74A8;
   --role-formGreyZone: #646D7A;
@@ -554,8 +554,8 @@
     --colour-zone-4: #FF7F0E;
     --colour-zone-6: #8A5CE6;
     --colour-zone-7: #B0B0B0;
-    --colour-fitness-ctl: #4193F8;
-    --colour-fatigue-atl: #BB52A8;
+    --colour-fitness-ctl: #66B0FF;
+    --colour-fatigue-atl: #A83CD0;
     --role-formTransition: #B5D2EE;
     --role-formFresh: #3D74A8;
     --role-formGreyZone: #646D7A;

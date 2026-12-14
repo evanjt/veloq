@@ -1112,6 +1112,8 @@ describe('routeDetailPerformanceRead', () => {
             variable: 'sleep',
             result: { tag: 'TooFew', inner: { n: 2 } },
             familySize: 0,
+            strength: 'none',
+            largestN: 0,
           },
         ],
         correlationFloor: 8,

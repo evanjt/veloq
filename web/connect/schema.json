@@ -24055,13 +24055,36 @@
           "type": "number",
           "description": "Variables of this direction that carried an estimate: the family the\nmover label was Holm-adjusted across. The same on every row of a\ndirection, and 0 when none of them had enough pairs.",
           "unit": "count"
+        },
+        "strength": {
+          "type": "string",
+          "description": "How strong the link reads: `none`, `very_weak`, `weak`, `moderate`,\n`strong` or `very_strong`. `none` for a row with no clear link or no\ncoefficient, and for a mover whose interval reaches zero."
+        },
+        "fasterWhen": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which way the input goes when speed rises: `higher` or `lower`, `None`\nwhen the row names no clear link."
+        },
+        "largestN": {
+          "type": "number",
+          "description": "The largest pair count over this direction's rows, for the line shown\nwhen none carries a coefficient. The same on every row of a direction.",
+          "unit": "count"
         }
       },
       "required": [
         "direction",
         "variable",
         "result",
-        "familySize"
+        "familySize",
+        "strength",
+        "fasterWhen",
+        "largestN"
       ],
       "additionalProperties": false,
       "description": "One wellness variable's relationship to attempt speed in one direction."

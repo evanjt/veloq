@@ -1058,7 +1058,7 @@ impl PersistentEngine {
         Self::init_schema(&mut db)?;
         settings::mint_library_id(&db)?;
 
-        let engine = Self {
+        let mut engine = Self {
             db,
             db_path: db_path.to_string(),
             new_ground: new_ground::Validity::default(),
@@ -1117,6 +1117,7 @@ impl PersistentEngine {
             // constant, so the open is the only moment it can have moved.
             engine.recompute_indicators_if_stale();
             engine.stamp_pass_rule_on_empty_library();
+            engine.link_garmin_pairs_once();
         }
 
         if let Err(e) = fitness::scrub_stored_profile_api_key(&engine.db) {

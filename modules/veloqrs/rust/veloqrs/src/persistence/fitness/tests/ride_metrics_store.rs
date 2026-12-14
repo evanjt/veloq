@@ -658,3 +658,74 @@ fn an_unserved_ride_is_scored_in_a_library_that_also_holds_intervals_rides() {
     assert_eq!(owed_count(&engine.db).unwrap(), 0);
     assert_eq!(imports_outside_server_figures(&engine.db).unwrap(), 1);
 }
+
+/// Waits until a pass started on the global engine has returned.
+fn wait_until_idle(running: &std::sync::atomic::AtomicBool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while running.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the pass never finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// Scenario: a stored ride whose threshold is set after it is stored, opened
+/// with the screens listening for the engine to say what moved.
+///
+/// Expected behaviour: the pass announces that activities were stored once it
+/// has scored the ride, and asking again with nothing owed starts nothing.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_ride_pass_announces_the_rides_it_scored() {
+    use crate::objects::FfiStartOutcome;
+    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::persistence::fitness::ride_metrics::start_backfill;
+    use crate::persistence::with_persistent_engine;
+
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("ride_metrics_announce.db");
+    with_persistent_engine(|engine| {
+        store(engine, &hour(true, Some(250), Some(150)));
+        set_threshold_override(&engine.db, "Ride", ThresholdField::Ftp, Some(250.0), None).unwrap();
+    })
+    .unwrap();
+    let recorder = Recorder::new();
+    set_observer(Some(recorder.clone()));
+
+    assert_eq!(start_backfill(), FfiStartOutcome::Started);
+    wait_until_idle(&super::RUNNING);
+    assert_eq!(recorder.count("activities_stored"), 1);
+
+    assert_eq!(start_backfill(), FfiStartOutcome::NotOwed);
+    assert_eq!(recorder.count("activities_stored"), 1);
+    set_observer(None);
+}
+
+/// Scenario: a stored ride with no threshold anywhere, so the pass tries it and
+/// has no figure to score.
+///
+/// Expected behaviour: the pass scores nothing and announces nothing.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_ride_pass_that_scores_nothing_announces_nothing() {
+    use crate::objects::FfiStartOutcome;
+    use crate::objects::observer::{recorder::Recorder, set_observer};
+    use crate::persistence::fitness::ride_metrics::start_backfill;
+    use crate::persistence::with_persistent_engine;
+
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("ride_metrics_silent.db");
+    with_persistent_engine(|engine| {
+        store(engine, &hour(true, Some(250), Some(150)));
+    })
+    .unwrap();
+    let recorder = Recorder::new();
+    set_observer(Some(recorder.clone()));
+
+    assert_eq!(start_backfill(), FfiStartOutcome::Started);
+    wait_until_idle(&super::RUNNING);
+    assert_eq!(recorder.count("activities_stored"), 0);
+    set_observer(None);
+}

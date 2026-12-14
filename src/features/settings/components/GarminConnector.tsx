@@ -4,6 +4,7 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { GarminKeyStatus, type GarminAccount } from 'veloqrs';
 
+import { garminAutoSwapStoppedNotice } from '@/features/activity/lib/garminSwapNotice';
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
@@ -317,7 +318,7 @@ export function GarminConnector() {
                         tone="warning"
                         icon="alert-outline"
                         title={t('garmin.autoSwapStoppedTitle')}
-                        detail={autoSwapStopped}
+                        detail={t(garminAutoSwapStoppedNotice(autoSwapStopped).key)}
                         testID="garmin-auto-swap-stopped"
                       />
                     </View>
@@ -357,13 +358,15 @@ export function GarminConnector() {
           )}
           {showMore && !garminOnly ? (
             <>
-              <SwitchRow
-                title={t('garmin.uploadTitle')}
-                description={t('garmin.uploadHint')}
-                value={uploadOn}
-                onValueChange={(value) => void changeUpload(value)}
-                testID="garmin-upload-switch"
-              />
+              {garminUpdateOn ? (
+                <SwitchRow
+                  title={t('garmin.uploadTitle')}
+                  description={t('garmin.uploadHint')}
+                  value={uploadOn}
+                  onValueChange={(value) => void changeUpload(value)}
+                  testID="garmin-upload-switch"
+                />
+              ) : null}
               {garminUpdateOn ? (
                 <SwitchRow
                   title={t('garmin.autoSwapTitle')}
