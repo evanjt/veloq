@@ -1,11 +1,7 @@
 import { renderHook } from '@testing-library/react-native';
 import { useActivityStats } from '@/features/activity/components/stats/useActivityStats';
 import { i18n } from '@/i18n';
-import {
-  ActivityRecord,
-  FfiMaxHrSource,
-  ActivityRecord as ActivityRecordActivityStatsUnitsAndMaxHR,
-} from 'veloqrs';
+import { ActivityRecord, FfiMaxHrSource } from 'veloqrs';
 import { activityRecord } from '@/__tests__/__shared__/activityRecord';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { useActivitySummary } from '@/features/recording/hooks/useActivitySummary';
@@ -277,20 +273,6 @@ const activity = activityRecord({
 const settings = { isMetric: true, maxHR: 185, maxHrSource: FfiMaxHrSource.SportSettings };
 
 let mockLocale = 'en-GB';
-
-async function stat(
-  activity: ActivityRecordActivityStatsUnitsAndMaxHR,
-  title: string,
-  options: { isMetric?: boolean; maxHR?: number; maxHrSource?: FfiMaxHrSource }
-) {
-  const isMetric = options.isMetric ?? true;
-  const { maxHR } = options;
-  const maxHrSource = options.maxHrSource ?? FfiMaxHrSource.SportSettings;
-  const { result } = await renderHook(() =>
-    useActivityStats({ activity, isMetric, maxHR, maxHrSource })
-  );
-  return result.current.stats.find((s) => s.title === title);
-}
 
 const HALF = 60;
 

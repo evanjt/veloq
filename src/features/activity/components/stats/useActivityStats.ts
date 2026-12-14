@@ -537,6 +537,7 @@ export function useActivityStats({
     unlinked,
     workedOutHere,
     intervalsServed,
+    estimatedFtp,
   ]);
 
   return { stats };

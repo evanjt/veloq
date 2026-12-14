@@ -151,7 +151,7 @@ const nativeSection = {
 
 function engineCustomSectionName() {
   return {
-      createSectionFromIndices: jest.fn((..._args: unknown[]) => 'custom-1'),
+    createSectionFromIndices: jest.fn((..._args: unknown[]) => 'custom-1'),
     getSectionById: jest.fn(() => ({
       id: 'custom-1',
       encodedPolyline: '',

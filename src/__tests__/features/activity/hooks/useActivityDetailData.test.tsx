@@ -6,7 +6,6 @@ import {
   FfiPoolSwim,
   FfiPoolUnit,
 } from 'veloqrs';
-import { activityRecord } from '@/__tests__/__shared__/activityRecord';
 import { useEffect } from 'react';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import {
@@ -271,13 +270,6 @@ jest.mock('@/shared/native/useSyncStatus', () =>
     1
   )
 );
-
-const stub = activityRecord({
-  id: 'stub',
-  sportType: 'Ride',
-  name: 'Ride',
-  startDateLocal: '2026-09-05T08:00:00',
-});
 
 let mockLocale = 'en-GB';
 

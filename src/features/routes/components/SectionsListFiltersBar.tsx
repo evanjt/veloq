@@ -64,7 +64,7 @@ export function SectionsListFiltersBar({
           onPress={() => onFilterPress('unaccepted')}
         />
       )}
-      {wellnessLinksOffered && (
+      {wellnessLinksOffered ? (
         <ToggleButton
           testID="sections-filter-wellness-links"
           icon="heart-pulse"
@@ -72,7 +72,7 @@ export function SectionsListFiltersBar({
           selected={hiddenFilters.wellnessLinks}
           onPress={() => onFilterPress('wellnessLinks')}
         />
-      )}
+      ) : null}
     </View>
   );
 }

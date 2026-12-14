@@ -698,7 +698,7 @@ describe('remote link wake token', () => {
   });
 
   vaultIt('drops a lookup that lands after a later one started', async () => {
-    const answers: Array<(token: string) => void> = [];
+    const answers: ((token: string) => void)[] = [];
     const pending = () =>
       new Promise<string | null>((resolve) => {
         answers.push(resolve);

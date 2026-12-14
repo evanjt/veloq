@@ -10,7 +10,6 @@ import {
   FfiMaxHrSource,
   ActivityRecord as ActivityRecordActivityStatsUnitsAndMaxHR,
   ActivityRecord as ActivityRecordUseActivityStatsDecouplingOneAnswer,
-  FfiPoolSwim,
 } from 'veloqrs';
 import { activityRecord } from '@/__tests__/__shared__/activityRecord';
 import { formZoneLabel } from '@/features/fitness/lib/fitness';
@@ -35,7 +34,6 @@ import { generateFitnessMilestoneInsights } from '@/features/insights/generators
 import type { Insight, InsightCategory, TFunc } from '@/features/insights/types';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { ffiActivityDetailData } from '@/__tests__/__shared__/ffiActivityDetailData';
 
 jest.mock('react-i18next', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('react-i18next', [
@@ -619,10 +617,6 @@ function statsUseActivityStats(activity = rideUseActivityStats, intervalsId?: st
 const needs = () => i18n.t('activity.stats.needsIntervals');
 
 const mockGetEngine = jest.fn();
-
-function detail(poolSwim: FfiPoolSwim | undefined) {
-  return ffiActivityDetailData({ poolSwim });
-}
 
 const mockEngineUseActivityBoundsCache = {
   getStats: jest.fn(),

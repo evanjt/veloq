@@ -1,6 +1,6 @@
 import React from 'react';
-import { Pressable, View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
+import { View, StyleSheet } from 'react-native';
+import { Button } from '@/shared/ui/Button';
 import { useTranslation } from 'react-i18next';
 import { Card, Stack, StatTile } from '@/shared/ui';
 import { ZoneDistributionChart, FTPTrendChart, DecouplingChart } from '@/features/stats';
@@ -11,16 +11,7 @@ import { type PrimarySport } from '@/features/fitness/stores';
 import { paceUnitLabel } from '@/shared/format/format';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { PERIOD_LABEL_KEYS } from '@/shared/app/period';
-import {
-  chartHeight,
-  colors,
-  darkColors,
-  opacity,
-  spacing,
-  stroke,
-  typography,
-  themePalette,
-} from '@/theme';
+import { chartHeight, opacity, spacing, stroke, themePalette } from '@/theme';
 import { type TimeRange } from '@/features/wellness';
 import type { ZoneDistribution } from '@/types';
 import type { FtpTrendView } from '../../lib/ftpTrendView';
@@ -134,15 +125,12 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
             title={t('statsScreen.threshold')}
           >
             {!thresholdPace && !runLthr ? (
-              <Pressable
+              <Button
                 testID="fitness-threshold-empty"
-                accessibilityRole="button"
+                variant="ghost"
+                label={t('statsScreen.thresholdInputsMissing')}
                 onPress={() => navigateTo('/athlete-thresholds')}
-              >
-                <Text style={[styles.thresholdEmpty, isDark && styles.thresholdLabelDark]}>
-                  {t('statsScreen.thresholdInputsMissing')}
-                </Text>
-              </Pressable>
+              />
             ) : (
               <Stack row justify="center">
                 <View style={styles.thresholdItem}>
@@ -214,14 +202,6 @@ const styles = StyleSheet.create({
   },
   thresholdItem: {
     flex: 1,
-  },
-  thresholdEmpty: {
-    ...typography.bodySmall,
-    color: colors.textSecondary,
-    textAlign: 'center',
-  },
-  thresholdLabelDark: {
-    color: darkColors.textSecondary,
   },
   thresholdDivider: {
     width: 1,

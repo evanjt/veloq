@@ -206,6 +206,7 @@ export function StrengthSetRow({
           onDismiss={() => setMenuOpen(false)}
           closeOnSelect
         >
+          {/* press-area: the set number chip, which opens the set's menu and is drawn as a chip */}
           <Pressable
             testID={`${id}-chip`}
             accessible={false}
@@ -293,6 +294,7 @@ function ValueField({
   onPress: () => void;
 }) {
   return (
+    // press-area: an inline value cell of the set grid, which opens the value editor
     <Pressable
       testID={testID}
       accessible={false}

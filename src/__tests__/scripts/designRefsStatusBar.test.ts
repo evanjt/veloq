@@ -51,7 +51,7 @@ describe('design reference status bar', () => {
     expect(r.status).toBe(0);
   });
 
-  it('paints the strip of every capture flat and leaves the page below alone', () => {
+  vaultIt('paints the strip of every capture flat and leaves the page below alone', () => {
     const { dir, env } = stubAdb('Google');
     const shots = path.join(dir, 'shots/light');
     fs.mkdirSync(shots, { recursive: true });

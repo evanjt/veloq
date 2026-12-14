@@ -66,6 +66,7 @@ type Shared = {
   id?: string;
   variant?: ButtonVariant;
   size?: ButtonSize;
+  disabled?: boolean;
   onClick?: MouseEventHandler<HTMLButtonElement>;
   ref?: Ref<HTMLButtonElement>;
   'aria-controls'?: string;

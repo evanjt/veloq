@@ -13,7 +13,6 @@ import {
   type FfiImportHistoryRun,
 } from 'veloqrs';
 import { useImportCollection } from '@/features/settings/hooks/useImportCollection';
-import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { importPickedArchive } from '@/features/settings/lib/backup/backup';
 import {
   cancelCollectionImport,

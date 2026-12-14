@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { Button, ChipGroup, Select, TextField, WriteReason } from './ui';
+import { Button, ChipGroup, IconButton, Select, TextField, WriteReason } from './ui';
 import { useEdit } from './useEdit';
 import { useRead } from './useRead';
 
@@ -31,14 +31,13 @@ export function ActivityLabels({
         {labels.map((label) => (
           <span key={label} data-kit="label-chip">
             {label}
-            <button
-              type="button"
-              aria-label={t('connectPage.labels.chipRemove', { label })}
+            <IconButton
+              icon="close"
+              label={t('connectPage.labels.chipRemove', { label })}
+              size="sm"
               disabled={blocked !== undefined}
               onClick={() => void change([], [label])}
-            >
-              ×
-            </button>
+            />
           </span>
         ))}
       </ChipGroup>

@@ -40,8 +40,9 @@ function stateText(row: SourceRow, t: TFunction): string {
     case 'connected':
       return t('connectPage.settings.garmin.connected');
     case 'imported':
-      return t('connectPage.sourcesTable.states.imported');
+      break;
   }
+  return t('connectPage.sourcesTable.states.imported');
 }
 
 const SOURCE_STATE_UNKNOWN: ParseKeys = 'connectPage.sourcesTable.states.unknown';

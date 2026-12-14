@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, View, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { Button } from '@/shared/ui/Button';
 import { chartHeight, spacing } from '@/theme';
 import { ZoneHistogram, type ZoneBand } from '@/shared/charts';
 import { ComponentErrorBoundary, ChartCard } from '@/shared/ui';
@@ -93,11 +94,13 @@ export function ZoneTimeCard({
                     {note}
                   </Txt>
                 ) : (
-                  <Pressable key={note.text} onPress={note.onPress} accessibilityRole="button">
-                    <Txt role="caption" tone="accent">
-                      {note.text}
-                    </Txt>
-                  </Pressable>
+                  <Button
+                    key={note.text}
+                    variant="ghost"
+                    size="compact"
+                    label={note.text}
+                    onPress={note.onPress}
+                  />
                 )
               )}
             </View>

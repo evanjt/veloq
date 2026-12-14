@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
@@ -65,17 +65,15 @@ export function StrengthGroupHeader({ testID, label, secs, onChange }: GroupHead
       onDismiss={() => setOpen(false)}
       closeOnSelect
     >
-      <Pressable
+      <Button
         testID={testID}
-        accessibilityRole="button"
-        accessibilityLabel={label}
+        variant="ghost"
+        size="compact"
+        label={label}
+        opensMenu
         onPress={() => setOpen(true)}
         style={styles.groupHeader}
-      >
-        <Txt dense role="label" tone="secondary">
-          {label}
-        </Txt>
-      </Pressable>
+      />
     </MenuPopup>
   );
 }
