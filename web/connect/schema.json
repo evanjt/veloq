@@ -27031,7 +27031,8 @@
       "properties": {
         "zone": {
           "type": "number",
-          "description": "1 to 7, Z1 the easiest."
+          "description": "1 to 7, Z1 the easiest.",
+          "unit": "index"
         },
         "seconds": {
           "type": "number",
@@ -30521,7 +30522,6 @@
     "FfiPreviewPool.empty",
     "FfiPreviewPool.unreadable",
     "FfiRouteSpread.previewGroups",
-    "FfiSkylineZone.zone",
     "FfiUnreadableOriginal.start"
   ]
 }

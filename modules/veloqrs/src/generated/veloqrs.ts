@@ -16663,6 +16663,8 @@ const FfiConverterTypeFfiSkylineBasis = (() => {
 export type FfiSkylineZone = {
   /**
    * 1 to 7, Z1 the easiest.
+   *
+   * Unit: index.
    */
   zone: number;
   /**

@@ -2,8 +2,10 @@
 //! build that keeps the athlete's own profile values.
 //!
 //! Expected behaviour: the upgrade keeps every row of every table, starts with
-//! no profile values, and the released library's intervals.icu profile still
-//! answers.
+//! no profile values, and the released library's intervals.icu profile body is
+//! kept and still answers the athlete's id. Weight and resting heart rate now
+//! resolve from the library's wellness days, so the resolved profile answers
+//! even for a library with no stored body.
 
 use super::migration_support;
 
@@ -39,7 +41,15 @@ fn a_released_library_keeps_every_row_and_starts_with_no_profile_values() {
     replay_library(&conn, release_040().library.expect("a library fixture"));
     let before = row_counts(&conn);
     assert!(!before.contains_key("profile_values"));
-    let had_body = before.get("athlete_profile").copied().unwrap_or(0) > 0;
+    let body = veloqrs::persistence::settings::athlete_profile_from(&conn);
+    let body_id = body
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+        .and_then(|value| {
+            value
+                .get("id")
+                .and_then(|id| id.as_str().map(str::to_string))
+        });
     drop(conn);
 
     let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("open");
@@ -55,8 +65,13 @@ fn a_released_library_keeps_every_row_and_starts_with_no_profile_values() {
     }
     assert_eq!(after.get("profile_values").copied(), Some(0));
     assert_eq!(
-        veloqrs::persistence::profile::athlete_profile(&conn).is_some(),
-        had_body,
-        "the released profile answers as it did"
+        veloqrs::persistence::settings::athlete_profile_from(&conn),
+        body,
+        "the released profile body is kept as it was"
+    );
+    assert_eq!(
+        veloqrs::persistence::profile::athlete_profile(&conn).and_then(|profile| profile.id),
+        body_id,
+        "the released profile answers the id it did"
     );
 }

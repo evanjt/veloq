@@ -1,7 +1,8 @@
-//! Scenario: a library from before a pool swim's lengths were kept is opened by
-//! this build, once from the schema a released build shipped and once from the
-//! one just before the tables arrived. It holds a pool swim whose file the
-//! strength-only parse already settled, and a strength session it parsed.
+//! Scenario: a signed-in library from before a pool swim's lengths were kept is
+//! opened by this build, once from the schema a released build shipped and once
+//! from the one just before the tables arrived. It holds a pool swim whose file
+//! the strength-only parse already settled, and a strength session it parsed,
+//! each stored under its server id with no track, as an indoor ride is.
 //!
 //! Expected behaviour: both tables arrive empty, the swim's verdict is cleared
 //! so its file is owed and read for lengths, and the strength session keeps
@@ -13,6 +14,11 @@ use migration_support::*;
 use rusqlite::{Connection, params};
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
+
+/// The swim's server id.
+const POOL: &str = "i9001";
+/// The strength session's server id.
+const LIFT: &str = "i9002";
 
 fn add_settled(conn: &Connection, id: &str, sport: &str, date: i64) {
     conn.execute(
@@ -34,8 +40,14 @@ fn upgrade_from(version: u32) {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("library.db");
     let seeded = seed_at_version(&path, version);
-    add_settled(&seeded, "pool", "Swim", 200);
-    add_settled(&seeded, "lift", "WeightTraining", 100);
+    seeded
+        .execute(
+            "INSERT INTO settings (key, value) VALUES ('__athlete_id', 'i4242')",
+            [],
+        )
+        .unwrap();
+    add_settled(&seeded, POOL, "Swim", 200);
+    add_settled(&seeded, LIFT, "WeightTraining", 100);
     drop(seeded);
     let before = tables_at(&Connection::open(&path).unwrap());
     assert!(!before.contains(&"swim_lengths".to_string()));
@@ -44,7 +56,7 @@ fn upgrade_from(version: u32) {
     let engine = PersistentEngine::new(path.to_str().unwrap()).expect("open and migrate");
     assert_eq!(
         engine.owed_fit_ids().unwrap(),
-        vec!["pool".to_string()],
+        vec![POOL.to_string()],
         "an upgrade from v{version} owes the swim its file and not the strength session"
     );
     drop(engine);
@@ -55,8 +67,8 @@ fn upgrade_from(version: u32) {
     assert_eq!(row_count(&conn, "pool_swims"), Some(0));
     let kept: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM fit_file_status WHERE activity_id = 'lift'",
-            [],
+            "SELECT COUNT(*) FROM fit_file_status WHERE activity_id = ?1",
+            [LIFT],
             |r| r.get(0),
         )
         .unwrap();

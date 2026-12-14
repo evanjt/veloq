@@ -589,6 +589,8 @@ pub enum FfiSkylineBasis {
 #[serde(rename_all = "camelCase")]
 pub struct FfiSkylineZone {
     /// 1 to 7, Z1 the easiest.
+    ///
+    /// Unit: index.
     pub zone: u32,
     /// Unit: second.
     pub seconds: u32,
